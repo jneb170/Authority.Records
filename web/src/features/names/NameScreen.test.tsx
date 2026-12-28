@@ -2,7 +2,7 @@
 // are replaced, so this checks what the screen shows from what the API returns.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { Name } from './api';
@@ -57,6 +57,14 @@ vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings,
 vi.mock('../pins/PinButton', () => ({
   PinButton: ({ recordId }: { recordId: string }) => <button type="button">Pin {recordId}</button>,
 }));
+// The files card is the shared section's, tested on its own (components/AttachmentsSection.test.tsx).
+vi.mock('../../components/AttachmentsSection', () => ({
+  AttachmentsSection: ({ owner }: { owner: { route: string; id: string; isEditing: boolean } }) => (
+    <p>
+      Files of {owner.route} {owner.id}, {owner.isEditing ? 'changeable' : 'read only'}
+    </p>
+  ),
+}));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
@@ -77,7 +85,16 @@ vi.mock('./profile/profileApi', async (original) => ({
         emails: [],
         employers: [],
         descriptorHistory: [],
+        organizations: [],
       }),
+  }),
+}));
+// An organization's people (organizations/OrganizationPeople.tsx) have their own tests: here none are recorded.
+vi.mock('./organizations/peopleApi', async (original) => ({
+  ...(await original<typeof import('./organizations/peopleApi')>()),
+  organizationPeopleQuery: (id: string, page: number, pageSize: number) => ({
+    queryKey: ['names', 'people', id, page, pageSize],
+    queryFn: () => Promise.resolve({ items: [], totalCount: 0, pageNumber: 1, pageSize, totalPages: 0 }),
   }),
 }));
 // The proposed updates (proposals/ProposedUpdates.tsx): none waiting unless a test sets some.
@@ -110,6 +127,11 @@ vi.mock('./merges/mergesApi', async (original) => ({
     },
   }),
 }));
+// The photos and what was read, for the header (roadmap 4.13): each is asked for once, whoever shows it.
+let photos: unknown[] = [];
+let reads: string[] = [];
+/** The newest report that names them (GET /names/{id}/last-report). */
+let lastReport: unknown = null;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
@@ -119,11 +141,27 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'D. Reyes']))),
     enabled: ids.length > 0,
   }),
-  nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve([]) }),
+  nameMugshotsQuery: (id: string) => ({
+    queryKey: ['names', 'mugshots', id],
+    queryFn: () => {
+      reads.push('photos');
+      return Promise.resolve(photos);
+    },
+  }),
+  nameLastReportQuery: (id: string) => ({
+    queryKey: ['names', 'last-report', id],
+    queryFn: () => {
+      reads.push('last report');
+      return Promise.resolve({ lastReport, withheldReportTypes: [] });
+    },
+  }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   locationQuery: (id: string) => ({
     queryKey: ['locations', 'detail', id],
-    queryFn: () => Promise.resolve({ id, recordNumber: 20000, streetAddress: 'Main', city: 'Plano', zip: '75074' }),
+    queryFn: () => {
+      reads.push('address');
+      return Promise.resolve({ id, recordNumber: 20000, streetAddress: 'Main', city: 'Plano', zip: '75074' });
+    },
   }),
 }));
 
@@ -158,6 +196,80 @@ function show(name: Name) {
   );
 }
 
+describe('the header (roadmap 4.13)', () => {
+  const home = '22222222-2222-4222-8222-222222222222';
+  const allPermissions = user.permissions;
+  beforeEach(() => {
+    reads = [];
+    photos = [];
+  });
+  afterEach(() => {
+    user.permissions = allPermissions;
+    photos = [];
+    lastReport = null;
+  });
+  const cells = (container: HTMLElement) => container.querySelector('[data-record-summary]') as HTMLElement;
+
+  it('says who, what, when and where, from the reads of the cards below, and passes axe', async () => {
+    user.permissions = [...allPermissions, 'location.read'];
+    photos = [{ id: 'p', isPrimary: true, publicUrl: '/mugshots/p', capturedAtUtc: '2026-01-01T12:00:00' }];
+    lastReport = {
+      reportType: 'Incident',
+      reportId: 'i',
+      recordNumber: 100,
+      reportNumber: '26-004583',
+      date: '2026-11-20',
+      isVoided: false,
+    };
+    const { container } = show({ ...base, primaryLocationId: home, heightInches: 71 } as Name);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Person No. 10000 Carter, Marcus' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(within(cells(container)).getByText('Main')).toBeInTheDocument());
+    expect(
+      within(cells(container))
+        .getAllByRole('term')
+        .map((t) => t.textContent),
+    ).toEqual(['Who', 'What', 'When', 'Where']);
+    expect(cells(container)).toHaveTextContent(/Born 03\/12\/1994\s*Age \d+/);
+    expect(cells(container)).toHaveTextContent('5′ 11″');
+    expect(cells(container)).not.toHaveTextContent('6789');
+    expect(
+      await within(cells(container)).findByRole('img', { name: 'Primary photo of Carter, Marcus' }),
+    ).toHaveAttribute('src', '/mugshots/p');
+    expect(await within(cells(container)).findByText('Nov 20, 2026')).toBeInTheDocument();
+    expect(cells(container)).toHaveTextContent('Last on a report you can open: Incident 26-004583');
+    expect([...reads].sort()).toEqual(['address', 'last report', 'photos']);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says that a role cannot read locations or reports, and shows no photo the Photos card withholds', async () => {
+    user.permissions = allPermissions.filter((p) => p !== 'records.read');
+    photos = [{ id: 'p', isPrimary: true, publicUrl: '/mugshots/p', capturedAtUtc: '2026-01-01T12:00:00' }];
+    const { container } = show({ ...base, primaryLocationId: home, primaryMugshotUrl: '/mugshots/p' } as Name);
+    await screen.findByRole('heading', { level: 1 });
+    expect(cells(container)).toHaveTextContent('Your role cannot read locations');
+    expect(within(cells(container)).queryByRole('img')).toBeNull();
+    expect(cells(container)).toHaveTextContent('Your role cannot read reports');
+    expect(screen.getAllByText('Your role cannot read locations')).toHaveLength(2);
+    expect(reads).toEqual([]);
+  });
+
+  it('keeps that a name was merged away above the cells, and says nothing of warrants or protection orders', async () => {
+    const { container } = show({
+      ...base,
+      isRetired: true,
+      isUnidentified: true,
+      mergedIntoNameId: '33333333-3333-4333-8333-333333333333',
+      mergedIntoRecordNumber: 10007,
+    } as Name);
+    const merged = await screen.findByText('This record was merged away');
+    expect(merged.compareDocumentPosition(cells(container)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('Unidentified person')).toBeInTheDocument();
+    expect(cells(container)).not.toHaveTextContent(/warrant|protection/i);
+  });
+});
+
 describe('NameScreen', () => {
   it('shows the photo card to a reader and not to a user without records.read', async () => {
     const { unmount } = show(base);
@@ -167,7 +279,7 @@ describe('NameScreen', () => {
     user.permissions = saved.filter((p) => p !== 'records.read');
     try {
       show(base);
-      await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+      await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ });
       expect(screen.queryByRole('heading', { name: 'Photos' })).toBeNull();
     } finally {
       user.permissions = saved;
@@ -175,15 +287,21 @@ describe('NameScreen', () => {
   });
 
   it("opens a name's address in the React location screen, not the classic page (classic retirement A4)", async () => {
-    const home = '22222222-2222-4222-8222-222222222222';
-    show({ ...base, primaryLocationId: home } as Name);
-    const open = await screen.findByRole('link', { name: 'Open the location' });
-    expect(open).toHaveAttribute('href', `/app/locations/${home}`);
+    const saved = user.permissions;
+    user.permissions = [...saved, 'location.read'];
+    try {
+      const home = '22222222-2222-4222-8222-222222222222';
+      show({ ...base, primaryLocationId: home } as Name);
+      const open = await screen.findByRole('link', { name: 'Open the location' });
+      expect(open).toHaveAttribute('href', `/app/locations/${home}`);
+    } finally {
+      user.permissions = saved;
+    }
   });
 
   it('shows the SSN exactly as the API returns it', async () => {
     const { container } = show(base);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ })).toBeInTheDocument();
     expect(screen.getByText('***-**-6789')).toBeInTheDocument();
     expect(screen.queryByText(/6789/, { selector: ':not(dd)' })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
@@ -205,6 +323,31 @@ describe('NameScreen', () => {
     expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
   });
 
+  it('shows the files outside Modify too, unchangeable while another user holds the lock, and not without records.read (1.8 PR 6b)', async () => {
+    show(base);
+    const files = await screen.findByRole('region', { name: 'Attachments' });
+    expect(files).toHaveTextContent(`Files of names ${base.id}, changeable`);
+    cleanup();
+    show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Name);
+    expect(await screen.findByText(/^Files of names .*, read only$/)).toBeInTheDocument();
+    cleanup();
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'records.read');
+    try {
+      show(base);
+      await screen.findByRole('heading', { level: 1 });
+      expect(screen.queryByRole('region', { name: 'Attachments' })).toBeNull();
+    } finally {
+      user.permissions = saved;
+    }
+  });
+
+  it('shows no files card on a name merged away: its files moved to the survivor (1.8 PR 6b)', async () => {
+    show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
+    await screen.findByText('This record was merged away');
+    expect(screen.queryByRole('region', { name: 'Attachments' })).toBeNull();
+  });
+
   it('offers Merge, but not while another user holds the lock', async () => {
     const { unmount } = show(base);
     // The React merge screen, this name first (classic retirement B9).
@@ -214,7 +357,7 @@ describe('NameScreen', () => {
     );
     unmount();
     show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Name);
-    await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+    await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ });
     expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
     // The holder is named, where the user may read display names.
     expect(await screen.findByText(/Read only while D\. Reyes edits it/)).toBeInTheDocument();
@@ -223,7 +366,7 @@ describe('NameScreen', () => {
   it('offers Print report only with records.print, and no classic print link', async () => {
     // The classic print page went in classic retirement B10: the name record prints as a PDF here.
     const { unmount } = show(base);
-    await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+    await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ });
     expect(screen.queryByRole('button', { name: 'Print report' })).toBeNull();
     expect(screen.queryByRole('link', { name: /Print/ })).toBeNull();
     unmount();
@@ -239,7 +382,7 @@ describe('NameScreen', () => {
 
   it('shows a business without the person-only cards', async () => {
     show({ ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop, LLC', firstName: null } as Name);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Quick Stop, LLC' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Quick Stop, LLC$/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Physical description' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Identification' })).toBeNull();
     expect(screen.getByText('Secondary')).toBeInTheDocument();
@@ -347,7 +490,7 @@ describe('NameScreen', () => {
     user.permissions = saved.filter((p) => p !== 'name.merge');
     try {
       show(base);
-      await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+      await screen.findByRole('heading', { level: 1, name: /Carter, Marcus$/ });
       expect(screen.queryByRole('region', { name: 'Linked records' })).toBeNull();
       expect(linkReads).toBe(1);
     } finally {

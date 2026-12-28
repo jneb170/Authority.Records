@@ -1,0 +1,153 @@
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>
+/// Carries out the lines of a court order that take a record away (roadmap 1.20 PR 4b, D31), or mark one (PR 6b): the only code that deletes a
+/// record for good. It walks <c>CourtOrderStoreCatalog</c>, table by table, in one transaction on the handler's own context,
+/// writes the tables directly, so that nothing it touches raises an event, and refuses whatever it cannot finish.
+/// </summary>
+public interface ICourtOrderExecutor
+{
+    /// <summary>
+    /// Opens the transaction and holds the records the lines name against other writers. Disposed without
+    /// <see cref="ICourtOrderRemoval.CommitAsync"/>, everything is undone.
+    /// </summary>
+    /// <param name="db">The handler's context: the re-sync of the records that stay and the order's own save run in the same transaction.</param>
+    /// <param name="order">The order, tracked by <paramref name="db"/>.</param>
+    /// <param name="onlyLook">Nothing will be deleted: the plan is made for the review of the texts, and no record is held against anybody.</param>
+    Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same for an order that marks its records and deletes nothing (PR 6b, D15): the transaction in which the marks go on, or come off when the
+    /// order is lifted (D20). Disposed without <see cref="ICourtOrderMarking.CommitAsync"/>, everything is undone.
+    /// </summary>
+    Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken);
+}
+
+/// <summary>One order whose records are being marked, or whose marks are being taken off. It raises no event of a record (D31).</summary>
+public interface ICourtOrderMarking : IAsyncDisposable
+{
+    /// <summary>Holds the records the lines name against other writers, and answers what stands in the way of a line.</summary>
+    Task<IReadOnlyList<CourtOrderObstacle>> HoldRecordsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Marks the records. The caller saves, with the order.</summary>
+    Task<CourtOrderMarkingResult> PutOnAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Takes the order's marks off, but for a record that another order keeps under one. A record that is gone since is passed over. The caller saves,
+    /// with the order.
+    /// </summary>
+    /// <returns>The entry of the carried-out journal that will say so.</returns>
+    Task<Guid> TakeOffAsync(CancellationToken cancellationToken);
+
+    /// <summary>Writes the journal's intents outside the records database, commits, and marks them complete. Call it last, once the order itself is saved.</summary>
+    Task CommitAsync(CancellationToken cancellationToken);
+}
+
+/// <param name="Counts">For each line whose record carries the mark now, that it does (D27).</param>
+/// <param name="Lines">For each line, the journal entry that will say so.</param>
+public sealed record CourtOrderMarkingResult(
+    IReadOnlyList<CourtOrderStoreCount> Counts, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines);
+
+/// <summary>One order being carried out: planned, deleted, and committed, in that order.</summary>
+public interface ICourtOrderRemoval : IAsyncDisposable
+{
+    /// <summary>Finds everything that would go, and everything that stands in the way. Changes nothing.</summary>
+    /// <param name="personNames">
+    /// For each line of an arrest or a citation, the name records of the person it is about, merged ones included; of one that takes a person out of
+    /// its record, of that person.
+    /// </param>
+    Task<CourtOrderRemovalPlan> PlanAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken);
+
+    /// <summary>Deletes what the plan found. Refused when the plan had an obstacle.</summary>
+    Task<CourtOrderRemovalResult> DeleteAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Checks that nothing of the removed records is left, writes the journal's intents outside the records database, commits,
+    /// and marks them complete. Call it last, once the order itself is saved.
+    /// </summary>
+    Task CommitAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>Why a line cannot be carried out, in words that name no person, number or kind of record (D25).</summary>
+/// <param name="LineId">The scope line.</param>
+public sealed record CourtOrderObstacle(Guid LineId, string Reason)
+{
+    /// <summary>
+    /// The records besides the line's own whose being there the reason tells of, by kind of scope line: it is said only to somebody who may open
+    /// them all.
+    /// </summary>
+    public IReadOnlyList<(string RecordType, Guid RecordId)> About { get; init; } = [];
+}
+
+/// <param name="Obstacles">Empty when the order can be carried out whole.</param>
+/// <param name="Survivors">The records that stay and had something to do with a removed one: their read models are written again.</param>
+/// <param name="Texts">
+/// Every text of a record that stays and pointed at a removed one (D23). The order waits while one is not <see cref="CourtOrderText.Reviewed"/>.
+/// Null when the plan ended before the texts were looked for: an obstacle says why.
+/// </param>
+public sealed record CourtOrderRemovalPlan(
+    IReadOnlyList<CourtOrderObstacle> Obstacles, CourtOrderSurvivors Survivors, IReadOnlyList<CourtOrderText>? Texts);
+
+/// <summary>One text of a record that stays, as it is now.</summary>
+/// <param name="Field">The column of <paramref name="Store"/> it is in.</param>
+/// <param name="Digest">By which a decision says which text it is about: the text's own, or a keyed one where the text is kept under the field key.</param>
+/// <param name="MaxLength">How long the field can be; null when it has no limit.</param>
+/// <param name="CanRedact">
+/// False for a text of a chain of custody, or of what an item was at intake and who holds it, which nothing can change yet: it can only be confirmed.
+/// </param>
+/// <param name="CanDeleteRequest">It is the description of a records request that is about removed records and nothing else.</param>
+/// <param name="Records">
+/// The records it belongs to, by table: who may read it is who may open all of them. Empty when it belongs to none that has such a rule.
+/// </param>
+/// <param name="AlsoOn">
+/// The records the order removes that it belongs to as well, as a narrative they share: it was read there too, so their rules hold for it.
+/// </param>
+/// <param name="IsFile">
+/// A file on a report the person is taken out of: <paramref name="Text"/> is what it was called, and the order waits until somebody has opened it and
+/// said whether it goes.
+/// </param>
+/// <param name="IsRemoved">A file that was taken off the report: only somebody who is shown such files can open it.</param>
+/// <param name="Reviewed">Somebody has decided it, against this scope and as it is now. So is the description of a request that goes whole.</param>
+public sealed record CourtOrderText(
+    Guid LineId, string Store, Guid RowId, string Field, string Text, string Digest, int? MaxLength, bool CanRedact, bool CanDeleteRequest,
+    IReadOnlyList<(string Table, Guid Id)> Records, IReadOnlyList<(string Table, Guid Id)> AlsoOn, bool Reviewed,
+    bool IsFile = false, bool IsRemoved = false)
+{
+    /// <summary>Every record whose rules decide who may read it.</summary>
+    public IEnumerable<(string Table, Guid Id)> Everywhere => Records.Concat(AlsoOn);
+}
+
+public sealed record CourtOrderSurvivors(
+    IReadOnlyCollection<Guid> Incidents,
+    IReadOnlyCollection<Guid> Arrests,
+    IReadOnlyCollection<Guid> Citations,
+    IReadOnlyCollection<Guid> Cases,
+    IReadOnlyCollection<Guid> Names,
+    IReadOnlyCollection<Guid> Vehicles,
+    IReadOnlyCollection<Guid> FieldContacts,
+    IReadOnlyCollection<Guid> Narratives)
+{
+    public static readonly CourtOrderSurvivors None = new([], [], [], [], [], [], [], []);
+
+    /// <summary>The entries of a person on a record that took another's place there (D17): new rows, that no event tells of.</summary>
+    public IReadOnlyCollection<Guid> NameInvolvements { get; init; } = [];
+
+    /// <summary>
+    /// The names that stay and lost a detail the duplicate scan matches on (3.3 D18), and those it was on before a merge moved it: what the
+    /// duplicate queue and the merges say of them may rest on it.
+    /// </summary>
+    public IReadOnlyCollection<Guid> NamesThatLostADetail { get; init; } = [];
+
+    /// <summary>An arrest or a citation that stays has another arrestee, so what it reports to the state is checked again (D24).</summary>
+    public bool HasAnotherArrestee { get; init; }
+}
+
+/// <param name="Counts">What each line found and cleared, table by table (D27).</param>
+/// <param name="Files">The files to delete once the transaction is committed.</param>
+/// <param name="Lines">For each line that took a record, the journal entry that will say so.</param>
+public sealed record CourtOrderRemovalResult(
+    IReadOnlyList<CourtOrderStoreCount> Counts,
+    IReadOnlyList<CourtOrderPendingFile> Files,
+    IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines);

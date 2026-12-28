@@ -751,6 +751,7 @@ public sealed partial class ReportBuilderTests : MasterIndexHarness
             await db.ArrestFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
             await db.ArrestChargeFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
             await db.CaseFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await db.ReportFactAreas.IgnoreQueryFilters().ExecuteDeleteAsync();
             await db.ReportFactsQueue.IgnoreQueryFilters().ExecuteDeleteAsync();
             await db.ReportFactsStates.IgnoreQueryFilters().ExecuteDeleteAsync();
 

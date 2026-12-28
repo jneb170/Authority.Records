@@ -98,6 +98,27 @@ public static partial class AuditIdentifierTokens
         }
     }
 
+    /// <summary>
+    /// <paramref name="value"/>, then the other ways the same number may have been typed when it was recorded, for a lookup to
+    /// try: a token is of the number as typed, and a SID is typed with or without its state's letters and its leading zeros.
+    /// </summary>
+    public static IReadOnlyList<string> Spellings(AuditIdentifier identifier, string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (identifier != AuditIdentifier.StateIdNumber)
+            return [value];
+
+        var typed = LettersAndDigits(value);
+        var letters = typed.Length > 2 && char.IsAsciiLetter(typed[0]) && char.IsAsciiLetter(typed[1]) ? typed[..2] : "";
+        var number = typed[letters.Length..].TrimStart('0');
+        if (number.Length == 0 || !number.All(char.IsAsciiDigit))
+            return [value];
+        // Eight digits and the letters TX are Texas's own way to write one; in another state they find nothing more.
+        var state = letters.Length > 0 ? letters : "TX";
+        var full = number.PadLeft(8, '0');
+        return new[] { value, number, full, state + number, state + full }.DistinctBy(v => Normalize(identifier, v)).ToList();
+    }
+
     /// <summary>A token as it is written, from the id of the key that made it and the HMAC it made.</summary>
     public static string Format(Guid keyId, ReadOnlySpan<byte> mac)
     {
@@ -181,7 +202,10 @@ public static class AuditIdentifierLookups
 /// </summary>
 public interface IAuditIdentifierTokenLookup
 {
-    /// <summary>The tokens <paramref name="value"/> has under each readable identifier key, the current key's first.</summary>
+    /// <summary>
+    /// The tokens <paramref name="value"/> has under each readable identifier key, the current key's first, then those of its other
+    /// <see cref="AuditIdentifierTokens.Spellings"/>.
+    /// </summary>
     /// <exception cref="ArgumentException"><paramref name="identifier"/> is <see cref="AuditIdentifier.UserName"/>.</exception>
     Task<IReadOnlyList<string>> TokensForAsync(AuditIdentifier identifier, string value, CancellationToken cancellationToken);
 }

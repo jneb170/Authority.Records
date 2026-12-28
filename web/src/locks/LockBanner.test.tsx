@@ -552,7 +552,7 @@ describe('LockBanner in the action slot (roadmap 1.23 PR 6a)', () => {
   it('keeps the read-only state above the form, in place, for a user who may not edit the record', () => {
     renderBanner({ routes: routes(), holder: { isYou: false, name: 'D. Reyes' }, canEdit: false, framed: true });
     const viewing = screen.getByRole('group', { name: 'Viewing' });
-    expect(slot()).toBeEmptyDOMElement();
+    expect(slot().querySelectorAll(':scope > * > *')).toHaveLength(0);
     expect(follows(form(), viewing)).toBe(true);
     expect(viewing).toHaveTextContent('Read only while D. Reyes edits it.');
     expect(screen.queryByRole('button', { name: 'Modify' })).toBeNull();

@@ -16,16 +16,14 @@ namespace Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 /// grants (R2). Restricted access, or a permission of a module limited to units, given or widened needs
 /// <paramref name="ConfirmRestrictedAccess"/> (R10).
 /// </summary>
-/// <param name="ConfirmRestrictedAccess">The R10 confirmation: true or false from the HTTP API, which always sends one; null
-/// only from the Blazor Roles page (its "Use the Default" followed by a change), which asks none, until 1.3R PR 6 replaces
-/// the page and this becomes a plain <c>bool</c>.</param>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SetAgencyRoleGrantsCommand(
     string RoleName,
     IReadOnlyList<RoleGrantInput> Grants,
     long ExpectedVersion,
-    bool? ConfirmRestrictedAccess = null) : IRequest<long>;
+    bool ConfirmRestrictedAccess) : IRequest<long>;
 
 /// <summary>One grant: a permission of the catalogue, and the scope it is held at (<c>own</c>, <c>assigned</c>, <c>unit</c>, <c>division</c> or <c>agency</c>).</summary>
 public sealed record RoleGrantInput(string Permission, string Scope);
@@ -51,7 +49,7 @@ public sealed class SetAgencyRoleGrantsValidator : AbstractValidator<SetAgencyRo
             .WithName(nameof(SetAgencyRoleGrantsCommand.Grants))
             .WithMessage(c =>
                 $"The {c.RoleName} role always keeps {string.Join(" and ", RolePermissions.LockedFor(c.RoleName).Order(StringComparer.Ordinal))}, " +
-                "agency-wide, so someone in the agency can always manage users and roles.");
+                $"agency-wide, {RolePermissions.WhyLocked(c.RoleName)}.");
 
         RuleFor(c => c.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
@@ -63,10 +61,11 @@ public sealed class SetAgencyRoleGrantsHandler(
     IAgencyRolePermissions roles,
     IAgencyModules modules,
     ICurrentUserContext currentUser,
-    ISeparationOfDuties separation) : IRequestHandler<SetAgencyRoleGrantsCommand, long>
+    ISeparationOfDuties separation,
+    LastAdministratorRule administrators) : IRequestHandler<SetAgencyRoleGrantsCommand, long>
 {
     public Task<long> Handle(SetAgencyRoleGrantsCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.WriteAsync(db, tenant, roles, modules, currentUser, separation, request.RoleName,
+        => AgencyRoleWriter.WriteAsync(db, tenant, roles, modules, currentUser, separation, administrators, request.RoleName,
             _ => request.Grants.ToDictionary(
                 g => g.Permission,
                 g => PermissionScopes.TryParse(g.Scope, out var scope) ? scope : throw new InvalidOperationException("Validated."),

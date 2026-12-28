@@ -70,6 +70,8 @@ const person = (userId: string, displayName: string, over: Partial<Personnel> = 
   roles: [],
   primaryUnitId: 'patrol',
   primaryUnitName: 'Patrol',
+  unitEndsOn: null,
+  roleEndsOn: null,
   ...over,
 });
 
@@ -86,6 +88,7 @@ const assignment = (id: string, unitName: string, over: Partial<UnitAssignment> 
   endsOn: null,
   isCancelled: false,
   isCurrent: true,
+  version: 4,
   ...over,
 });
 
@@ -242,6 +245,7 @@ describe('the person screen', () => {
         shiftId: 's1',
         startsOn: '2026-12-09',
         endsOn: '2026-12-31',
+        confirmRestrictedAccess: false,
       }),
     );
     expect(
@@ -342,6 +346,56 @@ describe('the person screen', () => {
     await waitFor(() => expect(starts).toHaveAccessibleDescription(/Give the day the assignment starts\./));
   });
 
+  const opensCases = new ApiProblem(422, {
+    title: 'Confirm restricted access',
+    status: 422,
+    code: 'confirmation-required',
+    permissions: ['case.read'],
+    opens: [{ permission: 'case.read', area: 'Cases', description: 'See cases' }],
+  });
+
+  it('asks before an assignment that opens a limited module: kept open when it is not given, sent again when it is', async () => {
+    mock.assign.mockRejectedValueOnce(opensCases).mockRejectedValueOnce(opensCases);
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Add an assignment' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Assign Zoe Hart to a unit' });
+    await u.click(await within(dialog).findByRole('button', { name: /Unit/ }));
+    await u.click(await screen.findByRole('option', { name: 'Patrol' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Assign' }));
+    let ask = await screen.findByRole('alertdialog', { name: 'Give this access?' });
+    expect(ask).toHaveTextContent('Cases: See cases');
+    await u.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(mock.assign).toHaveBeenCalledTimes(1);
+    await u.click(within(dialog).getByRole('button', { name: 'Assign' }));
+    ask = await screen.findByRole('alertdialog', { name: 'Give this access?' });
+    await u.click(within(ask).getByRole('button', { name: 'Give the access' }));
+    await waitFor(() =>
+      expect(mock.assign).toHaveBeenLastCalledWith(
+        P2,
+        expect.objectContaining({ unitId: 'patrol', confirmRestrictedAccess: true }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('asks before a later last day that opens a limited module', async () => {
+    mock.end.mockRejectedValueOnce(opensCases);
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Unit assignments of Zoe Hart' });
+    await u.click(within(card('Patrol')).getByRole('button', { name: /^End/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'End the assignment to Patrol' });
+    await u.click(within(dialog).getByRole('button', { name: 'End the assignment' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Give this access?' });
+    await u.click(within(ask).getByRole('button', { name: 'Give the access' }));
+    await waitFor(() =>
+      expect(mock.end).toHaveBeenLastCalledWith('current', { endsOn: '2026-12-09', expectedVersion: 4, confirmRestrictedAccess: true }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('ends an assignment on the day chosen, its last day, sent as an agency-local date', async () => {
     const u = userEvent.setup();
     show();
@@ -355,8 +409,32 @@ describe('the person screen', () => {
     await u.clear(last);
     await u.type(last, '2026-12-05');
     await u.click(within(dialog).getByRole('button', { name: 'End the assignment' }));
-    await waitFor(() => expect(mock.end).toHaveBeenCalledWith('current', { endsOn: '2026-12-05' }));
+    await waitFor(() => expect(mock.end).toHaveBeenCalledWith('current', { endsOn: '2026-12-05', expectedVersion: 4, confirmRestrictedAccess: false }));
     expect(await screen.findByText('The assignment to Patrol ends on Dec 5, 2026, its last day.')).toBeInTheDocument();
+  });
+
+  it('refuses an end of what somebody else has changed since, then shows it as it is now and sends that', async () => {
+    mock.end.mockRejectedValueOnce(
+      new ApiProblem(409, {
+        title: 'Changed by someone else',
+        status: 409,
+        code: 'concurrency',
+        detail: "Someone else changed this person's assignments since you read them. Read them again, then make your change.",
+      }),
+    );
+    const u = userEvent.setup();
+    show();
+    await screen.findByRole('list', { name: 'Unit assignments of Zoe Hart' });
+    await u.click(within(card('Patrol')).getByRole('button', { name: /^End/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'End the assignment to Patrol' });
+    mock.assignments.mockResolvedValue(history.map((a) => ({ ...a, endsOn: a.endsOn ?? '2026-12-24', version: 5 })));
+    await u.click(within(dialog).getByRole('button', { name: 'End the assignment' }));
+    expect(await within(dialog).findByText(/^Someone else changed this person's assignments/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/^Nov 1, 2026 to Dec 24, 2026\./)).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'End the assignment' }));
+    await waitFor(() =>
+      expect(mock.end).toHaveBeenLastCalledWith('current', { endsOn: '2026-12-09', expectedVersion: 5, confirmRestrictedAccess: false }),
+    );
   });
 
   it('does not send an end before the start', async () => {
@@ -387,7 +465,7 @@ describe('the person screen', () => {
     expect(within(ask).getByRole('button', { name: 'Keep it' })).toHaveFocus();
     expect((await axe(ask)).violations).toEqual([]);
     await u.click(within(ask).getByRole('button', { name: 'Cancel the assignment' }));
-    await waitFor(() => expect(mock.cancel).toHaveBeenCalledWith('future'));
+    await waitFor(() => expect(mock.cancel).toHaveBeenCalledWith('future', 4));
     expect(await screen.findByText('The assignment to Burglary from Dec 20, 2026 is cancelled.')).toBeInTheDocument();
     // The button that opened the question may be gone: the section's heading takes the focus, not the page.
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Unit assignments' })).toHaveFocus());

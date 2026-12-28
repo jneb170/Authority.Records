@@ -340,9 +340,15 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     {
         // A close that committed while the copy was being drawn wins: the copy is not saved under a closed request.
         EnsureNotClosed();
-        AddEntry(ReleaseRequests.CopyIssued, today, $"Release copy {copySequence}, output {outputNumber}.", byUserId, nowUtc);
+        AddEntry(ReleaseRequests.CopyIssued, today, $"{NoteOf(copySequence)}{outputNumber}.", byUserId, nowUtc);
         Changed($"release copy {copySequence} issued");
     }
+
+    /// <summary>Whether an entry is the note that this copy was issued (<see cref="RecordCopyIssued"/>).</summary>
+    public static bool NotesIssueOf(ReleaseRequestEntry entry, int copySequence) =>
+        entry.Kind == ReleaseRequests.CopyIssued && entry.Note?.StartsWith(NoteOf(copySequence), StringComparison.Ordinal) == true;
+
+    private static string NoteOf(int copySequence) => $"Release copy {copySequence}, output ";
 
     public void Assign(Guid? userId, Guid byUserId, DateTime nowUtc)
     {

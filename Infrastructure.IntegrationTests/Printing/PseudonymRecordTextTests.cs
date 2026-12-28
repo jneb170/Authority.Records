@@ -13,6 +13,7 @@ using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Review.Supplements;
@@ -27,6 +28,7 @@ using Modules.Records.Application.Incidents.Queries.SearchIncidents;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
+using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Involvements.Queries.GetReportVehicles;
 using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
@@ -47,6 +49,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -391,7 +394,11 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         var link = Assert.Single((await Send(new GetVehicleByIdQuery(vehicle)))!.PersonLinks!);
         Assert.Equal(report.VictimNameId, link.NameId);
         Assert.Equal(("Pseudovictim", "Alma"), (link.LastOrBusinessName, link.FirstName));
+        // But not that the report shows them by a pseudonym there (the owner's ruling of 23 December 2026, 1.17): only the holder is told of it.
+        Assert.Empty((await Send(new GetVehicleReportsQuery(vehicle)))!.Involvements!);
+        ActWith(Holder);
         Assert.Contains((await Send(new GetVehicleReportsQuery(vehicle)))!.Involvements!, i => i.OwnerId == report.IncidentId);
+        ActWith(NonHolder);
 
         var groups = (await Send(new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Location, locationNumber)))!.Groups;
         Assert.Contains(groups.Single(g => g.Title == "Related Names").Items, i => i.Title == "Pseudovictim, Alma");
@@ -440,6 +447,73 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         var holders = (await Send(new GetReleaseCopyQuery(copyId)))!;
         Assert.Equal(Described, holders.Sections.SelectMany(s => s.Elements).Single(e => e.Key == "incident.description").Value);
         Assert.Contains(Rows(nameof(GetReleaseCopyQuery)), r => NamesPseudonym(r, report.PseudonymId));
+    }
+
+    /// <summary>The incident's own street stays as it is on every screen, though a VIN in it makes it text on a release copy.</summary>
+    [Fact]
+    public async Task The_incidents_street_is_shown_whole_on_the_workbench_though_a_vin_in_it_makes_it_text()
+    {
+        var report = await ReportAsync();
+        var place = new LocationFactory().Create(JurisdictionId, "Pseudovictim St 1HGCM82633A004352", "Austin", streetNumber: "100");
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(place);
+            db.Entry(await db.Incidents.SingleAsync(i => i.Id == report.IncidentId)).Property(nameof(Incident.LocationId)).CurrentValue = place.Id;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand());
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [report.IncidentId]));
+        var copyId = await Send(new CreateReleaseCopyCommand(request.Id, report.IncidentId, ReleaseCopies.Report));
+
+        ActWith(NonHolder);
+        var location = (await Send(new GetReleaseCopyQuery(copyId)))!.Sections.SelectMany(s => s.Elements).Single(e => e.Key == "incident.location");
+
+        Assert.True(location.IsFreeText);
+        Assert.Contains("Pseudovictim St", location.Value);
+        var span = Assert.Single(location.MandatorySpans);
+        Assert.Equal("1HGCM82633A004352", location.Value!.Substring(span.Start, span.Length));
+    }
+
+    /// <summary>Roadmap 1.12: a place with no street is words somebody typed, which can name the victim, on the workbench and in another person's address.</summary>
+    [Fact]
+    public async Task A_place_described_by_the_victims_name_is_masked_for_a_preparer_without_the_permission()
+    {
+        var report = await ReportAsync();
+        var place = new LocationFactory().Create(JurisdictionId, new LocationContent
+        {
+            Kind = LocationKinds.DescribedPlace, PlaceDescription = "Trailer behind Alma Pseudovictim's shop", City = "Austin",
+        });
+        var kin = await CreateNameAsync("Kinsdottir", "Bea", Adult);
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(place);
+            db.Entry(await db.Incidents.SingleAsync(i => i.Id == report.IncidentId)).Property(nameof(Incident.LocationId)).CurrentValue = place.Id;
+            db.Entry(await db.Names.SingleAsync(n => n.Id == kin)).Property(nameof(Name.PrimaryLocationId)).CurrentValue = place.Id;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand());
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, kin,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [report.IncidentId]));
+        var copyId = await Send(new CreateReleaseCopyCommand(request.Id, report.IncidentId, ReleaseCopies.Report));
+        const string written = "Trailer behind Alma Pseudovictim's shop, Austin";
+        async Task<string?> OnWorkbenchAsync() => (await Send(new GetReleaseCopyQuery(copyId)))!
+            .Sections.SelectMany(s => s.Elements).Single(e => e.Key == "incident.location").Value;
+        async Task<string?> OnReportAsync() => (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId)))
+            .People.Single(x => x.InvolvementId == involvement).Snapshot!.Address;
+
+        ActWith(NonHolder);
+        var masked = await OnWorkbenchAsync();
+        Assert.Equal(written.Length, masked!.Length);
+        Assert.DoesNotContain("Pseudovictim", masked);
+        Assert.StartsWith("Trailer behind ", masked);
+        Assert.Equal("Trailer behind [A.B.]'s shop, Austin", await OnReportAsync());
+
+        ActWith(Holder);
+        Assert.Equal(written, await OnWorkbenchAsync());
+        Assert.Equal(written, await OnReportAsync());
     }
 
     [Fact]
@@ -516,6 +590,60 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         Assert.Equal("Ask Alma Pseudovictim for her statement.",
             (await Send(new GetIncidentReviewQuery(report.IncidentId))).History.Single(h => h.Comments is not null).Comments);
         Assert.Contains(Rows(nameof(GetIncidentReviewQuery)), r => NamesPseudonym(r, report.PseudonymId));
+    }
+
+    [Fact]
+    public async Task Records_check_and_its_lists_show_the_description_and_the_notes_with_the_victim_replaced()
+    {
+        ActAs(UserA, AgencyA);
+        var report = await ReportAsync(open: false);
+        await using (var db = CreateDb())
+        {
+            string[] keys = [ConfigurationKeys.IncidentRequiredFields, ConfigurationKeys.ReportApprovalRequired];
+            await db.AgencyConfigurations.Where(c => c.AgencyId == AgencyA && keys.Contains(c.Key)).ExecuteDeleteAsync();
+            foreach (var (key, value) in new[]
+                     {
+                         (ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.None),
+                         (ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Incident),
+                         (ConfigurationKeys.RecordsReviewFrom, "2020-01-01"),
+                     })
+                db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, AgencyA, key, value));
+            await db.SaveChangesAsync();
+        }
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(report.IncidentId));
+        ActAs(UserB, AgencyA);
+        ActWith(Holder);
+        await Send(new ApproveIncidentReportCommand(report.IncidentId, reviewId));
+        // A third person checks it for Records: neither its writer nor its approver.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Holder);
+        var due = await Send(new GetIncidentRecordsCheckQuery(report.IncidentId));
+        await Send(new SendIncidentBackFromRecordsCommand(report.IncidentId, due.BasisUtc!.Value, "Ask Alma Pseudovictim for her statement.", due.Last?.Id));
+
+        // Its officer and a clerk, neither of whom holds the names: the read, both lists and the officer's own.
+        _audit.Clear();
+        ActWith(NonHolder);
+        var read = await Send(new GetIncidentRecordsCheckQuery(report.IncidentId));
+        Assert.Equal("Ask [A.B.] for her statement.", read.Last!.Note);
+        Assert.Equal("Ask [A.B.] for her statement.", Assert.Single(read.History).Note);
+        var listed = Assert.Single((await Send(new GetReportsForRecordsCheckQuery(RecordsCheckLists.WithOfficer))).Items);
+        Assert.Equal((Shown, "Ask [A.B.] for her statement."), (listed.Description, listed.LastNote));
+        ActAs(UserA, AgencyA);
+        ActWith(NonHolder);
+        var mine = Assert.Single((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
+        Assert.Equal((Shown, "Ask [A.B.] for her statement."), (mine.Description, mine.LastNote));
+
+        // Back with Records, the officer's words are screened too.
+        await Send(new AnswerRecordsCheckCommand(report.IncidentId, RecordsCheckAnswers.NothingToChange, "Alma Pseudovictim gave none.", read.Last.Id));
+        var answered = Assert.Single((await Send(new GetReportsForRecordsCheckQuery())).Items);
+        Assert.Equal((Shown, "[A.B.] gave none."), (answered.Description, answered.LastNote));
+        Assert.DoesNotContain(_audit.Entries, r => NamesPseudonym(r, report.PseudonymId));
+
+        // A holder sees the words as written, and the view is audited.
+        ActWith(Holder);
+        Assert.Equal("Ask Alma Pseudovictim for her statement.",
+            (await Send(new GetIncidentRecordsCheckQuery(report.IncidentId))).History.Single(h => h.Outcome == RecordsCheckOutcomes.SentBack).Note);
+        Assert.Contains(Rows(nameof(GetIncidentRecordsCheckQuery)), r => NamesPseudonym(r, report.PseudonymId));
     }
 
     [Fact]

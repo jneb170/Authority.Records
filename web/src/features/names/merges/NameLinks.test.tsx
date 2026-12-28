@@ -71,6 +71,20 @@ vi.mock('../../arrests/NewNameDialog', () => ({
     </button>
   ),
 }));
+// The organization search is the profile's (tested there): here a choice is one button.
+vi.mock('../profile/BusinessPicker', () => ({
+  BusinessPicker: ({ id, label, onChoose }: { id: string; label: string; onChoose: (o: unknown) => void }) => (
+    <button
+      id={id}
+      type="button"
+      onClick={() =>
+        onChoose({ id: 'org-2', name: 'Walmart Neighborhood Market', recordNumber: 10020, organizationType: null })
+      }
+    >
+      {label}
+    </button>
+  ),
+}));
 const { NameLinks } = await import('./NameLinks');
 const { emptyId } = await import('./mergesApi');
 
@@ -80,6 +94,7 @@ const arrest: NameLink = {
   description: 'Arrest 26-000123',
   url: '/app/arrests/by-number/10004',
   date: '2026-11-20T22:15:00',
+  isFixed: false,
 };
 const citation: NameLink = {
   recordType: 'Citation',
@@ -87,6 +102,7 @@ const citation: NameLink = {
   description: 'Citation C-1001',
   url: '/app/citations/by-number/10001',
   date: null,
+  isFixed: false,
 };
 const withheld: NameLink = {
   recordType: 'Withheld',
@@ -94,14 +110,15 @@ const withheld: NameLink = {
   description: 'Withheld: a record you may not see this person on',
   url: '',
   date: null,
+  isFixed: false,
 };
 
-function show() {
+function show({ isOrganization = false }: { isOrganization?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(client, 'invalidateQueries');
   const result = render(
     <QueryClientProvider client={client}>
-      <NameLinks nameId="n1" />
+      <NameLinks nameId="n1" isOrganization={isOrganization} />
     </QueryClientProvider>,
   );
   return { ...result, invalidate };
@@ -138,7 +155,10 @@ describe('NameLinks', () => {
     const { container } = show();
     const card = await screen.findByRole('region', { name: 'Linked records' });
     const [a, c, w] = (await within(card).findAllByRole('listitem')) as [HTMLElement, HTMLElement, HTMLElement];
-    expect(within(a).getByRole('link', { name: 'Arrest 26-000123' })).toHaveAttribute('href', '/app/arrests/by-number/10004');
+    expect(within(a).getByRole('link', { name: 'Arrest 26-000123' })).toHaveAttribute(
+      'href',
+      '/app/arrests/by-number/10004',
+    );
     expect(a).toHaveTextContent('11/20/2026');
     expect(within(a).getByRole('button', { name: 'Move to another name: Arrest 26-000123' })).toBeInTheDocument();
     expect(within(c).getByRole('link', { name: 'Citation C-1001' })).toHaveAttribute(
@@ -232,13 +252,14 @@ describe('NameLinks', () => {
     expect(proceed).not.toHaveBeenCalled();
   });
 
-  it('says a protection order or warrant move needs that area’s write permission instead of offering it', async () => {
+  it('says a protection order, warrant or field contact move needs that area’s write permission instead of offering it', async () => {
     const order: NameLink = {
       recordType: 'ProtectionOrderParty',
       recordId: 'p1',
       description: 'Restrained person on protection order 50001',
       url: '/app/protection-orders/p1',
       date: null,
+      isFixed: false,
     };
     const warrant: NameLink = {
       recordType: 'WarrantSubject',
@@ -246,18 +267,78 @@ describe('NameLinks', () => {
       description: 'Wanted person on warrant 60001',
       url: '/app/warrants/w1',
       date: null,
+      isFixed: false,
     };
-    links = [order, warrant];
+    const contact: NameLink = {
+      recordType: 'FieldContactPerson',
+      recordId: 'f1',
+      description: 'Driver on field contact 70001',
+      url: '/app/field-contacts/by-number/70001',
+      date: null,
+      isFixed: false,
+    };
+    links = [order, warrant, contact];
     const { unmount } = show();
-    const [o, w] = (await screen.findAllByRole('listitem')) as [HTMLElement, HTMLElement];
+    const [o, w, c] = (await screen.findAllByRole('listitem')) as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(o).queryByRole('button')).toBeNull();
     expect(o).toHaveTextContent('Moving it to another name needs permission to change protection orders.');
     expect(within(w).queryByRole('button')).toBeNull();
     expect(w).toHaveTextContent('Moving it to another name needs permission to change warrants.');
+    expect(within(c).getByRole('link')).toHaveAttribute('href', '/app/field-contacts/by-number/70001');
+    expect(within(c).queryByRole('button')).toBeNull();
+    expect(c).toHaveTextContent('Driver on field contact 70001');
+    expect(c).toHaveTextContent('Moving it to another name needs permission to change field contacts.');
     unmount();
-    user.permissions = [...user.permissions, 'protection-order.write', 'warrant.write'];
+    user.permissions = [...user.permissions, 'protection-order.write', 'warrant.write', 'fieldcontact.write'];
     show();
-    expect(await screen.findAllByRole('button', { name: /^Move to another name: / })).toHaveLength(2);
+    expect(await screen.findAllByRole('button', { name: /^Move to another name: / })).toHaveLength(3);
+  });
+
+  it('links whom evidence goes back to with the request, and moves it with custody', async () => {
+    links = [
+      {
+        recordType: 'EvidenceRecipient',
+        recordId: 'd1',
+        description: 'Recipient on evidence disposition request 90001',
+        url: '/app/evidence/dispositions/d1',
+        date: null,
+        isFixed: false,
+      },
+    ];
+    const { unmount } = show();
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent('Recipient on evidence disposition request 90001');
+    expect(within(row).getByRole('link')).toHaveAttribute('href', '/app/evidence/dispositions/d1');
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(row).toHaveTextContent(
+      'Moving it to another name needs permission to change evidence disposition requests.',
+    );
+    unmount();
+    user.permissions = [...user.permissions, 'evidence.custody'];
+    show();
+    expect(
+      await screen.findByRole('button', {
+        name: 'Move to another name: Recipient on evidence disposition request 90001',
+      }),
+    ).toBeVisible();
+  });
+
+  it('offers no move of a request that is done, which the server refuses whoever asks', async () => {
+    user.permissions = [...user.permissions, 'evidence.custody'];
+    links = [
+      {
+        recordType: 'EvidenceRecipient',
+        recordId: 'd1',
+        description: 'Recipient on evidence disposition request 90001',
+        url: '/app/evidence/dispositions/d1',
+        date: null,
+        isFixed: true,
+      },
+    ];
+    show();
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent('It says what was asked and done, so it can no longer be moved to another name.');
+    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   it("shows the domain's refusal of the name chosen beside the form, and a validation refusal naming no field", async () => {
@@ -329,5 +410,31 @@ describe('NameLinks', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('form')).toBeNull();
     expect(reads).toBe(1);
+  });
+
+  it("moves an organization's NIBRS victim link only to another organization, and offers no new person", async () => {
+    const victim: NameLink = {
+      recordType: 'IncidentVictim',
+      recordId: 'v1',
+      description: 'NIBRS victim 001 on incident 26-004512',
+      url: '/app/incidents/by-number/10003#sec-nibrs',
+      date: null,
+      isFixed: false,
+    };
+    links = [victim, citation];
+    relinkNameRecord.mockResolvedValue({ toRecordNumber: 10020 });
+    show({ isOrganization: true });
+    const form = await openMove(/^Move to another name: NIBRS victim/);
+    expect(within(form).queryByRole('button', { name: 'New name…' })).toBeNull();
+    await userEvent.click(within(form).getByRole('button', { name: 'Move to (an organization in the name index)' }));
+    expect(form).toHaveTextContent('Move to: Walmart Neighborhood Market · No. 10020');
+    await userEvent.type(within(form).getByRole('textbox', { name: /Reason/ }), 'The other store.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(relinkNameRecord).toHaveBeenCalledWith(victim, 'n1', 'org-2', 'The other store.');
+    await screen.findByText('NIBRS victim 001 on incident 26-004512 now points at name No. 10020.');
+
+    // Its other links keep the name search they had.
+    const other = await openMove(/^Move to another name: Citation/);
+    expect(within(other).getByRole('button', { name: 'Move to (a person in the name index)' })).toBeInTheDocument();
   });
 });

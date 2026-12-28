@@ -50,6 +50,11 @@ public sealed class NameMergeTests
         Assert.Equal(survivor.Id, merge.SurvivorNameId);
         Assert.Equal(retired.Id, merge.RetiredNameId);
         Assert.Equal("SAME_SID", merge.EvidenceCodes);
+
+        // A court order removed a detail one of the names had (roadmap 1.20): why they were merged is kept in the reviewer's words alone.
+        var events = merge.DomainEvents.Count;
+        merge.ForgetEvidence();
+        Assert.Equal((string.Empty, "Same SID and date of birth", events), (merge.EvidenceCodes, merge.Reason, merge.DomainEvents.Count));
     }
 
     [Fact]
@@ -200,6 +205,15 @@ public sealed class NameMergeTests
     {
         var ex = Assert.Throws<DomainException>(() => Merge(Business("Acme"), Business("Acme Inc"), NameMergeFields.DateOfBirth));
         Assert.Equal("name.merge.field", ex.Code);
+    }
+
+    // Roadmap 1.11, D17: whoever merges is never told that another agency has evidence to give back to the person.
+    [Fact]
+    public void WhomEvidenceGoesBackTo_IsRecordedAndNeverCounted()
+    {
+        Assert.True(NameMergeEntryKinds.IsSupported(NameMergeEntryKinds.EvidenceRecipient));
+        Assert.False(NameMergeEntryKinds.IsCounted(NameMergeEntryKinds.EvidenceRecipient));
+        Assert.DoesNotContain(NameMergeEntryKinds.EvidenceRecipient, NameMergeEntryKinds.ReportLinks);
     }
 
     // Roadmap 1.13, D14: an organization's type and closed date are merge fields of an organization only.

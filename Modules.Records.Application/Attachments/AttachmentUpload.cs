@@ -51,10 +51,17 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
     /// <summary>
     /// What the file's bytes are (<see cref="RecordFileTypes.CheckAsync"/>, D9), read once: the validator asks first and the
     /// handler takes the kind and content type it stores from the same answer, so a large PDF is read in full once. The
-    /// buffered file never changes, so the answer holds for the life of the upload.
+    /// buffered file never changes, so the answer holds for the life of the upload, unless it was only that the agency did
+    /// not take the kind and its setting has changed since.
     /// </summary>
-    internal async Task<RecordFileCheck> CheckAsync(CancellationToken cancellationToken) =>
-        _check ??= await RecordFileTypes.CheckAsync(OpenContent(), cancellationToken);
+    /// <param name="kinds">The kinds the agency takes: a PDF or an office document is not read in full where its kind is not one.</param>
+    /// <param name="cancellationToken">Stops the reading.</param>
+    internal async Task<RecordFileCheck> CheckAsync(IReadOnlyCollection<string> kinds, CancellationToken cancellationToken)
+    {
+        if (_check is null || _check.Refusal == RecordFileRefusal.KindNotTaken && kinds.Contains(_check.Kind!))
+            _check = await RecordFileTypes.CheckAsync(OpenContent(), kinds, cancellationToken);
+        return _check;
+    }
 
     /// <summary>
     /// Copies <paramref name="source"/>, from its current position, to a new file in <paramref name="directory"/>, hashing it
@@ -73,14 +80,14 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
 
-        CreateOwnerOnlyDirectory(Path.GetFullPath(directory));
+        OwnerOnlyFiles.CreateDirectory(Path.GetFullPath(directory));
         var path = Path.Combine(Path.GetFullPath(directory), $"upload-{Guid.NewGuid():N}");
         var completed = false;
         try
         {
             long length = 0;
             string sha256;
-            await using (var file = new FileStream(path, NewOwnerOnlyFile()))
+            await using (var file = new FileStream(path, OwnerOnlyFiles.New()))
             using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
                 var buffer = new byte[CopyBufferBytes];
@@ -134,44 +141,6 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
     {
         await _content.DisposeAsync();
         TryDelete(_path);
-    }
-
-    /// <summary>
-    /// Creates the buffer's directory, and each missing parent, that the app's user alone can list and enter (0700): the
-    /// mode given to <see cref="Directory.CreateDirectory(string, UnixFileMode)"/> reaches only the last directory it makes.
-    /// </summary>
-    private static void CreateOwnerOnlyDirectory(string directory)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(directory);
-            return;
-        }
-
-        if (Directory.Exists(directory))
-            return;
-        if (Path.GetDirectoryName(directory) is { } parent)
-            CreateOwnerOnlyDirectory(parent);
-        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
-
-    /// <summary>
-    /// Options for a new file only its owner may read (0600 outside Windows): an upload is criminal justice information
-    /// before anything has checked it.
-    /// </summary>
-    private static FileStreamOptions NewOwnerOnlyFile()
-    {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous,
-            BufferSize = CopyBufferBytes,
-        };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return options;
     }
 
     private static void TryDelete(string path)

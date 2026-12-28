@@ -13,7 +13,8 @@ namespace Modules.Records.Application.Roles.Queries.GetSeparationRuleUsers;
 /// <summary>
 /// The agency's active users in conflict under one rule that keeps permissions apart (roadmap 1.3 PR 7c;
 /// <c>GET /api/v1/separation-rules/{id}/users</c>): <see cref="SeparationRules.UserAdminRestricted"/>, or one of the agency's
-/// pairs by its id, a page at a time, by name then id, each with their roles and what they hold of each side. Empty while the
+/// pairs by its id, a page at a time, by name then id, each with their roles and what they hold of each side; those who will be by a
+/// role assigned from a later day too, with that day (roadmap 1.3R PR 5b). Empty while the
 /// rule is off. Users are those of <see cref="IUserDirectory"/>: the demo visitor accounts and the shared demo sign-in account
 /// are left out. Every user on the page is named in the audit row.
 /// </summary>
@@ -26,13 +27,15 @@ public sealed record GetSeparationRuleUsersQuery(
 
 /// <summary>
 /// A user in conflict. <see cref="DisplayName"/> is "User without a name" for a user with no name set when the caller does
-/// not hold <c>admin.users</c>, which alone shows emails. <see cref="Roles"/> are their roles in <see cref="RoleNames.All"/>
-/// order; <see cref="SideA"/> and <see cref="SideB"/> what those hold of each side.
+/// not hold <c>admin.users</c>, which alone shows emails. <see cref="From"/> is the day the conflict begins, a later one than today;
+/// null when they are in it now. <see cref="Roles"/> are the keys of the roles they hold that day, in
+/// <see cref="IAgencyRolePermissions.ActiveRoles"/> order; <see cref="SideA"/> and <see cref="SideB"/> what those hold of each side.
 /// </summary>
 public sealed record SeparationUserConflictDto(
     Guid UserId,
     string DisplayName,
     bool HasHomeAgency,
+    DateOnly? From,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> SideA,
     IReadOnlyList<string> SideB) : IAuditSubject
@@ -56,6 +59,7 @@ public sealed class GetSeparationRuleUsersHandler(
     ISeparationOfDuties separation,
     IAgencyRolePermissions roles,
     IUserDirectory users,
+    IUserOrganization organization,
     ICurrentUserContext currentUser) : IRequestHandler<GetSeparationRuleUsersQuery, PagedResult<SeparationUserConflictDto>>
 {
     /// <summary>The answer for a pair the agency does not have (404).</summary>
@@ -69,11 +73,12 @@ public sealed class GetSeparationRuleUsersHandler(
             ?? throw new InvalidOperationException(NotFound);
 
         var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
+        var today = organization.TodayIn(agencyId);
         var inConflict = rule.Mode == SeparationModes.Off
             ? []
-            : SeparationConflictReading.Users(rule, agencyId, roles, await SeparationConflictReading.UsersAsync(users, tenant, cancellationToken))
+            : SeparationConflictReading.Users(rule, agencyId, roles, await SeparationConflictReading.UsersAsync(users, tenant, cancellationToken), today)
                 .Select(x => new SeparationUserConflictDto(
-                    x.User.UserId, OrganizationDtos.ShownName(x.User, managesUsers), x.User.HasHomeAgency, x.User.Roles, x.A, x.B))
+                    x.User.UserId, OrganizationDtos.ShownName(x.User, managesUsers), x.User.HasHomeAgency, x.From > today ? x.From : null, x.Roles, x.A, x.B))
                 .OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(u => u.UserId)
                 .ToList();

@@ -14,6 +14,7 @@ const areas: Record<string, { path?: string; label: string }> = {
   Vehicle: { path: 'vehicles', label: 'Vehicle' },
   ProtectionOrder: { path: 'protection-orders', label: 'Protection order' },
   Warrant: { path: 'warrants', label: 'Warrant' },
+  FieldContact: { path: 'field-contacts', label: 'Field contact' },
 };
 
 /** The record's screen, by its id; home for a type this page does not know, rather than a broken link. */
@@ -29,6 +30,11 @@ export function hasRecordScreen(recordType: string): boolean {
 
 export function recordTypeLabel(recordType: string): string {
   return areas[recordType]?.label ?? recordType;
+}
+
+/** What the user last did to it, in words; a draft started for them from a dispatch call (1G.0, D17) is not their action yet. */
+export function activityLabel(activity: string): string {
+  return activity === 'FromCall' ? 'Started from a dispatch call' : activity;
 }
 
 /** A report's review in words, where it waits on someone; null where there is nothing to say. */

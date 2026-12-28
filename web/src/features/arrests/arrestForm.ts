@@ -2,23 +2,20 @@
 // UpdateArrestRequest (Documents/specs/web-arrests.md, "Record", "Arrestee snapshot", "Times"). The server stays the
 // authority; each rule names what it mirrors. Values are flat (the snapshot's fields are prefixed `s`), so the error
 // summary lists every one of them.
+import { yesNoText, yesNoValue } from '../../components/ChoiceField';
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import { heightError, heightInches, heightText } from '../../components/typedHeight';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
+import { lengthShown } from '../locations/sections/rules';
 import type { Arrest, NameSnapshot, NameSnapshotRequest, UpdateArrestRequest } from './api';
 import type { ReconciledLinks } from './links';
+import { AmbiguousChoice, whichTimeOptions } from '../../time/enteredTime';
 import { toWallInput, wallClockParts } from './wallClock';
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
 
-/** AmbiguousTimeChoice: 1 the first of the two times (daylight), 0 the second (standard). */
-export const AmbiguousChoice = { daylight: 1, standard: 0 } as const;
-
-export const arrestedAtChoices = [
-  { id: 'earlier', label: 'The first one (daylight time)' },
-  { id: 'later', label: 'The second one (standard time)' },
-];
+export { AmbiguousChoice, whichTimeOptions as arrestedAtChoices };
 
 const max = (n: number) => z.string().max(n, `Must be ${n} characters or fewer.`);
 
@@ -37,6 +34,7 @@ export const snapshotShape = {
   sDateOfBirth: z.string(),
   sSexId: z.string(),
   sRaceId: z.string(),
+  sEthnicityId: z.string(),
   sIsCitizen: z.enum(['yes', 'no']),
   sDeceasedDate: z.string(),
   sHeight: z.string(),
@@ -82,6 +80,10 @@ const snapshotWidths: Partial<Record<keyof typeof snapshotShape, number>> = {
   sSecondaryAddress: 500,
 };
 
+/** An address is shown without the name of a protected person who lives there, and is sent back as it was shown. */
+const lengthOf = (field: SnapshotField, value: string) =>
+  field === 'sPrimaryAddress' || field === 'sSecondaryAddress' ? lengthShown(value) : value.length;
+
 export type SnapshotField = keyof typeof snapshotShape;
 /** The snapshot's values in a form (the arrest's, and the citation's defendant: citationForm.ts). */
 export type SnapshotValues = z.infer<z.ZodObject<typeof snapshotShape>>;
@@ -97,6 +99,7 @@ export const blankSnapshot = {
   sDateOfBirth: '',
   sSexId: '',
   sRaceId: '',
+  sEthnicityId: '',
   sIsCitizen: 'no',
   sDeceasedDate: '',
   sHeight: '',
@@ -160,6 +163,8 @@ export const arrestFormSchema = (ctx: FormContext) =>
       locationId: z.string(),
       arrestedAt: z.string(),
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
+      /** From a motor vehicle stop (1.17, A5): 'yes', 'no' or '' while not answered. */
+      fromMotorVehicleStop: z.string(),
       ...snapshotShape,
     })
     .superRefine((v, ctx2) => {
@@ -214,7 +219,7 @@ export function snapshotRules(v: SnapshotValues, ctx: z.RefinementCtx) {
   // "At Time Of last or business name is required".
   if (!v.sLastOrBusinessName.trim()) issue('sLastOrBusinessName', 'Enter the last or business name.');
   for (const [field, width] of Object.entries(snapshotWidths) as [SnapshotField, number][])
-    if (String(v[field]).length > width) issue(field, `Must be ${width} characters or fewer.`);
+    if (lengthOf(field, String(v[field])) > width) issue(field, `Must be ${width} characters or fewer.`);
   // InclusiveBetween(1, 120) and (1, 1000); the height typed as 510, 5-10, 5'10" or 70 (components/typedHeight.ts).
   const height = heightError(v.sHeight);
   if (height) issue('sHeight', height);
@@ -244,6 +249,7 @@ export const snapshotLabels: Record<SnapshotField, string> = {
   sDateOfBirth: 'Date of birth',
   sSexId: 'Sex',
   sRaceId: 'Race',
+  sEthnicityId: 'Ethnicity',
   sIsCitizen: 'US citizen',
   sDeceasedDate: 'Deceased date',
   sHeight: 'Height',
@@ -272,6 +278,7 @@ export const arrestLabels: Record<keyof ArrestFormValues, string> = {
   locationId: 'Location',
   arrestedAt: 'Arrested at',
   arrestedAtChoice: 'Which time',
+  fromMotorVehicleStop: 'From a motor vehicle stop',
   ...snapshotLabels,
 };
 
@@ -289,6 +296,7 @@ export const snapshotServerFields: Record<string, SnapshotField> = {
   dateofbirth: 'sDateOfBirth',
   sexid: 'sSexId',
   raceid: 'sRaceId',
+  ethnicityid: 'sEthnicityId',
   iscitizen: 'sIsCitizen',
   deceaseddate: 'sDeceasedDate',
   heightinches: 'sHeight',
@@ -313,6 +321,7 @@ export const arrestServerFields: Record<string, keyof ArrestFormValues> = {
   arresttypeid: 'arrestTypeId',
   arrestedat: 'arrestedAt',
   arrestedatchoice: 'arrestedAtChoice',
+  frommotorvehiclestop: 'fromMotorVehicleStop',
   ...snapshotServerFields,
 };
 
@@ -327,6 +336,7 @@ export function arrestValues(arrest: Arrest, zone: string): ArrestFormValues {
     // A date-only arrest starts empty, so a date is never saved with a midnight nobody entered.
     arrestedAt: arrest.arrestedAtTimeUnknown ? '' : toWallInput(arrest.arrestedAt),
     arrestedAtChoice: storedChoice(arrest, zone),
+    fromMotorVehicleStop: yesNoText(arrest.fromMotorVehicleStop),
     ...snapshotValues(arrest.atTimeOfName),
   };
 }
@@ -344,6 +354,7 @@ export function snapshotValues(stored: NameSnapshot | null | undefined): Snapsho
     sDateOfBirth: calendar(s.dateOfBirth),
     sSexId: s.sexId ?? '',
     sRaceId: s.raceId ?? '',
+    sEthnicityId: s.ethnicityId ?? '',
     sIsCitizen: s.isCitizen ? 'yes' : 'no',
     sDeceasedDate: calendar(s.deceasedDate),
     sHeight: heightText(s.heightInches),
@@ -403,8 +414,8 @@ export type BuiltSave = { kind: 'ok'; body: UpdateArrestRequest } | SaveBlock;
  * - The snapshot: untouched, it is left out, so the server keeps it (SaveArrestPageHandler). Edited, every field goes,
  *   the untouched ones as `latest` has them; the SSN goes back as the mask (the stored number is kept for the same
  *   arrestee) or as typed. When `latest` names another arrestee than the one the user started from, nothing is sent.
- * - The links: the staged arrestee, primary and incident changes (links.ts), reconciled with the newest read; no charge
- *   changes yet.
+ * - The links: the staged arrestee, primary and incident changes (links.ts), reconciled with the newest read, and the
+ *   whole list of charges when it was changed (null leaves it).
  */
 export function toUpdateRequest(
   values: ArrestFormValues,
@@ -465,8 +476,8 @@ export function toUpdateRequest(
       primaryIncidentId: links ? links.primaryIncidentId : (latest.primaryIncidentId ?? null),
       incidentIdsToAdd: links?.incidentIdsToAdd ?? [],
       incidentIdsToRemove: links?.incidentIdsToRemove ?? [],
-      chargeIdsToAdd: links?.chargeIdsToAdd ?? [],
-      chargeIdsToRemove: links?.chargeIdsToRemove ?? [],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
       atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
       // Record versions (#278, "Record versions" in the http-api-conventions skill).
       expectedVersion,
@@ -476,6 +487,10 @@ export function toUpdateRequest(
       refreshAtTimeOfName: refresh,
       // Post-MVP item 1: null keeps the arrest's officers; the screen sends its staged officers in their place.
       officers: null,
+      // Null keeps the arrest's answer.
+      fromMotorVehicleStop: changed('fromMotorVehicleStop') ? yesNoValue(values.fromMotorVehicleStop) : null,
+      // Arrest to court, D2: the whole ordered list, never the ids beside it; null keeps the lines as they are.
+      charges: links?.charges ?? null,
     } satisfies Required<UpdateArrestRequest>,
   };
 }
@@ -532,6 +547,7 @@ export function toSnapshotRequest(
     dateOfBirth: day('sDateOfBirth', stored?.dateOfBirth),
     sexId: id('sSexId', stored?.sexId),
     raceId: id('sRaceId', stored?.raceId),
+    ethnicityId: id('sEthnicityId', stored?.ethnicityId),
     isCitizen: changed('sIsCitizen') ? values.sIsCitizen === 'yes' : Boolean(stored?.isCitizen),
     deceasedDate: day('sDeceasedDate', stored?.deceasedDate),
     heightInches: changed('sHeight') ? heightInches(values.sHeight) : (stored?.heightInches ?? null),

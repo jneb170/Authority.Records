@@ -7,6 +7,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Common.Extensions;
 
@@ -119,9 +120,16 @@ public sealed class GetPropertyItemsPageHandler
                 .Where(x => x.OwnerNameId == owner && readable.Contains(x.OwnerType))
                 .WhereRestrictionsAllow(access, x => x.OwnerId)
                 .WhereInReadScope(access, x => x.OwnerType, x => x.OwnerId)
-                .WhereNameAllows(access, x => x.OwnerNameId!.Value)
-                .Select(x => x.PropertyItemId);
-            query = query.Where(r => owned.Contains(r.Id));
+                .WhereNameAllows(access, x => x.OwnerNameId!.Value);
+            // Nor a report that shows this owner to the caller by a pseudonym (roadmap 1.27; the owner's ruling of 23 December 2026 on a
+            // victim's vehicle): what it lists of theirs, found by their name, would say who the pseudonym is.
+            var reports = (await owned.Select(x => new { x.OwnerType, x.OwnerId }).Distinct().ToListAsync(cancellationToken)).Select(x => (x.OwnerType, x.OwnerId));
+            var hiding = (await ScreenPseudonyms.ReportsHidingPersonAsync(_dbContext, _currentUser, owner, reports, cancellationToken))
+                .Select(x => x.OwnerId).ToList();
+            if (hiding.Count > 0)
+                owned = owned.Where(x => !hiding.Contains(x.OwnerId));
+            var items = owned.Select(x => x.PropertyItemId);
+            query = query.Where(r => items.Contains(r.Id));
         }
 
         var (rows, totalCount, page) = await Sort(query, request.SortField, request.SortDescending)

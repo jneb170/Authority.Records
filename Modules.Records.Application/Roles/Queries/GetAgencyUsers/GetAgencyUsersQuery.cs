@@ -23,8 +23,9 @@ public sealed record GetAgencyUsersQuery(int PageNumber = 1, int PageSize = List
     : IRequest<PagedResult<AgencyDirectoryUserDto>>;
 
 /// <summary>
-/// One user of the agency. <see cref="Roles"/> are their roles, in <see cref="RoleNames.All"/> order (a role is global to the
-/// user; what it grants is the agency's). <see cref="HasHomeAgency"/> is false for a member with no home agency of their own
+/// One user of the agency. <see cref="Roles"/> are the keys of the roles they hold in it today, in
+/// <see cref="IAgencyRolePermissions.ActiveRoles"/> order; <see cref="HeldRoles"/> every way they hold one today or from a later day,
+/// with its days (roadmap 1.3R PR 5b). <see cref="HasHomeAgency"/> is false for a member with no home agency of their own
 /// (a jurisdiction admin), whom only Super users manage. <see cref="PrimaryUnitId"/> is the unit of their primary assignment
 /// today in the agency's time zone, null when they have none.
 /// </summary>
@@ -35,6 +36,7 @@ public sealed record AgencyDirectoryUserDto(
     bool IsActive,
     bool HasHomeAgency,
     IReadOnlyList<string> Roles,
+    IReadOnlyList<HeldRoleDto> HeldRoles,
     Guid? PrimaryUnitId,
     string? PrimaryUnitName) : IAuditSubject
 {
@@ -47,7 +49,7 @@ public sealed class GetAgencyUsersQueryValidator : AbstractValidator<GetAgencyUs
 }
 
 public sealed class GetAgencyUsersHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IUserDirectory users, IUserOrganization organization)
+    IApplicationDbContext db, ITenantProvider tenant, IUserDirectory users, IAgencyRolePermissions roles, IUserOrganization organization)
     : IRequestHandler<GetAgencyUsersQuery, PagedResult<AgencyDirectoryUserDto>>
 {
     public async Task<PagedResult<AgencyDirectoryUserDto>> Handle(GetAgencyUsersQuery request, CancellationToken cancellationToken)
@@ -71,7 +73,7 @@ public sealed class GetAgencyUsersHandler(
             var primary = organization.For(agencyId, u.UserId).PrimaryUnitId;
             // admin.users shows emails (the Users screen does), so a user without a name is listed by the directory's fallback.
             return new AgencyDirectoryUserDto(u.UserId, u.DisplayName, u.Email, u.IsActive, u.HasHomeAgency, u.Roles,
-                primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null);
+                UserAccessReading.RolesOf(roles, agencyId, u), primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null);
         }).ToList();
         return new PagedResult<AgencyDirectoryUserDto>(items, all.Count, page, request.PageSize);
     }

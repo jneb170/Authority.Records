@@ -1,6 +1,6 @@
-// Files on a record (roadmap 1.8): the owner's list and upload (/{owners}/{id}/attachments, for incidents, arrests,
-// citations and cases in the first half, A1) and every other step by the attachment's id (/attachments/{id}). The
-// server decides who sees, adds, labels, removes and restores a file, and which are withheld (D10, D12); the shared
+// Files on a record (roadmap 1.8): the owner's list and upload (/{owners}/{id}/attachments, for the four reports and,
+// since PR 4c, the four index records) and every other step by the attachment's id (/attachments/{id}). The server
+// decides who sees, adds, labels, removes, restores and clears a file, and which are withheld (D10, D12, D13); the shared
 // section (components/AttachmentsSection.tsx) only offers what the owner says it may and shows the server's refusal.
 import { queryOptions } from '@tanstack/react-query';
 import { api, postFormWithProgress, unwrap, type UploadProgress } from './client';
@@ -11,8 +11,9 @@ export type Attachment = components['schemas']['AttachmentDto'];
 export type AttachmentList = components['schemas']['AttachmentListDto'];
 export type UpdateAttachmentRequest = components['schemas']['UpdateAttachmentRequest'];
 
-/** The record types that take files, as their routes name them (A1: the four reports; names and the rest with PR 4c). */
-export type AttachmentOwnerRoute = 'incidents' | 'arrests' | 'citations' | 'cases';
+/** The record types that take files, as their routes name them: the four reports, then the four index records (PR 4c). */
+export type AttachmentOwnerRoute =
+  'incidents' | 'arrests' | 'citations' | 'cases' | 'names' | 'locations' | 'property' | 'vehicles';
 
 export const attachmentKeys = {
   all: ['attachments'] as const,
@@ -43,6 +44,14 @@ function listRoute(route: AttachmentOwnerRoute, id: string, includeRemoved: bool
       return api.GET('/api/v1/citations/{id}/attachments', { params, signal });
     case 'cases':
       return api.GET('/api/v1/cases/{id}/attachments', { params, signal });
+    case 'names':
+      return api.GET('/api/v1/names/{id}/attachments', { params, signal });
+    case 'locations':
+      return api.GET('/api/v1/locations/{id}/attachments', { params, signal });
+    case 'property':
+      return api.GET('/api/v1/property/{id}/attachments', { params, signal });
+    case 'vehicles':
+      return api.GET('/api/v1/vehicles/{id}/attachments', { params, signal });
   }
 }
 
@@ -72,11 +81,7 @@ export function uploadAttachment(
   if (fields.description) form.append('description', fields.description);
   if (fields.takenAt) form.append('takenAt', fields.takenAt);
   form.append('file', fields.file, fields.file.name);
-  return postFormWithProgress<Attachment>(
-    `/api/v1/${route}/${encodeURIComponent(id)}/attachments`,
-    form,
-    options,
-  );
+  return postFormWithProgress<Attachment>(`/api/v1/${route}/${encodeURIComponent(id)}/attachments`, form, options);
 }
 
 /** Saves the file's label (D7): every detail is sent, a description or time left empty is cleared. */
@@ -89,6 +94,28 @@ export const removeAttachment = (id: string, reason: string) =>
 
 export const restoreAttachment = (id: string) =>
   unwrap(() => api.POST('/api/v1/attachments/{id}/restore', { params: { path: { id } } }));
+
+/**
+ * Confirms that a report's file neither names nor shows a protected victim (D13), so users without records.pseudonym see
+ * it. `pseudonymsRecordedUpToUtc` and `version` are the file's values as the holder saw them: a pseudonym recorded since
+ * refuses the clearing (`attachment.clear.changed`), and so does a change to the file (`concurrency`).
+ */
+export const clearAttachment = (id: string, pseudonymsRecordedUpToUtc: string, version: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/attachments/{id}/clear-protected-names', {
+      params: { path: { id } },
+      body: {
+        pseudonymsRecordedUpToUtc: `${pseudonymsRecordedUpToUtc.replace(/Z$/, '')}Z`,
+        expectedVersion: version,
+      },
+    }),
+  );
+
+/** Withdraws a file's clearance, with the reason (D13): it is withheld again wherever a pseudonym is in force. */
+export const unclearAttachment = (id: string, reason: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/attachments/{id}/unclear-protected-names', { params: { path: { id } }, body: { reason } }),
+  );
 
 /**
  * An image's bytes for the preview (GET /attachments/{id}/content, D17): read through the client, so the page's agency
@@ -112,22 +139,52 @@ export const downloadAttachment = (id: string, fallbackName: string): Promise<Do
 export const attachmentKindTypes: Record<string, { label: string; types: readonly string[] }> = {
   Image: { label: 'images', types: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/tiff'] },
   Pdf: { label: 'PDFs', types: ['application/pdf'] },
+  OfficeDocument: {
+    label: 'Word and Excel documents',
+    types: [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ],
+  },
+  Text: { label: 'plain text files', types: ['text/plain', 'text/csv'] },
+  // Browsers and phones differ in what they call each.
+  Audio: {
+    label: 'sound recordings',
+    types: ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/vnd.wave', 'audio/mp4', 'audio/x-m4a'],
+  },
 };
 
-/** Content types the browser may also report for a kind's files, never offered in the picker. */
-const otherKindTypes: Record<string, readonly string[]> = { Image: ['image/heic', 'image/heif'] };
+/**
+ * Content types the browser may also report for a kind's files, never offered in the picker: the server takes them, or
+ * says what to do about them (an older Office file, or one with macros). Windows with Excel on it reports a CSV file, which
+ * is text, as a workbook. Every `text/` type may be a text file (`kindsOfType`).
+ */
+const otherKindTypes: Record<string, readonly string[]> = {
+  Image: ['image/heic', 'image/heif'],
+  OfficeDocument: [
+    'application/msword',
+    'application/vnd.ms-excel',
+    'application/vnd.ms-word.document.macroenabled.12',
+    'application/vnd.ms-excel.sheet.macroenabled.12',
+  ],
+  Text: ['application/json', 'application/vnd.ms-excel'],
+  Audio: ['audio/mp4a-latm'],
+};
 
 /** The types the picker offers for the agency's kinds (`attachmentFileKinds`), in the kinds' order. */
 export function pickerTypes(kinds: readonly string[]): string[] {
   return kinds.flatMap((k) => attachmentKindTypes[k]?.types ?? []);
 }
 
-/** The kind a content type the browser reported belongs to, or undefined for one no kind has (or none reported). */
-export function kindOfType(type: string): string | undefined {
+/** The kinds a content type the browser reported may be, or none. */
+export function kindsOfType(type: string): string[] {
   const t = type.toLowerCase();
-  for (const [kind, { types }] of Object.entries(attachmentKindTypes))
-    if (types.includes(t) || (otherKindTypes[kind] ?? []).includes(t)) return kind;
-  return undefined;
+  return Object.entries(attachmentKindTypes)
+    .filter(
+      ([kind, { types }]) =>
+        types.includes(t) || (otherKindTypes[kind] ?? []).includes(t) || (kind === 'Text' && t.startsWith('text/')),
+    )
+    .map(([kind]) => kind);
 }
 
 /** Content types the content route serves inline (D17): only these are previewed; every other file is downloaded. */

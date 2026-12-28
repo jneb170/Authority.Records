@@ -857,7 +857,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     /// <summary>
     /// An organization cannot become a person while it holds a type, a closed date, an organization identifier or a contact,
     /// which a person record would hide or refuse (roadmap 1.13, D2, D8, D11). The caller loads the identifiers and contacts
-    /// when the type changes. Its victim links add their own refusal (PR 6).
+    /// when the type changes. Its links as a NIBRS victim are refused by the name's save, which reads the incidents (PR 6).
     /// </summary>
     /// <param name="organizationIdentifierTypeIds">The jurisdiction's identifier type items that are an organization's
     /// (<see cref="OrganizationIdentifierTypes"/>), with this name's identifiers loaded; null when the caller checks none.</param>

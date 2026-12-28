@@ -18,9 +18,11 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { StatusBadge } from '../../components/StatusBadge';
-import { SelectField, TextField } from '../../components/fields';
+import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import { formatWallClock } from '../../time/wallClock';
 import {
   CitationSort,
@@ -35,6 +37,7 @@ import {
   type IssuedFilter,
 } from './api';
 import { descriptionMaxLength, issuedOptions } from './listSearch';
+import { useAsksOfStops } from '../field-contacts/StopQuestion';
 import styles from './citations.module.css';
 
 /** How long typing pauses before the description search applies, as the classic list's Debouncer.TypingPause. */
@@ -51,6 +54,7 @@ const searchText = (text: string) => text.trim() || undefined;
 
 export function CitationListScreen({ params }: { params: CitationListParams }) {
   const navigate = useNavigate({ from: '/citations' });
+  const { hidden, everything } = useRecordList('citations');
   const user = useCurrentUser();
   const description = useRouterState({ select: (s) => s.location.state.citationDescription });
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -73,7 +77,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
    * A change of the URL's filters, sort or page, with the description the new entry's state holds. No default for
    * `desc`: an explicit undefined (Clear) must remove the description, and a default parameter would put it back.
    */
-  const update = (change: Partial<CitationListParams>, desc: string | undefined, replace = false) =>
+  const update = (change: Partial<CitationListParams> & Everything, desc: string | undefined, replace = false) =>
     void navigate({
       search: (prev: Partial<CitationListParams>) => ({ ...prev, ...change }),
       state: (prev) => ({ ...prev, citationDescription: desc }),
@@ -89,6 +93,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 6.5,
       sortKey: CitationSort.recordNumber,
       isRowHeader: true,
       phone: 'title',
@@ -97,6 +102,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'citationNum',
       header: 'Citation #',
+      width: 9,
       sortKey: CitationSort.citationNum,
       cell: (c) => (c.citationNum ? <span className={styles.mono}>{c.citationNum}</span> : '—'),
     },
@@ -105,6 +111,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
           {
             id: 'defendant',
             header: 'Defendant',
+            width: 10,
             cell: (c: Citation) => snapshotName(c.atTimeOfName) ?? <span className={styles.muted}>Not recorded</span>,
           },
         ]
@@ -112,6 +119,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'description',
       header: 'Description',
+      width: 11.5,
       sortKey: CitationSort.description,
       cell: (c) =>
         c.description ? (
@@ -125,12 +133,14 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'issueDate',
       header: 'Issue date',
+      width: 11.5,
       sortKey: CitationSort.issueDate,
       cell: (c) => formatWallClock(c.issueDate, c.issuedAtZone, clock, c.issuedAtTimeUnknown),
     },
     {
       id: 'issued',
       header: 'Issued',
+      width: 6,
       sortKey: CitationSort.issued,
       phone: 'badge',
       cell: (c) => (
@@ -138,12 +148,14 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
           <StatusBadge status={c.isIssued ? 'Issued' : 'Pending'} />
           {/* An issued citation that lacks something a citation must carry (#382), on every row, not only filtered. */}
           {c.needsCorrection && <span className={styles.flag}>Needs correction</span>}
+          {c.stopDataMissing && <span className={styles.flag}>Stop data missing</span>}
         </>
       ),
     },
     {
       id: 'lock',
       header: 'Lock',
+      width: 5.5,
       cell: (c) =>
         c.isLocked ? (
           <LockBadge
@@ -188,11 +200,14 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the description
           follows the history entry inside, so typing is never interrupted. */}
       <Filters
-        key={JSON.stringify([params.issued, params.from, params.to])}
+        key={JSON.stringify([params.issued, params.from, params.to, params.stopDataMissing])}
         params={params}
         description={description}
-        onApply={(f, desc, replace) => update({ ...f, page: 1 }, desc, replace)}
+        onApply={(f, desc, replace) =>
+          update({ ...f, everything: everything(hasFilters(f, desc)), page: 1 }, desc, replace)
+        }
       />
+      <StartingFilterNote list="citations" params={params} />
       {error ? (
         <ProblemMessage error={error} action="Could not load citations" />
       ) : (
@@ -200,6 +215,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
           <DataTable
             label="Citations"
             columns={columns}
+            hidden={hidden}
             rows={items}
             rowKey={(c) => c.id}
             rowHref={(c) => `/app/citations/${c.id}`}
@@ -224,15 +240,28 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
   );
 }
 
-function filterCount(p: Pick<CitationListParams, 'issued' | 'from' | 'to'>, description: string | undefined) {
-  return [description, p.issued, p.from, p.to].filter(Boolean).length;
+function filterCount(
+  p: Pick<CitationListParams, 'issued' | 'from' | 'to' | 'stopDataMissing'>,
+  description: string | undefined,
+) {
+  return [description, p.issued, p.from, p.to, p.stopDataMissing].filter(Boolean).length;
 }
 
-function hasFilters(p: Pick<CitationListParams, 'issued' | 'from' | 'to'>, description: string | undefined) {
+function hasFilters(
+  p: Pick<CitationListParams, 'issued' | 'from' | 'to' | 'stopDataMissing'>,
+  description: string | undefined,
+) {
   return filterCount(p, description) > 0;
 }
 
-type FilterValues = Pick<CitationListParams, 'issued' | 'from' | 'to'>;
+type FilterValues = Pick<CitationListParams, 'issued' | 'from' | 'to' | 'stopDataMissing'>;
+
+const filtersOf = ({ issued, from, to, stopDataMissing }: CitationListParams): FilterValues => ({
+  issued,
+  from,
+  to,
+  stopDataMissing,
+});
 
 /**
  * The description applies on a typing pause and on Enter; the dates and Issued on Search (or Enter). The description is
@@ -248,7 +277,9 @@ function Filters({
   /** `replace`: the history entry is replaced rather than pushed (a later pause in the same burst of typing). */
   onApply: (f: FilterValues, description: string | undefined, replace: boolean) => void;
 }) {
-  const [values, setValues] = useState<FilterValues>({ issued: params.issued, from: params.from, to: params.to });
+  // Offered only where the agency's state asks for a stop's data.
+  const asksOfStops = useAsksOfStops();
+  const [values, setValues] = useState<FilterValues>(filtersOf(params));
   const [text, setText] = useState(description ?? '');
   // The description this form last asked for, and whether that came from a pause in typing: the history entry answers
   // asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
@@ -276,11 +307,7 @@ function Filters({
     const timer = window.setTimeout(() => {
       const now = Date.now();
       setAsked({ d, byPause: true, at: now });
-      onApply(
-        { issued: params.issued, from: params.from, to: params.to },
-        d,
-        asked.byPause && now - asked.at < burstGapMs,
-      );
+      onApply(filtersOf(params), d, asked.byPause && now - asked.at < burstGapMs);
     }, typingPauseMs);
     return () => window.clearTimeout(timer);
     // Only the typed text restarts the pause: onApply is a new function on every render of the list.
@@ -295,7 +322,7 @@ function Filters({
   };
   const applied = filterCount(params, description);
   const clear = () => {
-    const empty = { issued: undefined, from: undefined, to: undefined };
+    const empty = { issued: undefined, from: undefined, to: undefined, stopDataMissing: undefined };
     setValues(empty);
     setText('');
     setAsked({ d: undefined, byPause: false, at: 0 });
@@ -332,6 +359,13 @@ function Filters({
           values.issued === 'correction' ? 'Issued citations that lack something a citation must carry.' : undefined
         }
       />
+      {asksOfStops && (
+        <CheckboxField
+          label="Stop data missing"
+          isSelected={values.stopDataMissing ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, stopDataMissing: on || undefined }))}
+        />
+      )}
       <div className={styles.filterActions}>
         <Button type="submit" variant="secondary">
           <Search aria-hidden="true" />

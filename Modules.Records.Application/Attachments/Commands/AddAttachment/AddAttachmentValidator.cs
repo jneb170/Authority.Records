@@ -11,8 +11,8 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Attachments.Commands.AddAttachment;
 
 /// <summary>
-/// What an upload must be before anything about its record is asked (roadmap 1.8, "Upload" step 2): an owner type of the
-/// first half (A1), a label (<see cref="AttachmentDetailRules"/>), a file within the agency's size and, for a demo account,
+/// What an upload must be before anything about its record is asked (roadmap 1.8, "Upload" step 2): one of the eight owner
+/// types (D3; the index records since PR 4c), a label (<see cref="AttachmentDetailRules"/>), a file within the agency's size and, for a demo account,
 /// the demo's (A6, D29), whose bytes are a kind the agency takes (D9). Nothing here depends on the record, so a record the user
 /// may not see is still answered "not found" by the handler, and nothing is written or sent (A11).
 /// </summary>
@@ -31,7 +31,7 @@ public sealed class AddAttachmentValidator : AbstractValidator<AddAttachmentComm
         IOptions<DemoRateLimitOptions> demo)
     {
         RuleFor(x => x.OwnerType)
-            .Must(t => AttachmentOwnerTypes.Reports.Contains(t))
+            .Must(AttachmentOwnerTypes.IsKnown)
             .WithMessage(AttachmentOwnerRules.UnsupportedOwnerMessage);
         RuleFor(x => x.OwnerId).NotEmpty().WithMessage("Choose the record to attach the file to.");
 
@@ -40,7 +40,7 @@ public sealed class AddAttachmentValidator : AbstractValidator<AddAttachmentComm
         RuleFor(x => x.Upload)
             .Cascade(CascadeMode.Stop)
             .NotNull().WithMessage("Choose a file to attach.")
-            .Must(u => u.Length > 0).WithMessage(RecordFileTypes.RefusalMessage(RecordFileRefusal.Empty))
+            .Must(u => u.Length > 0).WithMessage(RecordFileTypes.EmptyMessage)
             .Must(u => FileNameError(u.DeclaredFileName) is null)
             .WithMessage(x => FileNameError(x.Upload.DeclaredFileName)!);
 
@@ -71,20 +71,20 @@ public sealed class AddAttachmentValidator : AbstractValidator<AddAttachmentComm
                 return;
             }
 
-            var check = await upload.CheckAsync(cancellationToken);
+            var check = await upload.CheckAsync(settings.FileKinds, cancellationToken);
             // A kind the agency does not take is said first, whatever else is wrong with the file (a PDF refused for its
             // content, where PDFs are not taken at all).
             // Both are the kind refusal a client acts on (415 over HTTP): a kind the agency leaves out, and bytes that are no
-            // kind of record file. A PDF refused for what it holds stays an ordinary validation failure: its kind is taken.
+            // kind of record file. A PDF or a document refused for what it holds stays an ordinary validation failure: its kind is taken.
             if (check.Kind is { } kind && !settings.Allows(kind))
                 context.AddFailure(new ValidationFailure(nameof(AddAttachmentCommand.Upload),
                     $"This agency does not take {AttachmentSettingValues.FileKindLabel(kind)} as attachments.")
                 { ErrorCode = AttachmentRefusalCodes.KindNotAllowed });
             else if (check.Refusal == RecordFileRefusal.NotARecordFile)
-                context.AddFailure(new ValidationFailure(nameof(AddAttachmentCommand.Upload), RecordFileTypes.RefusalMessage(check.Refusal))
+                context.AddFailure(new ValidationFailure(nameof(AddAttachmentCommand.Upload), RecordFileTypes.RefusalMessage(check.Refusal, settings.FileKinds))
                 { ErrorCode = AttachmentRefusalCodes.KindNotAllowed });
             else if (!check.IsAccepted)
-                context.AddFailure(new ValidationFailure(nameof(AddAttachmentCommand.Upload), RecordFileTypes.RefusalMessage(check.Refusal)));
+                context.AddFailure(new ValidationFailure(nameof(AddAttachmentCommand.Upload), RecordFileTypes.RefusalMessage(check.Refusal, settings.FileKinds)));
         });
     }
 

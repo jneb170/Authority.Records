@@ -1,0 +1,683 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.CourtOrderRegister;
+
+/// <inheritdoc cref="ICourtOrderRemoval"/>
+/// <remarks>
+/// Whatever is unsure refuses the order: a record of someone else's must never go with this one, and a record half removed
+/// must never be called done. So the plan is made whole before anything is written, the rows deleted are the rows planned and
+/// no others, and before the commit every way to a removed record is asked again and must find nothing. A removal repeated
+/// after a restore (<see cref="CourtOrderSubject.Again"/>) is this same work, from the journal's own list.
+/// </remarks>
+internal sealed partial class CourtOrderRemoval(
+    AppDbContext db, IDbContextTransaction transaction, CourtOrderSubject order, IServiceScopeFactory scopes, ICourtOrderJournalStore journal,
+    CourtOrderAfterCommit afterCommit, IAuditTombstones tombstones, ILogger logger) : ICourtOrderRemoval
+{
+    private static readonly CourtOrderKeyRule[] Follows = [CourtOrderKeyRule.GoesWith];
+
+    private readonly CourtOrderTables _tables = new(db);
+    private readonly CourtOrderWalk _walk = new(new CourtOrderTables(db));
+    private readonly CourtOrderRows _taken = new();
+    private readonly List<CourtOrderEdit> _edits = [];
+    private readonly List<CourtOrderObstacle> _obstacles = [];
+    private readonly List<CourtOrderPendingFile> _files = [];
+    private readonly Dictionary<Guid, List<CourtOrderJournalFile>> _filesOf = [];
+    private readonly Dictionary<(Guid Line, string Table), int> _notCleared = [];
+
+    /// <summary>Narratives that stay because a surviving record links to them too: their text is read.</summary>
+    private readonly Dictionary<Guid, Guid> _keptNarratives = [];
+
+    /// <summary>For a surviving incident a removed arrest or citation was on: the lines of those.</summary>
+    private readonly Dictionary<Guid, HashSet<Guid>> _incidents = [];
+
+    /// <summary>Incidents that stay and whose crime report was cut: the ones above, and one a removed record was taken off before.</summary>
+    private readonly HashSet<Guid> _reported = [];
+
+    private CourtOrderSurvivors _survivors = CourtOrderSurvivors.None;
+    private Dictionary<Guid, CourtOrderLineRemoval> _entries = [];
+    private HashSet<Guid> _restricted = [];
+    private Dictionary<Guid, CourtOrderJournalContent> _journaled = [];
+    private bool _planned;
+    private bool _deleted;
+
+    /// <summary>The lines that take their record away, as the order lists them.</summary>
+    private readonly IReadOnlyList<CourtOrderSubjectLine> _lines = order.Lines;
+
+    /// <summary>The table of each kind of scope line.</summary>
+    internal static string TableOf(string recordType) =>
+        FindTableOf(recordType) ?? throw new InvalidOperationException("Not a kind of record a scope line names.");
+
+    internal static string? FindTableOf(string recordType) => recordType switch
+    {
+        CourtOrders.ArrestRecord => "Arrests",
+        CourtOrders.CitationRecord => "Citations",
+        CourtOrders.IncidentRecord => "Incidents",
+        CourtOrders.CaseRecord => "Cases",
+        CourtOrders.NameRecord => "Names",
+        _ => null,
+    };
+
+    /// <summary>The kind of scope line of each table of whole records.</summary>
+    internal static string TypeOf(string table) => CourtOrders.RecordTypes.First(type => FindTableOf(type) == table);
+
+    /// <summary>The tables of whole records, each a kind a scope line can name.</summary>
+    internal static readonly IReadOnlyList<string> SubjectTables = ["Arrests", "Citations", "Incidents", "Cases", "Names"];
+
+    public async Task<CourtOrderRemovalPlan> PlanAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
+    {
+        if (_planned)
+            throw new InvalidOperationException("The order was already planned.");
+        RequireRuleForEveryTable();
+        if (await HoldRecordsAsync(cancellationToken))
+        {
+            await _walk.FollowAsync(_taken, _lines.Where(l => !l.TakesPersonOut).Select(l => (TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken);
+            await TakeJournaledAsync(cancellationToken);
+            await AskIdentitiesAsync(cancellationToken);
+            personNames = await TakePersonAsync(personNames, cancellationToken);
+            await FindIncidentsAsync(cancellationToken);
+            await TakeFilingsAsync(personNames, cancellationToken);
+            await RefusePacketsOfRecordsAsync(cancellationToken);
+            await TakeProposalsAsync(personNames, cancellationToken);
+            await TakeRequestsAsync(cancellationToken);
+            await TakeKeyedAsync(cancellationToken);
+            await TakeCopiesOfIdentitiesAsync(cancellationToken);
+            await TakeBlottersAsync(cancellationToken);
+            await TakeStateReportsAsync(cancellationToken);
+            while (await CourtOrderGather.TakeSharedAsync(db, _walk, _taken, _keptNarratives, cancellationToken))
+            {
+            }
+            await ForgetSendsAsync(cancellationToken);
+
+            CheckOtherLines();
+            CheckOnlyJournaledRecords();
+            await CheckOwnersAsync(cancellationToken);
+            await CheckStopsAsync(cancellationToken);
+            await CheckNamesAsync(cancellationToken);
+            var emptied = await EmptyPointersAsync(cancellationToken);
+            var neighbours = await NeighboursAsync(emptied, cancellationToken);
+            await ReadTextsAsync(neighbours, cancellationToken);
+            await TakeCopiesOfTextsAsync(cancellationToken);
+            // The narratives of a cleared report with them: an event of theirs that was not delivered yet goes below.
+            _survivors = await WithCasesAsync(SurvivorsOf(neighbours.Concat(_changedByText.Select(c => (c.Key.Table, c.Key.Id, c.Value)))
+                .Concat(_rowsCleared.Where(r => r.Value.Table == "Narratives").Select(r => (r.Value.Table, r.Key, r.Value.Line)))
+                .Concat(NamesOfIdentities()).ToList()), cancellationToken);
+            _survivors = _survivors with { NamesThatLostADetail = await NamesThatLostADetailAsync(cancellationToken) };
+            await CourtOrderGather.TakeMessagesAsync(_tables, _taken,
+                _changedByText.Select(c => (c.Key.Id, Line: c.Value)).Concat(_rowsCleared.Select(r => (Id: r.Key, r.Value.Line)))
+                    .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
+            await CountCopiesOfTextsAsync(cancellationToken);
+            _restricted = await RestrictedAsync(db, _tables, _lines, cancellationToken);
+            await ListFilesAsync(cancellationToken);
+        }
+        _planned = true;
+        var position = _lines.Select((l, i) => (l.Id, i)).ToDictionary(x => x.Id, x => x.i);
+        return new CourtOrderRemovalPlan(_obstacles.Distinct().OrderBy(o => position[o.LineId]).ToList(), _survivors, _texts);
+    }
+
+    /// <summary>A table with no rule stops the order (D31): it was added since, and nobody has said what a removal does to it.</summary>
+    private void RequireRuleForEveryTable()
+    {
+        var asked = _lines.Select(l => l.Disposition).Append(CourtOrders.Remove).Distinct().ToList();
+        var ruled = CourtOrderStoreCatalog.All.Where(s => asked.TrueForAll(disposition => CourtOrderStoreRules.For(s, disposition) is not null))
+            .Select(s => s.Table).ToHashSet(StringComparer.Ordinal);
+        var without = db.Model.GetEntityTypes().Select(e => e.GetTableName()).OfType<string>().Distinct()
+            .Where(t => !ruled.Contains(t)).Order(StringComparer.Ordinal).ToList();
+        if (without.Count > 0)
+            throw new InvalidOperationException($"No rule says what removing a record does to {string.Join(", ", without)}. Nothing was deleted.");
+    }
+
+    /// <param name="about">Which other records the reason tells of (<see cref="CourtOrderObstacle.About"/>).</param>
+    private void Refuse(Guid line, string reason, params (string RecordType, Guid RecordId)[] about) =>
+        _obstacles.Add(new CourtOrderObstacle(line, reason) { About = about });
+
+    /// <summary>
+    /// Holds each record against other writers until the end, and checks that it is there and the agency's own. A name record is
+    /// the jurisdiction's, and is held to nobody else's needing it (<see cref="CheckNamesAsync"/>).
+    /// </summary>
+    private async Task<bool> HoldRecordsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var group in _lines.GroupBy(l => TableOf(l.RecordType)).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var table = _tables[group.Key];
+            var owners = (await _tables.SelectAsync(table, "Id", group.Select(l => l.RecordId).ToList(), ["JurisdictionId", "AgencyId"],
+                    cancellationToken, forUpdate: !order.OnlyLook))
+                .ToDictionary(r => CourtOrderTables.ToGuid(r[0]), r => (Jurisdiction: CourtOrderTables.ToGuid(r[1]), Agency: CourtOrderTables.ToGuid(r[2])));
+            foreach (var line in group)
+                if (!owners.TryGetValue(line.RecordId, out var owner)
+                        ? !order.Again // removed again, a record can be gone and something of it be back
+                        : owner.Jurisdiction != order.JurisdictionId || (group.Key != "Names" && owner.Agency != order.AgencyId))
+                    Refuse(line.Id, order.Again
+                        ? "Its record is another agency's."
+                        : "Its record is no longer there to remove. Take the line off the scope.");
+        }
+        return _obstacles.Count == 0;
+    }
+
+    private async Task FindIncidentsAsync(CancellationToken cancellationToken)
+    {
+        // One that names somebody else now is on its incidents still, whose reports to the state say who it was of.
+        var changed = OfAnother().ToDictionary(i => i.Record, i => i.Line.Id);
+        Guid LineOfOne(string table, Guid id) => changed.TryGetValue(id, out var line) ? line : _taken.LineOf(table, id);
+
+        void Add(Guid incident, Guid line)
+        {
+            if (_taken.Has("Incidents", incident))
+                return;
+            if (!_incidents.TryGetValue(incident, out var lines))
+                _incidents[incident] = lines = [];
+            lines.Add(line);
+        }
+
+        var arrests = _taken.Ids("Arrests").Union(OfAnother("Arrests").Select(i => i.Record)).ToList();
+        var citations = _taken.Ids("Citations").Union(OfAnother("Citations").Select(i => i.Record)).ToList();
+        foreach (var l in await db.IncidentArrestLinks.IgnoreQueryFilters().AsNoTracking().Where(l => arrests.Contains(l.ArrestId))
+                     .Select(l => new { l.IncidentId, l.ArrestId }).ToListAsync(cancellationToken))
+            Add(l.IncidentId, LineOfOne("Arrests", l.ArrestId));
+        foreach (var a in await db.Arrests.IgnoreQueryFilters().AsNoTracking().Where(a => arrests.Contains(a.Id) && a.PrimaryIncidentId != null)
+                     .Select(a => new { a.Id, a.PrimaryIncidentId }).ToListAsync(cancellationToken))
+            Add(a.PrimaryIncidentId!.Value, LineOfOne("Arrests", a.Id));
+        foreach (var l in await db.IncidentCitationLinks.IgnoreQueryFilters().AsNoTracking().Where(l => citations.Contains(l.CitationId))
+                     .Select(l => new { l.IncidentId, l.CitationId }).ToListAsync(cancellationToken))
+            Add(l.IncidentId, LineOfOne("Citations", l.CitationId));
+    }
+
+    /// <summary>
+    /// The person's filings on an incident that stays. One that names the arrest went with it; one that names no arrest is this
+    /// person's for this arrest only when nothing else of theirs on the incident could have been what was filed. Any other
+    /// filing of the case that left a packet may hold the person, and no code can take them out of it. Both were asked when the
+    /// order was carried out, so a removal repeated takes the filings the journal names, and guesses at no other. A filing of a mistaken
+    /// identity goes to whoever takes the person's place (<see cref="GiveFilingsAsync"/>).
+    /// </summary>
+    private async Task TakeFilingsAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
+    {
+        if (order.Again)
+        {
+            await GiveFilingsAgainAsync(personNames, cancellationToken);
+            return;
+        }
+        await GiveFilingsAsync(await FilingsOfIdentitiesAsync(cancellationToken), cancellationToken);
+
+        // Of a case the person is taken out of, every filing and packet of theirs is dealt with already.
+        var takenOut = _lines.Where(l => l.TakesPersonOut && !_identities.ContainsKey(l.RecordId)).Select(l => l.Id).ToHashSet();
+        var linesOn = _incidents.Where(i => !takenOut.IsSupersetOf(i.Value)).ToDictionary(i => i.Key, i => i.Value.Except(takenOut).ToList());
+        if (linesOn.Count == 0)
+            return;
+        var incidents = linesOn.Keys.ToList();
+        var filings = await db.CaseFilings.IgnoreQueryFilters().AsNoTracking().Where(f => incidents.Contains(f.IncidentId))
+            .Select(f => new { f.Id, f.CaseId, f.IncidentId, f.ArrestId, f.DefendantNameId }).ToListAsync(cancellationToken);
+        filings.RemoveAll(f => _taken.Has("CaseFilings", f.Id) || _filingsMoved.ContainsKey(f.Id) || _casesCleared.ContainsKey(f.CaseId));
+        if (filings.Count == 0)
+            return;
+
+        var arrested = await db.IncidentArrestLinks.IgnoreQueryFilters().AsNoTracking().Where(l => incidents.Contains(l.IncidentId))
+            .Join(db.Arrests.IgnoreQueryFilters(), l => l.ArrestId, a => a.Id, (l, a) => new { l.IncidentId, Id = a.Id, a.NameId })
+            .ToListAsync(cancellationToken);
+        var cited = await db.IncidentCitationLinks.IgnoreQueryFilters().AsNoTracking().Where(l => incidents.Contains(l.IncidentId))
+            .Join(db.Citations.IgnoreQueryFilters(), l => l.CitationId, c => c.Id, (l, c) => new { l.IncidentId, Id = c.Id, NameId = c.DefendantNameId })
+            .ToListAsync(cancellationToken);
+        var others = arrested.Where(a => !_taken.Has("Arrests", a.Id)).Concat(cited.Where(c => !_taken.Has("Citations", c.Id)))
+            .Where(x => x.NameId is { } named && !(_identities.TryGetValue(x.Id, out var changed) && changed.People.Contains(named)))
+            .Select(x => (x.IncidentId, x.NameId!.Value)).ToHashSet();
+
+        var own = new List<(Guid Id, Guid Line, Guid? To)>();
+        foreach (var filing in filings.Where(f => f.ArrestId is null))
+        {
+            var theirs = linesOn[filing.IncidentId].Where(l => personNames[l].Contains(filing.DefendantNameId)).ToList();
+            if (theirs.Count == 0)
+                continue;
+            if (personNames[theirs[0]].Any(n => others.Contains((filing.IncidentId, n))))
+                Refuse(theirs[0], "A filing that stays may be the person's for this record or for another of theirs. Say on the filing which one it is for.");
+            else if (theirs.Select(SubstituteOn).Distinct().Count() > 1)
+                Refuse(theirs[0], "A filing may be for this record or for another on this order, and the person's place on the two does not go to the same person. "
+                                  + "Say on the filing which one it is for.");
+            else
+                own.Add((filing.Id, theirs[0], SubstituteOn(theirs[0])));
+        }
+        await GiveFilingsAsync(own, cancellationToken);
+
+        var rest = filings.Where(f => !_taken.Has("CaseFilings", f.Id) && !_filingsMoved.ContainsKey(f.Id)).ToDictionary(f => f.Id, f => f.IncidentId);
+        var ids = rest.Keys.ToList();
+        var sent = await db.CaseFilingPackets.IgnoreQueryFilters().AsNoTracking().Where(p => ids.Contains(p.FilingId)).Select(p => p.FilingId)
+            .Union(db.CaseFilingExports.IgnoreQueryFilters().AsNoTracking().Where(e => ids.Contains(e.FilingId)).Select(e => e.FilingId))
+            .ToListAsync(cancellationToken);
+        foreach (var line in sent.SelectMany(f => linesOn[rest[f]]).Distinct())
+            Refuse(line, PacketStays);
+    }
+
+    private const string PacketStays =
+        "Another filing that stays keeps the packet as it was sent, which can name the person. That packet has to be dealt with first.";
+
+    /// <summary>
+    /// A packet can hold the narratives, files and booking photos of arrests and citations that its filing does not name (the owner's rulings of 26 December 2026), and that were
+    /// taken off the case's report since. It says which record by its id, also of one whose files it only says are left out; and what the filing says
+    /// it disclosed leads to a file's. A narrative that was sent stops the order by itself too (<see cref="CourtOrderKeyRule.Stops"/>), unless it stays
+    /// with another record.
+    /// </summary>
+    private async Task RefusePacketsOfRecordsAsync(CancellationToken cancellationToken)
+    {
+        if (order.Again)
+            return; // as the filings
+        foreach (var line in await PacketsOfRecordsAsync(cancellationToken))
+            Refuse(line, PacketStays);
+    }
+
+    /// <summary>The lines whose arrest or citation, or a file or a photo that goes with it, a packet that stays holds something of (<see cref="RefusePacketsOfRecordsAsync"/>).</summary>
+    private async Task<IReadOnlyList<Guid>> PacketsOfRecordsAsync(CancellationToken cancellationToken)
+    {
+        var files = new[] { AttachmentStore, "Mugshots" }.SelectMany(table => _taken.Ids(table).Select(id => (Id: id, Line: _taken.LineOf(table, id))))
+            .ToDictionary(f => f.Id, f => f.Line);
+        var records = new[] { "Arrests", "Citations" }.SelectMany(table => _taken.Ids(table).Select(id => (Id: id, Line: _taken.LineOf(table, id)))
+            .Concat(OfAnother(table).Select(i => (Id: i.Record, Line: i.Line.Id)))).ToDictionary(r => r.Id, r => r.Line);
+        var stored = _tables["CaseFilingPackets"];
+        var naming = await _tables.SearchAsync(stored, stored.Column(nameof(CaseFilingPacket.Content)), null, records.Keys, cancellationToken);
+        return (await PacketsListingAsync(files, cancellationToken)).Concat(naming.Select(p => (p.Id, Line: records[p.Names])))
+            .Where(p => !_taken.Has(stored.Name, p.Id)).Select(p => p.Line).Distinct().ToList();
+    }
+
+    /// <summary>
+    /// Proposed updates of the person's name records hold what a report said of them and do not say which report, so every one
+    /// this agency entered goes: waiting (the spec, "Indices"), and already applied or turned down (the owner, 22 December 2026). Another
+    /// agency's stays, being from a report of its own. Of anyone else on a removed report, to take one would be a guess: somebody
+    /// decides those that wait.
+    /// </summary>
+    private async Task TakeProposalsAsync(ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
+    {
+        var lineOf = new Dictionary<Guid, Guid>();
+        foreach (var line in _lines)
+            foreach (var name in personNames[line.Id])
+                lineOf.TryAdd(name, line.Id);
+        var people = new Dictionary<Guid, Guid>();
+        var involvements = _taken.Ids("NameInvolvements");
+        foreach (var x in await db.NameInvolvements.IgnoreQueryFilters().AsNoTracking().Where(x => involvements.Contains(x.Id))
+                     .Select(x => new { x.NameId, x.Id }).ToListAsync(cancellationToken))
+            people.TryAdd(x.NameId, _taken.LineOf("NameInvolvements", x.Id));
+
+        var names = lineOf.Keys.Concat(people.Keys).Distinct().ToList();
+        var entered = await db.NameProposedUpdates.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => names.Contains(p.NameId) && p.ProposedByAgencyId == order.AgencyId)
+            .Select(p => new { p.Id, p.NameId, Pending = p.Status == NameProposedUpdateStatuses.Pending }).ToListAsync(cancellationToken);
+        foreach (var p in entered.Where(p => !_taken.Has("NameProposedUpdates", p.Id)))
+            if (lineOf.TryGetValue(p.NameId, out var line))
+                _taken.Add("NameProposedUpdates", p.Id, line);
+            else if (p.Pending && order.Again)
+                TextsToRead++; // nobody is asked first now, so somebody is told after
+            else if (p.Pending)
+                Refuse(people[p.NameId], "Somebody on the record has a proposed update waiting, which may be from it. Apply it or turn it down first.");
+    }
+
+    /// <summary>A record this one takes with it (an incident's case, a name merged into another) that somebody decided should stay.</summary>
+    private void CheckOtherLines()
+    {
+        var kept = order.Kept
+            .Where(r => r.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord or CourtOrders.IncidentRecord
+                or CourtOrders.CaseRecord or CourtOrders.NameRecord);
+        foreach (var (type, id) in kept)
+            if (_taken.Has(TableOf(type), id))
+                Refuse(_taken.LineOf(TableOf(type), id), "Removing it would also remove a record that this order keeps or that was set aside from it.");
+    }
+
+    /// <summary>
+    /// Nothing of another agency goes with this one's order. A name record is the jurisdiction's, so another agency can keep a
+    /// file, a photograph or a print of its own with one that no report names. A message about the record is not anybody's: it
+    /// would only bring back what is gone.
+    /// </summary>
+    private async Task CheckOwnersAsync(CancellationToken cancellationToken)
+    {
+        foreach (var name in _taken.Tables.ToList())
+        {
+            var table = _tables[name];
+            var owners = OwnerColumns.SelectMany(c => table.Columns(c).Take(1)).ToList();
+            if (owners.Count == 0 || CourtOrderStoreCatalog.Find(name) is not { } store
+                || CourtOrderStoreRules.For(store, CourtOrders.Remove) == CourtOrderStoreEffect.Searched)
+                continue;
+            foreach (var by in _taken.In(name).Values.GroupBy(r => r.Id is null ? r.Column : table.KeyColumns[0]))
+            {
+                var lines = by.GroupBy(r => r.Id ?? r.Of).ToDictionary(g => g.Key, g => g.First().Line);
+                foreach (var row in await _tables.SelectAsync(table, by.Key, lines.Keys, [.. owners, by.Key], cancellationToken))
+                    if (row.Skip(table.KeyColumns.Count).Take(owners.Count).OfType<object>().Select(CourtOrderTables.ToGuid)
+                        .Any(id => id != order.JurisdictionId && id != order.AgencyId))
+                        Refuse(lines[CourtOrderTables.ToGuid(row[^1])], RefersStill);
+            }
+        }
+    }
+
+    /// <summary>What says whose a row is: its agency, or whose entry it was on a record the agencies share.</summary>
+    private static readonly string[] OwnerColumns = ["JurisdictionId", "AgencyId", "RecordedByAgencyId", "ProposedByAgencyId"];
+
+    private const string RefersStill = "Something that stays still refers to it.";
+
+    private async Task CheckStopsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var of in _taken.Tables.ToList())
+            foreach (var (store, key) in CourtOrderWalk.Naming(of, CourtOrderKeyRule.Stops))
+            {
+                var table = _tables[store.Table];
+                var column = table.Column(key.Column);
+                foreach (var row in await _tables.SelectAsync(table, column, _taken.Ids(of), [column], cancellationToken))
+                    if (!_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row)))
+                        Refuse(_taken.LineOf(of, CourtOrderTables.ToGuid(row[^1])), StopReason(store.Table));
+            }
+    }
+
+    private static string StopReason(string table) => table switch
+    {
+        "EvidenceItems" => "Evidence was taken on it. The system cannot remove a chain of custody yet.",
+        "EvidenceHolds" or "EvidenceHoldReleases" => "A hold on its evidence is on file. The system cannot remove one yet.",
+        "CaseFilingDisclosedItems" => "Something of it was disclosed under a filing that stays.",
+        _ => "Another part of the system still names it, and cannot be cleared yet.",
+    };
+
+    /// <summary>A name record goes only as its own line, and only when nothing of any agency refers to it (the spec, "Indices").</summary>
+    private async Task CheckNamesAsync(CancellationToken cancellationToken)
+    {
+        var names = _taken.Ids("Names");
+        if (names.Count == 0)
+            return;
+        foreach (var (store, key) in CourtOrderWalk.Naming("Names", CourtOrderKeyRule.RefersTo))
+        {
+            var table = _tables[store.Table];
+            var column = table.Column(key.Column);
+            var emptied = _edits.Where(e => e.Table == store.Table && e.Set.TryGetValue(column, out var value) && (value is null || (value is Guid to && !names.Contains(to))))
+                .Select(e => e.Id).ToHashSet();
+            foreach (var row in await _tables.SelectAsync(table, column, names, [column], cancellationToken))
+                if (!_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row)) && !(table.HasOwnId && emptied.Contains(CourtOrderTables.ToGuid(row[0]))))
+                    Refuse(_taken.LineOf("Names", CourtOrderTables.ToGuid(row[^1])), RefersStill);
+        }
+        foreach (var n in await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => names.Contains(n.Id) && n.MergedIntoNameId != null)
+                     .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value }).ToListAsync(cancellationToken))
+            if (!_taken.Has("Names", n.Into))
+                Refuse(_taken.LineOf("Names", n.Id), order.Again
+                    ? "It was merged into another record, which stays. Undo the merge first."
+                    : "It was merged into another record, which stays. Undo the merge first, or put that record on the order.");
+    }
+
+    /// <summary>Empties every pointer at a removed row in a row that stays, and answers those rows.</summary>
+    private async Task<List<(string Table, CourtOrderRow Row)>> EmptyPointersAsync(CancellationToken cancellationToken)
+    {
+        var rows = new List<(string, CourtOrderRow)>();
+        foreach (var of in _taken.Tables.ToList())
+            foreach (var (store, key) in CourtOrderWalk.Naming(of, CourtOrderKeyRule.Empties))
+            {
+                var table = _tables[store.Table];
+                var column = table.Column(key.Column);
+                foreach (var row in await _tables.SelectAsync(table, column, _taken.Ids(of), [column], cancellationToken))
+                {
+                    var id = CourtOrderTables.ToGuid(row[0]);
+                    if (_taken.Has(store.Table, id))
+                        continue;
+                    var line = _taken.LineOf(of, CourtOrderTables.ToGuid(row[^1]));
+                    var set = table.Emptying(key);
+                    var columns = set.Keys.ToList();
+                    if (table.Columns("ContentVersion").Count > 0)
+                        set[table.Column("ContentVersion")] = Guid.NewGuid();
+                    _edits.Add(new CourtOrderEdit(store.Table, id, line, columns, set));
+                    rows.Add((store.Table, new CourtOrderRow(line, id, table.KeyColumns[0], id)));
+                }
+            }
+        return rows;
+    }
+
+    /// <summary>
+    /// The rows that stay and were joined to a removed one: the other side of a link, the owner of a pointer that was emptied,
+    /// a narrative another record still links to.
+    /// </summary>
+    private async Task<List<(string Table, Guid Id, Guid Line)>> NeighboursAsync(
+        List<(string Table, CourtOrderRow Row)> emptied, CancellationToken cancellationToken)
+    {
+        var found = new List<(string Table, Guid Id, Guid Line)>();
+        foreach (var table in _taken.Tables.ToList())
+            if (CourtOrderStoreCatalog.Find(table) is { Class: not (CourtOrderStoreClass.Copy or CourtOrderStoreClass.Log) })
+                found.AddRange(await _walk.NamedByAsync(table, _taken.In(table).Values.ToList(), cancellationToken));
+        foreach (var group in emptied.GroupBy(e => e.Table))
+        {
+            found.AddRange(group.Select(e => (e.Table, e.Row.Id!.Value, e.Row.Line)));
+            found.AddRange(await _walk.NamedByAsync(group.Key, group.Select(e => e.Row).ToList(), cancellationToken));
+        }
+        found.AddRange(_keptNarratives.Select(n => ("Narratives", n.Key, n.Value)));
+        return found.Where(n => !_taken.Has(n.Table, n.Id)).DistinctBy(n => (n.Table, n.Id)).ToList();
+    }
+
+    private CourtOrderSurvivors SurvivorsOf(List<(string Table, Guid Id, Guid Line)> neighbours)
+    {
+        List<Guid> Of(string table) => neighbours.Where(n => n.Table == table).Select(n => n.Id).Distinct().ToList();
+        return new CourtOrderSurvivors(
+            Of("Incidents").Union(_incidents.Keys).Union(_reported).ToList(), Of("Arrests"), Of("Citations"), Of("Cases"), Of("Names"), Of("Vehicles"),
+            Of("FieldContacts"), Of("Narratives"))
+        {
+            NameInvolvements = _moves.Where(m => m.Key.Table == "NameInvolvements" && _taken.Has(m.Key.Table, m.Key.Id)).Select(m => m.Value.Id).ToList(),
+            HasAnotherArrestee = OfAnother().Any(),
+        };
+    }
+
+    /// <summary>The wrongly named person's name records, and those of whoever takes their place: what each index shows of them is made again.</summary>
+    private IEnumerable<(string Table, Guid Id, Guid Line)> NamesOfIdentities() =>
+        _lines.Where(l => l.Identity is not null).SelectMany(l =>
+            (_identities.TryGetValue(l.RecordId, out var identity) ? identity.People
+                : _reportsCleared.TryGetValue(l.RecordId, out var report) ? report.People
+                : _casesCleared.TryGetValue(l.RecordId, out var of) ? of.People : new HashSet<Guid>())
+            .Concat(_moves.Values.Where(m => m.Line == l.Id).Select(m => m.To)).Concat(SubstituteOn(l.Id) is { } to ? [to] : [])
+            .Select(name => ("Names", name, l.Id))).Where(n => !_taken.Has("Names", n.Item2));
+
+    /// <summary>
+    /// The names that stay and had one of the removed details that the duplicate scan matches on, and those that had it before a merge moved
+    /// it, or after one that was undone.
+    /// </summary>
+    private async Task<IReadOnlyCollection<Guid>> NamesThatLostADetailAsync(CancellationToken cancellationToken)
+    {
+        var names = new HashSet<Guid>();
+        var details = new List<Guid>();
+        foreach (var table in new[] { "NameAliases", "NameAdditionalDatesOfBirth", "NameIdentifiers", "NameAddresses" })
+        {
+            var ids = _taken.Ids(table);
+            details.AddRange(ids);
+            foreach (var row in await _tables.SelectAsync(_tables[table], "Id", ids, ["NameId"], cancellationToken))
+                names.Add(CourtOrderTables.ToGuid(row[^1]));
+        }
+        if (details.Count > 0)
+            foreach (var merge in await db.NameMerges.IgnoreQueryFilters().AsNoTracking()
+                         .Where(m => m.Entries.Any(e => e.ItemId != null && details.Contains(e.ItemId.Value)))
+                         .Select(m => new { m.SurvivorNameId, m.RetiredNameId }).ToListAsync(cancellationToken))
+                names.UnionWith([merge.SurvivorNameId, merge.RetiredNameId]);
+        names.RemoveWhere(id => _taken.Has("Names", id));
+        return names;
+    }
+
+    /// <summary>The cases of a surviving incident with it: a case's read model says the start of the incident's description.</summary>
+    private async Task<CourtOrderSurvivors> WithCasesAsync(CourtOrderSurvivors survivors, CancellationToken cancellationToken)
+    {
+        var cases = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => survivors.Incidents.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken);
+        return survivors with { Cases = survivors.Cases.Union(cases.Where(id => !_taken.Has("Cases", id))).ToList() };
+    }
+
+    /// <summary>Those of <paramref name="lines"/> whose record not everyone who reads its kind could open: restricted, deleted, or a name that is only a juvenile's.</summary>
+    internal static async Task<HashSet<Guid>> RestrictedAsync(
+        AppDbContext db, CourtOrderTables tables, IReadOnlyCollection<CourtOrderSubjectLine> lines, CancellationToken cancellationToken)
+    {
+        var cases = lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
+        var incidentOf = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => cases.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        var records = lines.Select(l => l.RecordId).Concat(incidentOf.Values).Distinct().ToList();
+        var restricted = (await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
+                // A name's own mark closes it only where it has a row below (1.3, D15).
+                .Where(r => records.Contains(r.RecordId) && r.RecordType != CourtOrders.NameRecord
+                    && (r.Restrictions & ~(int)RecordRestrictions.HeldForCourtOrder) != 0).Select(r => r.RecordId).ToListAsync(cancellationToken))
+            .Concat(await db.Set<JuvenileOnlyNameRecord>().IgnoreQueryFilters().AsNoTracking()
+                .Where(r => records.Contains(r.NameId)).Select(r => r.NameId).ToListAsync(cancellationToken))
+            .ToHashSet();
+        foreach (var group in lines.GroupBy(l => TableOf(l.RecordType)).Where(g => tables[g.Key].Columns("IsDeleted").Count > 0))
+            foreach (var row in await tables.SelectAsync(tables[group.Key], "Id", group.Select(l => l.RecordId).ToList(), ["IsDeleted"], cancellationToken))
+                if (Convert.ToBoolean(row[^1], System.Globalization.CultureInfo.InvariantCulture))
+                    restricted.Add(CourtOrderTables.ToGuid(row[0]));
+        return lines.Where(l => restricted.Contains(l.RecordId)
+                                || (incidentOf.TryGetValue(l.RecordId, out var incident) && restricted.Contains(incident)))
+            .Select(l => l.Id).ToHashSet();
+    }
+
+    private void NotCleared(string table, Guid line, int count) =>
+        _notCleared[(line, table)] = _notCleared.GetValueOrDefault((line, table)) + count;
+
+    private async Task ListFilesAsync(CancellationToken cancellationToken)
+    {
+        foreach (var (line, store, key) in await CourtOrderGather.FilesAsync(_tables, _taken, cancellationToken))
+        {
+            if (!_filesOf.TryGetValue(line, out var files))
+                _filesOf[line] = files = [];
+            files.Add(new CourtOrderJournalFile(store, key));
+            _files.Add(new CourtOrderPendingFile(order.OrderId, store, key, DateTime.UtcNow));
+        }
+    }
+
+    public async Task<CourtOrderRemovalResult> DeleteAsync(CancellationToken cancellationToken)
+    {
+        if (!_planned || order.OnlyLook || _obstacles.Count > 0 || _texts?.Exists(t => !t.Reviewed) == true || _deleted)
+            throw new InvalidOperationException("Only a plan with nothing in its way is carried out, and once.");
+        _deleted = true;
+        _numbers = await NumbersAsync(cancellationToken);
+
+        // The pointers first: some are foreign keys, which would hold the row they name.
+        foreach (var edit in _edits)
+            try
+            {
+                if (await _tables.UpdateAsync(_tables[edit.Table], edit.Id, edit.Set, cancellationToken) != 1)
+                    throw Moved();
+            }
+            catch (DbException ex) when (edit.IsRedaction && AppDbContext.IsUniqueViolation(ex))
+            {
+                throw new DomainException(CourtOrderTexts.InvalidCode,
+                    "The order was not carried out, and nothing was deleted. What was marked leaves two texts the same that have to differ, such as the ids "
+                    + "of two pieces of digital evidence on one report. Read them again, and leave something of each.");
+            }
+        var moved = await ReadMovedAsync(cancellationToken);
+        foreach (var table in _tables.InDeleteOrder(_taken.Tables))
+        {
+            var rows = _taken.In(table.Name).Values;
+            if (table.HasOwnId)
+            {
+                var deleted = await _tables.DeleteAsync(table, table.KeyColumns[0], _taken.Ids(table.Name), cancellationToken);
+                RowsDeleted += deleted;
+                if (deleted != rows.Count() && !order.Again) // the journal also names rows that did not come back
+                    throw Moved();
+                continue;
+            }
+            foreach (var by in rows.GroupBy(r => r.Column))
+                RowsDeleted += await _tables.DeleteAsync(table, by.Key, by.Select(r => r.Of).Distinct().ToList(), cancellationToken);
+        }
+        await WriteMovedAsync(moved, cancellationToken);
+        await ForgetReviewsAsync(cancellationToken);
+        var emptied = await EmptyAuditAsync(cancellationToken);
+
+        var counts = _taken.Tables.SelectMany(t => _taken.In(t).Values.Select(r => (r.Line, Table: t)))
+            .Concat(_edits.Where(e => e.Columns.Count > 0 && e.Table != "CourtOrderCopiesLeft").DistinctBy(e => (e.Table, e.Id)).Select(e => (e.Line, e.Table)))
+            .GroupBy(x => x).ToDictionary(g => g.Key, g => (Found: g.Count(), Cleared: g.Count()));
+        foreach (var (at, found) in _notCleared)
+            counts[at] = counts.TryGetValue(at, out var c) ? (c.Found + found, c.Cleared) : (found, 0);
+        foreach (var of in emptied)
+            foreach (var (store, count) in new[] { (CourtOrderTrail.Entries, of.Entries), (CourtOrderTrail.Listed, of.Subjects) })
+                if (count > 0)
+                    counts[(of.Key, store)] = (count, count);
+
+        _entries = _lines.ToDictionary(l => l.Id, l => new CourtOrderLineRemoval(l.Journaled?.EntryId ?? Guid.NewGuid(), _restricted.Contains(l.Id)));
+        _journaled = _lines.ToDictionary(l => l.Id, JournalOf);
+        // Before anything is gone for good: what the check after a restore could not read, it could not remove again (D29).
+        if (!order.Again && _lines.Any(l => !CourtOrderJournalForm.IsKnown(l.Disposition, _journaled[l.Id], _tables)))
+            throw new InvalidOperationException("The journal could not say what this order takes in a form that can be read back. Nothing was deleted.");
+        return new CourtOrderRemovalResult(
+            counts.OrderBy(c => c.Key.Table, StringComparer.Ordinal)
+                .Select(c => new CourtOrderStoreCount(order.OrderId, c.Key.Line, c.Key.Table, c.Value.Found, c.Value.Cleared)).ToList(),
+            _files, _entries);
+    }
+
+    private CourtOrderJournalContent JournalOf(CourtOrderSubjectLine line) => new(
+        line.RecordType, line.RecordId,
+        _taken.Tables.Order(StringComparer.Ordinal)
+            .Select(t => (Table: t, Ids: (IReadOnlyList<string>)_taken.In(t).Values.Where(r => r.Line == line.Id)
+                .Select(r => r.Id is { } id ? id.ToString("D") : $"{r.Column}={r.Of:D}").Distinct().Order(StringComparer.Ordinal).ToList()))
+            .Where(x => x.Ids.Count > 0).ToDictionary(x => x.Table, x => x.Ids),
+        _edits.Where(e => e.Line == line.Id && !e.IsRedaction).SelectMany(e => e.Columns.Select(c => (e.Table, Column: c, e.Id))).GroupBy(e => (e.Table, e.Column))
+            .Select(g => new CourtOrderJournalEmptied(g.Key.Table, g.Key.Column, g.Select(e => e.Id.ToString("D")).Distinct().Order(StringComparer.Ordinal).ToList()))
+            .ToList(),
+        _filesOf.GetValueOrDefault(line.Id) ?? [],
+        _textsJournaled.Where(t => t.Line == line.Id).Select(t => t.Text).OrderBy(t => (t.Table, t.Column, t.Id)).ToList() is { Count: > 0 } texts ? texts : null,
+        line.Identity is { Basis: { } basis } identity
+            ? new CourtOrderJournalIdentity(basis, identity.SubstituteNameId, _moves.Where(m => m.Value.Line == line.Id && _taken.Has(m.Key.Table, m.Key.Id))
+                .GroupBy(m => m.Key.Table).OrderBy(g => g.Key, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(m => m.Key.Id.ToString("D")).Order(StringComparer.Ordinal).ToList()))
+            : null);
+
+    /// <summary>Asks again every way the walk came: anything it finds now was written while the order was carried out.</summary>
+    private async Task CheckNothingLeftAsync(CancellationToken cancellationToken)
+    {
+        foreach (var of in _taken.Tables.ToList())
+        {
+            var ids = _taken.Ids(of);
+            if (ids.Count == 0)
+                continue;
+            if ((await _tables.SelectAsync(_tables[of], _tables[of].KeyColumns[0], ids, [], cancellationToken)).Count > 0)
+                throw Moved();
+            foreach (var (store, key) in CourtOrderWalk.Naming(of, Enum.GetValues<CourtOrderKeyRule>()))
+            {
+                var table = _tables[store.Table];
+                if ((await _tables.SelectAsync(table, table.Column(key.Column), ids, [], cancellationToken)).Count > 0)
+                    throw Moved();
+            }
+        }
+        var reported = _taken.Ids("Arrests").Count + _taken.Ids("Citations").Count + _taken.Ids("Incidents").Count + _reportsCleared.Count > 0 || OfAnother().Any();
+        if ((reported && await CourtOrderGather.PreparingAsync(db, order.AgencyId, cancellationToken))
+            || await CourtOrderGather.NamedInContentAsync(db, _tables, _taken, order.AgencyId, cancellationToken)
+            || await IsPersonThereAsync(cancellationToken)
+            || await WasSomethingSaidAsync(cancellationToken)
+            || (!order.Again && (await PacketsOfRecordsAsync(cancellationToken)).Count > 0))
+            throw Moved();
+    }
+
+    private static DomainException Moved() => new("court-order.busy",
+        "Someone changed a record on this order at the same moment. Nothing was deleted. Try again.");
+
+    public async Task CommitAsync(CancellationToken cancellationToken)
+    {
+        if (!_deleted || order.Again)
+            throw new InvalidOperationException("Nothing was carried out.");
+        // Not all of a removed record's traces are rows: whether a name is only a juvenile subject rests on every record it is on.
+        // The change rows of these stamps count them and name none: beside the order's own row they would say what it reached (D21).
+        await StampRestrictionsAsync(cancellationToken);
+        await CheckNothingLeftAsync(cancellationToken);
+        await CheckTextsStandAsync(cancellationToken);
+        await CourtOrderIntents.WriteAsync(scopes, journal, logger, order.OrderId,
+            (epoch, now) => _lines.Select(l => new CourtOrderJournalEntry(
+                _entries[l.Id].JournalEntryId, order.JurisdictionId, order.AgencyId, order.OrderId, l.Id, l.Disposition, epoch, _journaled[l.Id], now)),
+            "nothing was deleted", cancellationToken);
+        // From here the caller's token no longer stops it: the intents are written, and the commit completes them.
+        await transaction.CommitAsync(CancellationToken.None);
+        AuditScope.Current?.MarkChangeRowsWritten(); // the order's own change row, now that it is there to stay
+        afterCommit.Knows(order.OrderId, _numbers);
+        await afterCommit.TryRunAsync(order.OrderId, CancellationToken.None);
+    }
+
+    private async Task StampRestrictionsAsync(CancellationToken cancellationToken)
+    {
+        var touched = new RecordRestrictionStamper.Touched();
+        foreach (var id in _survivors.Incidents)
+            touched.Add(RestrictableRecordTypes.Incident, id, contributed: false);
+        foreach (var id in _survivors.Arrests)
+            touched.Add(RestrictableRecordTypes.Arrest, id, contributed: false);
+        foreach (var id in _survivors.Citations)
+            touched.Add(RestrictableRecordTypes.Citation, id, contributed: false);
+        touched.NameIds.UnionWith(_survivors.Names);
+        if (touched.Any)
+            await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken, countOnly: true);
+    }
+
+    public async ValueTask DisposeAsync() => await transaction.DisposeAsync();
+}

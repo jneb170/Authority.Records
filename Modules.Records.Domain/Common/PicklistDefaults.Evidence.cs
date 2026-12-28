@@ -61,6 +61,36 @@ public static partial class PicklistDefaults
                 ("ProsecutorReview",        "Prosecutor review"),
                 ("Photography",             "Photography"),
             ],
+            PicklistTypes.EvidenceDestructionMethod =>
+            [
+                ("Incineration",        "Incineration"),
+                ("Shredding",           "Shredding"),
+                ("Smelting",            "Smelting"),
+                ("ChemicalDestruction", "Chemical destruction"),
+                ("Other",               "Other"),
+            ],
+            PicklistTypes.DigitalEvidenceSystem =>
+            [
+                ("BodyWornCamera",  "Body-worn camera"),
+                ("InCarVideo",      "In-car video"),
+                ("InterviewRoom",   "Interview room"),
+                ("PhoneExtraction", "Phone extraction"),
+                ("Photographs",     "Photographs"),
+            ],
+            PicklistTypes.DigitalEvidenceCategory =>
+            [
+                ("Arrest",          "Arrest"),
+                ("TrafficStop",     "Traffic stop"),
+                ("ImpairedDriving", "Impaired driving"),
+                ("UseOfForce",      "Use of force"),
+                ("Pursuit",         "Pursuit"),
+                ("Interview",       "Interview or statement"),
+                ("CrimeScene",      "Crime scene"),
+                ("Search",          "Search or warrant service"),
+                ("Crash",           "Crash"),
+                ("CallForService",  "Other call for service"),
+                ("Other",           "Other"),
+            ],
             _ => AttachmentDefaults(picklistType)
         };
 }

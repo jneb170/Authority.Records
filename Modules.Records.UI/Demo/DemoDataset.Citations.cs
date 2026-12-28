@@ -22,6 +22,9 @@ internal static partial class DemoDataset
 {
     private const string CourtCode = "PLANO-MUNI";
     private const string CourtLabel = "Municipal Court of Plano";
+    /// <summary>The seeded citation written on a motor vehicle stop.</summary>
+    private const string StopCitationKey = "morales-stop";
+
     private const string CourtPlaceKey = "court";
     private const string StateStatuteCode = "state_statute";
 
@@ -95,7 +98,7 @@ internal static partial class DemoDataset
     private static async Task CompleteSeededCitationsAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
     {
         var sender = sp.GetRequiredService<ISender>();
-        var descriptions = CitationSeeds.Select(s => s.Description).ToList();
+        var descriptions = CitationSeeds.SelectMany(s => DemoPlaces.TextsOf(s.Description)).ToList();
         var candidates = await db.Citations.AsNoTracking()
             .Where(c => c.AgencyId == agencyId && descriptions.Contains(c.Description))
             .Select(c => new { c.Id, c.Description })
@@ -106,7 +109,7 @@ internal static partial class DemoDataset
         {
             var problems = await sender.Send(new GetCitationIssueProblemsQuery(c.Id));
             if (problems is { Count: > 0 })
-                incomplete.Add((c.Id, CitationSeeds.First(s => s.Description == c.Description)));
+                incomplete.Add((c.Id, CitationSeeds.First(s => DemoPlaces.TextsOf(s.Description).Contains(c.Description))));
         }
         if (incomplete.Count == 0)
             return;
@@ -210,7 +213,8 @@ internal static partial class DemoDataset
             s.WorkPhone, s.WorkPhoneExtension, s.OtherPhone, s.OtherPhoneExtension, s.SocialSecurityNumber,
             s.IsCitizen, s.DeceasedDate,
             PrimaryAddress: new NameSnapshotAddressDto(null, null, FormatAddress(home)),
-            SecondaryAddress: s.SecondaryAddress);
+            SecondaryAddress: s.SecondaryAddress,
+            EthnicityId: s.EthnicityId);
     }
 
     private static async Task<Guid> EnsureCourtLocationAsync(
@@ -239,9 +243,11 @@ internal static partial class DemoDataset
             CountryId: Lookup(await loadPicklist(PicklistTypes.Country), "US"),
             Zip: Zip,
             AptSuite: court.Apt,
-            Coordinates: FormatCoordinates(court.Lat, court.Lng),
             CommonPlaceName: court.PlaceName,
-            Address: address));
+            Address: address,
+            Latitude: court.Lat,
+            Longitude: court.Lng,
+            CoordinateSource: CoordinateSources.Geocoder));
 
         return await db.Locations.AsNoTracking()
             .Where(l => l.RecordNumber == recordNumber)

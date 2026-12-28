@@ -1,5 +1,7 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Profile;
@@ -11,6 +13,8 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Numbering;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -21,19 +25,25 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly EvidenceLinkHolds? _linkHolds;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
+    private readonly ICurrentUserContext? _currentUser;
 
     public SaveCitationPageHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
-        ILocalTimeEntryPolicyProvider? entryPolicies = null)
+        ILocalTimeEntryPolicyProvider? entryPolicies = null,
+        EvidenceLinkHolds? linkHolds = null,
+        ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _linkHolds = linkHolds;
+        _currentUser = currentUser;
         // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
         _agencyTimeZones = agencyTimeZones;
         _entryPolicies = entryPolicies;
@@ -111,6 +121,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var entered = !RecordTimeZone.IsSameWallClock(issueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || choice is not null
             ? EnteredRecordTime.Read(issueDate, entryZone, choice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
             : null;
+        var numberBefore = citation.CitationNum;
         var detailsChanged = citation.UpdateDetails(
             request.Description,
             issueDate,
@@ -123,8 +134,16 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             entered,
             timeUnknown);
 
+        var snapshot = await _dbContext.CitationNameSnapshots
+            .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
+        // The page sends the defendant's addresses back as it showed them, which can be without a protected person's name (roadmap 1.12).
+        var addresses = await CopiedAddressWords.SaveOfAsync(
+            _dbContext, _currentUser, snapshot is null ? null : CitationNameSnapshotBuilder.ToDto(snapshot), cancellationToken);
+
         // 1.25 slice C: a save made against an older version is refused, once the lock has been checked.
-        citation.EnsureVersion(request.ExpectedVersion, "citation");
+        citation.EnsureVersion(addresses.Version(citation.ContentVersion, request.ExpectedVersion), "citation");
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, citation.AgencyId, InvolvementOwnerTypes.Citation,
+            citation.CitationNum, numberBefore, citation.Id, nameof(request.CitationNum), cancellationToken);
 
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.
@@ -132,15 +151,14 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             storedOffense?.ViolationSourceTypeId, storedOffense?.ViolationGroupId, storedOffense?.SpeedBandId, storedOffense?.CourtAppearanceLocationId,
             jurisdictionId, cancellationToken);
 
-        var snapshot = await _dbContext.CitationNameSnapshots
-            .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
-
         // What the save keeps beside the citation, in other tables: a change to any of it is a change to the citation.
         var besideChanged = false;
 
-        if (request.AtTimeOfName is not null)
+        if (request.AtTimeOfName is { } sent)
         {
-            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, name, jurisdictionId, cancellationToken);
+            var atTimeOfName = addresses.Kept(sent);
+            addresses.EnsureNoneRefused();
+            await EnsureSnapshotChoicesAsync(atTimeOfName, snapshot, name, jurisdictionId, cancellationToken);
 
             if (snapshot is null)
             {
@@ -149,14 +167,14 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                         citation,
                         name?.Id,
                         name?.RecordNumber,
-                        request.AtTimeOfName,
+                        atTimeOfName,
                         userId));
                 besideChanged = true;
             }
             else
             {
                 var before = Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot));
-                CitationNameSnapshotBuilder.UpdateFromInput(snapshot, name?.Id, name?.RecordNumber, request.AtTimeOfName, userId);
+                CitationNameSnapshotBuilder.UpdateFromInput(snapshot, name?.Id, name?.RecordNumber, atTimeOfName, userId);
                 besideChanged |= Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
@@ -233,7 +251,10 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
             // A link to a voided or archived incident stays (the conductor's ruling, IncidentLinkRules); only the links
             // this save removes are asked about.
-            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+            var incidentsLeft = linksToRemove.Select(l => l.IncidentId).ToList();
+            await IncidentLinkRules.EndLinksAsync(
+                _dbContext, _linkHolds, InvolvementOwnerTypes.Citation, citation.Id, incidentsLeft, cancellationToken);
+            await CitationPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, citation.Id, incidentsLeft, cancellationToken);
 
             foreach (var link in linksToRemove)
             {
@@ -335,7 +356,13 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // charge links are saved with the citation, in their own tables: a change to them is a change to the citation
         // (it changes no column of the citation's row). A save that changes none of them, or nothing at all, leaves
         // the version as it was.
-        if (besideChanged)
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, citation.AgencyId, request.FromMotorVehicleStop, citation.FromMotorVehicleStop,
+            InvolvementOwnerTypes.Citation, citation.Id, cancellationToken);
+        // Reporting data, as the NIBRS arrestee fields are: the defendant's citation does not say it, so answering it after issue
+        // corrects nothing.
+        var answered = request.FromMotorVehicleStop is { } fromStop && citation.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
+
+        if (besideChanged || answered)
             citation.MarkContentChanged();
 
         // The reason is the validator's to require (CitationCorrectionReasonRule); a save that changed nothing is no correction.
@@ -386,9 +413,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         {
             var stored = await _dbContext.CitationOfficerProfiles.AsNoTracking()
                 .Where(p => p.CitationId == citation.Id).Select(p => new { p.SourceNameId, p.SourceNameRecordNumber }).FirstOrDefaultAsync(cancellationToken);
-            if (stored is null || stored.SourceNameId != officer.SourceNameId || stored.SourceNameRecordNumber != officer.SourceNameRecordNumber)
+            var recordNumber = CitationSupplementalDataWriter.OfficerRecordNumber(_dbContext, officer, stored?.SourceNameId, stored?.SourceNameRecordNumber);
+            if (stored is null || stored.SourceNameId != officer.SourceNameId || stored.SourceNameRecordNumber != recordNumber)
             {
-                var recordNumber = officer.SourceNameRecordNumber;
                 if (officer.SourceNameId is not null && stored?.SourceNameId != officer.SourceNameId && !_dbContext.Access.CanReadNames)
                     throw new InvalidOperationException("The officer's name record was not found.");
                 if (officer.SourceNameId is not { } officerNameId)
@@ -420,6 +447,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         {
             (PicklistTypes.Sex, input.SexId, Kept(input.SexId, stored?.SexId, name?.SexId), "sex"),
             (PicklistTypes.Race, input.RaceId, Kept(input.RaceId, stored?.RaceId, name?.RaceId), "race"),
+            (PicklistTypes.Ethnicity, input.EthnicityId, Kept(input.EthnicityId, stored?.EthnicityId, name?.EthnicityId), "ethnicity"),
             (PicklistTypes.HairColor, input.HairColorId, Kept(input.HairColorId, stored?.HairColorId, name?.HairColorId), "hair color"),
             (PicklistTypes.EyeColor, input.EyeColorId, Kept(input.EyeColorId, stored?.EyeColorId, name?.EyeColorId), "eye color"),
             (PicklistTypes.Suffix, input.SuffixId, Kept(input.SuffixId, stored?.SuffixId, name?.SuffixId), "suffix"),

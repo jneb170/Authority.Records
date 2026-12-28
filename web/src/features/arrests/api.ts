@@ -12,6 +12,11 @@ export type NameSnapshot = components['schemas']['NameSnapshotDto'];
 export type NameSnapshotRequest = components['schemas']['NameSnapshotRequest'];
 export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
+export type ArrestTrackingNumbers = components['schemas']['ArrestTrackingDto'];
+export type ArrestCustodyRecord = components['schemas']['ArrestCustodyDto'];
+export type SaveArrestCustody = components['schemas']['ArrestCustodyRequest'];
+/** A juvenile's own parts of the custody record (post-MVP item 6). */
+export type JuvenileCustody = components['schemas']['JuvenileCustodyDto'];
 export type ArrestReview = components['schemas']['ArrestReviewDto'];
 export type ArrestReadiness = components['schemas']['ArrestReadinessDto'];
 
@@ -21,6 +26,16 @@ export interface ArrestListParams {
   from?: string | undefined;
   to?: string | undefined;
   status?: string | undefined;
+  /** From a motor vehicle stop whose stop data is missing (1.17, A5). */
+  stopDataMissing?: boolean | undefined;
+  /** The state's tracking number is missing (post-MVP item 5). */
+  trackingMissing?: boolean | undefined;
+  /** Held, not seen by a magistrate, and within the warning hours of that limit or past it (arrest to court PR 4). */
+  magistrateDue?: boolean | undefined;
+  /** Held past the magistrate's limit or a release limit. */
+  pastCustodyLimit?: boolean | undefined;
+  /** A juvenile's arrest with a time that is close or gone (post-MVP item 6). */
+  juvenileDue?: boolean | undefined;
   sort: string;
   desc: boolean;
   page: number;
@@ -39,8 +54,14 @@ export const ArrestSort = {
 /** The picklists an arrest uses (PicklistTypes in Modules.Records.Domain). */
 export const ArrestPicklists = {
   arrestType: 'ArrestType',
+  bookingFacility: 'BookingFacility',
+  juvenileProcessingOffice: 'JuvenileProcessingOffice',
+  juvenileFacility: 'JuvenileFacility',
+  custodyReleaseMethod: 'CustodyReleaseMethod',
+  country: 'Country',
   sex: 'Sex',
   race: 'Race',
+  ethnicity: 'Ethnicity',
   hairColor: 'HairColor',
   eyeColor: 'EyeColor',
   suffix: 'Suffix',
@@ -54,11 +75,17 @@ export const arrestKeys = {
   byNumber: (n: number) => ['arrests', 'by-number', n] as const,
   charges: (id: string) => ['arrests', 'detail', id, 'charges'] as const,
   incidents: (id: string) => ['arrests', 'detail', id, 'incidents'] as const,
+  /** The booking and tracking numbers: under the detail key, so a change of the charges reads them again. */
+  tracking: (id: string) => ['arrests', 'detail', id, 'tracking'] as const,
+  /** The custody record: under the detail key, so a change of the arrest's time, type or charges reads its clocks again. */
+  custody: (id: string) => ['arrests', 'detail', id, 'custody'] as const,
   narratives: (id: string) => ['arrests', 'detail', id, 'narratives'] as const,
   /** The arrest report's review (roadmap 1.1 PR 7): under the detail key, so every change to the arrest reads it again. */
   review: (id: string) => ['arrests', 'detail', id, 'review'] as const,
   /** What the arrest still lacks (roadmap 2.6): under the detail key, so every change to the arrest reads it again. */
   readiness: (id: string) => ['arrests', 'detail', id, 'readiness'] as const,
+  /** Where the agency's rules send it (roadmap 1G.0): under the detail key, so every change to the arrest reads it again. */
+  sending: (id: string) => ['arrests', 'detail', id, 'sending'] as const,
   /** Set in this tab's cache once the arrest is deleted here (ArrestActions); never fetched. */
   deleted: (id: string) => ['arrests', 'deleted', id] as const,
 };
@@ -94,6 +121,11 @@ export const arrestListQuery = (params: ArrestListParams) =>
             arrestedFrom: params.from || undefined,
             arrestedTo: params.to || undefined,
             status: params.status || undefined,
+            stopDataMissing: params.stopDataMissing || undefined,
+            trackingMissing: params.trackingMissing || undefined,
+            magistrateDue: params.magistrateDue || undefined,
+            pastCustodyLimit: params.pastCustodyLimit || undefined,
+            juvenileDue: params.juvenileDue || undefined,
             sort: params.sort,
             descending: params.desc,
             page: params.page,
@@ -124,6 +156,29 @@ export const arrestChargesQuery = (id: string) =>
       unwrap(() => api.GET('/api/v1/arrests/{id}/charges', { signal, params: { path: { id } } })),
   });
 
+export const arrestTrackingQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.tracking(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/tracking', { signal, params: { path: { id } } })),
+  });
+
+/** Saves the numbers by themselves, over the version they were read with; no lock is taken (D4). */
+export const saveArrestTracking = (id: string, body: components['schemas']['ArrestTrackingRequest']) =>
+  unwrap(() => api.PUT('/api/v1/arrests/{id}/tracking', { params: { path: { id } }, body }));
+
+/** Where the person went, the magistrate and the release, with the clocks as they stood when it was read. */
+export const arrestCustodyQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.custody(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/custody', { signal, params: { path: { id } } })),
+  });
+
+/** Saves the whole custody record by itself, over the version it was read with; no lock is taken (D12). */
+export const saveArrestCustody = (id: string, body: SaveArrestCustody) =>
+  unwrap(() => api.PUT('/api/v1/arrests/{id}/custody', { params: { path: { id } }, body }));
+
 export const arrestIncidentsQuery = (id: string) =>
   queryOptions({
     queryKey: arrestKeys.incidents(id),
@@ -139,8 +194,10 @@ export const arrestNarrativesQuery = (id: string) =>
   });
 
 /** Adds a narrative to the arrest, saved at once (arrest.write with records.write, while it could be edited). */
-export const addArrestNarrative = (id: string, title: string, content: string) =>
-  unwrap(() => api.POST('/api/v1/arrests/{id}/narratives', { params: { path: { id } }, body: { title, content } }));
+export const addArrestNarrative = (id: string, title: string, content: string, kindId: string | null = null) =>
+  unwrap(() =>
+    api.POST('/api/v1/arrests/{id}/narratives', { params: { path: { id } }, body: { title, content, kindId } }),
+  );
 
 /** The save under the lock. 200 with the arrest, or 204 for a role that may save but not read it. */
 export const saveArrest = (id: string, body: UpdateArrestRequest) =>
@@ -273,6 +330,11 @@ export const exportArrestList = (params: ArrestListParams) => () =>
       arrestedFrom: params.from || undefined,
       arrestedTo: params.to || undefined,
       status: params.status || undefined,
+      stopDataMissing: params.stopDataMissing || undefined,
+      trackingMissing: params.trackingMissing || undefined,
+      magistrateDue: params.magistrateDue || undefined,
+      pastCustodyLimit: params.pastCustodyLimit || undefined,
+      juvenileDue: params.juvenileDue || undefined,
       sort: params.sort,
       descending: params.desc,
     },
@@ -288,6 +350,15 @@ export const arrestReviewQuery = (id: string) =>
   queryOptions({
     queryKey: arrestKeys.review(id),
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/arrests/{id}/review', { signal, params: { path: { id } } })),
+    retry: false,
+  });
+
+/** Where the agency's live rules send the arrest, and what stands in the way (roadmap 1G.0 PR 14). */
+export const arrestSendingQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.sending(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/sending', { signal, params: { path: { id } } })),
     retry: false,
   });
 

@@ -20,6 +20,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import type { AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { restrictionKeys } from '../../api/restrictions';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -40,7 +41,7 @@ import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRef
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock, type RecordLockState } from '../../locks/useRecordLock';
-import { resolveLocal } from '../../time/zonedTime';
+import { otherZoneLabel, recordedInAnotherZone, resolveLocal } from '../../time/zonedTime';
 import { picklistSettingQuery } from '../arrests/api';
 import { PicklistField } from '../arrests/PicklistField';
 import {
@@ -96,9 +97,9 @@ import {
   StateFormFields,
   VehicleFields,
   ViolationFields,
-  zoneLabels,
   type PartsProps,
 } from './CitationParts';
+import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './citations.module.css';
 import type { NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -116,8 +117,10 @@ export interface CitationEditing {
   showFields: boolean;
   /** The location on screen in the form (the typed one while `showFields`), for the Place section's read-only view. */
   locationId: string;
-  /** Messages, the lock banner and the error summary, under the issue checklist. */
+  /** Messages and the lock banner, for the record's header. */
   top: ReactNode;
+  /** What a refused save asks to correct, with links to the fields. */
+  errors: ReactNode;
   /** The Citation section's fields while editing. */
   details: ReactNode;
   /** The Place section's picker while editing. */
@@ -363,6 +366,8 @@ export function useCitationEditing(
       try {
         const updated = await saveCitation(citation.id, body);
         if (updated) queryClient.setQueryData(citationKeys.detail(citation.id), updated);
+        // Another person cited may be a juvenile, which marks the citation (Juvenile): the line at its top says so.
+        void queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('citations', citation.id) });
         // The issue checklist, charges and incidents are under the detail key: all read again.
         await queryClient.invalidateQueries({ queryKey: citationKeys.all });
         let savedVersion: string | null = updated?.version ?? null;
@@ -645,13 +650,12 @@ export function useCitationEditing(
     (settings.ambiguousLocalTime ?? 'Ask') === 'Ask' &&
     (typed !== defaults.issueDate || defaults.issueDateChoice !== undefined);
   // The citation's time was entered in another zone than the agency's now: both are named, never one converted.
-  const otherZone =
-    !citation.issuedAtTimeUnknown && citation.issuedAtZone && !zoneLabels(zone).includes(citation.issuedAtZone);
+  const otherZone = citation.issuedAtTimeUnknown ? undefined : otherZoneLabel(citation.issuedAtZone, zone);
   const timeDescription = citation.issuedAtTimeUnknown
-    ? `Date only; time of day unknown. To record it, enter the date and time on the clock in ${zone}.`
+    ? 'Date only; time of day unknown. Enter a time to record it.'
     : otherZone
-      ? `Recorded on the clock in ${citation.issuedAtZone}. A changed time is entered on the clock in ${zone}.`
-      : `On the clock in ${zone}.`;
+      ? recordedInAnotherZone(otherZone)
+      : undefined;
 
   const top = (
     <>
@@ -712,14 +716,16 @@ export function useCitationEditing(
           release: showBinding(bindings?.release),
         }}
       />
-      <ErrorSummary
-        formId={citationFormId}
-        errors={formState.errors}
-        labels={citationLabels}
-        other={unplaced}
-        submitCount={failedSubmits}
-      />
     </>
+  );
+  const errors = (
+    <ErrorSummary
+      formId={citationFormId}
+      errors={formState.errors}
+      labels={citationLabels}
+      other={unplaced}
+      submitCount={failedSubmits}
+    />
   );
 
   const details = (
@@ -766,6 +772,7 @@ export function useCitationEditing(
         timeZone={zone}
         isRequired={!citation.issuedAtTimeUnknown}
         isReadOnly={readOnly}
+        recordedIn={otherZone ? { value: defaults.issueDate, zone: otherZone } : undefined}
         description={timeDescription}
       />
       {askChoice && <ChoiceField control={control} />}
@@ -792,6 +799,13 @@ export function useCitationEditing(
           isReadOnly={readOnly}
         />
       </div>
+      <StopQuestion
+        formId={citationFormId}
+        control={control}
+        name="fromMotorVehicleStop"
+        isReadOnly={readOnly}
+        className={styles.wide}
+      />
     </div>
   );
 
@@ -808,6 +822,8 @@ export function useCitationEditing(
       canReadPicklists={hasPermission(user, Permissions.picklistRead)}
       agencyState={settings.state}
       error={formState.errors.locationId?.message}
+      takesRecent={editing}
+      saved={formState.defaultValues?.locationId}
     />
   );
 
@@ -835,6 +851,12 @@ export function useCitationEditing(
       onUndo={() => {
         lock.noteActivity();
         setStagedDefendant(undefined);
+      }}
+      keepStaged={() => () => {
+        lock.noteActivity();
+        setStagedDefendant(stagedDefendant);
+        setCopyStaged(copyStaged);
+        setRemoveStaged(removeStaged);
       }}
       onCopy={copyFromName}
       onUndoCopy={() => {
@@ -1014,6 +1036,7 @@ export function useCitationEditing(
     showFields,
     locationId: location.value,
     top,
+    errors,
     details,
     place,
     defendant,

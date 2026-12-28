@@ -8,7 +8,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { myRecentWorkQuery, type MyWorkItem } from './api';
-import { recordHref, recordTypeLabel, reviewLabel } from './recentWork';
+import { activityLabel, recordHref, recordTypeLabel, reviewLabel } from './recentWork';
 import styles from './home.module.css';
 
 export function MyRecentWork({
@@ -27,13 +27,14 @@ export function MyRecentWork({
   const when = (utc: string) => (timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '');
   const columns: DataColumn<MyWorkItem>[] = [
     { id: 'record', header: 'Record', isRowHeader: true, phone: 'title', cell: (i) => i.identifier },
-    { id: 'type', header: 'Type', cell: (i) => recordTypeLabel(i.recordType) },
+    { id: 'type', header: 'Type', width: 7, cell: (i) => recordTypeLabel(i.recordType) },
     { id: 'status', header: 'Status', phone: 'badge', cell: (i) => <StatusCell item={i} /> },
-    { id: 'description', header: 'Description', cell: (i) => i.description?.trim() || '—' },
+    { id: 'description', header: 'Description', width: 14, cell: (i) => i.description?.trim() || '—' },
     {
       id: 'last',
       header: 'Your last action',
-      cell: (i) => [i.activity, when(i.activityAtUtc)].filter(Boolean).join(' '),
+      width: 14,
+      cell: (i) => [activityLabel(i.activity), when(i.activityAtUtc)].filter(Boolean).join(' '),
     },
   ];
 
@@ -42,7 +43,7 @@ export function MyRecentWork({
   const draftCount = work.data?.draftCount ?? 0;
   const nothing = work.data !== undefined && drafts.length === 0 && recent.length === 0;
   return (
-    <section className={styles.section} aria-labelledby="home-my-work-title">
+    <section className={nothing ? styles.sectionFolded : styles.section} aria-labelledby="home-my-work-title">
       <div className={styles.sectionHeader}>
         <span className={styles.kicker}>My work</span>
         <h2 id="home-my-work-title" className={styles.sectionTitle}>

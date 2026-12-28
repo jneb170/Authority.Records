@@ -1,14 +1,11 @@
-import type { Charge } from '../../api/lookups';
+import { addCharge, changeLine } from './chargeLines';
 import { describe, expect, it } from 'vitest';
 import {
   hasLinkChanges,
   noLinks,
-  chargeOnArrest,
-  stageChargeAdd,
-  stageChargeRemove,
-  undoChargeRemove,
   reconcileLinks,
   stageAdd,
+  stageCharges,
   stagePrimary,
   stageRemove,
   undoRemove,
@@ -69,8 +66,7 @@ describe('staged links', () => {
       primaryIncidentId: 'p',
       incidentIdsToAdd: ['b'],
       incidentIdsToRemove: ['a'],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: ['p'],
     });
   });
@@ -83,34 +79,16 @@ describe('staged links', () => {
     expect(reconcileLinks(other, { nameId: 'n1' }, [])).toMatchObject({ nameId: 'n2', refreshSnapshot: false });
   });
 
-  it('stages charges: an add, a remove kept by choosing it again, a staged add dropped by removing it', () => {
-    const charge = (id: string, from?: string, to?: string) =>
-      ({ id, offenseName: id, effectiveFrom: from, effectiveTo: to }) as unknown as Charge;
-    let s = stageChargeAdd(noLinks, charge('c2'), ['c1']);
-    expect(s.addCharges.map((c) => c.id)).toEqual(['c2']);
-    expect(stageChargeAdd(s, charge('c1'), ['c1'])).toBe(s);
-    expect(chargeOnArrest('c1', ['c1'], s)).toBe(true);
-    s = stageChargeRemove(s, 'c1');
-    expect(chargeOnArrest('c1', ['c1'], s)).toBe(false);
-    expect(hasLinkChanges(s, [], undefined, ['c1'])).toBe(true);
-    expect(stageChargeAdd(s, charge('c1'), ['c1']).removeChargeIds).toEqual([]);
-    expect(undoChargeRemove(s, 'c1').removeChargeIds).toEqual([]);
-    s = stageChargeRemove(s, 'c2');
-    expect(s.addCharges).toEqual([]);
-    expect(reconcileLinks(s, { nameId: 'n1' }, [])).toMatchObject({ chargeIdsToAdd: [], chargeIdsToRemove: ['c1'] });
-    // Someone else unlinked it meanwhile: nothing left to change.
-    expect(hasLinkChanges(s, [], undefined, [])).toBe(false);
-  });
-
-  it('keeps a staged charge on the arrest when someone else changed its link meanwhile', () => {
-    const charge = { id: 'c1', offenseName: 'c1' } as unknown as Charge;
-    // Staged for removal, then unlinked by someone else: choosing it again adds it.
-    const removed = stageChargeRemove(noLinks, 'c1');
-    expect(stageChargeAdd(removed, charge, [])).toMatchObject({ addCharges: [charge], removeChargeIds: [] });
-    // Staged to add, then linked by someone else: removing the row unlinks it.
-    const added = stageChargeAdd(noLinks, charge, []);
-    expect(stageChargeRemove(added, 'c1', ['c1'])).toMatchObject({ addCharges: [], removeChargeIds: ['c1'] });
-    expect(stageChargeRemove(added, 'c1', [])).toMatchObject({ addCharges: [], removeChargeIds: [] });
+  it('stages the charge lines, and nothing once they say what the saved ones say again', () => {
+    const charge = { id: 'c1', offenseName: 'c1', isActive: true, isCitationEligible: false };
+    const { lines: base, key } = addCharge([], charge, '');
+    const s = stageCharges(noLinks, base, changeLine(base, key, { counts: '2' }));
+    expect(hasLinkChanges(s)).toBe(true);
+    expect(reconcileLinks(s, { nameId: 'n1' }, []).charges).toMatchObject([{ chargeId: 'c1', counts: 2 }]);
+    const back = stageCharges(s, base, changeLine(s.charges?.lines ?? [], key, { counts: '1' }));
+    expect(back.charges).toBeUndefined();
+    expect(hasLinkChanges(back)).toBe(false);
+    expect(reconcileLinks(back, { nameId: 'n1' }, []).charges).toBeNull();
   });
 
   it('sends the chosen arrestee and the staged primary', () => {

@@ -26,6 +26,9 @@ public static class RequiredConfigurationKeys
 /// </summary>
 public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<SetAgencyConfigurationCommand>
 {
+    // As long as naming every role an agency can have by its name takes: 50 of its own and the defaults, 60 characters each.
+    private const int MaxRoleNamesLength = 5000;
+
     public SetAgencyConfigurationCommandValidator()
     {
         RuleFor(x => x.Key).NotEmpty().WithMessage("Key is required.");
@@ -39,7 +42,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.System)
             .When(x => !string.IsNullOrEmpty(x.Key))
-            .WithMessage(x => $"{x.Key} is kept by the application and can't be set by hand.");
+            .WithMessage(x => SettingWrites.SystemSettingRefusal(x.Key));
 
         // The audit log's settings are changed only through SetAuditSettingsCommand, under audit.manage (roadmap 1.4, D20).
         RuleFor(x => x.Key)
@@ -47,11 +50,23 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .When(x => !string.IsNullOrEmpty(x.Key))
             .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
 
+        // A setting the agency may not hold a value of (roadmap 3.11, D4): its region's.
+        RuleFor(x => x.Key)
+            .Must(key => !SettingWrites.IsNotTheAgencys(key))
+            .WithMessage(x => SettingWrites.NotTheAgencysRefusal(x.Key));
+
         // The column holds 500 characters (AgencyConfigurationEntityConfiguration). SQLite does not
-        // enforce it, PostgreSQL does, so refuse a longer value here for every key, measured as it is stored.
+        // enforce it, PostgreSQL does, so refuse a longer value here for every key, measured as it is stored. A setting that names
+        // roles is stored by their keys, which the names given for them may outgrow: the handler measures it, and this bounds it.
         RuleFor(x => x.Value)
-            .Must((cmd, v) => v is null || SetAgencyConfigurationHandler.Canonical(cmd.Key ?? string.Empty, v).Length <= ConfigurationKeys.MaxValueLength)
+            .Must((cmd, v) => v is null || SetAgencyConfigurationHandler.Canonical(cmd.Key ?? string.Empty, v).Length
+                <= (SettingsCatalog.Find(cmd.Key)?.NamesRoles == true ? MaxRoleNamesLength : ConfigurationKeys.MaxValueLength))
             .WithMessage($"A setting's value can be at most {ConfigurationKeys.MaxValueLength} characters.");
+
+        // Roadmap 3.11, D20: a lock needs a layer below it that could hold a value.
+        RuleFor(x => x.Locked)
+            .Must((cmd, locked) => locked != true || SettingsCatalog.Find(cmd.Key) is not { } definition || SettingLayerRules.AgencyMayLock(definition))
+            .WithMessage(SettingWrites.NothingToLockRefusal);
 
         RuleFor(x => x.Value)
             .Custom((value, context) =>
@@ -59,7 +74,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
                 var definition = SettingsCatalog.Find(context.InstanceToValidate.Key);
                 if (definition is null || value is null)
                     return;
-                if (definition.Validate(value) is { } error)
+                if (definition.ValidateGiven(value) is { } error)
                     context.AddFailure(nameof(SetAgencyConfigurationCommand.Value), error);
             });
     }
@@ -74,8 +89,16 @@ public sealed class DeleteAgencyConfigurationCommandValidator : AbstractValidato
             .WithMessage(x => $"{x.Key} is a required setting and can't be deleted. Change its value instead.");
 
         RuleFor(x => x.Key)
+            .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.System)
+            .WithMessage(x => SettingWrites.SystemSettingRefusal(x.Key));
+
+        RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.Audit)
             .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
+
+        RuleFor(x => x.Key)
+            .Must(key => !SettingWrites.IsNotTheAgencys(key))
+            .WithMessage(x => SettingWrites.NotTheAgencysRefusal(x.Key));
     }
 }
 
@@ -88,4 +111,36 @@ public static class SettingWrites
     /// </summary>
     public static string AuditSettingRefusal(string key) =>
         $"{key} is an audit setting: an audit manager changes it with the audit settings, not with the agency's settings.";
+
+    /// <summary>
+    /// Why an agency settings command (set, reset, delete) does not write a setting the application keeps
+    /// (<see cref="SettingScope.System"/>): deleting one that holds a waiting change or a former state would undo what it is for.
+    /// </summary>
+    public static string SystemSettingRefusal(string key) => $"{key} is kept by the application and can't be changed by hand.";
+
+    /// <summary>Whether the setting is one an agency may not hold a value of (<see cref="SettingLayerRules.HeldByAgency"/>).</summary>
+    public static bool IsNotTheAgencys(string? key) =>
+        SettingsCatalog.Find(key) is { } definition && !SettingLayerRules.HeldByAgency(definition);
+
+    /// <summary>
+    /// Why an agency settings command (set, reset, delete) or an import does not write a setting the agency may not hold
+    /// (roadmap 3.11, D4): the whole region has one value of it, or each person has their own.
+    /// </summary>
+    public static string NotTheAgencysRefusal(string key) =>
+        SettingLayerRules.NotOpenYet.TryGetValue(key, out var why)
+            ? $"{SettingsCatalog.Find(key)?.Title ?? key} can't be changed yet: {why}."
+            : SettingsCatalog.Find(key) is { } definition && !definition.Layers.HasFlag(SettingLayers.Region)
+                ? $"{definition.Title} is each person's own choice, not the agency's."
+                : $"{SettingsCatalog.Find(key)?.Title ?? key} is set for the whole region, not for one agency.";
+
+    /// <summary>Why an agency can't lock a setting that no role or person of it may hold (roadmap 3.11, D20).</summary>
+    public const string NothingToLockRefusal = "This setting is the same for everyone in the agency, so there is nothing to lock.";
+
+    /// <summary>
+    /// Why an agency's command does not store a value its region's lock would keep out of use (roadmap 3.11, D7 and D8).
+    /// </summary>
+    public static string LockRefusal(SettingDefinition definition, string? regionsValue) =>
+        definition.LockMeans == RegionLock.Limit
+            ? $"Your region limits \"{definition.Title}\" to {regionsValue}. Your agency may choose a stricter value ({(definition.StricterIs == Stricter.Lower ? "lower" : "higher")}), not a looser one."
+            : $"Your region has set \"{definition.Title}\" to {regionsValue} and locked it, so your agency can't choose its own.";
 }

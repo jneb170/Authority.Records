@@ -7,10 +7,12 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../auth/session';
 import type { ArrestReview } from './api';
+import type { ArrestSendingAnswer } from './arrestDestinations';
 import { ArrestReviewPanel, arrestReviewSteps, arrestWithheldReason } from './ArrestReview';
 
 let review: ArrestReview;
 let permissions: string[] = ['arrest.read', 'arrest.write', 'arrest.approve'];
+let sending: ArrestSendingAnswer;
 const post = vi.fn();
 
 vi.mock('../../auth/session', async (original) => ({
@@ -22,6 +24,10 @@ vi.mock('./api', async (original) => ({
   arrestReviewQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'review'],
     queryFn: () => Promise.resolve(review),
+  }),
+  arrestSendingQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'sending'],
+    queryFn: () => Promise.resolve(sending),
   }),
 }));
 vi.mock('../../api/client', async (original) => ({
@@ -72,6 +78,7 @@ function show(held = false) {
 beforeEach(() => {
   post.mockReset().mockResolvedValue({});
   permissions = ['arrest.read', 'arrest.write', 'arrest.approve'];
+  sending = { destinations: [], courtOrdersLeftOut: true };
 });
 
 describe('the steps', () => {
@@ -154,6 +161,63 @@ describe('the panel', () => {
       params: { path: { id: 'arr-1' } },
       body: { reviewId: 'rev-1', note: null },
     });
+  });
+
+  const toTheJail = (change: Partial<ArrestSendingAnswer['destinations'][number]> = {}): ArrestSendingAnswer => ({
+    courtOrdersLeftOut: true,
+    destinations: [
+      {
+        connectionId: 'con-1',
+        party: 'County Jail',
+        jail: null,
+        answer: 'Waits',
+        needs: ['Approval'],
+        reasons: [],
+        stopped: false,
+        ...change,
+      },
+    ],
+  });
+  const pending = () =>
+    baseReview(
+      { canApprove: true },
+      { reviewStatus: 'Pending', reviewStatusLabel: 'Waiting for review', pendingReviewId: 'rev-1' },
+    );
+
+  it('says where an approval sends the arrest, before the button and in the question', async () => {
+    review = pending();
+    sending = toTheJail();
+    show();
+    const line = await screen.findByText(/^On approval, this arrest is sent to/);
+    expect(line).toHaveTextContent('On approval, this arrest is sent to County Jail.');
+    expect(screen.getByText('Why?')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('It is then sent to County Jail.');
+  });
+
+  it('never says that an approval sends what it does not: something else missing, or sending stopped', async () => {
+    review = pending();
+    sending = toTheJail({ needs: ['Charge', 'Approval'], stopped: true });
+    show();
+    expect(await screen.findByText(/^On approval/)).toHaveTextContent(
+      'On approval, this arrest is sent to County Jail, once it has a charge too. Sending to them is stopped right now.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByRole('alertdialog')).not.toHaveTextContent('It is then sent');
+  });
+
+  it('says nothing of sending where the rule does not wait for the approval, or nobody can approve it yet', async () => {
+    review = pending();
+    sending = toTheJail({ answer: 'Goes', needs: [] });
+    show();
+    await screen.findByRole('button', { name: 'Approve' });
+    expect(screen.queryByText(/On approval/)).toBeNull();
+    cleanup();
+    review = baseReview({ canSubmit: true });
+    sending = toTheJail();
+    show();
+    await screen.findByRole('button', { name: 'Submit for review' });
+    expect(screen.queryByText(/On approval/)).toBeNull();
   });
 
   it('shows the comments of the last return where the read gives them, and says they are hidden where it does not', async () => {

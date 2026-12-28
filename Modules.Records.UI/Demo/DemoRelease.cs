@@ -1,5 +1,4 @@
 using MediatR;
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -176,7 +175,6 @@ internal static class DemoRelease
     private static async Task<(Guid IncidentId, Guid VictimInvolvementId)> EnsureStalkingReportAsync(
         IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId)
     {
-        var sender = sp.GetRequiredService<ISender>();
         var details = new IncidentDetails
         {
             IncidentNum = string.Empty, // the agency's next number
@@ -188,11 +186,18 @@ internal static class DemoRelease
         // calendar days ago (nine business days, a holiday week included). Reported an hour later (post-MVP item 2).
         var occurredOn = TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-OccurredDaysAgo).ToDateTime(new TimeOnly(18, 40)), Zone);
         var incident = await FindReportAsync(db, agencyId);
+        // Written by the officer who speaks in it, unless a start that failed part way (or an older one) had the demo admin make it.
+        var admin = sp.GetRequiredService<ISender>();
+        await using var chen = await DemoOfficers.SignedInAsync(sp, DemoOfficers.Chen.Email);
+        await using var thompson = await DemoOfficers.SignedInAsync(sp, DemoOfficers.Thompson.Email);
+        var (officer, sergeant) = (chen.ServiceProvider.GetRequiredService<ISender>(), thompson.ServiceProvider.GetRequiredService<ISender>());
+        var chenId = Guid.Parse((await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(DemoOfficers.Chen.Email))!.Id);
+        var sender = incident is null || incident.CreatedBy == chenId ? officer : admin;
         if (incident is null)
         {
             var recordNumber = await sender.Send(new CreateIncidentCommand(details, ReportedOn: occurredOn.AddHours(1)));
             incident = await db.Incidents.AsNoTracking().Where(i => i.RecordNumber == recordNumber && i.AgencyId == agencyId)
-                .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId)).SingleAsync();
+                .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId, i.CreatedBy)).SingleAsync();
         }
         var id = incident.Id;
         var victimRole = await RoleAsync(db, agencyId, "Victim");
@@ -203,7 +208,10 @@ internal static class DemoRelease
             {
                 // An intersection already in the dataset: nobody's home, so no protected person's address.
                 var locationId = await db.Locations.AsNoTracking()
-                    .Where(l => l.JurisdictionId == jurisdictionId && l.StreetAddress == "14th St & H Ave")
+                    // One street text in a database seeded before roadmap 1.12 PR 8.
+                    .Where(l => l.JurisdictionId == jurisdictionId
+                        && ((l.StreetAddress == "14th" && l.CrossStreetName == "H") || l.StreetAddress == "14th St & H Ave"))
+                    .OrderBy(l => l.RecordNumber)
                     .Select(l => (Guid?)l.Id).FirstOrDefaultAsync();
                 var stalking = await db.Charges.AsNoTracking()
                     .Where(c => c.OffenseName.ToLower() == "stalking")
@@ -226,15 +234,19 @@ internal static class DemoRelease
                     "followed her from work to the bus stop at 14th St and H Ave on at least four evenings in the past two weeks, and has sent " +
                     "messages saying he is watching her. She is afraid for her safety. She can be reached at 972-555-0188.\n\n" +
                     "She was given the crime victim information and chose a pseudonym on the form provided. Screenshots of the messages " +
-                    "were collected. The report is forwarded to investigations for follow-up."));
+                    "were collected. The report is forwarded to investigations for follow-up.",
+                    KindId: await DemoNarrativeKinds.ForAsync(db, NarrativeOwnerTypes.Incident, id)));
 
             // Linking the same name in the same role again finds the link already made.
             var victim = await NameAsync(sender, db, jurisdictionId, agencyId, "Venn", "Marisol", "Ines", "F", new DateTime(1990, 4, 17), "972-555-0188");
             var partner = await NameAsync(sender, db, jurisdictionId, agencyId, "Tolliver", "Garrick", "Dean", "M", new DateTime(1986, 9, 2), null);
             await sender.Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, id, victim, victimRole));
             await sender.Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, id, partner, await RoleAsync(db, agencyId, "Suspect")));
-            await sender.Send(new SubmitIncidentForReviewCommand(id, ApproveNow: true));
+            await DemoDataset.ApproveAsync(db, id, sender, sergeant);
         }
+        // A start that stopped between the two halves left it waiting.
+        else if (incident.Status == RecordStatus.Draft)
+            await DemoDataset.ApproveSubmittedAsync(db, id, sergeant);
 
         var involvementId = await db.NameInvolvements.AsNoTracking()
             .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && i.OwnerId == id && i.RoleId == victimRole && i.UnlinkedAtUtc == null)
@@ -242,13 +254,13 @@ internal static class DemoRelease
         return (id, involvementId);
     }
 
-    private sealed record Report(Guid Id, string IncidentNum, RecordStatus Status, string ReviewStatus, Guid? LocationId);
+    private sealed record Report(Guid Id, string IncidentNum, RecordStatus Status, string ReviewStatus, Guid? LocationId, Guid CreatedBy);
 
     private static Task<Report?> FindReportAsync(AppDbContext db, Guid agencyId) =>
         db.Incidents.AsNoTracking()
             .Where(i => i.AgencyId == agencyId && i.CFSNum == StalkingCfs)
             .OrderBy(i => i.RecordNumber)
-            .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId))
+            .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId, i.CreatedBy))
             .FirstOrDefaultAsync();
 
     /// <summary>
@@ -299,7 +311,7 @@ internal static class DemoRelease
                 .Select(i => (Guid?)i.Id).FirstOrDefaultAsync();
             insurerId = (await sender.Send(new LogReleaseRequestCommand(
                 InsurerRequester, "Example Mutual Insurance", "claims@example.com", ReleaseRequests.Insurer, ReleaseRequests.Portal,
-                "The police report of the theft from our insured's vehicle at an apartment lot on E 15th St, for a claim.",
+                "The police report of the theft from our insured's vehicle at an apartment lot on E Marlow St, for a claim.",
                 ReceivedAt(settings, businessDaysAgo: 9), null, carBreakIn is { } id ? [id] : null, null))).Id;
         }
         await AssignAsync(sender, db, insurerId.Value, clerkId);
@@ -367,12 +379,12 @@ internal static class DemoRelease
 
     private static DateOnly Today() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Zone));
 
-    private static async Task<Guid> RoleAsync(AppDbContext db, Guid agencyId, string value) =>
+    internal static async Task<Guid> RoleAsync(AppDbContext db, Guid agencyId, string value) =>
         await db.PicklistItems.AsNoTracking()
             .Where(p => p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == value && p.IsActive && p.AgencyId == agencyId)
             .Select(p => p.Id).FirstAsync();
 
-    private static async Task<Guid> NameAsync(
+    internal static async Task<Guid> NameAsync(
         ISender sender, AppDbContext db, Guid jurisdictionId, Guid agencyId, string last, string first, string middle, string sex,
         DateTime dateOfBirth, string? phone)
     {
@@ -403,10 +415,7 @@ internal static class DemoRelease
         var clerk = await userMgr.FindByEmailAsync(Clerk.Email)
             ?? throw new InvalidOperationException("The demo records clerk is missing.");
         await using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-        var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(clerk);
-        if (scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
-            throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
-        hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+        await DemoSeederSignIn.SignInAsync(scope.ServiceProvider, clerk);
         await work(scope.ServiceProvider, Guid.Parse(clerk.Id));
     }
 }

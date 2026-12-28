@@ -63,6 +63,12 @@ public sealed record ArrestDto(
     public Guid Version { get; init; }
 
     /// <summary>
+    /// The addresses on the arrest's copy of the person as they were shown, where a name of the place that names a protected person was left out of one
+    /// (roadmap 1.12, 1.27), so <see cref="Version"/> is <c>PlaceWords.VersionShown</c>'s; null where nothing was. Never part of an answer.
+    /// </summary>
+    internal string? AddressesShown { get; init; }
+
+    /// <summary>
     /// When the live lock lapses unless its holder renews it (1.25 PR 8), by the reader's agency timeout, the one a
     /// Modify of theirs would use; null when no live lock is held. Worked out at read time with the holder.
     /// </summary>
@@ -74,4 +80,26 @@ public sealed record ArrestDto(
     /// page; empty for an arrest from before officers were named, and in the other lists and searches, which do not read them.
     /// </summary>
     public IReadOnlyList<OfficerOfRecordDto> Officers { get; init; } = [];
+
+    /// <summary>
+    /// The officer's answer whether it came from a motor vehicle stop (roadmap 1.17, A4); null while there is none. Read by every
+    /// answer that has this record.
+    /// </summary>
+    public bool? FromMotorVehicleStop { get; init; }
+
+    /// <summary>"Stop data not recorded": it came from a motor vehicle stop, the agency records stop data, and no submitted stop holds any for it.</summary>
+    public bool StopDataMissing { get; init; }
+
+    /// <summary>
+    /// "Tracking number missing": a charge on it is one the agency reports to the state, and it has no state tracking number yet
+    /// (post-MVP item 5; when it is due is in its tracking numbers).
+    /// </summary>
+    public bool TrackingMissing { get; init; }
+
+    /// <summary>
+    /// The areas the arrest is in, a row for each of the agency's layers in use, by the boundaries of the day it happened (roadmap 1.12, D19).
+    /// Read for the arrest's own view, and not for a release copy; no print shows them. Empty in a list, for whoever may
+    /// not read locations, and where the agency has no layer in use.
+    /// </summary>
+    public IReadOnlyList<Geofile.ReportAreaDto> Areas { get; init; } = [];
 }

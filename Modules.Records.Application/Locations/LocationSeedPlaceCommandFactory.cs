@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Locations;
 
@@ -41,9 +42,7 @@ internal static class LocationSeedPlaceCommandFactory
         var stateId = Lookup(stateDict, place.StateAbbreviation);
         var countryId = Lookup(countryDict, place.CountryCode);
 
-        string? coordinates = place.Lat.HasValue && place.Lng.HasValue
-            ? $"{place.Lat.Value},{place.Lng.Value}"
-            : null;
+        var hasPoint = place.Lat.HasValue && place.Lng.HasValue;
 
         return new CreateLocationCommand(
             StreetAddress: streetName ?? place.StreetAddress ?? place.FormattedAddress,
@@ -56,7 +55,9 @@ internal static class LocationSeedPlaceCommandFactory
             StateId: stateId,
             CountryId: countryId,
             Zip: place.Zip,
-            Coordinates: coordinates,
+            Latitude: hasPoint ? place.Lat : null,
+            Longitude: hasPoint ? place.Lng : null,
+            CoordinateSource: hasPoint ? CoordinateSources.Geocoder : null,
             CommonPlaceName: place.PlaceName,
             Address: place.FormattedAddress);
     }

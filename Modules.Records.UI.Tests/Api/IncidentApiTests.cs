@@ -397,7 +397,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     {
         // In production a visitor account has no password: a visitor reaches the API with the cookie "Explore the live
         // demo" set. The password here only gets the test a session; the quota follows the demo principal either way.
-        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
+        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, demoVisitor: true);
         using var client = await host.SignedInAsync(visitor);
 
         for (var i = 0; i < ApiTestHost.DemoCreatesPerWindow; i++)

@@ -96,7 +96,7 @@ describe('a new name from the new-arrest form', () => {
     expect(matched[0]).toMatchObject({ nameType: 'Person', lastOrBusinessName: 'Doe', firstName: 'Jane' });
     expect(createdBodies).toHaveLength(0);
     await pressOnceReady('Choose Doe, Jane');
-    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane' });
+    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane', dateOfBirth: '1990-01-02' });
   });
 
   it('creates the name when none match, or when the user passes over the matches, and chooses it', async () => {
@@ -142,7 +142,7 @@ describe('a new name from the new-arrest form', () => {
     await userEvent.click(open);
     expect(onChosen).not.toHaveBeenCalled();
     await pressOnceReady('Open this record');
-    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane' });
+    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane', dateOfBirth: '1990-01-02' });
   });
 
   it('asks for the last name before searching', async () => {
@@ -248,6 +248,6 @@ describe('a new name from the new-arrest form', () => {
     expect(createdBodies).toHaveLength(0);
     // Then they take presses as usual.
     await pressOnceReady('Choose Doe, Jane');
-    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane' });
+    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane', dateOfBirth: '1990-01-02' });
   });
 });

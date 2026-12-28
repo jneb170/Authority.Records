@@ -143,7 +143,7 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
     {
         var w = await SeedAsync();
         await using var db = Database.CreateAppContext();
-        var reads = new GetWarrantHandlers(db);
+        var reads = new GetWarrantHandlers(db, new Holding(Permissions.IncidentRead));
 
         var byId = await reads.Handle(new GetWarrantByIdQuery(w.Overdue), CancellationToken.None);
         Assert.NotNull(byId);

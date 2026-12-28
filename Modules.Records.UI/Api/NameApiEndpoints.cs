@@ -10,9 +10,11 @@ using Modules.Records.Application.Names.Commands.RenewNameLock;
 using Modules.Records.Application.Names.Commands.RestoreName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
+using Modules.Records.Application.Names.Organizations.GetOrganizationContactRoles;
 using Modules.Records.Application.Names.Organizations.GetOrganizationTypes;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNameLastReport;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
@@ -56,6 +58,14 @@ public static class NameApiEndpoints
             .WithSummary("One name. A name merged into another still opens and says which (mergedIntoNameId)");
         names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<NameDto>()
             .WithSummary("One name, by its record number (the number in the Names pages' addresses)");
+        names.MapGet("/{id:guid}/last-report", GetLastReportAsync).Produces<NameLastReportDto>()
+            .WithSummary("The newest report of your agency, among those you may open, that names the person or organization")
+            .WithDescription("An incident, an arrest or a citation, by its own date (occurred, arrested, issued); a voided incident only when there "
+                + "is no other (isVoided). lastReport is null when there is none to name, and never says whether one was left out: one you may not "
+                + "open, or one that shows them to you by a pseudonym. Without property.read or vehicle.read, a report that names them "
+                + "only as an owner of property, or as the driver or owner of a vehicle, is left out. Needs records.read as well as "
+                + "name.read (403 without either). withheldReportTypes names each report type (Incident, Arrest, Citation) you cannot "
+                + "read, because your roles do not or the agency switched its module off.");
         names.MapPost("/matches", FindMatchesAsync)
             .WithSummary("Search before create: existing names that may be this person or business, best first, with the evidence")
             .WithDescription("A POST so that an SSN or licence number never travels in a URL. Nothing is created or changed.");
@@ -68,6 +78,8 @@ public static class NameApiEndpoints
             .WithSummary("Save the name's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared. Send back the masked SSN a read returned "
                 + "(***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. "
+                + "A change of nameType is a 422 name.type.linked while a NIBRS segment links the name as the kind it is now (a person "
+                + "as an individual or officer victim or an offender, an organization as any other victim), in any agency. "
                 + "An edit that makes the name match another is a 409, as on create.");
 
         names.MapPut("/{id:guid}/organization", SaveOrganizationAsync).Produces<NameDto>().Produces(StatusCodes.Status204NoContent)
@@ -78,6 +90,11 @@ public static class NameApiEndpoints
             .WithSummary("The organization types, with their fixed labels")
             .WithDescription("Roadmap 1.13, D2: fixed codes and labels, the same in every agency. organizationType on a name, a create, "
                 + "a save and the list's filter is one of these codes.");
+        names.MapGet("/organization-contact-roles", (ISender sender, CancellationToken ct) => sender.Send(new GetOrganizationContactRolesQuery(), ct))
+            .WithSummary("The roles an organization's contact may hold, with their fixed labels and the types that may hold each")
+            .WithDescription("Roadmap 1.13, D11 and D12: fixed codes and labels, the same in every agency. role on a contact is one of these "
+                + "codes. organizationTypes lists the organization types that may hold the role, or is null when any organization may, "
+                + "its type recorded or not; a save in another role is a 422 name.organization.contact-role.");
 
         names.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the name (it can be restored)");
@@ -133,6 +150,11 @@ public static class NameApiEndpoints
     private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetNameByRecordNumberQuery(recordNumber), ct) is { } name
             ? TypedResults.Ok(MaskSsn(name))
+            : ApiProblems.NotFound("name", "jurisdiction");
+
+    private static async Task<IResult> GetLastReportAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetNameLastReportQuery(id), ct) is { } last
+            ? TypedResults.Ok(last)
             : ApiProblems.NotFound("name", "jurisdiction");
 
     private static Task<IReadOnlyList<NameMatchCandidateDto>> FindMatchesAsync(FindNameMatchesRequest request, ISender sender, CancellationToken ct) =>

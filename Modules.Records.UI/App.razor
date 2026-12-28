@@ -9,12 +9,15 @@
     <link rel="stylesheet" href="/lib/bootstrap/css/bootstrap.min.css" />
     <link rel="stylesheet" href="/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/tokens.css" />
+    <link rel="stylesheet" href="css/frame.css" />
     <script src="js/theme.js"></script>
     <HeadOutlet @rendermode="@RenderMode.InteractiveServer" />
 </head>
 <body>
     <Routes @rendermode="@RenderMode.InteractiveServer" ClientAddress="@UiAuditOrigin.AddressOf(HttpContext)" />
     <script src="js/skipLink.js"></script>
+    <script src="js/menu.js"></script>
     <script src="js/download.js"></script>
     <script src="_framework/blazor.server.js"></script>
 </body>

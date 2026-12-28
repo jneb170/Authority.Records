@@ -168,6 +168,42 @@ describe('SelectField with a very long list', () => {
     expect(box).toHaveValue('mobile');
   });
 
+  it('says that its list closed when a choice is made or put aside, not when the box is left', async () => {
+    const closed = vi.fn();
+    const Unset = () => {
+      const [key, setKey] = useState<string | null>(null);
+      return (
+        <>
+          <SelectField label="Make" options={makes} selectedKey={key} onSelectionChange={setKey} onClose={closed} />
+          <button type="button">After</button>
+        </>
+      );
+    };
+    render(<Unset />);
+    const user = userEvent.setup();
+    const box = screen.getByRole('combobox', { name: 'Make' });
+    // None chosen by the screen is none shown.
+    expect(box).toHaveValue('');
+    await user.click(box);
+    await user.keyboard('ford');
+    await user.click(await screen.findByRole('option', { name: 'FORD · FORD' }));
+    expect(box).toHaveValue('FORD · FORD');
+    expect(closed).toHaveBeenCalledTimes(1);
+    // The choice it had, chosen again.
+    await user.click(screen.getByRole('button', { name: /Show choices/ }));
+    await user.click(await screen.findByRole('option', { name: 'FORD · FORD' }));
+    expect(closed).toHaveBeenCalledTimes(2);
+    await user.keyboard('mobile');
+    await screen.findByRole('listbox');
+    await user.tab();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(closed).toHaveBeenCalledTimes(2);
+    // A Tab long past does not count against a choice made with the mouse.
+    await user.click(screen.getByRole('button', { name: /Show choices/ }));
+    await user.click(await screen.findByRole('option', { name: 'FORD · FORD' }));
+    expect(closed).toHaveBeenCalledTimes(3);
+  });
+
   it('opens from the chevron with the first matches and says how many there are', async () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole('button', { name: /Show choices/ }));

@@ -40,6 +40,8 @@ const person = (
   roles: ['RecordsClerk'],
   primaryUnitId: unit ? `unit-${unit}` : null,
   primaryUnitName: unit,
+  unitEndsOn: null,
+  roleEndsOn: null,
   ...over,
 });
 

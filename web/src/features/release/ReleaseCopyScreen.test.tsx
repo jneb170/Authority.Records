@@ -132,6 +132,38 @@ it('includes a location only once it is confirmed, and sends the confirmation wi
   });
 });
 
+it('includes a location in typed words only once it is confirmed and read (roadmap 1.12)', async () => {
+  const u = userEvent.setup();
+  const withLocation = (confirmed: boolean) =>
+    testCopy({
+      sections: testCopy().sections.map((s) => ({
+        ...s,
+        elements: s.elements.map((e) =>
+          e.key === 'incident.location' ? { ...e, value: 'Haggard Park, Plano', isFreeText: true, confirmed } : e,
+        ),
+      })),
+    });
+  const include = async () => {
+    const location = row('Location');
+    await u.click(await within(location).findByRole('button', { name: 'Review and decide' }));
+    await u.click(within(location).getByRole('checkbox', { name: /I have read this text/ }));
+    return within(location).getByRole('button', { name: 'Include, with the marked parts withheld' });
+  };
+
+  copy = withLocation(false);
+  const first = mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  expect(await include()).toBeDisabled();
+  expect(within(row('Location')).getByText('Confirm the location before you include this text.')).toBeInTheDocument();
+  first.unmount();
+
+  copy = withLocation(true);
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  expect(await include()).toBeEnabled();
+  expect(within(row('Location')).queryByText(/Confirm the location before/)).not.toBeInTheDocument();
+});
+
 it('withholds an item under the reason chosen', async () => {
   const u = userEvent.setup();
   copy = testCopy({
@@ -258,6 +290,17 @@ it('explains a juvenile report’s refusal, offers no decision and shows no prev
   expect(screen.queryByRole('button', { name: 'Include' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Show the preview' })).toBeNull();
   expect(screen.getByText(/This copy cannot be issued/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
+});
+
+it('says in the server’s words why a report no copy may be made of is refused, and nothing of a juvenile', async () => {
+  permissions = [...permissions, 'release.issue'];
+  copy = testCopy({ refusal: 'release.restricted', refusalText: 'This report is not open to the public.' });
+  mount();
+  expect(await screen.findByRole('heading', { name: 'This report cannot be released' })).toBeInTheDocument();
+  expect(screen.getByText(/This report is not open to the public\. No copy of it can be prepared/)).toBeInTheDocument();
+  expect(screen.queryByText(/juvenile/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Include' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
 });
 
@@ -411,6 +454,7 @@ it('records a protected item the clerk had withheld under a reason of their own,
             protection: 'Withheld',
             decision: 'Withheld',
             reasonCode: 'TX-552.108(a)(1)',
+            protectionPending: true,
           },
         ],
       },

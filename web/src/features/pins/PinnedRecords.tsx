@@ -4,7 +4,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-aria-components';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { myPinsQuery, pinnedRecordHref, pinnedTypeLabel } from './api';
+import { myPinsQuery, pinnedRecordHref, pinnedTypeLabel, statusText } from './api';
 import styles from '../home/home.module.css';
 import pins from './pins.module.css';
 
@@ -12,8 +12,10 @@ export function PinnedRecords() {
   const list = useQuery(myPinsQuery);
   if (!list.data && !list.error) return null;
   const items = list.data?.items ?? [];
+  // With nothing pinned the section folds to one line (home.module.css).
+  const folded = list.data !== undefined && items.length === 0;
   return (
-    <section className={styles.section} aria-labelledby="home-pinned-title">
+    <section className={folded ? styles.sectionFolded : styles.section} aria-labelledby="home-pinned-title">
       <div className={styles.sectionHeader}>
         <span className={styles.kicker}>Pinned</span>
         <h2 id="home-pinned-title" className={styles.sectionTitle}>
@@ -40,10 +42,4 @@ export function PinnedRecords() {
       )}
     </section>
   );
-}
-
-/** A status code in words: "ReturnedUnserved" as "Returned unserved". */
-function statusText(status: string): string {
-  const words = status.replace(/([a-z])([A-Z])/g, '$1 $2');
-  return words.charAt(0) + words.slice(1).toLowerCase();
 }

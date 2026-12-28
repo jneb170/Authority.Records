@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Shared.Infrastructure.Audit.Integrity;
@@ -18,11 +19,16 @@ public enum CustodyDigestCheck
     Differs,
 
     /// <summary>
-    /// The key the row names cannot be read here (its Data Protection key lost, or no key of this installation has its id), or
-    /// the row's format version is one this build does not know (an older image after a rollback): "could not be checked",
-    /// never "verified" and never "failed".
+    /// The key the row names cannot be read here: its Data Protection key is lost. "Could not be checked", never "verified" and never "failed".
     /// </summary>
     CouldNotBeChecked,
+
+    /// <summary>
+    /// No key of this installation has the id the row names, or its format version is one this build does not know (an older image after a
+    /// rollback). Anybody can write such a value, so it is "could not be checked" only in a row the audit trail vouches for, and a failure in
+    /// any other.
+    /// </summary>
+    KeyOrFormUnknown,
 }
 
 /// <summary>A change row's custody digest: the HMAC, the custody key it was made with and the canonical form's version.</summary>
@@ -33,7 +39,7 @@ public sealed record CustodyDigestStamp(string Digest, Guid KeyId, int Version);
 /// <c>Documents/specs/1.11-evidence-custody.md</c>): the HMAC-SHA256, under the custody key (<see cref="AuditCustodyKeyRing"/>), of
 /// the event's canonical form. <c>AppDbContext</c> puts it in the event's change row in the save that inserts the event, with the
 /// key's id and the format version, so the MAC'd audit trail vouches for the custody table; <see cref="CheckAsync"/> recomputes it
-/// from the rows as they are now, for the chain-of-custody print (PR 7b).
+/// from the rows as they are now, for the chain-of-custody print (<see cref="EvidenceChainVerifier"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -49,13 +55,13 @@ public sealed record CustodyDigestStamp(string Digest, Guid KeyId, int Version);
 /// <b>Versions.</b> The form is written with <see cref="AuditCanonical.Writer"/>: each value with its name, type and length, times
 /// to the millisecond, an amount or weight at its column's scale, so a row read back from PostgreSQL or SQLite gives the bytes it
 /// was digested from. A column added later to the event table (or to what <c>Submitted</c> covers) is a new version, with its own
-/// label, and events digested before it are checked under theirs: never edit <see cref="Version1"/>.
+/// label, and events digested before it are checked under theirs, the new column then being empty: never edit what a version writes.
 /// </para>
 /// </remarks>
 public static class CustodyDigest
 {
     /// <summary>The format version new digests are made with.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 4;
 
     /// <summary>The change row payload's properties (none is typed text, so the payload scrubber leaves them as they are).</summary>
     public const string DigestProperty = "CustodyDigest";
@@ -63,7 +69,9 @@ public static class CustodyDigest
     public const string VersionProperty = "CustodyDigestVersion";
 
     /// <summary>The payload property naming the event a change row is about (<c>EvidenceCustodyEventRecordedDomainEvent</c>).</summary>
-    private const string EventIdProperty = "CustodyEventId";
+    private const string EventIdProperty = nameof(EvidenceCustodyEventRecordedDomainEvent.CustodyEventId);
+    private const string SequenceProperty = nameof(EvidenceCustodyEventRecordedDomainEvent.Sequence);
+    private const string KindProperty = nameof(EvidenceCustodyEventRecordedDomainEvent.Kind);
 
     /// <summary>The digest of <paramref name="custodyEvent"/> under <paramref name="key"/>, in the current version.</summary>
     /// <param name="item">The event's item: what a <see cref="EvidenceCustodyKind.Submitted"/> event covers of it.</param>
@@ -104,8 +112,9 @@ public static class CustodyDigest
     /// <summary>
     /// Recomputes <paramref name="custodyEvent"/>'s digest as the rows are now and compares it with the one its change row carries.
     /// A row that is not this event's, or carries no digest, <see cref="CustodyDigestCheck.Differs"/>; a key this host cannot
-    /// read, or a version this build does not know, <see cref="CustodyDigestCheck.CouldNotBeChecked"/>. Whether the row itself
-    /// is as written is 1.4's verifier's to say (its MAC), and whether every change row of the item has its event, the print's.
+    /// read, <see cref="CustodyDigestCheck.CouldNotBeChecked"/>, and one it does not have, or a version this build does not know,
+    /// <see cref="CustodyDigestCheck.KeyOrFormUnknown"/>. Whether the row itself
+    /// is as written, and whether every change row of the item has its event, <see cref="EvidenceChainVerifier"/> says.
     /// </summary>
     public static async Task<CustodyDigestCheck> CheckAsync(
         AuditCustodyKeyRing keys, EvidenceCustodyEvent custodyEvent, EvidenceItem item, AuditLogReadModel changeRow,
@@ -122,10 +131,13 @@ public static class CustodyDigest
         // changed past the context) fails every event, not only the submission that covers it.
         if (changeRow.AggregateId != item.Id || EventIdOf(changeRow.Payload) != custodyEvent.Id
             || custodyEvent.JurisdictionId != item.JurisdictionId || custodyEvent.AgencyId != item.AgencyId
-            || Read(changeRow.Payload) is not { } stamp || stamp.Version < 1)
+            || Read(changeRow.Payload) is not { } stamp || stamp.Version < 1
+            || (stamp.Version < 2 && (custodyEvent.ReviewOn is not null || custodyEvent.DestructionMethodCode is not null))
+            || (stamp.Version < 3 && custodyEvent.Attestations is not null)
+            || (stamp.Version < 4 && (custodyEvent.RecipientName is not null || custodyEvent.ReceivedByName is not null || custodyEvent.IdentificationSeen is not null)))
             return CustodyDigestCheck.Differs;
         if (stamp.Version > CurrentVersion)
-            return CustodyDigestCheck.CouldNotBeChecked;
+            return CustodyDigestCheck.KeyOrFormUnknown;
 
         var (state, key) = await keys.FindAsync(stamp.KeyId, cancellationToken);
         // A key id this process has not seen may be one another process made within the last minute: looked for again at
@@ -133,7 +145,7 @@ public static class CustodyDigest
         if (state == AuditKeyState.Unknown)
             (state, key) = await keys.FindAsync(stamp.KeyId, refreshNow: true, cancellationToken);
         if (state != AuditKeyState.Available)
-            return CustodyDigestCheck.CouldNotBeChecked;
+            return state == AuditKeyState.Unknown ? CustodyDigestCheck.KeyOrFormUnknown : CustodyDigestCheck.CouldNotBeChecked;
         return key!.Verifies(Canonical(custodyEvent, item, stamp.Version), stamp.Digest)
             ? CustodyDigestCheck.Matches
             : CustodyDigestCheck.Differs;
@@ -147,6 +159,9 @@ public static class CustodyDigest
         return version switch
         {
             1 => Version1(custodyEvent, item),
+            2 => Version2(custodyEvent, item),
+            3 => Version3(custodyEvent, item),
+            4 => Version4(custodyEvent, item),
             _ => throw new ArgumentOutOfRangeException(nameof(version), version, "No custody digest format of this version."),
         };
     }
@@ -154,14 +169,52 @@ public static class CustodyDigest
     /// <summary>
     /// Version 1 (1.11 PR 3a-2): every column of the event as PR 3a-1 created the table, then, for <c>Submitted</c>, what the item
     /// is: its tenant and owning unit, tag, property item, report and intake copy, which the save guard holds fixed
-    /// (<c>EvidenceAppendOnlyGuard.FixedItemProperties</c>). Frozen, its field names written out rather than taken from the
-    /// properties, so a renamed property changes no byte: a column added later is version 2. <c>CustodyDigestTests</c> pins its
-    /// bytes with a known answer.
+    /// (<c>EvidenceAppendOnlyGuard.FixedItemProperties</c>). Frozen, as each later one is, and so is what they write below: the field names are
+    /// written out rather than taken from the properties, so a renamed property changes no byte, and a column added later is a new
+    /// version's own. <c>CustodyDigestTests</c> pins the bytes of each with a known answer.
     /// </summary>
     private static byte[] Version1(EvidenceCustodyEvent e, EvidenceItem item)
     {
-        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabel)
-            .Id("Id", e.Id)
+        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabel);
+        WriteFirstColumns(w, e);
+        WriteItem(w, e, item);
+        return w.ToArray();
+    }
+
+    /// <summary>Version 2 (1.11 PR 5a-2): with the review day and the method of destruction, which a disposition carried out records.</summary>
+    private static byte[] Version2(EvidenceCustodyEvent e, EvidenceItem item)
+    {
+        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabelV2);
+        WriteFirstColumns(w, e);
+        w.Date("ReviewOn", e.ReviewOn).Text("DestructionMethodCode", e.DestructionMethodCode);
+        WriteItem(w, e, item);
+        return w.ToArray();
+    }
+
+    /// <summary>Version 3 (1.11 PR 5b-1): with what whoever carried a disposition out attested, where a state's law asks it.</summary>
+    private static byte[] Version3(EvidenceCustodyEvent e, EvidenceItem item)
+    {
+        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabelV3);
+        WriteFirstColumns(w, e);
+        w.Date("ReviewOn", e.ReviewOn).Text("DestructionMethodCode", e.DestructionMethodCode).Text("Attestations", e.Attestations);
+        WriteItem(w, e, item);
+        return w.ToArray();
+    }
+
+    /// <summary>Version 4 (1.11 PR 5b-2): with whom an item was given back to, who took it and the kind of identification they showed.</summary>
+    private static byte[] Version4(EvidenceCustodyEvent e, EvidenceItem item)
+    {
+        var w = new AuditCanonical.Writer(AuditCanonical.CustodyEventLabelV4);
+        WriteFirstColumns(w, e);
+        w.Date("ReviewOn", e.ReviewOn).Text("DestructionMethodCode", e.DestructionMethodCode).Text("Attestations", e.Attestations)
+            .Text("RecipientName", e.RecipientName).Text("ReceivedByName", e.ReceivedByName).Text("IdentificationSeen", e.IdentificationSeen?.ToString());
+        WriteItem(w, e, item);
+        return w.ToArray();
+    }
+
+    /// <summary>The columns the event table was made with.</summary>
+    private static void WriteFirstColumns(AuditCanonical.Writer w, EvidenceCustodyEvent e) =>
+        w.Id("Id", e.Id)
             .Id("JurisdictionId", e.JurisdictionId)
             .Id("AgencyId", e.AgencyId)
             .Id("EvidenceItemId", e.EvidenceItemId)
@@ -223,6 +276,9 @@ public static class CustodyDigest
             .Text("Reason", e.Reason)
             .Id("DispositionRequestId", e.DispositionRequestId);
 
+    /// <summary>What the item is, for the event that took it in.</summary>
+    private static void WriteItem(AuditCanonical.Writer w, EvidenceCustodyEvent e, EvidenceItem item)
+    {
         var coversItem = e.Kind == EvidenceCustodyKind.Submitted;
         w.Flag("CoversItem", coversItem);
         if (coversItem)
@@ -258,22 +314,32 @@ public static class CustodyDigest
                 .Id("IntakeCopy.CopiedByUserId", copy.CopiedByUserId)
                 .Flag("IntakeCopy.TakenFromVehicle", copy.TakenFromVehicle);
         }
-        return w.ToArray();
     }
 
-    // The scales version 1 writes each decimal at: its column's when version 1 was made, written out so that a later change of a
+    // The scales each decimal is written at: its column's when version 1 was made, written out so that a later change of a
     // column's scale changes no byte of an event already digested (CustodyDigestTests checks them against the model).
     internal const int CurrencyScale = 2;
     internal const int WeightScale = 3;
     internal const int IntakeCopyBarrelLengthScale = 1;
 
-    private static Guid? EventIdOf(string? payload)
+    /// <summary>The event a change row's payload names, or null when it names none: altered, or emptied by the application (<see cref="AuditTombstoner"/>).</summary>
+    internal static Guid? EventIdOf(string? payload)
     {
         using var json = Parse(payload);
         return json is not null && json.RootElement.TryGetProperty(EventIdProperty, out var id)
             && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out var eventId)
                 ? eventId
                 : null;
+    }
+
+    /// <summary>The place in the chain and the kind of act a change row's payload says its event has.</summary>
+    internal static (int? Sequence, string? Kind) PlaceOf(string? payload)
+    {
+        using var json = Parse(payload);
+        return json is null ? (null, null) : (
+            json.RootElement.TryGetProperty(SequenceProperty, out var sequence) && sequence.ValueKind == JsonValueKind.Number && sequence.TryGetInt32(out var number)
+                ? number : null,
+            json.RootElement.TryGetProperty(KindProperty, out var kind) && kind.ValueKind == JsonValueKind.String ? kind.GetString() : null);
     }
 
     /// <summary>The payload as a JSON object, or null when it is none.</summary>

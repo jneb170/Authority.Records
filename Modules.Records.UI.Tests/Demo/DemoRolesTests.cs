@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Demo;
 using Shared.Infrastructure.Persistence;
@@ -32,7 +33,7 @@ public sealed class DemoRolesTests(DemoDatasetSeedTests.SeededHost host) : IClas
         Assert.Contains($"{Permissions.IncidentWrite}@own", held);
         Assert.Null(PermissionCatalog.MissingRequirements(held.Select(AgencyRole.PermissionOf)));
 
-        // The demo administrator sees it; a role nobody can hold yet (custom roles are given from 1.3R PR 5b).
+        // The demo administrator sees it; a role nobody holds until somebody gives it to them (1.3R PR 5b).
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId));
         var listed = (await JsonAsync(await admin.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray()
             .Single(r => r.GetProperty("name").GetString() == row.RoleName);
@@ -44,6 +45,27 @@ public sealed class DemoRolesTests(DemoDatasetSeedTests.SeededHost host) : IClas
         await DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoRolesTests)));
         Assert.Equal(row.RoleName, Assert.Single(await ReserveRowsAsync(agencyId)).RoleName);
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("reserve officer", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Roadmap 3.11 PR 11: the dispatchers start on Search, the visitors' role has nothing, and a value taken away since stays away.
+    /// The records clerks have none: their home page holds their queues (Documents/specs/web-home.md).
+    /// </summary>
+    [Fact]
+    public async Task The_dispatchers_are_given_a_starting_screen_once()
+    {
+        var (jurisdictionId, agencyId) = await DemoAgencyAsync();
+        Task<List<AgencyRoleSetting>> RowsAsync() => InScopeAsync(db => db.AgencyRoleSettings.IgnoreQueryFilters().AsNoTracking().Where(s => s.AgencyId == agencyId).ToListAsync());
+        var given = Assert.Single(await RowsAsync());
+        Assert.Equal((RoleNames.Dispatcher, ConfigurationKeys.StartingScreen, StartingScreens.Search, false, false),
+            (given.RoleName, given.Key, given.Value, given.Locked, given.IsDeleted));
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId, jurisdictionId: jurisdictionId));
+        Assert.Equal(System.Net.HttpStatusCode.NoContent,
+            (await admin.DeleteAsync($"/api/v1/roles/{RoleNames.Dispatcher}/settings/{ConfigurationKeys.StartingScreen}")).StatusCode);
+        await DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoRolesTests)));
+        Assert.True(Assert.Single(await RowsAsync()).IsDeleted);
+        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("starting screen", StringComparison.OrdinalIgnoreCase));
     }
 
     private Task<List<AgencyRole>> ReserveRowsAsync(Guid agencyId) => InScopeAsync(db => db.AgencyRoles.IgnoreQueryFilters().AsNoTracking()

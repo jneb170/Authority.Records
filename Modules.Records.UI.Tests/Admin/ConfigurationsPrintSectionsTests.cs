@@ -1,6 +1,7 @@
 using Bunit;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Transfer;
@@ -26,6 +27,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         _context.Services.AddSingleton<IAgencyClock>(new FakeClock());
         _context.Services.AddSingleton<IAgencyStateService>(new TexasAgency());
         _context.Services.AddSingleton<ISender>(new NoLogoSender());
+        _context.Services.AddSingleton<ICurrentUserContext>(new AuditUser());
     }
 
     public void Dispose() => _context.Dispose();
@@ -35,7 +37,9 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         var d = SettingsCatalog.Get(key);
         return new AgencySettingDto(d.Key, d.Title, d.Description, d.Kind, null, null, null, d.AllowedValues, null, d.Required,
             CanChange: true, d.Default(StateProfile.Texas), d.UnsetMeans, stored, effective,
-            stored is null ? SettingStatus.Default : SettingStatus.Changed, null, null);
+            stored is null ? SettingStatus.Default : SettingStatus.Changed, null, null,
+            stored is null ? SettingSource.Default : SettingSource.Agency, AtStateMinimum: false, ChangedBy: null,
+            InheritedValue: d.Default(StateProfile.Texas), InheritedSource: SettingSource.Default, RegionLock.None, StoredValueLockedOut: false);
     }
 
     private IRenderedComponent<Modules.Records.UI.Pages.Admin.Configurations> Render(params AgencySettingDto[] settings)
@@ -53,8 +57,8 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         var page = Render(Setting(ConfigurationKeys.IncidentPrintSectionsOff, "narratives,case", "narratives,case"));
 
         var row = RowOf(page, ConfigurationKeys.IncidentPrintSectionsOff);
-        Assert.Contains("Persons, Offenses and charges, Property, Arrests and citations", row.TextContent);
-        Assert.Contains("Default: Persons, Offenses and charges, Property, Narratives, Arrests and citations, Case", row.TextContent);
+        Assert.Contains("Persons, Offenses and charges, Family violence, Property, Attachments, Arrests and citations", row.TextContent);
+        Assert.Contains("Default: Persons, Offenses and charges, Family violence, Property, Narratives, Attachments, Arrests and citations, Case", row.TextContent);
     }
 
     [Fact]
@@ -156,14 +160,86 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         Assert.Equal(["Left out: photo", "weather"], Cells(ConfigurationKeys.ArrestPrintSectionsOff)[3..5]);
     }
 
-    private sealed class SettingsService : IAgencyConfigurationService
+    /// <summary>A setting that names roles stores their keys (roadmap 1.3R, R16), and the preview's table reads them by name.</summary>
+    [Fact]
+    public void The_import_preview_reads_the_roles_a_setting_names_by_their_names()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        _settings.Preview = new ConfigurationImportPreview("fingerprint", new ConfigurationSource("Source PD", "TX"), [ConfigurationSections.Settings],
+            "TX", "TX", "America/Chicago", "America/Chicago", false, false,
+            [
+                new ImportRow(ConfigurationSections.Settings, ConfigurationKeys.LockTakeoverRoles, "Who may take over a lock",
+                    ImportRowKind.Change, "Supervisor", "Supervisor,custom-abcdef123456", null,
+                    CurrentNames: "Patrol supervisor", IncomingNames: "Patrol supervisor, Night sergeant"),
+            ],
+            true);
+        var panel = _context.Render<Modules.Records.UI.Components.ConfigurationTransferPanel>();
+        panel.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
+            InputFileContent.CreateFromText(
+                """{"format":"authority-records.agency-configuration","version":1,"exportedAtUtc":"2026-11-01T00:00:00Z","source":{"agencyName":"Source PD","state":"TX"},"sections":["settings"],"settings":[]}""",
+                "configuration.json"));
+
+        panel.WaitForAssertion(() => Assert.Single(panel.FindAll("tbody tr")));
+        var cells = panel.Find("tbody tr").QuerySelectorAll("td").Select(c => c.TextContent.Trim()).ToArray();
+        Assert.Equal(["Patrol supervisor", "Patrol supervisor, Night sergeant"], cells[3..5]);
+    }
+
+    /// <summary>
+    /// The region's layer in the preview (roadmap 3.11, D17): a reset goes back to the region's value and says so, a value
+    /// the region's lock keeps out of use is shown with the reason although nothing changes, and a file that changes
+    /// nothing can't be imported.
+    /// </summary>
+    [Fact]
+    public void The_import_preview_shows_what_the_region_gives_and_locks()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        ImportRow lockedOut = new(ConfigurationSections.Settings, ConfigurationKeys.SessionAbsoluteLimitHours, "Session limit",
+            ImportRowKind.Skipped, null, "12", "Your region's limit is 10.", RegionValue: "10");
+        ImportRow same = new(ConfigurationSections.Settings, ConfigurationKeys.CaseStalledAfterDays, "Stalled", ImportRowKind.Unchanged, "21", "21", null);
+        ImportRow noted = new(ConfigurationSections.Settings, ConfigurationKeys.MustCloseAllArrests, "Close rule",
+            ImportRowKind.Unchanged, "true", "true", "Kept out of use by the region's lock.", RegionValue: "false");
+        ImportRow reset = new(ConfigurationSections.Settings, ConfigurationKeys.SessionIdleLockMinutes, "Idle lock",
+            ImportRowKind.ResetToDefault, "15", null, null, RegionValue: "20");
+
+        ImportRow unknown = new(ConfigurationSections.Settings, "FromANewerVersion", null, ImportRowKind.Skipped, null, "x", "Nothing is imported.");
+
+        var panel = Preview(lockedOut, same, noted, reset, unknown);
+        Assert.Equal(4, panel.FindAll("tbody tr").Count);
+        string[] Cells(string key) => panel.FindAll("tbody tr").Single(r => r.TextContent.Contains(key, StringComparison.Ordinal))
+            .QuerySelectorAll("td").Select(c => c.TextContent.Trim()).ToArray();
+        Assert.Equal(["Skipped", "The region's: 10", "12", "Your region's limit is 10."], Cells(ConfigurationKeys.SessionAbsoluteLimitHours)[2..6]);
+        Assert.Equal(["Unchanged", "true", "true", "Kept out of use by the region's lock."], Cells(ConfigurationKeys.MustCloseAllArrests)[2..6]);
+        Assert.Equal(["Reset to the region's", "15", "The region's: 20", ""], Cells(ConfigurationKeys.SessionIdleLockMinutes)[2..6]);
+        Assert.Equal(["Skipped", "Not compared", "x", "Nothing is imported."], Cells("FromANewerVersion")[2..6]);
+        Assert.False(panel.Find("button:contains('Import these changes')").HasAttribute("disabled"));
+
+        panel = Preview(lockedOut, same);
+        Assert.Single(panel.FindAll("tbody tr"));
+        Assert.Contains("Importing this file would change nothing in your agency.", panel.Markup);
+        Assert.True(panel.Find("button:contains('Import these changes')").HasAttribute("disabled"));
+    }
+
+    private IRenderedComponent<Modules.Records.UI.Components.ConfigurationTransferPanel> Preview(params ImportRow[] rows)
+    {
+        _settings.Preview = new ConfigurationImportPreview("fingerprint", new ConfigurationSource("Source PD", "TX"), [ConfigurationSections.Settings],
+            "TX", "TX", "America/Chicago", "America/Chicago", false, false, rows, CanImport: true);
+        var panel = _context.Render<Modules.Records.UI.Components.ConfigurationTransferPanel>();
+        panel.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
+            InputFileContent.CreateFromText(
+                """{"format":"authority-records.agency-configuration","version":1,"exportedAtUtc":"2026-11-01T00:00:00Z","source":{"agencyName":"Source PD","state":"TX"},"sections":["settings"],"settings":[]}""",
+                "configuration.json"));
+        panel.WaitForAssertion(() => Assert.NotEmpty(panel.FindAll("tbody tr")));
+        return panel;
+    }
+
+    internal sealed class SettingsService : IAgencyConfigurationService
     {
         public AgencySettingsView View { get; set; } = new("TX", [], []);
         public ConfigurationImportPreview? Preview { get; set; }
         public List<(string Key, string Value)> Saved { get; } = [];
 
         public Task<AgencySettingsView> GetSettingsAsync() => Task.FromResult(View);
-        public Task SetAsync(string key, string value)
+        public Task SetAsync(string key, string value, bool confirmRestrictedAccess = false)
         {
             Saved.Add((key, value));
             return Task.CompletedTask;
@@ -172,7 +248,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         public Task<IReadOnlyList<AgencyConfigurationDto>> GetAllAsync() => throw new NotSupportedException();
         public Task<AgencyConfigurationDto?> GetAsync(string key) => throw new NotSupportedException();
         public Task DeleteAsync(string key) => throw new NotSupportedException();
-        public Task ResetAsync(string key) => throw new NotSupportedException();
+        public Task ResetAsync(string key, bool confirmRestrictedAccess = false) => throw new NotSupportedException();
         public Task<AgencyConfigurationDocument> ExportAsync() => throw new NotSupportedException();
         public Task<ConfigurationImportPreview> PreviewImportAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone) =>
             Task.FromResult(Preview ?? throw new NotSupportedException());
@@ -180,7 +256,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
     }
 
     /// <summary>The print logo panel asks for the logo: the agency has none.</summary>
-    private sealed class NoLogoSender : ISender
+    internal sealed class NoLogoSender : ISender
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             Task.FromResult(default(TResponse)!);
@@ -193,7 +269,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
             throw new NotSupportedException();
     }
 
-    private sealed class TexasAgency : IAgencyStateService
+    internal sealed class TexasAgency : IAgencyStateService
     {
         public Modules.Records.Application.Configurations.AgencyStateSettings Current { get; } =
             Modules.Records.Application.Configurations.AgencyStateSettings.From(UsStates.Texas, null, null);
@@ -201,7 +277,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         public void Reset() { }
     }
 
-    private sealed class FakeClock : IAgencyClock
+    internal sealed class FakeClock : IAgencyClock
     {
         public DateTime Today => new(2026, 11, 30);
         public DateTime Now => Today.AddHours(9);

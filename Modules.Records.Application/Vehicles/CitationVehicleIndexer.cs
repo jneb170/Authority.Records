@@ -357,7 +357,7 @@ public static class CitationVehicleIndexer
     /// <summary>
     /// Soft-deletes (audited) a vehicle the indexer made from this citation alone, once a correction leaves it unused: nothing
     /// but its one plate, made by the indexer's agency, and nothing anywhere naming it (any agency's report, status entry,
-    /// property item or citation link). A vehicle someone has worked on, or holds open, stays.
+    /// property item, citation link or field contact). A vehicle someone has worked on, or holds open, stays.
     /// </summary>
     private static async Task<bool> RetireIfUnusedAsync(IApplicationDbContext db, Guid vehicleId, Guid citationId, CancellationToken cancellationToken)
     {
@@ -392,7 +392,8 @@ public static class CitationVehicleIndexer
                    || await db.PropertyItems.AsNoTracking().IgnoreQueryFilters(everyRow).AnyAsync(p => p.VehicleId == vehicleId, cancellationToken)
                    || await db.VehicleStatusEntries.AsNoTracking().IgnoreQueryFilters(everyRow).AnyAsync(e => e.VehicleId == vehicleId, cancellationToken)
                    || await db.CitationVehicleLinks.AsNoTracking().IgnoreQueryFilters(everyRow)
-                       .AnyAsync(l => l.VehicleId == vehicleId && l.CitationId != citationId, cancellationToken);
+                       .AnyAsync(l => l.VehicleId == vehicleId && l.CitationId != citationId, cancellationToken)
+                   || await VehicleRules.ContactsWith(db, vehicleId).AnyAsync(cancellationToken);
         return used ? null : vehicle;
     }
 

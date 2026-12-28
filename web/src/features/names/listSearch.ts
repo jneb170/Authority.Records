@@ -45,6 +45,13 @@ export const readNameTyped = (state: unknown): NameTypedSearch => nameTypedSearc
 // Every URL parameter is optional (a bare /names is valid); a bad value falls back to its default.
 export const nameListSearch = z.object({
   type: z.enum(['Person', 'Business']).optional().catch(undefined),
+  // An organization type's code, or `none` (type not recorded): a short word, as the server's codes are. An unknown code
+  // is the server's to refuse (400), shown as the search's error. Read only with the organization type (api.ts).
+  org: z
+    .string()
+    .regex(/^[A-Za-z]{1,40}$/)
+    .optional()
+    .catch(undefined),
   sex: guid,
   race: guid,
   hair: guid,

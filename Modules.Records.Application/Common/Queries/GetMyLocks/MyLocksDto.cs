@@ -10,7 +10,7 @@ public sealed record MyLocksDto(IReadOnlyList<MyLockDto> Locks) : IAuditSubjects
 }
 
 /// <summary>One record the user holds a lock on.</summary>
-/// <param name="RecordType">"Incident", "Arrest", "Citation", "Name", "Location", "Narrative", "PropertyItem", "Vehicle", "ProtectionOrder" or "Warrant".</param>
+/// <param name="RecordType">"Incident", "Arrest", "Citation", "Name", "Location", "Narrative", "PropertyItem", "Vehicle", "ProtectionOrder", "Warrant" or "FieldContact".</param>
 /// <param name="Identifier">The record's number as the agency writes it, else "#" and its record number; a name's "Last, First"; a location's address; a narrative's title; a warrant's number; a protection order's court case number.</param>
 /// <param name="Description">An incident's or citation's description; null for other types.</param>
 /// <param name="Status">The record's status, as in the user's recent work; null for types that keep none (a protection order's standing is derived, not stored).</param>

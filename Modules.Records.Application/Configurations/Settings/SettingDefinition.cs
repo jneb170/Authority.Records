@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Settings;
@@ -19,6 +20,9 @@ public enum SettingKind
 
     /// <summary>A parsed list with its own syntax, such as the solvability weights.</summary>
     Structured,
+
+    /// <summary>A keyboard shortcut, such as <c>Alt+N</c> or <c>F2</c> (roadmap 3.11, D18).</summary>
+    KeyCombination,
 }
 
 /// <summary>Who owns a setting's value.</summary>
@@ -51,6 +55,14 @@ public sealed record SettingChoice(string Code, string Label);
 /// can no longer stop reporting cargo theft; false where the caller does not change that setting.
 /// </param>
 public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRolePermissions Roles, bool NibrsCargoTheftLocked = false);
+
+/// <summary>How the loosening of a setting waits (roadmap 1.11, D27; <see cref="SettingWaits"/>).</summary>
+/// <param name="WaitingKey">The setting, the application's own, that holds the change until it takes effect.</param>
+/// <param name="KeptMeanwhile">
+/// The value in use while a change from the first value to the second waits, each as <see cref="SettingDefinition.Resolve"/> gives it:
+/// the second itself when the change loosens nothing, the first when it only loosens, and otherwise what it tightens alone.
+/// </param>
+public sealed record LooseningWait(string WaitingKey, Func<string, string, AgencySettings, string> KeptMeanwhile);
 
 /// <summary>
 /// One agency setting, declared once in <see cref="SettingsCatalog"/> (roadmap 1.26): its key, where it is
@@ -89,6 +101,28 @@ public sealed record SettingDefinition
     public IReadOnlyList<SettingChoice> AllowedValues { get; init; } = [];
 
     /// <summary>
+    /// The value lists roles of the agency by key (roadmap 1.3R, R16; <see cref="NamedRoles"/>), its own roles among them:
+    /// <see cref="AllowedValues"/> holds the default roles alone, and an agency's choices are <see cref="AllowedValuesFor"/>'s. A role
+    /// may be given by its name (<see cref="Keyed"/>), and another agency's own roles mean nothing here (<see cref="PartUsableHere"/>).
+    /// </summary>
+    public bool NamesRoles { get; init; }
+
+    /// <summary>The values an agency chooses from: its active roles by name where the setting <see cref="NamesRoles"/>, else <see cref="AllowedValues"/>.</summary>
+    public IReadOnlyList<SettingChoice> AllowedValuesFor(SettingContext context) =>
+        NamesRoles ? NamedRoles.Choices(context.Roles, context.AgencyId) : AllowedValues;
+
+    /// <summary>A value somebody gave, with each role named by what the agency calls it put as its key; any other setting's as it is.</summary>
+    public string Keyed(string value, SettingContext context) =>
+        NamesRoles ? NamedRoles.Keyed(value, context.Roles, context.AgencyId) : value;
+
+    /// <summary>
+    /// What this agency can use of a value from another's configuration file, where the rest means nothing here (another agency's
+    /// own roles); null is nothing of it.
+    /// </summary>
+    internal string? PartUsableHere(string value, SettingContext context) =>
+        NamesRoles ? NamedRoles.KnownHere(value, context.Roles, context.AgencyId) : value;
+
+    /// <summary>
     /// For <see cref="SettingKind.ChoiceList"/>: the value lists the codes left out rather than those chosen, so a code
     /// added in a later version is chosen for every agency until it leaves it out (the print sections). The settings
     /// page still ticks the chosen codes: every allowed code the value does not list.
@@ -108,8 +142,8 @@ public sealed record SettingDefinition
     public Func<string, SettingContext, string?>? CheckForAgency { get; init; }
 
     /// <summary>
-    /// What the application uses for a stored value (null when unset), mirroring the key's reader exactly, including
-    /// where the reader is more lenient than <see cref="Check"/>. Unset: a stored value that passes
+    /// What the application uses for a stored value (null when unset): the readers act on this answer, so it says so where a
+    /// value stored before a rule existed is honored although <see cref="Check"/> would refuse it. Unset: a stored value that passes
     /// <see cref="Check"/> (canonical), otherwise the default.
     /// </summary>
     public Func<string?, StateProfile, string?>? ResolveWith { get; init; }
@@ -123,6 +157,12 @@ public sealed record SettingDefinition
 
     /// <summary>Can be changed but never unset: an unset value would silently fall back to Texas or Central time (#125).</summary>
     public bool Required { get; init; }
+
+    /// <summary>
+    /// For a setting whose loosening waits before it takes effect (roadmap 1.11, D27): what stays in use meanwhile. Null for every other
+    /// setting, whose changes take effect at once. Every path that writes one goes through <see cref="SettingWaits"/>.
+    /// </summary>
+    public LooseningWait? Loosening { get; init; }
 
     /// <summary>The law or CJIS Security Policy section that bounds the value in the state, shown beside the input; null if none.</summary>
     public Func<StateProfile, string?>? LegalBasisFor { get; init; }
@@ -146,6 +186,76 @@ public sealed record SettingDefinition
     public SettingScope Scope { get; init; } = SettingScope.Agency;
 
     /// <summary>
+    /// Whether changing it is a privileged function, which asks for the password again (roadmap 1.5 PR 7b, D19): the sign-in and
+    /// session limits, the audit trail's settings, and any other that takes the permission of a privileged function to change, or
+    /// takes a second permission for some of its moves (<see cref="AlsoNeedsToChange"/>), as a grant to a role does.
+    /// </summary>
+    public bool IsPrivileged =>
+        Area == SettingAreas.SignInAndSessions || Scope == SettingScope.Audit || AlsoNeedsToChange is not null
+        || PrivilegedPermissions.All.Contains(Permission);
+
+    /// <summary>
+    /// The layers that may hold a value (roadmap 3.11, D4): the agency alone unless the setting says otherwise. Which
+    /// settings may never take the region is <see cref="SettingLayerRules"/>'s, held by a catalog test (D5).
+    /// </summary>
+    public SettingLayers Layers { get; init; } = SettingLayers.Agency;
+
+    /// <summary>
+    /// A rule (the default) or an experience setting (D3). Only an experience setting may be held by a
+    /// <see cref="SettingLayers.Role"/> or a <see cref="SettingLayers.User"/>; both kinds may be held by the region and the agency.
+    /// </summary>
+    public SettingPurpose Purpose { get; init; } = SettingPurpose.Rule;
+
+    /// <summary>
+    /// For a <see cref="SettingKind.ChoiceList"/> whose order is the point (<c>RoleOrder</c>): the same codes in another order are
+    /// another value.
+    /// </summary>
+    public bool Ordered { get; init; }
+
+    /// <summary>
+    /// For an experience setting whose value names a screen (roadmap 3.11, D20): the permissions any one of which opens it, by
+    /// value. A value the person can open none of is passed over for them, so a setting never sends anyone to a page they would
+    /// be refused. A value left out is open to everyone.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> OpenedBy { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+
+    /// <summary>A value as a person reads it: its label where the setting lists its values, else the value itself.</summary>
+    internal string? Shown(string? value) => AllowedValues.FirstOrDefault(a => a.Code == value)?.Label ?? value;
+
+    /// <summary>As <see cref="Shown(string?)"/>, with an agency's roles by the names it gave them where the setting <see cref="NamesRoles"/>.</summary>
+    /// <param name="namesElsewhere">What the roles the agency does not have are called where the value comes from, by key.</param>
+    internal string? Shown(string? value, SettingContext context, IReadOnlyDictionary<string, string>? namesElsewhere = null) =>
+        NamesRoles && value is not null ? NamedRoles.Shown(value, context.Roles, context.AgencyId, namesElsewhere) : Shown(value);
+
+    /// <summary>Whether somebody who holds what <paramref name="holds"/> answers can open the screen <paramref name="value"/> names; true where it names none.</summary>
+    internal bool CanOpen(string value, Func<string, bool> holds) => !OpenedBy.TryGetValue(value, out var permissions) || permissions.Any(holds);
+
+    /// <summary>
+    /// For a whole number bounded by law or by the CJIS Security Policy: which way is stricter (roadmap 3.11, D8), so a
+    /// region can tighten it and never loosen it. Null for every other setting.
+    /// </summary>
+    public Stricter? StricterIs { get; init; }
+
+    /// <summary>
+    /// With <see cref="StricterIs"/>: the value that means "no limit of the agency's own" (<c>ReleaseResponseDays</c> 0, where
+    /// the law's date applies), the loosest value whichever way is stricter. Null where every value is a limit.
+    /// </summary>
+    public int? NoLimit { get; init; }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is at least as strict as <paramref name="than"/> (roadmap 3.11, D8). Only for a
+    /// setting that declares <see cref="StricterIs"/>.
+    /// </summary>
+    public bool IsAtLeastAsStrict(int value, int than)
+    {
+        if (StricterIs is not { } stricter)
+            throw new InvalidOperationException($"{Key} declares no stricter direction, so no value of it is stricter than another.");
+        if (NoLimit is { } none && (value == none || than == none))
+            return than == none;
+        return stricter == Stricter.Lower ? value <= than : value >= than;
+    }
+
+    /// <summary>
     /// The value names or identifies this one agency, such as its ORI (sent to the state and FBI) or its report heading:
     /// never exported, and an import leaves it as it is, so a file from another agency cannot change who this agency is.
     /// </summary>
@@ -165,6 +275,13 @@ public sealed record SettingDefinition
 
     /// <summary>The rules that need no agency: null when the value is accepted.</summary>
     public string? Validate(string value) => Titled(Check(Canonical(value)));
+
+    /// <summary>
+    /// <see cref="Validate(string)"/> for a value somebody gave, before the agency is known: what may be the name of one of its roles
+    /// is not judged here. The agency's rules judge it once it is <see cref="Keyed"/>.
+    /// </summary>
+    public string? ValidateGiven(string value) =>
+        !NamesRoles ? Validate(value) : NamedRoles.WithoutNames(value) is { } rest ? Validate(rest) : null;
 
     /// <summary>Every rule, the agency's included: null when the value is accepted.</summary>
     public string? Validate(string value, SettingContext context)
@@ -200,22 +317,107 @@ public sealed record SettingDefinition
         return Check(canonical) is null ? canonical : Default(state);
     }
 
+    /// <summary>
+    /// The value an agency uses and the layer it came from (roadmap 3.11, D6): the value is <see cref="Resolve"/>'s to the
+    /// character. The agency's stored value is the source when every rule accepts it (a value equal to the default
+    /// included: it is pinned), or when the reader takes it anyway, so that the value differs from what the agency would
+    /// use without it (a lenient reader, D6). A refused value the reader replaces is not the source: what replaced it is.
+    /// </summary>
+    public SettingInUse InUse(string? stored, SettingContext context)
+    {
+        var value = Resolve(stored, context.State);
+        if (stored is not null
+            && (Validate(stored, context) is null || !string.Equals(value, Resolve(null, context.State), StringComparison.Ordinal)))
+            return new SettingInUse(value, SettingSource.Agency);
+        return new SettingInUse(value, InheritedSource(context.State));
+    }
+
+    /// <summary>
+    /// The value an agency uses and its layer, with the region's value between the agency's and the state's (roadmap 3.11,
+    /// D6 to D9), for a rule setting. The agency's stored value when every rule accepts it and the region's lock does not
+    /// stop it (<see cref="LocksOut"/>); else the region's. A region's value that does not count for this agency
+    /// (<see cref="RegionCounts"/>) is skipped, and its lock with it: the answer is then the one with no region value, so a
+    /// region never takes an agency's stricter value away with a value the agency may not use.
+    /// </summary>
+    public SettingInUse InUse(string? stored, RegionSetting? region, SettingContext context)
+    {
+        if (region is null || !RegionCounts(region.Value, context))
+            return InUse(stored, context);
+        return stored is not null && Validate(stored, context) is null && !LocksOut(region, stored, context.State)
+            ? new SettingInUse(Resolve(stored, context.State), SettingSource.Agency)
+            : new SettingInUse(Resolve(region.Value, context.State), SettingSource.Region);
+    }
+
+    /// <summary>
+    /// Whether a region's value is one this agency may use (roadmap 3.11, D8 and D9): every rule accepts it, the agency's
+    /// state's floor included, and, where the setting is bounded, it is no looser than what the agency would have without
+    /// its region. So a region tightens a bounded setting and never loosens it. A bounded setting with no value of its own
+    /// in the agency's state sets no bound there, so any value the rules accept tightens it.
+    /// </summary>
+    public bool RegionCounts(string value, SettingContext context) =>
+        Validate(value, context) is null
+        && (StricterIs is null || Resolve(null, context.State) is null
+            || IsAtLeastAsStrict(Whole(value, context.State), Whole(null, context.State)));
+
+    /// <summary>
+    /// Whether the region's lock stops <paramref name="own"/>, an agency's value the rules accept (roadmap 3.11, D7 and D8):
+    /// any value, or on a bounded setting only a looser one. Asked only where the region's value counts for the agency.
+    /// </summary>
+    public bool LocksOut(RegionSetting region, string own, StateProfile state) =>
+        region.Locked && (StricterIs is null || !IsAtLeastAsStrict(Whole(own, state), Whole(region.Value, state)));
+
+    /// <summary>What a region's lock on this setting means for an agency's own value (D7 and D8).</summary>
+    public RegionLock LockMeans => StricterIs is null ? RegionLock.Fixed : RegionLock.Limit;
+
+    /// <summary>A bounded setting's value as its reader takes it, to compare with another (D8): bounded settings are whole numbers.</summary>
+    private int Whole(string? stored, StateProfile state) =>
+        int.Parse(Resolve(stored, state)!, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Where the value comes from when the agency stores none, or stores one the reader replaces: the state when its default
+    /// makes the value differ from the product's (<see cref="StateProfile.Unknown"/>, no state's rules), or when the value is
+    /// the state's floor (<see cref="StateMinimum"/>), which the agency cannot go below whatever the product's default is;
+    /// otherwise the product. A state floor the product's default is above is the product's.
+    /// </summary>
+    public SettingSource InheritedSource(StateProfile state)
+    {
+        var value = Resolve(null, state);
+        if (IsStateFloor(value, state))
+            return SettingSource.State;
+        return string.Equals(value, Resolve(null, StateProfile.Unknown), StringComparison.Ordinal)
+            ? SettingSource.Default
+            : SettingSource.State;
+    }
+
+    /// <summary>
+    /// Whether a value is the state's floor (<see cref="StateMinimum"/>): "Set by" then says "&lt;State&gt; minimum", not
+    /// "&lt;State&gt; default".
+    /// </summary>
+    public bool IsStateFloor(string? value, StateProfile state) =>
+        StateMinimum?.Invoke(state) is { } floor
+        && string.Equals(value, floor.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
     public string? LegalBasis(StateProfile state) => LegalBasisFor?.Invoke(state);
 
     /// <summary>
     /// Whether a stored value is the default for the state: the same canonical value, or for a list the same codes in
     /// any order ("Admin,Supervisor" is the default "Supervisor,Admin").
     /// </summary>
-    public bool IsDefault(string stored, StateProfile state)
+    public bool IsDefault(string stored, StateProfile state) => SameValue(stored, Default(state));
+
+    /// <summary>
+    /// Whether two values mean the same: the same canonical form, or for a list the same codes in any order unless the order is
+    /// the point (<see cref="Ordered"/>). A value is never the same as none.
+    /// </summary>
+    public bool SameValue(string? a, string? b)
     {
-        var defaultValue = Default(state);
-        if (defaultValue is null)
+        if (a is null || b is null)
             return false;
-        var canonical = Canonical(stored);
-        if (Kind != SettingKind.ChoiceList)
-            return string.Equals(canonical, defaultValue, StringComparison.Ordinal);
+        var (first, second) = (Canonical(a), Canonical(b));
+        if (Kind != SettingKind.ChoiceList || Ordered)
+            return string.Equals(first, second, StringComparison.Ordinal);
         static HashSet<string> Codes(string v) => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
-        return Codes(canonical).SetEquals(Codes(Canonical(defaultValue)));
+        return Codes(first).SetEquals(Codes(second));
     }
 
     /// <summary>The lowest value an agency in the state may set: the state's floor where there is one.</summary>
@@ -231,6 +433,10 @@ public static class SettingAreas
     public const string RecordLocks = "Record locks";
     public const string Incidents = "Incidents";
     public const string Names = "Names";
+
+    /// <summary>The Master Location Index (roadmap 1.12): what a location must carry.</summary>
+    public const string Locations = "Locations";
+    public const string Arrests = "Arrests";
     public const string Property = "Property";
 
     /// <summary>Evidence custody (roadmap 1.11, D27): tag numbers, intake witnesses and retention classes.</summary>
@@ -243,12 +449,23 @@ public static class SettingAreas
     public const string Warrants = "Warrants";
     public const string Cases = "Cases";
     public const string Citations = "Citations";
+
+    /// <summary>The four keyboard shortcuts (roadmap 5.3 and 3.11): changed on the Keyboard shortcuts page, not on the settings page.</summary>
+    public const string KeyboardShortcuts = "Keyboard shortcuts";
+
+    /// <summary>How the product looks for a person (roadmap 3.11, D26): their own choices, never on the settings page.</summary>
+    public const string Display = "Display";
+
+    /// <summary>Field interviews and stops (roadmap 1.17): the basis, the review, juveniles and retention.</summary>
+    public const string FieldContacts = "Field contacts";
     public const string PrintsAndExports = "Prints and exports";
     public const string RecordsRelease = "Records release";
     public const string CourtOrders = "Court orders";
 
     /// <summary>The monthly NIBRS submission to the state program (roadmap 1.15).</summary>
     public const string NibrsSubmission = "NIBRS submission";
+    /// <summary>The interface engine (roadmap 1G.0, D34): content, keys, tries, alerts and who puts a change live.</summary>
+    public const string Interfaces = "Interfaces";
 
     public const string Reports = "Reports";
     public const string Maps = "Maps";
@@ -256,6 +473,12 @@ public static class SettingAreas
 
     /// <summary>The search box across the indices and reports (roadmap 1.14, D19).</summary>
     public const string Search = "Search";
+
+    /// <summary>Each user's own list of the records they opened lately (roadmap 5.1).</summary>
+    public const string RecentRecords = "Recent records";
+
+    /// <summary>What the home page tells each user (roadmap 4.4).</summary>
+    public const string HomePage = "Home page";
 
     /// <summary>
     /// How long a session lasts (roadmap 1.5): CJIS bounds every value, and changing one needs <c>admin.users</c> besides
@@ -272,5 +495,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Arrests, Names, Locations, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, HomePage, RecentRecords, SignInAndSessions, KeyboardShortcuts, Display, Audit, System];
 }

@@ -129,6 +129,12 @@ public sealed class NameMerge : AggregateRoot, IMultiTenant
                 Id, JurisdictionId, agencyId, SurvivorNameId, RetiredNameId, moved, MergedByUserId));
     }
 
+    /// <summary>
+    /// A court order removed a detail from one of the names (roadmap 1.20). What the two were matched on may have been that detail, and it is
+    /// not kept which it was, so the merge no longer says. Its reason and everything needed to undo it stay.
+    /// </summary>
+    public void ForgetEvidence() => EvidenceCodes = string.Empty;
+
     internal void MarkUndone(string reason, Guid userId, DateTime nowUtc)
     {
         if (IsUndone)
@@ -284,19 +290,41 @@ public static class NameMergeEntryKinds
     public const string WarrantSubject = "WarrantSubject";
 
     /// <summary>
+    /// A person on a field contact moved to the survivor (roadmap 1.17, D23); the entry's item is the contact's line and its
+    /// detail the contact's id. Left out of every count a user sees, as protection order parties are: the contact may be another
+    /// agency's, or restricted.
+    /// </summary>
+    public const string FieldContactPerson = "FieldContactPerson";
+
+    /// <summary>
+    /// Whom evidence goes back to, on a disposition request, moved to the survivor (roadmap 1.11, D17); the entry's item is the request. Left out
+    /// of every count a user sees, as protection order parties are: the request may be another agency's.
+    /// </summary>
+    public const string EvidenceRecipient = "EvidenceRecipient";
+
+    /// <summary>
     /// A person link on a vehicle moved to the survivor (roadmap 1.9, D5). Detail holds the vehicle's id. Left out of every
     /// count a user sees: the vehicle may be another agency's unidentified one, which the user cannot see.
     /// </summary>
     public const string VehiclePerson = "VehiclePerson";
 
+    /// <summary>
+    /// A file on the retired name moved to the survivor (roadmap 1.8, D35); the entry's item is the attachment and its detail
+    /// the sequence it had, so the unmerge puts it back under the same reference. Left out of every count a user sees: the
+    /// file may be another agency's, which no other agency may know of (D11).
+    /// </summary>
+    public const string Attachment = "Attachment";
+
     /// <summary>The kinds counted where a user sees how many changes a merge recorded.</summary>
-    public static bool IsCounted(string kind) => kind is not (ProtectionOrderParty or WarrantSubject or VehiclePerson);
+    public static bool IsCounted(string kind) =>
+        kind is not (ProtectionOrderParty or WarrantSubject or FieldContactPerson or EvidenceRecipient or VehiclePerson or Attachment);
 
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
         Arrest, Citation, CaseFiling, Involvement, PropertyOwner, VehicleDriver, VehicleOwner, IncidentVictim, IncidentOffender, Mugshot,
-        EmployerReference, ProtectionOrderParty, WarrantSubject, VehiclePerson, OrganizationContactReference, KeptContact, RemovedContact
+        EmployerReference, ProtectionOrderParty, WarrantSubject, FieldContactPerson, EvidenceRecipient, VehiclePerson, OrganizationContactReference, KeptContact,
+        RemovedContact, Attachment
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

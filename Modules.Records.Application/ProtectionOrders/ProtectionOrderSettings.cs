@@ -30,9 +30,9 @@ internal sealed record ProtectionOrderAgency(StateProfile State, TimeZoneInfo Ti
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         return new ProtectionOrderAgency(
             settings.State,
-            AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId)),
-            ProtectionOrderSettings.ExpiringSoonDays(settings.StoredValue(ConfigurationKeys.ProtectionOrderExpiringSoonDays)),
-            settings.State.AdultCriminalAge(settings.StoredValue(ConfigurationKeys.AdultCriminalAge)));
+            AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
+            ProtectionOrderSettings.ExpiringSoonDays(settings.Effective(ConfigurationKeys.ProtectionOrderExpiringSoonDays)),
+            settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge));
     }
 
     /// <summary>The type's state rule (D7): null for any value the agency's state has no rule for.</summary>

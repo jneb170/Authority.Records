@@ -20,6 +20,7 @@ function vinCell(v: VehicleListItem) {
 const title: DataColumn<VehicleListItem> = {
   id: 'vehicle',
   header: 'Vehicle',
+  width: 12,
   isRowHeader: true,
   phone: 'title',
   // A vehicle with no VIN, plate or owner-applied number is the entering agency's only (D1): said, since it is not in
@@ -35,12 +36,14 @@ const title: DataColumn<VehicleListItem> = {
 const recordNumber: DataColumn<VehicleListItem> = {
   id: 'recordNumber',
   header: 'Record #',
+  width: 5.5,
   cell: (v) => <span className={styles.mono}>{v.recordNumber}</span>,
 };
 
 const plate: DataColumn<VehicleListItem> = {
   id: 'plate',
   header: 'Current plate',
+  width: 8,
   phoneLabel: 'Plate',
   cell: (v) =>
     v.currentPlateNumber ? (
@@ -50,23 +53,26 @@ const plate: DataColumn<VehicleListItem> = {
     ),
 };
 
-const vin: DataColumn<VehicleListItem> = { id: 'vin', header: 'VIN', cell: vinCell };
+const vin: DataColumn<VehicleListItem> = { id: 'vin', header: 'VIN', width: 10.5, cell: vinCell };
 
 const color: DataColumn<VehicleListItem> = {
   id: 'color',
   header: 'Color',
+  width: 6,
   cell: (v) => colourText(v.primaryColorLabel || v.primaryColorCode, v.secondaryColorCode) ?? '—',
 };
 
 const lock: DataColumn<VehicleListItem> = {
   id: 'lock',
   header: 'Lock',
+  width: 5.5,
   cell: (v) => (v.isLocked ? <LockBadge isYou={false} /> : <span className={styles.muted}>Not locked</span>),
 };
 
 const year: DataColumn<VehicleListItem> = {
   id: 'year',
   header: 'Year',
+  width: 4,
   sortKey: VehicleSort.modelYear,
   cell: (v) => (v.modelYear ? String(v.modelYear) : '—'),
 };

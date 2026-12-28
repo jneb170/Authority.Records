@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Mugshots;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common;
@@ -146,7 +147,10 @@ internal static class AgencyRecordAccess
             throw new InvalidOperationException("Narrative record not found.");
     }
 
-    /// <summary>A mugshot is accessible when any record it is attached to is accessible.</summary>
+    /// <summary>
+    /// A mugshot is accessible when any record it is attached to is accessible, but one attached to a sealed record only to the
+    /// custodian of records (<see cref="SealedMugshots"/>): the person's name record would show it to everybody.
+    /// </summary>
     public static async Task<bool> CanAccessMugshotAsync(
         IApplicationDbContext db,
         Guid mugshotId,
@@ -165,6 +169,8 @@ internal static class AgencyRecordAccess
                 .AnyAsync(m => m.Id == mugshotId && m.AgencyId == agencyId, cancellationToken);
         }
 
+        if ((await SealedMugshots.HiddenAsync(db, [mugshotId], cancellationToken)).Count > 0)
+            return false;
         return await AnyOwnerAccessibleAsync(db, owners.Select(o => (o.OwnerType, o.OwnerId)), cancellationToken);
     }
 

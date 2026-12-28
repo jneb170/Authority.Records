@@ -1,0 +1,186 @@
+{
+  "toCheck": {
+    "items": [
+      {
+        "incidentId": "00000000-0000-0000-0000-000000000031",
+        "recordNumber": 10031,
+        "incidentNum": "26-004531",
+        "description": "Theft from a vehicle parked overnight at 2200 Harrow Ave.",
+        "occurredOn": "2026-12-20T03:15:00Z",
+        "owningUnitId": "00000000-0000-0000-0000-0000000000a1",
+        "unitName": "Patrol, day shift",
+        "officerUserId": "00000000-0000-0000-0000-0000000000b1",
+        "officerName": "Officer Diaz",
+        "approvedAtUtc": "2026-12-21T14:05:00Z",
+        "dueReason": "New",
+        "lastOutcome": null,
+        "lastAnswer": null,
+        "lastAnswerLabel": null,
+        "lastByUserId": null,
+        "lastByName": null,
+        "lastAtUtc": null,
+        "lastNote": null,
+        "cannotCheckReason": null
+      },
+      {
+        "incidentId": "00000000-0000-0000-0000-000000000032",
+        "recordNumber": 10032,
+        "incidentNum": "26-004532",
+        "description": "Theft from a vehicle parked overnight at 2200 Harrow Ave.",
+        "occurredOn": "2026-12-20T03:15:00Z",
+        "owningUnitId": "00000000-0000-0000-0000-0000000000a1",
+        "unitName": "Patrol, day shift",
+        "officerUserId": "00000000-0000-0000-0000-0000000000b1",
+        "officerName": "Officer Diaz",
+        "approvedAtUtc": "2026-12-21T14:05:00Z",
+        "dueReason": "Answered",
+        "lastOutcome": "Answered",
+        "lastAnswer": "Fixed",
+        "lastAnswerLabel": "Fixed",
+        "lastByUserId": "00000000-0000-0000-0000-0000000000b1",
+        "lastByName": "Officer Diaz",
+        "lastAtUtc": "2026-12-22T19:10:00Z",
+        "lastNote": "Corrected the plate in a supplement.",
+        "cannotCheckReason": null
+      },
+      {
+        "incidentId": "00000000-0000-0000-0000-000000000033",
+        "recordNumber": 10033,
+        "incidentNum": "26-004533",
+        "description": "Theft from a vehicle parked overnight at 2200 Harrow Ave.",
+        "occurredOn": "2026-12-20T03:15:00Z",
+        "owningUnitId": "00000000-0000-0000-0000-0000000000a1",
+        "unitName": "Patrol, day shift",
+        "officerUserId": "00000000-0000-0000-0000-0000000000b2",
+        "officerName": "Officer Marsh",
+        "approvedAtUtc": "2026-12-21T14:05:00Z",
+        "dueReason": "Changed",
+        "lastOutcome": "Checked",
+        "lastAnswer": null,
+        "lastAnswerLabel": null,
+        "lastByUserId": "00000000-0000-0000-0000-0000000000c1",
+        "lastByName": "Rita Records",
+        "lastAtUtc": "2026-12-21T18:20:00Z",
+        "lastNote": null,
+        "cannotCheckReason": "You wrote or submitted this report, so someone else checks it for Records."
+      }
+    ],
+    "totalCount": 3,
+    "pageNumber": 1,
+    "pageSize": 50,
+    "on": true,
+    "toCheckCount": 3,
+    "withOfficerCount": 1,
+    "officers": [
+      {
+        "userId": "00000000-0000-0000-0000-0000000000b1",
+        "name": "Officer Diaz"
+      },
+      {
+        "userId": "00000000-0000-0000-0000-0000000000b2",
+        "name": "Officer Marsh"
+      }
+    ]
+  },
+  "withOfficer": {
+    "items": [
+      {
+        "incidentId": "00000000-0000-0000-0000-000000000034",
+        "recordNumber": 10034,
+        "incidentNum": "26-004534",
+        "description": "Theft from a vehicle parked overnight at 2200 Harrow Ave.",
+        "occurredOn": "2026-12-20T03:15:00Z",
+        "owningUnitId": "00000000-0000-0000-0000-0000000000a1",
+        "unitName": "Patrol, day shift",
+        "officerUserId": "00000000-0000-0000-0000-0000000000b1",
+        "officerName": "Officer Diaz",
+        "approvedAtUtc": "2026-12-21T14:05:00Z",
+        "dueReason": null,
+        "lastOutcome": "SentBack",
+        "lastAnswer": null,
+        "lastAnswerLabel": null,
+        "lastByUserId": "00000000-0000-0000-0000-0000000000c1",
+        "lastByName": "Rita Records",
+        "lastAtUtc": "2026-12-22T16:30:00Z",
+        "lastNote": "The plate on the vehicle does not match the narrative. Correct the one that is wrong.",
+        "cannotCheckReason": null
+      }
+    ],
+    "totalCount": 1,
+    "pageNumber": 1,
+    "pageSize": 50,
+    "on": true,
+    "toCheckCount": 3,
+    "withOfficerCount": 1,
+    "officers": [
+      {
+        "userId": "00000000-0000-0000-0000-0000000000b1",
+        "name": "Officer Diaz"
+      }
+    ]
+  },
+  "check": {
+    "incidentId": "00000000-0000-0000-0000-000000000032",
+    "on": true,
+    "state": "Due",
+    "basisUtc": "2026-12-22T19:05:00Z",
+    "beingChanged": false,
+    "beingCorrected": false,
+    "last": {
+      "id": "00000000-0000-0000-0000-0000000000d2",
+      "outcome": "Answered",
+      "outcomeLabel": "Answered by the officer",
+      "answer": "Fixed",
+      "answerLabel": "Fixed",
+      "byUserId": "00000000-0000-0000-0000-0000000000b1",
+      "byName": "Officer Diaz",
+      "atUtc": "2026-12-22T19:10:00Z",
+      "note": "Corrected the plate in a supplement.",
+      "noteHidden": false
+    },
+    "newSinceLast": [
+      {
+        "kind": "SupplementAdded",
+        "atUtc": "2026-12-22T19:05:00Z",
+        "byUserId": "00000000-0000-0000-0000-0000000000b1",
+        "byName": "Officer Diaz",
+        "reason": null
+      }
+    ],
+    "history": [
+      {
+        "id": "00000000-0000-0000-0000-0000000000d2",
+        "outcome": "Answered",
+        "outcomeLabel": "Answered by the officer",
+        "answer": "Fixed",
+        "answerLabel": "Fixed",
+        "byUserId": "00000000-0000-0000-0000-0000000000b1",
+        "byName": "Officer Diaz",
+        "atUtc": "2026-12-22T19:10:00Z",
+        "note": "Corrected the plate in a supplement.",
+        "noteHidden": false
+      },
+      {
+        "id": "00000000-0000-0000-0000-0000000000d1",
+        "outcome": "SentBack",
+        "outcomeLabel": "Sent back for a correction",
+        "answer": null,
+        "answerLabel": null,
+        "byUserId": "00000000-0000-0000-0000-0000000000c1",
+        "byName": "Rita Records",
+        "atUtc": "2026-12-22T16:30:00Z",
+        "note": "The plate on the vehicle does not match the narrative. Correct the one that is wrong.",
+        "noteHidden": false
+      }
+    ],
+    "actions": {
+      "canCheck": true,
+      "cannotCheckReason": null,
+      "canSendBack": true,
+      "cannotSendBackReason": null,
+      "canAnswer": false,
+      "cannotAnswerReason": null,
+      "howToCorrect": null
+    }
+  }
+}

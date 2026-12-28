@@ -10,7 +10,8 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Printing.Export;
 
 /// <summary>A record in an export, so the audit trail can say who exported it (1.4, 2.3).</summary>
-public sealed record ExportedRecord(string RecordType, Guid Id, long RecordNumber);
+/// <param name="RecordNumber">Null for a kind of record with no number: an evidence item has a tag, and is named by its id.</param>
+public sealed record ExportedRecord(string RecordType, Guid Id, long? RecordNumber);
 
 /// <summary>
 /// A list exported to CSV (1.7): the file, its counts, the output number it was logged under and the records it
@@ -201,8 +202,9 @@ internal sealed class ListExporter(
         // Offset paging cannot see a row that moves up across a page boundary when another leaves the list mid-export.
         if (finalTotal() != unique.Count)
             allNotes.Add($"The list changed while it was exported: it held {Rows(finalTotal())} at the end, this file was read as {Rows(unique.Count)}. Export again for a consistent copy.");
-        // The fixed internal-copy line, then the agency's own handling marking, as on every print.
-        allNotes.Add($"Output {reservation.DisplayNumber}. {marking}");
+        // The fixed internal-copy line, then the agency's own handling marking and any court order's, as on every print.
+        var restricted = await NondisclosureMarking.ForRecordsAsync(db, kept.Select(r => shape.Record(r).Id).ToList(), cancellationToken);
+        allNotes.Add($"Output {reservation.DisplayNumber}. {NondisclosureMarking.After(marking, restricted)}");
 
         var content = Csv.Write(shape.Headers, kept.Select(r => shape.Cells(r)), allNotes);
         log.AddExport(reservation, shape.OutputType, RecordOutputs.Csv, Description(), kept.Count, withheld);

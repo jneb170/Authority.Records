@@ -18,6 +18,7 @@ import {
   discardAndContinue,
   followAgencyRestored,
   switchAgency,
+  useHoldsShownOnce,
   switchBack,
   tabEditing,
   useAgencyNotice,
@@ -29,7 +30,7 @@ import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ProblemMessage } from '../components/ProblemMessage';
 import { StatusMessage } from '../components/StatusMessage';
-import dialogStyles from '../components/ConfirmDialog.module.css';
+import dialogStyles from '../components/dialog.module.css';
 import styles from './AgencyChangedNotice.module.css';
 import { SwitchProblem } from './AgencySwitcher';
 
@@ -58,6 +59,7 @@ function NoticeDialog({ notice, user }: { notice: AgencyNotice; user: CurrentUse
   });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const holds = useHoldsShownOnce();
   const bodyId = useId();
 
   // The session is back in this page's agency (switched back in the classic view, say): nothing is left to ask.
@@ -102,6 +104,10 @@ function NoticeDialog({ notice, user }: { notice: AgencyNotice; user: CurrentUse
               This page was opened in {here}, and what you are editing here belongs to it. Nothing here can be saved
               until the session is back in {here}.
             </p>
+            {holds && !gone && (
+              <p>It also shows something only once, which discarding loses. To keep it, switch back to {here} first.</p>
+            )}
+            {holds && gone && <p>It also shows something only once, which discarding loses.</p>}
             {gone ? (
               <StatusMessage kind="error" title={`You cannot work in ${here} now`}>
                 The session cannot go back to it, so what is typed here cannot be saved. Your administrator decides

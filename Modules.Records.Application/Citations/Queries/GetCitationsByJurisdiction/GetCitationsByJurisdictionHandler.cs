@@ -14,13 +14,15 @@ public sealed class GetCitationsByJurisdictionHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetCitationsByJurisdictionHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
+    public GetCitationsByJurisdictionHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyTimeZoneProvider? timeZones = null)
     {
         _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<IReadOnlyList<CitationDto>> Handle(
@@ -38,7 +40,7 @@ public sealed class GetCitationsByJurisdictionHandler
         var zone = FallbackZone(_tenantProvider.GetAgencyId());
         results = results.OrderByDescending(c => RecordTimes.Instant(c.IssuedAtUtc, c.IssueDate, zone)).ToList();
 
-        return await CitationDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);
+        return await CitationDtoMapper.ToDtosAsync(results, _dbContext, _currentUser, cancellationToken);
     }
 
     // #134: the zone a row the startup backfill has not reached yet is read in, as the backfill itself reads it.

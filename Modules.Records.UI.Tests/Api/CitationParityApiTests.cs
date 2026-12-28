@@ -166,6 +166,65 @@ public sealed class CitationParityApiTests(ApiTestHost host) : IClassFixture<Api
             new { description = "Speeding", issueDate = "2026-11-20T14:30:00", refreshAtTimeOfName = true }), HttpStatusCode.BadRequest);
     }
 
+    /// <summary>
+    /// A role without name.read is not told the name index's name or record number (roadmap 1.3, D41), as an arrest does not tell it
+    /// (<c>ArrestApiTests.ARoleThatCannotReadNames_IsShownAndSearchesTheArrestsOwnRecordOfThePerson</c>): the citation names the defendant
+    /// in its own words, its record of them, and gives no record number of the index, the officer's included. A reader of names gets the index's.
+    /// </summary>
+    [Fact]
+    public async Task ARoleThatCannotReadNames_IsShownTheCitationsOwnRecordOfTheDefendant()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.NameRead).ToArray());
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var tag = Guid.NewGuid().ToString("N")[..12];
+        var nameId = await CreatePersonAsync(supervisor, $"Index{tag}");
+        var officerNameId = await CreatePersonAsync(supervisor, $"Diaz{tag}");
+        var id = await CreateCitationAsync(supervisor);
+        var officerNumber = (await JsonAsync(await supervisor.GetAsync($"/api/v1/names/{officerNameId}"))).GetProperty("recordNumber").GetInt64();
+        await JsonAsync(await supervisor.SaveAsync($"/api/v1/citations/{id}", new
+        {
+            defendantNameId = nameId, description = "Speeding", issueDate = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = $"Recorded{tag}", firstName = "Pat" },
+            officerProfile = new { sourceNameId = officerNameId, sourceNameRecordNumber = officerNumber, officerName = "Ofc. Diaz" },
+        }));
+
+        var listed = (await JsonAsync(await officer.GetAsync("/api/v1/citations?pageSize=200"))).GetProperty("items").EnumerateArray()
+            .Single(c => c.GetProperty("id").GetGuid() == id);
+        foreach (var citation in new[] { await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}")), listed })
+        {
+            Assert.Equal(nameId, citation.GetProperty("defendantNameId").GetGuid());
+            Assert.Equal($"Recorded{tag}, Pat", citation.GetProperty("defendantName").GetString());
+            Assert.Equal(JsonValueKind.Null, citation.GetProperty("defendantNameRecordNumber").ValueKind);
+            Assert.Equal(JsonValueKind.Null, citation.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
+            Assert.Equal(JsonValueKind.Null, citation.GetProperty("officerProfile").GetProperty("sourceNameRecordNumber").ValueKind);
+        }
+
+        var full = await JsonAsync(await supervisor.GetAsync($"/api/v1/citations/{id}"));
+        Assert.Equal($"Index{tag}, Pat", full.GetProperty("defendantName").GetString());
+        Assert.Equal(JsonValueKind.Number, full.GetProperty("defendantNameRecordNumber").ValueKind);
+        Assert.Equal(JsonValueKind.Number, full.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
+        Assert.Equal(officerNumber, full.GetProperty("officerProfile").GetProperty("sourceNameRecordNumber").GetInt64());
+
+        // What the officer's screen was shown, sent back, keeps the numbers it was not shown and changes nothing; that the
+        // officer's name record has since been deleted refuses nothing.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/names/{officerNameId}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/names/{officerNameId}")).StatusCode);
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", new
+        {
+            defendantNameId = nameId, description = "Speeding", issueDate = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = $"Recorded{tag}", firstName = "Pat" },
+            officerProfile = new { sourceNameId = officerNameId, sourceNameRecordNumber = (long?)null, officerName = "Ofc. Diaz" },
+        }));
+        Assert.Equal($"Recorded{tag}, Pat", saved.GetProperty("defendantName").GetString());
+        Assert.Equal(full.GetProperty("version").GetGuid(), saved.GetProperty("version").GetGuid());
+        var after = await JsonAsync(await supervisor.GetAsync($"/api/v1/citations/{id}"));
+        Assert.Equal(officerNumber, after.GetProperty("officerProfile").GetProperty("sourceNameRecordNumber").GetInt64());
+        Assert.Equal(JsonValueKind.Number, after.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
+    }
+
     [Fact]
     public async Task RemovingTheDefendant_KeepsTheDetailsRecorded_ButNoLongerNamesTheirRecord()
     {

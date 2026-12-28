@@ -12,11 +12,13 @@ public sealed class GetLocationsByJurisdictionHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetLocationsByJurisdictionHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetLocationsByJurisdictionHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<IReadOnlyList<LocationDto>> Handle(
@@ -31,6 +33,6 @@ public sealed class GetLocationsByJurisdictionHandler
             .ToListAsync(cancellationToken);
 
         return await LocationAddressFormatter.ToDtosAsync(
-            _dbContext, _tenantProvider.GetJurisdictionId(), results, cancellationToken);
+            _dbContext, _currentUser, _tenantProvider.GetJurisdictionId(), results, cancellationToken);
     }
 }

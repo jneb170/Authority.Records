@@ -25,6 +25,7 @@ public sealed class SaveNameEmailHandler : IRequestHandler<SaveNameEmailCommand,
     public async Task<Guid> Handle(SaveNameEmailCommand request, CancellationToken cancellationToken)
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Email, cancellationToken);
+        request = request with { ItemId = await NameProfileRules.OpenItemAsync(_dbContext, name, NameProfileItemKinds.Email, request.ItemId, cancellationToken) };
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);
 
         Guid id;

@@ -6,6 +6,15 @@ export interface LockHolder {
   displayName?: string | null;
 }
 
+/** One permission a change opens (422 `confirmation-required`), in the words the Roles page uses. */
+export interface OpenedPermission {
+  permission: string;
+  area: string;
+  description: string;
+  /** For restricted access: what it opens and why it is kept apart, with the law the agency’s state has on file. */
+  reason?: string | null;
+}
+
 export interface ProblemDetails {
   type?: string;
   title?: string;
@@ -20,6 +29,10 @@ export interface ProblemDetails {
   incidentRecordNumber?: number;
   /** With a citation not ready to issue (422 `citation.issue.incomplete`), what blocks it, in the server's words. */
   problems?: { code: string; message: string }[];
+  /** With a change that opens restricted access unconfirmed (422 `confirmation-required`), the permissions it opens. */
+  permissions?: string[];
+  /** With `permissions`: each one's area and description, and for restricted access the reason it is kept apart. */
+  opens?: OpenedPermission[];
   /** With a lock conflict (409 `record.lock*`), who holds the lock. */
   lockedBy?: LockHolder | null;
   /**
@@ -31,7 +44,10 @@ export interface ProblemDetails {
   takenOver?: LockTakenOver | null;
 }
 
-/** Who took the caller's lock over, when (UTC, with its offset) and the reason they gave (`LockTakenOverResponse`). */
+/**
+ * Who took the caller's lock over, when (UTC, with its offset) and the reason they gave, as the caller may read it: a protected victim's
+ * details can be replaced (`LockTakenOverResponse`).
+ */
 export interface LockTakenOver {
   userId: string;
   displayName?: string | null;
@@ -49,12 +65,24 @@ export const ProblemCodes = {
    * which replays nothing until the unlock (auth/sessionEvents.ts, layout/LockScreen.tsx).
    */
   sessionLocked: 'session-locked',
+  /**
+   * 401: an administrator's change, and the password was given too long ago (roadmap 1.5 PR 7b). Never "signed out", and
+   * nothing was done: client.ts asks for the password (auth/reauthentication.ts) and sends the request again.
+   */
+  reauthenticationRequired: 'reauthentication-required',
+  /** This client's own, never the server's: the person closed that question, so the change was not made. */
+  reauthenticationCancelled: 'reauthentication-cancelled',
   signInFailed: 'sign-in-failed',
+  /**
+   * 400: the sign-in did not acknowledge the notice shown before it, or acknowledged one that has changed since (roadmap 1.5
+   * PR 4, CJIS AC-8). Nothing was checked: the screen reads the notice again and the user signs in again.
+   */
+  noticeNotAcknowledged: 'notice-not-acknowledged',
   forbidden: 'forbidden',
   mfaRequired: 'mfa-required',
   /**
-   * 403: the account must set a new password first (roadmap 1.5, D14: a temporary password from an administrator, or a
-   * reset second factor). Sign-in issued no session; the password is set on the web app's /account/set-password.
+   * 403: the account must set a new password first (roadmap 1.5, D14: a temporary password from an administrator, a reset
+   * second factor, or a password that is too old or on the list of leaked ones). Sign-in issued no session; the password is set on the web app's /account/set-password.
    */
   passwordChangeRequired: 'password-change-required',
   notFound: 'not-found',
@@ -81,6 +109,11 @@ export const ProblemCodes = {
   searchRebuilding: 'search-rebuilding',
   /** 429: a third search while two of the user's are running (roadmap 1.14, A6): nothing was searched. */
   searchBusy: 'search-busy',
+  /**
+   * 422: a change to a role or to the agency's structure opens restricted access, or a module limited to units (roadmap 1.3R,
+   * R10). Nothing was saved: `opens` says what it gives, and the change is sent again with `confirmRestrictedAccess`.
+   */
+  confirmationRequired: 'confirmation-required',
 } as const;
 
 /** An API error. Thrown by `unwrap` and by the query and mutation hooks. */

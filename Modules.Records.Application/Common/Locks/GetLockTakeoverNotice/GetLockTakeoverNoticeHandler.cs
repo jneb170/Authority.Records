@@ -1,8 +1,11 @@
-using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -17,10 +20,11 @@ namespace Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 public sealed class GetLockTakeoverNoticeHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser,
     IUserLookupService users)
     : IRequestHandler<GetLockTakeoverNoticeQuery, LockTakeoverNoticeDto?>
 {
-    private const string LockOverridden = "LockOverridden";
+    private const string LockOverridden = LockTakeoverRows.ActionType;
     private const string LockAcquired = "LockAcquired";
 
     public async Task<LockTakeoverNoticeDto?> Handle(GetLockTakeoverNoticeQuery request, CancellationToken cancellationToken)
@@ -54,13 +58,18 @@ public sealed class GetLockTakeoverNoticeHandler(
             // Nor one outside the user's read scope for its type (roadmap 1.3, PR 5); other lockable records pass.
             .WhereInReadScope(access, a => a.RecordType, a => a.AggregateId)
             .OrderByDescending(a => a.OccurredOnUtc)
-            .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload })
+            .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload, a.RecordType })
             .ToListAsync(cancellationToken);
+
+        // Nor of a field contact that is gone from everybody's screens, past its retention period (roadmap 1.17, D17) or deleted.
+        if (takeovers.Any(t => t.RecordType == RestrictableRecordTypes.FieldContact)
+            && !await db.FieldContacts.AsNoTracking().WhereVisibleTo(access).AnyAsync(c => c.Id == request.RecordId, cancellationToken))
+            return null;
 
         foreach (var takeover in takeovers)
         {
             if (takeover.UserId is not { } takenBy
-                || !TryReadPayload(takeover.Payload, out var previousHolder, out var reason)
+                || !LockTakeoverRows.TryRead(takeover.Payload, out var previousHolder, out var reason)
                 || previousHolder != me)
                 continue;
 
@@ -86,29 +95,36 @@ public sealed class GetLockTakeoverNoticeHandler(
                     a.ActionType.StartsWith("Lock") &&
                     a.OccurredOnUtc > takeover.OccurredOnUtc,
                     cancellationToken);
-            return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, reason) { LockUnchangedSince = !lockMovedSince };
+            var shown = await ReasonShownAsync(takeover.RecordType, request.RecordId, reason, cancellationToken);
+            return new LockTakeoverNoticeDto(takenBy, name, takeover.OccurredOnUtc, shown) { LockUnchangedSince = !lockMovedSince };
         }
 
         return null;
     }
 
-    private static bool TryReadPayload(string payload, out Guid previousHolder, out string reason)
+    /// <summary>
+    /// Victim pseudonyms (roadmap 1.27; the owner's ruling of 24 December 2026 for an arrest's): the reason as the user is shown what else is
+    /// typed on the record, under the incidents its own screens go by. On an approved report it is an amendment's reason, which the review shows
+    /// so. A record whose screens keep the true name (a citation, a name) goes by none, and gives it as typed. A location is on no incident: its
+    /// reason is shown as its comments are, without the name of a protected person whose place it is (roadmap 1.12).
+    /// </summary>
+    private async Task<string> ReasonShownAsync(string recordType, Guid recordId, string reason, CancellationToken cancellationToken)
     {
-        previousHolder = Guid.Empty;
-        reason = string.Empty;
-        try
-        {
-            using var doc = JsonDocument.Parse(payload);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("PreviousHolderUserId", out var holder) || !holder.TryGetGuid(out previousHolder))
-                return false;
-            if (root.TryGetProperty("Reason", out var r) && r.ValueKind == JsonValueKind.String)
-                reason = r.GetString() ?? string.Empty;
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
+        if (recordType == AuditSubjects.Location)
+            return (await ScreenPseudonyms.ForPlacesAsync(db, currentUser, [PlaceTyped.Saying(recordId, reason)], cancellationToken)).Text(recordId, reason) ?? reason;
+        // Under those of the incidents a warrant or an order came from, but for whom it names itself: as what else is typed on it is shown. Withheld where it cannot
+        // be read, and so not known which those are (the caller works in another agency now).
+        if (recordType == AuditSubjects.Warrant)
+            return await db.Warrants.AsNoTracking().ReadToDecide(db.Access).FirstOrDefaultAsync(w => w.Id == recordId, cancellationToken) is { } warrant
+                ? (await WarrantPseudonyms.LoadAsync(db, currentUser, [warrant], cancellationToken)).For(warrant, isTold: false).Text(reason) ?? reason
+                : PseudonymText.Withheld;
+        if (recordType == AuditSubjects.ProtectionOrder)
+            return await db.ProtectionOrders.AsNoTracking().ReadToDecide(db.Access).FirstOrDefaultAsync(o => o.Id == recordId, cancellationToken) is { } order
+                ? (await ProtectionOrderPseudonyms.LoadAsync(db, currentUser, [order], cancellationToken)).For(order, isTold: false).Text(reason) ?? reason
+                : PseudonymText.Withheld;
+        var incidents = recordType == AuditSubjects.Narrative
+            ? await ScreenPseudonyms.IncidentsOfNarrativeAsync(db, recordId, cancellationToken)
+            : await ScreenPseudonyms.IncidentsOfAsync(db, recordType, recordId, cancellationToken);
+        return (await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken)).For(incidents).Text(reason) ?? reason;
     }
 }

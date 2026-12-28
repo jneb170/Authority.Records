@@ -12,6 +12,7 @@
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -83,6 +84,7 @@
 
 .headerActions {
   display: flex;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
@@ -163,6 +165,12 @@
   font-size: var(--font-size-500);
 }
 
+/* A section heading the incident's Sections menu goes to: the ring after a tap too, where :focus-visible shows none. */
+.anchorTarget:focus {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
@@ -180,7 +188,6 @@
 .fact dt {
   color: var(--color-text-muted);
   font-size: var(--font-size-100);
-  font-weight: 600;
   letter-spacing: var(--label-tracking);
   text-transform: uppercase;
 }
@@ -188,6 +195,12 @@
 .fact dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* A rule or a law the app states in full: read as text, at full strength, not as an entry. */
+.fact .ruleText {
+  color: var(--color-text);
+  font-weight: 400;
 }
 
 .factWide {
@@ -288,6 +301,37 @@
   gap: var(--space-2);
 }
 
+/* The storage locations: a list in a list, each level set in from the one above it. */
+.tree {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.treeInside {
+  margin-top: var(--space-1);
+  padding-left: var(--space-4);
+  border-left: var(--border-width) solid var(--color-border);
+}
+
+.treeItem {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: var(--touch-target);
+  text-align: left;
+  white-space: normal;
+}
+
+.treeChosen {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-text);
+}
+
 /* The Property card's line naming the item's tag. */
 .tagLine {
   margin: 0;
@@ -347,7 +391,7 @@
   gap: var(--space-4);
 }
 
-@media (max-width: 64rem) {
+@container page (max-width: 52rem) {
   .layout,
   .scanLayout {
     grid-template-columns: minmax(0, 1fr);
@@ -367,4 +411,35 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--touch-target);
+}
+
+/* A digest has nowhere to break. */
+.hash {
+  overflow-wrap: anywhere;
+}
+
+/* Items to choose among, and tags named: short codes side by side, wrapping. */
+.itemChoice {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+
+.itemChoiceOpen {
+  grid-column: 1 / -1;
+}
+
+.tagList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tagList li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }

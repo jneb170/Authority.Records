@@ -12,6 +12,7 @@ import { ArrestCreateScreen } from './ArrestCreateScreen';
 import { ArrestListScreen } from './ArrestListScreen';
 import { arrestListSearch, arrestTypedKeys, withDefaults } from './listSearch';
 import { dropTypedFromAddress, urlSearchWithout } from '../../components/typedSearch';
+import { openList } from '../../lists/listSettings';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
   requireRead(context.user, Permissions.arrestRead, 'arrests');
@@ -22,6 +23,7 @@ const list = createRoute({
     // First: a page this user may not open still loses the typed text from its address.
     dropTypedFromAddress(ctx.location, arrestTypedKeys);
     readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'arrests');
   },
   path: '/arrests',
   validateSearch: urlSearchWithout(arrestListSearch, arrestTypedKeys),

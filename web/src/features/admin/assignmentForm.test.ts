@@ -36,6 +36,7 @@ const assignment = (over: Partial<UnitAssignment> = {}): UnitAssignment => ({
   endsOn: null,
   isCancelled: false,
   isCurrent: true,
+  version: 4,
   ...over,
 });
 
@@ -97,7 +98,7 @@ describe('ending an assignment', () => {
     expect(checkEnd({ endsOn: '2026-10-31' }, a)).toEqual({
       endsOn: 'It starts on Nov 1, 2026: end it on that day or later.',
     });
-    expect(toEndAssignment({ endsOn: '2026-11-15' })).toEqual({ endsOn: '2026-11-15' });
+    expect(toEndAssignment({ endsOn: '2026-11-15' }, a)).toEqual({ endsOn: '2026-11-15', expectedVersion: 4 });
   });
 });
 

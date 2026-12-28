@@ -32,10 +32,18 @@ internal sealed class FakeCitationService : ICitationService
 internal sealed class FakePicklistService : IPicklistService
 {
     private readonly Dictionary<Guid, string> _labels;
-    public FakePicklistService(Dictionary<Guid, string> labels) => _labels = labels;
+    private readonly Dictionary<Guid, string> _codes;
+    public FakePicklistService(Dictionary<Guid, string> labels, Dictionary<Guid, string>? codes = null)
+    {
+        _labels = labels;
+        _codes = codes ?? new();
+    }
 
     public Task<Dictionary<Guid, string>> GetItemsByIdsAsync(IReadOnlyList<Guid> ids)
         => Task.FromResult(ids.Where(_labels.ContainsKey).ToDictionary(id => id, id => _labels[id]));
+
+    public Task<Dictionary<Guid, string>> GetItemCodesByIdsAsync(IReadOnlyList<Guid> ids)
+        => Task.FromResult(ids.Where(_codes.ContainsKey).ToDictionary(id => id, id => _codes[id]));
 
     public Task<IReadOnlyList<PicklistItemDto>> GetItemsAsync(string picklistType, bool activeOnly = true) => throw new NotImplementedException();
     public Task<Guid> CreateItemAsync(string picklistType, string value, string label, int sortOrder) => throw new NotImplementedException();
@@ -52,10 +60,10 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
             : null);
 
     public Task<IReadOnlyList<AgencyConfigurationDto>> GetAllAsync() => throw new NotImplementedException();
-    public Task SetAsync(string key, string value) => throw new NotImplementedException();
+    public Task SetAsync(string key, string value, bool confirmRestrictedAccess = false) => throw new NotImplementedException();
     public Task DeleteAsync(string key) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Queries.GetAgencySettings.AgencySettingsView> GetSettingsAsync() => throw new NotImplementedException();
-    public Task ResetAsync(string key) => throw new NotImplementedException();
+    public Task ResetAsync(string key, bool confirmRestrictedAccess = false) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument> ExportAsync() => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportPreview> PreviewImportAsync(
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, bool changeStateAndTimeZone) => throw new NotImplementedException();

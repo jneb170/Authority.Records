@@ -9,14 +9,19 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Admin.Queries.GetAuditSettings;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Commands.FileCase;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
 using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
@@ -29,9 +34,12 @@ using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.DemoVisits;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Nibrs.Arrestees;
@@ -43,18 +51,28 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
+using Modules.Records.Application.Locations.PremiseNotes;
+using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
+using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMerges;
 using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
+using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
+using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Narratives.Templates;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
@@ -63,15 +81,28 @@ using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
+using Modules.Records.Application.Users.Queries.GetLockedOutAdministrators;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Api;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Tests.Api;
+using Shared.Infrastructure.DemoVisits;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 using Xunit.Abstractions;
@@ -109,6 +140,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
     /// <summary>An administrator in the demo agency who is not a demo account: makes a role of the agency's own (roadmap 1.3R PR 3a).</summary>
     private const string RoleAdminEmail = "sweep.admin@query-sweep.example";
+
+    /// <summary>An administrator of the demo agency who is locked out, for the Super page's list (roadmap 1.5).</summary>
+    private const string LockedAdminEmail = "sweep.locked@query-sweep.example";
 
     /// <summary>A Command member: reads the audit log without managing it (roadmap 1.4 PR 5c, D20).</summary>
     private const string CommandEmail = "sweep.command@query-sweep.example";
@@ -346,13 +380,13 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
         // An organization's type and "type not recorded" (roadmap 1.13 PR 2), on the demo's organizations.
         Assert.Contains(PageItems(await GetOkAsync(client, "/api/v1/names?organizationType=school")),
-            n => n.GetProperty("lastOrBusinessName").GetString() == "Plano Senior High School");
+            n => n.GetProperty("lastOrBusinessName").GetString() == "Prairie Creek High School");
         Assert.Contains(PageItems(await GetOkAsync(client, "/api/v1/names?organizationTypeNotRecorded=true&pageSize=200")),
-            n => n.GetProperty("lastOrBusinessName").GetString() == "Lone Star Credit Union");
+            n => n.GetProperty("lastOrBusinessName").GetString() == "Cedar Elm Credit Union");
         Assert.All(await SendAsync(DemoEmail, new SearchNamesQuery(OrganizationType: OrganizationTypes.Business)),
             n => Assert.Equal((NameTypes.Business, OrganizationTypes.Business), (n.NameType, n.OrganizationType)));
         Assert.Contains(await SendAsync(DemoEmail, new SearchNamesQuery(OrganizationTypeNotRecorded: true)),
-            n => n.LastOrBusinessName == "Lone Star Credit Union");
+            n => n.LastOrBusinessName == "Cedar Elm Credit Union");
         runs += 4;
 
         // An organization's identifier (roadmap 1.13 PR 3a): the LIKE prefilter on the upper-cased value (PostgreSQL's LIKE
@@ -378,8 +412,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
         // An organization's people and its store's organizations (roadmap 1.13 PR 4): the demo pharmacy's key holder and
         // emergency contact, the premises filter on calendar dates and the closed date, and the person's own profile.
-        var pharmacy = (await SendAsync(DemoEmail, new SearchNamesQuery(NameType: NameTypes.Business, NameContains: "Walgreens")))
-            .Single(n => n.LastOrBusinessName == "Walgreens");
+        var pharmacy = (await SendAsync(DemoEmail, new SearchNamesQuery(NameType: NameTypes.Business, NameContains: "Cottonbell Pharmacy")))
+            .Single(n => n.LastOrBusinessName == "Cottonbell Pharmacy");
         var people = PageItems(await GetOkAsync(client, $"/api/v1/names/{pharmacy.Id}/people"));
         Assert.Equal(["EmergencyContact", "KeyHolder"], people.Select(p => p.GetProperty("role").GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.String, people.Single(p => p.GetProperty("role").GetString() == "EmergencyContact")
@@ -399,7 +433,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         using var client = await SignedInAsync(DemoEmail);
         var runs = 0;
 
-        foreach (var sort in ConstantsOf(typeof(LocationListSortFields)))
+        // By distance only from a point, which the search in a body takes (below).
+        foreach (var sort in ConstantsOf(typeof(LocationListSortFields)).Where(s => s != LocationListSortFields.Distance))
         {
             foreach (var descending in BothWays)
             {
@@ -423,16 +458,64 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             runs++;
         }
 
-        // The search the location picker sends. Contains without lower-casing: case-sensitive on both databases
-        // (the reference's "Case and sorting"), so it is sent the stored case.
-        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(AddressContains: street)), l => l.Id == id);
-        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(City: city, Zip: zip)), l => l.Id == id);
+        // Roadmap 1.12 PR 4: the filters only a body takes, one by one, together, and as the export reads them.
+        var all = PageItems(await GetOkAsync(client, $"/api/v1/locations?pageSize={ListPaging.MaxPageSize}"));
+        var numbered = all.First(l => int.TryParse(Text(l, "streetNumber"), CultureInfo.InvariantCulture, out _) && !string.IsNullOrEmpty(Text(l, "streetAddress")));
+        var number = int.Parse(Text(numbered, "streetNumber")!, CultureInfo.InvariantCulture);
+        var placed = all.First(l => l.GetProperty("latitude").ValueKind == JsonValueKind.Number);
+        var (latitude, longitude) = (placed.GetProperty("latitude").GetDouble(), placed.GetProperty("longitude").GetDouble());
+        var named = all.First(l => !string.IsNullOrEmpty(Text(l, "commonPlaceName")));
+        (object Body, JsonElement? Found)[] bodies =
+        [
+            (new { addressContains = MixCase(Text(numbered, "streetAddress")!), streetNumberFrom = number, streetNumberTo = number }, numbered),
+            (new { addressContains = "K Ave & 15th St" }, null),
+            (new { kind = "Address" }, numbered),
+            (new { crossStreetContains = "k avenue" }, null),
+            (new { placeName = MixCase(Text(named, "commonPlaceName")!) }, named),
+            (new { nearLatitude = latitude, nearLongitude = longitude, radiusMeters = 50 }, placed),
+            (new { nearLatitude = latitude, nearLongitude = longitude, radiusMeters = 5000, descending = true, kind = "Address", city = "a", placeName = "a", addressContains = "a" }, null),
+        ];
+        // Roadmap 1.12 PR 6b: by a beat of the demo's. The job that places the locations may not have come to them yet.
+        var beats = (await GetOkAsync(client, "/api/v1/area-layers")).EnumerateArray().First(l => Text(l, "kind") == "Beat").GetProperty("id").GetGuid();
+        foreach (var (body, found) in bodies.Append((new { areaLayerId = beats, areaCode = "11", city = "a" }, null)))
+        {
+            var items = PageItems(await ReadOkAsync(await client.PostAsync("/api/v1/locations/search", body), "locations/search"));
+            if (found is { } expected)
+                Assert.Contains(items, l => l.GetProperty("id").GetGuid() == expected.GetProperty("id").GetGuid());
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/v1/locations/export", body)).StatusCode);
+            runs += 2;
+        }
+
+        // The duplicate check (D12): each kind's strong lookup and the three that support, for a user who may see deleted locations and one who may not.
+        (object Body, JsonElement? Found)[] probes =
+        [
+            (new { streetNumber = Text(numbered, "streetNumber"), streetAddress = MixCase(Text(numbered, "streetAddress")!), streetTypeId = Text(numbered, "streetTypeId"),
+                preDirectionId = Text(numbered, "preDirectionId"), postDirectionId = Text(numbered, "postDirectionId"), aptSuite = Text(numbered, "aptSuite"),
+                city = MixCase(Text(numbered, "city")!), stateId = Text(numbered, "stateId"), zip = Text(numbered, "zip"), placeNames = new[] { "Nowhere" } }, numbered),
+            (new { kind = "Intersection", streetAddress = "15th St", crossStreetName = "K Ave", city = "Plano" }, null),
+            (new { kind = "NamedPlace", placeNames = new[] { MixCase(Text(named, "commonPlaceName")!), "Nowhere" }, city = Text(named, "city"), zip = Text(named, "zip") }, named),
+            (new { kind = "NamedPlace", placeNames = new[] { "Nowhere" }, zip = "75074" }, null),
+            (new { kind = "CoordinatesOnly", latitude, longitude, excludeLocationId = numbered.GetProperty("id").GetGuid() }, placed.GetProperty("id").GetGuid() == numbered.GetProperty("id").GetGuid() ? null : placed),
+        ];
+        using (var officer = await SignedInAsync(OfficerEmail))
+            foreach (var (body, found) in probes)
+            {
+                Assert.True((await officer.PostAsync("/api/v1/locations/matches", body)).IsSuccessStatusCode);
+                var matches = await ReadOkAsync(await client.PostAsync("/api/v1/locations/matches", body), "locations/matches");
+                if (found is { } expected)
+                    Assert.Contains(matches.EnumerateArray(), m => m.GetProperty("locationId").GetGuid() == expected.GetProperty("id").GetGuid());
+                runs += 2;
+            }
+
+        // The older search, which no screen sends: it ignores case as the list does.
+        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(AddressContains: MixCase(street))), l => l.Id == id);
+        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(City: MixCase(city), Zip: zip)), l => l.Id == id);
         var place = PageItems(await GetOkAsync(client, $"/api/v1/locations?pageSize={ListPaging.MaxPageSize}"))
             .Select(l => Text(l, "commonPlaceName")).FirstOrDefault(p => !string.IsNullOrEmpty(p));
         if (place is not null)
         {
             Assert.NotEmpty(PageItems(await GetOkAsync(client, $"/api/v1/locations?commonPlaceName={Uri.EscapeDataString(MixCase(place))}")));
-            Assert.NotEmpty(await SendAsync(DemoEmail, new SearchLocationsQuery(CommonPlaceName: place)));
+            Assert.NotEmpty(await SendAsync(DemoEmail, new SearchLocationsQuery(CommonPlaceName: MixCase(place))));
             runs += 2;
         }
         runs += 2;
@@ -477,6 +560,12 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         foreach (var term in new[] { MixCase(Text(person, "lastOrBusinessName")!), $"{Text(person, "lastOrBusinessName")}, {MixCase(Text(person, "firstName")!)}" })
             Assert.Contains(SearchItems(await SearchAsync(client, term), SearchKinds.Person),
                 n => n.GetProperty("recordId").GetGuid() == person.GetProperty("id").GetGuid());
+
+        // A field contact by its record number, the one thing that finds it (roadmap 1.17, D22).
+        var contact = PageItems(await GetOkAsync(client, "/api/v1/field-contacts")).First();
+        var contactNumber = contact.GetProperty("recordNumber").GetInt64().ToString(CultureInfo.InvariantCulture);
+        Assert.Equal(contact.GetProperty("id").GetGuid(),
+            Assert.Single(SearchItems(await SearchAsync(client, contactNumber), SearchKinds.FieldContact)).GetProperty("recordId").GetGuid());
 
         string[] readings = ["ABC1234", "1HGCM82633A004352", "01/02/1990 Smith", "2015 Ford F150", "N Main St", "26_%\\x", "Vu T", "Doyle, K 1980", "Smyth"];
         foreach (var term in readings)
@@ -619,6 +708,30 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Equal(4, (await SendAsync(AdminEmail, new GetAuditSettingsQuery())).Settings.Count);
         runs += 2;
 
+        // Command does not hold records.pseudonym, and the seeded data has one in force: every row about a name is marked by one
+        // condition over its type, files, photos, payload and listed records, and left out of the request and text filters
+        // (roadmap 1.27, the owner's ruling of 22 December 2026).
+        var number = await ReadAsync(async db => await (from p in db.VictimPseudonyms.IgnoreQueryFilters()
+                                                        join n in db.Names.IgnoreQueryFilters() on p.NameId equals n.Id
+                                                        where p.WithdrawnAtUtc == null
+                                                        select n.RecordNumber).FirstAsync());
+        await SendAsync(AdminEmail, new GetNameByRecordNumberQuery(number));
+        var byNumber = new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: number, SubjectRecordType: "Name"));
+        var view = (await SendAsync(AdminEmail, byNumber)).Items.First(i => i.EventType == nameof(GetNameByRecordNumberQuery));
+        var withheld = (await SendAsync(CommandEmail, byNumber)).Items.Single(i => i.Id == view.Id);
+        Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty, null, number, true),
+            (withheld.Message, withheld.Payload, withheld.CorrelationId, withheld.RecordNumber, withheld.NameDetailsWithheld));
+        foreach (var request in new[]
+                 {
+                     new AuditLogSearchRequest(CorrelationId: view.CorrelationId),
+                     new AuditLogSearchRequest(SearchText: view.Message, FromUtc: view.OccurredOnUtc.AddDays(-1), ToUtc: view.OccurredOnUtc.AddDays(1)),
+                 })
+        {
+            Assert.DoesNotContain((await SendAsync(CommandEmail, new GetJurisdictionAuditLogsQuery(request))).Items, i => i.Id == view.Id);
+            runs++;
+        }
+        runs += 3;
+
         // The Super log runs the same filters and sorts over every jurisdiction, in three scopes.
         await EnsureAccountAsync(SuperEmail, RoleNames.Super, enrolMfa: false);
         foreach (var scope in ConstantsOf(typeof(AuditLogScopes)))
@@ -630,7 +743,303 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             }
         }
 
-        output.WriteLine($"Audit logs: {runs} queries.");
+        // A name closed to them (1.3, D15) asks what its records are, a field contact's retention among it. Asked for by number, so that its
+        // rows are on the page whatever the other tests of the class wrote.
+        var closed = await ReadAsync(async db => await (from j in db.JuvenileOnlyNameRecords
+                                                        join n in db.Names.IgnoreQueryFilters() on j.NameId equals n.Id
+                                                        orderby n.RecordNumber
+                                                        select n.RecordNumber).FirstAsync());
+        var aboutClosed = (await SendAsync(SuperEmail, new GetSuperAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: closed, SubjectRecordType: "Name")))).Items;
+        Assert.NotEmpty(aboutClosed);
+        Assert.All(aboutClosed, i => Assert.Equal((true, string.Empty), (i.RecordRestricted, i.Payload)));
+        runs++;
+
+        // A number is looked for in every type's table at once when no type is asked for, whichever agency's the record is.
+        var vehicle = await ReadAsync(db => db.Vehicles.IgnoreQueryFilters().OrderBy(v => v.RecordNumber).Select(v => new { v.Id, v.RecordNumber }).FirstAsync());
+        Assert.Contains((await SendAsync(SuperEmail, new GetSuperAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: vehicle.RecordNumber)))).Items,
+            i => i.AggregateId == vehicle.Id);
+        runs++;
+
+        // What former jurisdiction administrators left (roadmap 3.11 PR 13c): the accounts, then the counts of whoever writes no
+        // reports, this Super user among them.
+        await SendAsync(SuperEmail, new GetFormerAdministratorTemplatesQuery());
+        runs++;
+
+        // Who has tried the demo (roadmap 0.1): the list and its counts, and what is done to it every minute.
+        await AssertDemoVisitsRunAsync();
+        runs += 2;
+
+        // Which administrators are locked out (roadmap 1.5): one, whom the agency's other administrator could unlock, so who can sign in
+        // is read as well.
+        await EnsureAccountAsync(LockedAdminEmail, RoleNames.Admin, enrolMfa: false);
+        var (lockedId, region, _) = await UserAsync(LockedAdminEmail);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Check(await users.SetLockoutEndDateAsync((await users.FindByEmailAsync(LockedAdminEmail))!, DateTimeOffset.UtcNow.AddYears(100)));
+        }
+        Assert.False((await SendAsync(SuperEmail, new GetLockedOutAdministratorsQuery(region))).Single(p => p.UserId == lockedId).CanUnlock);
+        runs++;
+
+        output.WriteLine($"Audit logs and Super's lists of accounts: {runs} queries.");
+    }
+
+    private async Task AssertDemoVisitsRunAsync()
+    {
+        var scopes = host.Services.GetRequiredService<IServiceScopeFactory>();
+        using var scope = scopes.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var session = await accounts.UserSessions.OrderByDescending(s => s.LastActivityUtc).Select(s => new { s.Id, s.LastActivityUtc }).FirstAsync();
+        var log = host.Services.GetRequiredService<DemoVisitLog>();
+        await log.EnteredAsync("before-" + session.Id[..8], "Supervisor", "10.1.2.3", automatic: false);
+        await log.RoleChangedAsync("before-" + session.Id[..8], "between", "Patrol officer");
+        await log.RoleChangedAsync("between", session.Id, "Supervisor");
+        await accounts.DemoVisits.ExecuteUpdateAsync(set => set.SetProperty(v => v.LastActiveUtc, session.LastActivityUtc.AddMinutes(-5)));
+        accounts.DemoVisits.Add(new RecordedDemoVisit
+        {
+            SessionId = "old", Roles = "Supervisor", StartedUtc = DateTime.UtcNow.AddDays(-400), LastActiveUtc = DateTime.UtcNow.AddDays(-400),
+        });
+        await accounts.SaveChangesAsync();
+
+        var upkeep = new DemoVisitUpkeep(scopes, host.Services.GetRequiredService<IIpPlaces>(), Options.Create(new DemoModeOptions { Enabled = true }),
+            TimeProvider.System, NullLogger<DemoVisitUpkeep>.Instance);
+        await upkeep.CopyActivityAsync(default);
+        await upkeep.FindPlacesAsync(default);
+        await upkeep.RemoveOldAsync(default);
+
+        var visits = await SendAsync(SuperEmail, new GetDemoVisitsQuery());
+        var visit = Assert.Single(visits.Visits.Items);
+        Assert.Equal(("Supervisor, Patrol officer", "10.1.2.3", 1, 0), (visit.Roles, visit.Address, visits.VisitorsLastSevenDays, visits.AutomaticChecks));
+        Assert.True(visit.LastActiveUtc >= session.LastActivityUtc);
+        Assert.Empty((await SendAsync(SuperEmail, new GetDemoVisitsQuery(Automatic: true))).Visits.Items);
+        Assert.Equal(0, await accounts.DemoVisits.CountAsync(v => v.PlaceCheckedUtc == null));
+    }
+
+    /// <summary>
+    /// Roadmap 1.20 PR 7a (3.3 D18, D25): what a sealed arrest closes beside itself runs SQL of its own once one is sealed: the person's
+    /// details learned from it, the searches that no longer use them, and the audit log's filters, which leave its rows out,
+    /// a search's that found it among them.
+    /// </summary>
+    [PostgresFact]
+    public async Task WithASealedArrest_TheNameQueries_AndEachAuditFilter_Run_AndShowNothingOfIt()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var person = await CreateNameAsync(client, "Sealsweep");
+        var role = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).First();
+        var openReport = await ApiRecords.CreateIncidentAsync(client);
+        await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, openReport, person, role.Id));
+        var arrest = await ApiRecords.CreateArrestAsync(client, person);
+        // Somebody only an alias and a date of birth from the arrest make like them.
+        var like = await CreateNameAsync(client, "Sealalias", dateOfBirth: "1988-03-04");
+        var alias = await ReadAsync(db => db.Names.IgnoreQueryFilters().Where(n => n.Id == like).Select(n => n.LastOrBusinessName).SingleAsync());
+        await SendAsync(OfficerEmail, new SaveNameAliasCommand(person, null, null, alias, "Quinn", null, InvolvementOwnerTypes.Arrest, arrest));
+        await SendAsync(OfficerEmail, new SaveNameAdditionalDateOfBirthCommand(person, null, new DateTime(1988, 3, 4), InvolvementOwnerTypes.Arrest, arrest));
+        var number = await ReadAsync(db => db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrest).Select(a => a.RecordNumber).SingleAsync());
+        var personNumber = await ReadAsync(db => db.Names.IgnoreQueryFilters().Where(n => n.Id == person).Select(n => n.RecordNumber).SingleAsync());
+        var (_, jurisdictionId, agencyId) = await UserAsync(OfficerEmail);
+
+        async Task<bool> FoundAsync() =>
+            (await SendAsync(OfficerEmail, new SearchNamesQuery(NameContains: alias))).Any(n => n.Id == person)
+            | (await SendAsync(OfficerEmail, new SearchAllQuery(alias))).Groups.SelectMany(g => g.Items).Any(i => i.RecordId == person)
+            | (await SendAsync(OfficerEmail, new FindNameMatchesQuery(NameTypes.Person, alias, "Quinn"))).Any(m => m.NameId == person);
+        Assert.True(await FoundAsync());
+        Assert.Contains((await SendAsync(OfficerEmail, new GetNameProfileQuery(person)))!.Aliases, x => x.LastOrBusinessName == alias);
+        // The two are on the reviewer's queue until the arrest is sealed.
+        await SendAsync(AdminEmail, new ScanNameDuplicatesCommand(FullScan: true));
+        async Task<bool> QueuedAsync() => (await SendAsync(AdminEmail, new GetNameDuplicateCandidatesQuery(Take: GetNameDuplicateCandidatesQuery.MaxPageSize))).Items
+            .Any(p => p.First.NameId == like || p.Second.NameId == like);
+        Assert.True(await QueuedAsync());
+        var place = await ReadAsync(db => db.LocationReadModels.IgnoreQueryFilters().Where(l => l.JurisdictionId == jurisdictionId).Select(l => l.Id).FirstAsync());
+        var rows = await ReadAsync(db => db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(x => x.AggregateId == arrest || x.RestrictedRecordId == arrest).Select(x => new { x.Id, x.CorrelationId }).ToListAsync());
+        Assert.NotEmpty(rows);
+        // What the reader of the log did about it themselves, before the seal and after it.
+        var (admin, _, _) = await UserAsync(AdminEmail);
+        Assert.NotNull(await SendAsync(AdminEmail, new GetArrestByIdQuery(arrest)));
+        var theirChange = AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), "ArrestDetailsUpdated", "Information", DateTime.UtcNow, jurisdictionId, arrest, 2,
+            AuditSubjects.Arrest, "Update", admin, "Changed by the reader.", "{}", agencyId: agencyId);
+        await ReadAsync(async db =>
+        {
+            db.AuditLogReadModels.Add(theirChange);
+            return await db.SaveChangesAsync();
+        });
+
+        await ReadAsync(async db =>
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(arrest, jurisdictionId, agencyId, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed, DateTime.UtcNow));
+            return await db.SaveChangesAsync();
+        });
+        try
+        {
+            Assert.False(await FoundAsync());
+            Assert.DoesNotContain((await SendAsync(OfficerEmail, new GetNameProfileQuery(person)))!.Aliases, x => x.LastOrBusinessName == alias);
+            Assert.False(await QueuedAsync());
+            await SendAsync(AdminEmail, new ScanNameDuplicatesCommand(FullScan: true));
+            Assert.False(await QueuedAsync());
+            await SendAsync(OfficerEmail, new GetLocationOrganizationsQuery(place));
+
+            var about = rows.Select(x => x.Id).ToHashSet();
+            async Task<List<AuditLogEntryDto>> AuditAsync(AuditLogSearchRequest request) =>
+                (await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(request with { PageSize = 200 }))).Items.Where(i => about.Contains(i.Id)).ToList();
+            var (from, to) = (DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+            var masked = await AuditAsync(new(FromUtc: from, ToUtc: to));
+            Assert.NotEmpty(masked);
+            Assert.All(masked, i => Assert.Equal((AuditLogQueryExecutor.SealedMessage, null, Guid.Empty), (i.Message, i.RecordNumber, i.AggregateId)));
+            foreach (var request in new AuditLogSearchRequest[]
+                     {
+                         new(RecordType: RestrictableRecordTypes.Arrest), new(RecordNumber: number), new(RecordNumber: number, SubjectRecordType: RestrictableRecordTypes.Arrest),
+                         new(ActionType: "Create"), new(CorrelationId: rows.Select(x => x.CorrelationId).FirstOrDefault(c => c is not null) ?? Guid.NewGuid()),
+                         new(SearchText: "arrest", FromUtc: from, ToUtc: to), new(RecordNumber: personNumber), new(SortField: AuditLogSortFields.RecordType),
+                     })
+                Assert.Empty(await AuditAsync(request));
+
+            // The reader's own: what they asked for reads as if there were no such record, and what they changed of it is not there.
+            Assert.Null(await SendAsync(AdminEmail, new GetArrestByRecordNumberQuery(number)));
+            async Task<List<AuditLogEntryDto>> TheirsAsync(AuditLogSearchRequest request) =>
+                [.. (await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(request with { UserId = admin, FromUtc = from, ToUtc = to, PageSize = 200 }))).Items];
+            foreach (var request in new AuditLogSearchRequest[] { new(), new(RecordType: RestrictableRecordTypes.Arrest), new(SortField: AuditLogSortFields.RecordType, Category: nameof(AuditKind.View)) })
+            {
+                var theirs = await TheirsAsync(request);
+                Assert.DoesNotContain(theirs, i => i.Id == theirChange.Id);
+                var opened = theirs.First(i => i.EventType == nameof(GetArrestByIdQuery) && i.AggregateId == arrest);
+                Assert.Equal((RestrictableRecordTypes.Arrest, null, false), (opened.RecordType, opened.NavigationUrl, opened.RecordRestricted));
+                Assert.Contains(theirs, i => i.EventType == nameof(GetArrestByRecordNumberQuery) && i.RecordNumber == number && !i.RecordRestricted);
+            }
+            Assert.Equal(nameof(GetArrestByRecordNumberQuery), Assert.Single(await TheirsAsync(new(RecordNumber: number, Category: nameof(AuditKind.View)))).EventType);
+
+            // A search that found it behind an open report, and a name behind both: every record a search lists is asked about, for a reader from
+            // whom the rows about names are withheld as well.
+            await EnsureAccountAsync(CommandEmail, RoleNames.Command, enrolMfa: false);
+            var search = AuditLogReadModel.CreateAccess(new AuditAccessEntry
+            {
+                Category = AuditCategories.Search, ActionType = nameof(AuditKind.Search), EventType = nameof(SearchAllQuery), Outcome = AuditOutcomes.Succeeded,
+                Severity = "Information", OccurredOnUtc = DateTime.UtcNow, JurisdictionId = jurisdictionId, AgencyId = agencyId, Source = "Web", Message = "Searched.",
+                Subjects = [AuditSubject.ById(AuditSubjects.Incident, openReport), AuditSubject.ById(AuditSubjects.Arrest, arrest), AuditSubject.ById(AuditSubjects.Name, person)],
+            }, null);
+            await ReadAsync(async db =>
+            {
+                db.AuditLogReadModels.Add(search);
+                return await db.SaveChangesAsync();
+            });
+            foreach (var reader in new[] { AdminEmail, CommandEmail })
+            {
+                async Task<AuditLogEntryDto?> SearchRowAsync(string? type) => (await SendAsync(reader, new GetJurisdictionAuditLogsQuery(
+                    new AuditLogSearchRequest(RecordType: type, FromUtc: from, ToUtc: to, PageSize: 200)))).Items.SingleOrDefault(i => i.Id == search.Id);
+                Assert.Equal(AuditLogQueryExecutor.SealedMessage, (await SearchRowAsync(null))?.Message);
+                Assert.Null(await SearchRowAsync(AuditSubjects.Incident));
+            }
+        }
+        finally
+        {
+            await ReadAsync(db => db.Set<RestrictedRecord>().Where(r => r.RecordId == arrest).ExecuteDeleteAsync());
+        }
+    }
+
+    /// <summary>
+    /// The seal is written as the check after a restore writes it, with nobody signed in and no agency to ask for. The host then has no user
+    /// or jurisdiction to give, and refuses instead of answering; the report's counts and its case's clock are redone all the same.
+    /// </summary>
+    [PostgresFact]
+    public async Task ASealWrittenWithNobodySignedIn_TakesItsArrestAndCitationOutOfTheReportsCounts_AndTheCasesClock()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var report = await ApiRecords.CreateCompleteIncidentAsync(client);
+        var review = await SendAsync(OfficerEmail, new SubmitIncidentForReviewCommand(report));
+        await SendAsync(AdminEmail, new ApproveIncidentReportCommand(report, review));
+        var arrest = await ApiRecords.CreateArrestAsync(client, incidentId: report);
+        var citation = await ApiRecords.CreateCitationAsync(client, incidentRecordNumbers:
+            [await ReadAsync(db => db.Incidents.IgnoreQueryFilters().Where(i => i.Id == report).Select(i => i.RecordNumber).SingleAsync())]);
+        var openedCase = await SendAsync(AdminEmail, new OpenCaseCommand(report));
+        var (_, jurisdictionId, agencyId) = await UserAsync(OfficerEmail);
+
+        Task<(int Arrests, int Citations)> CountsAsync() => ReadAsync(async db =>
+        {
+            var row = await db.IncidentReadModels.IgnoreQueryFilters().SingleAsync(i => i.Id == report);
+            return (row.ArrestCount, row.CitationCount);
+        });
+        Task<DateTime?> UnfiledAsync() => ReadAsync(db => db.CaseReadModels.IgnoreQueryFilters().Where(c => c.Id == openedCase).Select(c => c.UnfiledArrestAtUtc).SingleAsync());
+        Assert.Equal((1, 1), await CountsAsync());
+        Assert.NotNull(await UnfiledAsync());
+
+        async Task MarkAsync(bool isSealed) => await ReadAsync(async db =>
+        {
+            foreach (var (id, type) in new[] { (arrest, RestrictableRecordTypes.Arrest), (citation, RestrictableRecordTypes.Citation) })
+            {
+                if (isSealed)
+                    db.Set<RestrictedRecord>().Add(new RestrictedRecord(id, jurisdictionId, agencyId, type, RecordRestrictions.Sealed, DateTime.UtcNow));
+                else
+                    db.Set<RestrictedRecord>().Remove(await db.Set<RestrictedRecord>().SingleAsync(r => r.RecordId == id));
+            }
+            return await db.SaveChangesAsync();
+        });
+
+        await MarkAsync(isSealed: true);
+        Assert.Equal((0, 0), await CountsAsync());
+        Assert.Null(await UnfiledAsync());
+
+        await MarkAsync(isSealed: false);
+        Assert.Equal((1, 1), await CountsAsync());
+        Assert.NotNull(await UnfiledAsync());
+    }
+
+    private const string RecordsClerkEmail = "sweep.records@query-sweep.example";
+
+    /// <summary>
+    /// Records' check of approved reports (post-MVP item 14): both lists with each filter, the officer's own list, a
+    /// report's own read and the marks on the NIBRS queue, with the agency's check on. The lists are an anti-join over
+    /// the checks, the supplements and the amendments, which must translate on PostgreSQL whatever the seed holds.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheRecordsCheckLists_TheOfficersList_AReportsRead_AndTheQueueMarks_Run_WithTheCheckOn()
+    {
+        await EnsureAccountAsync(RecordsClerkEmail, RoleNames.Records, enrolMfa: true);
+        var clerk = await UserAsync(RecordsClerkEmail);
+        // On from a day before any seeded report was approved, written as the stored row is: the command would refuse a past day.
+        await InApiScopeAsync(AdminEmail, async services =>
+        {
+            var db = services.GetRequiredService<AppDbContext>();
+            await db.AgencyConfigurations.IgnoreQueryFilters()
+                .Where(c => c.AgencyId == clerk.AgencyId && c.Key == ConfigurationKeys.RecordsReviewFrom).ExecuteDeleteAsync();
+            db.AgencyConfigurations.Add(new AgencyConfiguration(clerk.JurisdictionId, clerk.AgencyId, ConfigurationKeys.RecordsReviewFrom, "2020-01-01"));
+            await db.SaveChangesAsync();
+            return true;
+        });
+
+        RecordsCheckListDto? toCheck = null;
+        foreach (var list in RecordsCheckLists.All)
+        {
+            foreach (var (unit, officer, days) in new (Guid?, Guid?, int?)[]
+                     { (null, null, null), (Guid.NewGuid(), null, null), (null, clerk.Id, null), (null, null, 3), (Guid.NewGuid(), clerk.Id, 3) })
+            {
+                var page = await SendAsync(RecordsClerkEmail, new GetReportsForRecordsCheckQuery(list, unit, officer, days, PageSize: 5));
+                Assert.True(page.On);
+                if (list == RecordsCheckLists.ToCheck && unit is null && officer is null && days is null)
+                    toCheck = page;
+            }
+        }
+        Assert.True((await SendAsync(RecordsClerkEmail, new GetReportsSentBackByRecordsToMeQuery())).On);
+        Assert.True((await SendAsync(DemoEmail, new GetReportsSentBackByRecordsToMeQuery())).On);
+
+        // One report through the steps, where the seed holds an approved one: read, sent back (so both lists and the
+        // marks have a row to find) and taken back by checking it.
+        if (toCheck!.Items.FirstOrDefault(i => i.CannotCheckReason is null) is { } report)
+        {
+            var read = await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId));
+            Assert.Equal(RecordsCheckStates.Due, read.State);
+            await SendAsync(RecordsClerkEmail, new SendIncidentBackFromRecordsCommand(report.IncidentId, read.BasisUtc!.Value, "The victim's date of birth is missing.", read.Last?.Id));
+            var waiting = await SendAsync(RecordsClerkEmail, new GetReportsForRecordsCheckQuery(RecordsCheckLists.WithOfficer, PageSize: 100));
+            Assert.Contains(waiting.Items, i => i.IncidentId == report.IncidentId);
+            Assert.Equal(toCheck.ToCheckCount - 1, waiting.ToCheckCount);
+            var marks = await InApiScopeAsync(RecordsClerkEmail, services => RecordsCheckMarks.ForAsync(
+                services.GetRequiredService<AppDbContext>(), clerk.AgencyId, [report.IncidentId], TimeProvider.System, CancellationToken.None));
+            Assert.Equal(RecordsCheckStates.WithOfficer, marks[report.IncidentId].State);
+            var sentBack = await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId));
+            await SendAsync(RecordsClerkEmail, new CheckIncidentForRecordsCommand(report.IncidentId, sentBack.BasisUtc!.Value, sentBack.Last!.Id));
+            Assert.Equal(RecordsCheckStates.Checked, (await SendAsync(RecordsClerkEmail, new GetIncidentRecordsCheckQuery(report.IncidentId))).State);
+        }
+
+        // The NIBRS work queue with the marks of its incident reports (decision 8). The records clerk holds nibrs.report.
+        await SendAsync(RecordsClerkEmail, new GetNibrsWorkQueueQuery());
     }
 
     [PostgresFact]
@@ -667,6 +1076,14 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         foreach (var status in new NibrsReportStatus?[] { null, NibrsReportStatus.ChangedSinceAcceptance, NibrsReportStatus.DeletionNeeded })
         {
             await SendAsync(AdminEmail, new GetNibrsWorkQueueQuery(status));
+            runs++;
+        }
+
+        // The locations to review (roadmap 1.12 PR 7b): each reason alone and all at once, over the seeded reports, beats, streets and notes.
+        foreach (var reason in LocationReviewReasons.All.Prepend(null))
+        {
+            var queue = await SendAsync(AdminEmail, new GetLocationReviewQueueQuery(reason is null ? null : [reason], PageSize: 10));
+            Assert.All(queue.Items, i => Assert.True(reason is null ? i.Reasons.Count > 0 : i.Reasons.Contains(reason)));
             runs++;
         }
 
@@ -785,6 +1202,50 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         output.WriteLine($"Property, review, name-index and unpaged lists: {runs} queries.");
     }
 
+    /// <summary>The hazard notes of a place (roadmap 1.12 PR 7a): the demo's own, one reviewed, one removed, and one that another agency shares.</summary>
+    [PostgresFact]
+    public async Task TheHazardNotesOfAPlace_AreReadReviewedAndRemoved_WithThoseAnotherAgencyShares()
+    {
+        var yard = await ReadAsync(db => db.PremiseNotes.IgnoreQueryFilters().Where(n => n.CategoryCode == "AccessCode")
+            .Select(n => new { n.LocationId, n.JurisdictionId, n.AgencyId }).SingleAsync());
+        var neighbor = Guid.NewGuid();
+        await InApiScopeAsync(AdminEmail, async services =>
+        {
+            await using var db = services.GetRequiredService<AppDbContext>();
+            db.AgencyConfigurations.Add(new AgencyConfiguration(yard.JurisdictionId, neighbor, ConfigurationKeys.PremiseNotesSharedInJurisdiction, "On"));
+            db.PremiseNotes.Add(new PremiseNote(yard.JurisdictionId, neighbor, yard.LocationId, "Dog", "Guard dog at night", PremiseNoteSources.Report,
+                new SourceReport(InvolvementOwnerTypes.Incident, Guid.NewGuid()), DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(6), Guid.NewGuid()));
+            return await db.SaveChangesAsync();
+        });
+
+        var read = (await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!;
+        var due = Assert.Single(read.Notes);
+        Assert.Equal(PremiseNoteStates.DueForReview, due.State);
+        // Which brings the place to the review queue, before every location with none.
+        var toReview = (await SendAsync(AdminEmail, new GetLocationReviewQueueQuery())).Items[0];
+        Assert.Equal((yard.LocationId, LocationReviewReasons.NoteDue), (toReview.Location.Id, toReview.Reasons[0]));
+        Assert.Equal("Guard dog at night", Assert.Single(read.Shared).Remarks);
+
+        await SendAsync(AdminEmail, new ChangePremiseNoteCommand(yard.LocationId, due.Id, due.CategoryCode, due.Remarks, due.Version));
+        var reviewed = Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes);
+        Assert.Equal(PremiseNoteStates.Current, reviewed.State);
+        await SendAsync(AdminEmail, new RemovePremiseNoteCommand(yard.LocationId, due.Id, "The gate was taken out", reviewed.Version));
+        Assert.Empty((await SendAsync(DemoEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes);
+        Assert.Equal(PremiseNoteStates.Removed, Assert.Single((await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId, IncludePast: true)))!.Notes).State);
+
+        // One learned from an arrest or a citation asks which incidents it is linked to, and of a citation which of them the reader can open.
+        var (arrest, citation) = await ReadAsync(async db => (
+            await db.IncidentArrestLinks.IgnoreQueryFilters().Where(l => !l.IsDeleted && db.Arrests.Any(a => a.Id == l.ArrestId && a.AgencyId == yard.AgencyId))
+                .OrderBy(l => l.ArrestId).Select(l => l.ArrestId).FirstAsync(),
+            await db.IncidentCitationLinks.IgnoreQueryFilters().Where(l => !l.IsDeleted && db.Citations.Any(c => c.Id == l.CitationId && c.AgencyId == yard.AgencyId))
+                .OrderBy(l => l.CitationId).Select(l => l.CitationId).FirstAsync()));
+        await SendAsync(AdminEmail, new WritePremiseNoteCommand(
+            yard.LocationId, "Dog", "Dog in the office", PremiseNoteSources.Report, InvolvementOwnerTypes.Arrest, arrest));
+        await SendAsync(AdminEmail, new WritePremiseNoteCommand(
+            yard.LocationId, "Other", "Forklifts at the gate", PremiseNoteSources.Report, InvolvementOwnerTypes.Citation, citation));
+        Assert.Equal([arrest, citation], (await SendAsync(AdminEmail, new GetPremiseNotesQuery(yard.LocationId)))!.Notes.Select(n => n.SourceOwnerId!.Value));
+    }
+
     /// <summary>An evidence technician in the demo agency (roadmap 1.11): accepts and checks out the item the evidence sweep takes in.</summary>
     private const string TechEmail = "sweep.tech@query-sweep.example";
 
@@ -799,7 +1260,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
         if (!module.IsSwitchedOn)
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, true, module.Version));
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, true, module.Version, ConfirmRestrictedAccess: true));
         try
         {
             await SendAsync(AdminEmail, new Modules.Records.Application.Evidence.Locations.SeedEvidenceDefaultsCommand());
@@ -828,6 +1289,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             var tag = taken.GetProperty("tagNumber").GetString()!;
             await ReadOkAsync(await tech.PostAsync("/api/v1/evidence/custody-events",
                 new { kind = "Accepted", itemIds = new[] { id }, locationId = locations["MAIN-GEN"], sealIntact = true }), "Accepted");
+            await SweepDispositionsAsync(tech, writer, id);
+            await SweepReturnAsync(tech, writer, id, entry);
             await ReadOkAsync(await tech.PostAsync("/api/v1/evidence/custody-events", new
             {
                 kind = "CheckedOut", tags = new[] { tag }, party = new { partyCode = "CrimeLaboratory", personName = "Analyst Sweep" },
@@ -847,7 +1310,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             foreach (var (filter, listed) in new[]
                      {
                          ("status=CheckedOut", true), ("status=InStorage", false), ($"locationId={locations["MAIN"]}", false),
-                         ("custodyReason=Evidence", true), ("retentionClass=General", true), ("heldByMe=true", false), ("overdue=true", false),
+                         ("custodyReason=Evidence", true), ("retentionClass=General", true), ("heldByMe=true", false), ("overdue=true", false), ("onHold=true", true), ("eligible=true", false),
                          ($"ownerType=Incident&ownerId={incident}", true),
                      })
             {
@@ -855,19 +1318,183 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                 Assert.Equal(listed, items.Any(i => i.GetProperty("id").GetGuid() == id));
                 runs++;
             }
+            // What may be looked at for release or disposal (PR 4b): not this one, checked out and on hold.
+            Assert.DoesNotContain(PageItems(await GetOkAsync(tech, $"/api/v1/evidence/eligible?pageSize={ListPaging.MaxPageSize}")),
+                i => i.GetProperty("item").GetProperty("id").GetGuid() == id);
             Assert.Equal(id, (await GetOkAsync(tech, $"/api/v1/evidence/by-tag/{tag.ToLowerInvariant()}")).GetProperty("id").GetGuid());
             await GetOkAsync(tech, "/api/v1/evidence/mine");
             await GetOkAsync(writer, "/api/v1/evidence/mine");
             Assert.Equal("CheckedOut", (await GetOkAsync(tech, $"/api/v1/evidence/{id}")).GetProperty("status").GetString());
-            Assert.Equal(3, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
-            output.WriteLine($"Evidence: {runs + 5} requests.");
+            // Taken in, accepted, kept until a day (SweepDispositionsAsync) and checked out.
+            Assert.Equal(4, (await GetOkAsync(tech, $"/api/v1/evidence/{id}/chain")).GetProperty("events").GetArrayLength());
+            // The chain for court (PR 7b-1), whose check reads the accounts database as well.
+            await PrintedAsync(tech, $"/api/v1/evidence/{id}/print", new { recipient = "Sweep County District Attorney" });
+            // The recordings the report names (PR 8): one withdrawn and one in force, both read.
+            foreach (var recording in new[] { "SWEEP-1", "SWEEP-2" })
+                await ReadOkAsync(await writer.PostAsync($"/api/v1/incidents/{incident}/digital-evidence",
+                        new { systemCode = "BodyWornCamera", externalId = recording, categoryCode = "Search", capturedAt = "2026-11-20T03:15:00Z" }),
+                    "POST digital-evidence", HttpStatusCode.Created);
+            var named = (await GetOkAsync(writer, $"/api/v1/incidents/{incident}/digital-evidence")).EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).ToList();
+            Assert.Equal(HttpStatusCode.NoContent,
+                (await writer.PostAsync($"/api/v1/incidents/{incident}/digital-evidence/{named[0]}/withdraw", new { reason = "Swept." })).StatusCode);
+            Assert.Equal(named[1], Assert.Single((await GetOkAsync(tech, $"/api/v1/incidents/{incident}/digital-evidence")).EnumerateArray()).GetProperty("id").GetGuid());
+            Assert.Equal(2, (await GetOkAsync(tech, $"/api/v1/incidents/{incident}/digital-evidence?includeWithdrawn=true")).GetArrayLength());
+            // What holds it (PR 4a): its report is open; and a hold placed on the item, and one on the report, each lifted.
+            using (var commander = await SignedInAsync(DemoEmail))
+            {
+                foreach (var (holds, body) in new (string, object)[]
+                         {
+                             ($"/api/v1/evidence/{id}/holds", new { reason = "Prosecutor", note = "Swept." }),
+                             ("/api/v1/evidence-holds", new { ownerType = "Incident", ownerId = incident, reason = "LegalHold" }),
+                         })
+                {
+                    var hold = (await ReadOkAsync(await commander.PostAsync(holds, body), $"POST {holds}", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+                    Assert.Equal(2, (await GetOkAsync(commander, $"/api/v1/evidence/{id}/holds")).GetProperty("holds").GetArrayLength());
+                    Assert.Equal(HttpStatusCode.NoContent, (await commander.PostAsync($"/api/v1/evidence-holds/{hold}/lift", new { reason = "Swept." })).StatusCode);
+                }
+                Assert.Equal(3, (await GetOkAsync(commander, $"/api/v1/evidence/{id}/holds?includeLifted=true")).GetProperty("holds").GetArrayLength());
+                Assert.False((await GetOkAsync(commander, $"/api/v1/evidence-holds?ownerType=Incident&ownerId={incident}&includeLifted=true")).GetProperty("prosecutionPending").GetBoolean());
+                // The list as a file, and the tag on the incident's own report (PR 7b-2).
+                await PrintedAsync(commander, "/api/v1/evidence/export", new { ownerType = "Incident", ownerId = incident, sort = "due" }, "text/csv");
+                await PrintedAsync(commander, $"/api/v1/incidents/{incident}/report");
+            }
+            output.WriteLine($"Evidence: {runs + 21} requests.");
+            await SweepCountsAsync(tech, locations["MAIN"], locations["MAIN-GEN"], tag);
         }
         finally
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Evidence);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
-                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version));
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Evidence, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
         }
+    }
+
+    /// <summary>A print or an export that answers a file.</summary>
+    private static async Task PrintedAsync(ApiClient client, string path, object? body = null, string type = "application/pdf")
+    {
+        using var printed = await client.PostAsync(path, body);
+        Assert.True(printed.StatusCode == HttpStatusCode.OK, $"POST {path} answered {(int)printed.StatusCode}: {await printed.Content.ReadAsStringAsync()}");
+        Assert.Equal(type, printed.Content.Headers.ContentType?.MediaType);
+    }
+
+    /// <summary>
+    /// Requests to dispose of evidence (roadmap 1.11 PR 5a): the item asked to be kept, which is the kind every state offers, the list
+    /// with every sort both ways and each filter, the request as the technician and as the item's case officer read it, then denied, so
+    /// that the item is free again.
+    /// </summary>
+    private async Task SweepDispositionsAsync(ApiClient tech, ApiClient caseOfficer, Guid itemId)
+    {
+        const string dispositions = "/api/v1/evidence-dispositions";
+        var request = (await ReadOkAsync(await tech.PostAsync(dispositions, new { kind = "Retain", terms = new { reason = "Swept." }, itemIds = new[] { itemId } }),
+            $"POST {dispositions}", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var runs = 0;
+        foreach (var sort in ConstantsOf(typeof(Modules.Records.Application.Evidence.Dispositions.EvidenceDispositionSortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                Assert.Contains(PageItems(await GetOkAsync(tech, $"{dispositions}?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}")),
+                    d => d.GetProperty("id").GetGuid() == request);
+                runs++;
+            }
+        }
+        foreach (var (filter, listed) in new[]
+                 {
+                     ("status=Requested", true), ("status=Approved", false), ("kind=Retain", true), ("kind=Destroy", false), ($"itemId={itemId}", true),
+                     ("awaitingMySignOff=true", false), // nobody signs off an item that is kept
+                 })
+        {
+            foreach (var client in new[] { tech, caseOfficer })
+                Assert.Equal(listed, PageItems(await GetOkAsync(client, $"{dispositions}?{filter}&pageSize={ListPaging.MaxPageSize}")).Any(d => d.GetProperty("id").GetGuid() == request));
+            runs += 2;
+        }
+        Assert.False(ItemOf(await GetOkAsync(tech, $"{dispositions}/{request}")).GetProperty("isCaseOfficer").GetBoolean());
+        Assert.True(ItemOf(await GetOkAsync(caseOfficer, $"{dispositions}/{request}")).GetProperty("isCaseOfficer").GetBoolean());
+        using var commander = await SignedInAsync(DemoEmail);
+        var denied = await ReadOkAsync(await commander.PostAsync($"{dispositions}/{request}/decisions",
+            new { termsVersion = 1, approve = false, itemIds = new[] { itemId }, note = "Swept." }), "decisions");
+        Assert.Equal("Denied", denied.GetProperty("status").GetString());
+        await PrintedAsync(tech, $"{dispositions}/{request}/print");
+        // And one that is carried out, whose print reads the item's custody acts as well (PR 7b-2): kept until its day, so the item stays where it is.
+        var kept = (await ReadOkAsync(await tech.PostAsync(dispositions, new { kind = "Retain", terms = new { reason = "Swept.", reviewOn = "2027-12-01" }, itemIds = new[] { itemId } }),
+            "a request to keep it", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ReadOkAsync(await commander.PostAsync($"{dispositions}/{kept}/decisions", new { termsVersion = 1, approve = true, itemIds = new[] { itemId } }), "an approval");
+        var completed = await ReadOkAsync(await tech.PostAsync($"{dispositions}/{kept}/carry-out", new { termsVersion = 1, itemIds = new[] { itemId } }), "carry-out");
+        Assert.Equal("Completed", completed.GetProperty("status").GetString());
+        await PrintedAsync(tech, $"{dispositions}/{kept}/print");
+        output.WriteLine($"Evidence dispositions: {runs + 9} requests.");
+
+        static JsonElement ItemOf(JsonElement request) => Assert.Single(request.GetProperty("items").EnumerateArray());
+    }
+
+    /// <summary>
+    /// A return to the owner the report records (roadmap 1.11 PR 5b-2), read as two merges move its recipient to another name, as a relink
+    /// corrects it and as a merge is undone; then cancelled, so that the item is free again.
+    /// </summary>
+    private async Task SweepReturnAsync(ApiClient tech, ApiClient writer, Guid itemId, Guid entry)
+    {
+        const string dispositions = "/api/v1/evidence-dispositions";
+        var (first, second, third) = (await CreateNameAsync(writer, "Returnsweepa"), await CreateNameAsync(writer, "Returnsweepb"), await CreateNameAsync(writer, "Returnsweepc"));
+        await SendAsync(OfficerEmail, new UpdatePropertyInvolvementCommand(entry, new ReportPropertyFactsInput { OwnerNameId = first }));
+        var request = (await ReadOkAsync(await tech.PostAsync(dispositions, new { kind = "ReturnToOwner", terms = new { reason = "Swept." }, itemIds = new[] { itemId } }),
+            "a return", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        async Task<Guid> RecipientAsync() => (await GetOkAsync(tech, $"{dispositions}/{request}")).GetProperty("terms").GetProperty("recipientNameId").GetGuid();
+        Assert.Equal(first, await RecipientAsync());
+
+        await SendAsync(DemoEmail, new MergeNamesCommand(second, first, [], "Swept."));
+        var merge = await SendAsync(DemoEmail, new MergeNamesCommand(third, second, [], "Swept."));
+        Assert.Equal(third, await RecipientAsync());
+        Assert.Single(await SendAsync(DemoEmail, new GetNameLinksQuery(third)), l => l.RecordType == NameLinkRecordTypes.EvidenceRecipient);
+        var numbers = await ReadAsync(db => db.Names.AsNoTracking().IgnoreQueryFilters().Where(n => n.MergedIntoNameId == null)
+            .OrderByDescending(n => n.Id == third).Select(n => n.RecordNumber).Take(2).ToListAsync());
+        Assert.Equal(1, (await SendAsync(DemoEmail, new GetNameMergePreviewQuery(numbers[0], numbers[1])))!.First.EvidenceReturns);
+        await SendAsync(DemoEmail, new UnmergeNameCommand(merge.MergeId, "Swept."));
+        Assert.Equal(second, await RecipientAsync());
+        await SendAsync(DemoEmail, new RelinkNameRecordCommand(NameLinkRecordTypes.EvidenceRecipient, request, second, third, "Swept."));
+        Assert.Equal(third, await RecipientAsync());
+        Assert.Equal("Cancelled", (await ReadOkAsync(await tech.PostAsync($"{dispositions}/{request}/cancel", new { reason = "Swept." }), "cancel")).GetProperty("status").GetString());
+        await PrintedAsync(tech, $"{dispositions}/{request}/print");
+        output.WriteLine("Evidence returns: 14 requests.");
+    }
+
+    /// <summary>
+    /// Counts (roadmap 1.11 PR 6): one of the property room opened, scanned and completed, read by each kind of outcome, and the
+    /// list of them with every sort both ways and each filter. The sweep's item is out at the laboratory, so its tag is unexpected.
+    /// </summary>
+    private async Task SweepCountsAsync(ApiClient tech, Guid room, Guid shelf, string tag)
+    {
+        var count = (await ReadOkAsync(await tech.PostAsync("/api/v1/evidence-inventories", new { kind = "Inventory", locationId = room }),
+            "POST /api/v1/evidence-inventories", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ReadOkAsync(await tech.PostAsync($"/api/v1/evidence-inventories/{count}/scans", new { locationId = shelf, tags = new[] { tag, "SWEEP-STRAY" } }), "scans");
+        await GetOkAsync(tech, $"/api/v1/evidence-inventories/{count}?show=StillToFind");
+        Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsync($"/api/v1/evidence-inventories/{count}/complete")).StatusCode);
+
+        var runs = 0;
+        foreach (var show in Enum.GetNames<Modules.Records.Application.Evidence.Inventories.EvidenceInventoryShow>())
+        {
+            var lines = PageItems((await GetOkAsync(tech, $"/api/v1/evidence-inventories/{count}?show={show}&pageSize={ListPaging.MaxPageSize}")).GetProperty("lines"));
+            Assert.Equal(show is "Discrepancies" or "All", lines.Any(l => l.GetProperty("tagNumber").GetString() == tag));
+            runs++;
+        }
+        foreach (var sort in ConstantsOf(typeof(Modules.Records.Application.Evidence.Inventories.EvidenceInventorySortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                Assert.Contains(PageItems(await GetOkAsync(tech, $"/api/v1/evidence-inventories?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}")),
+                    c => c.GetProperty("id").GetGuid() == count);
+                runs++;
+            }
+        }
+        foreach (var (filter, listed) in new[]
+                 {
+                     ("status=Completed", true), ("status=Open", false), ("kind=Inventory", true), ($"locationId={room}", true), ($"locationId={shelf}", false),
+                 })
+        {
+            Assert.Equal(listed, PageItems(await GetOkAsync(tech, $"/api/v1/evidence-inventories?{filter}&pageSize={ListPaging.MaxPageSize}"))
+                .Any(c => c.GetProperty("id").GetGuid() == count));
+            runs++;
+        }
+        await PrintedAsync(tech, $"/api/v1/evidence-inventories/{count}/print");
+        output.WriteLine($"Evidence counts: {runs + 5} requests.");
     }
 
     /// <summary>
@@ -882,7 +1509,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
         if (!module.IsSwitchedOn)
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version));
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version, ConfirmRestrictedAccess: true));
         try
         {
             using var client = await SignedInAsync(DemoEmail);
@@ -989,7 +1616,116 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
             if (now.IsSwitchedOn != module.IsSwitchedOn)
-                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, module.IsSwitchedOn, now.Version));
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
+        }
+    }
+
+    /// <summary>
+    /// Field contacts (roadmap 1.17, PR 4b): the list with each filter and each date window, the deleted ones, the review queue,
+    /// every seeded contact read by id and number, the contacts on each report they are linked to, a name's links and the
+    /// merge preview's count. The module is switched on for this test, and back after it, where the demo agency has it off.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheFieldContactQueries_RunEachFilter_TheReviewQueue_AndTheSectionsOfReports()
+    {
+        var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.FieldContacts);
+        if (!module.IsSwitchedOn)
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, true, module.Version, ConfirmRestrictedAccess: true));
+        try
+        {
+            using var client = await SignedInAsync(DemoEmail);
+            const string contacts = "/api/v1/field-contacts";
+            var max = $"pageSize={ListPaging.MaxPageSize}";
+            var all = PageItems(await GetOkAsync(client, $"{contacts}?{max}"));
+            Assert.Equal(5, all.Count);
+            AssertOrdered(all.Select(i => (IComparable?)i.GetProperty("contactedAt").GetDateTimeOffset().UtcDateTime), descending: true, "field contacts");
+
+            foreach (var kind in Enum.GetNames<FieldContactKind>())
+                AssertRows(PageItems(await GetOkAsync(client, $"{contacts}?kind={kind}&{max}")).Count, kind != nameof(FieldContactKind.Observation), $"contacts of kind {kind}");
+            // The seeded stop holds its stop data, so no citation or arrest that says it came from one is missing any.
+            Assert.Single(PageItems(await GetOkAsync(client, $"{contacts}?stopReason=MovingTrafficViolation&hasStopData=true&{max}")));
+            Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?hasStopData=false&{max}")));
+            Assert.Empty(PageItems(await GetOkAsync(client, $"/api/v1/citations?stopDataMissing=true&{max}")));
+            Assert.Empty(PageItems(await GetOkAsync(client, $"/api/v1/arrests?stopDataMissing=true&{max}")));
+            Assert.Equal(5, PageItems(await GetOkAsync(client, $"{contacts}?status=Submitted&{max}")).Count);
+            Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?status=Draft&{max}")));
+            Assert.Empty(PageItems(await GetOkAsync(client, $"{contacts}?deleted=true&{max}")));
+            var waiting = Assert.Single(PageItems(await GetOkAsync(client, $"{contacts}?awaitingReview=true&{max}"))).GetProperty("id").GetGuid();
+            Assert.Equal(waiting, Assert.Single(PageItems(await GetOkAsync(client, $"{contacts}/review-queue?{max}"))).GetProperty("id").GetGuid());
+            foreach (var (label, query, expectRows) in ApiDateWindows("from", "to", dateOnly: true))
+                AssertRows(PageItems(await GetOkAsync(client, $"{contacts}?{query}&{max}")).Count, expectRows, $"contacts {label}");
+
+            foreach (var item in all)
+            {
+                var id = item.GetProperty("id").GetGuid();
+                var contact = await GetOkAsync(client, $"{contacts}/{id}");
+                Assert.Equal(id, (await GetOkAsync(client, $"{contacts}/by-number/{item.GetProperty("recordNumber").GetInt64()}")).GetProperty("id").GetGuid());
+                // A stop's reason is in its stop data, not one of the agency's.
+                if (item.GetProperty("reasonId") is { ValueKind: not JsonValueKind.Null } reason)
+                    Assert.Contains(PageItems(await GetOkAsync(client, $"{contacts}?reasonId={reason.GetGuid()}&{max}")),
+                        i => i.GetProperty("id").GetGuid() == id);
+                else
+                    Assert.Equal((nameof(FieldContactKind.MotorVehicleStop), "Moving traffic violation"),
+                        (item.GetProperty("kind").GetString(), item.GetProperty("reason").GetString()));
+                var officer = contact.GetProperty("officers")[0].GetProperty("userId").GetGuid();
+                Assert.Contains(PageItems(await GetOkAsync(client, $"{contacts}?reportingOfficerUserId={officer}&{max}")), i => i.GetProperty("id").GetGuid() == id);
+                foreach (var link in contact.GetProperty("links").EnumerateArray())
+                    Assert.Equal(id, Assert.Single(Elements(await GetOkAsync(client,
+                        $"/api/v1/{link.GetProperty("recordType").GetString()!.ToLowerInvariant()}s/{link.GetProperty("recordId").GetGuid()}/field-contacts"))).GetProperty("id").GetGuid());
+            }
+
+            // The retention queue (PR 6a): the sixth contact is expired, so only the queue has it, and the fifth is there for its hold.
+            var expired = Assert.Single((await SendAsync(AdminEmail, new GetFieldContactRetentionQueueQuery(FieldContactRetentionView.Expired))).Contacts.Items);
+            var held = Assert.Single((await SendAsync(AdminEmail, new GetFieldContactRetentionQueueQuery(FieldContactRetentionView.Held))).Contacts.Items);
+            Assert.Equal((null, true), (expired.Hold, held.Hold!.IsInForce));
+            var listed = all.Select(i => i.GetProperty("id").GetGuid()).ToList();
+            Assert.DoesNotContain(expired.Contact.Id, listed);
+            Assert.Contains(held.Contact.Id, listed);
+            Assert.True((await SendAsync(AdminEmail, new GetFieldContactForRetentionQuery(expired.Contact.Id)))!.Retention!.IsExpired);
+
+            // A person's links, and the count a merge shows.
+            var stop = all.Single(i => i.GetProperty("kind").GetString() == nameof(FieldContactKind.MotorVehicleStop)).GetProperty("id").GetGuid();
+            Assert.Equal("Citation", Assert.Single((await GetOkAsync(client, $"{contacts}/{stop}")).GetProperty("links").EnumerateArray()).GetProperty("recordType").GetString());
+            var driver = (await GetOkAsync(client, $"{contacts}/{stop}")).GetProperty("persons")[0].GetProperty("nameId").GetGuid();
+            Assert.Single(await SendAsync(AdminEmail, new GetNameLinksQuery(driver)), l => l.RecordType == NameLinkRecordTypes.FieldContactPerson);
+
+            // Each way of searching (PR 4c), alone and together, and the contacts on a name's, a vehicle's and a location's page. The
+            // seeded stop's car has no plate and no record, so those run and find nothing.
+            async Task<List<JsonElement>> FindAsync(object body) =>
+                PageItems(await ReadOkAsync(await client.PostAsync($"{contacts}/search", body), $"POST {contacts}/search {body}"));
+            var place = (await GetOkAsync(client, $"{contacts}/{stop}")).GetProperty("locationId").GetGuid();
+            var who = await ReadAsync(db => db.Names.AsNoTracking().IgnoreQueryFilters().Where(n => n.Id == driver)
+                .Select(n => new { n.LastOrBusinessName, n.FirstName, n.DateOfBirth }).SingleAsync());
+            var street = await ReadAsync(db => db.LocationReadModels.AsNoTracking().IgnoreQueryFilters().Where(l => l.Id == place).Select(l => l.StreetAddress).SingleAsync());
+            var (name, dateOfBirth) = ($"{who.LastOrBusinessName}, {who.FirstName}", who.DateOfBirth?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            foreach (var body in new object[]
+                     {
+                         new { name }, new { name = who.LastOrBusinessName.ToUpperInvariant() }, new { nameId = driver }, new { nameId = driver, dateOfBirth },
+                         new { locationId = place }, new { addressContains = street }, new { name, addressContains = street, from = "2020-01-01", to = "2099-01-01", purpose = "Sweep" },
+                     })
+                Assert.Contains(await FindAsync(body), i => i.GetProperty("id").GetGuid() == stop);
+            var vehicle = await ReadAsync(db => db.Vehicles.AsNoTracking().IgnoreQueryFilters().Where(v => !v.IsDeleted).Select(v => v.Id).FirstAsync());
+            foreach (var body in new object[]
+                     {
+                         new { nameId = driver, to = "2020-01-01" }, new { platePattern = "ZZ?99*" }, new { platePattern = "ZZZ9999", plateStateCode = "TX" },
+                         new { vehicleId = vehicle }, new { name, vehicleId = vehicle, platePattern = "ZZZ9999" },
+                     })
+                Assert.Empty(await FindAsync(body));
+            Assert.Contains(PageItems((await GetOkAsync(client, $"/api/v1/names/{driver}/field-contacts")).GetProperty("contacts")), i => i.GetProperty("id").GetGuid() == stop);
+            Assert.Contains(PageItems(await GetOkAsync(client, $"/api/v1/locations/{place}/field-contacts")), i => i.GetProperty("id").GetGuid() == stop);
+            Assert.Empty(PageItems(await GetOkAsync(client, $"/api/v1/vehicles/{vehicle}/field-contacts")));
+            var file = await SendAsync(AdminEmail, new ExportFieldContactListCommand(new GetFieldContactsPageQuery()));
+            Assert.Contains(name, System.Text.Encoding.UTF8.GetString(file.Content));
+
+            var numbers = await ReadAsync(db => db.Names.AsNoTracking().IgnoreQueryFilters().Where(n => n.MergedIntoNameId == null)
+                .OrderByDescending(n => n.Id == driver).Select(n => n.RecordNumber).Take(2).ToListAsync());
+            Assert.Equal(1, (await SendAsync(AdminEmail, new GetNameMergePreviewQuery(numbers[0], numbers[1])))!.First.FieldContacts);
+        }
+        finally
+        {
+            var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.FieldContacts);
+            if (now.IsSwitchedOn != module.IsSwitchedOn)
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, module.IsSwitchedOn, now.Version, ConfirmRestrictedAccess: true));
         }
     }
 
@@ -1104,6 +1840,53 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     /// <summary>
+    /// Post-MVP item 7: the family violence section saved and read, the check before the report is submitted, and the report's print, through
+    /// the API on PostgreSQL.
+    /// </summary>
+    [PostgresFact]
+    public async Task AFamilyViolenceSection_IsSavedReadAndPrinted_ThroughTheApi()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var incident = (await ReadOkAsync(await client.PostAsync("/api/v1/incidents", new { description = "Family violence sweep" }),
+            "incident", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var role = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).Single(r => r.Value == "Victim").Id;
+        var victim = (await ReadOkAsync(await client.PostAsync($"/api/v1/incidents/{incident}/persons", new
+        {
+            nameId = await CreateNameAsync(client, "Familysweep"),
+            roleId = role,
+        }), "person", HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+
+        var path = $"/api/v1/incidents/{incident}/family-violence";
+        await GetOkAsync(client, path);
+        await ReadOkAsync(await client.PutAsync(path, new
+        {
+            answer = "Yes", deadlyWeapon = true, militaryNoticeAt = (object?)null,
+            victims = new[] { new { involvementId = victim, noticeNotGiven = "Refused", breathingImpeded = true, injury = "Serious" } },
+        }), "section");
+        var read = await GetOkAsync(client, path);
+        Assert.Equal((true, "Serious"), (read.GetProperty("orderMandatory").GetBoolean(), read.GetProperty("victims")[0].GetProperty("injury").GetString()));
+        await GetOkAsync(client, $"/api/v1/incidents/{incident}/readiness");
+        var print = await client.PostAsync($"/api/v1/incidents/{incident}/report", new { });
+        Assert.True(print.IsSuccessStatusCode, await print.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// The arrests list's custody filters (post-MVP item 5), alone and together, over the read model as the page asks them:
+    /// <c>PostgresArrestCustodyTests</c> says whom they find.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheArrestsListsCustodyFilters_RunOnPostgres()
+    {
+        var all = (await SendAsync(DemoEmail, new GetArrestsPageQuery())).TotalCount;
+        foreach (var filter in new GetArrestsPageQuery[]
+            {
+                new(MagistrateDue: true), new(PastCustodyLimit: true), new(MagistrateDue: true, PastCustodyLimit: true, TrackingMissing: true), new(JuvenileDue: true),
+                new(PastCustodyLimit: true, JuvenileDue: true),
+            })
+            Assert.InRange((await SendAsync(DemoEmail, filter)).TotalCount, 0, all);
+    }
+
+    /// <summary>
     /// The date filters through MediatR, as the Blazor pages send them, with each <see cref="DateTimeKind"/>: a date
     /// input gives Unspecified, a value computed from <see cref="DateTime.UtcNow"/> gives Utc. Npgsql refuses the wrong
     /// kind for a column, so each filter must reach the query through the column's converter.
@@ -1178,6 +1961,51 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Contains(await SendAsync(OfficerEmail, new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidents[1].Id)), i => i.Id == dated2020);
         await SendAsync(OfficerEmail, new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidents[1].Id));
         Assert.NotNull(await SendAsync(OfficerEmail, new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Incident, incidents[1].RecordNumber)));
+    }
+
+    /// <summary>
+    /// When a person, a vehicle or an item was last on a report (roadmap 4.13): an incident sorts by when it occurred, else was reported, else
+    /// was entered, all instants, and an arrest and a citation by their wall clock, so no query puts the two kinds together. The person is then
+    /// a victim with a pseudonym, whose name on each report is read as the report copied it.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheLastReport_OfANameAVehicleAndAnItem_Runs_AlsoForAVictimWithAPseudonym()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var nameId = await CreateNameAsync(client, "Lastreportsweep");
+        var path = $"/api/v1/names/{nameId}/last-report";
+        Assert.Equal(JsonValueKind.Null, (await GetOkAsync(client, path)).GetProperty("lastReport").ValueKind);
+
+        var victim = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).Single(r => r.Value == "Victim").Id;
+        var incident = (await ReadOkAsync(await client.PostAsync("/api/v1/incidents", new { description = "Last report", reportedOn = "2025-03-02T03:30:00Z" }),
+            "incident for the last report", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var onReport = await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, nameId, victim));
+        async Task<(string?, Guid, string?)> LastAsync()
+        {
+            var last = (await GetOkAsync(client, path)).GetProperty("lastReport");
+            return (last.GetProperty("reportType").GetString(), last.GetProperty("reportId").GetGuid(), last.GetProperty("date").GetString());
+        }
+        Assert.Equal(("Incident", incident, "2025-03-01"), await LastAsync());
+        await SendAsync(OfficerEmail, new RecordVictimPseudonymCommand(onReport, "S.W.", VictimPseudonyms.SexOffense, null, new DateOnly(2025, 4, 1)));
+        Assert.Equal(("Incident", incident, "2025-03-01"), await LastAsync());
+
+        var arrest = (await ReadOkAsync(await client.PostAsync("/api/v1/arrests", new { nameId, arrestedAt = "2025-03-05T23:30:00" }),
+            "arrest for the last report", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal(("Arrest", arrest, "2025-03-05"), await LastAsync());
+
+        // Every seeded vehicle and item: the newest report is told exactly when their page lists one.
+        foreach (var (route, lists) in new[] { ("vehicles", new[] { "involvements", "propertyInvolvements", "citationLinks" }), ("property", ["involvements"]) })
+        {
+            var told = 0;
+            foreach (var item in PageItems(await GetOkAsync(client, $"/api/v1/{route}?pageSize={ListPaging.MaxPageSize}")))
+            {
+                var reports = await GetOkAsync(client, $"/api/v1/{route}/{item.GetProperty("id").GetGuid()}/reports");
+                var listed = lists.Any(l => reports.GetProperty(l) is { ValueKind: JsonValueKind.Array } rows && rows.GetArrayLength() > 0);
+                Assert.Equal(listed, reports.GetProperty("lastReport").ValueKind == JsonValueKind.Object);
+                told += listed ? 1 : 0;
+            }
+            Assert.True(told > 0, $"No seeded record under {route} is on a report.");
+        }
     }
 
     /// <summary>
@@ -1539,9 +2367,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     private Task<double> LegacyShiftMinutesAsync(Guid agencyId) => InApiScopeAsync(DemoEmail, services =>
         Task.FromResult(-services.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(agencyId).GetUtcOffset(DateTime.UtcNow).TotalMinutes));
 
-    private static async Task<Guid> CreateNameAsync(ApiClient client, string surnamePrefix)
+    private static async Task<Guid> CreateNameAsync(ApiClient client, string surnamePrefix, string? dateOfBirth = null)
     {
-        var created = await client.PostAsync("/api/v1/names", new { nameType = NameTypes.Person, lastOrBusinessName = UniqueSurname(surnamePrefix), firstName = "Quinn" });
+        var created = await client.PostAsync("/api/v1/names", new { nameType = NameTypes.Person, lastOrBusinessName = UniqueSurname(surnamePrefix), firstName = "Quinn", dateOfBirth });
         var body = await ReadOkAsync(created, "name", HttpStatusCode.Created);
         return body.GetProperty("name").GetProperty("id").GetGuid();
     }

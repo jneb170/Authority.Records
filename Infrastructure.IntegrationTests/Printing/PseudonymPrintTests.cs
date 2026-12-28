@@ -1,8 +1,11 @@
 using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Queries.GetCases;
@@ -22,6 +25,7 @@ using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
 namespace Infrastructure.IntegrationTests.Printing;
@@ -37,6 +41,8 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     private static readonly DateTime Adult = new(1980, 6, 1);
 
     public PseudonymPrintTests() => ActWith(new HashSet<string>(Permissions.Agency));
+
+    private ICurrentUserContext CurrentUser() => Provider.CreateScope().ServiceProvider.GetRequiredService<ICurrentUserContext>();
 
     private sealed record Report(Guid IncidentId, long RecordNumber, Guid VictimInvolvement, Guid VictimNameId, Guid SuspectNameId);
 
@@ -169,6 +175,17 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         await using (var db = CreateDb())
             arrestId = await db.Arrests.Where(a => a.NameId == retired).Select(a => a.Id).SingleAsync();
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Arrest", "Pseudo-Victim was arrested with Suspectson."));
+        var charge = Charge.FromDpsList(JurisdictionId, AgencyA, "99990001", "ASSAULT", "PC", "22.01", OffenseLevel.ClassAMisdemeanor, 1, new DateOnly(2010, 1, 1));
+        var line = new ArrestChargeLink(JurisdictionId, arrestId, charge.Id, UserA, 1);
+        await using (var db = CreateDb())
+        {
+            db.AddRange(charge, line);
+            await db.SaveChangesAsync();
+        }
+        await Send(new SaveArrestTrackingCommand(arrestId, null, "B-118", "123456789X", null, [new(line.Id, ["A001"])]));
+        await Send(new Modules.Records.Application.Arrests.Custody.SaveArrestCustodyCommand(arrestId, null, ArrestCustodyAnswers.Hospital,
+            PlaceName: "Medical City, as Alma Pseudo-Victim", MagistrateAt: new(DateTime.UtcNow.Date.AddDays(-1).AddHours(10)),
+            MagistrateName: "R. Ortiz, by video with Pseudo-Victim", ForeignNational: true, CountryId: await RoleAsync(PicklistTypes.Country, "MX")));
         await Send(new MergeNamesCommand(report.VictimNameId, retired, [], "Same person"));
 
         var incidentPrint = Printed(await Send(new PrintIncidentReportCommand(report.IncidentId)));
@@ -178,6 +195,14 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         var person = arrestPrint.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).ToDictionary(f => f.Label, f => f.Value);
         Assert.Equal("A.B. (pseudonym)", person["Person"]);
         Assert.Equal(PseudonymSubstitution.WithheldCell, person["Date of birth"]);
+        // The jail and the state know her by these numbers (post-MVP item 5).
+        Assert.Equal((PseudonymSubstitution.WithheldCell, PseudonymSubstitution.WithheldCell), (person["Booking number"], person["Tracking number (TRN)"]));
+        // So would her country help to say who she is.
+        Assert.Equal((PseudonymSubstitution.WithheldCell, "Held at a hospital"), (person["Country"], person["Where the person went"]));
+        Assert.Equal(("Medical City, as [A.B.]", "R. Ortiz, by video with [A.B.]"), (person["Hospital or agency"], person["Magistrate"]));
+        Assert.DoesNotContain("Mexico", Printed(arrestPrint));
+        Assert.DoesNotContain("123456789X", Printed(arrestPrint));
+        Assert.DoesNotContain("A001", Printed(arrestPrint));
         var narrative = Assert.IsType<ReportText>(Assert.Single(arrestPrint.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
         Assert.Equal("[A.B.] was arrested with Suspectson.", narrative.Body);
         Assert.IsType<ReportNote>(arrestPrint.Sections[0].Blocks[0]);
@@ -330,7 +355,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             null, null, [], [], []);
         DailyActivityDto given;
         await using (var db = CreateDb())
-            given = await DailyActivityPseudonyms.ApplyAsync(db, day, CancellationToken.None);
+            given = await DailyActivityPseudonyms.ApplyAsync(db, CurrentUser(), day, CancellationToken.None);
 
         Assert.Equal("A.B. (pseudonym)", Assert.Single(given.Arrests!).Arrestee);
         Assert.Equal(["Harassment of [A.B.]", "Alma Pseudovictim, parking"], given.Citations!.Select(c => c.Description));
@@ -360,7 +385,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             [], [], null, null, [], [], []);
         DailyActivityDto given;
         await using (var db = CreateDb())
-            given = await DailyActivityPseudonyms.ApplyAsync(db, day, CancellationToken.None);
+            given = await DailyActivityPseudonyms.ApplyAsync(db, CurrentUser(), day, CancellationToken.None);
 
         // The victim's home (found through their name record's address, though the report writes its street line with a full stop) is withheld
         // on the incident whose victim has the pseudonym, and another address there is kept; another incident at the home,
@@ -519,6 +544,213 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.StartsWith("Partnerly, Rex", suspect[1]);
         Assert.Equal(PseudonymSubstitution.WithheldCell, suspect[6]);
         Assert.Equal(PseudonymSubstitution.WithheldCell, suspect[7]);
+    }
+
+    /// <summary>An incident with a victim under a pseudonym who lives at <paramref name="home"/>, at the place <paramref name="scene"/>.</summary>
+    private async Task<Guid> ReportAtAsync(LocationContent home, LocationContent scene)
+    {
+        var places = new[] { home, scene }.Select(c => new LocationFactory().Create(JurisdictionId, c)).ToList();
+        var incidentId = await CreateIncidentAsync(number: NextIncidentNumber("26-PSP"));
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", Adult);
+        await using (var db = CreateDb())
+        {
+            db.Locations.AddRange(places);
+            db.Entry(await db.Names.SingleAsync(n => n.Id == victim)).Property(nameof(Name.PrimaryLocationId)).CurrentValue = places[0].Id;
+            db.Entry(await db.Incidents.SingleAsync(i => i.Id == incidentId)).Property(nameof(Incident.LocationId)).CurrentValue = places[1].Id;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand());
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        return incidentId;
+    }
+
+    private static string? LocationOf(RecordReport printed) =>
+        printed.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).Single(f => f.Label == "Location").Value;
+
+    /// <summary>Roadmap 1.12: the same house recorded a second time as a named place, or the other way round, is still the victim's home.</summary>
+    [Theory]
+    [InlineData(null, "Larkspur Apartments", null)]
+    [InlineData("Larkspur Apartments", null, null)]
+    [InlineData("Larkspur Apartments", null, "100 Larkspur Ln, Austin, TX 78701")]
+    public async Task The_victims_home_is_withheld_whichever_record_of_it_has_the_places_name(string? homeName, string? sceneName, string? oneLine)
+    {
+        LocationContent Home(string? name, string? address) => new()
+        {
+            Kind = name is null ? LocationKinds.Address : LocationKinds.NamedPlace, PlaceNames = name is null ? [] : [name], City = "Austin",
+            // With its street in its one-line address alone, where it has one.
+            StreetNumber = address is null ? "100" : null, StreetAddress = address is null ? "Larkspur Ln" : "", Address = address,
+        };
+        var incidentId = await ReportAtAsync(Home(homeName, oneLine), Home(sceneName, null));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report", "V1 went back to 100 Larkspur Ln."));
+
+        var printed = await Send(new PrintIncidentReportCommand(incidentId));
+
+        Assert.Equal(PseudonymSubstitution.WithheldCell, LocationOf(printed));
+        Assert.DoesNotContain("Larkspur", Printed(printed));
+    }
+
+    /// <summary>A home with a street is found by its point too: in a narrative, and as the incident's location where that is known by the point alone.</summary>
+    [Fact]
+    public async Task The_point_of_a_victims_street_address_is_withheld()
+    {
+        var incidentId = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin", Coordinates = "30.2672, -97.7431" },
+            new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431" });
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report", "The drone hovered at 30.2672 N, 97.7431 W for an hour."));
+
+        var printed = await Send(new PrintIncidentReportCommand(incidentId));
+
+        Assert.Equal(PseudonymSubstitution.WithheldCell, LocationOf(printed));
+        Assert.DoesNotContain("97.7431", Printed(printed));
+        Assert.Contains("for an hour", Printed(printed));
+    }
+
+    /// <summary>Roadmap 1.12: a place's description is text somebody typed, which can name the victim as a narrative can.</summary>
+    [Fact]
+    public async Task A_victims_name_in_a_places_description_prints_as_the_pseudonym()
+    {
+        var incidentId = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" },
+            new LocationContent { Kind = LocationKinds.DescribedPlace, PlaceDescription = "Trailer behind Alma Pseudovictim's shop", City = "Austin" });
+
+        var printed = await Send(new PrintIncidentReportCommand(incidentId));
+
+        Assert.Equal("Trailer behind [A.B.]'s shop, Austin", LocationOf(printed));
+        Assert.DoesNotContain("Pseudovictim", Printed(printed));
+
+        // Another report at the same place, which protects nobody.
+        var other = await CreateIncidentAsync(open: true, NextIncidentNumber("26-PSO"));
+        await using var db = CreateDb();
+        var place = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.LocationId).SingleAsync();
+        await db.Incidents.Where(i => i.Id == other).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, place));
+        DailyIncidentRow Row(Guid id) => new(id, 1, "26-1", DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
+            null, false, [], "Trailer behind Alma Pseudovictim's shop, Austin", null, "Open", "Approved");
+        async Task<List<string?>> FileAsync() => (await DailyActivityPseudonyms.ApplyAsync(db, CurrentUser(),
+            new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false, [Row(incidentId), Row(other)], [], [], null, null, [], [], []),
+            CancellationToken.None)).Incidents!.Select(i => i.Address).ToList();
+        Assert.Equal(["Trailer behind [A.B.]'s shop, Austin", "Trailer behind Alma Pseudovictim's shop, Austin"], await FileAsync());
+        // Who may not see the name reads it there no more than on the screen (roadmap 1.12), whose line leaves such a description out.
+        ActWith(new HashSet<string>(Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym)));
+        Assert.Equal(["Trailer behind [A.B.]'s shop, Austin", "Described place, Austin"], await FileAsync());
+    }
+
+    /// <summary>
+    /// The scene of a report is a place described by somebody whom another report protects. Its line then begins with the street, where a word that is also
+    /// the name of the printed report's own victim stays, as it does behind a description that is printed.
+    /// </summary>
+    [Fact]
+    public async Task A_street_that_stands_for_a_hidden_description_keeps_a_word_that_is_also_the_victims()
+    {
+        var protects = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" },
+            new LocationContent
+            {
+                Kind = LocationKinds.DescribedPlace, PlaceDescription = "Trailer behind Pseudovictim's shop", StreetNumber = "12", StreetAddress = "Marigold St", City = "Austin",
+            });
+        var printed = await CreateIncidentAsync(open: true, NextIncidentNumber("26-PSO"));
+        await using (var db = CreateDb())
+        {
+            var place = await db.Incidents.Where(i => i.Id == protects).Select(i => i.LocationId).SingleAsync();
+            await db.Incidents.Where(i => i.Id == printed).ExecuteUpdateAsync(s => s.SetProperty(i => i.LocationId, place));
+        }
+        await Send(new RebuildReadModelsCommand());
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, printed, await CreateNameAsync("Marigold", "Rhea", Adult),
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "C.D.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        Assert.Equal("Trailer behind Pseudovictim's shop, 12 Marigold St, Austin", LocationOf(await Send(new PrintIncidentReportCommand(printed))));
+        ActWith(new HashSet<string>(Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym)));
+
+        Assert.Equal("12 Marigold St, Austin", LocationOf(await Send(new PrintIncidentReportCommand(printed))));
+    }
+
+    /// <summary>Roadmap 1.12: in the street and the city behind a place's name, a word that is also the victim's name is the street's or the city's.</summary>
+    [Fact]
+    public async Task A_street_or_city_behind_a_places_name_keeps_a_word_that_is_also_the_victims()
+    {
+        var incidentId = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" },
+            new LocationContent
+            {
+                Kind = LocationKinds.NamedPlace, PlaceNames = ["Alma's Garage"], StreetNumber = "1200", StreetAddress = "Pseudovictim St", City = "Alma",
+            });
+
+        Assert.Equal("[A.B.]'s Garage, 1200 Pseudovictim St, Alma", LocationOf(await Send(new PrintIncidentReportCommand(incidentId))));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: the home is an address whose street type is a picklist's, and the scene a second record of it: with the type in
+    /// its street, or a named place that gives its street in its one-line address alone, which the print leaves out.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_victims_home_is_withheld_when_only_one_record_of_it_has_its_street_type_or_its_street_line(bool named)
+    {
+        var lane = await RoleAsync(PicklistTypes.StreetType, "Ln");
+        var incidentId = await ReportAtAsync(
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur", StreetTypeId = lane, City = "Austin" },
+            named
+                ? new LocationContent { Kind = LocationKinds.NamedPlace, PlaceNames = ["Quiet Pines"], Address = "100 Larkspur Ln, Austin, TX 78701", City = "Austin" }
+                : new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" });
+
+        Assert.Equal(PseudonymSubstitution.WithheldCell, LocationOf(await Send(new PrintIncidentReportCommand(incidentId))));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: another person's address can name the victim in any part of it. A street or a city that only shares a word with
+    /// the name stays: a pseudonym in its place would tell the word.
+    /// </summary>
+    [Theory]
+    [InlineData("Trailer behind Alma Pseudovictim's shop, Austin", "Trailer behind [A.B.]'s shop, Austin")]
+    [InlineData("2 miles south, behind Alma Pseudovictim's barn, Austin", "2 miles south, behind [A.B.]'s barn, Austin")]
+    [InlineData("Oak St, trailer behind Pseudovictim, Austin", "Oak St, trailer behind [A.B.], Austin")]
+    [InlineData("Behind Alma's Place, Austin", "Behind [A.B.]'s Place, Austin")]
+    [InlineData("12 Alma Pseudovictim Ln, Austin", "12 [A.B.] Ln, Austin")]
+    [InlineData("12 Pseudovictim Ln, Alma, TX", "12 Pseudovictim Ln, Alma, TX")]
+    [InlineData("12 Pseudovictim Ln #4, Austin, TX 78701, USA", "12 Pseudovictim Ln #4, Austin, TX 78701, USA")]
+    [InlineData("4521 Ranch Road 620 N, Alma, TX", "4521 Ranch Road 620 N, Alma, TX")]
+    [InlineData("Trailer behind the barn, Alma, TX", "Trailer behind the barn, Alma, TX")]
+    [InlineData("Alma & 5th, Austin", "Alma & 5th, Austin")]
+    [InlineData("4521 Larkspur Ln, Austin", "4521 Larkspur Ln, Austin")]
+    [InlineData("98-100 Larkspur Ln, Austin", "98-[Withheld], Austin")]
+    [InlineData("100 Larkspur Ln #4, Austin", PseudonymSubstitution.WithheldCell)]
+    [InlineData("Shady Pines, 100 Larkspur Lane, Austin", "Shady Pines, [Withheld], Austin")]
+    public async Task Another_persons_address_names_the_victim_nowhere(string written, string printed)
+    {
+        var home = new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin" };
+        var incidentId = await ReportAtAsync(home, new LocationContent { StreetNumber = "7", StreetAddress = "Marigold Ct", City = "Austin" });
+        var witness = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, await CreateNameAsync("Kinsdottir", "Bea", Adult),
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await using (var db = CreateDb())
+        {
+            var involvement = await db.NameInvolvements.SingleAsync(x => x.Id == witness);
+            db.Entry(involvement.Snapshot!).Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = written;
+            await db.SaveChangesAsync();
+        }
+
+        var text = Printed(await Send(new PrintIncidentReportCommand(incidentId)));
+
+        Assert.Contains(printed, text);
+        if (written != printed)
+            Assert.DoesNotContain(written, text);
+    }
+
+    /// <summary>Roadmap 1.12: a home whose description holds a comma is found by its record, which the day's rows do not carry.</summary>
+    [Fact]
+    public async Task The_daily_activity_report_withholds_a_home_known_by_its_description()
+    {
+        var home = new LocationContent { Kind = LocationKinds.DescribedPlace, PlaceDescription = "Blue trailer, second on the left", City = "Austin" };
+        var incidentId = await ReportAtAsync(home, home);
+
+        var row = new DailyIncidentRow(incidentId, 1, "26-1", DateTime.UtcNow, DateTime.UtcNow, new DateOnly(2026, 11, 2),
+            null, false, [], "Blue trailer, second on the left, Austin", null, "Open", "Approved");
+        await using var db = CreateDb();
+        var given = await DailyActivityPseudonyms.ApplyAsync(db, CurrentUser(),
+            new DailyActivityDto(new DateOnly(2026, 11, 2), null, null, DateTime.UtcNow, false, [row], [], [], null, null, [], [], []), CancellationToken.None);
+
+        Assert.Equal(PseudonymSubstitution.WithheldCell, Assert.Single(given.Incidents!).Address);
     }
 
     [Fact]

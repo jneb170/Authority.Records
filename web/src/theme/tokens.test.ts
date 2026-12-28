@@ -36,6 +36,13 @@ const text: [string, string][] = [
   ['--color-text', '--color-canvas'],
   ['--color-text', '--color-surface'],
   ['--color-text', '--color-surface-sunken'],
+  // What somebody entered (tokens.css, --color-value): in a field, a read-only field's sunken ground, a fact list on
+  // the page or a raised card, and a list's row under the pointer.
+  ['--color-value', '--color-canvas'],
+  ['--color-value', '--color-surface'],
+  ['--color-value', '--color-surface-raised'],
+  ['--color-value', '--color-surface-sunken'],
+  ['--color-value', '--color-row-hover'],
   ['--color-text-muted', '--color-canvas'],
   ['--color-text-muted', '--color-surface'],
   ['--color-text-muted', '--color-surface-sunken'],
@@ -56,11 +63,16 @@ const text: [string, string][] = [
   ['--color-danger', '--color-danger-subtle'],
   ['--color-danger', '--color-row-hover'],
   ['--color-danger', '--color-surface-sunken'],
+  // The Sections menu's error counts (components/SectionNav.module.css), the row in focus included.
+  ['--color-danger', '--color-surface-raised'],
+  ['--color-danger', '--color-accent-subtle'],
   ['--color-text', '--color-danger-subtle'],
   // An active warrant's facts and its link, on the alert box (web/src/features/warrants/warrants.module.css).
   ['--color-text-muted', '--color-danger-subtle'],
   ['--color-accent-text', '--color-danger-subtle'],
   ['--color-text', '--color-warning-subtle'],
+  // Undo in the phone's line for a record from the Recent panel (features/recent/recordFields.module.css).
+  ['--color-accent-text', '--color-success-subtle'],
   ['--color-nav-text', '--color-nav-bg'],
   ['--color-nav-active-text', '--color-nav-active-bg'],
   ['--status-draft-fg', '--status-draft-bg'],
@@ -69,11 +81,16 @@ const text: [string, string][] = [
   ['--status-archived-fg', '--status-archived-bg'],
   ['--status-voided-fg', '--status-voided-bg'],
   ['--lock-fg', '--lock-bg'],
+  // Test mode (roadmap 1G.0): the status mark, and the banner's chip.
+  ['--color-test', '--color-test-subtle'],
+  ['--color-on-test', '--color-test'],
 ];
 
 // Filled buttons are identified by their label (text pairs above), so --color-accent itself needs no 3:1 against the
 // canvas (WCAG 1.4.11 asks it only of what identifies a component); Night shift's light amber relies on that.
 const ui: [string, string][] = [
+  ['--color-test', '--color-canvas'],
+  ['--color-test', '--color-surface'],
   ['--color-accent-text', '--color-surface-sunken'],
   ['--color-warning', '--color-warning-subtle'],
   ['--color-danger', '--color-danger-subtle'],
@@ -101,6 +118,16 @@ describe.each([
     expect(tokens[fg], fg).toMatch(/^#[0-9a-f]{6}$/i);
     expect(tokens[bg], bg).toMatch(/^#[0-9a-f]{6}$/i);
     expect(contrast(tokens[fg] as string, tokens[bg] as string)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Not by colour alone: an entry is heavier than the app's words, and never has less contrast than they have.
+  it('sets what was entered apart from the app’s own words by weight, with at least their contrast', () => {
+    const shared = block(':root');
+    expect(Number(tokens['--value-weight'] ?? shared['--value-weight'])).toBeGreaterThanOrEqual(600);
+    for (const ground of ['--color-canvas', '--color-surface', '--color-surface-sunken'])
+      expect(contrast(tokens['--color-value'] as string, tokens[ground] as string)).toBeGreaterThanOrEqual(
+        contrast(tokens['--color-text'] as string, tokens[ground] as string),
+      );
   });
 
   it.each(ui)('%s on %s is at least 3:1', (fg, bg) => {

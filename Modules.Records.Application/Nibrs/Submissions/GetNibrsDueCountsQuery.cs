@@ -92,7 +92,7 @@ public sealed class GetNibrsDueCountsHandler(IApplicationDbContext db, ITenantPr
 
         var today = settings.Today(DateTime.UtcNow);
         var currentMonth = NibrsSettings.StartMonth(new DateOnly(today.Year, today.Month, 1));
-        var dueOn = DueOn(settings, request.Year, request.Month);
+        var dueOn = NibrsPastDue.DueOn(settings, request.Year, request.Month);
         if (settings.StartMonth is not { } start)
             return new NibrsDueCountsDto(request.Year, request.Month, null, 0, 0, changed, deletionNeeded, 0, currentMonth, dueOn, []);
 
@@ -111,44 +111,11 @@ public sealed class GetNibrsDueCountsHandler(IApplicationDbContext db, ITenantPr
         var beforeStart = await Incidents().DatedBefore(window.StartMonth, zone).CountAsync(cancellationToken);
         var newGroupB = await CountGroupBAsync(jurisdictionId, agencyId, settings, window, access, scope, cancellationToken);
 
-        var pastDue = await PastDueMonthsAsync(jurisdictionId, agencyId, settings, start, today, cancellationToken);
+        var pastDue = await NibrsPastDue.MonthsAsync(db, jurisdictionId, agencyId, settings, today, cancellationToken);
 
         return new NibrsDueCountsDto(
             request.Year, request.Month, NibrsSettings.StartMonth(start), newGroupA, newGroupB, changed, deletionNeeded, beforeStart, currentMonth,
             dueOn, pastDue);
-    }
-
-    /// <summary>The day a month's submission is due: the agency's due day (1 to 28) of the following month.</summary>
-    private static DateOnly DueOn(NibrsSubmissionSettings settings, int year, int month)
-    {
-        var next = new DateOnly(year, month, 1).AddMonths(1);
-        return new DateOnly(next.Year, next.Month, settings.DueDay);
-    }
-
-    /// <summary>
-    /// The months from the start month whose due day is before today with no sent or closed submission, newest first (spec,
-    /// "Report status and the work queue": a month is due once its due day has passed with no sent submission for it).
-    /// </summary>
-    private async Task<IReadOnlyList<string>> PastDueMonthsAsync(
-        Guid jurisdictionId, Guid agencyId, NibrsSubmissionSettings settings, DateOnly start, DateOnly today, CancellationToken cancellationToken)
-    {
-        var sent = (await db.NibrsSubmissions.AsNoTracking()
-                .Where(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId
-                            && (s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed))
-                .Select(s => new { s.ReportingYear, s.ReportingMonth })
-                .Distinct()
-                .ToListAsync(cancellationToken))
-            .Select(s => (s.ReportingYear, s.ReportingMonth))
-            .ToHashSet();
-        var months = new List<string>();
-        for (var month = new DateOnly(start.Year, start.Month, 1); DueOn(settings, month.Year, month.Month) < today; month = month.AddMonths(1))
-        {
-            if (!sent.Contains((month.Year, month.Month)))
-                months.Add(NibrsSettings.StartMonth(month));
-        }
-
-        months.Reverse();
-        return months;
     }
 
     /// <summary>
@@ -199,5 +166,47 @@ public sealed class GetNibrsDueCountsHandler(IApplicationDbContext db, ITenantPr
             .WhereInScope(access, scope, RestrictableRecordTypes.Citation, c => c.Id)
             .CountAsync(cancellationToken);
         return arrests + citations;
+    }
+}
+
+/// <summary>
+/// Which months are past due, for the submissions' own page and for the interface monitor (roadmap 1G.0 PR 16). They are months: they name no record, and
+/// nothing of a record says that one is due.
+/// </summary>
+internal static class NibrsPastDue
+{
+    /// <summary>The day a month's submission is due: the agency's due day (1 to 28) of the following month.</summary>
+    public static DateOnly DueOn(NibrsSubmissionSettings settings, int year, int month)
+    {
+        var next = new DateOnly(year, month, 1).AddMonths(1);
+        return new DateOnly(next.Year, next.Month, settings.DueDay);
+    }
+
+    /// <summary>
+    /// The months (YYYY-MM) from the start month whose due day is before today with no sent or closed submission, newest first (spec,
+    /// "Report status and the work queue": a month is due once its due day has passed with no sent submission for it). None while the start month is not set.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> MonthsAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, NibrsSubmissionSettings settings, DateOnly today, CancellationToken cancellationToken)
+    {
+        if (settings.StartMonth is not { } start)
+            return [];
+        var sent = (await db.NibrsSubmissions.AsNoTracking()
+                .Where(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId
+                            && (s.Status == NibrsSubmissionStatus.Sent || s.Status == NibrsSubmissionStatus.Closed))
+                .Select(s => new { s.ReportingYear, s.ReportingMonth })
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .Select(s => (s.ReportingYear, s.ReportingMonth))
+            .ToHashSet();
+        var months = new List<string>();
+        for (var month = new DateOnly(start.Year, start.Month, 1); DueOn(settings, month.Year, month.Month) < today; month = month.AddMonths(1))
+        {
+            if (!sent.Contains((month.Year, month.Month)))
+                months.Add(NibrsSettings.StartMonth(month));
+        }
+
+        months.Reverse();
+        return months;
     }
 }

@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.UI.Demo;
+using Modules.Records.UI.Tests.Authorization;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 
@@ -31,6 +33,7 @@ public sealed class DemoVisitorAccountsTests : IDisposable
             services.AddSingleton<TimeProvider>(_time);
             services.AddSingleton(Options.Create(_options));
             services.AddScoped<DemoVisitorAccounts>();
+            services.AddSingleton<IAgencyRolePermissions, TestAuthorization.DefaultRolesOnly>();
             // The hourly clean-up's batch logged EF's "Take without OrderBy" warning in the demo's log, next to the
             // PostgreSQL smoke's failures (development plan D3): every query here fails on it instead.
             services.ConfigureDbContext<AuthDbContext>(o => o.ConfigureWarnings(w => w.Throw(CoreEventId.RowLimitingOperationWithoutOrderByWarning)));
@@ -145,7 +148,13 @@ public sealed class DemoVisitorAccountsTests : IDisposable
         ApplicationUser old, recent;
 
         using (var scope = _host.Provider.CreateScope())
+        {
             old = (await Accounts(scope).CreateVisitorAsync(template))!;
+            // As while the demo is off, when a visitor's account is one like any other (1.3R PR 5c).
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.UserAgencyAttributes.Add(UserAgencyAttributes.Create(old.Id, _agencyId, UserAffiliation.Agency));
+            await db.SaveChangesAsync();
+        }
 
         _time.Advance(TimeSpan.FromDays(10));
         using (var scope = _host.Provider.CreateScope())
@@ -163,7 +172,76 @@ public sealed class DemoVisitorAccountsTests : IDisposable
 
             var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             Assert.False(await db.UserAgencies.AnyAsync(ua => ua.UserId == old.Id));
+            Assert.False(await db.UserAgencyAttributes.AnyAsync(a => a.UserId == old.Id));
         }
+    }
+
+    [Fact]
+    public async Task A_visitor_holds_the_demo_accounts_roles_at_once_and_none_once_deleted()
+    {
+        // Roadmap 1.3R, R15: these saves pass no request, and what is kept of who holds what hears of them all the same.
+        var template = await CreateTemplateAsync();
+        ApplicationUser visitor;
+        using (var scope = _host.Provider.CreateScope())
+            visitor = (await Accounts(scope).CreateVisitorAsync(template))!;
+        Assert.Equal(["Supervisor"], RolesOf(_agencyId, visitor));
+        Assert.Equal(["Supervisor"], RolesOf(_secondAgencyId, visitor));
+
+        // Kept, and the clock moved by less than it is kept for: only the deletion can have dropped it.
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.DeleteAsync((await users.FindByIdAsync(visitor.Id))!)).Succeeded);
+        }
+        Assert.Empty(RolesOf(_agencyId, visitor));
+
+        IReadOnlyList<string> RolesOf(Guid agencyId, ApplicationUser user)
+        {
+            using var scope = _host.Provider.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<IUserAgencyRoles>().RolesOf(agencyId, Guid.Parse(user.Id));
+        }
+    }
+
+    /// <summary>The user name's index is what keeps one stay to one account a role: the second making of it fails and leaves nothing behind.</summary>
+    [Fact]
+    public async Task One_stay_gets_one_account_for_a_role_and_a_second_try_leaves_the_context_usable()
+    {
+        var template = await CreateTemplateAsync();
+        await EnsureOfficerRoleAsync();
+        using var scope = _host.Provider.CreateScope();
+        var (accounts, visit) = (Accounts(scope), DemoVisitorAccounts.NewVisit());
+
+        var officer = await accounts.CreateVisitorAsync(template, DemoVisitorRoles.Patrol, visit);
+        Assert.Null(await accounts.CreateVisitorAsync(template, DemoVisitorRoles.Patrol, visit));
+
+        Assert.Equal($"Demo Officer {visit.Number}", officer!.FullName);
+        var (found, usable) = await accounts.FindVisitorAsync(DemoVisitorRoles.Patrol, visit);
+        Assert.Equal((officer.Id, true), (found!.Id, usable));
+        Assert.Equal((null, false), await accounts.FindVisitorAsync(DemoVisitorRoles.Records, visit));
+        Assert.NotNull(await accounts.CreateVisitorAsync(template));
+    }
+
+    /// <summary>An account whose making stopped halfway, or that lost its role since, is not one to sign in to.</summary>
+    [Fact]
+    public async Task An_unfinished_account_is_found_and_not_usable()
+    {
+        var template = await CreateTemplateAsync();
+        await EnsureOfficerRoleAsync();
+        using var scope = _host.Provider.CreateScope();
+        var (accounts, visit) = (Accounts(scope), DemoVisitorAccounts.NewVisit());
+        var officer = await accounts.CreateVisitorAsync(template, DemoVisitorRoles.Patrol, visit);
+
+        Assert.True((await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().RemoveFromRoleAsync(officer!, RoleNames.Officer)).Succeeded);
+
+        var (found, usable) = await accounts.FindVisitorAsync(DemoVisitorRoles.Patrol, visit);
+        Assert.NotNull(found);
+        Assert.False(usable);
+    }
+
+    private async Task EnsureOfficerRoleAsync()
+    {
+        using var scope = _host.Provider.CreateScope();
+        Assert.True((await scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>().CreateAsync(new IdentityRole(RoleNames.Officer))).Succeeded);
     }
 
     private static DemoVisitorAccounts Accounts(IServiceScope scope) => scope.ServiceProvider.GetRequiredService<DemoVisitorAccounts>();

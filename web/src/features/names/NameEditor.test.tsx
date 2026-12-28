@@ -6,6 +6,7 @@ import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { todayIn } from './nameDisplay';
 import { ApiProblem } from '../../api/problems';
 import type { LockTakenOver } from '../../api/problems';
 import type { LockMode } from '../../locks/useRecordLock';
@@ -27,6 +28,7 @@ const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 let record: Name;
 
 const saveName = vi.fn();
+const saveOrganizationDetails = vi.fn();
 // Each read of the record through its query.
 const readsOfRecord = vi.fn(() => Promise.resolve(record));
 // "Show the newest version" reads the record outside the cache; by default as the test's record now is.
@@ -53,6 +55,14 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => undefined,
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+// The files card is the shared section's, tested on its own (components/AttachmentsSection.test.tsx).
+vi.mock('../../components/AttachmentsSection', () => ({
+  AttachmentsSection: ({ owner }: { owner: { route: string; id: string; isEditing: boolean } }) => (
+    <p>
+      Files of {owner.route} {owner.id}, {owner.isEditing ? 'changeable' : 'read only'}
+    </p>
+  ),
+}));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
@@ -109,9 +119,18 @@ vi.mock('./profile/profileApi', async (original) => ({
         emails: [],
         employers: [],
         descriptorHistory: [],
+        organizations: [],
       }),
   }),
   recordDescriptors: (...args: unknown[]) => recordDescriptors(...args) as unknown,
+}));
+// An organization's people (organizations/OrganizationPeople.tsx) have their own tests: here none are recorded.
+vi.mock('./organizations/peopleApi', async (original) => ({
+  ...(await original<typeof import('./organizations/peopleApi')>()),
+  organizationPeopleQuery: (id: string, page: number, pageSize: number) => ({
+    queryKey: ['names', 'people', id, page, pageSize],
+    queryFn: () => Promise.resolve({ items: [], totalCount: 0, pageNumber: 1, pageSize, totalPages: 0 }),
+  }),
 }));
 // The proposed updates (proposals/ProposedUpdates.tsx): none waiting unless a test sets some.
 let proposals: unknown[] = [];
@@ -124,13 +143,15 @@ vi.mock('./proposals/proposalsApi', async (original) => ({
   }),
   resolveProposal: (...args: unknown[]) => resolveProposal(...args),
 }));
-// The address pickers' chosen location (components/LocationPicker.tsx).
+// The address, as the pickers read it (components/LocationPicker.tsx) and, below, as the header does: one key for both, so
+// a header left to ask the network gives the picker its failure when the picker opens before that has come back.
+const readLocation = vi.hoisted(() => (id: string) => ({
+  queryKey: ['locations', 'detail', id],
+  queryFn: () => Promise.resolve({ id, recordNumber: 20000, streetLine: '100 Main St', city: 'Plano', zip: '75074' }),
+}));
 vi.mock('../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../api/lookups')>()),
-  locationQuery: (id: string) => ({
-    queryKey: ['locations', 'detail', id],
-    queryFn: () => Promise.resolve({ id, recordNumber: 20000, streetLine: '100 Main St', city: 'Plano', zip: '75074' }),
-  }),
+  locationQuery: readLocation,
 }));
 // The merge history (merges/, tested there): one merge that can be undone, so the edit's hold on it shows.
 let merges: unknown[] = [];
@@ -149,8 +170,18 @@ vi.mock('./api', async (original) => ({
     enabled: ids.length > 0,
   }),
   nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve([]) }),
+  locationQuery: readLocation,
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   saveName: (...args: unknown[]) => saveName(...args) as unknown,
+  saveOrganizationDetails: (...args: unknown[]) => saveOrganizationDetails(...args) as unknown,
+  organizationTypesQuery: {
+    queryKey: ['organization-types'],
+    queryFn: () =>
+      Promise.resolve([
+        { code: 'Business', label: 'Business' },
+        { code: 'FinancialInstitution', label: 'Financial institution' },
+      ]),
+  },
   readName: (...args: unknown[]) => readName(...args) as unknown,
   deleteName: (...args: unknown[]) => deleteName(...args) as unknown,
 }));
@@ -200,7 +231,11 @@ async function show(shown: Name = base) {
       <NameScreen id={base.id} />
     </QueryClientProvider>,
   );
-  await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+  await screen.findByRole('heading', {
+    level: 1,
+    // The end of the heading: the record's number is before it.
+    name: new RegExp(`${shown.nameType === 'Business' ? shown.lastOrBusinessName : 'Carter, Marcus'}$`),
+  });
 }
 
 async function open(shown: Name = base) {
@@ -214,6 +249,7 @@ const lastName = () => screen.getByRole('textbox', { name: /Last name/ });
 
 beforeEach(() => {
   saveName.mockReset();
+  saveOrganizationDetails.mockReset();
   readName.mockReset();
   readName.mockImplementation(() => Promise.resolve(record));
   recordDescriptors.mockReset();
@@ -377,19 +413,19 @@ describe('the name editor', () => {
     expect(screen.queryByRole('button', { name: 'Delete name' })).toBeNull();
   });
 
-  it('asks before turning a person into a business, and keeps the person if cancelled', async () => {
+  it('asks before turning a person into an organization, and keeps the person if cancelled', async () => {
     const u = await open();
     const type = () => screen.getByRole('button', { name: /Name type/ });
     await u.click(type());
-    await u.click(screen.getByRole('option', { name: 'Business' }));
-    expect(screen.getByRole('alertdialog', { name: 'Change this name to a business?' })).toBeInTheDocument();
+    await u.click(screen.getByRole('option', { name: 'Organization' }));
+    expect(screen.getByRole('alertdialog', { name: 'Change this name to an organization?' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('textbox', { name: /First name/ })).toBeInTheDocument();
     await u.click(type());
-    await u.click(screen.getByRole('option', { name: 'Business' }));
-    await u.click(screen.getByRole('button', { name: 'Change to a business' }));
+    await u.click(screen.getByRole('option', { name: 'Organization' }));
+    await u.click(screen.getByRole('button', { name: 'Change to an organization' }));
     expect(screen.queryByRole('textbox', { name: /First name/ })).toBeNull();
-    expect(screen.getByRole('textbox', { name: /Business name/ })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Organization name/ })).toBeInTheDocument();
   });
 
   it('offers no change to a person for an organization with a type or a closed date (1.13, D2)', async () => {
@@ -406,12 +442,157 @@ describe('the name editor', () => {
         <NameScreen id={base.id} />
       </QueryClientProvider>,
     );
-    await screen.findByRole('heading', { level: 1, name: 'Quick Stop, LLC' });
+    await screen.findByRole('heading', { level: 1, name: /Quick Stop, LLC$/ });
     await userEvent.setup().click(screen.getByRole('button', { name: /^Modify/ }));
     expect(screen.getByRole('button', { name: /Name type/ })).toBeDisabled();
-    expect(
-      screen.getByText('An organization with a type or a closed date cannot become a person.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/An organization with a type or a closed date cannot become a person/)).toBeInTheDocument();
+  });
+
+  it('shows an organization’s type and closed date, offering the change only while editing (1.13 PR 5a)', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop, LLC', firstName: null } as Name;
+    await show(org);
+    const card = screen.getByRole('region', { name: 'Type and closed date' });
+    expect(within(card).getByText('Still operating')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: /Change type or closed date/ })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Modify/ }));
+    expect(within(card).getByRole('button', { name: /Change type or closed date/ })).toBeInTheDocument();
+  });
+
+  it('saves the details over the version the type’s save made, keeping what was typed (1.13 PR 5a)', async () => {
+    const org = {
+      ...base,
+      version: 'v1',
+      nameType: 'Business',
+      lastOrBusinessName: 'Quick Stop',
+      firstName: null,
+    } as Name;
+    saveOrganizationDetails.mockResolvedValue({ ...org, version: 'v2', organizationType: 'Business' });
+    saveName.mockResolvedValue({ ...org, version: 'v3' });
+    const u = await open(org);
+    const name = screen.getByRole('textbox', { name: /Organization name/ });
+    await u.type(name, 'x');
+    // The server's record after the type's save, for the read that follows it.
+    record = { ...org, version: 'v2', organizationType: 'Business' } as Name;
+    await u.click(screen.getByRole('button', { name: /Change type or closed date/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Organization type and closed date' });
+    await u.click(within(dialog).getByRole('button', { name: /Type/ }));
+    await u.click(await screen.findByRole('option', { name: 'Business' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveOrganizationDetails).toHaveBeenCalledTimes(1));
+    expect(saveOrganizationDetails.mock.calls[0]?.[1]).toMatchObject({
+      organizationType: 'Business',
+      expectedVersion: 'v1',
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(name).toHaveValue('Quick Stopx');
+
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    // A rename of an organization asks first whether to keep the old name (1.13 PR 5b, D6).
+    const ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    await u.click(within(ask).getByRole('button', { name: 'Save without keeping it' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      expectedVersion: 'v2',
+      lastOrBusinessName: 'Quick Stopx',
+      keepPriorNameUntil: null,
+    });
+  });
+
+  it('keeps an organization’s old name as a prior name when asked, and asks again only for another name (1.13 PR 5b)', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop', firstName: null } as Name;
+    saveName
+      .mockRejectedValueOnce(
+        new ApiProblem(400, { code: 'validation', errors: { PrimaryPhone: ['Enter a valid phone number.'] } } as never),
+      )
+      .mockResolvedValue({ ...org, version: 'v3', lastOrBusinessName: 'Quick Stop Two' });
+    const u = await open(org);
+    const name = screen.getByRole('textbox', { name: /Organization name/ });
+    await u.type(name, ' Two');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    const ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    expect(ask).toHaveTextContent('Quick Stop');
+    expect(ask).toHaveTextContent('Quick Stop Two');
+    const until = within(ask).getByLabelText(/Old name used until/);
+    await waitFor(() => expect(until).toHaveFocus());
+    // Not after the agency's today, checked before sending.
+    await u.clear(until);
+    await u.type(until, '2999-01-01');
+    await u.click(within(ask).getByRole('button', { name: 'Keep it and save' }));
+    expect(until).toHaveAccessibleDescription(/cannot be after today/);
+    expect(saveName).not.toHaveBeenCalled();
+    await u.clear(until);
+    await u.type(until, '2026-01-31');
+    await u.click(within(ask).getByRole('button', { name: 'Keep it and save' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      lastOrBusinessName: 'Quick Stop Two',
+      keepPriorNameUntil: '2026-01-31',
+    });
+
+    // Refused for another field: the second save of the same new name keeps the answer, without asking again.
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('dialog', { name: 'Keep the old name as a prior name?' })).toBeNull();
+    expect(saveName.mock.calls[1]?.[1]).toMatchObject({ keepPriorNameUntil: '2026-01-31' });
+  });
+
+  it('asks again for another new name, starting from today', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop', firstName: null } as Name;
+    saveName.mockRejectedValue(
+      new ApiProblem(400, { code: 'validation', errors: { PrimaryPhone: ['Enter a valid phone number.'] } } as never),
+    );
+    const u = await open(org);
+    const name = screen.getByRole('textbox', { name: /Organization name/ });
+    await u.type(name, ' Two');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    let ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    // Today in the agency's zone, ready to accept.
+    expect(within(ask).getByLabelText(/Old name used until/)).toHaveValue(todayIn('America/Chicago'));
+    await u.click(within(ask).getByRole('button', { name: 'Save without keeping it' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ keepPriorNameUntil: null });
+
+    // The answer was for "Quick Stop Two": another new name asks again.
+    await u.type(name, 'x');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    expect(ask).toHaveTextContent('Quick Stop Twox');
+    expect(saveName).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again after the server refuses to keep the prior name, so it can be saved without it (1.13 PR 5b)', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop', firstName: null } as Name;
+    saveName
+      .mockRejectedValueOnce(
+        new ApiProblem(422, { code: 'name.prior-name.type', detail: 'No prior-name type.' } as never),
+      )
+      .mockResolvedValue({ ...org, version: 'v3', lastOrBusinessName: 'Quick Stop Two' });
+    const u = await open(org);
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), ' Two');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    const ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    await u.click(within(ask).getByRole('button', { name: 'Keep it and save' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    const again = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    await u.click(within(again).getByRole('button', { name: 'Save without keeping it' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
+    expect(saveName.mock.calls[1]?.[1]).toMatchObject({
+      lastOrBusinessName: 'Quick Stop Two',
+      keepPriorNameUntil: null,
+    });
+  });
+
+  it('closes the prior-name question unanswered when the lock lapses, and sends nothing (1.13 PR 5b)', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop', firstName: null } as Name;
+    const u = await open(org);
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), ' Two');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' })).toBeInTheDocument();
+    act(() => lock.setMode('lapsed'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /prior name/ })).toBeNull());
+    expect(saveName).not.toHaveBeenCalled();
   });
 
   it('puts a server validation error on its field', async () => {
@@ -513,7 +694,7 @@ describe('the name editor', () => {
     );
     await act(() => client.invalidateQueries({ queryKey: ['names', 'detail', base.id] }));
     expect(await screen.findByText(/Could not load the name/)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1, name: /Carter, Marcus$/ })).toBeNull();
   });
 
   it('shows a refused delete as a problem and stays on the name', async () => {
@@ -552,7 +733,7 @@ describe('the name editor', () => {
     await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
     await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
     expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /Carter, Marcus$/ })).toBeInTheDocument();
     expect(blocker.shouldBlock()).toBe(false);
   });
 
@@ -566,7 +747,7 @@ describe('the name editor', () => {
       new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer version.' } as never),
     );
     await u.click(screen.getByRole('button', { name: /^Save/ }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Cartwright, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Cartwright, Marcus$/ })).toBeInTheDocument();
     const shown = await screen.findByText('The newest version of this name is shown.');
     await waitFor(() => expect(shown.closest('[tabindex="-1"]')).toHaveFocus());
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
@@ -595,7 +776,7 @@ describe('the name editor', () => {
     expect(screen.queryByText('The newest version of this name is shown.')).toBeNull();
     // Once it is, it is shown and said.
     await act(async () => deliver({ ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Carver, Marcus$/ })).toBeInTheDocument();
     expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
   });
@@ -622,7 +803,7 @@ describe('the name editor', () => {
     expect(screen.queryByText('The newest version of this name is shown.')).toBeNull();
     // The read after the refusal is the newer one.
     await act(async () => deliver({ ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Carver, Marcus$/ })).toBeInTheDocument();
     expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
   });
 
@@ -689,7 +870,7 @@ describe('the name editor', () => {
     record = { ...base, lastOrBusinessName: 'Carver', version: 'v3' } as Name;
     await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
     await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /Carver, Marcus$/ })).toBeInTheDocument();
     const shown = screen.getByText('The newest version of this name is shown.');
     await waitFor(() => expect(shown.closest('[tabindex="-1"]')).toHaveFocus());
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
@@ -1099,7 +1280,8 @@ describe('the addresses under the lock', () => {
     user.permissions = [...allPermissions, 'location.read'];
     saveName.mockResolvedValue({ ...housed, primaryLocationId: null });
     const u = await open(housed);
-    expect(await screen.findByText('100 Main St')).toBeInTheDocument();
+    const picker = screen.getByRole('button', { name: 'Clear the primary address' }).parentElement as HTMLElement;
+    expect(await within(picker).findByText('100 Main St')).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Clear the primary address' }));
     expect(screen.getByRole('combobox', { name: 'Primary address' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: /^Save/ }));

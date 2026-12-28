@@ -28,7 +28,8 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// committed change (D10);</item>
 /// <item>a <see cref="AuditKind.Reference"/> request is recorded only when it fails or is refused, unless the agency records
 /// every reference read (<c>AuditRecordReferenceReads</c>, CJIS AU-12 b, PR 5d), when a successful reference read is
-/// recorded and coalesced as a view is;</item>
+/// recorded and coalesced as a view is; one that names its record (<c>Subject</c>) and answers null found no such record, and
+/// is recorded as not found;</item>
 /// <item>a <see cref="AuditKind.Report"/> keeps its parameters and what its response says about the run
 /// (<see cref="IAuditReportSummary"/>), counts the records it counted, and names none (roadmap 1.21, D30);</item>
 /// <item>a request sent from inside a handler is covered by the outer request's row (D4);</item>
@@ -117,8 +118,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         stopwatch.Stop();
         // A view or print that found nothing, or a search about one record that answers null rather than a list because
         // that record is not there (a name's warrants or protection orders, a vehicle's or an item's cross-references),
-        // found nothing too.
-        var succeeded = rule.Kind is AuditKind.View or AuditKind.Print or AuditKind.Search && response is null
+        // found nothing too. So did a list of what is on such a record (a name's field contacts), and a reference read that names
+        // its record (a field contact's lock): asking after a record one may not see is recorded as opening it would be.
+        var succeeded = response is null && (rule.Kind is AuditKind.View or AuditKind.Print or AuditKind.Search or AuditKind.List
+                                             || (IsReferenceRead(rule) && rule.Subject is not null))
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;
 
@@ -377,14 +380,14 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // implement IAuditSubject) names what it showed as a list does, as the administration proxy's row named each user the
         // Users page read. Other administrative reads (roles, settings) list no record and are recorded as before.
         var listsAsAList = rule.Kind == AuditKind.List || (rule.Kind == AuditKind.Admin && rule.IsQuery && ResponseListsRecords);
-        if (exception is null && (listsAsAList || rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.View or AuditKind.AuditRead))
+        if (exception is null && (listsAsAList || rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.View or AuditKind.Print or AuditKind.AuditRead))
         {
             // D12: a search or an export names every record it returned or holds (up to the largest export an agency may
             // allow). A list names what it showed: a paged list its page, an unpaged one (a case queue, the analytics map)
             // up to MaxListSubjects, with ResultCount saying how many it showed. Unbounded pickers (the incident picker on
             // the arrest and citation pages) stop there, so a routine page load never writes tens of thousands of rows
-            // under SQLite's single write lock. A view names extra records only when its response names them
-            // (IAuditSubjects); an audit read only how many.
+            // under SQLite's single write lock. A view, or a print (labels asked for by tag, 1.11 PR 7a), names extra records
+            // only when its response names them (IAuditSubjects); an audit read only how many.
             var cap = listsAsAList ? MaxListSubjects : MaxSubjects;
             var (returned, count) = AuditRequestRule.ResponseSubjects(
                 response, cap, itemsToo: listsAsAList || rule.Kind is AuditKind.Search or AuditKind.Export);
@@ -397,8 +400,11 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
 
         // Each pseudonym whose victim's true name the request showed (roadmap 1.27), whatever else the row names: a cap
-        // never hides one.
-        if (exception is null)
+        // never hides one. The message leaves them out: "Viewed location 10023 and 1 more" would tell a reader of the log who may
+        // not know the name that the location holds a protected one.
+        // A refusal that showed records shows their names too (a possible duplicate's place is known by one).
+        var told = subjects.ToList();
+        if (exception is null or IAuditSubjects)
             Name(scope.ProtectedShown, int.MaxValue);
 
         var (jurisdictionId, agencyId, userId) = actor;
@@ -429,6 +435,14 @@ public sealed class AuditBehavior<TRequest, TResponse>(
                 described["Criteria"] = JsonNode.Parse(kept);
             payload = described.ToJsonString();
         }
+        // An outside system's row names the connection it called for, a refusal's too, which names no message (roadmap 1G.0,
+        // D33): its key's identifier is the session's.
+        if (origin.InterfaceConnectionId is { } connectionId)
+        {
+            var withConnection = JsonNode.Parse(payload)!.AsObject();
+            withConnection["ConnectionId"] = connectionId; // as the rows of the systems routes' door have it
+            payload = withConnection.ToJsonString();
+        }
 
         return new AuditAccessEntry
         {
@@ -451,9 +465,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             Subjects = subjects,
             ResultCount = resultCount,
             // Records the refusal showed are not what the request was about: "Rejected: change (CreateName). Showed …".
-            Message = (shown > 0
-                    ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome, exception) + " " + AuditMessages.Shown(subjects[^shown..])
-                    : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome, exception))
+            Message = (shown > 0 && AuditMessages.Shown(rule.RequestName, told[^shown..]) is { Length: > 0 } sentence
+                    ? AuditMessages.For(rule.Kind, rule.RequestName, told[..^shown], resultCount, outcome, exception) + " " + sentence
+                    : AuditMessages.For(rule.Kind, rule.RequestName, told, resultCount, outcome, exception))
                 + (changesCommitted ? " " + AuditMessages.ChangesCommitted : ""),
             Payload = payload,
             // Only a request that succeeded handed its outputs over; any other row leaves them Prepared.
@@ -596,6 +610,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // Where from too: the same user on two devices, or the API beside a page, is two reads with a row each, even
         // before sign-in issues a session id (PR 4).
         var who = $"{entry.SessionId ?? entry.UserId?.ToString() ?? "system"}@{entry.Source}:{entry.ClientAddress}";
+        // What an outside system asks for and does not find is one read whatever it named and from where: a program that asks
+        // by wrong or guessed ids would otherwise add a row with every call (roadmap 1G.0 PR 11).
+        if (entry.Source == AuditSources.Interface && entry.Outcome == AuditOutcomes.NotFound)
+            return $"{entry.SessionId}@{entry.Source}\n{entry.RequestName}\n{entry.AgencyId}\n{entry.Outcome}";
         var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}:{s.RecordNumber}")) + "\n" + reportShown;
         // The criteria in full, not the row's payload, which is only a length when they are long and "provided" for
         // every redacted value.

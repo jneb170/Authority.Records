@@ -62,7 +62,38 @@ public static class RecordOutputs
     /// <summary>A state citation form handed to the defendant (today the Texas Uniform Traffic Citation).</summary>
     public const string CitationForm = "CitationForm";
 
-    public static readonly IReadOnlyList<string> PrintTypes = [IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm];
+    /// <summary>Barcode labels for evidence items (roadmap 1.11, D20): one label an item, one print for all of them.</summary>
+    public const string EvidenceLabels = "EvidenceLabels";
+    /// <summary>Barcode labels for evidence storage locations (roadmap 1.11, D10 and D20).</summary>
+    public const string EvidenceLocationLabels = "EvidenceLocationLabels";
+    /// <summary>The receipt signed when evidence is handed over (roadmap 1.11, D7).</summary>
+    public const string EvidenceReceipt = "EvidenceReceipt";
+    /// <summary>One evidence item's chain of custody for court, checked against the audit trail as it is printed (roadmap 1.11, D21).</summary>
+    public const string EvidenceChain = "EvidenceChain";
+    /// <summary>The record of one evidence disposition request: what was asked for, decided and carried out (roadmap 1.11, D14).</summary>
+    public const string EvidenceDisposition = "EvidenceDisposition";
+    /// <summary>What a completed audit or inventory of evidence found that the system does not say (roadmap 1.11, D19).</summary>
+    public const string EvidenceDiscrepancies = "EvidenceDiscrepancies";
+    /// <summary>
+    /// The records a court order removes, printed for the court before they are deleted (roadmap 1.20 PR 4, D14). Its subject
+    /// is the order, never a record: the output log outlives both (D21).
+    /// </summary>
+    public const string CourtOrderReturnPackage = "CourtOrderReturnPackage";
+
+    /// <summary>
+    /// What was sent to other systems and what was held back (roadmap 1G.0, D33). Its subject is the agency: the log tells neither how
+    /// many lines were printed nor which were asked for, since either can say that a court order is on a record.
+    /// </summary>
+    public const string InterfaceLedger = "InterfaceLedger";
+
+    public static readonly IReadOnlyList<string> PrintTypes =
+    [
+        IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
+        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger,
+    ];
+
+    /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
+    public static readonly IReadOnlyList<string> SeveralPrintTypes = [EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt];
 
     // ---- Output types: exports ----
 
@@ -72,6 +103,10 @@ public static class RecordOutputs
     public const string NameList = "NameList";
     public const string LocationList = "LocationList";
     public const string CaseList = "CaseList";
+    /// <summary>The evidence list (roadmap 1.11): one row an item, in the columns of the list's page.</summary>
+    public const string EvidenceList = "EvidenceList";
+    /// <summary>The field contact list (roadmap 1.17): one row a contact, naming one person on it.</summary>
+    public const string FieldContactList = "FieldContactList";
 
     /// <summary>
     /// A report's result (roadmap 1.21, D32): a standard or custom report's figures as a PDF or CSV. An aggregate file,
@@ -89,7 +124,7 @@ public static class RecordOutputs
     public const string DailyActivity = "DailyActivity";
 
     public static readonly IReadOnlyList<string> ExportTypes =
-        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, ReportResult, ReportRecords, DailyActivity];
+        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, FieldContactList, ReportResult, ReportRecords, DailyActivity];
 
     // ---- Output types: files handed out ----
 
@@ -118,6 +153,9 @@ public static class RecordOutputs
     public const int SectionsMaxLength = 200;
     public const int SubjectRecordTypeMaxLength = 40;
 
+    /// <summary>The most records one print of several covers: a batch of custody acts' limit (roadmap 1.11, D9).</summary>
+    public const int MaxSubjects = 200;
+
     /// <summary>The counter key the output numbers are drawn from, per agency and year.</summary>
     public const string SequenceKey = "RecordOutput";
 
@@ -135,12 +173,22 @@ public static class RecordOutputs
         CaseReport => "Case report",
         NamePrint => "Name record print",
         CitationForm => "Citation form",
+        EvidenceLabels => "Evidence labels",
+        EvidenceLocationLabels => "Storage location labels",
+        EvidenceReceipt => "Evidence hand-off receipt",
+        EvidenceChain => "Evidence chain of custody",
+        EvidenceDisposition => "Evidence disposition record",
+        EvidenceDiscrepancies => "Evidence discrepancy report",
+        CourtOrderReturnPackage => "Court order return package",
+        InterfaceLedger => "List of what was sent to other systems",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
         CitationList => "Citation list",
         NameList => "Name list",
         LocationList => "Location list",
         CaseList => "Case list",
+        EvidenceList => "Evidence list",
+        FieldContactList => "Field contact list",
         ReportResult => "Report result",
         ReportRecords => "Report list of records",
         DailyActivity => "Daily activity report",

@@ -45,6 +45,23 @@ public sealed class NameDuplicateCandidateTests
         Assert.Throws<DomainException>(() => NameDuplicateCandidate.Found(Jurisdiction, id, Guid.Empty, Strong, Now));
     }
 
+    /// <summary>A court order removed a detail one of the names had (roadmap 1.20): only what was matched on changes.</summary>
+    [Fact]
+    public void MatchedAgain_UpdatesTheEvidence_AndNothingElse()
+    {
+        var (a, b) = TwoIds();
+        var pair = NameDuplicateCandidate.Found(Jurisdiction, a, b, Definitive, Now);
+        pair.Close(NameDuplicateClosedReasons.NoLongerMatches);
+
+        pair.MatchedAgain(Strong);
+
+        Assert.Equal((Strong.Score, Strong.Strength), (pair.Score, pair.Strength));
+        Assert.Equal(string.Join(',', Strong.Evidence.Select(e => e.Code)), pair.EvidenceCodes);
+        Assert.Equal((NameDuplicateStatuses.Closed, NameDuplicateClosedReasons.NoLongerMatches, Now, Now),
+            (pair.Status, pair.ClosedReason, pair.FirstFoundAtUtc, pair.LastFoundAtUtc));
+        Assert.Empty(pair.DomainEvents);
+    }
+
     [Fact]
     public void FoundAgain_UpdatesTheEvidence_AndReopensAClosedPair()
     {

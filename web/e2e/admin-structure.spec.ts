@@ -93,7 +93,10 @@ test('the administrator adds a shift crossing midnight, changes it, and deactiva
   await dialog.getByRole('textbox', { name: /^Ends at/ }).fill('06:00');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(`${name} is saved.`)).toBeVisible();
-  const card = page.getByRole('list', { name: 'Shifts' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
+  const card = page
+    .getByRole('list', { name: 'Shifts' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name }) });
   await expect(card).toContainText('Active · 22:00 to 06:00 the next day');
 
   await card.getByRole('button', { name: `Change ${name}` }).click();
@@ -133,15 +136,21 @@ async function chooseWhoUses(page: Page, module: string, unit: string | undefine
     await expect(box).toBeChecked();
   }
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(
-    page.getByText(unit ? `${module} is limited to one unit.` : `${module} is used by everyone its roles allow.`),
-  ).toBeVisible();
+  const saved = page.getByText(
+    unit ? `${module} is limited to one unit.` : `${module} is used by everyone its roles allow.`,
+  );
+  // Lifting a limit gives the module back to everyone, so it is asked first (R10); one that was not there asks nothing.
+  const ask = page.getByRole('alertdialog', { name: 'Give this access?' });
+  await expect(saved.or(ask)).toBeVisible();
+  if (await ask.isVisible()) await ask.getByRole('button', { name: 'Give the access', exact: true }).click();
+  await expect(saved).toBeVisible();
 }
 
 test('the administrator assigns a person to a new unit, ends and cancels assignments, and limits a module to the unit', async ({
   page,
 }) => {
-  const noErrors = watchForErrors(page);
+  // 422: what opens a limited module is refused until it is confirmed (R10).
+  const noErrors = watchForErrors(page, [422]);
   await signInAsAdmin(page);
   const stamp = Date.now();
   const unitName = `Detail ${stamp}`;
@@ -213,6 +222,25 @@ test('the administrator assigns a person to a new unit, ends and cancels assignm
   try {
     await chooseWhoUses(page, 'Warrants', unitName);
     await expect(warrants).toContainText(`Only members of ${unitName}, and of the units beneath it`);
+
+    // The person assigned to it would use Warrants: the server asks first, and Cancel assigns nobody.
+    await page.goto('/app/admin/personnel');
+    await page
+      .getByRole('row')
+      .filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+      .click();
+    await expect(assignments.getByRole('listitem')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Add an assignment' }).click();
+    dialog = page.getByRole('dialog', { name: `Assign ${name} to a unit` });
+    await dialog.getByRole('button', { name: /Unit/ }).click();
+    await page.getByRole('option', { name: unitName, exact: true }).click();
+    await dialog.getByRole('button', { name: 'Assign', exact: true }).click();
+    const opens = page.getByRole('alertdialog', { name: 'Give this access?' });
+    await expect(opens.getByRole('listitem').first()).toContainText('Warrants: ');
+    await opens.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(opens).toBeHidden();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(assignments.getByRole('listitem')).toHaveCount(2);
   } finally {
     // From the page afresh, so a dialog left open by a failed step does not stand in the way of putting it back.
     await page.goto('/app/admin/modules');

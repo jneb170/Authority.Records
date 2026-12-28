@@ -63,6 +63,14 @@ namespace Modules.Records.Domain.Entities
 
         public bool IsFinalized { get; private set; }
 
+        /// <summary>
+        /// When the arrest was last closed (roadmap 1.11, PR 4b): what its evidence's retention counts from
+        /// (<see cref="ReportClosing.TimeAfter"/>). Null while it is neither closed nor archived.
+        /// </summary>
+        public DateTime? ClosedAtUtc { get; private set; }
+
+        protected override void OnStatusChanged(RecordStatus newStatus) => ClosedAtUtc = ReportClosing.TimeAfter(ClosedAtUtc, newStatus, Clock);
+
         /// <summary>DB-generated auto-increment number. Use this in URLs and display; the GUID is for internal identity.</summary>
         public long RecordNumber { get; private set; }
 
@@ -381,6 +389,31 @@ namespace Modules.Records.Domain.Entities
             ResidentStatus = NibrsResidentStatus,
             JuvenileDisposition = NibrsJuvenileDisposition,
         };
+
+        /// <summary>
+        /// Whether the arrest came from a motor vehicle stop (roadmap 1.17, amendment A4), asked where the state has stop data
+        /// recorded; null while nobody answered, as on every arrest made before it was asked. It says that a stop's data is due,
+        /// and is no part of the printed arrest.
+        /// </summary>
+        public bool? FromMotorVehicleStop { get; private set; }
+
+        /// <summary>
+        /// Answers <see cref="FromMotorVehicleStop"/>, under the arrest's own edit rules. An answer can be corrected, not taken back.
+        /// </summary>
+        /// <returns>False when the arrest already says so.</returns>
+        public bool AnswerFromMotorVehicleStop(bool answer, IModificationContext context)
+        {
+            EnsureCanModify(context);
+            if (Status != RecordStatus.Draft)
+                EnsureUserOwnsLock(context.UserId);
+            if (FromMotorVehicleStop == answer)
+                return false;
+
+            var previous = FromMotorVehicleStop;
+            FromMotorVehicleStop = answer;
+            AddDomainEvent(new ArrestMotorVehicleStopAnsweredDomainEvent(Id, answer, previous, context.UserId));
+            return true;
+        }
 
         /// <summary>
         /// The arrest's edit rules for its photos (1.25 PR 12b): its NIBRS data's (<see cref="EnsureCanChangeNibrs"/>).

@@ -13,10 +13,11 @@ namespace Modules.Records.Application.Users.Commands.CreateUserAccount;
 /// belongs to and holds <c>admin.users</c> in (#118, the owner's Q1 of 13 December), and roles whose permissions the
 /// administrator holds in each of them (D37), given through the role writer once the account exists (roadmap 1.3 PR 7b,
 /// <see cref="UserRoleAssignment"/>), checked before it is made; restricted access given under D27's Warn mode is recorded
-/// first, and an account whose roles cannot be given is not left behind. The application generates the password (roadmap 1.5, D14), answered once and
+/// first, and an account whose roles cannot be given is not left behind (<see cref="UserAccountOpening"/>). The application generates the password (roadmap 1.5, D14), answered once and
 /// never kept readable; the user replaces it at the first sign-in, within 7 days.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record CreateUserAccountCommand(
     [property: AuditRedact(AuditMask.Omit)] string FirstName,
@@ -49,23 +50,19 @@ public sealed class CreateUserAccountCommandValidator : AbstractValidator<Create
 }
 
 public sealed class CreateUserAccountHandler(
-    IUserAccountAdministration users,
-    IUserRoleStore store,
+    UserAccountOpening accounts,
     UserRoleAssignment assignment,
+    LastAdministratorRule administrators,
     ITenantProvider tenantProvider) : IRequestHandler<CreateUserAccountCommand, CreatedUserAccount>
 {
-    /// <summary>The answer when the roles could not be given and the account made for them could not be removed.</summary>
-    public const string AccountLeftWithoutRoles =
-        "The account was made but its roles could not be given, and it could not be removed again. Find it in the list, "
-        + "and give it its roles or delete it.";
-
     public async Task<CreatedUserAccount> Handle(CreateUserAccountCommand request, CancellationToken cancellationToken)
     {
         // One at a time with the other role and user saves (roadmap 1.3 PR 7c): the separation check of the roles given sees
         // every role change made before it.
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var roles = UserAccountInputRules.Roles(request.Roles);
         var agencyIds = UserAccountInputRules.Agencies(request.AgencyIds);
+        await using var serialized = await administrators.EnterForUserAsync(
+            Guid.Empty, agencyIds.Append(request.PrimaryAgencyId), cancellationToken);
 
         // The roles are checked before the account is made, as given to a user with no role yet in the agencies it will belong
         // to where the administrator holds admin.users (an agency outside them is refused by the create itself).
@@ -75,42 +72,14 @@ public sealed class CreateUserAccountHandler(
             new UserRoleAccount(Guid.Empty, tenantProvider.GetJurisdictionId(), request.PrimaryAgencyId, IsActive: true, [], agenciesAfter),
             roles, agenciesAfter, cancellationToken);
 
-        var created = await users.CreateAsync(new NewUserAccount(
-            request.FirstName.Trim(),
-            request.LastName.Trim(),
-            request.Email.Trim(),
-            tenantProvider.GetJurisdictionId(),
-            request.PrimaryAgencyId,
-            agencyIds));
-
-        // A body naming an agency that is not the administrator's to grant is refused (403), not "not found": no user is named.
-        UserAccountRefusals.ThrowIfAny(created.Refusals, UserAccountRefusals.OutsideAgency.IsTheBodys);
-        if (created is not { UserId: { } id, TemporaryPassword: { } password })
-            throw new InvalidOperationException("The account could not be created. Try again.");
-
-        try
-        {
-            var account = await store.FindAsync(id, cancellationToken) ?? throw UserAccountRefusals.NotFound();
-            await assignment.ApplyAsync(await assignment.CheckAsync(account, roles, account.Agencies, cancellationToken), cancellationToken);
-        }
-        catch (Exception refused)
-        {
-            // The refusal says the account was not made, so it is not left behind with no roles (a retry would otherwise be
-            // refused as a duplicate e-mail address). When it cannot be removed either, the answer says so instead.
-            IReadOnlyList<UserAccountRefusal> notRemoved;
-            try
-            {
-                notRemoved = await users.DeleteAsync(id);
-            }
-            catch (Exception)
-            {
-                notRemoved = [new UserAccountRefusal("", "")];
-            }
-            if (notRemoved.Count > 0)
-                throw new InvalidOperationException(AccountLeftWithoutRoles, refused);
-            throw;
-        }
-
-        return new CreatedUserAccount(id, password);
+        return await accounts.OpenAsync(
+            new NewUserAccount(
+                request.FirstName.Trim(),
+                request.LastName.Trim(),
+                request.Email.Trim(),
+                tenantProvider.GetJurisdictionId(),
+                request.PrimaryAgencyId,
+                agencyIds),
+            roles, cancellationToken);
     }
 }

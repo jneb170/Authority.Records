@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -66,6 +67,57 @@ public sealed class NameIndexApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             HttpStatusCode.UnprocessableEntity);
         await Problem.ReadAsync(await reviewer.PostAsync($"/api/v1/name-merges/{Guid.NewGuid()}/unmerge", new { reason = "Which?" }),
             HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// Roadmap 1.27 (the owner's ruling of 25 December 2026): a reviewer from whom a victim's name is hidden gets one answer to a comparison, a
+    /// merge and an undoing, whichever names or merge they send, so none tells a right guess at the victim from a wrong one.
+    /// </summary>
+    [Fact]
+    public async Task AReviewerFromWhomAVictimIsHidden_IsRefusedEveryMergeAlike()
+    {
+        var agency = Guid.NewGuid();
+        var victimRole = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Victim", "Victim");
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Dispatcher,
+            [.. RolePermissions.For(RoleNames.Dispatcher).Except([Permissions.RecordsPseudonym]).Union([Permissions.NameRead, Permissions.NameMerge])]);
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var reviewer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
+        var last = $"Merge{Guid.NewGuid():N}"[..20];
+        var victim = await CreateLookalikeAsync(clerk, last);
+        var bystander = await CreateLookalikeAsync(clerk, last);
+        var other = await CreateLookalikeAsync(clerk, last);
+        var merge = (await JsonAsync(await clerk.PostAsync("/api/v1/names/merge", Merge(bystander.Id, other.Id)))).GetProperty("mergeId").GetGuid();
+        // Nobody's name is hidden yet: the reviewer compares as any other.
+        Assert.Equal(HttpStatusCode.OK, (await reviewer.PostAsync("/api/v1/names/merge-preview", Pair(victim.RecordNumber, bystander.RecordNumber))).StatusCode);
+
+        var incident = await CreateCompleteIncidentAsync(clerk);
+        var involvement = (await JsonAsync(await clerk.PostAsync($"/api/v1/incidents/{incident}/persons", new { nameId = victim.Id, roleId = victimRole }),
+            HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+        await JsonAsync(await clerk.PostAsync($"/api/v1/involvements/{involvement}/pseudonym",
+            new { pseudonym = "A.B.", basis = "FamilyViolence", formReceivedOn = "2026-11-20" }), HttpStatusCode.Created);
+
+        var answers = new List<(string? Code, string? Title, string? Detail)>();
+        foreach (var (path, body) in new (string, object)[]
+        {
+            ("/api/v1/names/merge-preview", Pair(victim.RecordNumber, bystander.RecordNumber)),
+            ("/api/v1/names/merge-preview", Pair(bystander.RecordNumber, long.MaxValue)),
+            ("/api/v1/names/merge", Merge(victim.Id, bystander.Id)),
+            ("/api/v1/names/merge", Merge(bystander.Id, Guid.NewGuid())),
+            ($"/api/v1/name-merges/{merge}/unmerge", new { reason = "Two people after all" }),
+            ($"/api/v1/name-merges/{Guid.NewGuid()}/unmerge", new { reason = "Two people after all" }),
+        })
+        {
+            var problem = await Problem.ReadAsync(await reviewer.PostAsync(path, body), HttpStatusCode.UnprocessableEntity);
+            answers.Add((Problem.Code(problem), problem.GetProperty("title").GetString(), problem.GetProperty("detail").GetString()));
+        }
+        Assert.Equal("name.merge.pseudonym", Assert.Single(answers.Distinct()).Code);
+
+        // Whoever may see the victim's name merges as before.
+        await JsonAsync(await clerk.PostAsync($"/api/v1/name-merges/{merge}/unmerge", new { reason = "Two people after all" }));
+
+        static object Pair(long first, long second) => new { firstRecordNumber = first, secondRecordNumber = second };
+        static object Merge(Guid survivor, Guid retired) =>
+            new { survivorNameId = survivor, retiredNameId = retired, fieldsFromRetired = Array.Empty<string>(), reason = "Same person, entered twice" };
     }
 
     /// <summary>

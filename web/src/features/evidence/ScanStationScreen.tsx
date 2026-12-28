@@ -16,17 +16,26 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { claimFocus } from '../../layout/focusHeading';
-import { byTagQuery, locationsQuery, maxPageSize, type BatchRefusal, type EvidenceListItem } from './api';
+import {
+  byTagQuery,
+  locationsQuery,
+  maxPageSize,
+  type BatchRefusal,
+  type EvidenceListItem,
+  type HandOff,
+  type TagOnlyItem,
+} from './api';
 import { CustodyActForm, actDone, actLabels, actPermission, type BatchKind } from './CustodyActForm';
 import { storageLocationByCode, whereText } from './display';
-import { EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { ItemLabelsButton, ReceiptButton } from './EvidencePrints';
+import { EvidencePrintPointer, ItemBadge, useEvidenceLabels } from './EvidenceParts';
 import { TagScanField } from './TagField';
 import { addTags } from './tagInput';
 import styles from './evidence.module.css';
 
 /**
  * The acts a batch of scanned bags takes, in the order a property room most often wants them. A resubmission is left out:
- * it carries one item's values, so it is recorded on the item's page.
+ * it carries one item's values, so it is recorded on the item's page, and so are a recount and a reseal.
  */
 export const scanKinds: BatchKind[] = [
   'Accepted',
@@ -52,7 +61,8 @@ export function ScanStationScreen() {
   const [scannedLocation, setScannedLocation] = useState<{ code: string; at: number }>();
   const [lastScanned, setLastScanned] = useState<string[]>([]);
   const [repeated, setRepeated] = useState(0);
-  const [done, setDone] = useState<string>();
+  // The last batch recorded: what it was and, for bags handed to someone else, what their receipt covers.
+  const [done, setDone] = useState<{ text: string; handOffs: HandOff[] }>();
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const kinds = scanKinds.filter((k) => hasPermission(user, actPermission[k]));
   // Scanned tags are typed input, reported as unsaved as a form's are (an agency switch asks first).
@@ -124,8 +134,13 @@ export function ScanStationScreen() {
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
       {done && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setDone(undefined)}>
-          {done}
+        <StatusMessage
+          kind="success"
+          dismissible
+          onDismiss={() => setDone(undefined)}
+          actions={done.handOffs.length > 0 && <ReceiptButton user={user} handOffs={done.handOffs} />}
+        >
+          {done.text}
         </StatusMessage>
       )}
       <div className={styles.scanLayout}>
@@ -168,6 +183,7 @@ export function ScanStationScreen() {
                 ))}
               </ul>
               <div className={styles.actions}>
+                <ItemLabelsButton user={user} tags={tags.slice(0, maxPageSize)} />
                 <Button
                   variant="quiet"
                   onPress={() => {
@@ -199,17 +215,25 @@ export function ScanStationScreen() {
               kinds={kinds}
               target={{ tags: tags.slice(0, maxPageSize) }}
               targetError={targetError}
+              // Kept for the other tags, whose act may be a late one: the server refuses a time for these alone, tag by tag.
+              whenNote={
+                lookups.some((l) => l.data?.tagOnly)
+                  ? 'Leave it blank with a tag under a legal hold on the list.'
+                  : undefined
+              }
               scannedLocation={scannedLocation}
               settings={settings}
               label="Record an act on the tags scanned"
               submitLabel={(k) => (tags.length > 1 ? `${actLabels[k]} (${tags.length} items)` : actLabels[k])}
-              onRecorded={(result, kind) => {
+              onRecorded={(result, kind, sent) => {
                 const n = result.items.length;
-                setDone(
-                  `${n === 1 ? `Tag ${result.items[0]?.tagNumber ?? ''}` : `${n} items`} ${actDone[kind]}: ${result.items
+                const handedOver = kind === 'HandedOver' || (kind === 'CheckedOut' && sent.userId !== user.userId);
+                setDone({
+                  text: `${n === 1 ? `Tag ${result.items[0]?.tagNumber ?? ''}` : `${n} items`} ${actDone[kind]}: ${result.items
                     .map((r) => r.tagNumber)
                     .join(', ')}.`,
-                );
+                  handOffs: handedOver ? result.items.map((r) => ({ itemId: r.itemId, eventId: r.eventId })) : [],
+                });
                 setTags([]);
                 setLastScanned([]);
                 setRefusals([]);
@@ -233,9 +257,9 @@ function ScannedTag({
   onRemove,
 }: {
   tag: string;
-  lookup: { data?: EvidenceListItem | undefined; error: unknown } | undefined;
+  lookup: { data?: EvidenceListItem | TagOnlyItem | undefined; error: unknown } | undefined;
   refusal: BatchRefusal | undefined;
-  where: (item: EvidenceListItem) => string;
+  where: (item: EvidenceListItem | TagOnlyItem) => string;
   onRemove: () => void;
 }) {
   const item = lookup?.data;
@@ -253,7 +277,7 @@ function ScannedTag({
           ) : (
             <span className={styles.tag}>{tag}</span>
           )}{' '}
-          {item && <StatusBadge status={item.status} />}
+          {item && <ItemBadge item={item} />}
         </span>
         <span className={styles.muted}>
           {item

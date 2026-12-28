@@ -100,14 +100,48 @@ public sealed class ReadToDecideCoverageTests
             ["Reports/Public/MediaBlotter.cs"] = (["whole rows: ToList"],
                 "Whole incidents, for IncidentPublicFacts: the flags that drop or reduce a row, and the number printed only on rows "
                 + "of incidents the preparer already sees through WhereVisibleTo on the fact tables (D37)."),
-            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open],
+            ["Names/Profile/ClosedNameDetails.cs"] = ([Open],
+                "The jurisdiction's names as a query, reduced in the same method to the ids of the detail rows learned from a report closed to "
+                + "the reader, which the search and the matcher then leave out (roadmap 1.20; 3.3 D18); nothing of them is shown."),
+            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open, "whole rows: ToList", "whole rows: ToList"],
                 "Deleted names and the arrest and citation name snapshots, kept as queries and reduced in the next statement to ids "
-                + "and a match profile (Snapshot) for the order's subject; nothing of them is shown."),
-            ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = ([Open, Open],
+                + "and a match profile (Snapshot) for the order's subject; nothing of them is shown. And the reports whose crime data names the "
+                + "person, reduced in the join's own result (SelectMany) to the report's id and the name's."),
+            ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = ([Open, Open, Open],
                 "The agency's pseudonyms in force and incident involvements, kept as queries (the pseudonyms narrowed to the incidents a "
-                + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids; nothing of them is shown."),
+                + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids, and in "
+                + "PseudonymsProtectingAsync's to pseudonym, incident and name ids (roadmap 1.8, D12 b); nothing of them is shown."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (["whole rows: ToList", "whole rows: ToList"],
+                "The field contacts linked to an incident whose pseudonyms changed, or to an arrest or a citation on it, and the warrants that go with either or with its case, "
+                + "tracked so that their versions move with it (roadmap 1.17 PR 4b and 1.16): a form loaded before is then out of date. Only the version is written, and nothing "
+                + "of them is shown."),
+            ["Warrants/WarrantPseudonyms.cs"] = (["whole rows: ToList"],
+                "The warrants that go with an arrest or a citation that leaves an incident with pseudonyms (roadmap 1.16 and 1.27): whether one keeps something from the caller "
+                + "refuses the save, which says at most that there is one, and otherwise only their versions are written."),
+            ["ProtectionOrders/ProtectionOrderPseudonyms.cs"] = (["whole rows: ToList"],
+                "As the warrants above, the protection orders that go with an arrest that leaves such an incident (roadmap 1.18 and 1.27)."),
+            ["Common/Locks/GetLockTakeoverNotice/GetLockTakeoverNoticeHandler.cs"] = (["whole rows: FirstOrDefault", "whole rows: FirstOrDefault"],
+                "The warrant or the protection order whose lock was taken from the caller: whom it names and which records it goes with decide what is replaced in the reason "
+                + "they are told (roadmap 1.27); nothing of it is shown."),
+            ["FieldContacts/FieldContactPseudonyms.cs"] = (["whole rows: ToList"],
+                "The field contacts linked to an arrest or a citation that leaves an incident with pseudonyms (the owner's rulings of 23 and 24 December 2026, 1.17): "
+                + "whether one keeps something from the caller refuses the save, which says at most that there is one, and otherwise only their versions are written."),
+            ["Printing/VictimVehicles.cs"] = (["whole rows: ToList", Open],
+                "Reduced in the join's own result to a name's id and a vehicle's; and the pseudonyms in "
+                + "force, kept as a query that VictimOnAsync reduces to Any and to a report's id and a name's: which vehicles lead back "
+                + "to a victim with a pseudonym (the owner's ruling of 23 December 2026, 1.17); nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],
                 "Non-deleted incidents as a subquery of the lookup of a case by its incident's number, which yields the case's id only."),
+            ["FieldContacts/StopRecords.cs"] = (["whole rows: FirstOrDefault", "whole rows: FirstOrDefault", Open],
+                "The citation or arrest a stop is tied to, tracked so that two users at once cannot record two stops for it: only its "
+                + "concurrency token is written. And the agency's stops as a query, reduced by its callers to the ids of the citations and "
+                + "arrests with stop data, or to Any (roadmap 1.17 PR 5); nothing of them is shown."),
+            ["Evidence/Holds/EvidenceHoldFacts.cs"] = ([Open, Open, Open, Open, Open, Open, Open, Open, Open],
+                "The records that hold evidence (roadmap 1.11, D11), kept as queries and reduced in Derived's union to property item and "
+                + "record ids with a hold's code, or to Any; which of those ids a reader is told is EvidenceHoldViews' (D24)."),
+            ["Evidence/Holds/EvidenceEligibility.cs"] = ([Open, Open, Open, Open],
+                "The reports, conclusions and arrests that end an item's days (roadmap 1.11, D12), kept as queries and reduced to property item "
+                + "ids with a report's id and its end, or to Any; the day goes out only where the reports the reader sees give the same one (D24)."),
         };
 
     [Fact]
@@ -164,46 +198,161 @@ public sealed class ReadToDecideCoverageTests
         new Dictionary<string, (int, string)>(StringComparer.Ordinal)
         {
             // Audit, access and scope.
-            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (7,
+            ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = (9,
                 "A typed record number to its ids, a case's incident and assigned unit (a case's own or a case file's, roadmap 1.8 D34): "
-                + "which audit rows the reader sees or has withheld."),
+                + "which audit rows the reader sees or has withheld. And the cases of sealed records, whose rows a filter by record leaves out for "
+                + "whoever is no custodian (roadmap 1.20; 3.3 D25)."),
+            ["Names/Profile/ClosedNameDetails.cs"] = (1,
+                "The names whose details were learned from a report closed to the reader: which of those details no search or duplicate check "
+                + "uses for them (roadmap 1.20; 3.3 D18)."),
+            ["Arrests/Custody/JuvenileCustody.cs"] = (1,
+                "The date of birth in an arrest's copy of the person: whether a restricted arrest is a juvenile's custody, so which answers and clocks it "
+                + "has and whether the list's filter names it (post-MVP item 6, D2)."),
             ["Attachments/AttachmentOwnerRules.cs"] = (1,
                 "Whether a case's incident is deleted: an attachment of a deleted case's file is refused (roadmap 1.8, A9)."),
+            ["Attachments/Commands/UnclearAttachmentOfProtectedNames/UnclearAttachmentOfProtectedNamesHandler.cs"] = (1,
+                "A case's incident id: whether the caller's records.pseudonym covers the report whose file's clearance they withdraw "
+                + "(roadmap 1.8, D13)."),
             ["Attachments/AttachmentWithholding.cs"] = (2,
                 "Ids and times only (pseudonyms in force, a case's incident): whether a file is withheld as one that may name a "
                 + "protected victim (roadmap 1.8, D12)."),
-            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (6,
-                "The restrictable record a request named, with its number, its case's unit or a copy's record, written into that "
+            ["Common/Audit/RestrictedRecordAccessLog.cs"] = (9,
+                "The restrictable record a request named (a name record's and a case's own mark, held for a court order, included), with its number, its case's unit or a copy's record, written into that "
                 + "request's access row: the audit trail, never the requester, and only for subjects the request itself named."),
-            ["Common/Extensions/RestrictedScopeExtensions.cs"] = (3, "Restricted records' owning units, for qualification at unit scope."),
+            ["Common/Extensions/RestrictedScopeExtensions.cs"] = (4, "Restricted records' owning units, for qualification at unit scope."),
             ["Common/Scopes/RecordScopeCheck.cs"] = (1, "A case found by its incident's number: the case's id only."),
 
-            // Incidents.
-            ["Incidents/Commands/CorrectIncidentNumber/CorrectIncidentNumberHandler.cs"] = (1,
-                "Whether another incident of the agency, deleted or restricted ones included, has the corrected number: the "
-                + "correction is refused, naming no report."),
+            // Evidence.
+            ["Evidence/Holds/EvidenceHoldFacts.cs"] = (9,
+                "Which reports, cases, prosecutions and court orders hold an item (roadmap 1.11, D11): whether a disposition is refused, the "
+                + "list's on-hold filter and a hold's code. A record's id goes out only when the reader sees that record, and an order's only "
+                + "with court-order.read (EvidenceHoldViews, D24)."),
+            ["Evidence/Holds/EvidenceEligibility.cs"] = (4,
+                "From when an item's days count (roadmap 1.11, D12): which items the queue and the list's filter hold, and the day an item shows, "
+                + "withheld from a reader who does not see a report that decides it (D24)."),
+            ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = (8,
+                "Who the case officer of an item is (roadmap 1.11, D15), by the case, the officer of record or the author of the report it was taken "
+                + "in from: whether the caller may sign off, and which open requests they may read to do so. No answer names the officer or the report."),
+            ["Evidence/Prints/EvidencePrintRequests.cs"] = (1,
+                "The date of birth of whom an item went back to (roadmap 1.11, D17): whether they are a victim with a pseudonym on the item's "
+                + "report, so that the receipt prints the pseudonym. The receipt prints no date of birth."),
+            ["Evidence/Prints/EvidencePrintRecipients.cs"] = (1,
+                "The date of birth of whom the chain of custody or a disposition record says an item went back to, or was to (roadmap 1.11, D21): the "
+                + "pseudonym, as on the receipt, and whether the print is marked as naming a juvenile. Neither prints a date of birth."),
+            ["Evidence/Items/EvidenceReportGuard.cs"] = (3,
+                "Whether the report an item written off was taken in from is still there: the item is refused as found, in words that name no report "
+                + "(roadmap 1.11, D16)."),
 
             // Cases.
             ["Cases/CaseVisibility.cs"] = (2, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused."),
+            ["Cases/Filing/CaseFilingPseudonyms.cs"] = (4,
+                "The names and births the incident's arrests copied: whether a person on the filings is a victim with a pseudonym, and so shown by it; "
+                + "and the pseudonyms withdrawn on the incident: a text that brings one back is refused, by what the caller sent."),
             ["Cases/Filing/CaseFilingSupport.cs"] = (2,
                 "Whether the filing's arrest still exists, and the incident's date for the charge in force: refusals, which name neither."),
+            ["Cases/Filing/FilingPacketFiles.cs"] = (1, "Who was arrested, on an arrest the reader may open: a booking photo of a victim with a pseudonym is withheld from their copy."),
+            ["Cases/Filing/FilingPacketRecords.cs"] = (1,
+                "Who was arrested, on an arrest the reader may open: whoever the packet names keeps their name beside a victim with a pseudonym who shares a word of it."),
+            ["Cases/Filing/FilingRecords.cs"] = (7,
+                "Whether an arrest or a citation of the report that the officer may not see has narratives, files or photos: their statement excepts \"narratives and files on a "
+                + "record that I cannot read\", with nothing of the record. Whether a date of birth is recorded of whoever is on one: without it the record stays behind. And "
+                + "which records an item is on: a closed one keeps the item's files back, and the reports of the others say whom the files can name. "
+                + "And whether an earlier packet of the filing named the person who is on the record now, by their record number: what it said is said again."),
             ["Cases/Filing/FilingPacketBuilder.cs"] = (1, "Whether the filing's arrest still exists: the packet is refused."),
             ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = (1, "Which named arrests exist but are hidden from the reader: their id and custody flag are blanked."),
 
             // Court orders (roadmap 1.20).
-            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (32,
+            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (38,
                 "Every record an order may reach, past the clerk's reach (D8): numbers and dates go out only for records the clerk "
-                + "may open, and only with name.read (CourtOrderQueries); the rest are counted."),
-            ["CourtOrderRegister/CourtOrderQueries.cs"] = (5, "Which shown candidates are deleted: their dates are withheld (D30)."),
+                + "may open, and only with name.read (CourtOrderQueries); the rest are counted. Two say whether a warrant or a protection order names "
+                + "somebody whose other records are all sealed, who is then matched to the order's subject. Two find the reports whose crime data names "
+                + "the person as an offender or a victim, reduced to the report's and the person's ids."),
+            ["CourtOrderRegister/CourtOrderQueries.cs"] = (6, "Which shown candidates are deleted: their dates are withheld (D30)."),
+            ["CourtOrderRegister/CourtOrderCommands.cs"] = (1,
+                "Whether a case on an order that restricts is of a report the order does not name: the order is refused, and nothing of either goes out."),
+            ["CourtOrderRegister/CourtOrderSealing.cs"] = (7,
+                "Whether a line of an order to seal reaches somebody else's matter, or is a case whose report is no line: a yes or no "
+                + "on the line, or a refusal that names nothing."),
+            ["CourtOrderRegister/CourtOrderClosesWith.cs"] = (7,
+                "What closes with a report on an order to seal, for the custodian of records alone: people, cases and warrants are "
+                + "shown only where the custodian may open them, and counted otherwise. Which arrests and citations are deleted, to leave them out."),
+            ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = (7,
+                "Which records' copies count for a line the clerk can open: its case, its person's merged records, its reports "
+                + "and their rows on them, ended ones too. "
+                + "A copy goes out as to whom, when and its own number, never what a record it reached through says (D30)."),
+            ["CourtOrderRegister/CourtOrderRepeat.cs"] = (2,
+                "The person of each arrest and citation the order takes away, now or again after a restore: whose filings and waiting proposals go with it. "
+                + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
+            ["CourtOrderRegister/CourtOrderEvidence.cs"] = (2,
+                "Which incident a case on the order is about, and which one an arrest on it was made on: whether evidence is held refuses the order, and nothing of either goes out."),
+            ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (5,
+                "The person's entries on a report the clerk can open, and which name records are the person: "
+                + "which entries a line takes off it, or that it is refused. Only the ids of the person's own entries are kept, on the line. And which "
+                + "report a case is of: whether a victim on it is kept from the clerk, so that they decide nothing about it, and whether they can open the report a copy "
+                + "that left is of. And the cases of a report that an order took a person out of: what was decided on them is hidden from the clerk with it. "
+                + "And who an arrest lists: whether one of them is somebody its own page shows the clerk by a pseudonym, so that the order says nothing of the arrest to them."),
+            ["CourtOrderRegister/CourtOrderIdentities.cs"] = (6,
+                "Whether the person a line names is on its arrest or citation, still when the scope is declared or confirmed, and whether the name record to take "
+                + "their place still stands and is a person: the line is refused, or a line where either changed since is counted. No value of a name goes out."),
+            ["CourtOrderRegister/CourtOrderSourcedRows.cs"] = (9,
+                "Every detail of a name record learned from a line's arrest or citation, whoever's it stands on: how many wait for a decision, "
+                + "and their digests. A detail's words go out only for a name record, an address and a contact the reader can open "
+                + "(ShownAsync), and only with name.read; the rest are counted. One on a deleted name record goes out as well, since the order reaches it, "
+                + "without that record's number and name for a reader who may not see deleted names."),
+            ["CourtOrderRegister/CourtOrderPersonTerms.cs"] = (1,
+                "The person's names, dates and numbers (ReleaseDecideReads), and what a report they are taken out of copied of them: which places "
+                + "are marked in a text the clerk can already open, for a reader of name records only, and whether they made a records request. "
+                + "No value of them goes out."),
+            ["CourtOrderRegister/CourtOrderTextReviews.cs"] = (1,
+                "Which incident a case is about: a text of the case is left out for a reader its victims' names are kept from."),
+            ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (7,
+                "An incident's case, printed only when the clerk can open it, and how many of the records are deleted: the package "
+                + "is refused, with the count alone."),
+
+            // Field contacts (roadmap 1.17 PR 4a).
+            ["FieldContacts/FieldContactRules.cs"] = (2,
+                "Which linked citations and arrests were deleted: such a citation states no legal basis for a stop, and neither has to agree "
+                + "with its result (roadmap 1.17 PR 5, A8)."),
+            ["FieldContacts/FieldContactDisposalRules.cs"] = (2,
+                "Which contacts an open court order names on a line or has set aside, whoever may see the order (roadmap 1.17 PR 6b): their disposal is refused, "
+                + "in words that name a contact the caller sees in their own queue and never the order."),
+            ["FieldContacts/StopRecords.cs"] = (3,
+                "Whether a citation or an arrest has a motor vehicle stop recorded, a restricted one included (roadmap 1.17 PR 5, A4, A5): "
+                + "whether its stop data is missing, and the refusal of a second stop, which say that there is one and never which. And the "
+                + "citation or arrest a stop is tied to, whose concurrency token alone is written."),
+            ["FieldContacts/FieldContactPseudonyms.cs"] = (2,
+                "The arrests on an incident whose pseudonym hides someone, to find the contacts that show it through them; and the contacts "
+                + "linked to an arrest or a citation that leaves such an incident, whose versions move with it or which refuse it without being named."),
+            ["Arrests/ArrestPseudonyms.cs"] = (3,
+                "Whether a field contact, a warrant or a protection order goes with an arrest that leaves an incident with pseudonyms: whether there is anything to check."),
+            ["Citations/CitationPseudonyms.cs"] = (2,
+                "Whether a field contact or a warrant goes with a citation that leaves an incident with pseudonyms: whether there is anything to check."),
 
             // Prints and exports.
+            ["Interfaces/Suggestions/SuggestionScope.cs"] = (1,
+                "Whether a suggestion still waits (roadmap 1G.0 PR 5b): a report started from its call, or the report it is for, stands. The queue's count of those withheld is of the ones that wait."),
+            ["Interfaces/Suggestions/RejectOrUndoSuggestion.cs"] = (8,
+                "Whether anything was added to a draft since an accept made it (roadmap 1G.0 PR 5b, D16): the undo is refused, without saying what."),
             ["Printing/Export/ExportListCommands.cs"] = (3,
                 "A linked arrest's incident, a name's birth date, an incident's date: JUVENILE marks and withheld cells."),
-            ["Printing/PrintPseudonyms.cs"] = (7,
-                "Pseudonyms in force and the victims' names, births, phones and streets: the terms a print replaces, with the "
-                + "pseudonym shown only on incidents the reader sees."),
+            ["Printing/NondisclosureMarking.cs"] = (3,
+                "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
+                + "and which law; nothing for a reader who may not see such records."),
+            ["Printing/PrintPseudonyms.cs"] = (12,
+                "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
+                + "records and field contacts have them, and the incidents a field contact's own links, arrests, citations and cases lead to: the terms a "
+                + "print or screen replaces, with the pseudonym shown only on incidents the reader sees; the copies a linked arrest or citation made of "
+                + "somebody a row names by the record alone, to tell whether they are one of the victims; and which places are named or "
+                + "described in typed text, where the victims' names are replaced."),
+            ["Printing/VictimVehicles.cs"] = (12,
+                "The vehicles any record ties to a victim with a pseudonym, the role Victim Vehicle on a report they are a victim on among them, and "
+                + "their plates, VINs and owner-applied numbers: which rows show a "
+                + "vehicle without its numbers and the terms replaced in text (the owner's ruling of 23 December 2026, 1.17); and the plates and VINs of any "
+                + "vehicle on a report, which its release copies withhold (the ruling of 24 December 2026, 1.19); none is shown."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
-            ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (4, "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name."),
+            ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (6,
+                "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name. An "
+                + "incident's location id, to tell a victim's home, which is withheld."),
             ["Reports/Outputs/ExportJuveniles.cs"] = (6, "NIBRS ages, birth dates and victims' ages: the juvenile and child ids whose rows are withheld or marked."),
 
             // Protection orders and warrants.
@@ -213,15 +362,27 @@ public sealed class ReadToDecideCoverageTests
             ["Warrants/Queries/WarrantQueries.cs"] = (2, "Deceased subjects leave the worklist; merged names widen a search that WhereVisibleTo then filters."),
             ["Warrants/WarrantPresenter.cs"] = (3, "Deceased, the names of missing NCIC fields (to name readers) and whether a service needs review."),
             ["Warrants/WarrantRules.cs"] = (2, "The subject's birth date (juvenile) and death date (an advisory)."),
+            ["Warrants/WarrantPseudonyms.cs"] = (1,
+                "The warrants that go with an arrest or a citation that leaves an incident with pseudonyms (roadmap 1.27), whose versions move with it or which refuse it "
+                + "without being named."),
+            ["ProtectionOrders/ProtectionOrderPseudonyms.cs"] = (1, "The same of the protection orders that go with such an arrest."),
+            ["Common/Locks/GetLockTakeoverNotice/GetLockTakeoverNoticeHandler.cs"] = (2,
+                "Whom the warrant or the protection order names whose lock was taken over, and what it goes with: what is replaced in the reason its last holder is told (roadmap 1.27)."),
 
             // Release (roadmap 1.19) and victim pseudonyms (1.27).
-            ["Release/Copies/IncidentReleaseBuilder.cs"] = (12,
-                "Ages, roles, pseudonyms and identifiers of everyone on the incident and its linked records: the juvenile refusal, "
-                + "the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
+            ["Release/Copies/IncidentReleaseBuilder.cs"] = (17,
+                "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records, and the plates and VINs of the "
+                + "vehicles on it, on them and on its field contacts (the owner's ruling of 24 December 2026, 1.19): the "
+                + "refusals, the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
+            ["Release/Pseudonyms/CorrectedCopies.cs"] = (5,
+                "Whom an arrest or a citation that names a victim with a pseudonym was made of before, and what the agency's records say of the two (names, dates of "
+                + "birth, numbers): whether its copy of the person is somebody else's or the victim's. No value goes out."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
-            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (7, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name."),
-            ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (3, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12)."),
-            ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (10, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name; and the field contacts and the warrants linked to an incident, to its arrests or citations or to its case, whose versions move with its pseudonyms."),
+            ["Release/Pseudonyms/ScreenPseudonyms.Naming.cs"] = (1, "The number of a report that a warrant or a protection order does not say it goes with: withheld where somebody typed it on either (1.27)."),
+            ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (5, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12), and which pseudonyms withhold a protected name's files (1.8, D12 b)."),
+            ["Release/Pseudonyms/ScreenPseudonyms.PlaceNames.cs"] = (18, "Merge links, where the protected people's addresses and records are (ids of locations), and their names: which of a place's names are left out of a screen, a list and a search, and what of its other words is replaced (1.12), and whether the audit row keeps what a holder typed. And where a person on a report, a field contact, an arrest or a citation lives, or which places a copy of their address says, with those places' names: the same for that copy, which the caller is shown."),
+            ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused; and whether the name is an organization, which holds none."),
             ["Release/Requests/ReleaseRequestCommands.cs"] = (1, "Whether issued copies withheld under a ruling, and how much: the close is decided or refused."),
             ["Release/Requests/ReleaseRequestQueries.cs"] = (1, "Whether an issued copy withholds under an exception that needs a ruling: a warning."),
 

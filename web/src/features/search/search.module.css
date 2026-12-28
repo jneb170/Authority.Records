@@ -110,6 +110,16 @@
   font-style: italic;
 }
 
+/* An organization that closed (roadmap 1.13, D5): still listed, after the open ones, in the row's own colour. */
+.closed {
+  color: var(--color-text);
+}
+
+/* The organizations' type filter in their own view (1.14 PR 6). */
+.filter {
+  max-width: 22rem;
+}
+
 .empty {
   display: flex;
   flex-direction: column;

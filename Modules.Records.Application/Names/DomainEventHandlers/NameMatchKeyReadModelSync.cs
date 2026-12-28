@@ -105,7 +105,8 @@ internal static class NameMatchKeyReadModelSync
             db.Detach(key);
     }
 
-    private static bool SameKeys(IReadOnlyCollection<NameMatchKeyReadModel> a, IReadOnlyCollection<NameMatchKeyReadModel> b) =>
+    /// <summary>Whether two sets of a name's keys say the same, whatever their row ids.</summary>
+    internal static bool SameKeys(IReadOnlyCollection<NameMatchKeyReadModel> a, IReadOnlyCollection<NameMatchKeyReadModel> b) =>
         a.Count == b.Count && a.Select(k => k.Signature()).ToHashSet().SetEquals(b.Select(k => k.Signature()));
 }
 

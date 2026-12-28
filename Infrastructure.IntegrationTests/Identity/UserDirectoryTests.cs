@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Tests.Roles;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
@@ -34,7 +35,10 @@ public sealed class UserDirectoryTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        services.AddSingleton<IUserOrganization>(new AgencyDays());
+        services.AddSingleton<IAgencyRolePermissions, DefaultRolesAlone>();
         services.AddScoped<IUserDirectory, UserDirectory>();
+        services.AddScoped<IRecordsCustodians, RecordsCustodians>();
         _provider = services.BuildServiceProvider();
 
         using var scope = _provider.CreateScope();
@@ -89,6 +93,34 @@ public sealed class UserDirectoryTests : IDisposable
         Assert.All(users, u => Assert.Equal(Jurisdiction, u.JurisdictionId));
     }
 
+    /// <summary>3.3, B2: a custodian of records is an active account of the agency in the role; the demo's shared account is none.</summary>
+    [Fact]
+    public async Task The_custodians_of_records_are_the_agencys_active_accounts_in_the_role()
+    {
+        async Task<int> CountAsync(Guid jurisdiction, Guid agency)
+        {
+            using var scope = _provider.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IRecordsCustodians>().CountAsync(jurisdiction, agency);
+        }
+        await CreateUserAsync("Demo", "User", RoleNames.CustodianOfRecords, DemoUserMatching.DefaultDemoEmail);
+        await CreateUserAsync("Pat", "Lee", RoleNames.Records, "pat.lee@example.com");
+        await CreateUserAsync("Kim", "Vale", RoleNames.CustodianOfRecords, "kim.vale@example.com", homeAgency: Guid.NewGuid());
+        Assert.Equal(0, await CountAsync(Jurisdiction, Agency));
+
+        var custodian = await CreateUserAsync("Jo", "Reyes", RoleNames.CustodianOfRecords, "jo.reyes@example.com");
+        Assert.Equal(1, await CountAsync(Jurisdiction, Agency));
+        Assert.Equal(0, await CountAsync(Guid.NewGuid(), Agency));
+        Assert.Equal(0, await CountAsync(Jurisdiction, Guid.Empty));
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            (await db.Users.SingleAsync(u => u.Id == custodian.ToString())).IsActive = false;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(0, await CountAsync(Jurisdiction, Agency));
+    }
+
     private async Task<Guid> CreateUserAsync(string first, string last, string role, string email, Guid? homeAgency = null)
     {
         using var scope = _provider.CreateScope();
@@ -105,6 +137,42 @@ public sealed class UserDirectoryTests : IDisposable
         Assert.True(created.Succeeded, string.Join("; ", created.Errors.Select(e => e.Description)));
         await users.AddToRoleAsync(user, role);
         return Guid.Parse(user.Id);
+    }
+
+    [Fact]
+    public async Task Each_user_is_listed_with_the_roles_they_hold_in_the_agency()
+    {
+        // Roadmap 1.3R, R12: as IUserAgencyRoles answers, so a retired role is not among them, for a member as for a home agency.
+        var clerk = await CreateUserAsync("Rae", "Clerk", RoleNames.Records, "rae@example.com");
+        var evidence = await CreateUserAsync("Eve", "Tech", DefaultRolesAlone.Retired, "eve@example.com");
+        var member = await CreateUserAsync("Moe", "Member", RoleNames.Officer, "moe@example.com", homeAgency: Guid.NewGuid());
+        using (var write = _provider.CreateScope())
+        {
+            var db = write.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.UserAgencies.Add(ApplicationUserAgency.Create(member.ToString(), Agency));
+            await db.SaveChangesAsync();
+        }
+
+        using var scope = _provider.CreateScope();
+        var users = await scope.ServiceProvider.GetRequiredService<IUserDirectory>().GetAgencyUsersAsync(Agency);
+
+        Assert.Equal([RoleNames.Records], users.Single(u => u.UserId == clerk).Roles);
+        Assert.Empty(users.Single(u => u.UserId == evidence).Roles);
+        Assert.Equal([RoleNames.Officer], users.Single(u => u.UserId == member).Roles);
+    }
+
+    /// <summary>Every agency holds the default roles, less one it retired.</summary>
+    private sealed class DefaultRolesAlone : IAgencyRolePermissions
+    {
+        public const string Retired = RoleNames.EvidenceTechnician;
+
+        public IReadOnlyList<string> ActiveRoles(Guid agencyId) => [.. RoleNames.Agency.Where(r => r != Retired)];
+
+        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => RolePermissions.IsGranted(permission, isInRole);
+
+        public void Invalidate(Guid agencyId) { }
     }
 
     public void Dispose()

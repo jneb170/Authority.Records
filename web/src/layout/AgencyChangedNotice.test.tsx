@@ -56,6 +56,7 @@ function sessionIn(agency: typeof first): CurrentUser {
     displayName: 'Pat Officer',
     permissions: [],
     roles: [],
+    roleNames: [],
     isDemoUser: false,
     switchedOffModules: [],
     agencyId: agency.id,
@@ -169,11 +170,11 @@ async function typeACorrection() {
 }
 
 describe('a tab that hears another tab switched (D17)', () => {
-  it('starts afresh at /app/ when it is not editing, with nothing cached', () => {
+  it('starts afresh at the user’s start when it is not editing, with nothing cached', () => {
     mount();
     anotherTabSwitched();
     expect(client.clear).toHaveBeenCalled();
-    expect(activeAgency.page.load).toHaveBeenCalledWith('/app/');
+    expect(activeAgency.page.load).toHaveBeenCalledWith('/app/start');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -225,7 +226,7 @@ describe('a tab that hears another tab switched (D17)', () => {
     await user.click(within(notice).getByRole('button', { name: 'Discard and continue in Second PD' }));
     expect(switches).toEqual([]);
     expect(client.clear).toHaveBeenCalled();
-    expect(activeAgency.page.load).toHaveBeenCalledWith('/app/');
+    expect(activeAgency.page.load).toHaveBeenCalledWith('/app/start');
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -340,6 +341,62 @@ describe('a tab that learns late (D17)', () => {
     });
     act(() => sessionEvents.reportProblem(new ApiProblem(409, { status: 409, code: 'agency-changed' }), '/api/v1/x'));
     expect(await screen.findByRole('alertdialog', { name: 'Your session is now working in Second PD' })).toBeVisible();
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+  });
+
+  it('refuses a switch while the page shows something once', async () => {
+    function Once() {
+      activeAgency.useShownOnce();
+      return null;
+    }
+    render(<Once />);
+    await expect(activeAgency.switchAgency(client, second.id)).rejects.toThrow('shows something only once');
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+  });
+
+  it('says what Discard loses when it also shows something once', async () => {
+    function Once() {
+      activeAgency.useShownOnce();
+      return null;
+    }
+    mount();
+    render(<Once />);
+    act(() => {
+      stopEditing = lockEvents.holdWhileEditing('/api/v1/incidents/1', async () => undefined);
+    });
+    anotherTabSwitched();
+    const notice = await screen.findByRole('alertdialog', { name: 'Your session is now working in Second PD' });
+    expect(notice).toHaveTextContent('which discarding loses');
+  });
+
+  it('waits, asking nothing, while the page shows something once, and starts afresh where the user goes next', () => {
+    function Once() {
+      activeAgency.useShownOnce();
+      return <p>Harbor-Lantern-Quiet-42</p>;
+    }
+    const page = render(<Once />);
+    anotherTabSwitched();
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+    expect(client.clear).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    page.unmount();
+    expect(client.clear).toHaveBeenCalledTimes(1);
+    expect(activeAgency.page.load).toHaveBeenCalledExactlyOnceWith(window.location.href);
+  });
+
+  it('does not start afresh after something shown once when the session is back, or never moved', () => {
+    function Once() {
+      activeAgency.useShownOnce();
+      return null;
+    }
+    render(<Once />).unmount();
+    expect(activeAgency.page.load).not.toHaveBeenCalled();
+
+    const page = render(<Once />);
+    anotherTabSwitched();
+    act(() => activeAgency.followAgencyRestored(client));
+    page.unmount();
     expect(activeAgency.page.load).not.toHaveBeenCalled();
   });
 

@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+
 namespace Modules.Records.Application.Abstractions.Audit;
 
 /// <summary>
@@ -26,6 +28,12 @@ public static class AuditSubjects
     public const string Charge = "Charge";
     public const string User = "User";
     public const string Role = "Role";
+
+    /// <summary>
+    /// A role assigned to somebody for dates (roadmap 1.3R PR 5b), by its id: what a request on the assignment alone is about, which is
+    /// all that the row of a refused one can say. What changed is in the account's own rows.
+    /// </summary>
+    public const string RoleAssignment = "RoleAssignment";
 
     /// <summary>An item in the property index (roadmap 1.10).</summary>
     public const string PropertyItem = "PropertyItem";
@@ -66,6 +74,12 @@ public static class AuditSubjects
     /// <summary>A warrant (roadmap 1.16), by its id or record number.</summary>
     public const string Warrant = "Warrant";
 
+    /// <summary>A field contact (roadmap 1.17), by its id or record number: the record type its change rows carry.</summary>
+    public const string FieldContact = RestrictableRecordTypes.FieldContact;
+
+    /// <summary>A disposal of expired field contacts (roadmap 1.17, D20), by its id: the record type its change rows carry.</summary>
+    public const string FieldContactDisposal = "FieldContactDisposal";
+
     /// <summary>An agency, by its id: what an administration call on agencies is about.</summary>
     public const string Agency = "Agency";
 
@@ -99,6 +113,27 @@ public static class AuditSubjects
     /// <summary>An evidence item (roadmap 1.11), by its id: the record type its change rows carry.</summary>
     public const string EvidenceItem = "EvidenceItem";
 
+    /// <summary>An evidence storage location (roadmap 1.11, D10), by its id: the record type its change rows carry.</summary>
+    public const string EvidenceLocation = "EvidenceLocation";
+
+    /// <summary>An inventory or audit of the agency's evidence (roadmap 1.11, D19), by its id: the record type its change rows carry.</summary>
+    public const string EvidenceInventory = "EvidenceInventory";
+
+    /// <summary>
+    /// A recording in another system that an incident names (roadmap 1.11, D22), by its id: the record type its change rows carry,
+    /// with the incident in their payload. A request names the incident.
+    /// </summary>
+    public const string DigitalEvidenceReference = "DigitalEvidenceReference";
+
+    /// <summary>
+    /// A hold someone placed on evidence, or the release of a hold (roadmap 1.11, D11), by its id: the record type their change rows
+    /// carry, with the item or the report in their payload.
+    /// </summary>
+    public const string EvidenceHold = "EvidenceHold";
+
+    /// <summary>A request to dispose of evidence, or to keep it (roadmap 1.11, D14), by its id.</summary>
+    public const string EvidenceDisposition = "EvidenceDisposition";
+
     /// <summary>
     /// A file on a record (roadmap 1.8, D21), by its id: what a request on the attachment alone is about, and the record type
     /// its change rows carry. <c>AuditRecordStamp</c> and the audit viewer resolve it to the record it is on (D34), a case's to
@@ -106,18 +141,48 @@ public static class AuditSubjects
     /// </summary>
     public const string Attachment = "Attachment";
 
+    /// <summary>A call for service from dispatch (roadmap 1G.0, D11), by its id.</summary>
+    public const string CallForService = "CallForService";
+
+    /// <summary>
+    /// One agency's hazard note on a place (roadmap 1.12, D17), by its id: the record type its change rows carry, with the location in their
+    /// payload. A request names the location, so this is not in <see cref="All"/>.
+    /// </summary>
+    public const string PremiseNote = "PremiseNote";
+
+    /// <summary>An entry of the audit trail itself: what a <see cref="IntegrityActions.Redaction"/> row is about.</summary>
+    public const string AuditEntry = "AuditEntry";
+
+    /// <summary>
+    /// What a list's or an export's row says beside the records it names (roadmap 1.20): a court had sealed this record, or the one that a record
+    /// on the list is a part of, when the list was read (<see cref="ReadModels.AuditLogReadModel.MarkSealed"/>). A mark for the audit viewer and
+    /// no record of its own, so it is not in <see cref="All"/>: no request names one, and nothing is found by it.
+    /// </summary>
+    public const string SealedRecord = "SealedRecord";
+
+    /// <summary>A suggestion an outside system's message made (roadmap 1G.0, D14), by its id.</summary>
+    public const string InterfaceSuggestion = "InterfaceSuggestion";
+
+    /// <summary>A message received from an outside system (roadmap 1G.0, D8), by its id.</summary>
+    public const string InterfaceMessage = "InterfaceMessage";
+
     /// <summary>An item of an agency's picklist, by its id: the record type its change rows carry, "Picklist" (1.25 PR 14).</summary>
     public const string PicklistItem = "Picklist";
 
     /// <summary>A pair of the jurisdiction's nickname table, by its id: the record type its change rows carry, "Nickname" (1.25 PR 14).</summary>
     public const string NameNickname = "Nickname";
 
+    /// <summary>A line of an agency's list for finding a charge, by its id: a shorthand, or a charge moved up (post-MVP item 11).</summary>
+    public const string ChargeSearchEntry = "ChargeSearchEntry";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
-        CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
+        Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role, RoleAssignment,
+        CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant, FieldContact,
+        FieldContactDisposal,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
-        NibrsSubmission, EvidenceItem, PicklistItem, NameNickname, Attachment,
+        NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, EvidenceHold, EvidenceDisposition, PicklistItem, NameNickname, Attachment,
+        CallForService, InterfaceSuggestion, InterfaceMessage, ChargeSearchEntry,
     };
 
     /// <summary>
@@ -184,6 +249,9 @@ public interface IAuditSubjectSource
 public interface IAuditSubjects
 {
     IEnumerable<AuditSubject> GetAuditSubjects();
+
+    /// <summary>Whether the row says how many it named. False where the response names none on purpose and "0 results" would be untrue.</summary>
+    bool SaysHowMany() => true;
 }
 
 /// <summary>Implemented by an item a search or list returns, so the records a search returned are recorded (D12).</summary>

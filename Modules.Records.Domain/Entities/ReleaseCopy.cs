@@ -34,7 +34,12 @@ public enum ReleaseProtection
 /// <summary>What the domain needs to know about one element to accept a decision on it.</summary>
 /// <param name="Fingerprint">A hash of the element's content now (included content only is ever stored).</param>
 /// <param name="ConfirmationKey">For <see cref="ReleaseProtection.NeedsAgeConfirmation"/>, the person; for a location, the element itself.</param>
-public sealed record ReleaseElementFacts(string Key, ReleaseProtection Protection, bool IsFreeText, int TextLength, string Fingerprint, string? ConfirmationKey);
+/// <param name="WithheldUnder">
+/// For <see cref="ReleaseProtection.Withheld"/>, the system reason's code when it is not a protected person's (an order of
+/// nondisclosure, 3.3 D26); null for theirs.
+/// </param>
+public sealed record ReleaseElementFacts(
+    string Key, ReleaseProtection Protection, bool IsFreeText, int TextLength, string Fingerprint, string? ConfirmationKey, string? WithheldUnder = null);
 
 /// <summary>A span the clerk withholds in a free text, as stored.</summary>
 public sealed record ReleaseClerkSpan(int Start, int Length, string ReasonCode);
@@ -321,7 +326,7 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
             else if (input.Decision == ReleaseCopies.Withheld)
             {
                 reason = facts.Protection == ReleaseProtection.Withheld
-                    ? ReleaseReasons.ProtectedFor(state)
+                    ? ReleaseReasons.SystemFor(state, facts.WithheldUnder)
                     : ReleaseReasons.Find(state, input.ReasonCode) is { IsSystem: false } chosen
                         ? chosen
                         : throw new DomainException("release.reason", "Choose a reason for withholding this item.");
@@ -360,7 +365,7 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         foreach (var facts in elements.Values.Where(f => f.Protection == ReleaseProtection.Withheld))
         {
             var decision = _decisions.FirstOrDefault(d => d.ElementKey == facts.Key);
-            var protectedReason = ReleaseReasons.ProtectedFor(state);
+            var protectedReason = ReleaseReasons.SystemFor(state, facts.WithheldUnder);
             if (decision is { IsIncluded: false } && decision.ReasonCode == protectedReason.Code)
                 continue;
             if (decision is null)
@@ -370,6 +375,9 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
             }
             decision.Set(ReleaseCopies.Withheld, protectedReason, null, reviewed: false, null, null, byUserId, nowUtc);
         }
+
+        // What an order of nondisclosure no longer withholds is the clerk's to decide again: nobody chose that reason.
+        _decisions.RemoveAll(d => elements.TryGetValue(d.ElementKey, out var facts) && WithholdingLapsed(d, facts, state));
 
         // A decision on an element this caller cannot read (the element is Unreadable, or it sits in a section shown to
         // them as one Unreadable element) is left as it is: the issue rebuilds the elements with the issuer's
@@ -389,6 +397,14 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
             || decision.Fingerprint != facts.Fingerprint
             || (facts.IsFreeText && !decision.Reviewed)
             || (facts.Protection is ReleaseProtection.NeedsAgeConfirmation or ReleaseProtection.NeedsLocationConfirmation && !IsConfirmed(facts)));
+
+    /// <summary>
+    /// An element withheld under an order of nondisclosure that no longer covers it (3.3 D26): it is to be decided again, since the
+    /// law it cites does not apply. Unknown for an element the caller cannot read.
+    /// </summary>
+    public static bool WithholdingLapsed(ReleaseCopyDecision decision, ReleaseElementFacts facts, StateProfile state) =>
+        !decision.IsIncluded && decision.ReasonCode == ReleaseReasons.NondisclosureFor(state).Code
+        && facts.Protection is not (ReleaseProtection.Withheld or ReleaseProtection.Unreadable);
 
     private static bool HiddenBySection(string key, IReadOnlyDictionary<string, ReleaseElementFacts> elements) =>
         ReleaseCopies.SectionOf(key) is { } section
@@ -414,7 +430,6 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         ArgumentNullException.ThrowIfNull(elements);
         ArgumentNullException.ThrowIfNull(requiredAgeConfirmations);
         ArgumentNullException.ThrowIfNull(state);
-        var protectedCode = ReleaseReasons.ProtectedFor(state).Code;
         foreach (var facts in elements.Values)
         {
             if (facts.Protection == ReleaseProtection.Unreadable)
@@ -423,7 +438,8 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
                 throw new DomainException("release.undecided", "Every item must be included or withheld before the copy is issued.");
             if (InclusionLapsed(decision, facts)
                 // Now protected, but withheld under the clerk's own reason: it would be listed by its label (D17).
-                || (facts.Protection == ReleaseProtection.Withheld && decision.ReasonCode != protectedCode)
+                || (facts.Protection == ReleaseProtection.Withheld && decision.ReasonCode != ReleaseReasons.SystemFor(state, facts.WithheldUnder).Code)
+                || WithholdingLapsed(decision, facts, state)
                 // A reason the agency's state no longer has (the state was changed since): it would cite another state's law.
                 || (!decision.IsIncluded && ReleaseReasons.Find(state, decision.ReasonCode) is null)
                 || decision.ClerkSpans().Any(s => ReleaseReasons.Find(state, s.ReasonCode) is null))

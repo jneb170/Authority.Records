@@ -2,7 +2,7 @@
 
 A records management system (RMS) for law-enforcement agencies: incident reports, arrests and citations, plus the people and places connected to them.
 
-**Live demo:** <https://authorityrecords.dev>. Click **Explore the live demo** to sign in as a supervisor at a fictional agency. No account is needed, and every person, address and record in the demo is made up.
+**Live demo:** <https://authorityrecords.dev>. Choose a role (supervisor, patrol officer or records clerk) and click **Explore the live demo** to enter a fictional agency. No account is needed, and every person, address and record in the demo is made up.
 
 ## What it does
 
@@ -17,8 +17,8 @@ A records management system (RMS) for law-enforcement agencies: incident reports
 ## Architecture
 
 ```
-Browser ──(Blazor Server circuit)──▶ Modules.Records.UI
-                                      │  thin scoped services
+Browser ──(React app and /api/v1)──▶ Modules.Records.UI
+                                      │  thin endpoints
                                       ▼
                                  MediatR pipeline ── validation, demo rate limits
                                       │
@@ -35,13 +35,13 @@ Browser ──(Blazor Server circuit)──▶ Modules.Records.UI
 - **Domain-driven design.** Aggregates (`Incident`, `Arrest`, `Citation`, `Name`, `Location`) are created through factories and protect their own invariants: lifecycle transitions, lock ownership, soft delete and optimistic concurrency. They raise domain events for every change.
 - **CQRS with MediatR.** Every use case is a `record` request with a co-located handler and FluentValidation validator. Cross-cutting concerns such as validation and abuse limits are pipeline behaviors.
 - **Transactional outbox and read models.** `SaveChangesAsync` writes domain events to an outbox in the same transaction and dispatches them in-process, so projections update immediately. Background services retry failures and can rebuild projections from scratch.
-- **The Blazor UI calls MediatR directly, not an HTTP API.** An authenticated HTTP API under `/api/v1` (roadmap 1.25) sends the same MediatR requests for other clients. Each handler gets its own transient `DbContext` to stay safe across concurrent circuit events.
+- **One pipeline.** The React front end (`web/`) works through the authenticated HTTP API under `/api/v1`, whose endpoints send MediatR requests, so permissions, validation and lifecycle rules apply in one place; a few administration pages that are not yet ported send those requests in-process. Each handler gets its own transient `DbContext`.
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) is the map of the components; it names the file under `Documents/architecture/` (or the skill reference) that holds each area's detail.
 
 ## Tech stack
 
-.NET 10 · Blazor Server (Razor Components, Interactive Server) · EF Core (PostgreSQL; in-memory SQLite for the tests) · ASP.NET Core Identity · MediatR · FluentValidation · QuestPDF · xUnit · Docker · Caddy · AWS Lightsail · GitHub Actions
+C# · .NET 10 · ASP.NET Core · React · TypeScript · PostgreSQL · EF Core · REST API + OpenAPI · CQRS (MediatR) · Domain-driven design · FluentValidation · ASP.NET Core Identity · QuestPDF · xUnit · Vitest · Playwright · Docker · Caddy · AWS Lightsail · GitHub Actions
 
 ## Running locally
 
@@ -107,4 +107,4 @@ Every push to `master` builds and tests the solution, unless the same tree alrea
 
 ## About the demo
 
-Each "Explore the live demo" click signs in a separate visitor account (for example "Demo Visitor 4821", a Supervisor at the demo agency), so record locking, the audit trail and create quotas are per visitor. Open a record in two browsers and press Modify in both to see locking. Each visitor can create 30 records per hour, all visitors together 600 per hour (records made by Admins and the seeder don't count), and a save is capped at 64 KB, so the demo can't be used to fill the server. Visitor accounts are deleted after 14 days and can't change their password. Demo data is seeded once per agency by [`DemoDataset`](Modules.Records.UI/Demo/DemoDataset.cs). It goes through the same MediatR commands a user would trigger, so it passes the same validation, domain rules and projections.
+Each "Explore the live demo" click signs in a separate visitor account (for example "Demo Visitor 4821", a supervisor at the demo agency, or "Demo Officer 4821" for a patrol officer), so record locking, the audit trail and create quotas are per visitor. Open a record in two browsers and press Modify in both to see locking. Each visitor can create 30 records per hour, all visitors together 600 per hour (records made by Admins and the seeder don't count), and a save is capped at 64 KB, so the demo can't be used to fill the server. Visitor accounts are deleted after 14 days and can't change their password. Demo data is seeded once per agency by [`DemoDataset`](Modules.Records.UI/Demo/DemoDataset.cs). It goes through the same MediatR commands a user would trigger, so it passes the same validation, domain rules and projections.

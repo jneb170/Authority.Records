@@ -4,7 +4,9 @@ using Modules.Records.Application.Cases.DomainEventHandlers;
 using Modules.Records.Application.Citations.DomainEventHandlers;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.FieldContacts.DomainEventHandlers;
 using Modules.Records.Application.Incidents.DomainEventHandlers;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Involvements.DomainEventHandlers;
 using Modules.Records.Application.Locations.DomainEventHandlers;
 using Modules.Records.Application.Mugshots.DomainEventHandlers;
@@ -14,6 +16,7 @@ using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Organization.DomainEventHandlers;
 using Modules.Records.Application.PropertyItems.DomainEventHandlers;
 using Modules.Records.Application.Vehicles.DomainEventHandlers;
+using Modules.Records.Application.WorkNotices;
 using Modules.Records.Domain.DomainEvents;
 using Shared.Infrastructure.Persistence;
 
@@ -73,6 +76,10 @@ public sealed class DomainEventHandlerScopeTests
             "NameMatchKeyReadModelSync: the name (no agency filter) and the jurisdiction's identifier types, read by jurisdiction.",
         [typeof(InvolvementProjectionHandler)] =
             "InvolvementReadModelSync: the involvement past the soft-delete and agency filters.",
+        [typeof(FieldContactProjectionHandler)] =
+            "FieldContactReadModelSync: the contact past the soft-delete and agency filters; its row by id.",
+        [typeof(InterfaceRecordDueHandler)] =
+            "The arrest's agency's live connections and rules, and the send states, all read past the agency filter, by the arrest's own agency; the jurisdiction's stays on.",
         [typeof(PropertyItemProjectionHandler)] =
             "PropertyItemReadModelSync: the item and its row with every filter off, by id.",
         [typeof(VehicleProjectionHandler)] =
@@ -88,8 +95,14 @@ public sealed class DomainEventHandlerScopeTests
             + "with its links, charges, snapshots, location and case activity likewise, and its agency's settings read by "
             + "agency; the fact rows past the agency filter. The fan-outs read the record, charge or location past the agency "
             + "filter (a relabelled street direction or type: the jurisdiction's locations using it) and only add queue rows.",
+        [typeof(Modules.Records.Application.Geofile.DomainEventHandlers.AreaAssignmentProjectionHandler)] =
+            "The location past the soft-delete filter (no agency filter) and whether any agency has a version in use, past the agency filter; "
+            + "it only adds a queue row, which names the jurisdiction and no agency.",
         [typeof(Modules.Records.Application.Organization.OrganizationScopeChangedHandler)] =
             "Reads nothing: it drops the event's own agency's cached structure (by the agency the event names), whoever saved it.",
+        [typeof(WorkNoticeHandler)] =
+            "The report, arrest, field contact, case, task and officers of record past the agency filter; a supplement's link has none; "
+            + "the notices it writes and settles past it too, each in its record's own agency.",
     };
 
     private static readonly Dictionary<Type, string> AsksForDelivery = new()

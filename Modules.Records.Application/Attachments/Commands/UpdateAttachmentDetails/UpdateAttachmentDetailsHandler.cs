@@ -33,6 +33,6 @@ public sealed class UpdateAttachmentDetailsHandler(
             tenant.GetUserId());
         await db.SaveChangesAsync(cancellationToken);
 
-        return (await AttachmentReads.ToDtosAsync([attachment], withholding, users, cancellationToken))[0];
+        return (await AttachmentReads.ToDtosAsync(db, currentUser, [attachment], withholding, users, cancellationToken))[0];
     }
 }

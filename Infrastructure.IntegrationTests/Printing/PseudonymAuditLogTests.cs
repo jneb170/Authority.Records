@@ -1,8 +1,14 @@
+using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
+using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
@@ -90,7 +96,7 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
             Assert.DoesNotContain(await RowsAsync(row.Message), r => r.Id == row.Id);
     }
 
-    /// <summary>The rows a holder reads that name the victim, other than the name record's own (its page keeps the true name).</summary>
+    /// <summary>The rows a holder reads that name the victim, other than the name record's own (<see cref="ProtectedNameAuditLogTests"/>).</summary>
     private async Task<IReadOnlyList<AuditLogEntryDto>> NamingRowsAsync()
     {
         var (_, _, held) = Acting;
@@ -125,9 +131,8 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
             Assert.Equal(row.RecordNumber, shown.RecordNumber);
             Assert.Equal(row.NavigationUrl, shown.NavigationUrl);
         }
-        // No row but the name record's own shows the true name.
-        Assert.DoesNotContain(rows.Values, r => r.RecordType != "Name" && ShowsTrueName(r));
-        Assert.Contains(rows.Values, r => r.RecordType == "Name" && r.AggregateId == report.VictimNameId && ShowsTrueName(r));
+        // No row shows the true name, the name record's own included.
+        Assert.DoesNotContain(rows.Values, ShowsTrueName);
 
         // A search never finds a withheld row by its text: by its own message, the one text searched since roadmap 1.4 PR 6b2
         // (the true name, in the payloads, was searched before).
@@ -154,6 +159,42 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         Assert.All(searches, r => Assert.False(ShowsTrueName(rows[r.Id])));
         foreach (var text in new[] { Surname, "Alma Pseudovictim" })
             Assert.DoesNotContain(await RowsAsync(text), r => searches.Any(s => s.Id == r.Id));
+    }
+
+    /// <summary>
+    /// The arrest's own rows keep their text (the rulings of 7 December), but for why an approved report was changed or its lock taken over,
+    /// which its screens show under the incident's pseudonyms since the owner's ruling of 24 December. What a reviewer wrote is on no row, a
+    /// refused attempt's included, so those read as before.
+    /// </summary>
+    [Fact]
+    public async Task Why_an_arrest_report_was_changed_is_withheld_as_its_screens_hide_it()
+    {
+        var report = await ReportAsync();
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == report.ArrestId).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.Status, RecordStatus.Open).SetProperty(a => a.ReviewStatus, ReviewStatuses.Approved));
+        await Send(new StartArrestAmendmentCommand(report.ArrestId, "Alma Pseudovictim called with a correction."));
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Supervisor, Holder);
+        await Send(new TakeOverArrestLockCommand(report.ArrestId, "Alma Pseudovictim is waiting."));
+        await Send(new ReleaseArrestLockCommand(report.ArrestId));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new ReturnArrestReportCommand(report.ArrestId, Guid.NewGuid(), "Ask Alma Pseudovictim.")));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new ApproveArrestReportCommand(report.ArrestId, Guid.NewGuid(), "Alma Pseudovictim was asked.")));
+        ActAs(UserA, AgencyA);
+
+        var typed = (await RowsAsync()).Where(r => r.AggregateId == report.ArrestId && AuditLogPseudonyms.ArrestReviewRows.Contains(r.EventType)).ToList();
+        // The amendment, the takeover and the amendment it opened.
+        Assert.Equal(3, typed.Count);
+        Assert.All(typed, r => Assert.True(ShowsTrueName(r), r.EventType));
+        ActInRole(RoleNames.Command);
+        var rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(typed, r => Assert.True(rows[r.Id].VictimPseudonymWithheld, r.EventType));
+        Assert.DoesNotContain(rows.Values, ShowsTrueName);
+        await NeverFoundByTheirMessageAsync(typed);
+        // The rest of the arrest's own rows read in full, the refused decisions' among them.
+        foreach (var refused in new[] { nameof(ReturnArrestReportCommand), nameof(ApproveArrestReportCommand) })
+            Assert.False(Assert.Single(rows.Values, r => r.AggregateId == report.ArrestId && r.EventType == refused).VictimPseudonymWithheld, refused);
+        Assert.Contains(rows.Values, r => r.AggregateId == report.ArrestId && !r.VictimPseudonymWithheld && r.RecordType == "Arrest");
     }
 
     [Fact]
@@ -230,6 +271,30 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld, $"{r.RecordType} {r.ActionType}"));
     }
 
+    /// <summary>
+    /// The viewer of every jurisdiction goes by each agency's own settings. Read as the settings of an agency of the
+    /// reader's jurisdiction they would be unknown, and so Texas's: always on.
+    /// </summary>
+    [Fact]
+    public async Task A_reader_of_another_jurisdiction_goes_by_the_agencys_own_setting()
+    {
+        await ReportAsync();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        Assert.False(await MayHideAsync());
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On));
+        Assert.True(await MayHideAsync());
+
+        async Task<bool> MayHideAsync()
+        {
+            using var scope = Provider.CreateScope();
+            await using var db = new SqliteTestAppDbContext(
+                scope.ServiceProvider.GetRequiredService<DbContextOptions<SqliteTestAppDbContext>>(),
+                new TestTenantProvider(Guid.NewGuid()), new TestDomainEventDispatcher());
+            return (await AuditLogPseudonyms.ForAsync(db, ((IApplicationDbContext)db).Access, user: null, jurisdictionId: null, ownAgency: true, CancellationToken.None)).MayHide;
+        }
+    }
+
     [Fact]
     public async Task The_super_users_viewer_with_no_agency_withholds_the_same_rows()
     {
@@ -241,6 +306,6 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         var rows = (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items.ToDictionary(r => r.Id);
         Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld || rows[r.Id].RecordRestricted,
             $"{r.RecordType} {r.ActionType}"));
-        Assert.DoesNotContain(rows.Values, r => r.RecordType != "Name" && ShowsTrueName(r));
+        Assert.DoesNotContain(rows.Values, ShowsTrueName);
     }
 }

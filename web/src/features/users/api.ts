@@ -22,6 +22,7 @@ export const userKeys = {
   all: ['user-admin'] as const,
   list: (page: number, size: number) => ['user-admin', 'list', page, size] as const,
   options: ['user-admin', 'options'] as const,
+  templates: (id: string) => ['user-admin', 'templates', id] as const,
 };
 
 /** The users the administrator manages, by last name, first name, then id. */
@@ -58,3 +59,17 @@ export const resetTwoStep = (id: string) =>
   unwrap(() => api.POST('/api/v1/users/{id}/mfa-reset', { params: { path: { id } } }));
 
 export const deleteUser = (id: string) => unwrap(() => api.DELETE('/api/v1/users/{id}', { params: { path: { id } } }));
+
+/**
+ * How many narrative templates of their own somebody who has left still has (roadmap 3.11, D32); `count` is null while they still
+ * write reports. The server never says what one is called.
+ */
+export const leftTemplatesQuery = (id: string) =>
+  queryOptions({
+    queryKey: userKeys.templates(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/users/{id}/narrative-templates', { params: { path: { id } }, signal })),
+  });
+
+export const deleteLeftTemplates = (id: string) =>
+  unwrap(() => api.DELETE('/api/v1/users/{id}/narrative-templates', { params: { path: { id } } }));

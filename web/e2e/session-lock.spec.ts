@@ -5,7 +5,7 @@
 // CI runs them in a step of their own against a host started with --test-clock (.github/workflows/a11y.yml).
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './test';
-import { adminTwoStepCode, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { adminTwoStepCode, forgetAdminSession, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 const minute = 60_000;
 
@@ -46,6 +46,8 @@ test.beforeEach(async ({ request, page }) => {
 
 test.afterEach(async ({ request }) => {
   await request.post('/test/clock/reset');
+  // An unlock at the moved clock is still to come at the one put back, so that session would count as just authenticated.
+  forgetAdminSession();
 });
 
 const lockScreen = (page: Page) => page.getByRole('dialog', { name: 'Session locked' });
@@ -111,7 +113,7 @@ test('Sign out on the lock screen goes to sign-in with no prompt, though the pag
   await expect(lock).toBeVisible();
   await lock.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=%2Fapp%2Fincidents%2Fnew$/);
+  await expect(page).toHaveURL(/\/app\/sign-in$/);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(lock).toBeHidden();
   // Signed out, not still locked: the server answers that nobody is signed in.
@@ -139,17 +141,80 @@ test('an account with a second factor unlocks with its password and code, and a 
   const code = lock.getByLabel(/Authenticator or recovery code/);
   await expect(password).toBeFocused();
 
+  // A code works once (roadmap 1.5 PR 5a), but the wrong password is refused first, which leaves the code to be used.
+  const twoStepCode = await adminTwoStepCode();
   await password.fill('not-the-password');
-  await code.fill(adminTwoStepCode());
+  await code.fill(twoStepCode);
   await lock.getByRole('button', { name: 'Unlock' }).click();
   await expect(lock.getByRole('alert')).toContainText('That password or code was not accepted.');
   await expect(lock).toBeVisible();
 
   await password.fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
-  await code.fill(adminTwoStepCode());
+  await code.fill(twoStepCode);
   await lock.getByRole('button', { name: 'Unlock' }).click();
   await expect(lock).toBeHidden();
   await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
+  noErrors();
+});
+
+test('an administrator is asked for the password again before a change, and the change is then made', async ({
+  page,
+  request,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await openShell(page, '/app/admin/users');
+  const confirm = page.getByRole('dialog', { name: 'Confirm it’s you' });
+
+  // Past the fifteen minutes the sign-in counts for (roadmap 1.5 PR 7b), and well before the lock.
+  await letTimePass(request, page, 16);
+  await page.getByRole('button', { name: 'Edit Jordan Pell', exact: true }).click();
+  const user = page.getByRole('dialog', { name: 'Edit Jordan Pell' });
+  await user.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByLabel(/Password/)).toBeFocused();
+
+  // Cancel changes nothing and leaves the form as it was.
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(user.getByText('Nothing was changed')).toBeVisible();
+
+  await user.getByRole('button', { name: 'Save', exact: true }).click();
+  await confirm.getByLabel(/Password/).fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
+  await confirm.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByText('User updated successfully.')).toBeVisible();
+  await expect(confirm).toBeHidden();
+
+  // The password counts for the changes of the next minutes.
+  await page.getByRole('button', { name: 'Edit Jordan Pell', exact: true }).click();
+  await user.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(user).toBeHidden();
+  await expect(confirm).toBeHidden();
+  noErrors();
+});
+
+test('the two-step sign-in page asks for the password first, and then gives new recovery codes', async ({
+  page,
+  request,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await openShell(page, '/app/settings');
+  await letTimePass(request, page, 16);
+
+  await page.getByRole('main').getByRole('link', { name: 'Two-step sign-in' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Two-step sign-in' })).toBeVisible();
+  const newCodes = page.getByRole('button', { name: 'Generate new recovery codes' });
+  await expect(newCodes).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Set up a different authenticator app' })).toBeHidden();
+
+  await page.getByRole('link', { name: 'Enter your password' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: "Confirm it's you" })).toBeVisible();
+  await page.getByLabel('Password').fill(process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+
+  // Back on the page, with the change to be made.
+  await newCodes.click();
+  await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);
   noErrors();
 });
 

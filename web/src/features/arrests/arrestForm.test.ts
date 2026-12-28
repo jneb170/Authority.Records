@@ -4,6 +4,8 @@ import {
   arrestFormSchema,
   arrestValues,
   snapshotFields,
+  snapshotLabels,
+  snapshotServerFields,
   snapshotValues,
   toSnapshotRequest,
   toUpdateRequest,
@@ -106,6 +108,18 @@ describe('the arrest form', () => {
     expect(arrestFormSchema(ctx).safeParse(v).success).toBe(false);
   });
 
+  it('takes back an address shown with a name withheld, whose mark is longer than the name', () => {
+    const shown = { ...values, sPrimaryAddress: `[Withheld]${'x'.repeat(500)}`, sSecondaryAddress: 'x'.repeat(500) };
+    expect(arrestFormSchema(ctx).safeParse(shown).success).toBe(true);
+    const over = { ...shown, sPrimaryAddress: `${shown.sPrimaryAddress}x`, sSecondaryAddress: 'x'.repeat(501) };
+    expect(arrestFormSchema(ctx).safeParse(over).error?.issues.map((i) => i.path[0])).toEqual([
+      'sPrimaryAddress',
+      'sSecondaryAddress',
+    ]);
+    // In any other field the word is text like any other.
+    expect(arrestFormSchema(ctx).safeParse({ ...values, sFbiNumber: '[Withheld]'.repeat(3) }).success).toBe(false);
+  });
+
   it('mirrors the validator: lengths, ranges, dates, the SSN shape', () => {
     const r = arrestFormSchema(ctx).safeParse({
       ...values,
@@ -205,9 +219,18 @@ describe('the save body', () => {
       locationId: 'loc-1',
       primaryIncidentId: 'inc-1',
       atTimeOfName: null,
+      charges: null,
       chargeIdsToAdd: [],
       incidentIdsToRemove: [],
     });
+  });
+
+  it('sends the answer to "from a motor vehicle stop" only when it was given here, no as well as yes', () => {
+    const sent = (answer: string, changed = dirty('fromMotorVehicleStop')) =>
+      build({ ...values, fromMotorVehicleStop: answer }, arrest(), changed).fromMotorVehicleStop;
+    expect(sent('yes')).toBe(true);
+    expect(sent('no')).toBe(false);
+    expect(sent('yes', dirty())).toBeNull();
   });
 
   it('sends a changed field as typed, and a cleared one as null', () => {
@@ -278,6 +301,27 @@ describe('the save body', () => {
     });
   });
 
+  it('loads the ethnicity beside the race, and sends it as kept, changed or cleared', () => {
+    // citation-race-or-ethnicity.md, decision 1: the snapshot carries an ethnicity (shared with the citation's defendant).
+    const latest = arrest({
+      atTimeOfName: { ...(arrest().atTimeOfName as NameSnapshot), raceId: 'race-w', ethnicityId: 'eth-h' },
+    });
+    const loaded = arrestValues(latest, zone);
+    expect([loaded.sRaceId, loaded.sEthnicityId]).toEqual(['race-w', 'eth-h']);
+
+    // Another field edited: the ethnicity goes as stored.
+    expect(build({ ...loaded, sFirstName: 'Jon' }, latest, dirty('sFirstName')).atTimeOfName).toMatchObject({
+      raceId: 'race-w',
+      ethnicityId: 'eth-h',
+    });
+    expect(build({ ...loaded, sEthnicityId: 'eth-n' }, latest, dirty('sEthnicityId')).atTimeOfName?.ethnicityId).toBe(
+      'eth-n',
+    );
+    expect(build({ ...loaded, sEthnicityId: '' }, latest, dirty('sEthnicityId')).atTimeOfName?.ethnicityId).toBeNull();
+    expect(snapshotLabels.sEthnicityId).toBe('Ethnicity');
+    expect(snapshotServerFields.ethnicityid).toBe('sEthnicityId');
+  });
+
   it('sends a height as typed in inches, and none when the box is cleared', () => {
     const latest = arrest();
     for (const [typed, inches] of [
@@ -331,8 +375,7 @@ describe('the save body', () => {
       primaryIncidentId: 'inc-2',
       incidentIdsToAdd: ['inc-2'],
       incidentIdsToRemove: ['inc-1'],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: [],
       refreshSnapshot: false,
     };
@@ -353,8 +396,7 @@ describe('the save body', () => {
       primaryIncidentId: null,
       incidentIdsToAdd: [],
       incidentIdsToRemove: [],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: [],
     };
     const r = toUpdateRequest({ ...values, sFirstName: 'Jon' }, arrest(), nameId, dirty('sFirstName'), ctx, links);
@@ -375,12 +417,29 @@ describe('the save body', () => {
       primaryIncidentId: null,
       incidentIdsToAdd: [],
       incidentIdsToRemove: [],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: [],
     };
     const r = toUpdateRequest(values, arrest(), nameId, dirty(), ctx, links);
     expect(r.kind === 'ok' && r.body).toMatchObject({ refreshAtTimeOfName: false, atTimeOfName: null });
+  });
+
+  it('sends the charges as the whole list, never as ids beside it', () => {
+    const charges = [
+      { chargeId: 'c2', lineId: null, counts: 2, offenseDate: '2026-11-01', familyViolence: true },
+      { chargeId: 'c1', lineId: 'l1', counts: 1, offenseDate: null, familyViolence: null },
+    ];
+    const links = {
+      nameId,
+      primaryIncidentId: null,
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+      charges,
+      primaryConflicts: [],
+      refreshSnapshot: false,
+    };
+    const r = toUpdateRequest(values, arrest(), nameId, dirty(), ctx, links);
+    expect(r.kind === 'ok' && r.body).toMatchObject({ charges, chargeIdsToAdd: [], chargeIdsToRemove: [] });
   });
 
   it('can give an arrest with no name its arrestee', () => {
@@ -389,8 +448,7 @@ describe('the save body', () => {
       primaryIncidentId: null,
       incidentIdsToAdd: [],
       incidentIdsToRemove: [],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      charges: null,
       primaryConflicts: [],
       refreshSnapshot: false,
     };

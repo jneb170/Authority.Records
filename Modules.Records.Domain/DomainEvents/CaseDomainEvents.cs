@@ -225,11 +225,13 @@ public sealed record CaseFilingDecidedDomainEvent(
     : DomainEvent;
 
 /// <summary>A filing packet was generated and handed out: an audited dissemination of criminal justice information.</summary>
+/// <param name="FileCount">How many of the case's files went along with it (roadmap 1.8, D26); null for the packet alone.</param>
 public sealed record CaseFilingPacketExportedDomainEvent(
     Guid CaseId,
     Guid IncidentId,
     Guid FilingId,
     int FilingNumber,
     int? DisclosureNumber,
-    Guid ChangedByUserId)
+    Guid ChangedByUserId,
+    int? FileCount = null)
     : DomainEvent;

@@ -10,11 +10,13 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <summary>
 /// The caller's agency's configuration as a document (roadmap 1.26) to import into another agency: every setting it
 /// stored, and the required ones always, at their effective value. An optional setting left at its default is absent, so
-/// the other agency follows the default too. Holds nothing sensitive: no ids, users, records, System settings,
-/// jurisdiction settings (the map key is a secret) or keys that are not settings; nor the settings that identify the agency
+/// the other agency follows the default too. Beside them, marked as inherited, it lists each value the agency has in use from
+/// its region and whether the region locked it (roadmap 3.11, D17), so the file says what the agency worked with and not only
+/// what it chose. Holds nothing sensitive: no ids, users, records, System settings,
+/// map key (a secret of the jurisdiction's) or keys that are not settings; nor the settings that identify the agency
 /// (<see cref="SettingDefinition.IdentifiesAgency"/>: its ORI, its report heading). With <see cref="Permissions.AdminPicklists"/>
 /// it holds every picklist the agency has, official code tables marked as such; with <see cref="Permissions.AdminRoles"/>,
-/// the roles the agency changed from their defaults. A section the caller may not change is left out.
+/// the default roles the agency changed and the roles it made for itself. A section the caller may not change is left out.
 /// </summary>
 /// <remarks>
 /// A stored value the rules now refuse (shown as Refused on the settings page) is left out, so the file holds only
@@ -54,7 +56,9 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
         var context = new SettingContext(settings.State, agencyId, _agencyRoles);
 
         var exported = new List<ExportedSetting>();
-        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !d.IdentifiesAgency))
+        // The agency's own rows: a setting it may not hold is its region's (roadmap 3.11, D4).
+        foreach (var definition in SettingsCatalog.All.Where(d =>
+                     d.Scope == SettingScope.Agency && !d.IdentifiesAgency && SettingLayerRules.HeldByAgency(d)))
         {
             var stored = settings.StoredValue(definition.Key);
             if (definition.Required)
@@ -62,11 +66,18 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                 if (settings.Effective(definition.Key) is { } effective)
                     exported.Add(new ExportedSetting(definition.Key, effective));
             }
-            else if (stored is not null && definition.Validate(stored, context) is null)
+            else if (stored is not null && Accepted(definition, stored, context) is { } own)
             {
-                exported.Add(new ExportedSetting(definition.Key, definition.Canonical(stored)));
+                exported.Add(new ExportedSetting(definition.Key, own, SettingLayerRules.AgencyMayLock(definition) ? settings.Row(definition)!.Locked : null));
             }
         }
+
+        var layers = new AgencyLayers(settings, context);
+        var inherited = SettingsCatalog.All.Where(SettingLayerRules.HeldByRegion)
+            .Select(d => (Setting: d, InUse: layers.InUse(d)))
+            .Where(x => x.InUse is { Source: SettingSource.Region, Value: not null })
+            .Select(x => new InheritedSetting(x.Setting.Key, x.InUse.Value!, layers.LockOn(x.Setting) != RegionLock.None))
+            .ToList();
 
         var sections = new List<string> { ConfigurationSections.Settings };
         List<ExportedPicklist>? picklists = null;
@@ -95,9 +106,23 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
         if (May(ConfigurationSections.Roles))
         {
             sections.Add(ConfigurationSections.Roles);
-            roles = configuration.CustomizedRoles.OrderBy(r => r.Key, StringComparer.Ordinal)
-                .Select(r => new ExportedRole(r.Key, r.Value.Order(StringComparer.Ordinal).ToList()))
+            // Each default role the agency changed, with what it calls it, and every role it made for itself (roadmap 1.3R, R17). A
+            // default role it only renamed is left out: listed, its permissions would no longer follow the default where imported.
+            roles = configuration.CustomizedRoles.Keys.Order(StringComparer.Ordinal)
+                .Concat(configuration.CustomRoles.Select(r => r.RoleName))
+                .Select(key => Exported(key, configuration))
                 .ToList();
+        }
+
+        ExportedChargeSearch? chargeSearch = null;
+        if (May(ConfigurationSections.ChargeSearch))
+        {
+            sections.Add(ConfigurationSections.ChargeSearch);
+            // Every line of the agency's own, by words and by code or statute, never by a catalog row (post-MVP item 11). No count
+            // of use goes in the file: the order by use is worked out where the records are.
+            chargeSearch = new ExportedChargeSearch(
+                configuration.Shorthands.Select(e => new ExportedChargeShorthand(e.Words, e.FindList.Select(t => t.ToString()).ToList(), e.IsEnabled)).ToList(),
+                configuration.MovedUp.Select(e => new ExportedMovedUpCharge(e.OffenseName, e.StateCode, e.StatuteCode, e.StatuteCitation)).ToList());
         }
 
         return new AgencyConfigurationDocument(
@@ -108,10 +133,35 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             sections,
             exported,
             picklists,
-            roles)
+            roles,
+            inherited,
+            chargeSearch)
         {
             ExportedFromAgencyId = agencyId == Guid.Empty ? null : agencyId,
         };
+    }
+
+    /// <summary>
+    /// The agency's own value as an import accepts it, or null for one no rule does. One the law of its state no longer lets stand, stored
+    /// before the agency came to the state, goes in as that law raises it, which is how the agency uses it: left out of the file, the rest
+    /// of the value would be reset by an import.
+    /// </summary>
+    private static string? Accepted(SettingDefinition definition, string stored, SettingContext context)
+    {
+        if (definition.Validate(stored, context) is null)
+            return definition.Canonical(stored);
+        return definition.Loosening is not null && definition.Check(definition.Canonical(stored)) is null
+               && definition.Resolve(stored, context.State) is { Length: <= ConfigurationKeys.MaxValueLength } raised
+               && definition.Validate(raised, context) is null
+            ? raised
+            : null;
+    }
+
+    private static ExportedRole Exported(string key, ConfigurationTarget configuration)
+    {
+        var row = configuration.RoleRows.FirstOrDefault(r => r.RoleName == key);
+        return new ExportedRole(key, configuration.PermissionsOf(key).Order(StringComparer.Ordinal).ToList(),
+            row?.DisplayName, row?.Description, row?.BasedOn, row?.IsRetired == true ? true : null);
     }
 
     private bool May(string section) =>

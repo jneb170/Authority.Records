@@ -124,6 +124,15 @@ public sealed class RecordReportPdfDocument : IDocument
             col.Item().Element(x => Block(x, block));
     });
 
+    /// <summary>
+    /// A table's relative column widths: its own (<see cref="ReportTable.Widths"/>) when it gives one positive, finite width per
+    /// header, else equal ones, as every table had before widths existed.
+    /// </summary>
+    internal static IReadOnlyList<float> ColumnWidths(ReportTable table) =>
+        table.Widths is { } widths && widths.Count == table.Headers.Count && widths.All(w => w > 0 && float.IsFinite(w))
+            ? widths
+            : table.Headers.Select(_ => 1f).ToList();
+
     private static void Block(IContainer c, ReportBlock block)
     {
         switch (block)
@@ -147,7 +156,11 @@ public sealed class RecordReportPdfDocument : IDocument
             case ReportTable table:
                 c.Table(t =>
                 {
-                    t.ColumnsDefinition(d => { foreach (var _ in table.Headers) d.RelativeColumn(); });
+                    t.ColumnsDefinition(d =>
+                    {
+                        foreach (var width in ColumnWidths(table))
+                            d.RelativeColumn(width);
+                    });
                     t.Header(h =>
                     {
                         foreach (var header in table.Headers)
@@ -185,6 +198,28 @@ public sealed class RecordReportPdfDocument : IDocument
             case ReportNote note:
                 c.Text(note.Text).Italic().FontColor(Muted);
                 break;
+
+            case ReportSignatures signatures:
+                c.ShowEntire().Row(row =>
+                {
+                    row.Spacing(24);
+                    foreach (var signature in signatures.Signatures)
+                        row.RelativeItem().Element(x => Signature(x, signature));
+                });
+                break;
         }
     }
+
+    private static void Signature(IContainer c, ReportSignature signature) => c.Column(col =>
+    {
+        col.Item().Text(signature.Role).FontColor(Muted).FontSize(SmallSize);
+        col.Item().Text(signature.Name).Bold();
+        if (signature.Detail is { } detail)
+            col.Item().Text(detail).FontSize(SmallSize);
+        foreach (var line in (string[])["Signature", "Date and time"])
+        {
+            col.Item().Height(26).BorderBottom(0.75f).BorderColor(Colors.Black);
+            col.Item().Text(line).FontSize(SmallSize).FontColor(Muted);
+        }
+    });
 }

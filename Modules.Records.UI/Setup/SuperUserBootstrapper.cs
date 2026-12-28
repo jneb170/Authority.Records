@@ -72,6 +72,7 @@ public static class SuperUserBootstrapper
         }
 
         var user = await userMgr.FindByEmailAsync(email);
+        var existed = user is not null;
         if (user is null)
         {
             user = new ApplicationUser
@@ -107,6 +108,12 @@ public static class SuperUserBootstrapper
 
         logger.LogWarning(
             "Bootstrapped Super user {Email}. Sign in and choose a new password within 7 days, then remove the Bootstrap__* settings.", email);
+
+        // A Super user works in no agency, so LastAdministratorRule counts them as nobody's administrator; it is not asked here.
+        if (existed)
+            logger.LogWarning(
+                "The account of {Email} existed already and is a Super user now, who is not counted as an administrator of an agency. "
+                + "Make sure each agency they administered has another.", email);
     }
 
     /// <summary>

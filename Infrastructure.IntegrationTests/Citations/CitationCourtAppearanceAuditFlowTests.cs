@@ -53,6 +53,7 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+        services.AddScoped<IUserLookupService>(_ => new TestUserNames(new Dictionary<Guid, string>()));
         services.AddApplication();
 
         _provider = services.BuildServiceProvider();

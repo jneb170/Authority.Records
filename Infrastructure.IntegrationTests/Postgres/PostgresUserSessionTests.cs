@@ -41,7 +41,7 @@ public sealed class PostgresUserSessionTests
         Assert.Equal(SignedIn, open.SignedInUtc);
         var candidate = Assert.Single(await store.OpenSignedInBeforeAsync(SignedIn.AddHours(1), 10));
         Assert.Equal(sessionId, candidate.Id);
-        Assert.Contains(candidate.AgencyIds, a => a != Guid.Empty);
+        Assert.Contains(candidate.LimitedBy, a => a.AgencyId != Guid.Empty);
         // Paging past the last id finds nothing more.
         Assert.Empty(await store.OpenSignedInBeforeAsync(SignedIn.AddHours(1), 10, afterId: sessionId));
 
@@ -155,6 +155,35 @@ public sealed class PostgresUserSessionTests
             Assert.Equal((SignedIn + TemporaryPasswords.Lifetime, DateTimeKind.Utc),
                 (user.TemporaryPasswordExpiresUtc!.Value, user.TemporaryPasswordExpiresUtc.Value.Kind));
             Assert.Equal(DateTimeKind.Utc, user.PasswordChangedUtc!.Value.Kind);
+        }
+    }
+
+    [PostgresFact]
+    public async Task When_a_password_was_last_compared_with_the_list_is_kept_by_its_own_update_and_by_no_save_of_the_account()
+    {
+        using var database = new PostgresTestDatabase();
+        await using var services = Services(database);
+        var userId = await MigrateAndAddUserAsync(services);
+
+        await using (var accounts = database.CreateAuthContext())
+        {
+            var before = await accounts.Users.SingleAsync(u => u.Id == userId);
+            // As PasswordRecheck writes them.
+            Assert.Equal(1, await accounts.Users.Where(u => u.Id == userId && u.SecurityStamp == before.SecurityStamp)
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(u => u.PasswordListCheckedUtc, (DateTime?)SignedIn)
+                    .SetProperty(u => u.PasswordListVersion, "2026-12-12")));
+            // Read before the update and saved whole after it, as Identity saves an account.
+            before.FirstName = "Renamed";
+            accounts.Update(before);
+            await accounts.SaveChangesAsync();
+        }
+
+        await using (var accounts = database.CreateAuthContext())
+        {
+            var user = await accounts.Users.AsNoTracking().SingleAsync(u => u.Id == userId);
+            Assert.Equal(("Renamed", SignedIn, DateTimeKind.Utc, "2026-12-12"),
+                (user.FirstName, user.PasswordListCheckedUtc!.Value, user.PasswordListCheckedUtc.Value.Kind, user.PasswordListVersion));
         }
     }
 

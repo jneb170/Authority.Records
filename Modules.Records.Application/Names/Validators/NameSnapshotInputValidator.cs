@@ -1,6 +1,7 @@
 using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
 
 namespace Modules.Records.Application.Names.Validators;
 
@@ -37,9 +38,12 @@ public sealed class NameSnapshotInputValidator : AbstractValidator<NameSnapshotI
         RuleFor(x => x.SocialSecurityNumber).ValidSocialSecurityNumber();
         RuleFor(x => x.HeightInches).InclusiveBetween(1, 120).WithMessage("Height must be between 1 and 120 inches.");
         RuleFor(x => x.WeightLbs).InclusiveBetween(1, 1000).WithMessage("Weight must be between 1 and 1000 lbs.");
-        RuleFor(x => x.PrimaryAddress!.Address).MaximumLength(500).WithMessage("The primary address must not exceed 500 characters.")
+        // The marks that stand for a protected person's name count for nothing: the save keeps the text recorded, or refuses one too long (CopiedAddressWords).
+        RuleFor(x => x.PrimaryAddress!.Address).Must(FitsAsSent).WithMessage("The primary address must not exceed 500 characters.")
             .When(x => x.PrimaryAddress is not null);
-        RuleFor(x => x.SecondaryAddress!.Address).MaximumLength(500).WithMessage("The secondary address must not exceed 500 characters.")
+        RuleFor(x => x.SecondaryAddress!.Address).Must(FitsAsSent).WithMessage("The secondary address must not exceed 500 characters.")
             .When(x => x.SecondaryAddress is not null);
+
+        static bool FitsAsSent(string? address) => LocationFieldRules.LengthSent(address) <= LocationFieldRules.TextMaxLength;
     }
 }

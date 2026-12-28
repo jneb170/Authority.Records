@@ -104,7 +104,8 @@ public static class NibrsSubmissionApiEndpoints
                 + "the file may be at the state, so preparing again needs it recorded sent or discarded). Audited as an export naming "
                 + "every record the file draws from, juvenile and restricted ones included; refused (422 nibrs.submission.too-many-records) "
                 + "when that is more than one export's audit can name. A submission not prepared, or with no file because every report "
-                + "is held, is a 422 (nibrs.submission.wrong-status, nibrs.submission.no-file).");
+                + "is held, is a 422 (nibrs.submission.wrong-status, nibrs.submission.no-file), and so is one not sent yet that holds a "
+                + "report which can no longer be sent (nibrs.submission.not-sendable: discard it and prepare the month again).");
 
         submissions.MapPost("/{id:guid}/discard", DiscardAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Discard a prepared or failed submission that was never sent: its reports are due again")
@@ -117,7 +118,8 @@ public static class NibrsSubmissionApiEndpoints
             .WithDescription(Submit + "sentOn is the agency's date it was sent: required, not after today (400), nor before the month it "
                 + "reports or the date it was prepared (422 nibrs.submission.sent-before-month, nibrs.submission.sent-before-prepared). "
                 + $"stateReference, the state's batch reference, is optional, at most {NibrsSubmission.StateReferenceMaxLength} characters. "
-                + "Only a prepared submission with a file (422 nibrs.submission.wrong-status, nibrs.submission.nothing-to-send). The "
+                + "Only a prepared submission with a file (422 nibrs.submission.wrong-status, nibrs.submission.nothing-to-send), and not "
+                + "one never downloaded that holds a report which can no longer be sent (422 nibrs.submission.not-sendable). The "
                 + "submission is then fixed, and every report written in it waits for its outcome.");
 
         submissions.MapPost("/{id:guid}/withdrawal", WithdrawAsync).Produces(StatusCodes.Status204NoContent)

@@ -4,19 +4,17 @@
 // drops the record's number. The page under it keeps its state and unsaved work; after the unlock it shows again as it
 // was, with the focus back where it was. auth/sessionLock.ts decides when it shows; the server decides whether the
 // session is locked (D5), so nothing here unlocks without POST /api/v1/auth/reauthenticate.
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Dialog, Heading, Modal } from 'react-aria-components';
 import { ModalOverlay } from './actionSlot';
 import { useQueryClient } from '@tanstack/react-query';
 import { Lock, LogOut } from 'lucide-react';
-import { ApiProblem, ProblemCodes } from '../api/problems';
 import { readAfterUnlock } from '../auth/activeAgency';
 import { signOut, type CurrentUser } from '../auth/session';
 import { checkSessionLock, unlockSession, useSessionLock, type UnlockInfo } from '../auth/sessionLock';
 import { Button } from '../components/Button';
-import { ProblemMessage } from '../components/ProblemMessage';
 import { StatusMessage } from '../components/StatusMessage';
-import { TextField } from '../components/fields';
+import { PasswordCheck } from './PasswordCheck';
 import styles from './LockScreen.module.css';
 
 /** The title while locked: a record's number in the tab or the taskbar would show past the cover. */
@@ -110,103 +108,31 @@ function LockBody({ unlock, unreachable }: { unlock: UnlockInfo | undefined; unr
 }
 
 function UnlockForm({ needsCode, demo }: { needsCode: boolean; demo: boolean }) {
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>();
-  // The server asked for the code (the 30-minute mark passed while the cover was up): the field stays, and is sent.
-  const [codeAsked, setCodeAsked] = useState(false);
-  const withCode = !demo && (needsCode || codeAsked);
-  const passwordField = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await unlockSession(demo ? null : password, withCode ? code : null);
-    } catch (e) {
-      if (e instanceof ApiProblem && e.code === ProblemCodes.validation && e.problem.errors?.Code) setCodeAsked(true);
-      setError(e);
-      setPassword('');
-      setCode('');
-      passwordField.current?.focus();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const fieldErrors =
-    error instanceof ApiProblem && error.code === ProblemCodes.validation ? error.problem.errors : undefined;
-  // The fields' messages, also as one alert: focus goes back to the password, so the code's message is announced here.
-  const fieldMessages = fieldErrors ? Object.values(fieldErrors).flat() : [];
   return (
-    <form onSubmit={(event) => void submit(event)} className={styles.form} noValidate>
-      <p className={styles.text}>
-        {demo
+    <PasswordCheck
+      check={unlockSession}
+      needsCode={needsCode}
+      demo={demo}
+      explain={(withCode) =>
+        demo
           ? 'Your demo session locked after a period without activity. Choose Continue to carry on.'
           : withCode
             ? 'Your session locked after a period without activity. You have been away 30 minutes or more, so enter your password and the code from your authenticator app, or a recovery code.'
-            : 'Your session locked after a period without activity. Enter your password to carry on.'}
-      </p>
-      {error !== undefined && !fieldErrors && <UnlockError error={error} />}
-      {fieldMessages.length > 0 && (
-        <StatusMessage kind="error" title="Not unlocked">
-          {fieldMessages.join(' ')}
-        </StatusMessage>
+            : 'Your session locked after a period without activity. Enter your password to carry on.'
+      }
+      refusedTitle="Not unlocked"
+      failedAction="Could not unlock"
+      actions={(busy) => (
+        <div className={styles.actions}>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog pattern, as above: Continue is the one action */}
+          <Button variant="primary" type="submit" isPending={busy} autoFocus={demo}>
+            {demo ? 'Continue' : busy ? 'Unlocking…' : 'Unlock'}
+          </Button>
+          <SignOutButton />
+        </div>
       )}
-      {!demo && (
-        <>
-          <TextField
-            label="Password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={setPassword}
-            error={fieldErrors?.Password?.[0]}
-            inputRef={passwordField}
-            isRequired
-            // Initial focus inside a modal dialog is the dialog pattern (WAI-ARIA APG), not a page-load jump.
-            // eslint-disable-next-line jsx-a11y/no-autofocus
-            autoFocus
-          />
-          {withCode && (
-            <TextField
-              label="Authenticator or recovery code"
-              autoComplete="one-time-code"
-              maxLength={32}
-              value={code}
-              onChange={setCode}
-              error={fieldErrors?.Code?.[0]}
-              isRequired
-            />
-          )}
-        </>
-      )}
-      <div className={styles.actions}>
-        {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog pattern, as above: Continue is the one action */}
-        <Button variant="primary" type="submit" isPending={busy} autoFocus={demo}>
-          {demo ? 'Continue' : busy ? 'Unlocking…' : 'Unlock'}
-        </Button>
-        <SignOutButton />
-      </div>
-    </form>
+    />
   );
-}
-
-function UnlockError({ error }: { error: unknown }) {
-  // The server's words: "That password or code was not accepted.", or "This session cannot be unlocked…".
-  if (
-    error instanceof ApiProblem &&
-    (error.code === ProblemCodes.signInFailed || error.code === ProblemCodes.forbidden)
-  )
-    return (
-      <StatusMessage kind="error" title={error.problem.title ?? 'Not accepted'}>
-        {error.problem.detail}
-      </StatusMessage>
-    );
-  return <ProblemMessage error={error} action="Could not unlock" />;
 }
 
 function SignOutButton({ label = 'Sign out', primary = false }: { label?: string; primary?: boolean }) {

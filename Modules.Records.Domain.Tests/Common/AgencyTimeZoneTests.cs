@@ -19,6 +19,8 @@ public class AgencyTimeZoneTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("Not/A_Zone")]
+    [InlineData("America")] // A folder of the zone database on Linux: refused, never thrown.
+    [InlineData("Etc")]
     public void FromConfigValue_FallsBackToCentral_WhenMissingOrUnrecognized(string? value)
     {
         var zone = AgencyTimeZone.FromConfigValue(value);

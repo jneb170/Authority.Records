@@ -11,6 +11,7 @@ namespace Modules.Records.Application.Roles.Commands.RemovePermissionConflict;
 /// row is deleted and its change row names the pair and the mode it had. 404 for a pair the agency does not have.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record RemovePermissionConflictCommand(Guid Id) : IRequest<Unit>;
 

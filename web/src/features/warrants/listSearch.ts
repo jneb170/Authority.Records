@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { WarrantSort, type NeedsChoice, type StatusChoice, type WarrantListParams } from './api';
 import { owners, statuses, type StateFileOwner } from './labels';
+import { everythingParam } from '../../lists/listSettings';
 
 /** The list's key in the history entry's typed search (the number, `q`). */
 export const typedWarrantList = 'warrants';
@@ -45,6 +46,7 @@ const size = z
   .catch(undefined);
 
 export const warrantListSearch = z.object({
+  ...everythingParam,
   status: optionalEnum<StatusChoice>([...statuses, 'All']),
   needs: optionalEnum<NeedsChoice>(needsChoices.map((n) => n.id)),
   typeId: z.string().uuid().optional().catch(undefined),

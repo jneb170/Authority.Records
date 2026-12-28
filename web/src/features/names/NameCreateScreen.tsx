@@ -12,7 +12,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
+import { ErrorSummary, Form, applyServerErrors } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -27,9 +27,9 @@ import { formId } from './nameFields';
 import { todayIn } from './nameDisplay';
 import {
   emptyValues,
+  formFieldOf,
   nameFormLabels,
   nameFormResolver,
-  serverFields,
   toCreateRequest,
   type DuplicateReview,
   type NameFormValues,
@@ -70,8 +70,9 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   const navigate = useNavigate();
   const today = todayIn(settings.timeZoneId);
   const form = useForm<NameFormValues>({
-    // A business ignores the person-only fields it does not send (nameFormResolver).
-    resolver: nameFormResolver(today),
+    // A business ignores the person-only fields it does not send, and is held to what the agency requires of a new
+    // organization (nameFormResolver; roadmap 1.13, D18).
+    resolver: nameFormResolver(today, settings.organizationRequiredFields ?? []),
     shouldFocusError: false,
     defaultValues: {
       ...emptyValues(),
@@ -158,7 +159,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
         setReviewedFor(JSON.stringify(matchRequest(v) ?? null));
         return;
       }
-      const { handled, unplaced: rest } = applyServerErrors(e, form, (n) => serverFields[serverFieldKey(n)]);
+      const { handled, unplaced: rest } = applyServerErrors(e, form, formFieldOf);
       if (handled) {
         setUnplaced(rest);
         setFailedSubmits((n) => n + 1);
@@ -197,7 +198,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
       <PageHeader
         eyebrow="Master name index"
         title="New name"
-        meta="Check the possible matches before you create: the person may already be in the index."
+        meta="Check the possible matches before you create: the person or organization may already be in the index."
       />
 
       <div ref={createdRef} tabIndex={-1}>
@@ -280,6 +281,8 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
             isPerson={isPerson}
             labelOf={() => undefined}
             nameType={values.nameType}
+            organizationRequired={settings.organizationRequiredFields ?? []}
+            showIdentifierErrors={failedSubmits > 0}
             onNameType={(t: string) => {
               // Only a person has the person-only details; with some typed, ask before they are dropped.
               if (t === 'Business' && values.nameType === 'Person' && hasPersonDetails(values))
@@ -314,15 +317,15 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
 
       <ConfirmDialog
         isOpen={confirmBusiness}
-        title="Make this a business?"
-        confirmLabel="Make it a business"
+        title="Make this an organization?"
+        confirmLabel="Make it an organization"
         onCancel={() => setConfirmBusiness(false)}
         onConfirm={() => {
           setConfirmBusiness(false);
           form.setValue('nameType', 'Business', { shouldDirty: true });
         }}
       >
-        A business has no person-only details: what you typed in them is not sent.
+        An organization has no person-only details: what you typed in them is not sent.
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

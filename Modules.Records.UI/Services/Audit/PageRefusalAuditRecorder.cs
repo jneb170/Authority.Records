@@ -1,6 +1,7 @@
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.UI.Authorization;
 
 namespace Modules.Records.UI.Services.Audit;
@@ -201,7 +202,7 @@ public sealed class PageRefusalAuditRecorder(
         var kind = changes ? AuditKind.Change : AuditKind.View;
         var subjects = unreadable ? [] : SubjectsOf(target, routeValues);
         var about = subjects.Count > 0 && subjects[0].RecordNumber is { } number
-            ? $" ({subjects[0].RecordType.ToLowerInvariant()} {number})"
+            ? $" ({RestrictableRecordTypes.Noun(subjects[0].RecordType)} {number})"
             : "";
         // An endpoint is named "{method} {route}" (TargetOf(HttpContext)); a page by its component or path, with no space.
         var noun = target.Contains(' ', StringComparison.Ordinal) ? "endpoint" : "page";

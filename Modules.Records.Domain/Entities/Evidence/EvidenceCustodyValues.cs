@@ -62,6 +62,9 @@ public sealed record EvidenceLocationRef(Guid Id, string Path);
 /// </summary>
 public sealed record EvidencePlace(Guid Id, string Path, bool IsTemporary, bool IsActive)
 {
+    /// <summary>What stands between two levels of a path.</summary>
+    public const string PathSeparator = " / ";
+
     /// <summary>
     /// <paramref name="location"/> with its path: the code and name of each location from the top of the tree down to it
     /// (<paramref name="ancestors"/> are the locations above it, in any order).
@@ -77,7 +80,7 @@ public sealed record EvidencePlace(Guid Id, string Path, bool IsTemporary, bool 
                 ? level
                 : throw new ArgumentException("Every location above this one is needed for its path.", nameof(ancestors)))
             .Select(level => $"{level.Code} {level.Name}");
-        return new EvidencePlace(location.Id, string.Join(" / ", levels), location.IsTemporary, location.IsActive);
+        return new EvidencePlace(location.Id, string.Join(PathSeparator, levels), location.IsTemporary, location.IsActive);
     }
 
     public EvidenceLocationRef Ref => new(Id, Path);
@@ -235,7 +238,8 @@ public sealed record EvidenceClassification(
     /// <summary>
     /// The classification with codes trimmed, or a refusal: a known reason and class and a category; a seizure basis only where
     /// the state offers it and only on a firearm or weapon, where it is then required; a pawnshop flag only where the state records
-    /// it and only on an item the agency recorded as stolen, where it is then required (D2; the handler says which the item is).
+    /// it and only on an item the agency recorded as stolen, or as recovered, where it is then required (D2; the handler says which the
+    /// item is).
     /// </summary>
     public static EvidenceClassification Checked(EvidenceClassification? value, EvidenceStateRules rules)
     {
@@ -264,7 +268,7 @@ public sealed record EvidenceClassification(
             if (!rules.RecordsPawnshop)
                 throw new DomainException("evidence.pawnshop", "The agency's state does not record whether an item came from a pawnshop.");
             if (!rules.RecordedStolen)
-                throw new DomainException("evidence.pawnshop", "Whether it came from a pawnshop is recorded only for an item recorded as stolen.");
+                throw new DomainException("evidence.pawnshop", "Whether it came from a pawnshop is recorded only for an item recorded as stolen or recovered.");
         }
         else if (rules.RecordsPawnshop && rules.RecordedStolen)
             throw new DomainException("evidence.pawnshop", "Record whether the stolen item came from a pawnshop.");
@@ -276,7 +280,7 @@ public sealed record EvidenceClassification(
 /// <summary>
 /// The facts outside the item that the intake fields depend on (D2): the seizure bases and the pawnshop flag the agency's state
 /// records (<c>StateProfile.EvidenceSeizureBases</c>, <c>StateProfile.RecordsEvidencePawnshopFlag</c>), and whether the agency
-/// recorded the property item as stolen.
+/// recorded the property item as stolen, or as recovered.
 /// </summary>
 public sealed record EvidenceStateRules(IReadOnlyCollection<EvidenceSeizureBasis> SeizureBases, bool RecordsPawnshop, bool RecordedStolen)
 {

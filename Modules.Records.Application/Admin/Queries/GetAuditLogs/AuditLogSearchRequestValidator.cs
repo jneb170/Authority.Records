@@ -26,7 +26,7 @@ public sealed class AuditLogSearchRequestValidator : AbstractValidator<AuditLogS
         AuditOutcomes.Cancelled, AuditOutcomes.Failed,
     ];
 
-    public static readonly IReadOnlyList<string> Sources = [AuditSources.Web, AuditSources.Api, AuditSources.System];
+    public static readonly IReadOnlyList<string> Sources = [AuditSources.Web, AuditSources.Api, AuditSources.System, AuditSources.Interface];
 
     public static readonly IReadOnlyList<string> SortFields =
     [

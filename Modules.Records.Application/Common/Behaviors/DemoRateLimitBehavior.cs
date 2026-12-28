@@ -4,7 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Common.Behaviors;
 
@@ -21,6 +24,8 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// by demo accounts count toward it (<see cref="IDemoAccountDirectory"/>), so an Admin's bulk
 /// run or the demo seeder doesn't use up the visitors' allowance (#131).</item>
 /// </list>
+/// And one thing no visitor does at all, whatever their role holds: change a court order
+/// (<see cref="CourtOrderRules.ChangesCourtOrder"/>).
 /// </summary>
 public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     : IPipelineBehavior<TRequest, TResponse>
@@ -53,6 +58,9 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     {
         if (!_currentUser.IsDemoUser)
             return await next();
+
+        if (CourtOrderRules.ChangesCourtOrder(typeof(TRequest)))
+            throw new DomainException(CourtOrderRules.DemoCode, CourtOrderRules.DemoMessage);
 
         EnforceWriteSize(request);
 
@@ -114,13 +122,22 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.Vehicles, userId, cutoff, cancellationToken)
             + await CountSince(_db.ProtectionOrders, userId, cutoff, cancellationToken)
             + await CountSince(_db.Warrants, userId, cutoff, cancellationToken)
+            + await CountSince(_db.FieldContacts, userId, cutoff, cancellationToken)
+            + await CountSince(_db.FieldContactDisposals, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseRequests, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseCopies, userId, cutoff, cancellationToken)
             + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken)
             + await CountSince(_db.NibrsSubmissions, userId, cutoff, cancellationToken)
             + await CountSince(_db.EvidenceItems, userId, cutoff, cancellationToken)
+            + await CountSince(_db.EvidenceInventories, userId, cutoff, cancellationToken)
+            + await CountSince(_db.DigitalEvidenceReferences, userId, cutoff, cancellationToken)
+            + await CountSince(_db.EvidenceHolds, userId, cutoff, cancellationToken)
+            + await CountSince(_db.EvidenceHoldReleases, userId, cutoff, cancellationToken)
+            + await CountSince(_db.EvidenceDispositionRequests, userId, cutoff, cancellationToken)
             + await CountSince(_db.Attachments, userId, cutoff, cancellationToken)
-            + await ResponsesLoadedSince(userId, cutoff, cancellationToken);
+            + await ResponsesLoadedSince(userId, cutoff, cancellationToken)
+            + await ScansRecordedSince(userId, cutoff, cancellationToken)
+            + await ContactHoldsPlacedSince(userId, cutoff, cancellationToken);
 
         if (created >= limit)
             throw new DemoLimitExceededException(
@@ -146,13 +163,22 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.Vehicles, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ProtectionOrders, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Warrants, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.FieldContacts, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.FieldContactDisposals, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseCopies, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.VictimPseudonyms, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.NibrsSubmissions, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceItems, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.EvidenceInventories, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.DigitalEvidenceReferences, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.EvidenceHolds, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.EvidenceHoldReleases, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.EvidenceDispositionRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Attachments, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddResponsesByLoader(jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddScansByRecorder(jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddContactHoldsByPlacer(jurisdictionId, cutoff, perCreator, cancellationToken);
 
         // Under the cap even counting everyone: no need to ask who the creators are.
         if (perCreator.Values.Sum() < sharedLimit)
@@ -201,6 +227,44 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             .ToListAsync(cancellationToken);
         foreach (var row in rows)
             perCreator[row.CreatedBy] = perCreator.GetValueOrDefault(row.CreatedBy) + row.Count;
+    }
+
+    /// <summary>
+    /// The lines the user's scans added to evidence counts (roadmap 1.11, D19), a full batch of them as one create: they are never
+    /// deleted and need no item, so nothing else bounds them. Read through the tenant and agency filters, as the responses are.
+    /// </summary>
+    private async Task<int> ScansRecordedSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        await _db.EvidenceInventoryLines
+            .CountAsync(l => l.RecordedByUserId == userId && l.RecordedAtUtc >= cutoff && l.ScannedLocationId != null, cancellationToken)
+        / EvidenceInventory.MaxScans;
+
+    private async Task AddScansByRecorder(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
+    {
+        var rows = await _db.EvidenceInventoryLines
+            .Where(l => l.JurisdictionId == jurisdictionId && l.RecordedAtUtc >= cutoff && l.ScannedLocationId != null)
+            .GroupBy(l => l.RecordedByUserId)
+            .Select(g => new { RecordedBy = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        foreach (var row in rows)
+            perCreator[row.RecordedBy] = perCreator.GetValueOrDefault(row.RecordedBy) + row.Count / EvidenceInventory.MaxScans;
+    }
+
+    /// <summary>
+    /// The holds the user placed on field contacts (roadmap 1.17, D19): each is a row with a typed reason, kept when it is released, and
+    /// nothing else bounds how many one contact has. Read through the tenant and agency filters, as the responses are.
+    /// </summary>
+    private Task<int> ContactHoldsPlacedSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        _db.FieldContactHolds.CountAsync(h => h.PlacedByUserId == userId && h.PlacedAtUtc >= cutoff, cancellationToken);
+
+    private async Task AddContactHoldsByPlacer(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
+    {
+        var rows = await _db.FieldContactHolds
+            .Where(h => h.JurisdictionId == jurisdictionId && h.PlacedAtUtc >= cutoff)
+            .GroupBy(h => h.PlacedByUserId)
+            .Select(g => new { PlacedBy = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        foreach (var row in rows)
+            perCreator[row.PlacedBy] = perCreator.GetValueOrDefault(row.PlacedBy) + row.Count;
     }
 
     private static Task<int> CountSince<T>(

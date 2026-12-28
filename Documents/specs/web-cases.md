@@ -215,7 +215,9 @@ opened"). This route and the report section need `incident.read`; without it the
 found" and the case page leaves out the report and supplements. A 404 on the id route is "Page not
 found".
 
-Page order, as the classic page:
+Page order, as the classic page, but for roadmap 4.13 PR 2 ([as built](4.13-record-screens.md#as-built-pr-2)): the header
+also says who, what, when and where, and the approval banner and the still-cleared warning (3) stand in it, above those four
+and the summary card:
 
 1. **Header:** "Case {incident number}", the status badge (text), "Awaiting approval", the incident's
    summary, the link "Incident {n}" (the React incident screen), and **Print** (`DownloadButtons`, the case report).
@@ -353,6 +355,10 @@ the unsaved-changes guard while a form has input.
   `POST /api/v1/filings/{id}/packet/pdf` (with `disclosureNumber`, or without it for the preview), each one
   logged on the filing (gap 3, done).
 - A filing with `namesHiddenArrest` shows the classic sentence and no action.
+- **A defendant the user may not see by name** (`nameWithheld`, roadmap 1.27; `filingDefendants.ts`) is shown by the pseudonym. The form offers them by
+  their arrest, which then goes with them, or as the filing's own defendant, and sends `defendantNameId: null`. On a draft against them nobody else
+  is offered, and the form says why. On a refiling only the returned filing's own arrest goes with them:
+  another protected person's arrest names that person. Who may see the name sees the pseudonym beside it, there and on the case's arrests.
 
 ### Module switched off
 

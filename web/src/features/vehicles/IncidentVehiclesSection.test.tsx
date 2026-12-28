@@ -10,6 +10,7 @@ import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
 import type { AgencySettings } from '../../api/agency';
 import type { components } from '../../api/schema.gen';
+import { recentForm, recentRecord } from '../../test/recentFields';
 import type { ReportVehicle } from './api';
 
 const user = {
@@ -77,6 +78,7 @@ vi.mock('./api', async (original) => ({
 }));
 
 const { IncidentVehiclesSection } = await import('./IncidentVehiclesSection');
+const { vehicleWithheldHint } = await import('../../components/PseudonymNote');
 
 const settings = { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' } as AgencySettings;
 const incident = (status: string) =>
@@ -139,14 +141,24 @@ const entry = {
   incidentVersion: 'iv-1',
 } as unknown as ReportVehicle;
 
-function show(status = 'Open') {
+function show(status = 'Open', rows = false, startWith?: ReturnType<typeof recentRecord>) {
+  const recent = recentForm();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const ui = (asRows: boolean) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-vehicles">Vehicles</h2>
-      <IncidentVehiclesSection incident={incident(status)} settings={settings} headingId="sec-vehicles" />
-    </QueryClientProvider>,
+      <IncidentVehiclesSection
+        incident={incident(status)}
+        settings={settings}
+        headingId="sec-vehicles"
+        rows={asRows}
+        startAdding={startWith !== undefined}
+        startWith={startWith}
+      />
+    </QueryClientProvider>
   );
+  const view = render(ui(rows), { wrapper: ({ children }) => recent.around(children) });
+  return { ...view, recent, withRows: (asRows: boolean) => view.rerender(ui(asRows)) };
 }
 
 describe('IncidentVehiclesSection', () => {
@@ -174,7 +186,7 @@ describe('IncidentVehiclesSection', () => {
     if (!card) throw new Error('No entry card');
     expect(within(card).getByText('Suspect vehicle')).toBeInTheDocument();
     expect(within(card).getByText('ABC1234 (TX)')).toBeInTheDocument();
-    expect(within(card).getByText('Jane Roe (pseudonym)')).toBeInTheDocument();
+    expect(within(card).getByText('Jane Roe (pseudonym)')).toHaveClass('standIn');
     expect(within(card).getByText('Commercial vehicle')).toBeInTheDocument();
     expect(within(card).getByText('Front bumper')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
@@ -210,6 +222,103 @@ describe('IncidentVehiclesSection', () => {
     expect(screen.getByRole('button', { name: 'Take off the report' })).toBeInTheDocument();
   });
 
+  it('identifies no vehicle that leads back to a protected victim, and a save keeps the plate it did not show', async () => {
+    const u = userEvent.setup();
+    answer = {
+      vehicles: [
+        {
+          ...entry,
+          vehicleWithheld: true,
+          vehicleId: null,
+          vehicleRecordNumber: 0,
+          vinState: 'Unknown',
+          vin: null,
+          plateId: null,
+          plateNumber: null,
+          plateStateCode: null,
+        } as ReportVehicle,
+      ],
+      propertyVehicles: [
+        {
+          involvementId: 'inv-p',
+          propertyItemId: null,
+          vehicleId: null,
+          vehicleWithheld: true,
+          itemNumber: 3,
+          roleId: 'r',
+          roleValue: 'Stolen',
+          roleLabel: 'Stolen',
+          isValueUnknown: false,
+        },
+      ],
+    };
+    const { container } = show();
+    const card = (await screen.findByRole('heading', { name: 'Vehicle 2: 2003 Honda Accord' })).closest('li');
+    if (!card) throw new Error('No entry card');
+    expect(within(card).getAllByText('Withheld')).toHaveLength(2);
+    expect(within(card).queryByText('None seen')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('Its record is withheld from you.')).toBeInTheDocument();
+    // What it looks like can still be brought up to date, as the property section offers.
+    expect(screen.getByRole('button', { name: /Refresh/ })).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await u.click(screen.getByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('textbox', { name: 'Plate seen' })).toHaveValue('Withheld');
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    expect(callsOf('saveVehicleFacts')[0]?.[2]).toMatchObject({
+      plateId: null,
+      noPlateSeen: false,
+      plateWithheld: true,
+    });
+  });
+
+  it('still says the plate came withheld once a later read shows it, so the save does not take it off the report', async () => {
+    const u = userEvent.setup();
+    answer = {
+      vehicles: [
+        { ...entry, vehicleWithheld: true, vehicleId: null, vehicleRecordNumber: 0, plateId: null } as ReportVehicle,
+      ],
+      propertyVehicles: null,
+    };
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    // What tied it to the victim is gone; the first save, which fails, reads the vehicles again.
+    answer = { vehicles: [entry as ReportVehicle], propertyVehicles: null };
+    answers.saveVehicleFacts = () => Promise.reject(new Error('Offline'));
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
+    await screen.findByText('1HGCM82633A004352');
+    answers.saveVehicleFacts = undefined;
+    await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
+    await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(2));
+    expect(callsOf('saveVehicleFacts')[1]?.[2]).toMatchObject({
+      plateId: null,
+      noPlateSeen: false,
+      plateWithheld: true,
+    });
+  });
+
+  it('keeps a protected victim’s vehicle in that role for a user it is withheld from, and lets them change the date', async () => {
+    const u = userEvent.setup();
+    const victims = { ...entry, vehicleWithheld: true, vehicleId: null, vehicleRecordNumber: 0, plateId: null };
+    answer = {
+      vehicles: [{ ...victims, roleValue: 'VictimVehicle', roleLabel: 'Victim Vehicle' } as ReportVehicle],
+      propertyVehicles: [],
+    };
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Change role or date' }));
+    expect(screen.queryByRole('button', { name: 'Take off the report' })).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
+    const role = within(dialog).getByRole('textbox', { name: 'Role on this report' });
+    expect(role).toHaveValue('Victim Vehicle');
+    expect(role).toHaveAttribute('readonly');
+    expect(within(dialog).getByLabelText('Date')).toBeEnabled();
+  });
+
   it('takes a vehicle off the report only once the user confirms', async () => {
     const u = userEvent.setup();
     unlinkVehicle.mockResolvedValue(undefined);
@@ -232,7 +341,14 @@ describe('IncidentVehiclesSection', () => {
     expect(callsOf('saveVehicleFacts')[0]).toEqual([
       'inc-1',
       'inv-1',
-      expect.objectContaining({ driverNameId: null, plateId: 'p1', noPlateSeen: false, isCommercial: true }),
+      expect.objectContaining({
+        driverNameId: null,
+        driverWithheld: true,
+        ownerWithheld: false,
+        plateId: 'p1',
+        noPlateSeen: false,
+        isCommercial: true,
+      }),
       'iv-1',
     ]);
   });
@@ -262,6 +378,8 @@ describe('IncidentVehiclesSection', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Save facts' }));
     await waitFor(() => expect(callsOf('saveVehicleFacts')).toHaveLength(1));
     expect(callsOf('saveVehicleFacts')[0]?.[3]).toBe('iv-1');
+    // Nor does it take the driver off where only their name record changed, which leaves the version as it was.
+    expect(callsOf('saveVehicleFacts')[0]?.[2]).toMatchObject({ driverNameId: null, driverWithheld: true });
   });
 
   async function chooseByNumber(u: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
@@ -296,6 +414,61 @@ describe('IncidentVehiclesSection', () => {
         facts: expect.objectContaining({ plateId: null, noPlateSeen: true }) as unknown,
       }),
     ]);
+  });
+
+  describe('a vehicle from the Recent panel (roadmap 5.1)', () => {
+    const truck = recentRecord('Vehicle', 'veh-9', '2019 Ford F-150', { recordNumber: 9 });
+
+    it('opens the Add form with it, and is put on the report by the same request as one found there', async () => {
+      const u = userEvent.setup();
+      answers.linkVehicle = () => Promise.resolve({ involvementId: 'inv-2', linkedToExisting: false });
+      const { recent } = show();
+      await screen.findByRole('heading', { name: /Vehicle 2/ });
+      const add = async (dialog: HTMLElement) => {
+        await choose(u, dialog, /Role on this report/, 'Suspect vehicle');
+        await u.click(within(dialog).getByRole('button', { name: 'Add to report' }));
+        expect(await screen.findByText('Vehicle No. 9 put on the report.')).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      };
+      await u.click(screen.getByRole('button', { name: 'Add a vehicle' }));
+      const found = await screen.findByRole('dialog');
+      await chooseByNumber(u, found);
+      await add(found);
+
+      recent.use(truck, 'Vehicles');
+      const given = await screen.findByRole('dialog', { name: 'Add a vehicle to the report' });
+      expect(given).toHaveTextContent('Vehicle: 2019 Ford F-150 · No. 9');
+      await add(given);
+      const [bySearch, fromRecent] = callsOf('linkVehicle');
+      expect(fromRecent).toEqual(bySearch);
+    });
+
+    it('is not in the form that is opened next', async () => {
+      const u = userEvent.setup();
+      const { recent } = show();
+      await screen.findByRole('heading', { name: /Vehicle 2/ });
+      recent.use(truck, 'Vehicles');
+      await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+      await u.click(screen.getByRole('button', { name: 'Add a vehicle' }));
+      expect(await screen.findByRole('dialog')).not.toHaveTextContent('2019 Ford F-150');
+    });
+
+    it('is taken only while the report is edited, by a user who may add one', async () => {
+      const { recent, withRows, unmount } = show('Open', true);
+      await screen.findByRole('heading', { name: /Vehicle 2/ });
+      expect(recent.offers('vehicle')).toEqual([]);
+      withRows(false);
+      expect(recent.offers('vehicle')).toEqual(['Vehicles']);
+      unmount();
+      const archived = show('Archived');
+      await screen.findByRole('heading', { name: /Vehicle 2/ });
+      expect(archived.recent.offers('vehicle')).toEqual([]);
+    });
+
+    it('is in the form of a part that was folded and opens with it', async () => {
+      show('Open', false, truck);
+      expect(await screen.findByRole('dialog')).toHaveTextContent('2019 Ford F-150');
+    });
   });
 
   describe('a stolen or recovered vehicle (D24)', () => {
@@ -371,5 +544,99 @@ describe('IncidentVehiclesSection', () => {
           facts: { value: 18000, isValueUnknown: false },
         });
     });
+  });
+});
+
+describe('the vehicles as short rows while the report is read (roadmap 4.13, D4)', () => {
+  beforeEach(() => {
+    answer = { vehicles: [entry], propertyVehicles: [] };
+    user.permissions = ['vehicle.read', 'records.write', 'picklist.read', 'name.read'];
+  });
+
+  it('shows a closed row with the vehicle, its role and date, the plate and the color, and passes axe', async () => {
+    const u = userEvent.setup();
+    const { container } = show('Open', true);
+    const row = (await screen.findByRole('heading', { level: 3, name: 'Vehicle 2: 2003 Honda Accord' })).closest('li');
+    if (!row) throw new Error('No row');
+    expect(within(row).getByText('Suspect vehicle')).toBeInTheDocument();
+    expect(within(row).getByText('ABC1234 (TX)')).toBeInTheDocument();
+    expect(within(row).getByText('Blue')).toBeInTheDocument();
+    // The driver's withheld name never folds.
+    expect(within(row).getByText('Driver: Jane Roe (pseudonym)')).toHaveClass('standIn');
+    // Behind the one button: the terms and what may be done.
+    expect(within(row).getAllByRole('button')).toHaveLength(1);
+    expect(within(row).queryByText('Driver')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Front bumper')).not.toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+
+    await u.click(within(row).getByRole('button', { name: 'Open Vehicle 2: 2003 Honda Accord (Suspect vehicle)' }));
+    expect(within(row).getByText('Jane Roe (pseudonym)')).toHaveClass('standIn');
+    expect(within(row).getByText('Front bumper')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /Edit the facts of vehicle 2/ })).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('keeps every warning on the closed row: a pseudonym to use, hazardous material, an accepted VIN warning', async () => {
+    answer = {
+      vehicles: [
+        {
+          ...entry,
+          driverWithheld: false,
+          driverNameId: null,
+          driverPseudonym: null,
+          ownerNameId: 'n1',
+          ownerPseudonym: 'Jane Roe',
+          carriesHazardousMaterial: true,
+          vinWarnings: ['CheckDigit'],
+        } as ReportVehicle,
+      ],
+      propertyVehicles: [],
+    };
+    show('Open', true);
+    const row = (await screen.findByRole('heading', { level: 3, name: /^Vehicle 2/ })).closest('li');
+    if (!row) throw new Error('No row');
+    expect(row).toHaveTextContent('Owner: pseudonym on file, use Jane Roe on anything that leaves');
+    expect(row).toHaveTextContent('Hazardous material');
+    expect(row).toHaveTextContent(/VIN check: .*Accepted by override\./);
+    expect(row).not.toHaveTextContent('Driver');
+  });
+
+  it('stays open once a dialog opened from it closes, and gives the focus back to its button', async () => {
+    const u = userEvent.setup();
+    // Opened while the vehicles were cards (Modify); the lock then lapses, and they are rows.
+    const { withRows } = show('Open', false);
+    await u.click(await screen.findByRole('button', { name: /Edit the facts of vehicle 2/ }));
+    const dialog = await screen.findByRole('dialog');
+    withRows(true);
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Edit the facts of vehicle 2/ })).toHaveFocus());
+  });
+
+  it('says on the closed row that a protected victim’s vehicle is withheld, and never its plate', async () => {
+    answer = {
+      vehicles: [
+        {
+          ...entry,
+          vehicleWithheld: true,
+          vehicleId: null,
+          vehicleRecordNumber: 0,
+          vinState: 'Unknown',
+          vin: null,
+          plateId: null,
+          plateNumber: null,
+          plateStateCode: null,
+        } as ReportVehicle,
+      ],
+      propertyVehicles: [],
+    };
+    show('Open', true);
+    const heading = await screen.findByRole('heading', { level: 3, name: /^Vehicle 2/ });
+    const row = heading.closest('li');
+    if (!row) throw new Error('No row');
+    expect(within(row).getByText('Withheld')).toHaveClass('standIn');
+    expect(within(row).getByText(vehicleWithheldHint)).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('ABC1234');
+    // The vehicle's record is not linked from the row either.
+    expect(within(heading).queryByRole('link')).not.toBeInTheDocument();
   });
 });

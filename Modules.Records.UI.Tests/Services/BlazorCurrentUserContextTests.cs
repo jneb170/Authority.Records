@@ -42,6 +42,7 @@ public sealed class BlazorCurrentUserContextTests
         var user = Context(new ClaimsPrincipal(new ClaimsIdentity()), activeAgency: Active, new TestAuthorization.DefaultRolesOnly());
 
         Assert.False(user.HasPermission(Permissions.IncidentRead));
+        Assert.Empty(user.Roles);
     }
 
     [Theory]
@@ -101,16 +102,47 @@ public sealed class BlazorCurrentUserContextTests
 
     public static TheoryData<string> Roles() => new(RoleNames.All);
 
-    private static ClaimsPrincipal InRole(string role, Guid? home) => new(new ClaimsIdentity(
-        home is { } agency ? [new Claim(ClaimTypes.Role, role), new Claim("agency", agency.ToString())] : [new Claim(ClaimTypes.Role, role)],
-        "test"));
+    [Fact]
+    public void A_circuit_goes_by_the_roles_held_now_not_the_ones_it_was_opened_with()
+    {
+        // Roadmap 1.3R, R12: the role was exchanged for another while the tab stayed open.
+        var principal = Officer();
+        var user = Context(principal, activeAgency: Primary, new TestAuthorization.DefaultRolesOnly());
+        Assert.Equal([RoleNames.Officer], user.Roles);
 
-    private static ClaimsPrincipal Officer() => new(new ClaimsIdentity(
-        [new Claim(ClaimTypes.Role, RoleNames.Officer), new Claim("agency", Primary.ToString())], "test"));
+        TestAuthorization.Users.Give(Guid.Parse(principal.FindFirst(ClaimTypes.NameIdentifier)!.Value), RoleNames.Dispatcher);
+
+        Assert.Equal([RoleNames.Dispatcher], user.Roles);
+        Assert.False(user.IsInRole(RoleNames.Officer));
+        Assert.True(user.IsInRole(RoleNames.Dispatcher));
+        Assert.False(user.HasPermission(Permissions.IncidentWrite));
+        Assert.Null(user.ScopeOf(Permissions.IncidentWrite));
+    }
+
+    [Fact]
+    public void A_role_held_until_a_date_is_held_today_and_not_for_good()
+    {
+        // Roadmap 1.3R PR 5b (R13): what somebody puts into a role by way of a page lasts, so they must hold it for good.
+        var principal = Officer();
+        TestAuthorization.Users.GiveUntilADate(Guid.Parse(principal.FindFirst(ClaimTypes.NameIdentifier)!.Value), RoleNames.Admin);
+        var user = Context(principal, activeAgency: Primary, new TestAuthorization.DefaultRolesOnly());
+
+        Assert.True(user.IsInRole(RoleNames.Admin));
+        Assert.True(user.HoldsRoleNowOrLater(RoleNames.Admin));
+        Assert.Equal(PermissionScope.Agency, user.ScopeOf(Permissions.AdminRoles));
+        Assert.False(user.HoldsRoleForGood(RoleNames.Admin));
+        Assert.Null(user.ScopeForGood(Permissions.AdminRoles));
+        Assert.True(user.HoldsRoleForGood(RoleNames.Officer));
+        Assert.Equal(PermissionScope.Agency, user.ScopeForGood(Permissions.IncidentWrite));
+    }
+
+    private static ClaimsPrincipal InRole(string role, Guid? home) => TestAuthorization.Users.SignIn(home, role);
+
+    private static ClaimsPrincipal Officer() => InRole(RoleNames.Officer, Primary);
 
     private static BlazorCurrentUserContext Context(ClaimsPrincipal user, Guid activeAgency, IAgencyRolePermissions roles)
-        => new(new NoHttpContext(), new FixedAuthState(user), new FixedAgency(activeAgency), roles, new ConfigurationBuilder().Build(),
-            new CircuitClientAddress());
+        => new(new NoHttpContext(), new FixedAuthState(user), new FixedAgency(activeAgency), roles, TestAuthorization.Users,
+            new ConfigurationBuilder().Build(), new CircuitClientAddress());
 
     private sealed class OfficersWithoutIncidentWriteIn(Guid agencyId) : TestAuthorization.DefaultRolesOnly
     {

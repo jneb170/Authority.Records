@@ -1,0 +1,115 @@
+/* Every modal dialog's overlay and box (roadmap 1.23 D13, rule R4): one stylesheet for the shared dialogs and the
+   feature folders' own. The box is never taller than the viewport, less the overlay's margin: it scrolls, and its
+   button row stays stuck to its bottom edge, so the buttons are in view however long the form. At 40 rem and below
+   it is a sheet: full width, from the bottom edge.
+
+   The button row is `.actions`, or, for a form whose row has a class of its own (a FormDialog's content), the
+   dialog's last child or the last child of a form that is, when it holds buttons as its own children. */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(0 0 0 / 0.5);
+}
+
+.modal {
+  width: 100%;
+  max-width: var(--dialog-max-width, 28rem);
+}
+
+/* A form's dialog (FormDialog), wider than a question's. */
+.wide {
+  --dialog-max-width: 34rem;
+}
+
+.dialog {
+  max-height: calc(100vh - 2 * var(--space-4));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+  outline: none;
+  /* A field brought into view by Tab stops above the stuck button row, not under it. */
+  scroll-padding-bottom: calc(var(--touch-target) + 2 * var(--space-3) + var(--space-5));
+}
+
+.title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-500);
+}
+
+.body {
+  font-size: var(--font-size-300);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+/* The button row stays in view. Its own padding and the box's colour hide what scrolls beneath it, down to the box's
+   bottom edge: a sticky box stops at the scroller's content edge, so it is offset by the box's padding, and at the end
+   of the box its negative margin takes it over that padding, as it does while stuck. Two rules with the same
+   declarations, not one selector list: the build's minifier merges a list that starts with `.actions` into the
+   `.actions` rule above and drops the rest of it. */
+.actions {
+  position: sticky;
+  bottom: calc(-1 * var(--space-5));
+  z-index: 1;
+  margin-bottom: calc(-1 * var(--space-5));
+  padding-block: var(--space-3) var(--space-5);
+  background: var(--color-surface-raised);
+}
+
+:is(.dialog > :last-child, .dialog > form:last-child > :last-child):has(> button) {
+  position: sticky;
+  bottom: calc(-1 * var(--space-5));
+  z-index: 1;
+  margin-bottom: calc(-1 * var(--space-5));
+  padding-block: var(--space-3) var(--space-5);
+  background: var(--color-surface-raised);
+}
+
+@media (max-width: 40rem) {
+  .overlay {
+    align-items: end;
+    padding: var(--space-4) 0 0;
+  }
+
+  .modal {
+    max-width: none;
+  }
+
+  .dialog {
+    max-height: calc(100vh - var(--space-4));
+    max-height: calc(100dvh - var(--space-4));
+    padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    border-bottom: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    scroll-padding-bottom: calc(var(--touch-target) + 2 * var(--space-3) + var(--space-4));
+  }
+
+  .actions {
+    bottom: calc(-1 * (var(--space-4) + env(safe-area-inset-bottom, 0px)));
+    margin-bottom: calc(-1 * (var(--space-4) + env(safe-area-inset-bottom, 0px)));
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  }
+
+  :is(.dialog > :last-child, .dialog > form:last-child > :last-child):has(> button) {
+    bottom: calc(-1 * (var(--space-4) + env(safe-area-inset-bottom, 0px)));
+    margin-bottom: calc(-1 * (var(--space-4) + env(safe-area-inset-bottom, 0px)));
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  }
+}

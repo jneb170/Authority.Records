@@ -9,6 +9,7 @@
 .muted {
   margin: 0;
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 .prewrap {
@@ -129,5 +130,23 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  margin: 0;
+}
+
+/* A person from a linked arrest or citation in the reading layout (roadmap 4.13, D4): a row with a line above it, not a
+   card. */
+.plainRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+.plainRow:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.plainRow > p {
   margin: 0;
 }

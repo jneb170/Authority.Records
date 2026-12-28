@@ -52,12 +52,14 @@ public sealed class GetDeletedArrestsPageHandler : IRequestHandler<GetDeletedArr
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetDeletedArrestsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
+    public GetDeletedArrestsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyTimeZoneProvider? timeZones = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
         _timeZones = timeZones;
     }
 
@@ -139,7 +141,7 @@ public sealed class GetDeletedArrestsPageHandler : IRequestHandler<GetDeletedArr
         // The row the list would give, copied from the arrest as the projection copies it, and mapped as the list maps
         // its rows; the mapper reads finality from current arrests only, so it is taken from the arrest here.
         var dtos = await ArrestDtoMapper.ToDtosAsync(
-            page.Select(a => ArrestReadModel.From(a, primaryMugshotUrl: null)).ToList(), _dbContext, cancellationToken);
+            page.Select(a => ArrestReadModel.From(a, primaryMugshotUrl: null)).ToList(), _dbContext, _currentUser, cancellationToken);
         var finalized = page.Where(a => a.IsFinalized).Select(a => a.Id).ToHashSet();
         return new PagedResult<ArrestDto>(
             dtos.Select(d => d with { IsFinalized = finalized.Contains(d.Id) }).ToList(), totalCount, pageNumber, request.PageSize);

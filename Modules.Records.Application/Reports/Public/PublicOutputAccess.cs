@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Reports.Facts;
 
@@ -64,19 +65,25 @@ internal static class PublicOutputAccess
         var roles = await Roles.AgencyRoleNames.NotRetiredAsync(db, agencyId, settings.PreparerRoles, cancellationToken);
         if (roles.Any(user.IsInRole))
             return;
+        // By what the agency calls them: the setting holds keys, and the key of a role the agency made says nothing (1.3R, R16).
+        var rows = await db.AgencyRoles.AsNoTracking().Where(r => r.AgencyId == agencyId && roles.Contains(r.RoleName)).ToListAsync(cancellationToken);
+        var names = roles.Select(k => Roles.NamedRoles.InAList(Roles.AgencyRoleNames.NameShown(k, rows.FirstOrDefault(r => r.RoleName == k))));
         throw new UnauthorizedAccessException(roles.Count == 0
             ? "Your agency does not prepare media blotters or public statistics (its setting names no role that may, or only retired ones)."
-            : $"Only {string.Join(", ", roles)} may prepare a media blotter or public statistics in your agency. " +
+            : $"Only {string.Join(", ", names)} may prepare a media blotter or public statistics in your agency. " +
               "Someone in that role prepares it; you may read and issue it.");
     }
 
     /// <summary>
     /// Refuses while the agency's figures are not all built (D34): a public output is never prepared or issued while records
-    /// are queued, so what leaves the agency is never built from rows a refresh is about to replace.
+    /// are queued, so what leaves the agency is never built from rows a refresh is about to replace. Nor while the areas it would print are being
+    /// worked out again (1.12, D24).
     /// </summary>
-    public static async Task RequireReadyAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    public static async Task RequireReadyAsync(IApplicationDbContext db, Guid agencyId, ReportSettings settings, CancellationToken cancellationToken)
     {
-        if (await ReportFactsReadiness.ReadAsync(db, agencyId, cancellationToken) != ReportFactsStatus.Ready)
+        var areas = await PublicAreas.ReadAsync(db, settings, cancellationToken);
+        if (!await areas.AreSettledAsync(db, cancellationToken)
+            || await ReportFactsReadiness.ReadAsync(db, agencyId, cancellationToken) != ReportFactsStatus.Ready)
             throw new ReportFactsBuildingException();
     }
 }

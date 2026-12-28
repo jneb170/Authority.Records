@@ -10,6 +10,7 @@ namespace Modules.Records.Application.Users.Commands.UnlockUserAccount;
 /// administrator release), for a user the administrator manages, as the Users page's Unlock does.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record UnlockUserAccountCommand(Guid UserId) : IRequest<Unit>;
 

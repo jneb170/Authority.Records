@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Configurations.Setup;
 /// jurisdiction, which the endpoint answers as not found.
 /// </summary>
 [RequiresPermission(Permissions.AgencySetUp)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ApplyAgencyDefaultsCommand(Guid AgencyId) : IRequest<AgencyDefaultsResult?>;
 

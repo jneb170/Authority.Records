@@ -156,6 +156,10 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         var written = _h.Tokenizer.Tokenize(AuditIdentifier.SocialSecurityNumber, Ssn);
 
         Assert.Equal([written], await _h.Lookup.TokensForAsync(AuditIdentifier.SocialSecurityNumber, "212551234", default));
+
+        // A SID is kept with its leading zeros, and audited as the clerk typed it: the kept number finds that save.
+        var typed = _h.Tokenizer.Tokenize(AuditIdentifier.StateIdNumber, "5123456");
+        Assert.Contains(typed, await _h.Lookup.TokensForAsync(AuditIdentifier.StateIdNumber, "05123456", default));
     }
 
     [Fact]
@@ -387,6 +391,44 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         // Only typed text is scrubbed, whatever its casing: a property not named as such keeps its value.
         Assert.Equal($"call [SSN:{token}]", Field(saved, "note"));
         Assert.Equal("212551234", Field(saved, "Code"));
+
+        await _h.SealAllAsync();
+        Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
+    }
+
+    [Fact]
+    public async Task A_name_edits_row_is_found_by_the_numbers_it_no_longer_holds()
+    {
+        var name = new Modules.Records.Domain.Entities.Name(
+            AuditIntegrityHarness.Jurisdiction, AuditIntegrityHarness.AgencyA, "Person", "Carter", "Marcus", null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
+        name.UpdateDetails(
+            "Person", "Carter", "Marcus", null, null, null, new DateTime(1985, 4, 2), "TX-7731 0042", null, null, null, null, null,
+            null, "Lubbock", "661773AB4", "J-88213", null, false, null,
+            new Modules.Records.Domain.Common.Implementations.UserModificationContext(AuditIntegrityHarness.User), primaryPhone: "(806) 555-0142");
+        await using (var scope = _h.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Shared.Infrastructure.Persistence.AppDbContext>();
+            db.Names.Add(name);
+            await db.SaveChangesAsync();
+        }
+
+        await using var records = _h.RawRecords();
+        var row = await _h.RowAsync(await records.AuditLogReadModels
+            .Where(r => r.AggregateId == name.Id && r.EventType == "NameDetailsUpdated").Select(r => r.Id).SingleAsync());
+
+        // Typed any way, as an investigator's lookup and a search's criteria tokenize them.
+        var lookup = _h.Services.GetRequiredService<IAuditIdentifierTokenLookup>();
+        foreach (var (kind, typed, property) in new[]
+                 {
+                     (AuditIdentifier.DriversLicenseNumber, "tx77310042", "DriversLicenseNumber"),
+                     (AuditIdentifier.FbiNumber, "661773ab4", "FbiNumber"),
+                     (AuditIdentifier.MiscellaneousNumber, "j88213", "LocalNumber"),
+                     (AuditIdentifier.DateOfBirth, "1985-04-02", "DateOfBirth"),
+                     (AuditIdentifier.Phone, "1 806 555 0142", "PrimaryPhone"),
+                 })
+            Assert.Equal((await lookup.TokensForAsync(kind, typed, CancellationToken.None))[0], Field(row, property));
+        IdentifierLeakAssert.NotInJson(row.Payload, "7731", "0042", "661773AB4", "88213", "806", "0142", "Lubbock");
 
         await _h.SealAllAsync();
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);

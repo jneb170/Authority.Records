@@ -1,8 +1,12 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Roles;
 using Modules.Records.Application.Search;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Admin;
+using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -13,6 +17,7 @@ using Modules.Records.Application.Reports;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -96,8 +101,119 @@ public static class SettingsCatalog
     private static Func<string, string?> ChoiceCheck(string key, IReadOnlyList<string> all) =>
         v => all.Contains(v.Trim()) ? null : $"{key} must be one of: {string.Join(", ", all)}.";
 
+    /// <summary>The code's roles by name, for a setting that names roles; an agency's are <see cref="SettingDefinition.AllowedValuesFor"/>'s.</summary>
+    private static IReadOnlyList<SettingChoice> DefaultRoleChoices =>
+        RoleNames.Agency.Select(r => new SettingChoice(r, RoleNames.DisplayName(r))).ToList();
+
     private static IReadOnlyList<SettingChoice> Choices(params (string Code, string Label)[] choices) =>
         choices.Select(c => new SettingChoice(c.Code, c.Label)).ToList();
+
+    private static SettingDefinition ArrestLimitHours(
+        string key, string title, string description, string unsetMeans, Func<StateProfile, int?> ofState, Func<StateProfile, string?> authority,
+        Func<int, string> law) =>
+        ArrestLimit(key, title, description, unsetMeans, "hours", ConfigurationKeys.MinArrestLimitHours, ConfigurationKeys.MaxArrestLimitHours, ofState, authority, law);
+
+    /// <summary>
+    /// One of the hours or days an arrest is held to (post-MVP item 5, D13): the state's where its law is on file, which an agency may
+    /// shorten and not lengthen, and none elsewhere until the agency sets it.
+    /// </summary>
+    private static SettingDefinition ArrestLimit(
+        string key, string title, string description, string unsetMeans, string unit, int minimum, int maximum, Func<StateProfile, int?> ofState,
+        Func<StateProfile, string?> authority, Func<int, string> law) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Arrests,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.WholeNumber,
+        StricterIs = Stricter.Lower,
+        Minimum = minimum,
+        Maximum = maximum,
+        DefaultFor = s => ofState(s)?.ToString(),
+        UnsetMeans = unsetMeans,
+        ToCanonical = WholeNumber,
+        Check = WholeNumberCheck(minimum, maximum, $"{key} must be a whole number of {unit} between {minimum} and {maximum}."),
+        CheckForAgency = (v, ctx) => ofState(ctx.State) is { } most && int.TryParse(v.Trim(), out var chosen) && chosen > most
+            ? $"{key} must be at most {most} for an agency in {ctx.State.Name}" + (authority(ctx.State) is { } cited ? $" ({cited})." : ".")
+            : null,
+        LegalBasisFor = s => ofState(s) is { } most && authority(s) is { } cited ? $"{law(most)} ({cited})." : null,
+        // A longer limit stored before the agency was in a state that sets one is read as the state's.
+        ResolveWith = (stored, s) =>
+            stored is not null && IsWhole(stored, minimum, maximum, out var chosen)
+                ? Math.Min(chosen, ofState(s) ?? chosen).ToString()
+                : ofState(s)?.ToString(),
+    };
+
+    private static SettingDefinition ArrestWarningHours(string key, string title, string description, int defaultHours) =>
+        ArrestWholeNumber(key, title, description, "hours", defaultHours, ConfigurationKeys.MinArrestWarningHours, ConfigurationKeys.MaxArrestWarningHours);
+
+    /// <summary>A whole number of hours or days about an arrest that is the agency's own to choose, in any state.</summary>
+    private static SettingDefinition ArrestWholeNumber(
+        string key, string title, string description, string unit, int defaultValue, int minimum, int maximum) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Arrests,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.WholeNumber,
+        Minimum = minimum,
+        Maximum = maximum,
+        DefaultFor = _ => defaultValue.ToString(),
+        ToCanonical = WholeNumber,
+        Check = WholeNumberCheck(minimum, maximum, $"{key} must be a whole number of {unit} between {minimum} and {maximum}."),
+    };
+
+    /// <summary>A whole-number interface setting (roadmap 1G.0, "Settings"), changed with <c>interface.configure</c>.</summary>
+    private static SettingDefinition InterfaceWholeNumber(
+        string key, string title, string description, int min, int max, int defaultValue, string? legalBasis = null,
+        Stricter? stricterIs = null) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Interfaces,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.WholeNumber,
+        Minimum = min,
+        Maximum = max,
+        DefaultFor = _ => defaultValue.ToString(),
+        ToCanonical = WholeNumber,
+        Check = WholeNumberCheck(min, max, $"{key} must be a whole number between {min} and {max}."),
+        LegalBasisFor = legalBasis is null ? null : _ => legalBasis,
+        StricterIs = stricterIs,
+        Permission = Abstractions.Permissions.InterfaceConfigure,
+    };
+
+    /// <summary>
+    /// A keyboard shortcut (roadmap 3.11, D12). Its reader takes a stored value as it is: the shortcuts were saved without a
+    /// rule before they were settings, and one the rules would refuse today is still the shortcut its officers use.
+    /// </summary>
+    private static SettingDefinition Shortcut(string key, string action, string does, string defaultValue) => new()
+    {
+        Key = key,
+        Area = SettingAreas.KeyboardShortcuts,
+        Title = $"Shortcut: {action}",
+        Description = $"The keys that {does}. A person may choose their own over them, unless the agency or its region has locked them.",
+        Kind = SettingKind.KeyCombination,
+        Purpose = SettingPurpose.Experience,
+        Layers = SettingLayers.Region | SettingLayers.Agency | SettingLayers.User,
+        DefaultFor = _ => defaultValue,
+        ToCanonical = v => HotkeyRules.Normalize(v) ?? v.Trim(),
+        Check = HotkeyRules.Problem,
+        ResolveWith = (stored, _) => stored ?? defaultValue,
+    };
+
+    /// <summary>
+    /// The permissions that each open one of the menu's record lists (<c>web/src/layout/navigation.tsx</c>). Not <c>case.read</c>,
+    /// which opens none alone: the list of cases asks for <c>incident.read</c> too.
+    /// </summary>
+    private static IReadOnlyList<string> RecordListReads =>
+    [
+        Abstractions.Permissions.IncidentRead, Abstractions.Permissions.CallRead,
+        Abstractions.Permissions.ArrestRead, Abstractions.Permissions.CitationRead, Abstractions.Permissions.NameRead,
+        Abstractions.Permissions.LocationRead, Abstractions.Permissions.PropertyRead, Abstractions.Permissions.EvidenceRead,
+        Abstractions.Permissions.VehicleRead, Abstractions.Permissions.ProtectionOrderRead, Abstractions.Permissions.WarrantRead,
+        Abstractions.Permissions.FieldContactRead,
+    ];
 
     private static Func<string, string?> FormatCheck(string key) =>
         v => IncidentNumFormatter.Problem(v) is { } problem ? $"{key}: {problem}" : null;
@@ -107,6 +223,17 @@ public static class SettingsCatalog
         var list = codes.ToList();
         return list.Count == 0 ? none : string.Join(",", list);
     }
+
+    /// <summary>The kinds of field contact (roadmap 1.17, D2), as a person reads them.</summary>
+    private static IReadOnlyList<SettingChoice> FieldContactKindChoices =>
+        Choices([.. Enum.GetValues<FieldContactKind>().Select(k => (k.ToString(), FieldContactKinds.Label(k)))]);
+
+    /// <summary>A list with a legal floor in its stored form: the codes in order with the floor added, or the text as typed when it cannot be read.</summary>
+    private static string FloorListCanonical<TValue>(FieldContactValueList<TValue> list, string value) where TValue : struct, Enum =>
+        list.TryParse(value, out var values, out _) ? FieldContactValueList<TValue>.Write(values) : value;
+
+    private static Func<string, string?> FloorListCheck<TValue>(string key, FieldContactValueList<TValue> list) where TValue : struct, Enum =>
+        v => list.TryParse(v, out _, out var error) ? null : $"{key}: {error}";
 
     private static List<SettingDefinition> Build() =>
     [
@@ -207,6 +334,7 @@ public static class SettingsCatalog
                           "carrying their information say so. Set it only when the state's law differs or changes. It may be higher than " +
                           "the state's age, which treats more people as juveniles, but never lower.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
             Minimum = ConfigurationKeys.MinAdultCriminalAge,
             Maximum = ConfigurationKeys.MaxAdultCriminalAge,
             StateMinimum = s => s.LegalAdultCriminalAge,
@@ -342,6 +470,8 @@ public static class SettingsCatalog
                           "its first validation falls due. NCIC validates wanted person records 60 to 90 days after entry; the agency's " +
                           "CJIS Systems Agency's manual governs.",
             Kind = SettingKind.WholeNumber,
+            // NCIC validates on a schedule the agency may shorten and never lengthen (the CSA manual governs): sooner is stricter.
+            StricterIs = Stricter.Lower,
             Minimum = WarrantValidationLimits.MinFirstDays,
             Maximum = WarrantValidationLimits.MaxFirstDays,
             DefaultFor = _ => ConfigurationKeys.DefaultWarrantFirstValidationDays.ToString(),
@@ -358,6 +488,8 @@ public static class SettingsCatalog
             Description = "How many months after its last validation an active warrant falls due again. NCIC validates wanted person " +
                           "records every year; an agency may validate more often.",
             Kind = SettingKind.WholeNumber,
+            // NCIC validates on a schedule the agency may shorten and never lengthen (the CSA manual governs): sooner is stricter.
+            StricterIs = Stricter.Lower,
             Minimum = WarrantValidationLimits.MinMonths,
             Maximum = WarrantValidationLimits.MaxMonths,
             DefaultFor = _ => ConfigurationKeys.DefaultWarrantValidationMonths.ToString(),
@@ -414,7 +546,7 @@ public static class SettingsCatalog
             DefaultFor = _ => ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds.ToString(),
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(60, 86_400, "Lock timeouts must be a whole number of seconds between 60 and 86400."),
-            // LockTimeoutResolver.ResolveAsync(..., NarrativeLockTimeoutSeconds, default): any positive whole number is used.
+            // What LockTimeoutResolver gives the narrative locks: any positive whole number is used.
             ResolveWith = (stored, _state) => int.TryParse(stored, out var seconds) && seconds > 0
                 ? seconds.ToString()
                 : ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds.ToString(),
@@ -428,7 +560,8 @@ public static class SettingsCatalog
                           "off shift with a report still in modify mode. Each takeover is audited. Only roles that edit records in this agency " +
                           "can be named; None turns takeover off.",
             Kind = SettingKind.ChoiceList,
-            AllowedValues = LockTakeoverRoles.Eligible.Select(r => new SettingChoice(r, r)).ToList(),
+            NamesRoles = true,
+            AllowedValues = DefaultRoleChoices,
             DefaultFor = _ => LockTakeoverRoles.DefaultValue,
             ToCanonical = v => LockTakeoverRoles.TryParse(v, out var roles, out _) ? JoinOrNone(roles, LockTakeoverRoles.None) : v,
             Check = v => LockTakeoverRoles.TryParse(v, out _, out var error) ? null : $"LockTakeoverRoles: {error}",
@@ -436,12 +569,14 @@ public static class SettingsCatalog
             {
                 if (!LockTakeoverRoles.TryParse(v, out var roles, out _))
                     return null;
+                if (NamedRoles.Refusal(roles, ctx.Roles, ctx.AgencyId) is { } notNamed)
+                    return $"LockTakeoverRoles: {notNamed}";
                 var readOnly = LockTakeoverRoles.NotEditingRecords(roles, ctx.Roles, ctx.AgencyId);
                 return readOnly.Count == 0 ? null
-                    : $"LockTakeoverRoles: {string.Join(", ", readOnly)} cannot edit records or see who holds a lock in this agency, so cannot take over a record. " +
+                    : $"LockTakeoverRoles: {string.Join(", ", readOnly.Select(r => NamedRoles.InAList(ctx.Roles.NameOf(ctx.AgencyId, r))))} cannot edit records or see who holds a lock in this agency, so cannot take over a record. " +
                       "Give the role records.write and records.read on the Roles page first, or leave it out.";
             },
-            // LockTakeoverRoles.ResolveAsync: any parsable list, the records.write rule not applied.
+            // What a takeover is checked against: any parsable list, the records.write rule not applied.
             ResolveWith = (stored, _state) => stored is not null && LockTakeoverRoles.TryParse(stored, out var roles, out _)
                 ? JoinOrNone(roles, LockTakeoverRoles.None)
                 : LockTakeoverRoles.DefaultValue,
@@ -456,10 +591,10 @@ public static class SettingsCatalog
             Description = "What an incident report must contain before it can be opened (leave Draft) and again before it can be closed.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = IncidentReportRequirements.All.Select(c => new SettingChoice(c, IncidentReportRequirements.Label(c))).ToList(),
-            DefaultFor = _ => IncidentReportRequirements.DefaultValue,
+            DefaultFor = s => string.Join(",", IncidentReportRequirements.DefaultFor(s)),
             ToCanonical = v => IncidentReportRequirements.TryParse(v, out var codes, out _) ? JoinOrNone(codes, IncidentReportRequirements.None) : v,
             Check = v => IncidentReportRequirements.TryParse(v, out _, out var error) ? null : $"IncidentRequiredFields: {error}",
-            ResolveWith = (stored, _state) => JoinOrNone(IncidentReportRequirements.FromSetting(stored), IncidentReportRequirements.None),
+            ResolveWith = (stored, state) => JoinOrNone(IncidentReportRequirements.FromSetting(stored, state), IncidentReportRequirements.None),
         },
         new()
         {
@@ -549,6 +684,27 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.All),
         },
+        // Records' own check after approval (post-MVP item 14, Documents/specs/records-review.md).
+        new()
+        {
+            Key = ConfigurationKeys.RecordsReviewFrom,
+            Area = SettingAreas.Incidents,
+            Title = "Records checks approved reports",
+            Description = "Off, or the day Records starts checking incident reports after a supervisor approves them, written " +
+                          "yyyy-MM-dd (type On to start today). Reports approved from that day are listed for Records, who mark " +
+                          "each as checked or send it back to the officer with a note; the report stays approved, and state " +
+                          "reporting, public copies, filing, closing and archiving never wait for the check. Reports approved " +
+                          "before that day are never listed, so the day is today or later. It lists nothing unless incident " +
+                          "reports need approval (\"Reports that need approval\"), since nothing is approved without it. Who may " +
+                          "check is the incident.records-check permission, set per role on the Roles page.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => ConfigurationKeys.DefaultRecordsReviewFrom,
+            ToCanonical = Incidents.RecordsChecks.RecordsReviewSetting.Canonical,
+            Check = Incidents.RecordsChecks.RecordsReviewSetting.Check,
+            ResolveWith = (stored, _state) => Incidents.RecordsChecks.RecordsReviewSetting.Resolve(stored),
+            // The day this agency began: another agency's file never switches the check on here, or moves its day.
+            IdentifiesAgency = true,
+        },
         // Supplements from the incident screen (post-MVP item 3, Documents/specs/supplements-from-the-incident.md).
         new()
         {
@@ -568,7 +724,155 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.SupplementWriting, SupplementWriters.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.OwnNarrativeTemplates,
+            Area = SettingAreas.Incidents,
+            Title = "People's own narrative templates",
+            Description = "Whether people who write reports may keep templates of their own, which only they are offered, beside the ones the " +
+                          "agency, its region and their role give them. Off: those they already have are kept for them, and nobody is offered them.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: people may keep their own"), (AttachmentSettingValues.Off, "Off: only the templates they are given")),
+            DefaultFor = _ => ConfigurationKeys.DefaultOwnNarrativeTemplates,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.OwnNarrativeTemplates, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
 
+        new()
+        {
+            Key = ConfigurationKeys.FamilyViolenceLethality,
+            Area = SettingAreas.Incidents,
+            Title = "Lethality assessment in the family violence section",
+            Description = "On: the family violence section asks for the result of a lethality assessment of each victim, and points out one that " +
+                          "is not recorded. Off: it is not asked, and those already recorded are kept. It is never required to submit a report.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: ask for each victim"), (AttachmentSettingValues.Off, "Off: not asked for")),
+            DefaultFor = _ => ConfigurationKeys.DefaultFamilyViolenceLethality,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.FamilyViolenceLethality, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
+
+        new()
+        {
+            Key = ConfigurationKeys.MustCloseAllArrests,
+            Area = SettingAreas.Incidents,
+            Title = "Arrests closed before the incident",
+            Description = "On: an arrest closes only when it is marked final, and an incident closes only when every arrest linked to it is " +
+                          "closed. Off: neither is asked for. A forced close goes past it either way.",
+            Kind = SettingKind.Choice,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: close the arrests first"), (AttachmentSettingValues.Off, "Off: not asked for")),
+            DefaultFor = _ => ConfigurationKeys.DefaultMustCloseAllArrests,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.MustCloseAllArrests, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
+
+        // ---- Arrests (post-MVP item 5, Documents/specs/arrest-to-court.md) ----
+        new()
+        {
+            Key = ConfigurationKeys.ArrestReportDays,
+            Area = SettingAreas.Arrests,
+            Title = "Days to report an arrest to the state",
+            Description = "How many days after an arrest its report is due at the state's criminal history file. The arrests list and the " +
+                          "arrest's page then show which arrests still lack the state's tracking number, and when it is due. It is asked of an " +
+                          "arrest for a felony or a misdemeanor, but of a Class C misdemeanor only when it involves family violence. Not set: " +
+                          "no arrest is shown as lacking one.",
+            Kind = SettingKind.WholeNumber,
+            // Reported sooner than the law asks is stricter; later is not offered.
+            StricterIs = Stricter.Lower,
+            Minimum = ConfigurationKeys.MinArrestReportDays,
+            Maximum = ConfigurationKeys.MaxArrestReportDays,
+            DefaultFor = s => s.ArrestReportDays?.ToString(),
+            UnsetMeans = "Not set: no arrest is shown as lacking a state tracking number.",
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinArrestReportDays, ConfigurationKeys.MaxArrestReportDays,
+                $"ArrestReportDays must be a whole number of days between {ConfigurationKeys.MinArrestReportDays} and {ConfigurationKeys.MaxArrestReportDays}."),
+            CheckForAgency = (v, ctx) => ctx.State.ArrestReportDays is { } most && int.TryParse(v.Trim(), out var days) && days > most
+                ? $"ArrestReportDays must be at most {most} for an agency in {ctx.State.Name}" +
+                  (ctx.State.ArrestReportAuthority is { } law ? $" ({law})." : ".")
+                : null,
+            LegalBasisFor = s => s.ArrestReportAuthority is { } law
+                ? $"The arresting agency reports the arrest within {s.ArrestReportDays} days after it ({law})."
+                : null,
+            // A longer time stored before the agency was in a state that sets one is read as the state's.
+            ResolveWith = (stored, s) =>
+                stored is not null && IsWhole(stored, ConfigurationKeys.MinArrestReportDays, ConfigurationKeys.MaxArrestReportDays, out var days)
+                    ? Math.Min(days, s.ArrestReportDays ?? days).ToString()
+                    : s.ArrestReportDays?.ToString(),
+        },
+        ArrestLimitHours(
+            ConfigurationKeys.ArrestMagistrateHours, "Hours to see a magistrate",
+            "How many hours after an arrest a magistrate must have seen the person. The arrest's page shows the time left, and the arrests " +
+            "list finds those due and those past it.",
+            "Not set: the arrest's page shows only the hours since the arrest.",
+            s => s.ArrestMagistrateHours, s => s.ArrestMagistrateAuthority,
+            hours => $"A person arrested is taken before a magistrate within {hours} hours after the arrest"),
+        ArrestLimitHours(
+            ConfigurationKeys.ArrestMisdemeanorReleaseHours, "Hours to release without probable cause: misdemeanor",
+            "How many hours after an arrest without a warrant a person held for a misdemeanor must be released when no magistrate has found " +
+            "probable cause. An arrest with no charge recorded yet counts as one.",
+            "Not set: no release limit is shown for a misdemeanor.",
+            s => s.ArrestMisdemeanorReleaseHours, s => s.ArrestMisdemeanorReleaseAuthority,
+            hours => $"A person arrested for a misdemeanor without a warrant is released on bond by the {hours}th hour when no magistrate has found probable cause"),
+        ArrestLimitHours(
+            ConfigurationKeys.ArrestFelonyReleaseHours, "Hours to release without probable cause: felony",
+            "How many hours after an arrest without a warrant a person held for a felony must be released when no magistrate has found " +
+            "probable cause. An arrest with no charge recorded yet is held to the misdemeanor's limit instead.",
+            "Not set: no release limit is shown for a felony.",
+            s => s.ArrestFelonyReleaseHours, s => s.ArrestFelonyReleaseAuthority,
+            hours => $"A person arrested for a felony without a warrant is released on bond by the {hours}th hour when no magistrate has found probable cause"),
+        ArrestWarningHours(
+            ConfigurationKeys.ArrestMagistrateWarningHours, "Warn before the magistrate limit (hours)",
+            "How many hours before the limit for seeing a magistrate an arrest is shown as due. 0 shows none as due before it is past the limit.",
+            ConfigurationKeys.DefaultArrestMagistrateWarningHours),
+        ArrestWarningHours(
+            ConfigurationKeys.ArrestReleaseWarningHours, "Warn before a release limit (hours)",
+            "How many hours before a release limit an arrest is shown as due. 0 shows none as due before it is past the limit.",
+            ConfigurationKeys.DefaultArrestReleaseWarningHours),
+        new()
+        {
+            Key = ConfigurationKeys.ArrestWarrantTypes,
+            Area = SettingAreas.Arrests,
+            Title = "Arrest types made on a warrant",
+            Description = "The values of the agency's arrest types that are made on a warrant, separated by semicolons. The limits on " +
+                          "holding a person without a finding of probable cause are for the other types.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => ArrestWarrantTypes.Default,
+            ToCanonical = ArrestWarrantTypes.Canonical,
+            Check = v => ArrestWarrantTypes.Problem(v) is { } problem ? $"ArrestWarrantTypes: {problem}" : null,
+        },
+        // A juvenile's custody (post-MVP item 6, Documents/specs/juvenile-custody.md).
+        ArrestLimitHours(
+            ConfigurationKeys.JuvenileProcessingHours, "Juveniles: hours in the processing office",
+            "The most hours a juvenile may be in a juvenile processing office. The arrest's page shows the time left, and the arrests list " +
+            "finds those near the limit and those past it.",
+            "Not set: the arrest's page shows only the hours since the juvenile was brought there.",
+            s => s.JuvenileProcessingHours, s => s.JuvenileProcessingAuthority,
+            hours => $"A child may not be detained in a juvenile processing office for longer than {hours} hours"),
+        ArrestWarningHours(
+            ConfigurationKeys.JuvenileProcessingWarningHours, "Juveniles: warn before the processing office limit (hours)",
+            "How many hours before the limit for the processing office a juvenile is shown as due out. 0 shows none as due before they are " +
+            "past the limit.",
+            ConfigurationKeys.DefaultJuvenileProcessingWarningHours),
+        ArrestWholeNumber(
+            ConfigurationKeys.JuvenileParentNoticeHours, "Juveniles: hours to tell a parent",
+            "How many hours after a juvenile is taken into custody a parent, a guardian or the adult they live with should have been told. " +
+            "After it, the arrest is shown as needing someone. This is the agency's own time: the law of a state may say only that they are " +
+            "told promptly.",
+            "hours", ConfigurationKeys.DefaultJuvenileParentNoticeHours, ConfigurationKeys.MinJuvenileParentNoticeHours, ConfigurationKeys.MaxJuvenileParentNoticeHours),
+        ArrestLimit(
+            ConfigurationKeys.JuvenileReferralDays, "Juveniles: days to refer the case",
+            "How many days after a juvenile is taken into custody their case must be referred to juvenile court, or handled in another way " +
+            "the law allows. The arrest's page and the arrests list show the cases that wait. Nothing is deleted when the day passes.",
+            "Not set: no referral day is shown.",
+            "days", ConfigurationKeys.MinJuvenileReferralDays, ConfigurationKeys.MaxJuvenileReferralDays,
+            s => s.JuvenileReferralDays, s => s.JuvenileReferralAuthority,
+            days => $"What the agency holds about a child's custody is destroyed unless they are referred to juvenile court by the {days}th day after it, " +
+                    "or the agency handled the case itself or through a first offender program"),
+        ArrestWholeNumber(
+            ConfigurationKeys.JuvenileReferralWarningDays, "Juveniles: warn before the referral day (days)",
+            "How many days before the last day to refer a juvenile's case it is shown as due. 0 shows it on the last day only.",
+            "days", ConfigurationKeys.DefaultJuvenileReferralWarningDays, ConfigurationKeys.MinJuvenileReferralWarningDays, ConfigurationKeys.MaxJuvenileReferralWarningDays),
         // ---- Names ----
         new()
         {
@@ -630,6 +934,109 @@ public static class SettingsCatalog
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(0, ConfigurationKeys.MaxOrganizationContactReviewMonths,
                 $"OrganizationContactReviewMonths must be a whole number of months between 0 and {ConfigurationKeys.MaxOrganizationContactReviewMonths}."),
+        },
+
+        new()
+        {
+            Key = ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier,
+            Area = SettingAreas.Names,
+            Title = "Link a new person with a matching FBI number",
+            Description = "On: a new person whose FBI number exactly matches one existing person is linked to that person instead of being " +
+                          "created again, unless the surname, date of birth or sex differs. Off: a person decides each link. The agencies " +
+                          "of a region share one name index, so the region decides for all of them.",
+            Kind = SettingKind.Choice,
+            Layers = SettingLayers.Region,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: link it to the existing person"), (AttachmentSettingValues.Off, "Off: a person decides")),
+            DefaultFor = _ => ConfigurationKeys.DefaultAutoLinkNamesOnDefinitiveIdentifier,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+        },
+
+        // ---- Locations (1.12) ----
+        new()
+        {
+            Key = ConfigurationKeys.LocationRequiredFields,
+            Area = SettingAreas.Locations,
+            Title = "Required for a location",
+            Description = "What a location must carry beyond what its kind needs: a ZIP code, a county or coordinates. It is asked of a new " +
+                          "location whose kind is given, and of a save that changes the kind or where the location is, except a location " +
+                          "that is a point on the map and nothing else. A save that only adds a name or a comment is never refused, nor is a " +
+                          "scanned licence's address or a form that cannot show the fields. Until the location form shows them, only an API " +
+                          "client is asked.",
+            Kind = SettingKind.ChoiceList,
+            // The agencies of a region share one location index, so the region may say what it needs.
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            AllowedValues = LocationRequiredFields.All.Select(c => new SettingChoice(c, LocationRequiredFields.Label(c))).ToList(),
+            DefaultFor = _ => LocationRequiredFields.DefaultValue,
+            ToCanonical = v => LocationRequiredFields.TryParse(v, out var codes, out _) ? JoinOrNone(codes, LocationRequiredFields.None) : v,
+            Check = v => LocationRequiredFields.TryParse(v, out _, out var error) ? null : $"LocationRequiredFields: {error}",
+            ResolveWith = (stored, _state) => JoinOrNone(LocationRequiredFields.FromSetting(stored), LocationRequiredFields.None),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.LocationDuplicateOnCreate,
+            Area = SettingAreas.Locations,
+            Title = "New location matching an existing one",
+            Description = "What saving a new location does when the index already has one with the same address and unit, the same two streets, " +
+                          "or, for a named place, the same name in the same city. Confirm saves once the user has said that it is a different " +
+                          "place; Advise saves, and the matches are only shown. It is asked of a changed address too. Two units of one " +
+                          "building are never the same place, and a scanned license's address uses the location that is there. Until the " +
+                          "location form can ask, only an API client that says it can is stopped.",
+            Kind = SettingKind.Choice,
+            // The agencies of a region share one location index, so the region may say it for them.
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            AllowedValues = Choices((LocationDuplicateOnCreateModes.Advise, "Save and only show the matches"),
+                                    (LocationDuplicateOnCreateModes.Confirm, "Save once each match is confirmed as a different place")),
+            DefaultFor = _ => LocationDuplicateOnCreateModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.LocationDuplicateOnCreate, LocationDuplicateOnCreateModes.All),
+        },
+        // The hazard notes on a place are the writing agency's own, so each says for itself how long one holds and who sees it.
+        new()
+        {
+            Key = ConfigurationKeys.PremiseNoteReviewMonths,
+            Area = SettingAreas.Locations,
+            Title = "Hazard notes due for review (months)",
+            Description = "How many months after a hazard note on a place (a dog, a gate code) is written, or last reviewed, somebody has to say " +
+                          "that it still holds. A change counts from the next review on: the notes there are keep the day they have.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 1,
+            Maximum = ConfigurationKeys.MaxPremiseNoteReviewMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultPremiseNoteReviewMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(1, ConfigurationKeys.MaxPremiseNoteReviewMonths,
+                $"PremiseNoteReviewMonths must be a whole number of months between 1 and {ConfigurationKeys.MaxPremiseNoteReviewMonths}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PremiseNoteLapseDays,
+            Area = SettingAreas.Locations,
+            Title = "Hazard notes shown after their review day (days)",
+            Description = "How many days after its review day a hazard note that nobody reviewed is still shown, marked as due for review. Then it goes " +
+                          "out of view, so officers do not rely on what may no longer hold. It is kept, and is shown again once it is " +
+                          "reviewed. 0 takes it out of view on the review day.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = ConfigurationKeys.MaxPremiseNoteLapseDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultPremiseNoteLapseDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, ConfigurationKeys.MaxPremiseNoteLapseDays,
+                $"PremiseNoteLapseDays must be a whole number of days between 0 and {ConfigurationKeys.MaxPremiseNoteLapseDays}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PremiseNotesSharedInJurisdiction,
+            Area = SettingAreas.Locations,
+            Title = "Hazard notes other agencies see",
+            Description = "Whether the other agencies in the jurisdiction see this agency's hazard notes on the places they share: the kind of hazard, " +
+                          "the remarks, the review day and this agency's name, and never who wrote the note or the report it was learned from. One learned from " +
+                          "a report that a court sealed or removed is kept back. Off by default: a note can hold a gate code, or what one " +
+                          "agency thinks of a household.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: the other agencies see them"), (AttachmentSettingValues.Off, "Off: this agency alone")),
+            DefaultFor = _ => AttachmentSettingValues.Off,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.PremiseNotesSharedInJurisdiction, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
         },
 
         // ---- Property (1.10) ----
@@ -698,18 +1105,54 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.EvidenceBarcodeSymbology,
+            Area = SettingAreas.Evidence,
+            Title = "Evidence label barcode",
+            Description = "The barcode on evidence and storage location labels. Code 128 is read by every barcode scanner; a QR code is " +
+                          "smaller and needs a scanner that reads two-dimensional codes. Either way it says only the tag, or LOC: and the " +
+                          "location's code. Labels already printed keep the barcode they have.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((EvidenceBarcodeSymbologies.Code128, "Code 128 bars"),
+                                    (EvidenceBarcodeSymbologies.QrCode, "QR code")),
+            DefaultFor = _ => EvidenceBarcodeSymbologies.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.EvidenceBarcodeSymbology, EvidenceBarcodeSymbologies.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceLabelSize,
+            Area = SettingAreas.Evidence,
+            Title = "Evidence label size",
+            Description = "The label stock evidence and storage location labels print on: one label a page for a label printer, or a letter " +
+                          "sheet of 30 for an office printer. On a small label or a sheet, Code 128 bars for more than 20 characters are too " +
+                          "fine for many label printers: use a larger label or a QR code for long tags.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((EvidenceLabelSizes.Small, "Small, 2.25 by 1.25 inches"),
+                                    (EvidenceLabelSizes.Medium, "Medium, 4 by 2 inches"),
+                                    (EvidenceLabelSizes.Large, "Large, 4 by 6 inches"),
+                                    (EvidenceLabelSizes.Sheet, "Letter sheet of 30, 2.625 by 1 inches")),
+            DefaultFor = _ => EvidenceLabelSizes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.EvidenceLabelSize, EvidenceLabelSizes.All),
+        },
+        new()
+        {
             Key = ConfigurationKeys.EvidenceIntakeWitness,
             Area = SettingAreas.Evidence,
             Title = "Witnessed intake",
             Description = "The retention classes whose submission into evidence names a second person present, who confirms it in " +
                           "their own session before a custodian accepts the item. Two-person counts of currency and drugs are common " +
-                          "policy. Needs evidence.manage as well.",
+                          "policy. A class added is witnessed at once; one taken out is witnessed for 30 more days. Needs " +
+                          "evidence.manage as well.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceIntakeWitness.DefaultValue,
             ToCanonical = v => EvidenceRetentionClasses.TryParseList(v, out var codes, out _) ? JoinOrNone(codes, EvidenceRetentionClasses.None) : v,
             Check = v => EvidenceRetentionClasses.TryParseList(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceIntakeWitness}: {error}",
             ResolveWith = (stored, _state) => JoinOrNone(EvidenceIntakeWitness.FromSetting(stored), EvidenceRetentionClasses.None),
+            Loosening = new(ConfigurationKeys.EvidenceIntakeWitnessPending, (from, to, _settings) => JoinOrNone(
+                EvidenceIntakeWitness.WhileLooseningWaits(EvidenceIntakeWitness.FromSetting(from), EvidenceIntakeWitness.FromSetting(to)),
+                EvidenceRetentionClasses.None)),
             Permission = Abstractions.Permissions.EvidenceManage,
         },
         new()
@@ -719,15 +1162,252 @@ public static class SettingsCatalog
             Title = "Retention class of each evidence category",
             Description = "The retention class of each value of the EvidenceCategory picklist, as Category=Class pairs separated by " +
                           "commas; a category not listed is General. The class decides an item's intake witness, retention and legal " +
-                          "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. Needs evidence.manage " +
-                          "as well.",
+                          "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. A category that " +
+                          "leaves a class, or joins one that could free its items sooner or take some in without the second person, does " +
+                          "so 30 days after the change; any other change applies at once. Where the state's law keeps a class, the starter " +
+                          "categories in it stay there. Needs evidence.manage as well.",
             Kind = SettingKind.Structured,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceCategoryClasses.DefaultValue,
             ToCanonical = v => EvidenceCategoryClasses.TryParse(v, out var mapping, out _) ? EvidenceCategoryClasses.Write(mapping) : v,
             Check = v => EvidenceCategoryClasses.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceCategoryClasses}: {error}",
-            ResolveWith = (stored, _state) => EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)),
+            CheckForAgency = (v, context) =>
+                EvidenceCategoryClasses.UnderAFloor(EvidenceCategoryClasses.FromSetting(v), context.State.EvidenceRetentionFloors) is { Count: > 0 } under
+                    ? $"{ConfigurationKeys.EvidenceCategoryClasses}: in {context.State.Name}, "
+                      + string.Join("; ", under.GroupBy(u => u.Floor).Select(g => $"{string.Join(" and ", g.Select(u => u.Category))} stay{(g.Count() == 1 ? "s" : "")} in the class {g.Key.RetentionClass}: {g.Key.Text}"))
+                      + "."
+                    : null,
+            LegalBasisFor = state => state.EvidenceRetentionFloors.Count == 0
+                ? null
+                : $"In {state.Name}, {string.Join("; ", state.EvidenceRetentionFloors.Select(f => f.Text))}.",
+            // As for the rules below; a former state's floors are added to both while they last (AgencySettings.EvidenceFloors).
+            ResolveWith = (stored, state) => EvidenceCategoryClasses.Write(
+                EvidenceCategoryClasses.AtLeast(EvidenceCategoryClasses.FromSetting(stored), state.EvidenceRetentionFloors)),
+            Loosening = new(ConfigurationKeys.EvidenceCategoryClassesPending, (from, to, settings) => EvidenceCategoryClasses.Write(
+                EvidenceCategoryClasses.WhileLooseningWaits(
+                    EvidenceCategoryClasses.FromSetting(from), EvidenceCategoryClasses.FromSetting(to),
+                    SettingWaits.NowAndLater(settings, ConfigurationKeys.EvidenceRetentionRules).Select(EvidenceRetentionRules.FromSetting).ToList(),
+                    SettingWaits.NowAndLater(settings, ConfigurationKeys.EvidenceIntakeWitness).Select(EvidenceIntakeWitness.FromSetting).ToList()))),
             Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceRetentionRules,
+            Area = SettingAreas.Evidence,
+            Title = "How long evidence is kept",
+            Description = "When an item may be looked at for disposal, as Name=Rule pairs separated by commas: one for each retention class, " +
+                          "for items held as evidence, and one each for FoundProperty, Safekeeping and ForDestruction, for items held for " +
+                          "those reasons. Intake:n counts n days from the day the item was taken in; ReportClosed:n from the day the last of " +
+                          "its reports, their cases and their prosecutions ended; OnSignOff waits for the prosecutor. A name left out has its " +
+                          "default. An item on hold is never eligible, and nothing is disposed of by the passing of time alone. A stricter " +
+                          "rule applies at once; a looser one, or one that counts from something else, 30 days after the change. Needs " +
+                          "evidence.manage as well.",
+            Kind = SettingKind.Structured,
+            AllowedValues = EvidenceRetentionRules.Names.Select(n => new SettingChoice(n, EvidenceRetentionRules.Label(n))).ToList(),
+            DefaultFor = _ => EvidenceRetentionRules.DefaultValue,
+            ToCanonical = v => EvidenceRetentionRules.TryParse(v, out var rules, out _) ? EvidenceRetentionRules.Write(rules) : v,
+            Check = v => EvidenceRetentionRules.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceRetentionRules}: {error}",
+            CheckForAgency = (v, context) =>
+                EvidenceRetentionRules.FromSetting(v) is var rules
+                && context.State.EvidenceRetentionFloors.Where(f => !f.Allows(rules[f.RetentionClass])).Select(f => f.Text).ToList() is { Count: > 0 } under
+                    ? $"{ConfigurationKeys.EvidenceRetentionRules}: in {context.State.Name}, {string.Join("; ", under)}."
+                    : null,
+            LegalBasisFor = state => state.EvidenceRetentionFloors.Count == 0
+                ? null
+                : $"In {state.Name}, {string.Join("; ", state.EvidenceRetentionFloors.Select(f => f.Text))}.",
+            // A value stored in another state never goes under this one's floors.
+            ResolveWith = (stored, state) => EvidenceRetentionRules.Write(
+                EvidenceRetentionRules.AtLeast(EvidenceRetentionRules.FromSetting(stored), state.EvidenceRetentionFloors)),
+            Loosening = new(ConfigurationKeys.EvidenceRetentionRulesPending, (from, to, _settings) => EvidenceRetentionRules.Write(
+                EvidenceRetentionRules.WhileLooseningWaits(EvidenceRetentionRules.FromSetting(from), EvidenceRetentionRules.FromSetting(to)))),
+            Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceDispositionSignOffs,
+            Area = SettingAreas.Evidence,
+            Title = "Sign-offs before evidence is disposed of",
+            Description = "Who signs off each item that is or ever was held as evidence before its disposal can be approved: the case officer, " +
+                          "in their own session, and the prosecutor, by the document they sent. Someone who had no part in the item always " +
+                          "approves it as well. The prosecutor is still asked where the item is held for an open report or a prosecution, where " +
+                          "its retention rule waits for them, and for drugs to be returned, and both are where a rule counts from the close of a " +
+                          "report that was closed before the day of its close was kept. A sign-off added is asked for at once; one taken " +
+                          "out is asked for 30 more days. Needs evidence.manage as well.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = Choices((nameof(EvidenceSignOffKind.CaseOfficer), "Case officer"),
+                                    (nameof(EvidenceSignOffKind.Prosecutor), "Prosecutor")),
+            DefaultFor = _ => EvidenceDispositionSignOffs.DefaultValue,
+            ToCanonical = v => EvidenceDispositionSignOffs.TryParse(v, out var kinds, out _) ? EvidenceDispositionSignOffs.Write(kinds) : v,
+            Check = v => EvidenceDispositionSignOffs.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceDispositionSignOffs}: {error}",
+            ResolveWith = (stored, _state) => EvidenceDispositionSignOffs.Write(EvidenceDispositionSignOffs.FromSetting(stored)),
+            Loosening = new(ConfigurationKeys.EvidenceDispositionSignOffsPending, (from, to, _settings) => EvidenceDispositionSignOffs.Write(
+                EvidenceDispositionSignOffs.WhileLooseningWaits(EvidenceDispositionSignOffs.FromSetting(from), EvidenceDispositionSignOffs.FromSetting(to)))),
+            Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceDestructionWitness,
+            Area = SettingAreas.Evidence,
+            Title = "Witness of a destruction",
+            Description = "Whether a second person watches each destruction of evidence and confirms it in their own session: neither the person " +
+                          "who destroys it nor the one who approved it. Asked for at once when switched on; for 30 more days when switched off. " +
+                          "Needs evidence.manage as well.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((EvidenceDestructionWitness.Required, "A witness confirms each destruction"),
+                                    (EvidenceDestructionWitness.NotRequired, "No witness")),
+            DefaultFor = _ => EvidenceDestructionWitness.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.EvidenceDestructionWitness, EvidenceDestructionWitness.All),
+            Loosening = new(ConfigurationKeys.EvidenceDestructionWitnessPending, (from, to, _settings) =>
+                EvidenceDestructionWitness.IsRequired(from) || EvidenceDestructionWitness.IsRequired(to)
+                    ? EvidenceDestructionWitness.Required
+                    : EvidenceDestructionWitness.NotRequired),
+            Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.DigitalEvidenceLinkTemplates,
+            Area = SettingAreas.Evidence,
+            Title = "Links to digital evidence",
+            Description = "Where each system of the DigitalEvidenceSystem picklist shows a recording, as System=Address pairs separated by " +
+                          "|. The system is the picklist value's code (InCarVideo), not its label; one no value has links nothing. " +
+                          $"For example BodyWornCamera=https://video.example.gov/evidence/{DigitalEvidenceLinks.Placeholder}. The address starts with " +
+                          $"https:// and holds {DigitalEvidenceLinks.Placeholder} once, after the host, where the recording's id goes. A system not listed " +
+                          "shows its ids without a link. A change moves every link at once, those of earlier reports included. The other " +
+                          "system still asks for its own sign-in.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => DigitalEvidenceLinks.None,
+            ToCanonical = v => DigitalEvidenceLinks.TryParse(v, out var templates, out _) ? DigitalEvidenceLinks.Write(templates) : v,
+            Check = v => DigitalEvidenceLinks.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.DigitalEvidenceLinkTemplates}: {error}",
+            ResolveWith = (stored, _state) => DigitalEvidenceLinks.Write(DigitalEvidenceLinks.FromSetting(stored)),
+            IdentifiesAgency = true, // its own evidence systems: another agency's file never points its officers at someone else's
+        },
+
+        // ---- Field contacts (1.17, Settings) ----
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactBasisRequiredKinds,
+            Area = SettingAreas.FieldContacts,
+            Title = "Field contacts that need a legal basis",
+            Description = "The kinds of field contact that cannot be submitted without saying what justified them. A detention and a " +
+                          "motor vehicle stop always need it. The change applies to contacts submitted from then on.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = FieldContactKindChoices,
+            DefaultFor = _ => FieldContactValueList<FieldContactKind>.Write(FieldContactSettings.BasisRequiredKinds.Default),
+            ToCanonical = v => FloorListCanonical(FieldContactSettings.BasisRequiredKinds, v),
+            Check = FloorListCheck(ConfigurationKeys.FieldContactBasisRequiredKinds, FieldContactSettings.BasisRequiredKinds),
+            LegalBasisFor = _ => "A detention or a stop is a seizure under the Fourth Amendment and needs reasonable suspicion or probable cause, " +
+                                 "so its basis is always asked for.",
+            ResolveWith = (stored, _state) => FieldContactValueList<FieldContactKind>.Write(FieldContactSettings.BasisRequiredKinds.FromSetting(stored)),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactJuvenileRestrictionRoles,
+            Area = SettingAreas.FieldContacts,
+            Title = "Roles that make a field contact a juvenile record",
+            Description = "What a person under the adult criminal age was to the contact for it to become a juvenile record, which only " +
+                          "users who hold the juvenile records permission, or who took part in the contact, can see. The person " +
+                          "contacted and a driver are always included. Leave out Passenger to keep a stop with a child passenger open " +
+                          "to patrol.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = PicklistDefaults.For(PicklistTypes.FieldContactPersonRole).Select(r => new SettingChoice(r.Value, r.Label)).ToList(),
+            DefaultFor = _ => FieldContactValueList<FieldContactPersonRole>.Write(FieldContactSettings.JuvenileRestrictionRoles.Default),
+            ToCanonical = v => FloorListCanonical(FieldContactSettings.JuvenileRestrictionRoles, v),
+            Check = FloorListCheck(ConfigurationKeys.FieldContactJuvenileRestrictionRoles, FieldContactSettings.JuvenileRestrictionRoles),
+            LegalBasisFor = s => s.IsTexas
+                ? "A child's records are confidential (Texas Family Code 58.008), so a contact about a child, or with a child driving, is always a juvenile record."
+                : "A contact about a person under the adult criminal age, or with one driving, is always a juvenile record.",
+            ResolveWith = (stored, _state) =>
+                FieldContactValueList<FieldContactPersonRole>.Write(FieldContactSettings.JuvenileRestrictionRoles.FromSetting(stored)),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactReview,
+            Area = SettingAreas.FieldContacts,
+            Title = "Field contacts a supervisor reviews",
+            Description = "Which submitted field contacts go to the review queue. A contact waiting for review is complete and can be " +
+                          "seen and counted like any other: a review is a check, not an approval. A stop's search, force or arrest is " +
+                          "read from its stop data, so where the state has none recorded, choose every motor vehicle stop to have stops reviewed.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((FieldContactReviewModes.None, "None"),
+                                    (FieldContactReviewModes.DetentionsAndNotableStops, "Detentions, and stops with a search, force or an arrest"),
+                                    (FieldContactReviewModes.DetentionsAndStops, "Detentions and every motor vehicle stop"),
+                                    (FieldContactReviewModes.AllContacts, "Every contact")),
+            DefaultFor = _ => FieldContactReviewModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.FieldContactReview, FieldContactReviewModes.Modes),
+            ResolveWith = (stored, _state) => FieldContactSettings.Review(stored),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactRetentionMonths,
+            Area = SettingAreas.FieldContacts,
+            Title = "How long a field contact is kept (months)",
+            Description = "Months from the date of a field contact until it expires, unless it is on hold or tied to a report that is not " +
+                          "deleted. An expired contact leaves every list and search at once and only the retention queue shows it, where it can be " +
+                          "put on hold; nothing is removed by itself. A juvenile's contact expires after the shorter of this period and the " +
+                          "juvenile one. A change acts on every contact at once, those already entered included. Needs fieldcontact.manage as well.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = FieldContactSettings.MinRetentionMonths,
+            Maximum = FieldContactSettings.MaxRetentionMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultFieldContactRetentionMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(FieldContactSettings.MinRetentionMonths, FieldContactSettings.MaxRetentionMonths,
+                $"FieldContactRetentionMonths must be a whole number of months between {FieldContactSettings.MinRetentionMonths} and {FieldContactSettings.MaxRetentionMonths}."),
+            ResolveWith = (stored, _state) => FieldContactSettings.RetentionMonths(stored).ToString(),
+            // A shorter period makes contacts ready for a removal that cannot be undone, so the people who answer for the
+            // contacts' retention change it, not the administrator of the settings alone (as the evidence policy settings).
+            Permission = Abstractions.Permissions.FieldContactManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactJuvenileRetentionMonths,
+            Area = SettingAreas.FieldContacts,
+            Title = "How long a juvenile's field contact is kept (months)",
+            Description = "Months from the date of a juvenile's field contact until it expires. The shorter of this period and the one " +
+                          "for every field contact applies, so a longer one here changes nothing. Needs fieldcontact.manage as well.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = FieldContactSettings.MinJuvenileRetentionMonths,
+            Maximum = FieldContactSettings.MaxJuvenileRetentionMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultFieldContactJuvenileRetentionMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(FieldContactSettings.MinJuvenileRetentionMonths, FieldContactSettings.MaxJuvenileRetentionMonths,
+                $"FieldContactJuvenileRetentionMonths must be a whole number of months between {FieldContactSettings.MinJuvenileRetentionMonths} and {FieldContactSettings.MaxJuvenileRetentionMonths}."),
+            ResolveWith = (stored, _state) => FieldContactSettings.JuvenileRetentionMonths(stored).ToString(),
+            Permission = Abstractions.Permissions.FieldContactManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactDisposalConfirmation,
+            Area = SettingAreas.FieldContacts,
+            Title = "Who may confirm a disposal of field contacts",
+            Description = "AnotherUser: the disposal of expired field contacts is confirmed by someone other than the person who proposed " +
+                          "it, because it cannot be undone. SameUserMayConfirm: for a records unit of one; a disposal proposed while " +
+                          "someone else was asked for still needs them. A disposal removes what the contacts say of anybody, from the audit " +
+                          "log too. It does not reach backups made before it, exported files or prints. Needs fieldcontact.manage as well.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((FieldContactDisposalConfirmations.AnotherUser, "Someone other than the person who proposed it"),
+                                    (FieldContactDisposalConfirmations.SameUserMayConfirm, "The person who proposed it may confirm it")),
+            DefaultFor = _ => FieldContactDisposalConfirmations.AnotherUser,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.FieldContactDisposalConfirmation, FieldContactDisposalConfirmations.All),
+            ResolveWith = (stored, _state) => FieldContactSettings.DisposalConfirmation(stored),
+            // As CourtOrderConfirmation: it switches a two-person rule off, so admin.config alone does not change it.
+            Permission = Abstractions.Permissions.FieldContactManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactSearchPurpose,
+            Area = SettingAreas.FieldContacts,
+            Title = "Purpose of a field contact search",
+            Description = "Required: a search of the field contacts asks why it is made, and the answer is kept with the search in the " +
+                          "audit log. Off: it does not ask.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((FieldContactSearchPurposes.Off, "Not asked"), (FieldContactSearchPurposes.Required, "Required")),
+            DefaultFor = _ => FieldContactSearchPurposes.Off,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.FieldContactSearchPurpose, FieldContactSearchPurposes.All),
+            ResolveWith = (stored, _state) => FieldContactSettings.SearchPurpose(stored),
         },
 
         // ---- Vehicles (1.9) ----
@@ -835,8 +1515,9 @@ public static class SettingsCatalog
             Area = SettingAreas.Attachments,
             Title = "Kinds of file that can be attached",
             Description = "Which kinds of file users may attach to a record. Every file is checked by its contents, never its name: an image " +
-                          "must be one, and a PDF must hold no script, launch action or embedded file and must not be encrypted. Taking a " +
-                          "kind away refuses new files of that kind only; files already attached stay.",
+                          "must be one, a PDF must hold no script, launch action or embedded file and must not be encrypted, and a Word or " +
+                          "Excel document must hold no macro or embedded file and take nothing from outside itself. Presentations, archives " +
+                          "and video are never taken. Taking a kind away refuses new files of that kind only; files already attached stay.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = RecordFileKinds.All.Select(k => new SettingChoice(k, AttachmentSettingValues.FileKindLabel(k))).ToList(),
             DefaultFor = _ => AttachmentSettingValues.DefaultFileKindsValue,
@@ -1065,7 +1746,8 @@ public static class SettingsCatalog
             Title = "Required to issue a citation",
             Description = "What a citation must carry before it can be issued, beyond the legal minimum (defendant name and address, " +
                           "offense with its date, time and place, officer, court and court address, and the appearance date and time), " +
-                          "which is always required and is not part of this setting. None requires nothing more.",
+                          "which is always required and is not part of this setting. The motor vehicle stop is asked for only where the " +
+                          "state has stop data recorded and field contacts are switched on. None requires nothing more.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = CitationIssueRequirements.Optional.Select(o => new SettingChoice(o.Code, o.Label)).ToList(),
             DefaultFor = _ => string.Join(",", CitationIssueRequirements.RecommendedOptional),
@@ -1075,7 +1757,7 @@ public static class SettingsCatalog
             Check = v => string.IsNullOrWhiteSpace(v)
                 ? $"CitationIssueRequiredFields must list citation elements, or {CitationIssueRequirements.None}."
                 : CitationIssueRequirements.TryParseOptional(v, out _, out var error) ? null : $"CitationIssueRequiredFields: {error}",
-            // CitationIssueReadiness.LoadPolicyAsync: the parsed set, or the recommended set when unset or unparsable.
+            // What a citation is checked against at issue: the parsed set, or the recommended set when unset or unparsable.
             ResolveWith = (stored, _state) =>
             {
                 CitationIssueRequirements.TryParseOptional(stored?.Trim(), out var codes, out _);
@@ -1090,6 +1772,7 @@ public static class SettingsCatalog
             Description = "The fewest days between a citation's issue date and the court appearance it sets. An agency may set a longer " +
                           "minimum than its state's, never a shorter one.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
             Minimum = 0,
             Maximum = 60,
             StateMinimum = s => s.MinimumCitationDaysToAppearance > 0 ? s.MinimumCitationDaysToAppearance : null,
@@ -1110,7 +1793,7 @@ public static class SettingsCatalog
                 ? $"{s.Name} sets {s.MinimumCitationDaysToAppearance} days for a traffic notice to appear ({law}). The product applies the floor to every " +
                   "citation, which is stricter than the law for non-traffic ones."
                 : null,
-            // CitationIssueReadiness.LoadPolicyAsync: never below the state's floor, even for a value stored before the floor existed.
+            // The floor is applied here, for every reader: never below the state's floor, even for a value stored before the floor existed.
             ResolveWith = (stored, s) =>
             {
                 var floor = s.MinimumCitationDaysToAppearance;
@@ -1139,6 +1822,38 @@ public static class SettingsCatalog
             // StateProfile.CitationFineAlternativesNotice: printed only where the state has the notice.
             ResolveWith = (stored, s) => s.CitationFineAlternativesNotice(stored),
         },
+        ComplaintContactSetting(
+            ConfigurationKeys.CitationComplaintPhone,
+            "Compliment and complaint telephone number",
+            "The telephone number a person calls to make a compliment or complaint about a ticket, citation or warning an " +
+            "officer issued, for example \"972-555-0100\" or \"311\". The state's citation prints it, with the mailing address " +
+            "and e-mail address below that are set, on a line headed \"Compliments or complaints\". Unset, none is printed.",
+            ConfigurationKeys.MaxCitationComplaintPhoneLength,
+            CitationComplaintContact.IsPhone,
+            "CitationComplaintPhone is the telephone number printed on a citation for compliments and complaints: three to " +
+            "fifteen digits, with spaces, dashes, dots or brackets between them, an optional leading +, and an extension written " +
+            $"as \"ext. 12\" or \"x12\". At most {ConfigurationKeys.MaxCitationComplaintPhoneLength} characters. Reset the setting to print none."),
+        ComplaintContactSetting(
+            ConfigurationKeys.CitationComplaintMailingAddress,
+            "Compliment and complaint mailing address",
+            "The mailing address to send a compliment or complaint about a ticket, citation or warning an officer issued, on " +
+            "one line, for example \"Office of Professional Standards, PO Box 100, Example, TX 75000\". The state's citation " +
+            "prints it on the \"Compliments or complaints\" line. Unset, none is printed.",
+            ConfigurationKeys.MaxCitationComplaintMailingAddressLength,
+            CitationComplaintContact.IsMailingAddress,
+            "CitationComplaintMailingAddress is the mailing address printed on a citation for compliments and complaints, on " +
+            $"one line: from 1 to {ConfigurationKeys.MaxCitationComplaintMailingAddressLength} characters with no line breaks. " +
+            "Reset the setting to print none."),
+        ComplaintContactSetting(
+            ConfigurationKeys.CitationComplaintEmail,
+            "Compliment and complaint e-mail address",
+            "The e-mail address to send a compliment or complaint about a ticket, citation or warning an officer issued, for " +
+            "example \"complaints@example.org\". The state's citation prints it on the \"Compliments or complaints\" line. " +
+            "Unset, none is printed.",
+            ConfigurationKeys.MaxCitationComplaintEmailLength,
+            CitationComplaintContact.IsEmail,
+            "CitationComplaintEmail is the e-mail address printed on a citation for compliments and complaints: one address " +
+            $"such as complaints@example.org, at most {ConfigurationKeys.MaxCitationComplaintEmailLength} characters. Reset the setting to print none."),
         new()
         {
             Key = ConfigurationKeys.CitationCorrectionReason,
@@ -1146,8 +1861,8 @@ public static class SettingsCatalog
             Title = "Reason for correcting an issued citation",
             Description = "An issued citation is the charging document the defendant holds, and a change to it does not change their " +
                           "copy. Each save that changes it after issue is a correction, kept in its history with who and when, and " +
-                          "in the audit trail. Its NIBRS arrestee data are reporting data, not the printed citation: a change to them " +
-                          "is in the audit trail but is no correction. Required (recommended): a correction is refused without a " +
+                          "in the audit trail. Its NIBRS arrestee data, and whether it came from a motor vehicle stop, are reporting data, " +
+                          "not the printed citation: a change to them is in the audit trail but is no correction. Required (recommended): a correction is refused without a " +
                           "reason. Optional: the reason is asked for but may be left blank.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((CitationCorrectionReasonModes.Required, "Required"),
@@ -1160,6 +1875,23 @@ public static class SettingsCatalog
             // unlike the court order confirmation it lifts no two-person rule. Switched off, a correction is still kept
             // in the history and the audit trail with who and when, and the switch itself is a change row.
             ResolveWith = (stored, _state) => CitationCorrectionReasonModes.FromConfigValue(stored),
+        },
+
+        new()
+        {
+            // Nothing can switch this on (SettingLayerRules.NotOpenYet), and the text below says what its close policy does today.
+            // What it is to ask for is settled, but waits until citations can be closed: Documents/specs/3.11-customization-layers.md,
+            // "The citation close rule waits for closing citations".
+            Key = ConfigurationKeys.MustCloseAllCitations,
+            Area = SettingAreas.Citations,
+            Title = "Citation close rule",
+            Description = "On: closing a citation is refused, whatever it holds. Off: a citation closes as usual.",
+            Kind = SettingKind.Choice,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: refuse the close"), (AttachmentSettingValues.Off, "Off: close as usual")),
+            DefaultFor = _ => ConfigurationKeys.DefaultMustCloseAllCitations,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.MustCloseAllCitations, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
         },
 
         // ---- Prints and exports (1.7) ----
@@ -1177,7 +1909,7 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? null
                 : $"PrintHeaderText is the heading printed on every report, from 1 to {ConfigurationKeys.MaxPrintHeaderTextLength} characters. Reset the setting to print the agency's name.",
-            // PrintSettings.ReadAsync: the trimmed value when it fits, otherwise the agency's name.
+            // The trimmed value when it fits, otherwise null, for which PrintSettings prints the agency's name.
             ResolveWith = (stored, _state) => stored?.Trim() is { Length: > 0 } header && header.Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? header : null,
         },
         new()
@@ -1269,6 +2001,8 @@ public static class SettingsCatalog
                           "the Attorney General for a decision), the request is due on the earlier of the two. 0: no target of the " +
                           "agency's own; outside a state with a law on file the clerk then enters each request's due date.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Lower,
+            NoLimit = 0,
             Minimum = 0,
             Maximum = 60,
             DefaultFor = s => (s.PublicRecordsDecisionBusinessDays ?? 0).ToString(),
@@ -1456,6 +2190,43 @@ public static class SettingsCatalog
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(1, 365, "CourtOrderTargetDays must be a whole number of days between 1 and 365."),
         },
+        new()
+        {
+            Key = ConfigurationKeys.NondisclosureAccess,
+            Area = SettingAreas.CourtOrders,
+            Title = "Who may see a record restricted from the public",
+            Description = "AllReaders: a record under an order of nondisclosure stays open to everyone in the agency who could read it, " +
+                          "because the agency is a criminal justice agency. PermissionOnly: only holders of restricted.nondisclosure see " +
+                          "it, not even its writer. Either way it is kept out of release copies, the media blotter and every other " +
+                          "output for the public. Going back to AllReaders also needs restricted.nondisclosure.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NondisclosureAccesses.AllReaders, "Everyone who could read it"),
+                                    (NondisclosureAccesses.PermissionOnly, "Only holders of the nondisclosure permission")),
+            DefaultFor = _ => NondisclosureAccesses.AllReaders,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.All),
+            ResolveWith = (stored, _state) => NondisclosureAccesses.FromConfigValue(stored),
+            // Back to AllReaders opens every such record at once, to the person changing it too: nobody opens a record they may
+            // not see themselves (1.3, D37), so admin.config alone does not.
+            AlsoNeedsToChange = (from, to) => from != NondisclosureAccesses.AllReaders && to == NondisclosureAccesses.AllReaders
+                ? Abstractions.Permissions.RestrictedNondisclosure : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NondisclosureReleaseCitation,
+            Area = SettingAreas.CourtOrders,
+            Title = "How a release copy cites an order of nondisclosure",
+            Description = "Shared: what a release copy withholds about a person under an order of nondisclosure is listed in the one " +
+                          "line that covers everything confidential by law, so the copy does not show that there is an order. Specific: " +
+                          "it is listed under the nondisclosure law, as your legal adviser may ask; a requester can then tell.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NondisclosureReleaseCitations.Shared, "With everything confidential by law"),
+                                    (NondisclosureReleaseCitations.Specific, "Under the nondisclosure law")),
+            DefaultFor = _ => NondisclosureReleaseCitations.Shared,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.NondisclosureReleaseCitation, NondisclosureReleaseCitations.All),
+            ResolveWith = (stored, _state) => NondisclosureReleaseCitations.FromConfigValue(stored),
+        },
 
         // ---- NIBRS submission (roadmap 1.15, Documents/specs/1.15-nibrs-submission.md, "Settings") ----
         new()
@@ -1502,7 +2273,7 @@ public static class SettingsCatalog
             Area = SettingAreas.NibrsSubmission,
             Title = "NIBRS submission due by day",
             Description = "The day of the following month by which the agency aims to have sent a month's NIBRS submission: after it, " +
-                          "the month shows as due. The agency's own target, not a deadline the state program sets; confirm the " +
+                          "the month shows as due. A target only: nothing is blocked after it. Confirm the " +
                           "state program's schedule.",
             Kind = SettingKind.WholeNumber,
             Minimum = ConfigurationKeys.MinNibrsSubmissionDueDay,
@@ -1511,6 +2282,113 @@ public static class SettingsCatalog
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(ConfigurationKeys.MinNibrsSubmissionDueDay, ConfigurationKeys.MaxNibrsSubmissionDueDay,
                 $"NibrsSubmissionDueDay must be a whole number between {ConfigurationKeys.MinNibrsSubmissionDueDay} and {ConfigurationKeys.MaxNibrsSubmissionDueDay}."),
+        },
+
+        // ---- Interfaces (roadmap 1G.0, Documents/specs/1G.0-interface-engine.md, "Settings"; D34) ----
+        // Agency settings until the customization layers are built (3.11 D37: none takes the region layer). Changed with
+        // interface.configure; the second-person rule with interface.activate, since it decides who may put a change live.
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceContentDays, "Days a message's content is kept",
+            "How many days what a message carried is kept, encrypted, before it is deleted. Its summary, its outcome and the record of " +
+            "what left the agency are kept longer. A hold on a record the message names keeps its content too.",
+            ConfigurationKeys.MinInterfaceContentDays, ConfigurationKeys.MaxInterfaceContentDays, ConfigurationKeys.DefaultInterfaceContentDays),
+        new()
+        {
+            Key = ConfigurationKeys.InterfaceCallDays,
+            Area = SettingAreas.Interfaces,
+            Title = "Days a call for service is kept",
+            Description = "How many days a call dispatch sent is kept here, counted from when it came, before it is deleted with its caller and " +
+                          "remarks. Not set: no call is deleted. A call a report was started from is kept as long as the report. Set it once " +
+                          "whoever manages the agency's records has decided it: deletion cannot be undone, and nothing here yet holds back a call " +
+                          "that a lawsuit, an audit or a records request asks for, so clear it while one is pending.",
+            Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
+            Minimum = ConfigurationKeys.MinInterfaceCallDays,
+            Maximum = ConfigurationKeys.MaxInterfaceCallDays,
+            StateMinimum = s => s.MinimumCallRetentionDays,
+            DefaultFor = _ => null,
+            UnsetMeans = "Not set: no call is deleted.",
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinInterfaceCallDays, ConfigurationKeys.MaxInterfaceCallDays,
+                $"InterfaceCallDays must be a whole number of days between {ConfigurationKeys.MinInterfaceCallDays} and {ConfigurationKeys.MaxInterfaceCallDays}."),
+            CheckForAgency = (v, ctx) => ctx.State.MinimumCallRetentionDays is { } floor && int.TryParse(v.Trim(), out var days) && days < floor
+                ? $"InterfaceCallDays must be at least {floor} for an agency in {ctx.State.Name}" +
+                  (ctx.State.CallRetentionAuthority is { } schedule ? $" ({schedule})." : ".")
+                : null,
+            LegalBasisFor = s => s.CallRetentionAuthority is { } schedule
+                ? $"{schedule}. The agency must have adopted the schedule, and its records management officer looks at the records for historical value before any is disposed of."
+                : "Confirm how long your state's records schedule has a dispatch record kept: it is not on file here.",
+            // The floor is held here for every reader: a value under it, stored before the floor existed, deletes nothing.
+            ResolveWith = (stored, s) =>
+                stored is not null
+                && IsWhole(stored, Math.Max(ConfigurationKeys.MinInterfaceCallDays, s.MinimumCallRetentionDays ?? 0),
+                    ConfigurationKeys.MaxInterfaceCallDays, out var days)
+                    ? days.ToString()
+                    : null,
+            Permission = Abstractions.Permissions.InterfaceConfigure,
+        },
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceKeyGraceHours, "Hours an old key works after a rotation",
+            "After a system's key is replaced, how many hours the old key still works, so the other party has time to change it. 0 stops it at once.",
+            ConfigurationKeys.MinInterfaceKeyGraceHours, ConfigurationKeys.MaxInterfaceKeyGraceHours, ConfigurationKeys.DefaultInterfaceKeyGraceHours),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceKeyLifetimeDays, "Days before a key must be replaced",
+            "How many days a system's key works before it must be replaced. At most 365: the CJIS Security Policy has authenticators changed " +
+            "every year. A change applies to the keys made after it. A key not used for 90 days stops working whatever this says. The secret that " +
+            "messages to an outside system are signed with works as long: when it ends nothing is sent until another is stored.",
+            ConfigurationKeys.MinInterfaceKeyLifetimeDays, ConfigurationKeys.MaxInterfaceKeyLifetimeDays, ConfigurationKeys.DefaultInterfaceKeyLifetimeDays,
+            legalBasis: "CJIS Security Policy IA-5 f: authenticators changed at least every year; AC-2(3): a key unused for 90 days is disabled.",
+            stricterIs: Stricter.Lower),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceSendTries, "Tries before a message is marked failed",
+            "How many times a message is tried before it is marked failed for a person to look at: one the other system did not " +
+            "take, and one received that could not be processed because of an error on our side.",
+            ConfigurationKeys.MinInterfaceSendTries, ConfigurationKeys.MaxInterfaceSendTries, ConfigurationKeys.DefaultInterfaceSendTries),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "Minutes without an answer before the alert",
+            "How many minutes a connection goes without an answer, or a problem with its messages lasts, before the banner and the count " +
+            "in the menu show it. The alert is in the application only: it wakes nobody.",
+            ConfigurationKeys.MinInterfaceNoAnswerAlertMinutes, ConfigurationKeys.MaxInterfaceNoAnswerAlertMinutes, ConfigurationKeys.DefaultInterfaceNoAnswerAlertMinutes),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceAlertDays, "Days a held or failed message stays in the alert",
+            "How many days a message that is held or failed counts in the banner and in the menu. After that it still shows among the " +
+            "connection's messages, for as long as what it carried is kept.",
+            ConfigurationKeys.MinInterfaceAlertDays, ConfigurationKeys.MaxInterfaceAlertDays, ConfigurationKeys.DefaultInterfaceAlertDays),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceQueueFlagMinutes, "Minutes before the review queue's oldest item is flagged",
+            "How many minutes an item may wait in the inbound review queue before the queue flags it.",
+            ConfigurationKeys.MinInterfaceQueueFlagMinutes, ConfigurationKeys.MaxInterfaceQueueFlagMinutes, ConfigurationKeys.DefaultInterfaceQueueFlagMinutes),
+        new()
+        {
+            Key = ConfigurationKeys.InterfaceCallDrafts,
+            Area = SettingAreas.Interfaces,
+            Title = "Start a draft report when dispatch says one is needed",
+            Description = "On: a call dispatch marks \"report needed\" starts a draft report for the first officer on the call, who finishes it " +
+                          "and submits it for approval as any report. A call with no matched officer, or that may have a report already, " +
+                          "waits in the review queue for a person. Off: every such call waits there, unless its connection is set to accept incoming data " +
+                          "automatically. Calls already waiting when this is " +
+                          "turned on stay in the queue until dispatch sends something new about them. Before turning it on, check how the connection's matching answers dispatch's " +
+                          "report-needed and officer codes: one wrong answer starts drafts nobody needs.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices(
+                (AttachmentSettingValues.On, "On: a draft is started for the officer"),
+                (AttachmentSettingValues.Off, "Off: the call waits in the review queue")),
+            DefaultFor = _ => ConfigurationKeys.DefaultInterfaceCallDrafts,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.InterfaceCallDrafts, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+            Permission = Abstractions.Permissions.InterfaceConfigure,
+        },
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceCallDraftDays, "Days after a call that a draft report is still started",
+            "When draft reports are started from calls: how many days after dispatch received a call one is still started. An older call waits " +
+            "in the review queue, so sending or uploading old calls starts no reports.",
+            ConfigurationKeys.MinInterfaceCallDraftDays, ConfigurationKeys.MaxInterfaceCallDraftDays, ConfigurationKeys.DefaultInterfaceCallDraftDays),
+        new()
+        {
+            Key = ConfigurationKeys.InterfaceSecondPersonActivates,
+            Area = SettingAreas.Interfaces,
+            Title = "A second person must put a change live",
+            Description = "On: the person who last changed a connection cannot put it live; someone else who may turn connections on " +
+                          "must. Off: one person may do both.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: a second person puts it live"), (AttachmentSettingValues.Off, "Off: one person may do both")),
+            DefaultFor = _ => ConfigurationKeys.DefaultInterfaceSecondPersonActivates,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.InterfaceSecondPersonActivates, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+            // Who may switch the rule off decides who may put a change live by themselves (D35).
+            Permission = Abstractions.Permissions.InterfaceActivate,
         },
 
         // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----
@@ -1576,13 +2454,30 @@ public static class SettingsCatalog
             Area = SettingAreas.Reports,
             Title = "Locations in public outputs",
             Description = "HundredBlock gives a location on the media blotter and in public statistics as its hundred block (\"1200 block " +
-                          "of N Main St\"). Area gives only its area (its ZIP code, until beats are set up), for an agency where a " +
-                          "block may hold a single house.",
+                          "of N Main St\"). Area gives only its area (its ZIP code, or the beat or other area chosen below), for an agency " +
+                          "where a block may hold a single house.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((ReportSettingValues.HundredBlock, "The hundred block"), (ReportSettingValues.Area, "The area only")),
             DefaultFor = _ => ReportSettingValues.HundredBlock,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.PublicLocationPrecision, ReportSettingValues.LocationPrecisions),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PublicAreaLayer,
+            Area = SettingAreas.Reports,
+            Title = "Areas in public outputs",
+            Description = "What the media blotter and public statistics give as a location's area. Zip gives its ZIP code. Any other choice " +
+                          "gives the area of your own boundaries of that kind (\"Beat 11\"), once one area layer of that kind is marked as " +
+                          "usable in public outputs and its boundaries are in force; until then, and while two such layers are in force, the ZIP " +
+                          "code is given.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices([
+                (ReportSettingValues.ZipArea, "ZIP code"),
+                .. AreaLayerKinds.All.Select(k => (k, k == AreaLayerKinds.Other ? "Another kind of area" : AreaLayerKinds.Title(k)))]),
+            DefaultFor = _ => ReportSettingValues.ZipArea,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PublicAreaLayer, ReportSettingValues.PublicAreaChoices),
         },
         new()
         {
@@ -1651,20 +2546,22 @@ public static class SettingsCatalog
                           "since preparing reads juvenile and sensitive records to leave them out. Issuing takes reports.public alone, " +
                           "so someone outside these roles can read and issue what was prepared. None: nobody prepares them.",
             Kind = SettingKind.ChoiceList,
-            AllowedValues = PublicOutputPreparerRoles.Eligible.Select(r => new SettingChoice(r, r)).ToList(),
+            NamesRoles = true,
+            AllowedValues = DefaultRoleChoices,
             DefaultFor = _ => ConfigurationKeys.DefaultPublicOutputPreparerRoles,
             ToCanonical = PublicOutputPreparerRoles.Canonical,
             Check = v => PublicOutputPreparerRoles.TryParse(v) is null
-                ? $"PublicOutputPreparerRoles must be {PublicOutputPreparerRoles.None} or role names separated by commas, from " +
-                  $"{string.Join(", ", PublicOutputPreparerRoles.Eligible)}."
+                ? $"PublicOutputPreparerRoles must be {PublicOutputPreparerRoles.None} or one or more of the agency's roles, separated by commas."
                 : null,
             CheckForAgency = (v, ctx) =>
             {
                 if (PublicOutputPreparerRoles.TryParse(v) is not { } roles)
                     return null;
+                if (NamedRoles.Refusal(roles, ctx.Roles, ctx.AgencyId) is { } notNamed)
+                    return $"PublicOutputPreparerRoles: {notNamed}";
                 var lacking = PublicOutputPreparerRoles.Lacking(roles, ctx.Roles, ctx.AgencyId);
                 return lacking.Count == 0 ? null
-                    : "PublicOutputPreparerRoles: " + string.Join("; ", lacking.Select(l => $"{l.Role} does not hold {string.Join(", ", l.Missing)}")) +
+                    : "PublicOutputPreparerRoles: " + string.Join("; ", lacking.Select(l => $"{NamedRoles.InAList(ctx.Roles.NameOf(ctx.AgencyId, l.Role))} does not hold {string.Join(", ", l.Missing)}")) +
                       " in this agency. Give the role those permissions on the Roles page first, or leave it out.";
             },
             // It hands out the preparing of what leaves the agency, which the administrator is kept out of (reports.public is
@@ -1871,6 +2768,40 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.SearchSoundsLike, [SearchSettings.On, SearchSettings.Off]),
         },
 
+        // ---- Each user's own list of recently opened records (roadmap 5.1) ----
+        new()
+        {
+            Key = ConfigurationKeys.RecentRecordsDays,
+            Area = SettingAreas.RecentRecords,
+            Title = "Days a record stays under Recent",
+            Description = "How many days after a user last opened a record it stays on their own Recent list. Only the user sees the list, " +
+                          "and they can clear it. The audit log is separate and is not shortened by this.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinRecentRecordsDays,
+            Maximum = ConfigurationKeys.MaxRecentRecordsDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultRecentRecordsDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinRecentRecordsDays, ConfigurationKeys.MaxRecentRecordsDays,
+                $"RecentRecordsDays must be a whole number of days between {ConfigurationKeys.MinRecentRecordsDays} and {ConfigurationKeys.MaxRecentRecordsDays}."),
+        },
+
+        // ---- The home page's notifications (roadmap 4.4) ----
+        new()
+        {
+            Key = ConfigurationKeys.WorkNoticeDays,
+            Area = SettingAreas.HomePage,
+            Title = "Days a notification stays",
+            Description = "How many days a notification, such as a report that was returned or a case that was assigned, stays on a user's " +
+                          "home page when they do not clear it. Each user sees only their own. The record keeps its own history.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinWorkNoticeDays,
+            Maximum = ConfigurationKeys.MaxWorkNoticeDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultWorkNoticeDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinWorkNoticeDays, ConfigurationKeys.MaxWorkNoticeDays,
+                $"WorkNoticeDays must be a whole number of days between {ConfigurationKeys.MinWorkNoticeDays} and {ConfigurationKeys.MaxWorkNoticeDays}."),
+        },
+
         // ---- Sign-in and sessions (roadmap 1.5): who stays signed in is user administration, so admin.users too (D9) ----
         new()
         {
@@ -1881,6 +2812,8 @@ public static class SettingsCatalog
                           "their password and second factor. Someone who belongs to several agencies gets the shortest limit among them. " +
                           "A change reaches sessions already open within a minute or two.",
             Kind = SettingKind.WholeNumber,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            StricterIs = Stricter.Lower,
             Minimum = ConfigurationKeys.MinSessionAbsoluteLimitHours,
             Maximum = ConfigurationKeys.MaxSessionAbsoluteLimitHours,
             DefaultFor = _ => ConfigurationKeys.DefaultSessionAbsoluteLimitHours.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
@@ -1902,6 +2835,8 @@ public static class SettingsCatalog
                           "gets the shortest among them. The server applies a change to sessions already open within a minute or two; " +
                           "a page already open learns of it when it next checks.",
             Kind = SettingKind.WholeNumber,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            StricterIs = Stricter.Lower,
             Minimum = ConfigurationKeys.MinSessionIdleLockMinutes,
             Maximum = ConfigurationKeys.MaxSessionIdleLockMinutes,
             DefaultFor = _ => ConfigurationKeys.DefaultSessionIdleLockMinutes.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
@@ -1910,6 +2845,29 @@ public static class SettingsCatalog
                 $"SessionIdleLockMinutes must be a whole number of minutes from {ConfigurationKeys.MinSessionIdleLockMinutes} " +
                 $"to {ConfigurationKeys.MaxSessionIdleLockMinutes}."),
             LegalBasisFor = _ => "CJIS Security Policy IA-5 j (11) and AC-11: a session locks after at most 30 minutes of inactivity.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PrivilegedReauthenticationMinutes,
+            Area = SettingAreas.SignInAndSessions,
+            Title = "Password again for administrator changes (minutes)",
+            Description = "How long after giving their password an administrator may keep making changes to users, roles, units, agencies, " +
+                          "outside systems' keys, and sign-in and audit settings before they are asked for it again. 0 asks before every change. " +
+                          "Reading is never asked for. The same time applies to anyone who replaces their own authenticator app or recovery codes. " +
+                          "Someone who belongs to several agencies gets the shortest among them. " +
+                          "A change reaches sessions already open within a minute or two.",
+            Kind = SettingKind.WholeNumber,
+            Layers = SettingLayers.Region | SettingLayers.Agency,
+            StricterIs = Stricter.Lower,
+            Minimum = ConfigurationKeys.MinPrivilegedReauthenticationMinutes,
+            Maximum = ConfigurationKeys.MaxPrivilegedReauthenticationMinutes,
+            DefaultFor = _ => ConfigurationKeys.DefaultPrivilegedReauthenticationMinutes.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinPrivilegedReauthenticationMinutes, ConfigurationKeys.MaxPrivilegedReauthenticationMinutes,
+                $"PrivilegedReauthenticationMinutes must be a whole number of minutes from {ConfigurationKeys.MinPrivilegedReauthenticationMinutes} " +
+                $"to {ConfigurationKeys.MaxPrivilegedReauthenticationMinutes}."),
+            LegalBasisFor = _ => "CJIS Security Policy IA-11: a user is authenticated again before a privileged function.",
             Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
         },
         new()
@@ -1924,6 +2882,7 @@ public static class SettingsCatalog
                           $"(version {ConfigurationKeys.BannedPasswordListVersion}), or contains the person's name, user name or e-mail " +
                           "name, the agency's name or code, or \"Authority Records\".",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
             Minimum = ConfigurationKeys.MinPasswordMinimumLength,
             Maximum = ConfigurationKeys.MaxPasswordMinimumLength,
             DefaultFor = _ => ConfigurationKeys.DefaultPasswordMinimumLength.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
@@ -1933,6 +2892,117 @@ public static class SettingsCatalog
                 $"to {ConfigurationKeys.MaxPasswordMinimumLength}."),
             LegalBasisFor = _ => "CJIS Security Policy IA-5(1)(a)(5): a password has at least 8 characters.",
             Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PasswordMaxAgeDays,
+            Area = SettingAreas.SignInAndSessions,
+            Title = "Longest password age (days)",
+            Description = "How many days a password may be used. The first sign-in after that asks for a new one before anything else. " +
+                          "Applies to accounts whose own agency is this one, and counts from the day each person last set their password, " +
+                          "or, for a password set before this was kept, from the first sign-in after that. A sign-in also asks for a new " +
+                          "password when the one used has come onto the list of common or leaked passwords. A shorter age applies from the " +
+                          "next sign-in. Whoever is asked for a new password sets it before they go on in any other session they have open, " +
+                          "and those sessions end when it is set.",
+            Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Lower,
+            Minimum = ConfigurationKeys.MinPasswordMaxAgeDays,
+            Maximum = ConfigurationKeys.MaxPasswordMaxAgeDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultPasswordMaxAgeDays.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinPasswordMaxAgeDays, ConfigurationKeys.MaxPasswordMaxAgeDays,
+                $"PasswordMaxAgeDays must be a whole number of days from {ConfigurationKeys.MinPasswordMaxAgeDays} " +
+                $"to {ConfigurationKeys.MaxPasswordMaxAgeDays}."),
+            LegalBasisFor = _ => "CJIS Security Policy IA-5 f: authenticators are changed annually, read here to include passwords.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
+        },
+
+        // ---- Keyboard shortcuts (roadmap 5.3 and 3.11, D12): the region's, the agency's over them, and a person's own over both ----
+        Shortcut(ConfigurationKeys.HotkeyNew, "New", "start a new record", ClientHotkeysDto.Default.New),
+        Shortcut(ConfigurationKeys.HotkeyModify, "Modify", "open a record for editing", ClientHotkeysDto.Default.Modify),
+        Shortcut(ConfigurationKeys.HotkeySave, "Save", "save", ClientHotkeysDto.Default.Save),
+        Shortcut(ConfigurationKeys.HotkeyRelease, "Release", "stop editing and release the record's lock", ClientHotkeysDto.Default.Release),
+
+        // ---- Display (roadmap 3.11, D26): a person's own defaults, used on a device where they have chosen nothing ----
+        new()
+        {
+            Key = ConfigurationKeys.Theme,
+            Area = SettingAreas.Display,
+            Title = "Screen theme",
+            Description = "Whether the screens are light or dark. System follows the device. A choice made on a device comes first on that device.",
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.User,
+            AllowedValues = Choices((DisplayThemes.System, "System"), (DisplayThemes.Light, "Light"), (DisplayThemes.Dark, "Dark")),
+            DefaultFor = _ => DisplayThemes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.Theme, DisplayThemes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.Density,
+            Area = SettingAreas.Display,
+            Title = "Screen density",
+            Description = "How large the controls and rows are. Automatic makes them larger where there is a touch screen. A choice made on a device " +
+                          "comes first on that device.",
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.User,
+            AllowedValues = Choices(
+                (DisplayDensities.Automatic, "Automatic"), (DisplayDensities.Standard, "Standard"),
+                (DisplayDensities.Comfortable, "Touch"), (DisplayDensities.Compact, "Compact")),
+            DefaultFor = _ => DisplayDensities.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.Density, DisplayDensities.All),
+        },
+
+        // ---- A person's own lists (roadmap 3.11 PR 9b): the columns each leaves out and the filter it starts with ----
+        .. ListSettings.Definitions(),
+
+        // ---- By role (roadmap 3.11, D20 to D22): what an agency gives the people of a role, and whose settings somebody with several gets ----
+        new()
+        {
+            Key = ConfigurationKeys.StartingScreen,
+            Area = SettingAreas.Display,
+            Title = "Starting screen",
+            Description = "Where a person starts after signing in or changing agency: the home page, the first record list they can read, or search. A screen the " +
+                          "person can't open is passed over for them. An agency may set it for everyone or for a role, and a person may choose " +
+                          "their own unless it is locked.",
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.Agency | SettingLayers.Role | SettingLayers.User,
+            AllowedValues = Choices(
+                (StartingScreens.Home, "Home"), (StartingScreens.FirstList, "First list they can read"), (StartingScreens.Search, "Search")),
+            OpenedBy = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+            {
+                [StartingScreens.Home] = [Abstractions.Permissions.RecordsRead],
+                [StartingScreens.FirstList] = RecordListReads,
+                [StartingScreens.Search] = [Abstractions.Permissions.RecordsRead],
+            },
+            DefaultFor = _ => StartingScreens.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.StartingScreen, StartingScreens.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.RoleOrder,
+            Area = SettingAreas.Display,
+            Title = "Role order",
+            Description = "The agency's roles from the highest-ranked down. Somebody who holds several gets the settings of the first of them, " +
+                          "such as its starting screen. It decides nothing about access: what a person may do comes from all their roles, " +
+                          "whatever the order. Roles left out come after those listed.",
+            Kind = SettingKind.ChoiceList,
+            Ordered = true,
+            Purpose = SettingPurpose.Experience,
+            Permission = Abstractions.Permissions.AdminRoles,
+            NamesRoles = true,
+            AllowedValues = DefaultRoleChoices,
+            DefaultFor = _ => RoleOrder.DefaultValue,
+            ToCanonical = RoleOrder.Canonical,
+            Check = RoleOrder.Problem,
+            CheckForAgency = (v, ctx) => RoleOrder.Unknown(v, ctx.Roles, ctx.AgencyId) is { Count: > 0 } unknown
+                ? $"RoleOrder: {string.Join(", ", unknown)} {(unknown.Count == 1 ? "is not a role" : "are not roles")} of this agency."
+                : null,
         },
 
         // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----
@@ -1949,6 +3019,7 @@ public static class SettingsCatalog
                           "once; a shorter one at least 30 days after it is saved, so nobody can shorten it and remove their own entries " +
                           "the same day. Each change of the period is recorded in the audit log.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
             Minimum = ConfigurationKeys.MinAuditAccessRetentionDays,
             Maximum = ConfigurationKeys.MaxAuditAccessRetentionDays,
             DefaultFor = _ => ConfigurationKeys.DefaultAuditAccessRetentionDays.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
@@ -2043,7 +3114,46 @@ public static class SettingsCatalog
             Scope = SettingScope.System,
             DefaultFor = _ => null,
         },
+        WaitingSetting(ConfigurationKeys.EvidenceIntakeWitnessPending, "Witnessed intake, the change that waits"),
+        WaitingSetting(ConfigurationKeys.EvidenceCategoryClassesPending, "Retention class of each evidence category, the change that waits"),
+        WaitingSetting(ConfigurationKeys.EvidenceRetentionRulesPending, "How long evidence is kept, the change that waits"),
+        WaitingSetting(ConfigurationKeys.EvidenceDispositionSignOffsPending, "Sign-offs before evidence is disposed of, the change that waits"),
+        WaitingSetting(ConfigurationKeys.EvidenceDestructionWitnessPending, "Witness of a destruction, the change that waits"),
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceFormerStates,
+            Area = SettingAreas.System,
+            Title = "Former states whose evidence rules still apply",
+            Description = "Each state the agency left while it held evidence, with the time its evidence rules stop applying, 30 days after " +
+                          "the change. Written when the agency's state changes.",
+            Kind = SettingKind.Text,
+            Scope = SettingScope.System,
+            DefaultFor = _ => null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AddedFieldsEnabled,
+            Area = SettingAreas.System,
+            Title = "Fields of the agency's own on incident reports",
+            Description = "Whether administrators can add fields to incident reports. Off until a public copy of a report can hold their " +
+                          "answers; on for the demo, which holds no real report.",
+            Kind = SettingKind.Text,
+            Scope = SettingScope.System,
+            DefaultFor = _ => AddedFields.AddedFieldsAvailability.Off,
+        },
     ];
+
+    /// <summary>Holds a loosening until it takes effect (<see cref="SettingWaits"/>): when, then the value.</summary>
+    private static SettingDefinition WaitingSetting(string key, string title) => new()
+    {
+        Key = key,
+        Area = SettingAreas.System,
+        Title = title,
+        Description = "A change that makes the setting looser, with the time it takes effect. Written when the setting is changed.",
+        Kind = SettingKind.Text,
+        Scope = SettingScope.System,
+        DefaultFor = _ => null,
+    };
 
     /// <summary>
     /// A report's default sections, stored as the sections left out (<see cref="SettingDefinition.ListsLeftOut"/>), so a
@@ -2066,6 +3176,37 @@ public static class SettingsCatalog
         // PrintSections.PrintedByDefault prints every section this value does not list: none left out when unset or invalid.
         ResolveWith = (stored, _state) =>
             JoinOrNone(allowed.Except(PrintSections.PrintedByDefault(stored, allowed), StringComparer.Ordinal), PrintSections.None),
+    };
+
+    /// <summary>
+    /// One of the agency's compliment and complaint contacts, which the state's citation prints (Texas: Code of Criminal
+    /// Procedure art. 2B.0053(b)(4)). Empty by default; offered and printed only where the state has the duty
+    /// (<see cref="StateProfile.CitationComplaintContactAuthority"/>). The value is this agency's own, so it is never
+    /// exported and an import leaves it as it is.
+    /// </summary>
+    private static SettingDefinition ComplaintContactSetting(
+        string key, string title, string description, int maxLength, Func<string, bool> isShaped, string refusal) => new()
+    {
+        Key = key,
+        IdentifiesAgency = true,
+        Area = SettingAreas.Citations,
+        AppliesIn = st => st.CitationComplaintContactAuthority is not null,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.Text,
+        MaxLength = maxLength,
+        UnsetMeans = "Not printed",
+        DefaultFor = _ => null,
+        ToCanonical = Trim,
+        Check = v => isShaped(v) ? null : refusal,
+        LegalBasisFor = s => s.CitationComplaintContactAuthority is { } law
+            ? $"An agency in {s.Name} must give the telephone number, mailing address and e-mail address to make a compliment or " +
+              $"complaint about each ticket, citation or warning ({law}). Printing them on the citation is one way to do that."
+            : null,
+        // GetCitationPrintNoticesHandler: the trimmed value when it has the shape, nothing otherwise, and nothing at all in a
+        // state without the duty, whatever is stored.
+        ResolveWith = (stored, s) =>
+            s.CitationComplaintContactAuthority is not null && stored?.Trim() is { } value && isShaped(value) ? value : null,
     };
 
     private static SettingDefinition NumberFormat(string key, string title, string defaultFormat) => new()

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -48,7 +49,8 @@ public static class NibrsDueReports
 {
     /// <summary>
     /// D3 (a), the record half: the agency's incidents <see cref="NibrsIncidentReport.WhyNotReported"/> would take (past
-    /// Draft, not voided or deleted, with an offense or, where the state has the Texas addendum, a Segment 9 line).
+    /// Draft, not voided or deleted, with an offense or, where the state has the Texas addendum, a Segment 9 line), but not one
+    /// held for a court order.
     /// </summary>
     public static IQueryable<Incident> ReportableIncidents(IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, StateProfile state)
     {
@@ -56,7 +58,8 @@ public static class NibrsDueReports
         return db.Incidents.AsNoTracking()
             .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId && !i.IsDeleted
                         && i.Status != RecordStatus.Draft && i.Status != RecordStatus.Voided
-                        && (i.Offenses.Any() || (texas && i.TexasSexOffenses.Any())));
+                        && (i.Offenses.Any() || (texas && i.TexasSexOffenses.Any())))
+            .WhereNoCourtOrderHolds(db, i => i.Id);
     }
 
     /// <summary>
@@ -69,15 +72,15 @@ public static class NibrsDueReports
     /// </summary>
     public static IQueryable<Incident> DatedBetween(this IQueryable<Incident> query, DateOnly from, DateOnly to, TimeZoneInfo zone, int marginDays = 0)
     {
-        var fromUtc = DayStartUtc(from.AddDays(-marginDays), zone);
-        var toUtc = DayStartUtc(to.AddDays(1 + marginDays), zone);
+        var fromUtc = AgencyTimeZone.DayStartUtc(from.AddDays(-marginDays), zone);
+        var toUtc = AgencyTimeZone.DayStartUtc(to.AddDays(1 + marginDays), zone);
         return query.Where(i => (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) >= fromUtc && (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) < toUtc);
     }
 
     /// <summary>Incidents whose DE 3 may fall before <paramref name="before"/>, read as <see cref="DatedBetween"/> reads.</summary>
     public static IQueryable<Incident> DatedBefore(this IQueryable<Incident> query, DateOnly before, TimeZoneInfo zone)
     {
-        var beforeUtc = DayStartUtc(before, zone);
+        var beforeUtc = AgencyTimeZone.DayStartUtc(before, zone);
         return query.Where(i => (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) < beforeUtc);
     }
 
@@ -287,19 +290,6 @@ public static class NibrsDueReports
     public static bool RecoversIn(INibrsReport? report, DateOnly from, DateOnly to) =>
         report is NibrsIncidentReport incident
         && incident.Property.Any(p => p.Descriptions.Any(d => d.DateRecovered is { } r && r >= from && r <= to));
-
-    /// <summary>The agency's day <paramref name="day"/> begins at this UTC instant; a midnight the clocks skip reads as the hour after.</summary>
-    public static DateTime DayStartUtc(DateOnly day, TimeZoneInfo zone)
-    {
-        var local = DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
-        for (var hour = 0; hour < 3; hour++)
-        {
-            var candidate = local.AddHours(hour);
-            if (!zone.IsInvalidTime(candidate))
-                return TimeZoneInfo.ConvertTimeToUtc(candidate, zone);
-        }
-        return DateTime.SpecifyKind(local, DateTimeKind.Utc);
-    }
 }
 
 /// <summary>A source's latest item in a submission sent to the state.</summary>

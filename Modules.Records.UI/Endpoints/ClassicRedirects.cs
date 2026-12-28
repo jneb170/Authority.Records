@@ -37,7 +37,8 @@ namespace Modules.Records.UI.Endpoints;
 /// record (finding 7): the nested create forms take an incident's number, the React create forms its id, so they land
 /// on the incident, where the Add buttons are; a caller the page admitted without <c>incident.read</c> gets the plain
 /// create form, as the classic page treated them. The site's root, where every sign-in without a return address lands,
-/// sends a Super user to the Super pages, as the classic layout did, and everyone else to the React home (finding 9).
+/// sends a Super user to the Super pages, as the classic layout did, and everyone else to the React app's start (finding 9),
+/// which is their starting screen (roadmap 3.11 PR 11).
 /// </para>
 /// </remarks>
 public static class ClassicRedirects
@@ -82,14 +83,15 @@ public static class ClassicRedirects
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
     /// Users page; B3: the five Relationships pages; A4: the location page; B4: the incident page; B5: the two Picklists
     /// pages and the Charges page; B6: the citation page and its Texas print page; B8: the name list and the name page; B9:
-    /// the possible duplicate queue and the merge page; B10: the name print page; B11: the arrest page).
+    /// the possible duplicate queue and the merge page; B10: the name print page; B11: the arrest page; and the Roles page,
+    /// roadmap 1.3R PR 6).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
         // The classic home asked only for a signed-in user. A Super user, who holds no agency's permissions, went from it
         // (and from any classic page outside /super) to the jurisdictions page; super.jurisdictions is held exactly by the
         // Super role (RolePermissions.IsGrantedInJurisdiction), and is what that page asks for.
-        new("/", "/super/jurisdictions", [], TargetNeeds: Permissions.SuperJurisdictions, Otherwise: WebAppEndpoints.BasePath + "/"),
+        new("/", "/super/jurisdictions", [], TargetNeeds: Permissions.SuperJurisdictions, Otherwise: WebAppEndpoints.StartPath),
         new("/incidents", "/app/incidents", [Permissions.IncidentRead]),
         new("/incidents/create", "/app/incidents/new", [Permissions.IncidentWrite]),
         new("/arrests", "/app/arrests", [Permissions.ArrestRead]),
@@ -117,6 +119,8 @@ public static class ClassicRedirects
             [Permissions.CaseRead, Permissions.IncidentRead]),
         // The Users page (B1), with its admin.users policy; it read no query parameter, so none is passed on.
         new("/admin/users", "/app/admin/users", [Permissions.AdminUsers]),
+        // The Roles page (1.3R PR 6), with its admin.roles policy; it read no query parameter.
+        new("/admin/roles", "/app/admin/roles", [Permissions.AdminRoles]),
         // The Relationships pages (B3), each with its page's policy; the name and location pages named none. The React
         // screen is found by the record's number. The nested arrest and citation addresses carried the incident's number
         // too, which the screen does not need: their refusals still name both, as the pages' did.

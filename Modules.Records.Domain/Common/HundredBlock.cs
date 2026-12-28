@@ -15,6 +15,10 @@ namespace Modules.Records.Domain.Common;
 /// a number it cannot read ("1234½ Main", "1234, Main", "1234-B Main") fails closed: no street is given, so only the area
 /// is shown. An apartment, suite or other unit typed after the street's name ("Main St #400", "Main St Apt 4B") is dropped.
 /// </para>
+/// <para>
+/// A place known by its name, its description or its coordinates (roadmap 1.12) has no street, so it masks to nothing: this class is
+/// given the street parts only, and nothing else about a location may be added to it.
+/// </para>
 /// </summary>
 public static class HundredBlock
 {
@@ -29,28 +33,44 @@ public static class HundredBlock
     /// <returns>The masked location, or null when there is no street.</returns>
     public static string? Mask(string? streetNumber, string? preDirection, string? streetName, string? streetType, string? postDirection)
     {
-        switch (LeadingNumber(streetName))
-        {
-            case { Readable: false }:
-                return null;
-            case { Number: { } number, Remainder: var rest }:
-                if (BlockOf(streetNumber) is null)
-                    streetNumber = number;
-                streetName = rest;
-                break;
-        }
-        streetName = WithoutUnit(streetName);
+        if (Street(preDirection, streetName, streetType, postDirection) is not { } street)
+            return null;
+        if (BlockOf(streetNumber) is null && street.Number is not null)
+            streetNumber = street.Number;
 
-        var street = string.Join(' ', new[] { preDirection, streetName, streetType, postDirection }
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => p!.Trim()));
-        if (street.Length == 0)
+        return Cut(BlockOf(streetNumber) is { } block
+            ? $"{block.ToString(CultureInfo.InvariantCulture)} block of {street.Text}"
+            : street.Text);
+    }
+
+    /// <summary>
+    /// An intersection's masked location: its two streets, "15th St &amp; K Ave" (roadmap 1.12, D24). A corner is no one's address,
+    /// so nothing is rounded; a house number typed into either name is dropped, and a name that cannot be read gives nothing at all.
+    /// </summary>
+    public static string? MaskIntersection(
+        (string? PreDirection, string? Name, string? Type, string? PostDirection) street,
+        (string? PreDirection, string? Name, string? Type, string? PostDirection) crossStreet) =>
+        Street(street.PreDirection, street.Name, street.Type, street.PostDirection) is { } first
+        && Street(crossStreet.PreDirection, crossStreet.Name, crossStreet.Type, crossStreet.PostDirection) is { } second
+            ? Cut($"{first.Text} & {second.Text}")
+            : null;
+
+    private static string Cut(string masked) => masked.Length <= MaxLength ? masked : masked[..MaxLength];
+
+    /// <summary>
+    /// A street as its parts write it, with no unit and no house number, and the house number that was typed into its name; null
+    /// when there is no street, or its name cannot be read safely.
+    /// </summary>
+    private static (string Text, string? Number)? Street(string? preDirection, string? streetName, string? streetType, string? postDirection)
+    {
+        var name = LeadingNumber(streetName);
+        if (!name.Readable)
             return null;
 
-        var masked = BlockOf(streetNumber) is { } block
-            ? $"{block.ToString(CultureInfo.InvariantCulture)} block of {street}"
-            : street;
-        return masked.Length <= MaxLength ? masked : masked[..MaxLength];
+        var text = string.Join(' ', new[] { preDirection, WithoutUnit(name.Number is null ? streetName : name.Remainder), streetType, postDirection }
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!.Trim()));
+        return text.Length == 0 ? null : (text, name.Number);
     }
 
     /// <summary>

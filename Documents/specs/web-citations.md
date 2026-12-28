@@ -120,8 +120,8 @@ PR 5. Owner rulings for this item: `Documents/rulings/web-citations.md`.
   `incident.read`). The charge search is the shared `ChargePicker` (citation-eligible only, `effectiveOn` the issue
   date's date part as typed); the incident search is the arrest's `IncidentSearch` (voided and archived incidents left
   out by the server).
-- **Staging.** `citationLinks.ts` reuses the arrest's staging functions (`arrests/links.ts`) with no arrestee and no
-  primary. Each staging button replaces itself, focus goes to the row (or the search when the row is gone), and a
+- **Staging.** `citationLinks.ts` stages incidents with the arrest's `stageAdd` and `undoRemove` (`arrests/links.ts`),
+  with no arrestee and no primary, and holds the charges' own staging (an arrest's charges are whole lines). Each staging button replaces itself, focus goes to the row (or the search when the row is gone), and a
   polite status says what changed. Staging renews the lock, as typing in either search does.
 - **The save.** With the newest citation it reads the linked incidents and charges whose changes are staged
   (`staleTime: 0`), reconciles (`reconcileCitationLinks`: an add already linked, a remove no longer linked, dropped)
@@ -284,8 +284,9 @@ incident (`?incident=<id>`), the breadcrumb is Incidents › that incident › t
 The layout is the arrest record's: two columns with a sticky section index on wide screens, one column on a phone.
 The sections, in the paper citation's order:
 
-- **Header:** eyebrow "Citation · #n"; title the citation number, else "Citation #n"; meta: the defendant's name
-  from the snapshot, issue date with zone, Issued or Pending, and the lock badge; actions "Related records"
+- **Header:** who, what, when and where, since roadmap 4.13 PR 2 ([as built](4.13-record-screens.md#as-built-pr-2)):
+  the heading is the citation number, else "Citation #n", and the violation; the defendant's name from the snapshot
+  is under Who and the issue date with zone under When; Issued or Pending, and the lock badge; actions "Related records"
   (classic, for `records.read`), Print (PR 8) and "Open in the classic view" (removed in classic retirement B6b).
 - **Issue checklist** (`GET /citations/{id}/issue-check`), under the header:
   - On a pending citation with problems: "Before this citation can be issued:" and the server's messages, as a
@@ -303,7 +304,7 @@ The sections, in the paper citation's order:
   [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts); a retired item or another agency's is kept, as `PicklistField`
   does), issued (read only).
 - **Defendant at the time of the citation** (the snapshot), with a link to the name record. Its description:
-  "As recorded on this citation. Changes here do not change the name record." Fields as the classic card: name type,
+  "Kept on this citation, apart from the name record." Fields as the classic card: name type,
   last or business name, first, middle, date of birth, sex, race, driver licence number and state, height, weight,
   SSN, primary address. Person-only fields are hidden for a business unless they hold values. Limits from `NameSnapshotInputValidator`,
   named in each Zod rule. The SSN comes masked and goes back unchanged with the same defendant (the stored number is
@@ -516,7 +517,7 @@ switched off for this agency" when the agency has switched the module off.
 |---|---|---|
 | Description search in the URL | Kept out; in history state, sent by POST | The API keeps typed text out of addresses (API PR 15); Back still restores it |
 | Editing an issued citation | A separate "Correct issued citation…" action with a warning, never the plain Modify, asking for a reason; the reason is required by default (the owner, 30 November 2026: the `CitationCorrectionReason` setting); who may correct is still `citation.write` | The server allows it under the lock and the screen must not hide what the server allows, but the domain skill says an issued citation is corrected through the court or a formal amendment; each correction is kept in the citation's history and the audit trail with its reason |
-| Defendant in the list | The snapshot's name | `defendantName` is the name record as it is now; the citation is about the person as cited |
+| Defendant in the list | The snapshot's name | `defendantName` is the name record as it is now (for a reader without `name.read`, the snapshot's); the citation is about the person as cited |
 | Issue requirements | Shown only from `issue-check` and the 422's `problems` | They are the state's and the agency's; the client must not restate or loosen them |
 | Issue with unsaved changes | Saves first, then issues | As the classic page; an issue over unsaved edits would issue what the officer did not mean |
 | Delete | Pending only, offered outside other users' locks | Draft-only delete is the owner's rule and the server's (`citation.delete.not-draft`) |

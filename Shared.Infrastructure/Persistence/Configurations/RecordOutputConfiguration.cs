@@ -23,6 +23,7 @@ public sealed class RecordOutputConfiguration : IEntityTypeConfiguration<RecordO
         builder.Property(x => x.Recipient).HasMaxLength(RecordOutputs.RecipientMaxLength);
         builder.Property(x => x.FilterDescription).HasMaxLength(RecordOutputs.FilterDescriptionMaxLength);
         builder.Ignore(x => x.DisplayNumber);
+        builder.HasMany(x => x.Subjects).WithOne().HasForeignKey(s => s.RecordOutputId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         builder.HasIndex(x => new { x.AgencyId, x.SubjectId });
@@ -31,6 +32,20 @@ public sealed class RecordOutputConfiguration : IEntityTypeConfiguration<RecordO
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()
                .ValueGeneratedNever();
+    }
+}
+
+/// <summary>The records a print of several covers (1.11 PR 7a), read from the record: which prints name it.</summary>
+public sealed class RecordOutputSubjectConfiguration : IEntityTypeConfiguration<RecordOutputSubject>
+{
+    public void Configure(EntityTypeBuilder<RecordOutputSubject> builder)
+    {
+        builder.ToTable("RecordOutputSubjects");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RecordType).HasMaxLength(RecordOutputs.SubjectRecordTypeMaxLength).IsRequired();
+        builder.HasIndex(x => new { x.AgencyId, x.RecordType, x.RecordId });
+        builder.HasIndex(x => new { x.RecordOutputId, x.RecordType, x.RecordId }).IsUnique();
     }
 }
 

@@ -92,6 +92,17 @@ public sealed class AuditLogViewerTests : IDisposable
             RecordRestricted: restricted, Category: category, Outcome: outcome, Source: source, ClientAddress: address,
             SessionId: session, CorrelationId: correlation ?? Request, AccessOutcome: accessOutcome);
 
+    /// <summary>Said whether or not anything was left out, so it tells nobody that something was.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void It_says_that_some_entries_are_not_listed_to_every_reader(bool any)
+    {
+        _entries = any ? [Entry()] : [];
+
+        Assert.Contains("Not every entry is listed to every reader.", Render().Find(".audit-log-left-out").TextContent, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_new_filters_reach_the_request()
     {
@@ -183,6 +194,37 @@ public sealed class AuditLogViewerTests : IDisposable
 
         Assert.Empty(viewer.FindAll(".audit-log-modal-payload"));
         Assert.Contains("Withheld.", viewer.Find(".audit-log-detail").TextContent);
+    }
+
+    [Fact]
+    public void The_detail_of_an_entry_about_a_name_says_its_request_is_withheld_and_keeps_its_record()
+    {
+        // As the query sends it to a reader who may not see every protected victim's name; a payload sent anyway is not shown.
+        _entries = [Entry(recordType: "Name", payload: """{"LastOrBusinessName":"Provictim"}""") with
+        {
+            Message = AuditLogNameRows.WithheldMessage, CorrelationId = null, NameDetailsWithheld = true,
+        }];
+        var viewer = Render();
+
+        viewer.FindAll("button").First(b => b.TextContent.Trim() == "Details").Click();
+
+        var detail = viewer.Find(".audit-log-detail");
+        Assert.Contains(AuditLogNameRows.WithheldMessage, detail.TextContent);
+        Assert.Equal("withheld", detail.QuerySelector(".audit-log-detail-request")!.TextContent.Trim());
+        Assert.Contains("10023", detail.QuerySelector(".audit-log-detail-record")!.TextContent);
+        Assert.Empty(viewer.FindAll(".audit-log-modal-payload"));
+        Assert.DoesNotContain("Provictim", viewer.Markup);
+    }
+
+    [Fact]
+    public void An_entry_with_no_record_shows_no_empty_id()
+    {
+        // A search of names is sent without the first name it found.
+        _entries = [Entry(recordType: "Name", payload: string.Empty) with { RecordNumber = null, NavigationUrl = null, AggregateId = Guid.Empty, NameDetailsWithheld = true }];
+        var viewer = Render();
+        viewer.FindAll("button").First(b => b.TextContent.Trim() == "Details").Click();
+
+        Assert.DoesNotContain(Guid.Empty.ToString(), viewer.Markup);
     }
 
     [Fact]

@@ -26,13 +26,32 @@
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  color: var(--color-text);
+  /* What is typed or chosen here is the record's data: the heaviest text on the screen (tokens.css, --value-weight). */
+  color: var(--color-value);
   font-size: var(--control-font-size);
+  font-weight: var(--value-weight);
 }
 
+/* An example or a prompt in an empty box is the app's own words: quiet and slanted, so it is never read as an entry. */
 .control::placeholder {
   color: var(--color-text-muted);
+  font-style: italic;
+  font-weight: 400;
   opacity: 1;
+}
+
+/* A select with nothing chosen shows its prompt quietly (React Aria marks the value), and so does a read-only field
+   that says "Not answered" or "—" where it holds nothing (components/Value.tsx). */
+.selectButton [data-placeholder],
+.control[data-stand-in] {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* The browser's own date control shows "mm/dd/yyyy" as its prompt while empty; it has no placeholder to style. */
+.control[type='date'][data-empty] {
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .control[data-focused],
@@ -53,14 +72,38 @@
   box-shadow: 0 0 0 1px var(--color-danger);
 }
 
+/* Safari on iPhone sizes its own date control, shorter than the fields beside it, unless its appearance is dropped.
+   Only iOS knows -webkit-touch-callout, so every other browser keeps its own date control. */
+@supports (-webkit-touch-callout: none) {
+  .control[type='date'] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .control[type='date']::-webkit-date-and-time-value {
+    margin: 0;
+    text-align: start;
+  }
+}
+
 .mono {
   font-family: var(--font-mono);
+}
+
+/* The prompt in a monospace box is a sentence, not a code: in the text face it also fits a narrow box. */
+.mono::placeholder {
+  font-family: var(--font-body);
 }
 
 .textarea {
   padding: var(--space-2) var(--space-3);
   resize: vertical;
   line-height: var(--line-height);
+  /* Long typed text reads better a step lighter than a one-line value. */
+  font-weight: var(--value-prose-weight);
 }
 
 .selectButton {
@@ -78,8 +121,10 @@
   color: var(--color-text-muted);
 }
 
+/* A field's note is the app's own words: small and quiet under the value. */
 .description {
   font-size: var(--font-size-200);
+  line-height: 1.35;
   color: var(--color-text-muted);
 }
 
@@ -165,7 +210,8 @@
 }
 
 .option[data-selected] {
-  font-weight: 600;
+  color: var(--color-value);
+  font-weight: var(--value-weight);
 }
 
 /* Read mode: the value stays selectable and in the tab order, but looks like text on a quiet ground. */
@@ -185,6 +231,18 @@
   color: var(--color-text);
   font-size: var(--body-size);
   cursor: pointer;
+}
+
+/* The focus is on a hidden input one pixel high: room round it, so that Tab brings the whole label clear of the header and of
+   the bar at the bottom (R6). */
+.checkbox input {
+  scroll-margin-block: var(--touch-target);
+}
+
+/* A ticked box is an answer somebody gave; an empty one is still the app's question. */
+.checkbox[data-selected] {
+  color: var(--color-value);
+  font-weight: var(--value-weight);
 }
 
 .checkboxBox {
@@ -297,6 +355,11 @@
   overflow-wrap: anywhere;
 }
 
+.fileChosen[data-chosen] {
+  color: var(--color-value);
+  font-weight: var(--value-weight);
+}
+
 /* DateTimeField: the date, the typed time and Now on one line, wrapping on a narrow screen. */
 .dateTimeRow {
   display: flex;
@@ -315,4 +378,13 @@
   display: flex;
   flex: 0 1 7rem;
   min-width: 5.5rem;
+}
+
+/* The zone the time is on, by its short name ("CST"): the app's word beside the typed time. */
+.zone {
+  flex: none;
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  letter-spacing: var(--label-tracking);
+  color: var(--color-text-muted);
 }

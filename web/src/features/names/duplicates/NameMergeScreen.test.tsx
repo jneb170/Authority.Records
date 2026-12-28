@@ -57,6 +57,7 @@ const base = (): MergePreview => ({
     involvements: 2,
     nibrsSegments: 0,
     photos: 0,
+    attachments: 0,
     detailRows: 1,
     protectionOrders: null,
     warrants: null,
@@ -73,6 +74,7 @@ const base = (): MergePreview => ({
     involvements: 0,
     nibrsSegments: 1,
     photos: 2,
+    attachments: 0,
     detailRows: 4,
     protectionOrders: null,
     warrants: null,
@@ -367,6 +369,20 @@ describe('NameMergeScreen', () => {
     expect(
       await screen.findByText('One of those numbers is not a name record in your jurisdiction.'),
     ).toBeInTheDocument();
+  });
+
+  // The server's own words, and nothing of either name: the two are never compared (roadmap 1.27).
+  it('says that names hidden from the reviewer hold every merge', async () => {
+    failure = new ApiProblem(422, {
+      status: 422,
+      code: 'name.merge.pseudonym',
+      detail: "Some victims' names are hidden from you, and a merge could show whose they are.",
+    });
+    mount();
+    expect(await screen.findByText('Could not compare the two names')).toBeInTheDocument();
+    expect(screen.getByText(/^Some victims' names are hidden from you/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Merge/ })).toBeNull();
   });
 
   it('links the names only for a reader of names', async () => {

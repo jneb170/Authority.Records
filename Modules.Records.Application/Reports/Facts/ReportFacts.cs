@@ -415,6 +415,40 @@ public sealed record CaseFact : IReportFact
     public long SourceVersion { get; init; }
 }
 
+/// <summary>
+/// <c>ReportFactAreas</c>: which area of one of the agency's layers a counted record is in (roadmap 1.12, D24), one row per record and layer its
+/// record is stamped in (<see cref="Modules.Records.Domain.Entities.Areas.ReportAreaStamp"/>). A record not stamped in a layer yet has none.
+/// </summary>
+/// <remarks>
+/// It says where the record happened, so it is read only for the rows of records the reader was found to see, and only for a reader who may read
+/// locations (<see cref="ReportFactVisibility.AreasIn"/>).
+/// </remarks>
+public sealed record ReportFactArea : IReportFact
+{
+    /// <summary>The incident's, arrest's or citation's id.</summary>
+    public Guid RecordId { get; init; }
+
+    public Guid LayerId { get; init; }
+
+    /// <summary><see cref="ReportFactRecordTypes.Incident"/>, <see cref="ReportFactRecordTypes.Arrest"/> or <see cref="ReportFactRecordTypes.Citation"/>.</summary>
+    public string RecordType { get; init; } = string.Empty;
+
+    public Guid JurisdictionId { get; init; }
+    public Guid AgencyId { get; init; }
+
+    /// <summary>
+    /// The area's code in capitals, so that one a later version of the layer writes otherwise ("n1", "N1") is still one row of a report; null for a
+    /// record in no area, which <see cref="Method"/> tells apart.
+    /// </summary>
+    public string? AreaCode { get; init; }
+
+    /// <summary>One of <see cref="Modules.Records.Domain.Entities.Areas.AreaAssignmentMethods"/>.</summary>
+    public string Method { get; init; } = string.Empty;
+
+    /// <summary>The record happened before the layer's first boundaries, which it was placed by (D21): a report that counts it says so.</summary>
+    public bool Retro { get; init; }
+}
+
 /// <summary>The kinds of record the fact tables are built from, and the kinds of request the queue holds.</summary>
 public static class ReportFactRecordTypes
 {

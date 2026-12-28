@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Locations.DomainEventHandlers;
 public sealed class LocationProjectionHandler :
     INotificationHandler<LocationCreatedDomainEvent>,
     INotificationHandler<LocationDetailsUpdatedDomainEvent>,
+    INotificationHandler<LocationVerifiedDomainEvent>,
     INotificationHandler<LocationSoftDeletedDomainEvent>,
     INotificationHandler<LocationRestoredDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Location>>,
@@ -32,6 +33,9 @@ public sealed class LocationProjectionHandler :
         => SyncAsync(notification.LocationId, cancellationToken);
 
     public Task Handle(LocationDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.LocationId, cancellationToken);
+
+    public Task Handle(LocationVerifiedDomainEvent notification, CancellationToken cancellationToken)
         => SyncAsync(notification.LocationId, cancellationToken);
 
     // LocationReadModel has no IsDeleted flag, so a deleted location has no row; a restored one gets it back, or the

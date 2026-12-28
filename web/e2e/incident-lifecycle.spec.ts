@@ -70,7 +70,9 @@ test('a closed report is reopened and voided, each with a reason', async ({ page
   await voiding.getByRole('button', { name: 'Void report' }).click();
   await expect(page.getByText('Report voided.')).toBeVisible();
   await expect(page.getByText(/Reason: Entered against the wrong call\./)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Void' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Void', exact: true })).toHaveCount(0);
+  // The report's holds are read again: a voided report keeps its evidence until someone releases it.
+  await expect(page.getByRole('button', { name: 'Release the voided report’s evidence' })).toBeVisible();
   noErrors();
 });
 

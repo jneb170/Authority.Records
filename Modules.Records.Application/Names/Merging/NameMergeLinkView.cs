@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Names.Merging;
 /// person on a report only with a report they can see. Counts that describe a shared name's links (a merge's report
 /// links moved, an unmerge's counts, a merge's entry count) count only these, as the merge preview does, so a reader
 /// cannot learn that another agency's report names the person. The names' own changes (fields, detail rows, photos,
-/// employer references) are the shared index's (D29) and are always counted.
+/// employer references) are the shared index's (D29) and are counted whoever's they are, but for a detail row or a photo that a report
+/// closed to the reader told of (3.3 D18).
 /// </summary>
 internal sealed class NameMergeLinkView
 {
@@ -64,6 +65,19 @@ internal sealed class NameMergeLinkView
         var cases = db.CaseReadModels.WhereVisibleTo(access);
         return db.CaseFilings.AsNoTracking()
             .Where(f => f.AgencyId == agencyId && incidents.Any(i => i.Id == f.IncidentId) && cases.Any(c => c.Id == f.CaseId));
+    }
+
+    /// <summary>
+    /// How many of <paramref name="rows"/>, a name's rows of repeating detail, the user may be told of: not one learned from a report closed
+    /// to them (3.3 D18), nor an organization's contact they may not see (<see cref="VisibleContactRowsAsync"/>).
+    /// </summary>
+    public static async Task<int> VisibleDetailRowsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<NameProfileItem> rows, CancellationToken cancellationToken)
+    {
+        var closed = await AgencyScopeExtensions.ClosedSourcesAsync(db.Access, rows.Select(r => r.SourceOwnerId), cancellationToken);
+        var open = rows.Where(r => r.SourceOwnerId is not { } source || !closed.Contains(source)).ToList();
+        var contacts = open.OfType<NameOrganizationContact>().ToList();
+        return open.Count - contacts.Count + await VisibleContactRowsAsync(db, contacts, cancellationToken);
     }
 
     /// <summary>

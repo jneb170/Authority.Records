@@ -94,11 +94,14 @@ public sealed class RecordFilingDecisionHandler(
                 .ToList();
         }
 
+        // None sent leaves the number as it is.
+        var number = request.ProsecutorCaseNumber is null ? null : await CaseFilingSupport.CaseNumberToSaveAsync(
+            db, currentUser, caseRecord, filing, request.ProsecutorCaseNumber, nameof(request.ProsecutorCaseNumber), cancellationToken);
         var others = await CaseFilingSupport.OtherFilingsWithProsecutorAsync(db, filing, cancellationToken);
         var now = DateTime.UtcNow;
 
         caseRecord.RecordFilingDecision(
-            filing, request.Decision, request.DeclineReason, request.Note, request.ProsecutorCaseNumber,
+            filing, request.Decision, request.DeclineReason, request.Note, number,
             accepted, others, userId, now);
 
         if (request.Decision == CaseFilings.Returned &&
@@ -110,8 +113,10 @@ public sealed class RecordFilingDecisionHandler(
             await CaseCommandSupport.EnsureActivityTypeAsync(db, caseRecord.AgencyId, typeCode, "Choose one of the agency's activity types for the task.", cancellationToken);
             var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, now, cancellationToken);
             var instructions = $"Prosecutor returned filing {filing.Number}: {request.Note!.Trim()}";
+            // Part of a protected victim's name or date of birth is not found, and so not replaced, where the task is shown (1.27).
             if (instructions.Length > CaseTask.MaxInstructionsLength)
-                instructions = instructions[..(CaseTask.MaxInstructionsLength - 1)] + "…";
+                instructions = (await CaseFilingPseudonyms.ScreenAsync(db, currentUser, caseRecord.IncidentId, cancellationToken))
+                    .CutToStore(instructions, CaseTask.MaxInstructionsLength);
             db.CaseTasks.Add(caseRecord.AssignTask(typeCode, instructions, investigator, dueOn, userId, now, clock.Today));
         }
 

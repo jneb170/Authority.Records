@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -35,9 +35,9 @@ public sealed class AgencyWallClock(
 
 /// <summary>
 /// Reads an agency's <see cref="ConfigurationKeys.AmbiguousLocalTime"/> and
-/// <see cref="ConfigurationKeys.NonexistentLocalTime"/> settings, with <see cref="ConfigurationKeys.TimeDisplayFormat"/>, from
-/// <see cref="IApplicationDbContext.AgencyConfigurations"/>, with the defaults when unset. Synchronous, with its own
-/// short-lived context, for the same reasons as <see cref="AgencyTimeZoneProvider"/>.
+/// <see cref="ConfigurationKeys.NonexistentLocalTime"/> settings, with <see cref="ConfigurationKeys.TimeDisplayFormat"/>,
+/// through <see cref="AgencySettings"/>. Synchronous, with its own short-lived context, for the same reasons as
+/// <see cref="AgencyTimeZoneProvider"/>.
 /// </summary>
 public sealed class LocalTimeEntryPolicyProvider(IApplicationDbContextFactory dbFactory) : ILocalTimeEntryPolicyProvider
 {
@@ -47,23 +47,16 @@ public sealed class LocalTimeEntryPolicyProvider(IApplicationDbContextFactory db
             return LocalTimeEntryPolicy.Default;
 
         using var lease = dbFactory.Create();
-        var values = lease.Context.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId
-                        && (c.Key == ConfigurationKeys.AmbiguousLocalTime || c.Key == ConfigurationKeys.NonexistentLocalTime
-                            || c.Key == ConfigurationKeys.TimeDisplayFormat))
-            .Select(c => new { c.Key, c.Value })
-            .ToList();
-
-        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
+        var settings = AgencySettings.Read(lease.Context, agencyId);
         return LocalTimeEntryPolicy.FromConfigValues(
-            Value(ConfigurationKeys.AmbiguousLocalTime), Value(ConfigurationKeys.NonexistentLocalTime), Value(ConfigurationKeys.TimeDisplayFormat));
+            settings.Effective(ConfigurationKeys.AmbiguousLocalTime), settings.Effective(ConfigurationKeys.NonexistentLocalTime),
+            settings.Effective(ConfigurationKeys.TimeDisplayFormat));
     }
 }
 
 /// <summary>
-/// Reads an agency's <see cref="ConfigurationKeys.TimeZoneId"/> from
-/// <see cref="IApplicationDbContext.AgencyConfigurations"/>, with the default zone when unset.
+/// Reads an agency's <see cref="ConfigurationKeys.TimeZoneId"/> through <see cref="AgencySettings"/>, which gives the
+/// default zone when it is unset.
 /// </summary>
 /// <remarks>
 /// It is synchronous because FluentValidation validators and domain close policies run
@@ -80,12 +73,6 @@ public sealed class AgencyTimeZoneProvider(IApplicationDbContextFactory dbFactor
             return AgencyTimeZone.FromConfigValue(null);
 
         using var lease = dbFactory.Create();
-        var value = lease.Context.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeZoneId)
-            .Select(c => c.Value)
-            .FirstOrDefault();
-
-        return AgencyTimeZone.FromConfigValue(value);
+        return AgencyTimeZone.FromConfigValue(AgencySettings.Read(lease.Context, agencyId).Effective(ConfigurationKeys.TimeZoneId));
     }
 }

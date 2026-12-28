@@ -64,11 +64,15 @@ used to make open PRs conflict.
 scripts/run-local-demo.sh --sdk-only  # installs the .NET 10 SDK if missing; starts nothing
 dotnet restore -p:NuGetAuditMode=all -p:WarningsAsErrors="NU1903%3BNU1904"  # same audit gate as CI
 dotnet build ./Authority.Records.sln --no-restore -c Release
-dotnet test ./Authority.Records.sln --no-build -c Release
+scripts/test-affected.py      # not the whole suite: CI's run on the PR is the full run
 ```
 
-**Keep test output short.** For the full suite (`scripts/test-postgres.sh`, `dotnet test` on the solution) and
-`scripts/test-affected.py`, write the output to a log, then print only the summary (reviewers do the same):
+**Do not run the whole suite here** (`dotnet test` on the solution, `scripts/test-postgres.sh` with no project, or
+`test-affected.py --full`). It takes 25 to 45 minutes and CI runs all of it again before the PR can merge. See
+"Which tests, when".
+
+**Keep test output short.** Write the output of `scripts/test-affected.py`, or of any run of a whole test project,
+to a log, then print only the summary (reviewers do the same):
 
 ```bash
 scripts/test-affected.py > /tmp/test.log 2>&1; echo "exit=$?"
@@ -78,18 +82,55 @@ grep -E '^(Passed!|Failed!)|^\s+Failed |Error Message:|error |Aborted|No test ma
 That prints per project the `Passed!` or `Failed!` line with its counts, and per failing test its name and first error
 lines. Read the log itself, by range, only for a failure.
 
+**Before every push**, the first one and every fix, run `python3 scripts/check-area-maps.py` and
+`python3 scripts/check-cjis-evidence.py`, and fix what they report. They take seconds; in CI a failure of either stops
+`Build & unit tests`, and every .NET test shard with it, so one moved line costs a whole run. The second fails when a
+test, file or heading that the CJIS control matrix cites is renamed, and when this PR's Progress line is ticked while
+a row still waits for it: update the row in `Documents/cjis-evidence/controls.yml` for what the PR built
+(`Documents/cjis-evidence/README.md` says what a status may claim).
+
 Fix every build error and failing test before going further. If the SDK truly cannot
 be installed, say so in the PR description and rely on CI, but do not claim tests pass.
 
-**Which tests, when.** While iterating and between review rounds, run
-`scripts/test-affected.py` after the build: it reads what the branch and the working tree
-changed, runs only the test projects and classes filed under those files, and adds the
-PostgreSQL tests (through `scripts/test-postgres.sh`) when persistence, migrations or
-entity configurations changed. `--dry-run` prints its plan; `--postgres` adds the
-PostgreSQL tests when a query changed. A filter that selects no test fails the run. It
-selects by name, so it is not proof. Run the
-full suite, with PostgreSQL (`scripts/test-affected.py --full`), once before the push that
-opens or readies the PR, and again only if a later fix touches more than one project.
+**A failure is a diagnosis before it is a fix.** This holds for a failing build or test here and for a CI failure
+in `references/ci-and-finish.md`.
+
+1. Find the cause before you change code. Read the error and the failing step's lines (by range or filtered, not the whole log), reproduce it, and
+   check what changed (`git diff`, a new package, a setting). A fix you cannot explain is a guess.
+2. In a path with several parts (UI service, MediatR request, handler, EF Core, database; or a workflow step
+   that feeds another), log or inspect (and remove the temporary logging before you commit) what goes in and out at each boundary and find the part where the
+   value first goes wrong. Fix it there, not where the symptom shows.
+3. Change one thing at a time and re-run only the failing test (`CLAUDE.md`, "Build and test commands", for a single test).
+4. After three fixes that did not work, stop. Write down what you tried and what each result showed, and
+   question the design or your reading of the cause. If it is still unclear, ask under "When to stop and ask"
+   instead of trying a fourth (treat it as a stop point under "When to stop and ask" below).
+5. For a bug, add a test that fails for the cause and passes with the fix.
+
+**Which tests, when.** CI's run on the PR is the full run. Locally, run what the change touches:
+
+- **While iterating, between review rounds and before every push:** `scripts/test-affected.py` after the build. It
+  reads what the branch and the working tree changed and runs the test projects and classes filed under those files,
+  plus, for any code change, the tree-wide tests no file name leads to (architecture, coverage, catalog and baseline
+  tests, the OpenAPI snapshot, the password scan and a few more: `TREE_WIDE` in the script; about a minute). It adds
+  the PostgreSQL tests when persistence, migrations or entity configurations changed. Add `--postgres` when a query
+  changed. `--dry-run` prints its plan; a filter that selects no test fails the run.
+- **What it selects by name is not proof.** When you change something many areas use (a shared base class, a pipeline
+  behavior, record access, a seeder) and the plan looks narrow, also run the test project that exercises it.
+- **Front end (`web/` changed):** `npm run lint`, `npm run typecheck` and `npm test` in `web/`, and the Playwright
+  specs you added or changed, against the local demo (the `run-demo` skill). The rest of the end-to-end suite and the
+  accessibility and layout crawls are CI's.
+- **Workflows, `scripts/ci/` and the check scripts:** `test-affected.py` runs the tests under `scripts/ci/` for them.
+  `deploy/aws/test-deploy.sh` runs in CI (`Deploy script test`).
+- **Run the whole suite** only when the owner asks, or to reproduce a CI failure that does not happen with the
+  failing tests alone.
+
+What CI runs on a ready PR: every test project with the PostgreSQL tests, the `scripts/ci` tests, the two citation
+checks, the NuGet and npm audits, the front end's lint, typecheck, unit tests and build, the accessibility and layout
+crawls, the end-to-end tests and the PostgreSQL smoke (with the deploy's visitor check). Only `Build & Test`, `Front end` and `Accessibility crawl` are
+required by the ruleset, so GitHub lets a PR merge with the smoke, the image build or the deploy-script test red:
+read them all. Two holes, where `test-affected.py` is the only run before the merge: a PR that changes only `web/`
+(apart from `web/openapi/`) skips the .NET tests, and some read `web/` (the password scan reads `web/e2e`); a PR that
+changes only workflows other than `deploy.yml` skips the `scripts/ci` tests, which read them.
 
 If the change touches a page, a form or navigation, use the `run-demo` skill to start
 the local demo and check the change in a browser at desktop and phone width. Stop the
@@ -102,7 +143,7 @@ cross-cutting change, `medium` otherwise). Re-run the build and tests after its 
 The point is to arrive at the independent review with the obvious issues already gone.
 Skip this `code-review` pass when the risk table below allows three rounds (round 1 covers it); `security-review` below still runs.
 
-When the change touches anything on the `next-steps` skill's Opus 5.5 `xhigh` list (access control,
+When the change touches anything on the `next-steps` skill's Opus 5.6 `xhigh` list (access control,
 authentication, audit or another CJIS control, evidence custody, records release,
 sealing), still run the built-in `security-review` skill and fix or note what it finds. Run it inside a sub-agent
 (the Agent tool) that returns its findings, and continue in the same turn: run in the builder's own thread
@@ -112,9 +153,11 @@ and continue in the next step.
 ## 4. Independent review (locally, before pushing), then push and open the PR
 
 Run the independent review rounds **locally before pushing** whenever possible so review
-fixes don't trigger repeated CI builds. A draft PR gets no build or test (only the
+fixes don't trigger repeated CI builds (the one exception is "CI during the review rounds" below). A draft PR gets no build or test (only the
 `Changes` jobs run, about a minute), so pushing a draft to save work is cheap; a ready PR runs
 everything (about an hour of billed minutes).
+
+An Opus build hands over here, before round 1 ("Context cap").
 
 1. Commit your verified implementation in focused local commits with messages in the
    repo's style (imperative, describes the behaviour change).
@@ -124,15 +167,15 @@ everything (about an hour of billed minutes).
    until a round returns no findings, all remaining findings are declined, or the round
    limit is reached.
 3. Push once with `git push -u origin <branch>` (retrying network errors with backoff) and
-   open the PR against `master` (there is no PR template):
-   - Open as **ready for review** when local verification and the independent review are
-     already clean and no further pushes are expected, so `Build & Test`, `Front end`,
-     `Accessibility crawl` and `PostgreSQL smoke` run in parallel in a single CI pass.
-   - Open as a **draft** PR when you still expect further pushes (for example, saving
-     work between steps). A draft gets **no build or test**: `deploy.yml` and `a11y.yml`
-     run only their `Changes` jobs on drafts and run in full when the PR is marked ready
-     (the `Deploy script test` still runs on a draft that touches `deploy/aws/`). To have
-     CI verify something, mark the PR ready.
+   open the PR against `master` (there is no PR template). CI is the full test run, so it has
+   to run on a ready PR:
+   - **Where step 4.2 has more than one round**, you may get that run while the reviews go on:
+     do "CI during the review rounds" below before round 1, and skip this push.
+   - Otherwise open it as **ready for review** once local verification and the independent review
+     are clean, so every job runs in one CI pass.
+   - Open as a **draft** PR to save work between steps. A draft gets **no build or test**:
+     `deploy.yml` and `a11y.yml` run only their `Changes` jobs on drafts and run in full when the
+     PR is marked ready (the `Deploy script test` still runs on a draft that touches `deploy/aws/`).
    - Body sections: **Summary** (what and why), **Changes** (bullets by area),
      **Testing** (what was run and the result, including UI checks), **Independent
      review** (one line per round with its finding count; the full log is the review log comment
@@ -153,6 +196,25 @@ The skill does not request a GitHub Copilot review. If one arrives anyway (for e
 because a repository ruleset requests one), do not act on it: leave its threads open and
 list them in the final report.
 
+## CI during the review rounds
+
+Optional, for work with more than one round: the full run then finishes while the reviewers read.
+
+1. After step 2 passes and the implementation is committed, push and open the PR as a **draft**, with
+   `Review in progress: do not merge or stack on this PR.` as the first line under the attribution in the body.
+2. Wait for both `Changes` jobs to finish (about a minute), then mark it ready. One full run starts. Marking
+   ready within seconds of a push starts two, one is cancelled, and GitHub then refuses the merge until the
+   cancelled run is re-run. Keep auto-merge off.
+3. Run the rounds. Commit fixes **locally and do not push between rounds**. Push once after the last round
+   (with any fix for a CI failure): that push cancels a run still going and starts the run that counts. Only the
+   run on the final head counts. (A handover at the "Context cap" has to push: convert the PR back to draft
+   first, `gh api -X POST repos/{owner}/{repo}/pulls/{n}/ccr/convert_to_draft` or `gh pr ready --undo`.)
+4. After that push, when the new runs show on the head, take the "Review in progress" line out and post the
+   review log (step 4.4).
+
+Skip it when PRs are already waiting for runners (GitHub Pro runs 40 jobs at once, enough for about two full
+runs side by side).
+
 ## Independent review
 
 Every `/ship` gets a review from fresh agents that see only the code, because the step 3
@@ -168,7 +230,7 @@ The diff decides the risk, not the author's view of it.
 - **Up to three rounds** when the diff touches any of: `PermissionCatalog`,
   `Permissions`, `RolePermissions`, `RecordAccess`, audit (`Audit*`, `AuditBehavior`),
   `Identity` or sign-in, a migration, `deploy/`, `.github/`, or the work is on
-  the `next-steps` skill's Opus 5.5 `xhigh` list (access control, authentication, audit or another
+  the `next-steps` skill's Opus 5.6 `xhigh` list (access control, authentication, audit or another
   CJIS control, evidence custody, a statutory duty or legal document, a state or FBI
   submission, records release, sealing, PostgreSQL, existing data). Every round reads
   the whole diff.
@@ -215,7 +277,8 @@ failure or PR event (read the failing step's lines, never the whole job log; nev
 disable or weaken a test to get green; a job gets one re-run at most), when the PR is
 **clean**, how to mark it ready and tell the draft run's stale Skipped checks from the real
 runs, the `--auto-merge` rules, what a merge does and does not deploy, and the one-time
-repository setup the owner does.
+repository setup the owner does. When several PRs are waiting to merge, its "Waiting in line:
+stacked PRs" section says how one is tested on top of the one ahead, and when it may merge.
 
 Every comment, review or reply posted on GitHub ends with a footer. In a Claude Code cloud
 session, use the footer the session's instructions give. Anywhere else, end it with:
@@ -227,14 +290,31 @@ _Generated by [Claude Code](https://claude.ai/code)_
 
 ## Context cap
 
-A builder cannot compact its own conversation (compacting is a command only the person at the keyboard can run),
-so the cap is a handover. Check your context after each review round. Once past about 300K tokens, at the next
-review-round boundary (or any clean point), write your state (what is done, what is next, each open finding and its
-disposition, owner questions) into the PR description under "State (builder)", commit, push, send the conductor one
-line, "state written, head <full SHA>", and end your turn. The conductor starts a fresh session on the same branch
-with that state's location in its brief; nothing is reviewed or tested less. Every later turn re-reads the whole
-context: one builder that ended at about 777K cost about $68, a smaller one at about 300K about $12, and on
-13 December every Opus builder that ran to the end finished between 376K and 784K.
+A builder hands over to a fresh session instead of letting its conversation compact. Claude Code does compact a
+builder on its own, at about 384K tokens, but that comes partway through the work and drops detail. There are
+two handovers:
+
+1. **An Opus build hands over when the build is finished, before review round 1**, however small its context
+   is: implementation, step 2 verification and step 3 self-review done and committed. The fresh session runs
+   the review rounds and everything after them.
+2. **Any builder past about 250K tokens hands over at the next review-round boundary** (or any clean point).
+   Check your context after each review round.
+
+To hand over:
+
+1. Commit. If the PR is ready for review, convert it to draft ("CI during the review rounds", step 3). Push.
+2. If there is no PR yet, open it as a draft with the `Review in progress` line ("CI during the review rounds",
+   step 1).
+3. Write your state into the PR description under "State (builder)": what is done, what is next, the builder's
+   model, what was run and its result, each open finding and its disposition, owner questions.
+4. Send the conductor "state written, head <full SHA>" and end your turn. With no conductor, tell the user
+   that a fresh session on the branch continues from that state.
+
+The conductor starts a fresh session on the same branch with that state's location in its brief. It continues on
+the same PR, and takes the `Review in progress` line out after its last push ("CI during the review rounds",
+step 4, whether or not it uses the rest of that section). No review round, security review or test is skipped or
+lessened, and reviewer models are still picked against the builder's model. Every later turn re-reads the whole
+context: one builder that ended at about 777K cost about $68, a smaller one at about 300K about $12.
 
 ## When to stop and ask
 

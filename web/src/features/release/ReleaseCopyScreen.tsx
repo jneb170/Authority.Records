@@ -19,7 +19,8 @@ import { DownloadPdfButton } from '../../components/DownloadButtons';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
+import { formatInstant, formatInstantDate, toLocalInput, utcInstant } from '../../time/zonedTime';
+import { recordsCheckMark } from '../incidents/review/recordsCheckApi';
 import {
   copyFile,
   decideCopy,
@@ -43,6 +44,7 @@ import { ReasonDialog } from './RequestDialogs';
 import { copyKindLabel } from './labels';
 import styles from './release.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 export function ReleaseCopyScreen({ id }: { id: string }) {
   const settings = useAgencySettings();
@@ -172,6 +174,13 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
   };
 
   const preparedByText = copy.preparedBy.length > 0 ? copy.preparedBy.join(', ') : 'nobody yet';
+  // While the copy is being prepared only: an issued or discarded copy is no longer anybody's work.
+  const recordsMark = draft
+    ? recordsCheckMark(
+        copy.recordsCheckState,
+        copy.recordsSentBackAtUtc ? formatInstantDate(utcInstant(copy.recordsSentBackAtUtc), timeZone) : undefined,
+      )
+    : undefined;
   // People on the report as suspects (their role element, "person.{id}.role"): no pseudonym is offered for them.
   const suspects = new Set(
     copy.sections
@@ -203,6 +212,9 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
                 Back to the request
               </Link>
             </span>
+            {/* Records' check after approval (post-MVP item 14): a plain mark for the preparer. The copy never carries
+                it, and issuing does not wait for it. */}
+            {recordsMark && <span>{recordsMark}</span>}
           </span>
         }
         actions={
@@ -232,11 +244,15 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
         {copy.refusal && (
           <section className={styles.refusal} aria-labelledby="release-refusal">
             <h2 id="release-refusal">This report cannot be released</h2>
-            <p>
-              It concerns a juvenile in an offender role, arrested or cited. A law enforcement record concerning a child
-              is not disclosed to the public, so no copy of it can be prepared or issued, whatever anyone decides here.
-              Discard this copy and answer the request without it.
-            </p>
+            {copy.refusal === 'release.juvenile' ? (
+              <p>
+                It concerns a juvenile in an offender role, arrested or cited. A law enforcement record concerning a
+                child is not disclosed to the public, so no copy of it can be prepared or issued, whatever anyone
+                decides here. Discard this copy and answer the request without it.
+              </p>
+            ) : (
+              <p>{copy.refusalText} No copy of it can be prepared or issued, whatever anyone decides here.</p>
+            )}
           </section>
         )}
         {copy.warnings.map((w) => (
@@ -302,7 +318,6 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
                 <CopyElementRow
                   key={e.key}
                   isSuspect={suspects.has(involvementOf(e.key) ?? '')}
-                  protectedReasonCode={copy.protectedReasonCode}
                   hasRulingStep={copy.hasRulingStep}
                   canRecordPseudonym={canPseudonym && draft && !copy.refusal}
                   element={e}
@@ -414,7 +429,7 @@ function IssuePanel({
   const agesOutstanding = copy.requiredConfirmations.filter((c) => !c.confirmed).length;
   const protectionsOutstanding = copy.sections
     .flatMap((s) => s.elements)
-    .filter((e) => isDecided(e) && protectionNotRecorded(e, copy.protectedReasonCode)).length;
+    .filter((e) => isDecided(e) && protectionNotRecorded(e)).length;
   const waiting = copy.undecided + protectionsOutstanding;
   // A part the issuer cannot read is refused at issue even when someone who can read it decided it (release.unreadable).
   const unreadable = copy.sections.flatMap((s) => s.elements).filter((e) => e.protection === 'Unreadable').length;
@@ -436,30 +451,30 @@ function IssuePanel({
           {copy.issuedAtUtc && (
             <div className={styles.fact}>
               <dt>Issued at</dt>
-              <dd>{formatInstant(utcInstant(copy.issuedAtUtc), timeZone, clock)}</dd>
+              <Dd>{formatInstant(utcInstant(copy.issuedAtUtc), timeZone, clock)}</Dd>
             </div>
           )}
           {issued && (
             <>
               <div className={styles.fact}>
                 <dt>Output number</dt>
-                <dd className={styles.mono}>{issued.outputNumber}</dd>
+                <Dd className={styles.mono}>{issued.outputNumber}</Dd>
               </div>
               <div className={styles.fact}>
                 <dt>Included and withheld</dt>
-                <dd>
+                <Dd>
                   {issued.included} included, {issued.withheld} withheld
-                </dd>
+                </Dd>
               </div>
               <div className={styles.fact}>
                 <dt>SHA-256 of the stored file</dt>
-                <dd className={styles.mono}>{issued.sha256}</dd>
+                <Dd className={styles.mono}>{issued.sha256}</Dd>
               </div>
             </>
           )}
           <div className={styles.fact}>
             <dt>Prepared by</dt>
-            <dd>{preparedByText}</dd>
+            <Dd>{preparedByText}</Dd>
           </div>
         </dl>
         <p className={styles.note}>
@@ -483,8 +498,10 @@ function IssuePanel({
       </h2>
       {copy.refusal ? (
         <p>
-          This copy cannot be issued: the report concerns a juvenile in an offender role, arrested or cited, and is not
-          released. Discard it.
+          This copy cannot be issued
+          {copy.refusal === 'release.juvenile'
+            ? ': the report concerns a juvenile in an offender role, arrested or cited, and is not released. Discard it.'
+            : ': the report is not released.'}
         </p>
       ) : (
         <p>

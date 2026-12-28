@@ -67,6 +67,11 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
             .WithMessage("Charge remove operations must reference valid charges.");
 
+        this.ArrestCharges(x => x.Charges, x => x.ArrestedAt);
+        RuleFor(x => x.Charges)
+            .Must((cmd, charges) => charges is null || cmd.ChargeIdsToAdd is not { Count: > 0 } && cmd.ChargeIdsToRemove is not { Count: > 0 })
+            .WithMessage("Send the whole list of charges, or the charges to add and remove, not both.");
+
         // The arrestee as they were holds what a name holds, under the name's rules (1.25 slice B: the page's inputs
         // bounded these; a client is not behind them). The same widths as the snapshot's columns.
         RuleFor(x => x.AtTimeOfName!).SetValidator(new NameSnapshotInputValidator(agencyClock)).When(x => x.AtTimeOfName is not null);

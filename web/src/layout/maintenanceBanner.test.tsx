@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { MaintenanceBanner } from './MaintenanceBanner';
-import { maintenanceNoticeQuery, noticeId, type MaintenanceNotice } from './maintenanceNotice';
+import { dismissedKeys, maintenanceNoticeQuery, noticeId, type MaintenanceNotice } from './maintenanceNotice';
 
 function mount(notice: MaintenanceNotice | null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -58,5 +58,9 @@ describe('MaintenanceBanner', () => {
     expect(noticeId({ message: 'Restart for an update.', atUtc: '2026-12-07T09:07:00Z' })).toBe(
       '2026-12-07T09:07:00Z|Restart for an update.',
     );
+    expect(dismissedKeys).toEqual({
+      agency: 'authority.maintenanceNotice.dismissed',
+      installation: 'authority.installationNotice.dismissed',
+    });
   });
 });

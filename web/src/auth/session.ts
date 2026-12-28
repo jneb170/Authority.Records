@@ -5,6 +5,7 @@ import { api, forgetAntiforgeryToken, unwrap } from '../api/client';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import type { components } from '../api/schema.gen';
 import { unsavedChanges } from '../components/useUnsavedGuard';
+import { startPath } from './returnPath';
 import { sessionEvents } from './sessionEvents';
 
 export type CurrentUser = components['schemas']['CurrentUserResponse'];
@@ -56,6 +57,7 @@ export function hasPermission(user: CurrentUser | null | undefined, permission: 
   return user?.permissions.includes(permission) ?? false;
 }
 
+/** What the sign-in screen may offer, and the notice it shows before any field (roadmap 1.5 PR 4, CJIS AC-8). */
 export const signInOptionsQuery = queryOptions({
   queryKey: ['sign-in-options'],
   queryFn: () => unwrap(() => api.GET('/api/v1/auth/options')),
@@ -80,9 +82,27 @@ function startSession(queryClient: QueryClient, user: CurrentUser) {
   sessionEvents.announceSignedIn(user.userId, user.agencyId ?? null);
 }
 
-export async function signIn(queryClient: QueryClient, email: string, password: string): Promise<SignInStep> {
+/** Whether a sign-in was refused because the notice changed after the screen showed it (`notice-not-acknowledged`). */
+export function noticeChanged(error: unknown): boolean {
+  return error instanceof ApiProblem && error.code === ProblemCodes.noticeNotAcknowledged;
+}
+
+/**
+ * The password step. `noticeVersion` is the notice the user was shown and acknowledged, by the button or by its tick: the
+ * server refuses the sign-in, checking nothing, when its notice is another by now.
+ */
+export async function signIn(
+  queryClient: QueryClient,
+  email: string,
+  password: string,
+  noticeVersion: string,
+): Promise<SignInStep> {
   forgetAntiforgeryToken();
-  const step = stepOf(await unwrap(() => api.POST('/api/v1/auth/sign-in', { body: { email, password } })));
+  const step = stepOf(
+    await unwrap(() =>
+      api.POST('/api/v1/auth/sign-in', { body: { email, password, noticeAcknowledged: true, noticeVersion } }),
+    ),
+  );
   if (step.status === 'signed-in') startSession(queryClient, step.user);
   return step;
 }
@@ -144,24 +164,26 @@ export function signOutAskingFirst(queryClient: QueryClient, router: AnyRouter) 
 
 /**
  * The session has ended (signed out here or in another tab, expired, or at its absolute limit; sessionEvents.ts): every
- * cached record is dropped and sign-in shown, with this page as the way back (main.tsx). Nothing on the page can be
+ * cached record is dropped and sign-in shown (main.tsx). A session that ended by itself comes back to this page; one that
+ * somebody signed out of does not, here or in another tab of this app: whoever signs in next, perhaps somebody else, asked for no page
+ * and starts on their starting screen (roadmap 3.11 PR 11). Nothing on the page can be
  * saved any more, so no screen's "Leave without saving?" is asked on the way: it would keep the page on show for whoever
  * is at the computer next, as the lock does not ask when it leaves for /account/unlock. The header's "Sign out" asks
  * before the session ends instead (`signOutAskingFirst`).
  */
-export function showSignIn(queryClient: QueryClient, router: AnyRouter) {
+export function showSignIn(queryClient: QueryClient, router: AnyRouter, reason: 'expired' | 'elsewhere') {
   queryClient.clear();
   queryClient.setQueryData(sessionQuery.queryKey, null);
   void router.navigate({
     to: '/sign-in',
-    search: { returnTo: window.location.pathname + window.location.search },
+    search: reason === 'expired' ? { returnTo: window.location.pathname + window.location.search } : {},
     ignoreBlocker: true,
   });
 }
 
 /**
  * Another user is now signed in than the one this page loaded for (another tab's news naming another user, or the
- * session query's /auth/me naming someone else; sessionEvents.ts): the app loads afresh at /app/, which drops every
+ * session query's /auth/me naming someone else; sessionEvents.ts): the app loads afresh at that user's start, which drops every
  * query, form value and component state the previous user's session left in memory (main.tsx). No screen's "Leave
  * site?" is asked on the way, as the lock does not ask when it leaves for /account/unlock: with nobody there to answer
  * it (the first user walked away), it would keep the first user's page on show for the second. The page is hidden
@@ -170,10 +192,15 @@ export function showSignIn(queryClient: QueryClient, router: AnyRouter) {
  */
 export function startAfreshForAnotherUser(queryClient: QueryClient) {
   unsavedChanges.leaveWithoutAsking();
+  hidePage();
+  queryClient.clear();
+  window.location.assign(startPath);
+}
+
+/** Takes the page out of view and off the title, for a load as another user that is about to happen. */
+export function hidePage() {
   document.documentElement.style.visibility = 'hidden';
   document.title = 'Authority Records';
-  queryClient.clear();
-  window.location.assign('/app/');
 }
 
 /** True when a sign-in was refused because the account must first enrol a second factor (no session was made). */
@@ -183,7 +210,8 @@ export function mustEnrol(error: unknown): boolean {
 
 /**
  * True when a sign-in was refused because the account must first set a new password (no session was made): a temporary
- * password from an administrator, or a reset second factor (roadmap 1.5, D14).
+ * password from an administrator, a reset second factor, or a password that is too old or on the list of leaked ones
+ * (roadmap 1.5, D14).
  */
 export function mustSetPassword(error: unknown): boolean {
   return error instanceof ApiProblem && error.code === ProblemCodes.passwordChangeRequired;

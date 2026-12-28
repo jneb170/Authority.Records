@@ -14,7 +14,9 @@ namespace Modules.Records.UI.Demo;
 /// <summary>
 /// NIBRS offense, victim and offender segments on the seeded incidents, so the incident page shows
 /// what a reported incident looks like. Four are complete and pass the NIBRS check; the robbery is
-/// left half-finished (no weapon, no injury) so the check has something to list.
+/// left half-finished (no weapon, no injury) so the check has something to list. Each business victim is linked to its store,
+/// the organization <see cref="DemoOrganizations"/> seeds before this runs (roadmap 1.13 PR 6), so the store's linked records
+/// list the reports it was a victim on.
 /// <para>
 /// Runs on every start and is idempotent: an incident that already has an offense, victim or offender is left alone,
 /// so a visitor's changes are kept. Several seeded incidents are closed, which no user can edit, so
@@ -26,8 +28,12 @@ internal static class DemoNibrs
 {
     internal sealed record Person(string Last, string First);
 
+    /// <param name="Organization">
+    /// For a business, government or other organization victim, the name of the organization <see cref="DemoOrganizations"/>
+    /// seeds, linked when it is there (roadmap 1.13 PR 6, D17); left unlinked otherwise.
+    /// </param>
     internal sealed record VictimSeed(string Type, string[] Offenses, Person? Name = null, string[]? Injuries = null,
-        string[]? Circumstances = null, string? Relationship = null, string? Resident = null);
+        string[]? Circumstances = null, string? Relationship = null, string? Resident = null, string? Organization = null);
 
     internal sealed record Script(string IncidentNum, (string Code, IncidentOffenseDetails Details)[] Offenses, VictimSeed[] Victims, Person[] Offenders);
 
@@ -45,35 +51,41 @@ internal static class DemoNibrs
 
     private static readonly Script[] Scripts =
     [
-        // Walgreens burglary: the store is the victim; Carter was identified from the prints.
+        // Cottonbell Pharmacy burglary: the store is the victim; Carter was identified from the prints.
         new("26-004512",
             [("220", Offense(location: "09", entry: "F"))],
-            [new VictimSeed("B", ["220"])],
+            [new VictimSeed("B", ["220"], Organization: "Cottonbell Pharmacy")],
             [new Person("Carter", "Marcus")]),
 
-        // 7-Eleven robbery, half-finished: the weapon and the clerk's injury are still blank.
+        // Redbud Corner Store robbery, half-finished: the weapon and the clerk's injury are still blank.
         new("26-004588",
             [("120", Offense(location: "07") with { Weapons = [] })],
-            [new VictimSeed("I", ["120"], new Person("Patel", "Priya"), Relationship: "ST", Resident: "R"), new VictimSeed("B", ["120"])],
+            [new VictimSeed("I", ["120"], new Person("Patel", "Priya"), Relationship: "ST", Resident: "R"), new VictimSeed("B", ["120"], Organization: "Redbud Corner Store")],
             [new Person("Reyes", "Anthony")]),
 
-        // The Fillmore Pub fight: a simple assault by a stranger who had been drinking.
+        // The Brass Finch Pub fight: a simple assault by a stranger who had been drinking.
         new("26-004530",
             [("13B", Offense(location: "03", weapons: ["40"], usingCodes: ["A"]))],
             [new VictimSeed("I", ["13B"], new Person("Simmons", "Tyler"), Injuries: ["M"], Relationship: "ST", Resident: "R")],
             [new Person("Doyle", "Kevin")]),
 
-        // Haggard Park: marijuana and a pipe, both crimes against society.
+        // Lantern Hill Park: marijuana and a pipe, both crimes against society.
         new("26-004102",
             [("35A", Offense(location: "50", activities: ["P"], usingCodes: ["D"])), ("35B", Offense(location: "50", activities: ["P"], usingCodes: ["D"]))],
             [new VictimSeed("S", ["35A", "35B"])],
             [new Person("Simmons", "Tyler")]),
 
-        // Walmart shoplifting: the store is the victim.
+        // The market's shoplifting: the store is the victim.
         new("26-004571",
             [("23C", Offense(location: "12"))],
-            [new VictimSeed("B", ["23C"])],
+            [new VictimSeed("B", ["23C"], Organization: "Harvest Lane Market")],
             [new Person("Foster", "Jessica")]),
+
+        // The graffiti at Lantern Hill Park, waiting for a visitor's review: the city is the victim, and nobody was seen.
+        new("26-004590",
+            [("290", Offense(location: "50"))],
+            [new VictimSeed("G", ["290"])],
+            []),
     ];
 
     public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger)
@@ -107,9 +119,10 @@ internal static class DemoNibrs
 
         // The arrests' Arrestee Segments (roadmap 1.2 PR 8), so the arrest pages and the incidents' Arrestees panels show
         // complete data.
-        // Only the dataset's own arrests (made by this seeding user), and none archived, which no longer change.
+        // Only the dataset's own arrests (made by this seeding user or a demo officer, whom nobody signs in as), and none archived, which no longer change.
+        var authors = await DemoOfficers.AuthorsAsync(sp, userId);
         var arrestIds = await db.Arrests
-            .Where(a => a.JurisdictionId == jurisdictionId && a.CreatedBy == userId && !a.IsDeleted
+            .Where(a => a.JurisdictionId == jurisdictionId && authors.Contains(a.CreatedBy) && !a.IsDeleted
                         && a.Status != RecordStatus.Voided && a.Status != RecordStatus.Archived)
             .Select(a => a.Id)
             .ToListAsync();
@@ -132,7 +145,7 @@ internal static class DemoNibrs
         // The citations' too (roadmap 1.15 PR 6b), so their Group B Arrest Reports are complete and can be sent: the demo's
         // first submission carries the open-container citation (DemoNibrsSubmissions).
         var citationIds = await db.Citations
-            .Where(c => c.JurisdictionId == jurisdictionId && c.CreatedBy == userId && !c.IsDeleted
+            .Where(c => c.JurisdictionId == jurisdictionId && authors.Contains(c.CreatedBy) && !c.IsDeleted
                         && c.Status != RecordStatus.Voided && c.Status != RecordStatus.Archived)
             .Select(c => c.Id)
             .ToListAsync();
@@ -248,12 +261,16 @@ internal static class DemoNibrs
         await db.SaveChangesAsync();
     }
 
-    private static async Task ApplyAsync(AppDbContext db, Guid jurisdictionId, Guid userId, Script script)
+    internal static async Task ApplyAsync(AppDbContext db, Guid jurisdictionId, Guid userId, Script script)
     {
         var incident = await db.Incidents.FirstOrDefaultAsync(i => i.JurisdictionId == jurisdictionId && i.IncidentNum == script.IncidentNum);
         // Anything already entered, even only a victim or an offender, is the visitor's: leave it.
         if (incident is null || incident.IsDeleted || incident.Status == RecordStatus.Voided
             || incident.Offenses.Count > 0 || incident.Victims.Count > 0 || incident.Offenders.Count > 0)
+            return;
+
+        // Waiting for review or approved without them, on a database seeded before its script: it changes only in an amendment.
+        if (incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Approved)
             return;
 
         // Someone is editing it: try again on the next start.
@@ -280,13 +297,19 @@ internal static class DemoNibrs
             incident.AddOffender(details, context);
         }
 
+        // Nobody was seen or known: the unknown offender (00), without which the report fails the check (error 075).
+        if (script.Offenders.Length == 0)
+            incident.AddUnknownOffender(context);
+
         foreach (var seed in script.Victims)
         {
             var details = new IncidentVictimDetails
             {
                 VictimType = seed.Type,
                 OffenseCodes = seed.Offenses,
-                NameId = seed.Name is null ? null : await FindNameAsync(db, seed.Name),
+                NameId = seed.Name is not null ? await FindNameAsync(db, seed.Name)
+                    : seed.Organization is not null ? await FindOrganizationAsync(db, jurisdictionId, seed.Organization)
+                    : null,
                 Injuries = seed.Injuries ?? [],
                 Circumstances = seed.Circumstances ?? [],
                 ResidentStatus = seed.Resident,
@@ -308,7 +331,8 @@ internal static class DemoNibrs
     /// recorded as unarmed (DE 46 = 01) and a resident (DE 51 = R). An arrest whose DE 46, 51 or 52 is already set is
     /// the visitor's and is left alone, as is one being edited.
     /// </summary>
-    private static async Task ApplyArresteeAsync(AppDbContext db, Guid arrestId, Guid userId)
+    /// <param name="age">The officer's estimate (DE 47) for a person with no date of birth, which suggests none.</param>
+    internal static async Task ApplyArresteeAsync(AppDbContext db, Guid arrestId, Guid userId, string? age = null)
     {
         var arrest = await db.Arrests.FirstAsync(a => a.Id == arrestId);
         var current = arrest.NibrsArrestee;
@@ -322,7 +346,7 @@ internal static class DemoNibrs
 
         var settings = await AgencyNibrsSettings.GetAsync(db, arrest.AgencyId, CancellationToken.None);
         var source = await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, CancellationToken.None);
-        var entered = current with { ArmedWith = [new NibrsWeapon("01")], ResidentStatus = "R" };
+        var entered = current with { ArmedWith = [new NibrsWeapon("01")], ResidentStatus = "R", Age = current.Age ?? age };
         if (source.ArrestOffenseCode is null && current.ArrestOffenseCode is null)
         {
             var incidentNumbers = await db.IncidentArrestLinks.AsNoTracking()
@@ -341,6 +365,17 @@ internal static class DemoNibrs
             arrest.ReleaseLock(context);
 
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>The seeded organization of that name, the first recorded, not merged away; null when there is none.</summary>
+    private static async Task<Guid?> FindOrganizationAsync(AppDbContext db, Guid jurisdictionId, string name)
+    {
+        var names = DemoPlaces.NamesOf(name);
+        return await db.Names.Where(n => n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business
+                                         && n.MergedIntoNameId == null && names.Contains(n.LastOrBusinessName))
+            .OrderBy(n => n.RecordNumber)
+            .Select(n => (Guid?)n.Id)
+            .FirstOrDefaultAsync();
     }
 
     private static async Task<Guid?> FindNameAsync(AppDbContext db, Person person) =>

@@ -1,5 +1,6 @@
 using Modules.Records.Application.Attachments;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Vehicles;
@@ -10,6 +11,7 @@ using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -137,6 +139,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseClosureApproval)]
     [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
     [InlineData(ConfigurationKeys.PropertyDuplicateMatch)]
+    [InlineData(ConfigurationKeys.LocationDuplicateOnCreate)]
     [InlineData(ConfigurationKeys.PropertyStolenNotice)]
     [InlineData(ConfigurationKeys.VehicleDuplicateMatch)]
     [InlineData(ConfigurationKeys.VehicleDuplicateVinMatch)]
@@ -151,9 +154,13 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.ReportWeekStartsOn)]
     [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth)]
     [InlineData(ConfigurationKeys.PublicLocationPrecision)]
+    [InlineData(ConfigurationKeys.PublicAreaLayer)]
     [InlineData(ConfigurationKeys.BlotterTimePrecision)]
     [InlineData(ConfigurationKeys.PublicOutputIssueSeparation)]
     [InlineData(ConfigurationKeys.PublicStatisticsRestrictedRecords)]
+    [InlineData(ConfigurationKeys.FieldContactReview)]
+    [InlineData(ConfigurationKeys.FieldContactDisposalConfirmation)]
+    [InlineData(ConfigurationKeys.FieldContactSearchPurpose)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -166,6 +173,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.CaseIntakeMode => CaseIntakeModes.All,
             ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
             ConfigurationKeys.PropertyDuplicateMatch => PropertyDuplicateMatchModes.All,
+            ConfigurationKeys.LocationDuplicateOnCreate => LocationDuplicateOnCreateModes.All,
             ConfigurationKeys.PropertyStolenNotice => PropertyStolenNoticeModes.All,
             ConfigurationKeys.VehicleDuplicateMatch => VehicleDuplicateMatchModes.All,
             ConfigurationKeys.VehicleDuplicateVinMatch => VehicleDuplicateVinMatchModes.All,
@@ -180,9 +188,13 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.ReportWeekStartsOn => ReportSettingValues.Weekdays,
             ConfigurationKeys.ReportFiscalYearStartMonth => ReportSettingValues.Months,
             ConfigurationKeys.PublicLocationPrecision => ReportSettingValues.LocationPrecisions,
+            ConfigurationKeys.PublicAreaLayer => ReportSettingValues.PublicAreaChoices,
             ConfigurationKeys.BlotterTimePrecision => ReportSettingValues.TimePrecisions,
             ConfigurationKeys.PublicOutputIssueSeparation => ReportSettingValues.Separations,
             ConfigurationKeys.PublicStatisticsRestrictedRecords => ReportSettingValues.RestrictedRecordChoices,
+            ConfigurationKeys.FieldContactReview => FieldContactReviewModes.Modes,
+            ConfigurationKeys.FieldContactDisposalConfirmation => FieldContactDisposalConfirmations.All,
+            ConfigurationKeys.FieldContactSearchPurpose => FieldContactSearchPurposes.All,
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -263,6 +275,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.TimeZoneId, null }, { ConfigurationKeys.TimeZoneId, "America/Denver" }, { ConfigurationKeys.TimeZoneId, "Mountain Standard Time" }, { ConfigurationKeys.TimeZoneId, "Mars/Olympus" },
         { ConfigurationKeys.IncidentDuplicateWindowMinutes, null }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "090" }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "2000" },
         { ConfigurationKeys.CitationFineAlternativesNotice, null }, { ConfigurationKeys.CitationFineAlternativesNotice, " Ask the court about payment plans. " }, { ConfigurationKeys.CitationFineAlternativesNotice, "  " },
+        { ConfigurationKeys.CitationComplaintPhone, null }, { ConfigurationKeys.CitationComplaintPhone, " (972) 555-0100 ext. 4 " }, { ConfigurationKeys.CitationComplaintPhone, "call us" }, { ConfigurationKeys.CitationComplaintPhone, " " },
+        { ConfigurationKeys.CitationComplaintMailingAddress, null }, { ConfigurationKeys.CitationComplaintMailingAddress, " PO Box 100, Example, TX 75000 " }, { ConfigurationKeys.CitationComplaintMailingAddress, "PO Box 100\nExample" }, { ConfigurationKeys.CitationComplaintMailingAddress, new string('A', 151) },
+        { ConfigurationKeys.CitationComplaintEmail, null }, { ConfigurationKeys.CitationComplaintEmail, " complaints@example.org " }, { ConfigurationKeys.CitationComplaintEmail, "a@b.org, c@d.org" }, { ConfigurationKeys.CitationComplaintEmail, "complaints" },
         { ConfigurationKeys.CitationCorrectionReason, null }, { ConfigurationKeys.CitationCorrectionReason, " Optional " }, { ConfigurationKeys.CitationCorrectionReason, "optional" }, { ConfigurationKeys.CitationCorrectionReason, "Never" },
         { FilingCustodyDays, null }, { FilingCustodyDays, "5" }, { FilingCustodyDays, "45" },
         { ConfigurationKeys.MaintenanceNoticeMessage, null }, { ConfigurationKeys.MaintenanceNoticeMessage, " Restart at 09:07 " }, { ConfigurationKeys.MaintenanceNoticeMessage, " " }, { ConfigurationKeys.MaintenanceNoticeMessage, new string('M', 301) },
@@ -282,6 +297,10 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportAmendmentMode, null }, { ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval" }, { ConfigurationKeys.ReportAmendmentMode, "Never" },
         { ConfigurationKeys.SupplementWriting, null }, { ConfigurationKeys.SupplementWriting, "Case" }, { ConfigurationKeys.SupplementWriting, " ReportWriters " },
         { ConfigurationKeys.SupplementWriting, "Involved" }, { ConfigurationKeys.SupplementWriting, "case" }, { ConfigurationKeys.SupplementWriting, "Anyone" },
+        { ConfigurationKeys.OwnNarrativeTemplates, null }, { ConfigurationKeys.OwnNarrativeTemplates, " Off " }, { ConfigurationKeys.OwnNarrativeTemplates, "On" },
+        { ConfigurationKeys.OwnNarrativeTemplates, "Some" },
+        { ConfigurationKeys.FamilyViolenceLethality, null }, { ConfigurationKeys.FamilyViolenceLethality, " On " }, { ConfigurationKeys.FamilyViolenceLethality, "off" },
+        { ConfigurationKeys.FamilyViolenceLethality, "Always" },
         { ConfigurationKeys.AgencyOri, null }, { ConfigurationKeys.AgencyOri, " tx0000000 " }, { ConfigurationKeys.AgencyOri, "TX-12345" },
         { ConfigurationKeys.NibrsReportsCargoTheft, null }, { ConfigurationKeys.NibrsReportsCargoTheft, "no" }, { ConfigurationKeys.NibrsReportsCargoTheft, "Maybe" },
         { ConfigurationKeys.ReleaseResponseDays, null }, { ConfigurationKeys.ReleaseResponseDays, "5" }, { ConfigurationKeys.ReleaseResponseDays, "0" }, { ConfigurationKeys.ReleaseResponseDays, "61" },
@@ -298,12 +317,58 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NibrsDrugPriority, null }, { ConfigurationKeys.NibrsDrugPriority, " e; a b,c,d,f,g,h,i,j,k,l,m,n,o,p,u " },
         { ConfigurationKeys.NibrsDrugPriority, "D,H,A" }, { ConfigurationKeys.NibrsDrugPriority, "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,X" },
         { ConfigurationKeys.CourtOrderConfirmation, null }, { ConfigurationKeys.CourtOrderConfirmation, " SameUserMayConfirm " }, { ConfigurationKeys.CourtOrderConfirmation, "Nobody" },
+        // Days to report an arrest (post-MVP item 5), read through AgencySettings: more than the state's seven is read as seven.
+        { ConfigurationKeys.ArrestReportDays, null }, { ConfigurationKeys.ArrestReportDays, " 05 " }, { ConfigurationKeys.ArrestReportDays, "8" },
+        { ConfigurationKeys.ArrestReportDays, "0" }, { ConfigurationKeys.ArrestReportDays, "61" }, { ConfigurationKeys.ArrestReportDays, "soon" },
+        { ConfigurationKeys.ArrestMagistrateHours, null }, { ConfigurationKeys.ArrestMagistrateHours, " 036 " }, { ConfigurationKeys.ArrestMagistrateHours, "72" },
+        { ConfigurationKeys.ArrestMagistrateHours, "0" }, { ConfigurationKeys.ArrestMagistrateHours, "97" }, { ConfigurationKeys.ArrestMagistrateHours, "two days" },
+        { ConfigurationKeys.ArrestMisdemeanorReleaseHours, null }, { ConfigurationKeys.ArrestMisdemeanorReleaseHours, "12" }, { ConfigurationKeys.ArrestMisdemeanorReleaseHours, "48" },
+        { ConfigurationKeys.ArrestFelonyReleaseHours, null }, { ConfigurationKeys.ArrestFelonyReleaseHours, "24" }, { ConfigurationKeys.ArrestFelonyReleaseHours, "-1" },
+        { ConfigurationKeys.ArrestMagistrateWarningHours, null }, { ConfigurationKeys.ArrestMagistrateWarningHours, "0" }, { ConfigurationKeys.ArrestMagistrateWarningHours, "97" },
+        { ConfigurationKeys.ArrestReleaseWarningHours, null }, { ConfigurationKeys.ArrestReleaseWarningHours, " 8 " }, { ConfigurationKeys.ArrestReleaseWarningHours, "soon" },
+        { ConfigurationKeys.ArrestWarrantTypes, null }, { ConfigurationKeys.ArrestWarrantTypes, " Warrant ,Capias" }, { ConfigurationKeys.ArrestWarrantTypes, "" },
+        // A juvenile's custody (post-MVP item 6): more than the state's six hours or ten days is read as the state's.
+        { ConfigurationKeys.JuvenileProcessingHours, null }, { ConfigurationKeys.JuvenileProcessingHours, " 04 " }, { ConfigurationKeys.JuvenileProcessingHours, "7" },
+        { ConfigurationKeys.JuvenileProcessingHours, "0" }, { ConfigurationKeys.JuvenileProcessingWarningHours, null }, { ConfigurationKeys.JuvenileProcessingWarningHours, "0" },
+        { ConfigurationKeys.JuvenileProcessingWarningHours, "97" }, { ConfigurationKeys.JuvenileParentNoticeHours, null }, { ConfigurationKeys.JuvenileParentNoticeHours, " 1 " },
+        { ConfigurationKeys.JuvenileParentNoticeHours, "0" }, { ConfigurationKeys.JuvenileParentNoticeHours, "25" }, { ConfigurationKeys.JuvenileParentNoticeHours, "promptly" },
+        { ConfigurationKeys.JuvenileReferralDays, null }, { ConfigurationKeys.JuvenileReferralDays, "5" }, { ConfigurationKeys.JuvenileReferralDays, "11" },
+        { ConfigurationKeys.JuvenileReferralDays, "61" }, { ConfigurationKeys.JuvenileReferralWarningDays, null }, { ConfigurationKeys.JuvenileReferralWarningDays, "0" },
+        { ConfigurationKeys.JuvenileReferralWarningDays, "31" },
+        // The interface engine's settings (roadmap 1G.0, D34), read through InterfaceSettings.
+        { ConfigurationKeys.InterfaceContentDays, null }, { ConfigurationKeys.InterfaceContentDays, " 30 " },
+        { ConfigurationKeys.InterfaceContentDays, "29" }, { ConfigurationKeys.InterfaceContentDays, "366" }, { ConfigurationKeys.InterfaceContentDays, "forever" },
+        { ConfigurationKeys.InterfaceCallDays, null }, { ConfigurationKeys.InterfaceCallDays, " 0800 " }, { ConfigurationKeys.InterfaceCallDays, "730" },
+        { ConfigurationKeys.InterfaceCallDays, "364" }, { ConfigurationKeys.InterfaceCallDays, "3651" },
+        { ConfigurationKeys.InterfaceKeyGraceHours, null }, { ConfigurationKeys.InterfaceKeyGraceHours, "0" },
+        { ConfigurationKeys.InterfaceKeyGraceHours, "-1" }, { ConfigurationKeys.InterfaceKeyGraceHours, "73" },
+        { ConfigurationKeys.InterfaceKeyLifetimeDays, null }, { ConfigurationKeys.InterfaceKeyLifetimeDays, "30" },
+        { ConfigurationKeys.InterfaceKeyLifetimeDays, "29" }, { ConfigurationKeys.InterfaceKeyLifetimeDays, "366" },
+        { ConfigurationKeys.InterfaceSendTries, null }, { ConfigurationKeys.InterfaceSendTries, "3" },
+        { ConfigurationKeys.InterfaceSendTries, "2" }, { ConfigurationKeys.InterfaceSendTries, "21" },
+        { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, null }, { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "60" },
+        { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "0" }, { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "61" },
+        { ConfigurationKeys.InterfaceAlertDays, null }, { ConfigurationKeys.InterfaceAlertDays, "30" },
+        { ConfigurationKeys.InterfaceAlertDays, "0" }, { ConfigurationKeys.InterfaceAlertDays, "31" },
+        { ConfigurationKeys.InterfaceQueueFlagMinutes, null }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1440" },
+        { ConfigurationKeys.InterfaceQueueFlagMinutes, "4" }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1441" },
+        { ConfigurationKeys.InterfaceCallDrafts, null }, { ConfigurationKeys.InterfaceCallDrafts, " on " }, { ConfigurationKeys.InterfaceCallDrafts, "Sometimes" },
+        { ConfigurationKeys.InterfaceCallDraftDays, null }, { ConfigurationKeys.InterfaceCallDraftDays, "30" },
+        { ConfigurationKeys.InterfaceCallDraftDays, "0" }, { ConfigurationKeys.InterfaceCallDraftDays, "31" },
+        { ConfigurationKeys.InterfaceSecondPersonActivates, null }, { ConfigurationKeys.InterfaceSecondPersonActivates, " on " },
+        { ConfigurationKeys.InterfaceSecondPersonActivates, "Off" }, { ConfigurationKeys.InterfaceSecondPersonActivates, "Sometimes" },
         { ConfigurationKeys.CourtOrderTargetDays, null }, { ConfigurationKeys.CourtOrderTargetDays, " 014 " }, { ConfigurationKeys.CourtOrderTargetDays, "0" }, { ConfigurationKeys.CourtOrderTargetDays, "366" },
+        // An order of nondisclosure (3.3 D15, D26): an access value nobody knows closes the records, a citation nobody knows names no order.
+        { ConfigurationKeys.NondisclosureAccess, null }, { ConfigurationKeys.NondisclosureAccess, " PermissionOnly " }, { ConfigurationKeys.NondisclosureAccess, "Nobody" },
+        { ConfigurationKeys.NondisclosureReleaseCitation, null }, { ConfigurationKeys.NondisclosureReleaseCitation, " Specific " }, { ConfigurationKeys.NondisclosureReleaseCitation, "Loud" },
         { ConfigurationKeys.ReportWeekStartsOn, null }, { ConfigurationKeys.ReportWeekStartsOn, " monday " }, { ConfigurationKeys.ReportWeekStartsOn, "Funday" },
         { ConfigurationKeys.ReportFiscalYearStartMonth, null }, { ConfigurationKeys.ReportFiscalYearStartMonth, "07" },
         { ConfigurationKeys.ReportFiscalYearStartMonth, "13" }, { ConfigurationKeys.ReportFiscalYearStartMonth, "October" },
         { ConfigurationKeys.ReportPeriodAnchorDate, null }, { ConfigurationKeys.ReportPeriodAnchorDate, " 2025-12-28 " },
         { ConfigurationKeys.ReportPeriodAnchorDate, "2026-13-01" }, { ConfigurationKeys.ReportPeriodAnchorDate, "1999-12-26" },
+        // Records' check of approved reports (post-MVP item 14): a day, or off; "On" is turned into a day before it is stored.
+        { ConfigurationKeys.RecordsReviewFrom, null }, { ConfigurationKeys.RecordsReviewFrom, " 2026-12-01 " }, { ConfigurationKeys.RecordsReviewFrom, " off " },
+        { ConfigurationKeys.RecordsReviewFrom, "On" }, { ConfigurationKeys.RecordsReviewFrom, "2026-13-01" }, { ConfigurationKeys.RecordsReviewFrom, "soon" },
         { ConfigurationKeys.PublicMinimumCellCount, null }, { ConfigurationKeys.PublicMinimumCellCount, " 010 " },
         { ConfigurationKeys.PublicMinimumCellCount, "4" }, { ConfigurationKeys.PublicMinimumCellCount, "21" },
         { ConfigurationKeys.SearchResultsPerGroup, null }, { ConfigurationKeys.SearchResultsPerGroup, " 025 " },
@@ -318,6 +383,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.AttachmentTypeRequired, null }, { ConfigurationKeys.AttachmentTypeRequired, " off " },
         { ConfigurationKeys.AttachmentTypeRequired, "Maybe" },
         { ConfigurationKeys.PublicLocationPrecision, null }, { ConfigurationKeys.PublicLocationPrecision, " Area " }, { ConfigurationKeys.PublicLocationPrecision, "Street" },
+        { ConfigurationKeys.PublicAreaLayer, null }, { ConfigurationKeys.PublicAreaLayer, " Beat " }, { ConfigurationKeys.PublicAreaLayer, "Neighborhood" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, null }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "13b, 09a" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, "none" }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "11A" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, "13B,99Z" },
@@ -350,15 +416,35 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.OrganizationContactReviewMonths, null }, { ConfigurationKeys.OrganizationContactReviewMonths, " 06 " },
         { ConfigurationKeys.OrganizationContactReviewMonths, "0" }, { ConfigurationKeys.OrganizationContactReviewMonths, "61" },
         { ConfigurationKeys.OrganizationContactReviewMonths, "-1" }, { ConfigurationKeys.OrganizationContactReviewMonths, "yearly" },
+        // An agency's hazard notes on places (roadmap 1.12, D17), read by the note's commands and by whoever is shown one.
+        { ConfigurationKeys.PremiseNoteReviewMonths, null }, { ConfigurationKeys.PremiseNoteReviewMonths, " 06 " },
+        { ConfigurationKeys.PremiseNoteReviewMonths, "0" }, { ConfigurationKeys.PremiseNoteReviewMonths, "37" }, { ConfigurationKeys.PremiseNoteReviewMonths, "never" },
+        { ConfigurationKeys.PremiseNoteLapseDays, null }, { ConfigurationKeys.PremiseNoteLapseDays, "0" }, { ConfigurationKeys.PremiseNoteLapseDays, " 030 " },
+        { ConfigurationKeys.PremiseNoteLapseDays, "366" }, { ConfigurationKeys.PremiseNoteLapseDays, "-1" }, { ConfigurationKeys.PremiseNoteLapseDays, "never" },
+        { ConfigurationKeys.PremiseNotesSharedInJurisdiction, null }, { ConfigurationKeys.PremiseNotesSharedInJurisdiction, " on " },
+        { ConfigurationKeys.PremiseNotesSharedInJurisdiction, "yes" },
+        // Roadmap 5.1: how long a user's own recent list goes back, read by the list and by the daily pass.
+        { ConfigurationKeys.RecentRecordsDays, null }, { ConfigurationKeys.RecentRecordsDays, " 07 " }, { ConfigurationKeys.RecentRecordsDays, "0" },
+        { ConfigurationKeys.RecentRecordsDays, "91" }, { ConfigurationKeys.RecentRecordsDays, "ever" },
+        // Roadmap 4.4: how long the home page keeps a notification, read by the page and by the daily pass.
+        { ConfigurationKeys.WorkNoticeDays, null }, { ConfigurationKeys.WorkNoticeDays, " 07 " }, { ConfigurationKeys.WorkNoticeDays, "0" },
+        { ConfigurationKeys.WorkNoticeDays, "91" }, { ConfigurationKeys.WorkNoticeDays, "ever" },
         // Roadmap 1.5: never past the CJIS 12 hours.
         { ConfigurationKeys.SessionAbsoluteLimitHours, null }, { ConfigurationKeys.SessionAbsoluteLimitHours, " 08 " },
         { ConfigurationKeys.SessionAbsoluteLimitHours, "13" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "0" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "x" },
         // Roadmap 1.5 PR 3a: never past the CJIS 30 minutes.
         { ConfigurationKeys.SessionIdleLockMinutes, null }, { ConfigurationKeys.SessionIdleLockMinutes, " 015 " },
         { ConfigurationKeys.SessionIdleLockMinutes, "31" }, { ConfigurationKeys.SessionIdleLockMinutes, "4" }, { ConfigurationKeys.SessionIdleLockMinutes, "x" },
+        // Roadmap 1.5 PR 7b: 0 asks before every change, and never past 15 minutes.
+        { ConfigurationKeys.PrivilegedReauthenticationMinutes, null }, { ConfigurationKeys.PrivilegedReauthenticationMinutes, " 00 " },
+        { ConfigurationKeys.PrivilegedReauthenticationMinutes, "16" }, { ConfigurationKeys.PrivilegedReauthenticationMinutes, "-1" },
+        { ConfigurationKeys.PrivilegedReauthenticationMinutes, "x" },
         // Roadmap 1.5 PR 6a: never below the CJIS 8 characters.
         { ConfigurationKeys.PasswordMinimumLength, null }, { ConfigurationKeys.PasswordMinimumLength, " 016 " },
         { ConfigurationKeys.PasswordMinimumLength, "7" }, { ConfigurationKeys.PasswordMinimumLength, "65" }, { ConfigurationKeys.PasswordMinimumLength, "x" },
+        // Roadmap 1.5 PR 6b: never past the CJIS year.
+        { ConfigurationKeys.PasswordMaxAgeDays, null }, { ConfigurationKeys.PasswordMaxAgeDays, " 090 " },
+        { ConfigurationKeys.PasswordMaxAgeDays, "29" }, { ConfigurationKeys.PasswordMaxAgeDays, "366" }, { ConfigurationKeys.PasswordMaxAgeDays, "never" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -380,16 +466,42 @@ public sealed class SettingsCatalogTests
     /// </summary>
     private static readonly string[] FormatKeys = [ConfigurationKeys.IncidentFormat, ConfigurationKeys.ArrestFormat, ConfigurationKeys.CitationFormat];
 
+    /// <summary>
+    /// Keys a region may hold, whose readers are checked against the real database, with and without a region's value, in
+    /// <c>Infrastructure.IntegrationTests/Configurations/RegionSettingsReaderTests</c>.
+    /// </summary>
+    private static readonly string[] RegionKeys =
+    [
+        ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeySave, ConfigurationKeys.HotkeyRelease,
+        ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.MustCloseAllArrests, ConfigurationKeys.MustCloseAllCitations,
+    ];
+
+    /// <summary>
+    /// Keys only a person holds (roadmap 3.11, D26), whose reader is <see cref="MySettings"/> (<c>MySettingsTests</c>) and, on the device,
+    /// <c>web/src/theme/preferences.ts</c>, whose own tests cover it. A record list's (PR 9b) are read by <c>web/src/lists/listSettings.ts</c>, whose own
+    /// tests cover it, and <c>RecordListSettingsTests</c> holds the values to what it applies.
+    /// </summary>
+    private static readonly string[] PersonKeys = [ConfigurationKeys.Theme, ConfigurationKeys.Density, .. ListKeys];
+
+    /// <summary>The columns and the starting filter of each record list.</summary>
+    private static IEnumerable<string> ListKeys => ListSettings.All.SelectMany(l => new[] { l.ColumnsKey, l.FilterKey }).OfType<string>();
+
+    /// <summary>Keys read for a person by their role (roadmap 3.11, D20 to D22): <c>MySettingsTests</c> and <c>RoleOrderTests</c>.</summary>
+    private static readonly string[] RoleKeys = [ConfigurationKeys.StartingScreen, ConfigurationKeys.RoleOrder];
+
     [Fact]
     public void Every_setting_has_a_reader_test()
     {
         var covered = StoredValues().Select(row => ((string)row[0]).Split('@')[0])
             .Concat(SharedParseValues().Select(row => (string)row[0]))
             .Concat(FormatKeys)
+            .Concat(RegionKeys)
+            .Concat(PersonKeys)
+            .Concat(RoleKeys)
             .ToHashSet(StringComparer.Ordinal);
         var missing = SettingsCatalog.All.Where(d => d.Scope != SettingScope.System && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
         Assert.True(missing.Count == 0,
-            "Add a reader test for these settings (StoredValues, SharedParseValues or RecordNumberFormatReaderTests): " + string.Join(", ", missing));
+            "Add a reader test for these settings (StoredValues, SharedParseValues, RecordNumberFormatReaderTests or RegionSettingsReaderTests): " + string.Join(", ", missing));
     }
 
     /// <summary>
@@ -398,21 +510,140 @@ public sealed class SettingsCatalogTests
     /// </summary>
     [Theory]
     [MemberData(nameof(StoredValues))]
-    public async Task Each_reader_does_what_the_catalog_says(string key, string? stored)
+    public Task Each_reader_does_what_the_catalog_says(string key, string? stored) =>
+        ReaderDoesWhatTheCatalogSaysAsync(key, stored, agencyState: null);
+
+    /// <summary>
+    /// The same for an agency outside Texas, whose defaults and floors differ and which has no Texas notice: a reader that
+    /// resolved a value without the agency's own state would answer with Texas's.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(StoredValues))]
+    public Task Each_reader_does_what_the_catalog_says_outside_Texas(string key, string? stored) =>
+        ReaderDoesWhatTheCatalogSaysAsync(key, stored, agencyState: "OK");
+
+    /// <summary>
+    /// The readers' answers to values the settings page refuses today and an older version or an import may have stored,
+    /// written out: the readers take the catalog's answer (roadmap 3.11 PR 2), so comparing the two cannot show a changed
+    /// answer. These are the answers the readers gave when each parsed the row itself.
+    /// </summary>
+    [Theory]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "30", "TX", "30")]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "0", "TX", "600")]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "86401", "TX", "86401")]
+    [InlineData(ConfigurationKeys.NarrativeLockTimeoutSeconds, "30", "TX", "30")]
+    [InlineData(ConfigurationKeys.NarrativeLockTimeoutSeconds, "x", "TX", "14400")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "admin; Records", "TX", "Admin,Records")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "Nobody,Admin", "TX", "Supervisor,Admin")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "none", "TX", "None")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "16", "TX", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "40", "TX", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "17", "OK", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, null, "OK", "18")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "3", "TX", "10")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "61", "TX", "10")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "3", "OK", "3")]
+    [InlineData(ConfigurationKeys.CaseClosureApproval, "selfapproval", "TX", "Supervisor")]
+    [InlineData(ConfigurationKeys.CaseClosureApproval, " SelfApproval ", "TX", "SelfApproval")]
+    [InlineData(ConfigurationKeys.CaseIntakeMode, "manual", "TX", "Queue")]
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "366", "TX", "30")]
+    [InlineData(ConfigurationKeys.CaseSupplementIntervalDays, "0", "TX", "0")]
+    [InlineData(ConfigurationKeys.CaseFilingInCustodyDays, "31", "TX", "0")]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, " 090 ", "TX", "90")]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "1441", "TX", "60")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "Weather", "TX", "OccurredOn,Location,Narrative,FamilyViolence")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "Weather", "OK", "OccurredOn,Location,Narrative")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, ",", "TX", "None")]
+    [InlineData(ConfigurationKeys.TimeZoneId, "Mountain Standard Time", "TX", "America/Denver")]
+    [InlineData(ConfigurationKeys.TimeZoneId, "Mars/Olympus", "TX", "America/Chicago")]
+    [InlineData(ConfigurationKeys.ExportMaxRows, "99", "TX", "10000")]
+    [InlineData(ConfigurationKeys.AgencyOri, " tx1234567 ", "TX", "TX1234567")]
+    [InlineData(ConfigurationKeys.AgencyOri, "TX-12345", "TX", null)]
+    [InlineData(ConfigurationKeys.NibrsReportsCargoTheft, "Maybe", "TX", "Yes")]
+    public async Task A_stored_value_is_answered_as_it_was_when_each_reader_parsed_it(string key, string? stored, string agencyState, string? expected)
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
         var agencyId = Guid.NewGuid();
-        var state = StateProfile.Texas;
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, agencyState));
+        if (stored is not null)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, stored));
+        await db.SaveChangesAsync();
+
+        Assert.Equal(expected, await ReadAsync(db, agencyId, key));
+    }
+
+    /// <summary>
+    /// The readers that acted on the agency's own row until roadmap 3.11 PR 3, and now on the value in use, answer as they
+    /// did: the warrants', protection orders' and court orders' adult age and time zone, the orders' warning window, the
+    /// hot spots' floor, which a stored value above the range raises to the largest and never lowers to the default, and the
+    /// day an interface's agreement is judged on: at half past midnight in Dallas it is still the day before further west.
+    /// </summary>
+    [Theory]
+    [InlineData("TX", null, null, 17, "America/Chicago")]
+    [InlineData("TX", "16", "Mountain Standard Time", 17, "America/Denver")]
+    [InlineData("TX", " 19 ", "Mars/Olympus", 19, "America/Chicago")]
+    [InlineData("NV", null, " America/Los_Angeles ", 18, "America/Los_Angeles")]
+    [InlineData("NV", "17", "", 17, "America/Chicago")]
+    [InlineData("NV", "x", null, 18, "America/Chicago")]
+    public async Task The_readers_that_took_the_stored_row_answer_as_they_did(
+        string agencyState, string? storedAge, string? storedZone, int adultAge, string zone)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        void Store(string key, string? value)
+        {
+            if (value is not null)
+                db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, value));
+        }
+        Store(ConfigurationKeys.AgencyState, agencyState);
+        Store(ConfigurationKeys.AdultCriminalAge, storedAge);
+        Store(ConfigurationKeys.TimeZoneId, storedZone);
+        Store(ConfigurationKeys.ProtectionOrderExpiringSoonDays, "91");
+        Store(ConfigurationKeys.HotSpotCellMeters, " 500 ");
+        Store(ConfigurationKeys.HotSpotWindowDays, "6");
+        Store(ConfigurationKeys.HotSpotMinimumCount, "5000");
+        await db.SaveChangesAsync();
+        var ct = CancellationToken.None;
+
+        var warrants = await Modules.Records.Application.Warrants.WarrantAgency.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge, zone), (warrants.State.Code, warrants.AdultCriminalAge, AgencyTimeZone.IanaId(warrants.TimeZone)));
+        var orders = await Modules.Records.Application.ProtectionOrders.ProtectionOrderAgency.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge, zone), (orders.State.Code, orders.AdultCriminalAge, AgencyTimeZone.IanaId(orders.TimeZone)));
+        Assert.Equal(ConfigurationKeys.DefaultProtectionOrderExpiringSoonDays, orders.ExpiringSoonDays);
+        var courtOrders = await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge), (courtOrders.State.Code, courtOrders.AdultCriminalAge));
+        Assert.Equal(
+            (500, ConfigurationKeys.DefaultHotSpotWindowDays, ConfigurationKeys.MaxHotSpotMinimumCount),
+            Modules.Records.Application.Reports.Queries.HotSpotSettings.Read(await AgencySettings.ReadAsync(db, agencyId, ct)));
+        Assert.Equal(
+            new DateOnly(2026, 1, zone == "America/Chicago" ? 15 : 14),
+            Modules.Records.Application.Interfaces.Connections.InterfaceConnectionRules.AgencyToday(
+                await AgencySettings.ReadAsync(db, agencyId, ct), new HalfPastMidnightInDallas()));
+    }
+
+    private sealed class HalfPastMidnightInDallas : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 1, 15, 6, 30, 0, TimeSpan.Zero);
+    }
+
+    private static async Task ReaderDoesWhatTheCatalogSaysAsync(string key, string? stored, string? agencyState)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var state = StateProfile.FromConfigValue(agencyState);
         var settingKey = key.Split('@')[0];
         if (stored is not null)
-        {
             db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, settingKey, stored));
-            await db.SaveChangesAsync();
-        }
+        if (agencyState is not null && key != ConfigurationKeys.AgencyState)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, agencyState));
+        await db.SaveChangesAsync();
         if (key == ConfigurationKeys.AgencyState)
             state = StateProfile.FromConfigValue(stored);
 
         var expected = SettingsCatalog.Get(settingKey).Resolve(stored, state);
+        // The reader gives the holidays as a list, empty both for "None" and for a state with no optional holidays.
+        if (key == ConfigurationKeys.ReleaseObservedOptionalHolidays)
+            expected ??= ReleaseSettingValues.None;
         var actual = await ReadAsync(db, agencyId, key);
 
         Assert.Equal(expected, actual);
@@ -422,6 +653,11 @@ public sealed class SettingsCatalogTests
     {
         var ct = CancellationToken.None;
         static string List(IEnumerable<string> codes, string none) => codes.Any() ? string.Join(",", codes) : none;
+        async Task<ArrestCustodyLimits> CustodyLimitsAsync() =>
+            Modules.Records.Application.Arrests.Custody.ArrestsHeld.Limits(await AgencySettings.ReadAsync(db, agencyId, ct));
+        async Task<JuvenileCustodyLimits> JuvenileLimitsAsync() =>
+            Modules.Records.Application.Arrests.Custody.JuvenileCustody.Limits(await AgencySettings.ReadAsync(db, agencyId, ct));
+
         switch (key)
         {
             case ConfigurationKeys.AgencyState: return (await AgencyStateSettings.GetAsync(db, agencyId, ct)).State.Code;
@@ -459,6 +695,20 @@ public sealed class SettingsCatalogTests
                 return (await new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesHandler(
                         db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()))
                     .Handle(new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesQuery(), ct)).FineAlternatives;
+            case ConfigurationKeys.CitationComplaintPhone:
+            case ConfigurationKeys.CitationComplaintMailingAddress:
+            case ConfigurationKeys.CitationComplaintEmail:
+            {
+                var notices = await new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesHandler(
+                        db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()))
+                    .Handle(new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesQuery(), ct);
+                return key switch
+                {
+                    ConfigurationKeys.CitationComplaintPhone => notices.ComplaintPhone,
+                    ConfigurationKeys.CitationComplaintMailingAddress => notices.ComplaintMailingAddress,
+                    _ => notices.ComplaintEmail,
+                };
+            }
             case ConfigurationKeys.PrintHeaderText:
             {
                 var header = (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).HeaderText;
@@ -467,6 +717,20 @@ public sealed class SettingsCatalogTests
             // The prints read it through AgencySettings (ReportPrinter.PseudonymNoteAsync), as new code does.
             case ConfigurationKeys.MaintenanceNoticeMessage:
             case ConfigurationKeys.MaintenanceNoticeAtUtc: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
+            // The arrest's clocks and the list's custody filters read them together (post-MVP item 5).
+            case ConfigurationKeys.ArrestMagistrateHours: return (await CustodyLimitsAsync()).MagistrateHours?.ToString();
+            case ConfigurationKeys.ArrestMisdemeanorReleaseHours: return (await CustodyLimitsAsync()).MisdemeanorReleaseHours?.ToString();
+            case ConfigurationKeys.ArrestFelonyReleaseHours: return (await CustodyLimitsAsync()).FelonyReleaseHours?.ToString();
+            case ConfigurationKeys.ArrestMagistrateWarningHours: return (await CustodyLimitsAsync()).MagistrateWarningHours.ToString();
+            case ConfigurationKeys.ArrestReleaseWarningHours: return (await CustodyLimitsAsync()).ReleaseWarningHours.ToString();
+            case ConfigurationKeys.JuvenileProcessingHours: return (await JuvenileLimitsAsync()).ProcessingHours?.ToString();
+            case ConfigurationKeys.JuvenileProcessingWarningHours: return (await JuvenileLimitsAsync()).ProcessingWarningHours.ToString();
+            case ConfigurationKeys.JuvenileParentNoticeHours: return (await JuvenileLimitsAsync()).ParentNoticeHours.ToString();
+            case ConfigurationKeys.JuvenileReferralDays: return (await JuvenileLimitsAsync()).ReferralDays?.ToString();
+            case ConfigurationKeys.JuvenileReferralWarningDays: return (await JuvenileLimitsAsync()).ReferralWarningDays.ToString();
+            case ConfigurationKeys.ArrestWarrantTypes:
+                return string.Join("; ", ArrestWarrantTypes.FromSetting((await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key)));
+            case ConfigurationKeys.ArrestReportDays:
             case ConfigurationKeys.PseudonymPrintNotice: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PrintMarking:
             {
@@ -485,7 +749,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.OrganizationScope: return await Modules.Records.Application.Organization.OrganizationSettings.GetScopeAsync(db, agencyId, ct);
             // The separation checks read it (roadmap 1.3 PR 7c), with no user store needed for the mode.
             case ConfigurationKeys.UserAdminRestrictedMode:
-                return (await new Modules.Records.Application.Roles.SeparationOfDuties(db, new NoRoles(), new NoAccounts()).ReadAsync(agencyId, ct)).UserAdminRestrictedMode;
+                return (await new Modules.Records.Application.Roles.SeparationOfDuties(db, new NoRoles(), new NoAccounts(), new Roles.AgencyDays()).ReadAsync(agencyId, ct)).UserAdminRestrictedMode;
             case ConfigurationKeys.ReportApprovalRequired:
             {
                 var required = new List<string>();
@@ -502,6 +766,12 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
             case ConfigurationKeys.SupplementWriting:
                 return await Modules.Records.Application.Narratives.SupplementWriting.ChoiceAsync(db, agencyId, ct);
+            case ConfigurationKeys.OwnNarrativeTemplates:
+                return await Modules.Records.Application.Narratives.Templates.TemplateLayers.OwnAllowedAsync(db, agencyId, ct)
+                    ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
+            case ConfigurationKeys.FamilyViolenceLethality:
+                return Modules.Records.Application.Incidents.FamilyViolence.FamilyViolenceSections.QuestionsOf(null, await AgencySettings.ReadAsync(db, agencyId, ct)).Lethality
+                    ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
             case ConfigurationKeys.CitationCorrectionReason:
                 return await Modules.Records.Application.Citations.CitationCorrectionReasonRule.ReadModeAsync(db, agencyId, ct);
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
@@ -530,6 +800,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReleaseIssueSeparation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).IssueSeparation;
             case ConfigurationKeys.ReleaseCopyMarking: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).CopyMarking;
             case ConfigurationKeys.ReleaseRedactionNotice: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).RedactionNotice;
+            case ConfigurationKeys.NondisclosureReleaseCitation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).NondisclosureCitation;
+            // The agency's structure reads it through AgencySettings (UserOrganizationResolver).
+            case ConfigurationKeys.NondisclosureAccess: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.CourtOrderConfirmation:
                 return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).Confirmation;
             case ConfigurationKeys.CourtOrderTargetDays:
@@ -539,6 +812,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReportPeriodAnchorDate:
                 return (await ReportSettings.ReadAsync(db, agencyId, ct)).PeriodAnchorDate.ToString(ReportSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture);
             case ConfigurationKeys.PublicMinimumCellCount: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicMinimumCellCount.ToString();
+            case ConfigurationKeys.RecordsReviewFrom:
+                return Modules.Records.Application.Incidents.RecordsChecks.RecordsReviewSetting.From(await AgencySettings.ReadAsync(db, agencyId, ct))
+                    is { } day ? day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : ConfigurationKeys.DefaultRecordsReviewFrom;
             // The search reads both through AgencySettings, as SearchAllHandler does.
             case ConfigurationKeys.SearchResultsPerGroup: return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             case ConfigurationKeys.SearchSoundsLike: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
@@ -548,6 +824,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.AttachmentTypeRequired:
                 return (await AttachmentSettings.ReadAsync(db, agencyId, ct)).TypeRequired ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
             case ConfigurationKeys.PublicLocationPrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicLocationPrecision;
+            case ConfigurationKeys.PublicAreaLayer: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicAreaLayer;
             case ConfigurationKeys.PublicSensitiveOffensesExtra:
                 return List((await ReportSettings.ReadAsync(db, agencyId, ct)).PublicSensitiveOffensesExtra, ReportSettingValues.None);
             case ConfigurationKeys.BlotterTimePrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterTimePrecision;
@@ -573,13 +850,33 @@ public sealed class SettingsCatalogTests
                 return await Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.IsOnAsync(db, agencyId, ct)
                     ? Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.On
                     : Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.Off;
+            case ConfigurationKeys.InterfaceContentDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).ContentDays.ToString();
+            case ConfigurationKeys.InterfaceCallDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDays?.ToString();
+            case ConfigurationKeys.InterfaceKeyGraceHours: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).KeyGraceHours.ToString();
+            case ConfigurationKeys.InterfaceKeyLifetimeDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).KeyLifetimeDays.ToString();
+            case ConfigurationKeys.InterfaceSendTries: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SendTries.ToString();
+            case ConfigurationKeys.InterfaceNoAnswerAlertMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).NoAnswerAlertMinutes.ToString();
+            case ConfigurationKeys.InterfaceAlertDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).AlertDays.ToString();
+            case ConfigurationKeys.InterfaceQueueFlagMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).QueueFlagMinutes.ToString();
+            case ConfigurationKeys.InterfaceCallDrafts:
+                return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDrafts ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
+            case ConfigurationKeys.InterfaceCallDraftDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDraftDays.ToString();
+            case ConfigurationKeys.InterfaceSecondPersonActivates:
+                return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SecondPersonActivates ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
+            case ConfigurationKeys.PremiseNotesSharedInJurisdiction: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
+            case ConfigurationKeys.PremiseNoteReviewMonths:
+            case ConfigurationKeys.PremiseNoteLapseDays:
             case ConfigurationKeys.OrganizationContactReviewMonths:
+            case ConfigurationKeys.RecentRecordsDays:
+            case ConfigurationKeys.WorkNoticeDays:
             case ConfigurationKeys.SessionAbsoluteLimitHours:
             case ConfigurationKeys.SessionIdleLockMinutes:
+            case ConfigurationKeys.PrivilegedReauthenticationMinutes:
             case ConfigurationKeys.PasswordMinimumLength:
+            case ConfigurationKeys.PasswordMaxAgeDays:
                 // Shared.Infrastructure's AgencySessionLimits and AgencyAccountRules resolve each agency's row through
                 // AgencySettings, as here; their reads across agencies are tested in Infrastructure.IntegrationTests
-                // (AgencySessionLimitsTests, PasswordRulesTests).
+                // (AgencySessionLimitsTests, PasswordRulesTests, AgencySettingsAcrossAgenciesTests).
                 return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
@@ -595,6 +892,10 @@ public sealed class SettingsCatalogTests
         // What a new organization must carry (roadmap 1.13, D18), read by CreateName and SaveOrganizationDetails through AgencySettings.
         { ConfigurationKeys.OrganizationRequiredFields, null }, { ConfigurationKeys.OrganizationRequiredFields, " phone, type " },
         { ConfigurationKeys.OrganizationRequiredFields, "none" }, { ConfigurationKeys.OrganizationRequiredFields, "Type,Email" },
+        // What a new location must carry (roadmap 1.12, D2), read by CreateLocation and SaveLocation through AgencySettings.
+        { ConfigurationKeys.LocationRequiredFields, null }, { ConfigurationKeys.LocationRequiredFields, " county, zip " },
+        { ConfigurationKeys.LocationRequiredFields, "none" }, { ConfigurationKeys.LocationRequiredFields, "Zip,Beat" },
+        { ConfigurationKeys.LocationDuplicateOnCreate, null }, { ConfigurationKeys.LocationDuplicateOnCreate, " Advise " }, { ConfigurationKeys.LocationDuplicateOnCreate, "Block" },
         { ConfigurationKeys.CaseFilingChecklistMode, "Block" }, { ConfigurationKeys.CaseFilingChecklistMode, "Stop" },
         { ConfigurationKeys.PropertyDuplicateMatch, null }, { ConfigurationKeys.PropertyDuplicateMatch, " Advise " }, { ConfigurationKeys.PropertyDuplicateMatch, "Block" },
         { ConfigurationKeys.PropertyStolenNotice, null }, { ConfigurationKeys.PropertyStolenNotice, " AgencyName " }, { ConfigurationKeys.PropertyStolenNotice, "Everything" },
@@ -621,11 +922,42 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.EvidenceTagSource, null }, { ConfigurationKeys.EvidenceTagSource, " PrePrinted " }, { ConfigurationKeys.EvidenceTagSource, "Scanned" },
         { ConfigurationKeys.EvidenceTagFormat, null }, { ConfigurationKeys.EvidenceTagFormat, " PE-yy-xxxx " },
         { ConfigurationKeys.EvidenceTagFormat, "EV:yyyy-xxxx" }, { ConfigurationKeys.EvidenceTagFormat, "ev-yyyy-xxxx" },
+        { ConfigurationKeys.EvidenceBarcodeSymbology, null }, { ConfigurationKeys.EvidenceBarcodeSymbology, " QrCode " },
+        { ConfigurationKeys.EvidenceBarcodeSymbology, "Code39" },
+        { ConfigurationKeys.EvidenceLabelSize, null }, { ConfigurationKeys.EvidenceLabelSize, " Sheet " }, { ConfigurationKeys.EvidenceLabelSize, "A4" },
         { ConfigurationKeys.EvidenceIntakeWitness, null }, { ConfigurationKeys.EvidenceIntakeWitness, "firearm, currency" },
         { ConfigurationKeys.EvidenceIntakeWitness, "None" }, { ConfigurationKeys.EvidenceIntakeWitness, "Guns" },
         { ConfigurationKeys.EvidenceCategoryClasses, null }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=firearm, Bike parts=General" },
         { ConfigurationKeys.EvidenceCategoryClasses, "None" }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Gun" },
         { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,firearm=General" },
+        { ConfigurationKeys.EvidenceRetentionRules, null }, { ConfigurationKeys.EvidenceRetentionRules, " general=reportclosed:120 " },
+        { ConfigurationKeys.EvidenceRetentionRules, "Biological=Intake:1,SexualAssaultKit=Intake:365" }, { ConfigurationKeys.EvidenceRetentionRules, "Guns=Intake:1" },
+        { ConfigurationKeys.EvidenceDispositionSignOffs, null }, { ConfigurationKeys.EvidenceDispositionSignOffs, " prosecutor, caseofficer " },
+        { ConfigurationKeys.EvidenceDispositionSignOffs, "None" }, { ConfigurationKeys.EvidenceDispositionSignOffs, "Prosecutor" },
+        { ConfigurationKeys.EvidenceDispositionSignOffs, "Prosecutor,None" }, { ConfigurationKeys.EvidenceDispositionSignOffs, "1" },
+        { ConfigurationKeys.EvidenceDispositionSignOffs, "" }, { ConfigurationKeys.EvidenceDispositionSignOffs, "Judge" },
+        { ConfigurationKeys.EvidenceDestructionWitness, null }, { ConfigurationKeys.EvidenceDestructionWitness, " NotRequired " },
+        { ConfigurationKeys.EvidenceDestructionWitness, "Optional" }, { ConfigurationKeys.EvidenceDestructionWitness, "notrequired" },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, null }, { ConfigurationKeys.DigitalEvidenceLinkTemplates, "none" },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, " BodyWornCamera = HTTPS://video.example.gov/v/{id} | InCarVideo=https://car.example.gov/?clip={id} " },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, "BodyWornCamera=http://video.example.gov/v/{id}" },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, "BodyWornCamera=https://{id}.example.gov/" },
+        { ConfigurationKeys.DigitalEvidenceLinkTemplates, "BodyWornCamera=https://a.example.gov/{id}|bodyworncamera=https://b.example.gov/{id}" },
+        // Field contacts (roadmap 1.17): every reader goes through the domain's FieldContactSettings.
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, null }, { ConfigurationKeys.FieldContactBasisRequiredKinds, " consensual " },
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, "None" }, { ConfigurationKeys.FieldContactBasisRequiredKinds, "Observation,Interview" },
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, "" }, { ConfigurationKeys.FieldContactBasisRequiredKinds, "2" },
+        { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, null }, { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "None" },
+        { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "companion" }, { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "Passenger,Witness" },
+        { ConfigurationKeys.FieldContactReview, null }, { ConfigurationKeys.FieldContactReview, " All " }, { ConfigurationKeys.FieldContactReview, "Stops" },
+        { ConfigurationKeys.FieldContactRetentionMonths, null }, { ConfigurationKeys.FieldContactRetentionMonths, " 24 " },
+        { ConfigurationKeys.FieldContactRetentionMonths, "11" }, { ConfigurationKeys.FieldContactRetentionMonths, "61" },
+        { ConfigurationKeys.FieldContactJuvenileRetentionMonths, null }, { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "6" },
+        { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "5" }, { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "61" },
+        { ConfigurationKeys.FieldContactDisposalConfirmation, null }, { ConfigurationKeys.FieldContactDisposalConfirmation, " SameUserMayConfirm " },
+        { ConfigurationKeys.FieldContactDisposalConfirmation, "Nobody" },
+        { ConfigurationKeys.FieldContactSearchPurpose, null }, { ConfigurationKeys.FieldContactSearchPurpose, "Required" },
+        { ConfigurationKeys.FieldContactSearchPurpose, "required" },
         // The NIBRS submission's settings (roadmap 1.15), read by its preparation through NibrsSettings. A start month after
         // the current month is refused when set, so never stored: the reader need not know the clock.
         { ConfigurationKeys.NibrsSubmissionStartMonth, null }, { ConfigurationKeys.NibrsSubmissionStartMonth, " 2026-01 " },
@@ -656,6 +988,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.OrganizationRequiredFields:
                 // The handlers parse the resolved value again: it must give the same list the stored value does.
                 Assert.Equal(OrganizationRequiredFields.FromSetting(stored), OrganizationRequiredFields.FromSetting(resolved)); break;
+            case ConfigurationKeys.LocationRequiredFields:
+                Assert.Equal(LocationRequiredFields.FromSetting(stored), LocationRequiredFields.FromSetting(resolved)); break;
+            case ConfigurationKeys.LocationDuplicateOnCreate: Assert.Equal(LocationDuplicateOnCreateModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.PropertyDuplicateMatch: Assert.Equal(PropertyDuplicateMatchModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.PropertyStolenNotice: Assert.Equal(PropertyStolenNoticeModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.ProtectionOrderExpiringSoonDays:
@@ -682,6 +1017,8 @@ public sealed class SettingsCatalogTests
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;
             case ConfigurationKeys.EvidenceTagSource: Assert.Equal(EvidenceTagSources.FromSetting(stored), resolved); break;
             case ConfigurationKeys.EvidenceTagFormat: Assert.Equal(EvidenceTags.FormatFromSetting(stored), resolved); break;
+            case ConfigurationKeys.EvidenceBarcodeSymbology: Assert.Equal(EvidenceBarcodeSymbologies.FromSetting(stored), resolved); break;
+            case ConfigurationKeys.EvidenceLabelSize: Assert.Equal(EvidenceLabelSizes.FromSetting(stored), resolved); break;
             case ConfigurationKeys.EvidenceIntakeWitness:
             {
                 var classes = EvidenceIntakeWitness.FromSetting(stored);
@@ -689,7 +1026,32 @@ public sealed class SettingsCatalogTests
                 break;
             }
             case ConfigurationKeys.EvidenceCategoryClasses:
-                Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)), resolved); break;
+                // As its reader does (AgencySettings.EvidenceCategoryMapping).
+                Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.AtLeast(
+                    EvidenceCategoryClasses.FromSetting(stored), StateProfile.Texas.EvidenceRetentionFloors)), resolved);
+                break;
+            case ConfigurationKeys.EvidenceRetentionRules:
+                // Its reader (EvidenceRetention.RulesFor) raises it to the floors of every state that binds the agency.
+                Assert.Equal(EvidenceRetentionRules.Write(EvidenceRetentionRules.AtLeast(
+                    EvidenceRetentionRules.FromSetting(stored), StateProfile.Texas.EvidenceRetentionFloors)), resolved);
+                break;
+            case ConfigurationKeys.EvidenceDispositionSignOffs:
+                Assert.Equal(EvidenceDispositionSignOffs.Write(EvidenceDispositionSignOffs.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.EvidenceDestructionWitness:
+                Assert.Equal(EvidenceDestructionWitness.IsRequired(stored), resolved == EvidenceDestructionWitness.Required); break;
+            case ConfigurationKeys.DigitalEvidenceLinkTemplates:
+                Assert.Equal(DigitalEvidenceLinks.Write(DigitalEvidenceLinks.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactBasisRequiredKinds:
+                Assert.Equal(string.Join(",", FieldContactSettings.BasisRequiredKinds.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactJuvenileRestrictionRoles:
+                Assert.Equal(string.Join(",", FieldContactSettings.JuvenileRestrictionRoles.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactReview: Assert.Equal(FieldContactSettings.Review(stored), resolved); break;
+            case ConfigurationKeys.FieldContactRetentionMonths:
+                Assert.Equal(FieldContactSettings.RetentionMonths(stored).ToString(), resolved); break;
+            case ConfigurationKeys.FieldContactJuvenileRetentionMonths:
+                Assert.Equal(FieldContactSettings.JuvenileRetentionMonths(stored).ToString(), resolved); break;
+            case ConfigurationKeys.FieldContactDisposalConfirmation: Assert.Equal(FieldContactSettings.DisposalConfirmation(stored), resolved); break;
+            case ConfigurationKeys.FieldContactSearchPurpose: Assert.Equal(FieldContactSettings.SearchPurpose(stored), resolved); break;
             case ConfigurationKeys.NibrsSubmissionStartMonth:
                 Assert.Equal(NibrsSettings.TryParseStartMonth(stored, out var first) ? NibrsSettings.StartMonth(first) : null, resolved); break;
             case ConfigurationKeys.NibrsHoldReportsWithErrors:
@@ -803,6 +1165,24 @@ public sealed class SettingsCatalogTests
     }
 
     [Fact]
+    public void The_window_for_administrator_changes_may_be_shorter_and_never_longer_and_needs_admin_users()
+    {
+        // Roadmap 1.5 PR 7b (D8, D9, D19): the owner chose 15 minutes by default, the longest, and 0 to ask before every change.
+        var window = SettingsCatalog.Get(ConfigurationKeys.PrivilegedReauthenticationMinutes);
+        Assert.Equal(SettingAreas.SignInAndSessions, window.Area);
+        Assert.Equal((0, 15, "15"), (window.MinimumFor(StateProfile.Texas), window.Maximum, window.Default(StateProfile.Texas)));
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, window.Permission);
+        Assert.Contains("IA-11", window.LegalBasis(StateProfile.Texas));
+        Assert.Null(window.Validate("0"));
+        Assert.NotNull(window.Validate("16"));
+        Assert.NotNull(window.Validate("-1"));
+        Assert.True(window.IsPrivileged);
+        // A value stored outside the bounds is not used: the default is.
+        Assert.Equal("15", window.Resolve("60", StateProfile.Texas));
+        Assert.Equal("0", window.Resolve("0", StateProfile.Texas));
+    }
+
+    [Fact]
     public void The_minimum_password_length_is_bounded_by_the_cjis_floor_and_needs_admin_users()
     {
         // Roadmap 1.5 PR 6a (D8, D9, D13): IA-5(1)(a)(5) fixes the floor of 8, the owner chose 12 by default, and the bundled
@@ -820,6 +1200,25 @@ public sealed class SettingsCatalogTests
         // A value stored outside the bounds is not used: the default is.
         Assert.Equal("12", minimum.Resolve("6", StateProfile.Texas));
         Assert.Equal("16", minimum.Resolve("16", StateProfile.Texas));
+    }
+
+    [Fact]
+    public void The_longest_password_age_is_bounded_by_the_cjis_year_and_needs_admin_users()
+    {
+        // Roadmap 1.5 PR 6b (D8, D9, D14; spec "Owner decisions", 4): a year is the default and the longest, 30 days the shortest.
+        var age = SettingsCatalog.Get(ConfigurationKeys.PasswordMaxAgeDays);
+        Assert.Equal(SettingAreas.SignInAndSessions, age.Area);
+        Assert.Equal((30, 365, "365"), (age.MinimumFor(StateProfile.Texas), age.Maximum, age.Default(StateProfile.Texas)));
+        Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AdminUsers, age.Permission);
+        Assert.Contains("IA-5 f", age.LegalBasis(StateProfile.Texas));
+        Assert.Null(age.Validate("30"));
+        Assert.Null(age.Validate("365"));
+        Assert.NotNull(age.Validate("29"));
+        Assert.NotNull(age.Validate("366"));
+        Assert.True(age.IsPrivileged);
+        // A value stored outside the bounds is not used: the default is.
+        Assert.Equal("365", age.Resolve("3650", StateProfile.Texas));
+        Assert.Equal("90", age.Resolve("90", StateProfile.Texas));
     }
 
     [Theory]
@@ -845,6 +1244,48 @@ public sealed class SettingsCatalogTests
         Assert.Contains("at least 17", error.Message);
     }
 
+    /// <summary>
+    /// Roadmap 3.11 PR 5 (D15): name linking is the region's alone and the citation close rule is held back, so no agency
+    /// settings command writes either. The refusal says why, not that the setting is unknown.
+    /// </summary>
+    [Fact]
+    public async Task Values_an_agency_may_not_hold_are_refused_by_every_agency_settings_command_and_its_handler()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var handler = new SetAgencyConfigurationHandler(db, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), new DefaultAgencyRoles());
+
+        var refusals = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = "is set for the whole region",
+            [ConfigurationKeys.MustCloseAllCitations] = "a citation can't be closed yet",
+            [ConfigurationKeys.Theme] = "is each person's own choice, not the agency's",
+            [ConfigurationKeys.Density] = "is each person's own choice, not the agency's",
+        };
+        foreach (var key in ListKeys)
+            refusals.Add(key, "is each person's own choice, not the agency's");
+        Assert.Equal(refusals.Keys.Order(StringComparer.Ordinal),
+            SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
+        foreach (var (key, why) in refusals)
+        {
+            var value = SettingsCatalog.Get(key).Default(StateProfile.Texas)!;
+            var results = new[]
+            {
+                Validator.Validate(new SetAgencyConfigurationCommand(key, value)),
+                new ResetAgencySettingCommandValidator().Validate(new ResetAgencySettingCommand(key)),
+                new DeleteAgencyConfigurationCommandValidator()
+                    .Validate(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(key)),
+            };
+            Assert.All(results, r => Assert.Contains(why, Assert.Single(r.Errors).ErrorMessage, StringComparison.Ordinal));
+
+            var past = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+                handler.Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None));
+            Assert.Contains(why, past.Message, StringComparison.Ordinal);
+        }
+        Assert.Empty(db.AgencyConfigurations);
+        // Nor does the setup of a new agency offer one.
+        Assert.All(Modules.Records.Application.Configurations.Setup.AgencySetupChoices.Keys, key => Assert.DoesNotContain(key, refusals.Keys));
+    }
+
     [Fact]
     public async Task The_agency_settings_handlers_refuse_an_audit_setting_even_past_their_validators()
     {
@@ -857,10 +1298,10 @@ public sealed class SettingsCatalogTests
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
             .Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AuditPurgeSuspended, "false"), CancellationToken.None));
-        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new ResetAgencySettingHandler(db, tenant)
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new ResetAgencySettingHandler(db, tenant, new DefaultAgencyRoles())
             .Handle(new ResetAgencySettingCommand(ConfigurationKeys.AuditPurgeSuspended), CancellationToken.None));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationHandler(db, tenant)
+            new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
                 .Handle(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(
                     ConfigurationKeys.AuditPurgeSuspended), CancellationToken.None));
 
@@ -904,7 +1345,7 @@ public sealed class SettingsCatalogTests
         var set = new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles());
 
         await set.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.CaseIntakeMode, CaseIntakeModes.Manual), CancellationToken.None);
-        await new ResetAgencySettingHandler(db, tenant).Handle(new ResetAgencySettingCommand(ConfigurationKeys.CaseIntakeMode), CancellationToken.None);
+        await new ResetAgencySettingHandler(db, tenant, new DefaultAgencyRoles()).Handle(new ResetAgencySettingCommand(ConfigurationKeys.CaseIntakeMode), CancellationToken.None);
 
         var row = Assert.Single(db.AgencyConfigurations.Where(c => c.Key == ConfigurationKeys.CaseIntakeMode));
         Assert.True(row.IsDeleted);
@@ -932,9 +1373,10 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "060")]
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "+60")]
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "admin, supervisor")]
-    [InlineData(ConfigurationKeys.IncidentRequiredFields, "narrative,occurredon,location")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "narrative,familyviolence,occurredon,location")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "officeridentifier;violationstatute")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, " type ")]
+    [InlineData(ConfigurationKeys.LocationRequiredFields, " none ")]
     [InlineData(ConfigurationKeys.MapStartCoordinates, " 39.82830, -98.5795 ")]
     [InlineData(ConfigurationKeys.IncidentFormat, " yyyy-xxxxxx ")]
     [InlineData(ConfigurationKeys.ReportWeekStartsOn, "sunday")]
@@ -948,10 +1390,11 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "Admin")]
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin,Records")]
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "None")]
-    [InlineData(ConfigurationKeys.IncidentRequiredFields, "OccurredOn,Location")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "OccurredOn,Location,Narrative")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, "None")]
     [InlineData(ConfigurationKeys.OrganizationRequiredFields, "Type,Phone")]
+    [InlineData(ConfigurationKeys.LocationRequiredFields, "Zip")]
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "61")]
     [InlineData(ConfigurationKeys.MapStartCoordinates, "39.8283,-98.5796")]
     [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth, "1")]
@@ -1021,6 +1464,86 @@ public sealed class SettingsCatalogTests
         Assert.Null(notice.EffectiveValue);
     }
 
+    [Theory]
+    [InlineData(ConfigurationKeys.CitationComplaintPhone, "972-555-0100")]
+    [InlineData(ConfigurationKeys.CitationComplaintMailingAddress, "PO Box 100, Example, CO 80000")]
+    [InlineData(ConfigurationKeys.CitationComplaintEmail, "complaints@example.org")]
+    public async Task A_complaint_contact_is_texas_only_and_prints_nowhere_else(string key, string value)
+    {
+        var definition = SettingsCatalog.Get(key);
+        Assert.True(definition.Applies(StateProfile.Texas));
+        Assert.False(definition.Applies(StateProfile.FromConfigValue("CO")));
+        Assert.True(definition.IdentifiesAgency);
+        Assert.Contains("art. 2B.0053(b)(4)", definition.LegalBasisFor!(StateProfile.Texas));
+        Assert.Null(definition.LegalBasisFor(StateProfile.FromConfigValue("CO")));
+        Assert.Null(definition.Default(StateProfile.Texas));
+
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, "CO"));
+        await db.SaveChangesAsync();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid());
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
+                .Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None));
+        Assert.Contains("not used by an agency in Colorado", error.Message);
+
+        // A value stored while the agency was in Texas prints nothing once it is not.
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, value));
+        await db.SaveChangesAsync();
+        var notices = await new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesHandler(db, tenant)
+            .Handle(new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesQuery(), CancellationToken.None);
+        Assert.Null(notices.ComplaintPhone);
+        Assert.Null(notices.ComplaintMailingAddress);
+        Assert.Null(notices.ComplaintEmail);
+    }
+
+    [Theory]
+    [InlineData("972-555-0100", true)]
+    [InlineData("(972) 555-0100", true)]
+    [InlineData("+1 972.555.0100", true)]
+    [InlineData("972-555-0100 ext. 12", true)]
+    [InlineData("972-555-0100x12", true)]
+    [InlineData("311", true)]
+    [InlineData("31", false)]
+    [InlineData("1234567890123456", false)]
+    [InlineData("972-555-CALL", false)]
+    [InlineData("972-555-0100 or 0101", false)]
+    [InlineData("972\n555-0100", false)]
+    [InlineData("", false)]
+    public void The_complaint_telephone_number_is_digits_with_separators(string value, bool accepted)
+    {
+        var refusal = SettingsCatalog.Get(ConfigurationKeys.CitationComplaintPhone).Validate(value);
+        Assert.Equal(accepted, refusal is null);
+        if (!accepted)
+            Assert.StartsWith("Compliment and complaint telephone number is", refusal);
+    }
+
+    [Theory]
+    [InlineData("complaints@example.org", true)]
+    [InlineData("o'brien.complaints@police.example", true)]
+    [InlineData("complaints@example", false)]
+    [InlineData("complaints", false)]
+    [InlineData("a@b.org, c@d.org", false)]
+    [InlineData("Complaints <complaints@example.org>", false)]
+    [InlineData("complaints@@example.org", false)]
+    [InlineData("complaints@-example.org", false)]
+    [InlineData("compl\u200Baints@example.org", false)]
+    public void The_complaint_email_address_is_one_address(string value, bool accepted) =>
+        Assert.Equal(accepted, SettingsCatalog.Get(ConfigurationKeys.CitationComplaintEmail).Validate(value) is null);
+
+    [Theory]
+    [InlineData("Office of Professional Standards, PO Box 100, Example, TX 75000", true)]
+    [InlineData("PO Box 100\nExample, TX 75000", false)]
+    [InlineData("PO Box 100\tExample", false)]
+    [InlineData("PO Box \u202E001", false)]
+    [InlineData("Office of Professional Standards\u2028PO Box 100", false)]
+    [InlineData("   ", false)]
+    public void The_complaint_mailing_address_is_one_line(string value, bool accepted) =>
+        Assert.Equal(accepted,
+            SettingsCatalog.Get(ConfigurationKeys.CitationComplaintMailingAddress).Validate(value) is null);
+
     private sealed class NoRoles : IAgencyRolePermissions
     {
         public IReadOnlySet<string> For(Guid agencyId, string role) => new HashSet<string>();
@@ -1033,6 +1556,8 @@ public sealed class SettingsCatalogTests
         public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult<UserRoleAccount?>(null);
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserRoleAccount>>([]);
+        public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AccountWithoutHomeAgency>>([]);
         public Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
             Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserAccountRefusal>>([]);

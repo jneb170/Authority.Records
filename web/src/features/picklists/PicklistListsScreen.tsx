@@ -98,6 +98,7 @@ function Group({ name, description, lists }: { name: string; description: string
               <code>{l.type}</code>
               <span>{l.groupTag}</span>
               {l.ncicTable && <span>NCIC {l.ncicTable.field}</span>}
+              {l.fromRegion && <span>{l.regionLocked ? 'Locked by the region' : 'From the region'}</span>}
             </p>
           </li>
         ))}

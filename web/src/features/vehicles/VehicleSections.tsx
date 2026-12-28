@@ -37,13 +37,23 @@ import {
   type VehiclePlate,
   type VehicleStatusEntry,
 } from './api';
-import { calendarDate, dateRange, noticesText, personBases, personName, personRoles, plateText } from './display';
+import {
+  byHistory,
+  calendarDate,
+  dateRange,
+  noticesText,
+  personBases,
+  personName,
+  personRoles,
+  plateText,
+} from './display';
 import { useCodeList } from './VehicleFields';
 import { MatchCard } from './VehicleMatches';
 import { NamePicker, type ChosenName } from './NamePicker';
 import { plateIssues, toPlateRequest, vehicleLimits, type PlateFields } from './vehicleForm';
 import { normalizeNumber, plateLimits } from './vin';
 import styles from './vehicles.module.css';
+import { Dd } from '../../components/Value';
 
 /** The limits of a status entry (VehicleStatusEntry). */
 const statusLimits = { remarks: 2000, removedReason: 500 } as const;
@@ -81,7 +91,7 @@ function Fact({ label, children, mono }: { label: string; children: React.ReactN
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd className={mono ? styles.mono : undefined}>{children}</dd>
+      <Dd className={mono ? styles.mono : undefined}>{children}</Dd>
     </div>
   );
 }
@@ -100,12 +110,6 @@ function recordedText(
 
 const stateOf = (item: { isRemoved: boolean; isCurrent: boolean }) =>
   item.isRemoved ? 'Removed: entered in error' : item.isCurrent ? 'Current' : 'Ended';
-
-/** Current first, then ended (latest first), then removed. */
-function byHistory<T extends { isRemoved: boolean; isCurrent: boolean; fromDate?: string | null }>(items: T[]) {
-  const rank = (i: T) => (i.isRemoved ? 2 : i.isCurrent ? 0 : 1);
-  return [...items].sort((a, b) => rank(a) - rank(b) || (b.fromDate ?? '').localeCompare(a.fromDate ?? ''));
-}
 
 /** "Press Modify to …", said where a change needs the lock the user does not hold. */
 function LockHint({ what }: { what: string }) {
@@ -577,7 +581,7 @@ export function OwnersSection({
         <ProblemMessage error={error} action="Could not change the person link" onDismiss={() => setError(undefined)} />
       )}
       {sorted.length === 0 ? (
-        <p className={styles.muted}>No owner or other person is linked to this vehicle.</p>
+        <p className={styles.muted}>No owner or other person is listed for this vehicle.</p>
       ) : (
         <ul className={styles.entries} aria-labelledby="vehicle-people">
           {sorted.map((l) => (
@@ -852,16 +856,16 @@ export function StatusSection({ vehicle, canWrite, today, zone, clock }: Omit<Se
                 {s.remarks && (
                   <div className={`${styles.fact} ${styles.factWide}`}>
                     <dt>Remarks</dt>
-                    <dd className={styles.prewrap}>{s.remarks}</dd>
+                    <Dd className={styles.prewrap}>{s.remarks}</Dd>
                   </div>
                 )}
                 {s.isRemoved && (
                   <div className={`${styles.fact} ${styles.factWide}`}>
                     <dt>Removed</dt>
-                    <dd>
+                    <Dd>
                       {s.removedAtUtc ? formatInstant(utcInstant(s.removedAtUtc), zone, clock) : ''}
                       {s.removedReason ? `: ${s.removedReason}` : ''}
-                    </dd>
+                    </Dd>
                   </div>
                 )}
               </dl>

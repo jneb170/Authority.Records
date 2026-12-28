@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Entities;
@@ -7,12 +8,12 @@ namespace Modules.Records.Application.Reports.Facts;
 /// <summary>
 /// Internal counts follow the reader's visibility, by the lists' own rule (roadmap 1.21, D10). Every query over the facts
 /// keeps only the rows whose record is in that record type's visible set: a semi-join on the record id against the type's
-/// own records, filtered by <c>WhereVisibleTo</c> on the aggregate, never on the read models (the maintenance rebuild
-/// empties and refills those outside a transaction, and a report run then would count nothing). So the agency, the read
+/// own records, filtered by <c>WhereVisibleTo</c> on the aggregate, never on the read models (copies that can miss a row
+/// until the maintenance rebuild adds it, and a report must not count without it). So the agency, the read
 /// permission, the module, the restrictions and grants, and the read's scope (roadmap 1.3, PR 5), decide what a report
 /// counts exactly as they decide what a list shows. There is no second copy of the rule. One read-model lookup remains, by
 /// the aggregates' own filter: a case read at unit or division scope takes its incident's owning unit from the incident
-/// read model, so during a rebuild such a reader counts only the cases their grants cover (it fails closed).
+/// read model, so where that row is missing such a reader counts only the cases their grants cover (it fails closed).
 /// <para>
 /// Take the access once per query (<c>var access = db.Access;</c>), as for the lists.
 /// </para>
@@ -58,6 +59,18 @@ public static class ReportFactVisibility
     }
 
     /// <summary>
+    /// The areas of one of the agency's layers that records are in, to be joined by the record's id to rows one of the others has let through: an area
+    /// says where a record happened, and says nothing by itself of who may open it (roadmap 1.12, D20). None for a reader who may not read locations.
+    /// </summary>
+    public static IQueryable<ReportFactArea> AreasIn(this IApplicationDbContext db, RecordAccess access, Guid layerId)
+    {
+        var agencyId = access.AgencyId;
+        return access.CanReadLocations
+            ? db.ReportFactAreas.AsNoTracking().Where(a => a.LayerId == layerId && a.AgencyId == agencyId)
+            : db.ReportFactAreas.AsNoTracking().Where(_ => false);
+    }
+
+    /// <summary>
     /// Case rows the reader may open, by the case list's rule: the agency's cases, for a reader who may read cases, each
     /// following its incident's restrictions and grants (a unit or division grant covering it by its incident's unit or by the
     /// unit it is assigned to).
@@ -68,6 +81,7 @@ public static class ReportFactVisibility
             return facts.Where(_ => false);
         var agencyId = access.AgencyId;
         var visible = db.Cases.Where(c => c.AgencyId == agencyId)
+            .WhereNotHeld(access, c => c.Id)
             .WhereCaseRestrictionsAllow(access, c => c.IncidentId, c => c.AssignedUnitId)
             .Select(c => c.Id);
         return facts.Where(f => visible.Contains(f.CaseId));

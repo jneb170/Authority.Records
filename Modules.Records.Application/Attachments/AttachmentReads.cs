@@ -51,26 +51,32 @@ internal static class AttachmentReads
 
     /// <summary>
     /// What a list or a details view shows of each attachment, with who added and removed it by name: a withheld one by its
-    /// sequence, type and date only (D12). A holder shown a file that would be withheld has it named on the request's row.
+    /// sequence, type and date only (D12). A holder shown a file that would be withheld has it named on the request's row. The
+    /// reference a file had before a name merge goes only to a caller from whom no name's files are left out
+    /// (<see cref="AttachmentWithholding.MaySeePreviousReferences"/>).
     /// </summary>
     public static async Task<IReadOnlyList<AttachmentDto>> ToDtosAsync(
-        IReadOnlyList<Attachment> attachments, AttachmentWithholding withholding, IUserLookupService users, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<Attachment> attachments, AttachmentWithholding withholding,
+        IUserLookupService users, CancellationToken cancellationToken)
     {
         if (attachments.Count == 0)
             return [];
         var shown = attachments.Where(a => !withholding.Withholds(a)).ToList();
         var userIds = shown.Select(a => a.CreatedBy)
             .Concat(shown.Where(a => a.RemovedByUserId is not null).Select(a => a.RemovedByUserId!.Value))
+            .Concat(shown.Where(a => a.ClearedOfProtectedNamesByUserId is not null).Select(a => a.ClearedOfProtectedNamesByUserId!.Value))
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToList();
         var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetDisplayNamesAsync(userIds, cancellationToken);
+        var showPreviousReference = AttachmentWithholding.MaySeePreviousReferences(db, user);
         return attachments.Select(a =>
         {
             if (withholding.Withholds(a))
                 return AttachmentDto.WithheldFrom(a);
             withholding.RecordShown(a);
-            return AttachmentDto.From(a, names);
+            return AttachmentDto.From(
+                a, names, withholding.MayNameProtectedVictim(a), withholding.PseudonymsRecordedUpToUtc(a), showPreviousReference);
         }).ToList();
     }
 }

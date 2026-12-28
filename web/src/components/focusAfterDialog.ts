@@ -15,13 +15,51 @@ export function focusWhenPresent(target: () => HTMLElement | null | undefined, f
 }
 
 /**
- * Moves the focus once a closing dialog has given it back. React Aria returns the focus to the dialog's trigger when
- * the dialog unmounts, a frame later, so focusing at once would be undone: wait two frames, then focus (`focusWhenPresent`: it asks again for about
- * a second if the target is not rendered yet).
+ * Does something once a closing dialog or menu has given the focus back. React Aria returns the focus to its trigger
+ * when it unmounts, a frame later, so moving the focus at once would be undone: wait two frames.
+ */
+export function afterDialog(run: () => void) {
+  requestAnimationFrame(() => requestAnimationFrame(run));
+}
+
+/**
+ * Moves the focus once a closing dialog has given it back (`afterDialog`), asking again for about a second if the
+ * target is not rendered yet (`focusWhenPresent`).
  */
 export function focusAfterDialog(target: () => HTMLElement | null | undefined) {
-  requestAnimationFrame(() => requestAnimationFrame(() => focusWhenPresent(target)));
+  afterDialog(() => focusWhenPresent(target));
 }
+
+/**
+ * Focuses `target` once a dialog has closed, if the dialog had nothing to give the focus back to: what opened it has
+ * left the page.
+ */
+export function focusIfDialogLostIt(target: () => HTMLElement | null | undefined) {
+  afterDialog(() => {
+    if (document.activeElement === null || document.activeElement === document.body) focusWhenPresent(target);
+  });
+}
+
+/**
+ * Moves the focus to `target` if the focused control goes (what it asked for has replaced it), and leaves it where the
+ * person has it otherwise. Watches for about a second.
+ */
+export function focusIfLost(target: () => HTMLElement | null | undefined, frames = 60) {
+  const look = (left: number) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement === null || document.activeElement === document.body) focusWhenPresent(target);
+      else if (left > 1) look(left - 1);
+    });
+  look(frames);
+}
+
+/** Whether somebody is typing or choosing: the focus is in a field, an open list or a dialog, and must not be taken from it. */
+export const isTyping = () =>
+  Boolean(
+    document.activeElement?.closest(
+      'input, textarea, select, [contenteditable="true"], [role="listbox"], [role="dialog"], [role="alertdialog"]',
+    ),
+  );
 
 /** The first field of the form `formId` that takes input, to focus when editing starts from a dialog. */
 export function firstEditableField(formId: string): HTMLElement | null {

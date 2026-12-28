@@ -92,7 +92,7 @@ packets that build on it say which ranges to check again once it merges, and whe
 (`Documents/core-wrapup-2026-12.md`, "The Opus queue"), adjusted for the dependencies found while
 packeting. Within an item the rows are in build order.
 
-Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above. PR 2 is built (the layout checks), which deleted its packet.
+Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above. PR 2 is built (the layout checks), which deleted its packet, and so is PR 4 (the frame, the drawer and dialogs), which deleted its own.
 Three more, `classic-A0` to `classic-A2`, were written at `e8af631` (9 December 2026) with the attack on the classic
 retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`. A0 (#651), A1 (A1a #671,
 A1b #676) and A2 (#679) are built, which deleted their packets.
@@ -103,6 +103,17 @@ Eight more, for 1.6I, were written with its specification at `a2a588c` (9 Decemb
 Eleven more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); four propose a split. A twelfth,
 `1.6-pr6`, is the packet written as `1.6I-pr9` (the malware scanner), renamed and extended when 1.6 took that PR.
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
+Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
+all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
+Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 5 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4); `4.13-pr6` was written with PR 5. Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it.
+Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); those items have no specification yet, so each item's first PR writes one from its packet. Items 11 and 14 are built, which deleted their packets and wrote `Documents/specs/charge-search.md` and `Documents/specs/records-review.md`.
+One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
+(`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
+attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
+Three more, `3.10-pr2` (PR 2a, number books on the server), `3.10-pr3` (their screens) and `3.10-pr4` (the trial of opening
+and unlocking with no connection), were written at `b50ba45c` (27 December 2026) with the offline mode specification
+(`Documents/specs/3.10-offline-mode.md`). 3.10 is a tier 3 item, so they are not in the count above. The packets for its PR 5a
+onward are written once PR 4's results are in.
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
@@ -113,16 +124,17 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
-  and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
-  (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691), 1.8 PR 4a (PRs 2, 8a and 3 are built:
+- **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 7a, PR 7b
+  and PR 8 (PRs 2 to 5a, 6a and 6b-1 are built; PR 5b goes out by itself, after all of them; see "Order between items"), 1.20 PR 4
+  (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
-- **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
-  1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built).
-- **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
-- **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
+- **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.12 PR 10 (PRs 2 to 9 are built), 1.13 PR 2,
+  1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so are PR 9, PR 6a, PR 6b and PR 8b, its last. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
+  the first PR of the stop slice) is built (#817).
+- **Since #625 merged:** 1.10N PR 6 is #627.
+- **1.6I** (built last all the same, see "Order between items"): PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
-- **1.6:** PR 2 (the control matrix), PR 3 (3a, field protection), PR 4 and PR 5. None needs AWS or a pilot agency.
+- **1.6:** PR 3 (3a, field protection) and PR 4 (PRs 2 and 5 are built). None needs AWS or a pilot agency.
   PR 7 is the first that touches the hosting and is held by the specification's question 1.
 - **Classic retirement:** classic B0 (B0a #652, #660; B0b #665, the agency in the React shell), classic
   A0, the deploy check, classic A1 (A1a #671, A1b #676) and classic A2 (#679) and classic B1 (B1a #702, B1b #703, the Users screen) are built; the plan's other rows are not packeted.
@@ -130,21 +142,21 @@ No unbuilt dependency at `b3c335b`:
 ### Order between items
 
 - **1.3 PR 7 before most of 1.3R** (built: #704 to #708). 1.3R PR 4 (its preview half) and 5a needed its separation
-  catalogue and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
-- **1.13 PR 3b before 1.14 PR 6**; **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
-  4b is to carry the protected-name exclusion (otherwise whichever lands second adds it).
-- **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
-  December). Neither waits for the other; whichever lands second wires the call.
+  catalogue and `SetUserRolesCommand`; 5b, 5c and 6 followed (built), then 7 and 8a.
+- **1.13 PR 3b before 1.14 PR 6** (3b is built, #796); **1.14 PR 3a before 1.17 PR 9** (both are built).
+- **1.17 PR 6b after 1.20 PR 9** (built): 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
+  December), and wires the call.
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
-  screen (1.12 PR 8 against 1.13 PR 5). One item at a time is cheapest. 1.13 PR 3b's strong match compares
-  location ids, so it is worth most once 1.12 PR 4 checks a new location for duplicates.
+  screen (1.12 PR 8 and 1.13 PR 5b, both built, share it; the "Organizations here" card is
+  `OrganizationsHere.tsx`). One item at a time is cheapest. 1.13 PR 3b's strong match compares
+  location ids, so it is worth most once 1.12 PR 4b checks a new location for duplicates.
 - **1.13 PR 2 (2a)** makes the picklist commands refuse a retired list; 1.25 PR 14 (built) already puts them under
   `/api/v1`, so 2a's tests cover the `/admin/picklists` routes too. **1.13 PR 4 and 1.20 PR 4**: whichever lands second counts a contact row in the executor's
-  "name still referred to" check. **1.13 PR 5 (5b) and classic B8** build the same profile sections on the React name
-  screen: whichever is second extends the first's ([1.13-attack-notes](1.13-attack-notes.md)).
-- **1.12 PR 6 and 1.17 PR 4a:** whichever lands second stamps areas on field contacts (1.12 D19).
-- **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
-  after the other, roles and units before the first administrator.
+  "name still referred to" check. **1.13 PR 5 (5b) and classic B8** built the same profile sections on the React name
+  screen: B8 came first and 5b extended its sections (both built).
+- **1.12 PR 6a** (built) stamps areas on field contacts (1.12 D19), since 1.17 PR 4a, which writes them, was built first.
+- **1.3R PR 9** extends agency setup (`SetUpAgencyCommand` and the React wizard) after 1.5 PR 9, which is built: its
+  roles and units steps go before the first administrator's.
 - **1.5, classic B0 and 1.6 PR 4** change the same session files (`SessionStore.cs`, `SessionStateMiddleware.cs`,
   `HttpCurrentUserContext.cs`, `AuthApiEndpoints.cs`, `AppShell.tsx`, `sessionEvents.ts`). Recommended order: classic
   B0a (built: #652, #660);
@@ -166,6 +178,9 @@ No unbuilt dependency at `b3c335b`:
   `AppShell.tsx` (as 1.23 PR 3 does) and put the lock screen over the whole viewport, everything else on the body made
   inert (`LockScreen.tsx`): a 1.23 PR that adds a layer (a portal, the action slot) keeps it a child of the body or of
   the frame, so the cover still hides it, and keeps the cover's `z-index` (100) the highest.
+- **4.13 before 1.23 PR 7** (owner, 24 December): 4.13 lays the incident, arrest and citation screens out again. Its PRs all
+  change `web/src/features/incidents/IncidentScreen.tsx` or another record screen, so no other React PR runs beside one in the
+  same folder. Its order against 1.12 PR 6, 1.3R PR 10, 1.17 PR 8b and 4.11 PR 2 is in its specification, "Order against other work".
 - **1.23 PRs 7 to 9** each sweep feature folders other items are building in (the packets name which): run one when
   its folders are quiet, never beside a React PR in the same folder.
 - **Classic A0 before any removal**: after A1 the deploy check's classic list step finds nothing and every deploy
@@ -177,28 +192,29 @@ No unbuilt dependency at `b3c335b`:
 - **Packets that edit a classic page** (`NavMenu.razor`, `MainLayout.razor`, `Users.razor` and the others in the plan's
   "Packets to rewrite") are rewritten before they start: the classic pages are frozen (`Documents/rulings/process.md`,
   9 December, about 17:30 UTC).
-- **1.8** is not needed by 1.11 PR 8 (a digital evidence reference is a link, not a file); 1.22 and
-  3.2's attachments do wait for it.
+- **1.8**: 1.22 and 3.2's attachments wait for it.
 - **1.6I PR 4 (4b) after 1.8 PR 2**, whose `IRecordFileStore` it implements on S3; **1.6 PR 6 (the scanner, written as 1.6I PR 9) after 1.8 PR 4a**.
   1.6I PR 2 moves the start-up data steps of `Program.cs` into a prepare list: a PR of another item that adds a data
-  step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.20 PR 4 and PR 9, 1.3R PR 8b) adds it there once PR 2 has merged.
+  step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5b, 1.20 PR 4, 1.3R PR 8b) adds it there once PR 2 has merged.
   **1.20 PR 4 and 1.6I PR 4**: the court-order journal is a file on a volume, which the AWS platform does not
-  have; whichever lands second gives it an S3 home (the 1.6I specification's "Risks"). After 1.6I PR 3 a new
+  have. 1.20 PR 4 is built (4b, 4c), so 1.6I PR 4 gives it an S3 home (the 1.6I specification's "Risks"). After 1.6I PR 3 a new
   hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3b's sweeper among them).
 - **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
   delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
+- **1.6I last of all core items** (owner, 22 December: `Documents/rulings/1.6I.md`); it is in tier 1G since then. Its PRs 2 to 4 could start
+  today and wait all the same. 1.20R PR 4 does not wait for it: its data step goes beside the others in `Program.cs`.
 - **1.6 after 1.6I, except its first four PRs.** 1.6 PR 7 needs 1.6I PR 5; PR 8 needs 1.6I PR 6 and PR 8 and 1.6
   PR 4 and PR 7; PR 9 needs 1.6I PR 7 and the owner's step B; PR 10 to 12 follow PR 9; PR 13 (the database roles) needs 1.6I PR 2
   and PR 6 and is best merged before PR 9 builds staging. **1.6 PR 8 (8b) after the court-order journal has its S3
-  home** (1.20 PR 4 or 1.6I PR 4, whichever lands second). 1.6 PR 3 adds a once-only
+  home** (1.6I PR 4: 1.20 PR 4 is built). 1.6 PR 3 adds a once-only
   data step and a records migration: after 1.6I PR 2 the step goes in the prepare list. **1.6 PR 3 (3b) one deploy
   after 3a**, and its column drop one deploy after that. A PR of another item that adds a column holding a Social
   Security number after 1.6 PR 3 maps it through the protected-field convention (3.2's import among them).
 
-- **1.20R after 1.20 PR 10** (the owner, 9 December, `Documents/rulings/1.20R.md`). Its PR 2 also wants 1.11 PR 4b
-  (the delayed loosening), PR 4 wants 1.11 PR 4b (`ClosedAtUtc`) and 1.6I PR 2 (the prepare list), and PR 6 needs 1.20
+- **1.20R after 1.20 PR 10** (the owner, 9 December, `Documents/rulings/1.20R.md`). Its PR 2 uses
+  the delayed loosening and PR 4 the `ClosedAtUtc` that 1.11 PR 4b built; and PR 6 needs 1.20
   PR 4 (4b, 4c), PR 9 and PR 10; evidence rows in PR 6 also need 1.20 PR 4d (a proposal with no packet yet) and the
-  owner's answer. It asks 1.17 PR 6 and 1.11 PR 4b and 5a to read its manual holds (`IRetentionHolds`, by 1.20R PR 4). It asks 1.20 PR 4b
+  owner's answer. It asks 1.17 PR 6 and 1.11 PR 5a to read its manual holds (`IRetentionHolds`, by 1.20R PR 4). It asks 1.20 PR 4b
   to let the `Remove` walk take its authority as a value and to give the journal entry a kind, and 1.20 PR 10 to let
   the reach suite take the act that removes as a parameter (the 1.20R specification, "Asked of other tracks"); if they
   are built otherwise, 1.20R PR 6 makes the change.
@@ -216,8 +232,11 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
 - **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change (#750) is on the host: met by
   the deploy that carries PR 5, since each deploy copies `deploy.sh` to the host before it runs (`deploy.yml`) and
   #750 merged first.
-- **1.20 PR 7b** only after PR 7a has been deployed, and **PR 6b** only after 6a (the image before each opens or
-  releases what the new flag closes).
+- **1.20 PR 11** only after PR 6a, PR 6b, PR 7a, the PRs built before 7b, PR 7b-1 to 7b-3 and PR 7c have been deployed (they can go out
+  in one deploy): nothing puts a nondisclosure mark or a seal on a record before PR 11 gives carrying out a route, and the image a failed
+  deploy rolls back to must close what they close. A deploy takes all of `master`, so PR 11's route (11a) and its demo orders (11c) are
+  not merged before that deploy has been live. PR 7b itself waits for no deploy: the owner moved the gate from PR 7b to PR 11 on
+  24 December 2026 (`Documents/rulings/1.20.md`; the specification's B13).
 
 ### Shared files: what cannot run blind in parallel
 
@@ -226,25 +245,25 @@ Counts are packets whose "Files" list names the file.
 
 | Shared file | Packets | Which |
 |---|---|---|
-| Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 33 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 4 to 8, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight; 1.6 PR 3 (3a, and the later column drop) |
-| Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 7 | 1.5 PR 5, 6b, 8; 1.3R PR 5b, 5c, 8b; 1.20 PR 4 (4b, the journal); 1.6 PR 3 (the field key ring, if it needs a table) and PR 5 (the installation notice) |
-| `web/openapi/v1.json` | 48 | every PR that adds or changes a route or contract. Also #619, in flight. 1.6 PR 4 (4b) and PR 5 |
-| `Modules.Records.UI/Api/ApiContracts.cs` | 27 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25, and 1.3R PR 4, 5a; 1.5 PR 4, 7a |
-| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 3b, 7; 1.5 PR 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
+| Records migration snapshot (`Shared.Infrastructure/Persistence/Migrations/Postgres`) | 30 | every PR with a records migration: 1.11 PR 3a, 4, 5a, 5b, 6, 8; 1.12 PR 2 to 7, 10, 11; 1.13 PR 2, 3a, 3b, 4; 1.14 PR 2; 1.15 PR 5 (5a); 1.17 PR 2, 5, 6; 1.20 PR 6, 7, 10; 1.3R PR 3a; 1.8 PR 3; 1.9 PR 7; #134 step 5. Also #619, in flight; 1.6 PR 3 (3a, and the later column drop) |
+| Accounts migration snapshot (`…/Migrations/Auth/Postgres`) | 4 | 1.5 PR 6b, 8; 1.3R PR 8b; 1.20 PR 4 (4b, the journal); 1.6 PR 3 (the field key ring, if it needs a table) |
+| `web/openapi/v1.json` | 46 | every PR that adds or changes a route or contract. Also #619, in flight. 1.6 PR 4 (4b) |
+| `Modules.Records.UI/Api/ApiContracts.cs` | 26 | the server PRs of 1.11, 1.12, 1.13, 1.14, 1.17, 1.8, 1.25 |
+| `SettingsCatalog.cs` and `ConfigurationKeys.cs` | 27 | 1.11 PR 3b, 4, 5a, 7a, 8; 1.12 PR 2, 4, 6, 7; 1.13 PR 2, 3b, 4; 1.14 PR 3a; 1.17 PR 2, 5, 6; 1.20 PR 6, 10; 1.3 PR 7; 1.3R PR 7; 1.5 PR 6a, 6b, 7b, 8; 1.8 PR 3; 1.9 PR 7 |
 | `RequestRolesBaseline.tsv` | 26 | every PR that adds a MediatR request (a line per request; git usually merges it). 1.6 PR 4 (4b) |
 | `CourtOrderStoreCatalog.cs` | 22 | every PR that adds a table, and 1.20 PR 4 to 10, which also change the catalog itself: 1.20 PR 4 adds the key column each row is reached by, so a table PR that lands after it names that key too |
-| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 4 | 1.12 PR 5; 1.17 PR 2; 1.20 PR 6, 7 |
-| `RecordAccess.cs` | 6 | 1.17 PR 2, 3; 1.20 PR 4, 6, 7; 1.8 PR 4a |
-| `AgencyScopeExtensions.cs` | 6 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 3, 6; 1.20 PR 6, 7 |
-| `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.17 PR 2, 3; 1.8 PR 3; 1.9 PR 7 |
-| Demo seed (`Modules.Records.UI/Demo/`) | 15 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 4b; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a |
-| `deploy/aws/` | 4 | 1.5 PR 4, 6a, 7a; 1.20 PR 4 (4c, the journal volume) |
+| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | 3 | 1.17 PR 2; 1.20 PR 6, 7 |
+| `RecordAccess.cs` | 4 | 1.20 PR 4, 6, 7; 1.8 PR 4a |
+| `AgencyScopeExtensions.cs` | 5 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 6; 1.20 PR 6, 7 |
+| `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.8 PR 3; 1.9 PR 7 |
+| Demo seed (`Modules.Records.UI/Demo/`) | 14 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 8a; 1.5 PR 6a, 7a |
+| `deploy/aws/` | 2 | 1.5 PR 6a, 7a |
 | `Dockerfile` | 3 | 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle); 1.6 PR 11 (base images by digest). No 1.6I or 1.6 PR edits `deploy/aws/` |
-| `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 4 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); 1.20 PR 4 (4c, a readiness check); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3b, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
-| `.github/workflows/deploy.yml` (the path classifier) | 1 | 1.6I PR 5. 1.6 PR 2 and PR 12 add a step beside the area-map check in the same file, not in the classifier |
+| `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 3 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3b, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
+| `.github/workflows/deploy.yml` (the path classifier) | 1 | 1.6I PR 5. 1.6 PR 2 (built) made the `Area maps` job run for every change that needs no build, and PR 12 adds a step beside its checks |
 | `.github/workflows/infra.yml`, `infra/bootstrap/foundation.yml` (neither exists yet) | 6 | 1.6I PR 5 creates both, PR 7 changes them as the first build finds faults; 1.6 PR 7, 9 and 11 (the workflow's checks), PR 7 (the template). `.github/workflows/aws-release.yml`: 1.6 PR 7 (a stub), 9, 10 |
-| `Documents/cjis-evidence/controls.yml` (not yet) | 12 | 1.6 PR 2 creates it; every later 1.6 PR, and any PR of another item that closes a control (1.5 PR 3b to 8, 1.3 PR 7), changes rows. One row per control, so git usually merges it |
-| `Modules.Records.UI/Program.cs` (the start-up steps and the hosted services registered there) | 14 | 1.6I PR 2 moves the steps into a prepare list, PR 4 changes the Data Protection block; 1.6 PR 3 (the backfill step) and PR 4 (4c, a second listener); 1.12 PR 3, 5; 1.13 PR 2, 3a, 3b; 1.15 PR 5; 1.17 PR 2; 1.5 PR 5; 1.9 PR 7; 1.20 PR 4. Also 1.3R PR 8b if it takes the start-up-step recommendation |
+| `Documents/cjis-evidence/controls.yml` | 11 | built by 1.6 PR 2; every later 1.6 PR, and any PR of another item that closes a control (1.5 PR 5b to 8, 1.3R), changes rows. One row per control, so git usually merges it |
+| `Modules.Records.UI/Program.cs` (the start-up steps and the hosted services registered there) | 14 | 1.6I PR 2 moves the steps into a prepare list, PR 4 changes the Data Protection block; 1.6 PR 3 (the backfill step) and PR 4 (4c, a second listener); 1.12 PR 3, 5; 1.13 PR 2, 3a, 3b; 1.15 PR 5; 1.17 PR 2; 1.5 PR 5b; 1.9 PR 7; 1.20 PR 4. Also 1.3R PR 8b if it takes the start-up-step recommendation |
 | `scripts/demo-browser/a11y.js` (the `/app/` entries) | every React PR | each adds its screens' entries; 1.23 PR 2 (built) added the layout rules around the list and left it in place but for one entry it moved (`/app/reports/public`, after the two Prepare entries), PR 6 and PR 9 add entries; classic A1 and A2 delete classic entries above them, as every later removal does |
 | `Modules.Records.UI/Shared/NavMenu.razor`, `Modules.Records.UI.Tests/Authorization/PageRolesBaseline.tsv`, `scripts/demo-browser/smoke.js` | 5, and every later removal | classic A1, A2: a removed page's menu link, baseline row and smoke entry. 1.14 PR 5, 1.17 PR 8 and 1.3R PR 6 name `NavMenu.razor` and must drop that edit |
 | `Modules.Records.UI/Endpoints/ClassicRedirects.cs` and its tests | 1, and every later removal | created by classic A1; each removal adds its rows |
@@ -253,9 +272,9 @@ Counts are packets whose "Files" list names the file.
 | `.github/workflows/a11y.yml`, `web/playwright.config.ts` | 2 | 1.23 PR 2 (built: a `Layout` job, two Playwright projects); PR 6 (`web/playwright.config.ts` only: the projects' matches) |
 | `ARCHITECTURE.md` and its detail files (`Documents/architecture/`, the API and front-end skills' `references/as-built.md`), the roadmap, the item's specification | all | every build PR ticks its Progress line and updates what it made untrue. `ARCHITECTURE.md` is a map (12 December): where a packet says to update it or add a section to it, the detail goes in the spec's "As built" section and the area map; the detail files its index names are only corrected where the change makes them untrue, and the map changes only for a new project, pattern or index row (`CLAUDE.md`, "Architecture overview") |
 
-Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15, 1.13 PR 6);
+Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15);
 **access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
-**audit** (1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
+**court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
 **new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
 **leftovers** (1.25, 1.9 PR 7, #134); **layout** (1.23: no server code, but it meets every
 React PR in the shared components and the feature folders). Two PRs with a records migration can still run side
@@ -263,30 +282,22 @@ by side: the second to merge regenerates its migration (runbook, "Migrations", "
 
 ### Questions that hold a PR back
 
-80 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
+79 packets end with "Open for the owner", each question with a recommendation. Most do not block: the
 builder takes the recommendation and notes it in the PR. These should be answered before the PR starts:
 
-- **1.11 PR 3a:** three questions change the aggregate's shape (confirmations as custody events, the names of
-  the people an event names, no receipt number on the event): [1.11-attack-notes](1.11-attack-notes.md),
-  questions 1 to 3. Recommended: each as the notes say.
-- **1.11 PR 4 (4b):** retention counts from when a report was last closed, but incidents, arrests and
-  citations keep no close time. Recommended: a nullable `ClosedAtUtc` on the three report tables.
 - **1.8 PR 3:** 1.1's review freeze covers attachments (the spec's A3; question 3 of
   [1.8-attack-notes](1.8-attack-notes.md), `Documents/rulings/1.8.md`).
 - **1.14 (after PR 3b):** PR 3b built 1.14's question 1 and corrected the 1.19 wording, as recommended. The
   possible-matches check still shows a protected victim's record, kept so by default (`Documents/rulings/1.14.md`);
   the choice that closes that gap stays open for the owner ([1.14-attack-notes](1.14-attack-notes.md), question 1).
   It holds no PR.
-- **1.20 PR 9 and 1.6 PR 13:** the subject rows are answered (#620: updated in place, `Documents/rulings/1.20.md`).
-  Open since the attack of 9 December ([1.20-attack-notes](1.20-attack-notes.md), question 2): 1.6 PR 13 takes
-  update rights on the audit tables from the application's database roles, and a tombstone is an update.
-  Recommended: a database function, owned by a role of its own, that can write only the tombstone. Until the
-  answer 1.20 PR 9 does not start and 1.6 PR 13 does not build its audit grants (its rotation may go ahead).
+- **1.20 PR 9 and 1.6 PR 13:** answered ([rulings/1.20.md](../rulings/1.20.md), 9 and 23 December) and built by 1.20 PR 9: a
+  tombstone is written in place, by one database function that 1.6 PR 13 gives to a role of its own. Its audit grants wait for nothing.
 - **1.20 PR 4 (4b):** what an expunction does to a NIBRS report the state accepted and to the kept submission file
   ([1.20-attack-notes](1.20-attack-notes.md), question 1). Until answered 4b refuses such an order; 4a does not wait.
-- **1.20 PR 4 (4c) and 1.3R PR 8a:** state kept in the accounts database survives the demo reset while
-  the records database does not; each needs a rule so a reset does not undo an order or a revocation. For 1.20
-  answered on #620 (the journal carries the epoch; how it is used: the 3.3 specification's amendment A4).
+- **1.3R PR 8a:** state kept in the accounts database survives the demo reset while
+  the records database does not; it needs a rule so a reset does not undo a revocation. For 1.20
+  answered on #620 and built (PR 4c: the 3.3 specification's amendment A4).
 - **1.13 PR 2 and 3a, 1.3R PR 8b:** the specification writes data changes with audit rows in a
   migration's SQL, which the runbook forbids since 1.4 PR 5a. Recommended: start-up data steps. **Answered on #620 (9 December): start-up
   data steps** (`Documents/rulings/1.13.md`, `Documents/rulings/1.20.md`); the 1.13 specification's A1 carries it.
@@ -298,14 +309,9 @@ builder takes the recommendation and notes it in the PR. These should be answere
   with the first two as recommended, unanswered (the specification's "As built: PR 3a"); the third stays open for PR 4.
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
   coordinate text needs a home before PR 11 drops the column.
-- **1.23 PR 6:** its first step finds what Save does while a subform is open and dirty; if it would drop the
-  subform's values, the fix changes every editor's Save and is the owner's call (the specification's question 4).
-  Recommended: disable the bar's Save while a subform is dirty, with the reason beside it.
 - **1.23 PR 9 (9c):** whether the classic account pages (sign-in, the second factor, change password) are measured and
   fixed (question 2). Recommended: yes, those pages only, as their own PR at Opus `xhigh`; without an answer 9c is
   not built.
-- **1.17 PR 5:** its first step compares the statute and TCOLE's tabulation with D12 and stops if they
-  differ (the specification's open question 5).
 - **1.6I PR 5:** whether the account foundation is a CloudFormation template the owner uploads in the console, the
   one piece that is not Terraform (`Documents/specs/1.6I-aws-platform.md`, question 1). Recommended: yes.
 - **1.6I PR 7 (the owner's setup before it):** a separate AWS account for development (question 2; recommended:
@@ -331,7 +337,7 @@ Spec `Documents/specs/1.10N-nibrs-property-segment.md`. PRs 5a, 5b and 6 are mer
 ### 1.3 Permissions model
 
 Spec `Documents/specs/1.3-permissions-remaining.md`. Built: PR 7 (7a #704, 7b #705, 7b-2 #706, 7c #708) was the last, and 7c
-deleted its packet. No 1.3 packet is left; 1.3R PR 4 and 5a no longer wait on 1.3.
+deleted its packet. No 1.3 packet is left.
 
 ### 1.25 HTTP API
 
@@ -350,37 +356,26 @@ Spec `Documents/specs/1.15-nibrs-submission.md`. PR 7 (#625) writes Level 3 and 
 
 ### 1.5 Session and password hardening
 
-Spec `Documents/specs/1.5-session-and-password-hardening.md`. One PR at a time on the accounts database (and not beside 1.3R PR 5b, 5c or 8b).
+Spec `Documents/specs/1.5-session-and-password-hardening.md`. One PR at a time on the accounts database (and not beside 1.3R PR 8b).
 
 Attacked before PR 3a (9 December), against classic B0, the classic retirement plan and 1.6: [1.5-attack-notes](1.5-attack-notes.md), with what changed in these packets and the spec, the build order across the three, and the questions open for the owner. It goes when the last 1.5 packet does.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.5-pr4](1.5-pr4.md) | the logon notice | M | Opus `xhigh` |  | nothing unmerged |
-| [1.5-pr5](1.5-pr5.md) | the second factor | L | Opus `xhigh` | proposed | nothing unmerged |
-| [1.5-pr6b](1.5-pr6b.md) | forced password change | L | Opus `xhigh` | proposed | 1.5 PR 6a |
-| [1.5-pr7a](1.5-pr7a.md) | sign-in throttling and host settings | M | Opus `xhigh` |  | nothing unmerged (best after 3a and 6b) |
-| [1.5-pr7b](1.5-pr7b.md) | re-authentication for privileged functions | M | Opus `xhigh` |  | 1.5 PR 3a (the Users prompt: the plan's B1) |
+| [1.5-pr5](1.5-pr5.md) | 5b, the second factor's secrets at rest (5a is built) | M | Opus `xhigh` |  | everything merged before it deployed |
 | [1.5-pr8](1.5-pr8.md) | accounts | M | Opus `xhigh` |  | nothing unmerged (recommended after 3a) |
-| [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup | M | Opus `xhigh` |  | 1.5 PR 6b (7b if setup becomes privileged); the Report needs all of 1.5 |
+| [1.5-pr9](1.5-pr9.md) | the first administrator in agency setup (built); the packet keeps 1.5's Report | S | Opus `xhigh` |  | every other 1.5 PR merged |
 
 ### 1.3R Role editor and unit setup
 
-Spec `Documents/specs/1.3R-role-editor-and-units.md`. PR 2 is built (2a #642, 2b #709) and PR 3a is built (3a-1 #710, 3a-2 #714), which deleted their packets; 10 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
+Spec `Documents/specs/1.3R-role-editor-and-units.md`. PRs 2 (2a #642, 2b #709), 3a (3a-1 #710, 3a-2 #714), 3b, 4 (4a #921, then 4b), 5a, 5b (role assignments with dates: 5b-1 #962, then 5b-2 #970), 5c, 6 and 10 are built, which deleted their packets; 7 and 9 can start now; 1.3 PR 7, which most of the rest waited for, is built (#704 to #708).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.3R-pr3b](1.3R-pr3b.md) | custom roles wherever a role is named | M | Opus `xhigh` |  | 1.3R PR 3a |
-| [1.3R-pr4](1.3R-pr4.md) | preview, comparison, pending defaults, and confirmation on the structure | L | Opus `xhigh` | proposed | 1.3R PR 2 and 3a; 1.3 PR 7 (4a needs only 2 and 3a) |
-| [1.3R-pr5a](1.3R-pr5a.md) | one answer to "which roles here today" | L | Opus `xhigh` |  | 1.3R PR 3a (best after 3b); 1.3 PR 7 |
-| [1.3R-pr5b](1.3R-pr5b.md) | role assignments with dates | L | Opus `xhigh` | proposed | 1.3R PR 5a; 1.3 PR 7 |
-| [1.3R-pr5c](1.3R-pr5c.md) | the agency or non-agency marker | S | Opus `xhigh` |  | 1.3R PR 5a (in practice after 5b) |
-| [1.3R-pr6](1.3R-pr6.md) | the roles screens | L | Opus `xhigh` | proposed | 1.3R PR 2, 3a and 4; 1.3 PR 7 |
-| [1.3R-pr7](1.3R-pr7.md) | the person screen | M | Opus `xhigh` |  | 1.3R PR 2, 5b, 5c and 6 |
+| [1.3R-pr7](1.3R-pr7.md) | the person screen | M | Opus `xhigh` |  | nothing unmerged |
 | [1.3R-pr8a](1.3R-pr8a.md) | one source for role membership | M | Opus `xhigh` |  | 1.3R PR 7 |
 | [1.3R-pr8b](1.3R-pr8b.md) | delete the kept standing roles | S | Opus `xhigh` |  | 1.3R PR 8a **deployed** in an earlier release |
 | [1.3R-pr9](1.3R-pr9.md) | the setup steps | M | Opus `xhigh` |  | 1.3R PR 3a |
-| [1.3R-pr10](1.3R-pr10.md) | the restriction screens | M | Opus `xhigh` |  | nothing unmerged |
 
 Attacked before its first build PR (9 December): [1.3R-attack-notes](1.3R-attack-notes.md), with what changed in these packets and the questions open for the owner. It goes when the last 1.3R packet does.
 
@@ -390,16 +385,14 @@ Spec `Documents/specs/3.3-sealing-and-expunction.md` (the roadmap's 1.20 is buil
 
 Attacked before PR 4 (9 December), against 1.6, 1.6I, 1.4, 1.11 and 1.15: [1.20-attack-notes](1.20-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.20 packet does.
 
+Attacked again before PR 7b (24 December), against PR 7a, PR 6b, the restore check and the Family Code as it reads today: [1.20-pr7b-attack-notes](1.20-pr7b-attack-notes.md), with the spec's "Amendments of 24 December 2026" (B1 to B15), PR 7b in four parts and eleven questions for the owner, one of them answered (the deploy gate). It goes when the last 1.20 packet does.
+
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.20-pr4](1.20-pr4.md) | Remove | L | Opus `xhigh` | 4a, 4b, 4c | nothing unmerged |
-| [1.20-pr5](1.20-pr5.md) | Obliterate | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
-| [1.20-pr6](1.20-pr6.md) | Restrict from the public (nondisclosure) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) |
-| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a, 7b, 7c | 1.20 PR 4 (4b); 7a needs nothing |
-| [1.20-pr8](1.20-pr8.md) | Re-identify (mistaken identity) | L | Opus `xhigh` | proposed | 1.20 PR 4 (4b) and 5 |
-| [1.20-pr9](1.20-pr9.md) | audit tombstones | M | Opus `xhigh` |  | 1.20 PR 4 (5 and 8 for their rows); the attack notes' question 2 answered |
+| no packet yet | 4d: Remove, chains of custody and evidence holds (4a, the copies that left and the return package, 4b, the executor, and 4c, the check after a restore, are built, and so are PR 5: 5a, the free-text review, and 5b, Obliterate, and PR 8, Re-identify) | M | Opus `xhigh` |  | 1.11 PR 4a (built); a packet |
+| [1.20-pr7](1.20-pr7.md) | Seal to the custodian | XL | Opus `xhigh` | 7a (built); 7b-1, 7b-2, 7b-3, 7b-4; 7c | 1.20 PR 4 (4b); 7a needs nothing; 7b-1 the PRs built before 7b (#944, #945 and the small audit PR were still open on 24 December); 7c 7b-1; 7b-4 PR 10 and 4d |
 | [1.20-pr10](1.20-pr10.md) | the certificate and letters, verification and the reduction, the reach test suite and the restore check | L | Opus `xhigh` | proposed | 1.20 PR 4, 5 and 9 (6 to 8 for their lines) |
-| [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10 |
+| [1.20-pr11](1.20-pr11.md) | the effects over HTTP, the React screens and synthetic demo orders | L | Opus `xhigh` | 11a, 11c, 11b | 1.20 PR 4 to 10; PR 6a to 7c (7b-4 apart) **deployed** in an earlier release |
 | [1.20-pr12](1.20-pr12.md) | the documents | S | Sonnet `medium` |  | 1.20 PR 4 to 11 |
 
 ### 1.20R Records retention and scheduled destruction
@@ -408,125 +401,156 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.20R-pr2](1.20R-pr2.md) | the schedule: series, bands, rules with the state's floors, permissions, the status read | M | Opus `xhigh` |  | 1.20 PR 10; 1.11 PR 4b |
+| [1.20R-pr2](1.20R-pr2.md) | the schedule: series, bands, rules with the state's floors, permissions, the status read | M | Opus `xhigh` |  | 1.20 PR 10; 1.11 PR 4b (built) |
 | [1.20R-pr3](1.20R-pr3.md) | the Texas schedule's floors and defaults | S to M | Opus `xhigh` |  | 1.20R PR 2; owner question 2 |
-| [1.20R-pr4](1.20R-pr4.md) | holds, the clock on existing data, and the queue | L | Opus `xhigh` |  | 1.20R PR 2; 1.11 PR 4b; 1.6I PR 2 |
+| [1.20R-pr4](1.20R-pr4.md) | holds, the clock on existing data, and the queue | L | Opus `xhigh` |  | 1.20R PR 2; 1.11 PR 4b (built) |
 | [1.20R-pr5](1.20R-pr5.md) | the destruction batch and its log | L | Opus `xhigh` |  | 1.20R PR 4 |
 | [1.20R-pr6](1.20R-pr6.md) | carrying a batch out | XL | Opus `xhigh` | 6a, 6b, 6c | 1.20R PR 5; 1.20 PR 4 (4b, 4c), 9 and 10; question 3 |
 | [1.20R-pr7](1.20R-pr7.md) | the other series: records requests, public outputs, NIBRS months | M | Opus `xhigh` |  | 1.20R PR 6 (6a) |
 | [1.20R-pr8](1.20R-pr8.md) | carry-out over HTTP, the React screens and the demo | L | 8a Opus `xhigh`; 8b, 8c Opus `high` | 8a, 8b, 8c | 1.20R PR 6 and 7; questions 7 and 8 (8a) |
 | [1.20R-pr9](1.20R-pr9.md) | the documents | S | Sonnet `medium` |  | 1.20R PR 2 to 8 |
 
-### 1.11 Property and evidence custody
-
-Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4, 6, 7a, 8 and 9 are independent of each other.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.11-pr4](1.11-pr4.md) | holds and retention | L | Opus `xhigh` | proposed | 1.11 PR 3c |
-| [1.11-pr5a](1.11-pr5a.md) | the disposition workflow | L | Opus `xhigh` | proposed | 1.11 PR 4 |
-| [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a |
-| [1.11-pr6](1.11-pr6.md) | audits and inventories | M | Opus `xhigh` |  | 1.11 PR 3c |
-| [1.11-pr7a](1.11-pr7a.md) | labels and receipts | M | Opus `xhigh` |  | 1.11 PR 3c (5b for the conditional return lines) |
-| [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b, 6 and 7a |
-| [1.11-pr8](1.11-pr8.md) | digital evidence references | M | Opus `xhigh` |  | 1.11 PR 3c |
-| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4, 5b, 6, 7a, 7b, 8 and 9 |
-
-Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.11 packet does.
-
 ### 1.8 Attachments on any record
 
 Spec `Documents/specs/1.8-attachments.md`. The MVP builds the first half only: PRs 2, 8a, 3, 4a, 4b, 5 and 6, on
 incidents, arrests, citations and cases, for images and PDFs (the spec's A1). The `deploy.sh` half of PR 8 (8a) lands
 before PR 5 makes uploads reachable on the public demo. The second half (PRs 2b, 3b, 4c, 6b, 7a, 7b) waits for
-the production phase, except 8b, the demo's files, which is built (its packet is gone); its parts are in the packets below, each of which says in its amendments block what moved.
+the production phase, except 2b, 3b, 4c, 6b, 7a and 8b, which are built (the packets of 2, 3, 6 and 8 are gone); its parts are in the packets below, each of which says in its amendments block what moved.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.8-pr2](1.8-pr2.md) | the file store and the file checks (first half built, #749; left: 2b, the other kinds) | M | Opus `xhigh` | 2b | nothing unmerged |
-| [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (first half built, #751; left: 3b, the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
-| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (first half built on the report owners; left: 4c, index owners and merges) | M | Opus `xhigh` | 4c | 1.8 PR 3 |
+| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (built, 4c #816 included) | M | Opus `xhigh` | 4c | 1.8 PR 3 |
 | [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |
 | [1.8-pr5](1.8-pr5.md) | the HTTP API (built) | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
-| [1.8-pr6](1.8-pr6.md) | the React attachments section (6b: the index screens) | M | Opus `high` | 6b | 1.8 PR 5 |
-| [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice (second half) | L | Opus `xhigh` | 7a, 7b | 1.8 PR 4b (5 and 6 for the route and screen) |
 
 Attacked before PR 2 (16 December), against the MVP split, 1.1's review freeze, 1.11's intake, 1.14 PR 3b and the
 code at `a829246`: [1.8-attack-notes](1.8-attack-notes.md), with what changed in these packets and the spec (its
 "Amendments of 16 December 2026"), the build order and the questions for the owner. It goes when the last 1.8 packet does.
 
-### 1.12 Location index upgrade
+### 1G.0 Interface engine
 
-Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
+Spec `Documents/specs/1G.0-interface-engine.md`; area map [interfaces](../area-maps/interfaces.md). PR 1 (the module, the
+connection, the registry and the loopback connector) is built; it wrote four packets, for PRs 2, 4, 5a and 5b, which are built
+and their packets deleted. The later PRs have no packet: each one's scope is its Progress line.
+
+### 3.11 Customization layers
+
+Spec `Documents/specs/3.11-customization-layers.md`; attack notes [3.11-attack-notes](3.11-attack-notes.md). PR 1 (layers in the catalog and the
+rule reader) wrote the packets for PRs 2, 3 and 4a at its base commit, because the specification's Progress section asks PR 1's builder for them;
+all three are built. The later PRs have no packet: each one's scope is its Progress line, with the notes in the "As built" sections.
+
+### 4.11 Added fields
+
+Spec `Documents/specs/4.11-added-fields.md` (an agency's own fields on incidents; not a core item). One packet, for PR 2, written by PR 1's builder
+(24 December 2026). Each PR's builder writes the next one's.
+
+Attacked before PR 2 (24 December), against PR 1 as merged and what 1.20, 1.12, 1.19 and the role editor changed since the spec was written:
+[4.11-attack-notes](4.11-attack-notes.md), with the spec's "Amendments of 24 December 2026" (A1 to A14), PR 2 in three parts and six questions,
+all closed as recommended on 24 December (three answered by the owner, three defaults: `Documents/rulings/4.11.md`). It goes when the last
+4.11 packet does.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr2](1.12-pr2.md) | location kinds and the new identity fields | L | Opus `xhigh` |  | nothing unmerged |
-| [1.12-pr3](1.12-pr3.md) | numeric coordinates and the legacy rows | M | Opus `xhigh` |  | 1.12 PR 2 |
-| [1.12-pr4](1.12-pr4.md) | matching and search | L | Opus `xhigh` | proposed | 1.12 PR 2 and 3 |
-| [1.12-pr5](1.12-pr5.md) | the geofile | L | Opus `xhigh` | proposed | 1.12 PR 3 and 4 |
-| [1.12-pr6](1.12-pr6.md) | areas on reports | L | Opus `xhigh` | proposed | 1.12 PR 5 |
-| [1.12-pr7](1.12-pr7.md) | premise hazard notes and the review queue | L | Opus `xhigh` | proposed | 1.12 PR 2, 3 and 5 (after 6 in the Progress order) |
-| [1.12-pr8](1.12-pr8.md) | the React location screens | L | Opus `high` | proposed | 1.12 PR 2 to 7 |
-| [1.12-pr9](1.12-pr9.md) | the React geofile and area reports | M | Opus `high` | proposed | 1.12 PR 5 and 6 |
-| [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 2 to 9 |
+| [4.11-pr2](4.11-pr2.md) | answers on incidents | 2a L, 2b M, 2c M | Opus `xhigh` (2c `high`) | answers, then court orders, then the section | 1.20's PR 7b (every part), 7c, 4d and 10; not its PR 11 and 12 (the owner, 24 December) |
+
+### 1.12 Location index upgrade
+
+Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
+Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865), PRs 2 to 9 are built, which deleted their packets; the constructor is `internal`, so a location is created through `LocationFactory` only.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 4 to 9, built |
 | [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |
 
-Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.12 packet does.
+Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and its four questions, answered on 22 December. It goes when the last 1.12 packet does.
 
 ### 1.13 Organization index
 
 Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` and the location screen with 1.12: run one of the two items at a time, or accept the re-applies the packets name.
 
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (both built) |
-| [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
-| [1.13-pr5](1.13-pr5.md) | the React organization screens | L | Opus `high` | proposed | 1.13 PR 2, 3a, 3b and 4 |
-| [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2 |
+Every packet is built and deleted: PR 3b (#796), PR 4 (#797) and PR 6 (organizations as NIBRS victims). What each built is in the specification's "As built" sections.
 
-Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.13 packet does.
+Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It stays, though every 1.13 packet is built and deleted: the specification and `Documents/rulings/1.13.md` cite it.
 
 ### 1.14 Search across all indices
 
-Spec `Documents/specs/1.14-search-across-indices.md`. PR 6 waits for 1.13 PR 3b.
+Spec `Documents/specs/1.14-search-across-indices.md`. Every 1.14 PR is built (PR 6, organizations from the organization index, last), which deleted its packet. No 1.14 packet is left.
 
-Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability items, the classic retirement plan and the MVP split: [1.14-attack-notes](1.14-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 15 December 2026") and the questions, taken as recommended (`Documents/rulings/1.14.md`). It goes when the last 1.14 packet does. PR 6 is not in the MVP (1.13 is deferred).
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.14-pr6](1.14-pr6.md) | organizations from the organization index | M | Opus `xhigh` |  | 1.13 PR 2 and 3b |
+Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability items, the classic retirement plan and the MVP split: [1.14-attack-notes](1.14-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 15 December 2026") and the questions, taken as recommended (`Documents/rulings/1.14.md`). It stays, though every 1.14 packet is built and deleted: the specification and `Documents/rulings/1.14.md` cite it.
 
 ### 1.17 Field interviews and field contacts
 
-Spec `Documents/specs/1.17-field-interviews.md`. PR 9 waits for 1.14 PR 3a.
+Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
+part, [1.17-attack-notes](1.17-attack-notes.md)). Every PR is built (PR 8b, the remaining
+screens, last), which deleted its packet. No 1.17 packet is left.
 
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.17-pr2](1.17-pr2.md) | the record, its module, permissions and settings | L | Opus `xhigh` | proposed | nothing unmerged |
-| [1.17-pr3](1.17-pr3.md) | the restrictable record type | L | Opus `xhigh` | proposed | 1.17 PR 2 |
-| [1.17-pr4a](1.17-pr4a.md) | entry and name merges | L | Opus `xhigh` | proposed | 1.17 PR 2 and 3 |
-| [1.17-pr4b](1.17-pr4b.md) | reads, search, the index sections and the export | L | Opus `xhigh` | proposed | 1.17 PR 4a (1.14 PR 3b first, for the protected-name exclusion) |
-| [1.17-pr5](1.17-pr5.md) | stop data | M | Opus `xhigh` |  | 1.17 PR 4a |
-| [1.17-pr6](1.17-pr6.md) | retention, holds and disposal | L | Opus `xhigh` |  | 1.17 PR 4b and 5 (calls 1.20 PR 9's tombstones if merged) |
-| [1.17-pr7](1.17-pr7.md) | the HTTP API | M | Opus `xhigh` |  | 1.17 PR 4a to 6 |
-| [1.17-pr8](1.17-pr8.md) | the React screens | L | Opus `high` | proposed | 1.17 PR 7 |
-| [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | 1.14 PR 3a; 1.17 PR 3 |
+### Arrest to court (post-MVP item 5)
+
+Spec `Documents/specs/arrest-to-court.md`. Not a core item. All four PRs are built (charge lines and tracking numbers; the
+custody record and the arrest types), so no packet is left. Item 6 builds on it: `Documents/specs/juvenile-custody.md` (both
+PRs are built, the server and the screens).
 
 ### 1.23 Field-usable layout on tablets and phones
 
-Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PR 2 first and PR 3 directly after it; PRs 4 to 6 one at a time; PRs 7 to 9 when their folders are quiet.
+Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PRs 2 to 6 are built; PR 7 follows 4.13, and PRs 8 and 9 go when their folders are quiet.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.23-pr4](1.23-pr4.md) | the frame, the drawer and dialogs | M | Opus `high` |  | 1.23 PR 2 and 3 |
-| [1.23-pr5](1.23-pr5.md) | lists | M | Opus `high` |  | 1.23 PR 2 and 3 |
-| [1.23-pr6](1.23-pr6.md) | the save bar and section navigation | M to L | Opus `high` | proposed | 1.23 PR 2, 3 and 4 |
-| [1.23-pr7](1.23-pr7.md) | the reports written in the field | L | Opus `high` | proposed | 1.23 PR 2 to 6 |
+| [1.23-pr7](1.23-pr7.md) | the reports written in the field, on a tablet and a phone (rewritten 24 December) | M and M | Opus `high` | 7a, 7b | 7a: 4.13 PR 6. 7b: 4.13 PR 13 |
 | [1.23-pr8](1.23-pr8.md) | the indexes | M to L | Opus `high` |  | 1.23 PR 2 to 6 |
 | [1.23-pr9](1.23-pr9.md) | lookups, desk screens and closing | L | Opus `high` (9c, the account pages: Opus `xhigh`) | proposed | 1.23 PR 2 to 8 |
 
+### 4.13 Record screens built around common entries
+
+Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/specs/4.13-entry-by-type.md`, which splits them into twelve. Not a core item. The packet for each PR is written while the one before it is being built.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [4.13-pr6](4.13-pr6.md) | editing an incident opens only the part being changed | L | Opus `high` |  | 4.13 PR 5 |
+| [4.13-pr8a](4.13-pr8a.md) | entry types on the server | M | Opus `xhigh` |  | nothing unmerged |
+| [4.13-pr9a](4.13-pr9a.md) | a whole report saved at once, first part | L | Opus `xhigh` | the shared context first, if it proves large | 4.13 PR 8a |
+
+### Post-MVP items 11, 12, 14 and 17
+
+Not core items. Items 11 and 14 are built ([charge-search](../specs/charge-search.md), [records-review](../specs/records-review.md); their
+packets are gone), and so is item 12's PR 1 ([narrative-kinds](../specs/narrative-kinds.md)). 17 has no specification yet: its first PR writes a short one from its packet. Rulings:
+[charge search](../rulings/charge-search.md), [narrative kinds](../rulings/narrative-kinds.md),
+[records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). The owner answered every question on 24 December.
+The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17; 12 and 17 are left. 12 PR 3 is
+Opus work, after them.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [post-mvp-12-pr2](post-mvp-12-pr2.md) | the probable cause affidavit, signed on paper | M | Fable `high` | if over L | 12 PR 1 |
+| [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | 12 PR 2 |
+| [post-mvp-17-pr1](post-mvp-17-pr1.md) | open records letters | M to L | Fable `high` |  | nothing unmerged |
+| [post-mvp-17-pr2](post-mvp-17-pr2.md) | fees: estimate, deposit, payments | M to L | Fable `high` |  | 17 PR 1 |
+
+**What the two lanes share, with each other and with 4.13.** Every one has a records migration: whichever merges second
+regenerates its own (runbook, "Migrations"), and `web/openapi/v1.json`, and re-applies its lines in the other shared files.
+
+| File | 11 | 12 | 14 | 17 | 4.13 |
+|---|---|---|---|---|---|
+| Records migration snapshot, `IApplicationDbContext.cs`, `AppDbContext.cs`, `CourtOrderStoreCatalog.cs` | yes | yes | yes | yes | PR 8 |
+| `web/openapi/v1.json`, `ApiContracts.cs`, `RequestRolesBaseline.tsv` | yes | yes | yes | yes | PRs 6, 8, 9 |
+| `SettingsCatalog.cs`, `ConfigurationKeys.cs` | no | PR 2, 3 | yes | yes | PR 8 |
+| `AgencyStates.cs` (`StateProfile`, one line each; the rules in files of their own) | yes | PR 2 | no | yes | PR 11 |
+| `RecordOutputs.cs` | no | PR 2 | no | PR 1 | no |
+| `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs` | no | no | yes | no | no |
+| `Configurations/Transfer/` (the configuration file) | yes | no | no | PR 1 | PR 8 |
+| `NarrativesSection.tsx` | no | PR 1 | no | no | PRs 4, 6, 13 |
+| `ArrestScreen.tsx` | no | PR 2, 3 | no | no | PRs 2, 13 |
+| `IncidentScreen.tsx`, `HomeScreen.tsx`, `navigation.tsx` | no | no | yes | no | PRs 4, 5, 6 (the first) |
+| `ChargePicker.tsx` (its props stay) | yes | no | no | no | PRs 6, 10 to 13 use it |
+
+So: 12 PR 1 is best merged before 4.13 PR 4 starts or after it merged, not in between; 17 meets nobody on
+the screens. 4.13 PRs 5, 7, 12 and 14 share no file above but `v1.json`, if at all; the list for 4.13 PRs 5 to 14 is from its
+specification, since they have no packets yet.
+
 ### 1.6I AWS platform as code, deployed to development
+
+Built last of all core items, in tier 1G (owner, 22 December: `Documents/rulings/1.6I.md`).
 
 Spec `Documents/specs/1.6I-aws-platform.md`; reference `.claude/skills/production-operations/references/terraform-aws.md`; area map [deploying and hosting](../area-maps/deploy-infra.md). No packet edits `deploy/aws/` or the demo's workflows. Cloud sessions have no AWS access: PRs 2 to 6 need none, and PR 7's runs are approved by the owner one at a time.
 
@@ -544,14 +568,12 @@ PR 9 (the malware scanner) moved to 1.6 as its PR 6, as the specification's ques
 
 ### 1.6 Production readiness for real criminal justice information
 
-Spec `Documents/specs/1.6-production-readiness.md` (the gap list by CJIS control, the owner's checklist of what no software provides, eleven questions); the same reference and area map as 1.6I. PR 2 to 5 need no AWS and can start today. No packet edits `deploy/aws/` or the demo's workflows, and no session ever holds a staging or production credential: runs are approved by the owner one at a time (the specification's D7).
+Spec `Documents/specs/1.6-production-readiness.md` (the gap list by CJIS control, the owner's checklist of what no software provides, eleven questions); the same reference and area map as 1.6I. PR 2 (`Documents/cjis-evidence/`) and PR 5 (the installation notice, the reporting channel) are built; PR 3 and 4 need no AWS and can start today. No packet edits `deploy/aws/` or the demo's workflows, and no session ever holds a staging or production credential: runs are approved by the owner one at a time (the specification's D7).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.6-pr2](1.6-pr2.md) | the control matrix and its checker | M | Opus `xhigh` |  | nothing unmerged |
 | [1.6-pr3](1.6-pr3.md) | field protection for Social Security numbers | L | Opus `xhigh` | proposed | 3a: nothing. 3b: 3a deployed |
 | [1.6-pr4](1.6-pr4.md) | operational events, ending every session, the encrypted hop | L | Opus `xhigh` | proposed | 4a, 4c: nothing unmerged. 4b: 1.5 PR 3a |
-| [1.6-pr5](1.6-pr5.md) | the installation notice and the vulnerability reporting channel | M | Opus `xhigh` |  | nothing unmerged |
 | [1.6-pr6](1.6-pr6.md) | the malware scanner | L | Opus `xhigh` | proposed | 1.8 PR 2, 3, 4a; 1.6I PR 6 |
 | [1.6-pr7](1.6-pr7.md) | the foundations for real environments | L | Opus `xhigh` |  | 1.6I PR 5; question 1 answered |
 | [1.6-pr8](1.6-pr8.md) | the production shape | L | Opus `xhigh` | proposed | 1.6I PR 6, 8; 1.6 PR 4, 7 |
@@ -578,8 +600,26 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
 |---|---|---|---|---|---|
 | [0.134-step5](0.134-step5.md) | drop the old wall-clock columns | L | Opus `xhigh` | 5a, 5b, 5c (three releases) | a deploy the owner asks for, and a snapshot holding the finished backfill; three releases |
 
+## Sources for specifications not yet written
+
+Facts gathered ahead of a specification, so its author spends its time on design. They are not packets: they have no
+files or tests list, and the PR that writes the specification deletes them.
+
+None at present: both notes were deleted by the specifications they served (1G.1 and 4.13 PR 7).
+
 ## Not packeted, and why
 
+- **1G.0 Interface engine** (and 1G.7, with the no-vendor parts of 4.6, 1G.2, 1G.3, 1G.6, 1G.1, 1G.4 and 1G.5):
+  specified and attacked on 21 December ([1G.0-attack-notes](1G.0-attack-notes.md), eight questions, all answered as
+  recommended on 21 December, `Documents/rulings/1G.0.md`; no PR waits for an answer). PR 1 is built and wrote the
+  packets for PRs 2 to 5b ([its section](#1g0-interface-engine)); all four are built; the PRs after 5b have none: each one's scope is its
+  Progress line in `Documents/specs/1G.0-interface-engine.md`, built in that list's build order (PR 3 comes directly
+  before PR 11).
+- **3.11 Customization layers** (tier 3): specified and attacked on 21 December
+  ([3.11-attack-notes](3.11-attack-notes.md); its eight questions were answered on 21 December, all as recommended,
+  `Documents/rulings/3.11.md`). PRs 1 to 13b are built; the citation close rule waits until citations can be closed
+  ([its section](#311-customization-layers)); the PRs after 4a have no packet: each one's scope is its Progress line in
+  `Documents/specs/3.11-customization-layers.md`, built in that list's build order.
 - **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).
 - **The React arrests leftovers** (`Documents/specs/web-arrests.md`, "On `master` but not used yet") and the
   "Item finished" lines of `web-arrests`, `web-cases` and `web-incidents`: small documentation and
@@ -618,17 +658,18 @@ settle. Model and effort for the specification PR follow `.claude/skills/next-st
   (Sonnet 5.5 `medium`, or Opus 5.5 `xhigh` if it touches `deploy/` or a workflow) plus the owner's
   monitor; the owner should confirm that the remaining scope is still wanted.
 - **#211** (tier 0, parked): nothing to build until other work lands (a real agency's data, 3.2).
-- **Tier 1G (1G.1 to 1G.6).** None has a specification, and each is gated by an outside party. What we
+- **Tier 1G (1G.1 to 1G.6).** Only 1G.1 has a specification, and each is gated by an outside party. What we
   control now is a port, a fake and the data shape; a specification for one must settle the port's
   interface and what the fake returns, the code tables, the fields the RMS must already hold, and what
   the outside party's test cycle will ask for.
   - **1G.3 Texas NIBRS certification** follows 1.15 (PRs 6 and 8 are packeted here) and 1.10N; its
     specification is the DPS test plan and the list of test cases mapped to incidents the demo can
     produce.
-  - **1G.4 Criminal history reporting** needs the TRN and TRS fields on arrests (the
+  - **1G.4 Criminal history reporting** has the TRN and TRS on arrests (arrest to court PR 1; the
     `texas-arrest-to-court` skill); fingerprints come through a Livescan interface, and booking is 1.22.
-  - **1G.1 NCIC, TCIC and TLETS** needs the message switch port and its audit rules (the `ncic-cjis`
-    skill), and 1.16 and 1.18 already hold the entry fields.
+  - **1G.1 NCIC, TCIC and TLETS** is specified (`Documents/specs/1G.1-state-and-national-lookups.md`): lookups
+    against a simulated state switch, as 1G.0's PRs 18a, 18b and 19, with no packet yet. Entry waits; 1.16 and 1.18
+    already hold its fields.
   - **1G.2 CAD** starts with 4.6 (file import) over the HTTP API (1.25).
   - **1G.5 CRIS** is a crash identifier on the incident.
-  - **1G.6 Electronic filing** builds on the filing packet, which 1.8 PR 7 extends with attachments.
+  - **1G.6 Electronic filing** builds on the filing packet, which carries the report's and the case's files since 1.8 PR 7b.

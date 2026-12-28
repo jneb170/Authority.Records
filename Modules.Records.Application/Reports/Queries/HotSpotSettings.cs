@@ -26,9 +26,9 @@ public static class HotSpotSettings
             : Whole(stored, ConfigurationKeys.MinHotSpotMinimumCount, ConfigurationKeys.MaxHotSpotMinimumCount, ConfigurationKeys.DefaultHotSpotMinimumCount);
 
     public static (int CellMeters, int WindowDays, int MinimumCount) Read(AgencySettings settings) => (
-        CellMeters(settings.StoredValue(ConfigurationKeys.HotSpotCellMeters)),
-        WindowDays(settings.StoredValue(ConfigurationKeys.HotSpotWindowDays)),
-        MinimumCount(settings.StoredValue(ConfigurationKeys.HotSpotMinimumCount)));
+        CellMeters(settings.Effective(ConfigurationKeys.HotSpotCellMeters)),
+        WindowDays(settings.Effective(ConfigurationKeys.HotSpotWindowDays)),
+        MinimumCount(settings.Effective(ConfigurationKeys.HotSpotMinimumCount)));
 
     private static int Whole(string? stored, int min, int max, int fallback) =>
         int.TryParse(stored?.Trim(), out var value) && value >= min && value <= max ? value : fallback;

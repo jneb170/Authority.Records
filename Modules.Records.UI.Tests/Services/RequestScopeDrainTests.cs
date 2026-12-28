@@ -108,7 +108,8 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         run.Release();
         Assert.False(await run.Result.WaitAsync(Wait), "The running request found its scope disposed under it.");
         Assert.Equal(HttpStatusCode.OK, (await response.WaitAsync(Wait)).StatusCode);
-        Assert.True(run.Probe.Disposed);
+        // Waited for, not read: the host hands the response to the client before it disposes the request's scope.
+        await run.Probe.Disposal.WaitAsync(Wait);
     }
 
     [Fact]
@@ -223,16 +224,18 @@ public sealed class RequestScopeDrainTests : IAsyncLifetime
         await Task.Delay(Settle);
     }
 
-    /// <summary>Scoped; records that its scope was disposed.</summary>
+    /// <summary>Scoped; records that its scope was disposed, and completes <see cref="Disposal"/> when it is.</summary>
     public sealed class ScopeProbe : IAsyncDisposable
     {
-        private volatile bool _disposed; // read by the test's thread while the host's disposes the scope
+        private readonly TaskCompletionSource _disposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public bool Disposed => _disposed;
+        public bool Disposed => _disposal.Task.IsCompleted;
+
+        public Task Disposal => _disposal.Task;
 
         public ValueTask DisposeAsync()
         {
-            _disposed = true;
+            _disposal.TrySetResult();
             return ValueTask.CompletedTask;
         }
     }

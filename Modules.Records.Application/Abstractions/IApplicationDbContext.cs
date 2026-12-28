@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -13,6 +14,10 @@ public interface IApplicationDbContext
     /// What the current user may see of the agency's records (roadmap 1.3). Every query over agency-owned records
     /// applies it with <c>WhereVisibleTo</c>; read it once per query.
     /// </summary>
+    /// <remarks>
+    /// Throws where nobody is signed in (a background service's scope), in system mode too: code that background work can reach asks
+    /// <see cref="SystemAccess.IsActive"/> first, on a line of its own.
+    /// </remarks>
     RecordAccess Access { get; }
 
     DbSet<Incident> Incidents { get; }
@@ -30,6 +35,15 @@ public interface IApplicationDbContext
     DbSet<Charge> Charges { get; }
     DbSet<Name> Names { get; }
     DbSet<Location> Locations { get; }
+
+    /// <summary>The names each location is known by (roadmap 1.12, D6), the jurisdiction's; read with the location, whose first name is a column.</summary>
+    DbSet<LocationPlaceName> LocationPlaceNames { get; }
+
+    /// <summary>
+    /// Each agency's hazard notes on places (roadmap 1.12, D17), behind the agency filter. Another agency's are read through
+    /// <see cref="Locations.PremiseNotes.SharedPremiseNotes"/> alone, which asks what that agency shares.
+    /// </summary>
+    DbSet<PremiseNote> PremiseNotes { get; }
     DbSet<PropertyItem> PropertyItems { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<VehiclePlate> VehiclePlates { get; }
@@ -50,6 +64,9 @@ public interface IApplicationDbContext
     DbSet<IncidentArrestLink> IncidentArrestLinks { get; }
     DbSet<IncidentCitationLink> IncidentCitationLinks { get; }
     DbSet<ArrestChargeLink> ArrestChargeLinks { get; }
+    DbSet<ArrestTracking> ArrestTrackings { get; }
+    DbSet<ArrestCustody> ArrestCustodies { get; }
+    DbSet<IncidentFamilyViolence> IncidentFamilyViolences { get; }
     DbSet<CitationChargeLink> CitationChargeLinks { get; }
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
     DbSet<Case> Cases { get; }
@@ -61,6 +78,8 @@ public interface IApplicationDbContext
     DbSet<CaseFilingExport> CaseFilingExports { get; }
     /// <summary>The output log: every print and export (1.7).</summary>
     DbSet<RecordOutput> RecordOutputs { get; }
+    /// <summary>The records each print of several covers (roadmap 1.11): labels' items and locations, a receipt's custody events.</summary>
+    DbSet<RecordOutputSubject> RecordOutputSubjects => throw new NotSupportedException("This context has no output subjects.");
     /// <summary>What the state program holds of each NIBRS report (roadmap 1.2): accepted, changed since, or to delete.</summary>
     DbSet<NibrsReportState> NibrsReportStates { get; }
 
@@ -83,6 +102,95 @@ public interface IApplicationDbContext
     DbSet<SavedReport> SavedReports => throw new NotSupportedException("This context has no saved reports.");
     /// <summary>An agency's narrative templates (2.4).</summary>
     DbSet<NarrativeTemplate> NarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>
+    /// The narrative templates of a region, a role or a person (roadmap 3.11, D32). Read through <c>TemplateLayers</c>, which
+    /// asks for one holder's: the filter on this table is the jurisdiction's alone.
+    /// </summary>
+    DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>Which narrative templates an agency, a role or a person hides (roadmap 3.11, D32), read the same way.</summary>
+    DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>An agency's shorthand for charges and the charges it moved up (post-MVP item 11): no record, no person.</summary>
+    DbSet<ChargeSearchEntry> ChargeSearchEntries => throw new NotSupportedException("This context has no charge search entries.");
+    /// <summary>The fields an agency added to its reports (roadmap 4.11): their definitions, never an answer.</summary>
+    DbSet<AddedField> AddedFields => throw new NotSupportedException("This context has no added fields.");
+    /// <summary>Each added field's wordings, written only by the field's own methods.</summary>
+    DbSet<AddedFieldVersion> AddedFieldVersions => throw new NotSupportedException("This context has no added fields.");
+
+    /// <summary>The agency's area layers, their boundary versions and what each holds (roadmap 1.12, D14).</summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.AreaLayer> AreaLayers => throw new NotSupportedException("This context has no area layers.");
+
+    DbSet<Modules.Records.Domain.Entities.Areas.AreaLayerVersion> AreaLayerVersions => throw new NotSupportedException("This context has no area layers.");
+
+    DbSet<Modules.Records.Domain.Entities.Areas.Area> Areas => throw new NotSupportedException("This context has no area layers.");
+
+    DbSet<Modules.Records.Domain.Entities.Areas.AreaAddressRange> AreaAddressRanges => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>Which area of each agency's layers each location is in today (roadmap 1.12, D18), written by <c>AreaWork</c> alone.</summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment> LocationAreaAssignments => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>The saved locations whose areas are to be worked out again; ids only, deleted once they are.</summary>
+    DbSet<Modules.Records.Application.Geofile.AreaWorkQueueEntry> AreaWorkQueue => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>
+    /// The area of each layer a report is in (roadmap 1.12, D19), written by <c>ReportAreaStamper</c> alone. It says where the report happened,
+    /// so it is read only by the id of a report that the reader was found to see (D20).
+    /// </summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.ReportAreaStamp> ReportAreaStamps => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>What stamps said before a re-derive changed them (roadmap 1.12, D22), read as they are.</summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory> ReportAreaStampHistory => throw new NotSupportedException("This context has no area layers.");
+
+    /// <summary>The passes that gave an agency's reports their areas: the first of each layer, and the re-derives asked for.</summary>
+    DbSet<Modules.Records.Domain.Entities.Areas.AreaStampRun> AreaStampRuns => throw new NotSupportedException("This context has no area layers.");
+    /// <summary>The interface engine's connections (roadmap 1G.0, D2). The default is for the application tests' contexts.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
+    /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => throw new NotSupportedException("This context has no interface connection history.");
+    /// <summary>The interface engine's messages (1G.0, D8, D9): one row per message, kept after its content is gone.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => throw new NotSupportedException("This context has no interface messages.");
+    /// <summary>A received message's content (D32), encrypted by the field protector, deleted after the agency's content period.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceMessageContent> InterfaceMessageContents => throw new NotSupportedException("This context has no interface message content.");
+
+    DbSet<Domain.Entities.Interfaces.InterfaceMapping> InterfaceMappings => throw new NotSupportedException("This context has no interface mappings.");
+
+    DbSet<Domain.Entities.Interfaces.InterfaceCrosswalkEntry> InterfaceCrosswalkEntries => throw new NotSupportedException("This context has no interface crosswalks.");
+
+    DbSet<Domain.Entities.Interfaces.InterfaceMappingSample> InterfaceMappingSamples => throw new NotSupportedException("This context has no interface mapping samples.");
+    /// <summary>The keys outside systems call in with (1G.0 PR 3): their hashes and dates, never a key.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceKey> InterfaceKeys => throw new NotSupportedException("This context has no interface keys.");
+    /// <summary>Dispatch's calls for service (1G.0, D10): read through <c>WhereVisibleTo</c> (D11). The default is for the application tests' contexts.</summary>
+    DbSet<Domain.Entities.Interfaces.CallForService> CallsForService => throw new NotSupportedException("This context has no calls for service.");
+    /// <summary>The calls' callers and remarks (D11), encrypted: opened one call at a time, with <c>call.remarks</c>.</summary>
+    DbSet<Domain.Entities.Interfaces.CallRemarks> CallRemarks => throw new NotSupportedException("This context has no calls for service.");
+    /// <summary>The reports started from calls (D12).</summary>
+    DbSet<Domain.Entities.Interfaces.CallIncidentLink> CallIncidentLinks => throw new NotSupportedException("This context has no calls for service.");
+    /// <summary>The records the engine's messages name (D36).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceMessageRecord> InterfaceMessageRecords => throw new NotSupportedException("This context has no interface messages.");
+    /// <summary>What the engine's messages propose for our records (1G.0, D14): read through <c>WhereVisibleTo</c>.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceSuggestion> InterfaceSuggestions => throw new NotSupportedException("This context has no interface suggestions.");
+    /// <summary>Which message a report, or a change to one, came from (1G.0, D15).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceRecordSource> InterfaceRecordSources => throw new NotSupportedException("This context has no interface suggestions.");
+    /// <summary>What the engine sent to another system and what it held back, with why (1G.0, D33, D38): ids and codes, never content.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceLedgerEntry> InterfaceLedgerEntries => throw new NotSupportedException("This context has no interface ledger.");
+    /// <summary>What a connection is sent, and when (1G.0 PR 12b, D26).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceRule> InterfaceRules => throw new NotSupportedException("This context has no interface rules.");
+    /// <summary>Where each record stands with each connection (1G.0 PR 12b, D21): counted for who reads connections, and a named record's shown only to who carries orders out and reads the register.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceSendState> InterfaceSendStates => throw new NotSupportedException("This context has no interface send states.");
+    /// <summary>Whether each connection's other system takes what it is sent (1G.0 PR 12b, D27).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceConnectionHealth> InterfaceConnectionHealth => throw new NotSupportedException("This context has no interface send states.");
+    /// <summary>What the messages sent to other systems said (1G.0 PR 12b, D32), encrypted: opened one at a time, through a line of the ledger.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceSentContent> InterfaceSentContents => throw new NotSupportedException("This context has no interface message content.");
+    /// <summary>What other systems say of records they were sent (1G.0 PR 13b, D24): a jail's booking number and custody status. Read with the record, by whoever may see it.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceOutsideReference> InterfaceOutsideReferences => throw new NotSupportedException("This context has no outside references.");
+    /// <summary>The secret each connection signs what it sends with (1G.0 PR 13, D30), encrypted.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceSigningSecret> InterfaceSigningSecrets => throw new NotSupportedException("This context has no interface secrets.");
+    /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
+    DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
+    /// <summary>What keeps a field contact past its retention period (1.17, D19).</summary>
+    DbSet<FieldContactHold> FieldContactHolds => throw new NotSupportedException("This context has no field contacts.");
+    /// <summary>The disposals of expired field contacts: proposed, carried out and withdrawn (1.17, D20).</summary>
+    DbSet<FieldContactDisposal> FieldContactDisposals => throw new NotSupportedException("This context has no field contacts.");
+    DbSet<FieldContactReadModel> FieldContactReadModels => throw new NotSupportedException("This context has no field contacts.");
     /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
     DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");
     /// <summary>Media blotters and public statistics prepared for issue (1.21, D40). The default is for the application tests' contexts.</summary>
@@ -95,6 +203,13 @@ public interface IApplicationDbContext
     DbSet<VictimPseudonym> VictimPseudonyms { get; }
     /// <summary>Court orders about the agency's records: expunction, nondisclosure, sealing (1.20, 3.3).</summary>
     DbSet<CourtOrder> CourtOrders { get; }
+    /// <summary>What carrying out each scope line cleared, per table (roadmap 1.20, D27).</summary>
+    DbSet<CourtOrderStoreCount> CourtOrderStoreCounts => throw new NotSupportedException("This context has no court order carry-outs.");
+    DbSet<CourtOrderTextReview> CourtOrderTextReviews => throw new NotSupportedException("This context has no court order carry-outs.");
+    /// <summary>The copies that had left the agency when an order was carried out (D30).</summary>
+    DbSet<CourtOrderCopyLeft> CourtOrderCopiesLeft => throw new NotSupportedException("This context has no court order carry-outs.");
+    /// <summary>The files of removed records still to delete (D31).</summary>
+    DbSet<CourtOrderPendingFile> CourtOrderPendingFiles => throw new NotSupportedException("This context has no court order carry-outs.");
     DbSet<ReleaseCopy> ReleaseCopies { get; }
     /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
     DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
@@ -120,18 +235,35 @@ public interface IApplicationDbContext
     DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels { get; }
     DbSet<CaseReadModel> CaseReadModels { get; }
     DbSet<AuditLogReadModel> AuditLogReadModels { get; }
+
+    /// <summary>
+    /// Each value that <paramref name="column"/> holds anywhere in the audit log, whoever may see the rows, in the database's order. To decide by,
+    /// never to show: see <c>AuditLogFilterLists</c>. <c>AppDbContext</c> reads them from the column's index, one entry a value, so the time follows
+    /// how many values there are and not how long the log is. The default reads every row.
+    /// </summary>
+    /// <param name="column">A column with an index of its own that is never null.</param>
+    Task<List<string>> AuditLogValuesAsync(Expression<Func<AuditLogReadModel, string>> column, CancellationToken cancellationToken) =>
+        AuditLogReadModels.Select(column).Distinct().OrderBy(v => v).ToListAsync(cancellationToken);
     DbSet<InvolvementReadModel> InvolvementReadModels { get; }
     DbSet<NameMatchKeyReadModel> NameMatchKeyReadModels { get; }
     DbSet<NameNickname> NameNicknames { get; }
     DbSet<NameDuplicateCandidate> NameDuplicateCandidates { get; }
     DbSet<NameProposedUpdate> NameProposedUpdates { get; }
     DbSet<JurisdictionConfiguration> JurisdictionConfigurations { get; }
+    /// <summary>A region's values of settings (roadmap 3.11, D11), read through the settings readers only.</summary>
+    DbSet<JurisdictionSetting> JurisdictionSettings { get; }
     DbSet<NameDuplicateScanState> NameDuplicateScanStates { get; }
     DbSet<NameMerge> NameMerges { get; }
 
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }
     /// <summary>Roles an agency changed from the default (roadmap 1.3); one row per changed role.</summary>
     DbSet<AgencyRole> AgencyRoles { get; }
+
+    /// <summary>
+    /// What an agency gave the people of a role (roadmap 3.11, D22), one row an agency, role and setting. Read the value in use
+    /// through <c>MySettings</c>, never the row.
+    /// </summary>
+    DbSet<AgencyRoleSetting> AgencyRoleSettings { get; }
     /// <summary>Modules an agency changed from the default (roadmap 1.3); one row per changed module.</summary>
     DbSet<AgencyModule> AgencyModules { get; }
     /// <summary>The pairs of permissions an agency keeps apart (roadmap 1.3 PR 7c, D27); one row per pair.</summary>
@@ -148,12 +280,60 @@ public interface IApplicationDbContext
 
     /// <summary>Evidence items' chains of custody (roadmap 1.11, D6): insert-only; the save refuses a change or a delete.</summary>
     DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents { get; }
+
+    /// <summary>The agency's inventories and audits of its evidence (roadmap 1.11, D19): never deleted, and never changed once closed.</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventory> EvidenceInventories { get; }
+
+    /// <summary>The lines of those counts (roadmap 1.11, D19): insert-only; the save refuses a change or a delete.</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines { get; }
+
+    /// <summary>
+    /// The recordings in other systems that incidents name (roadmap 1.11, D22): withdrawn with a reason, never edited or deleted. The
+    /// default is for the application tests' contexts.
+    /// </summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference> DigitalEvidenceReferences
+        => throw new NotSupportedException("This context has no digital evidence references.");
+
+    /// <summary>
+    /// The holds people placed on evidence (roadmap 1.11, D11) and how holds ended: inserted once, never changed or deleted. Which
+    /// holds an item is under is <c>EvidenceHoldFacts</c>'s to say, never read here alone. The defaults are for the application
+    /// tests' contexts.
+    /// </summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHold> EvidenceHolds
+        => throw new NotSupportedException("This context has no evidence holds.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease> EvidenceHoldReleases
+        => throw new NotSupportedException("This context has no evidence hold releases.");
+
+    /// <summary>
+    /// The requests to dispose of evidence (roadmap 1.11, D14), never deleted, with what is on each: its terms, items, sign-offs and
+    /// decisions, written only through the request. The defaults are for the application tests' contexts.
+    /// </summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest> EvidenceDispositionRequests
+        => throw new NotSupportedException("This context has no evidence disposition requests.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem> EvidenceDispositionItems
+        => throw new NotSupportedException("This context has no evidence disposition items.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff> EvidenceSignOffs
+        => throw new NotSupportedException("This context has no evidence disposition sign-offs.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
+        => throw new NotSupportedException("This context has no evidence disposition decisions.");
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome> EvidenceDispositionOutcomes
+        => throw new NotSupportedException("This context has no evidence disposition outcomes.");
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
 
+    /// <summary>
+    /// The numbers in use by incidents, arrests and citations (roadmap 3.10). Written only by the persistence layer, in the save that numbers the
+    /// record; asked through <c>RecordNumbers</c>.
+    /// </summary>
+    IQueryable<RecordNumberInUse> RecordNumbersInUse => throw new NotSupportedException("This context has no list of numbers in use.");
+
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
+
+    /// <summary>Records' check of approved incident reports (post-MVP item 14): rows beside the report, added and never changed.</summary>
+    DbSet<IncidentRecordsCheck> IncidentRecordsChecks
+        => throw new NotSupportedException("This context has no records checks.");
 
     /// <summary>The officers named on incidents (post-MVP item 1): reporting and assisting officers.</summary>
     DbSet<OfficerOfRecord> OfficersOfRecord { get; }
@@ -165,11 +345,26 @@ public interface IApplicationDbContext
     /// </summary>
     IQueryable<UserRecordChange> UserRecordChanges { get; }
 
-    /// <summary>The records each user pinned (roadmap 5.5), one row per user, agency and record. The records themselves are read only through <c>PinnableRecords</c>.</summary>
+    /// <summary>The records each user pinned (roadmap 5.5), one row per user, agency and record. The records themselves are read only through <c>OwnRecordLabels</c>.</summary>
     DbSet<PinnedRecord> PinnedRecords { get; }
 
-    /// <summary>The keyboard shortcuts each user set for themselves (roadmap 5.3), one row per user, agency and action.</summary>
-    DbSet<UserHotkeyOverride> UserHotkeyOverrides { get; }
+    /// <summary>
+    /// The records each user opened or used lately (roadmap 5.1), one row per user, agency and record. The records themselves are
+    /// read only through <c>OwnRecordLabels</c>, and nobody reads another user's rows.
+    /// </summary>
+    DbSet<RecentRecord> RecentRecords { get; }
+
+    /// <summary>
+    /// What happened to each user's work (roadmap 4.4): ids and codes, one row per user, agency, thing and topic. Added only by
+    /// <c>WorkNoticeHandler</c> (and the demo's seed); their user clears them. The records themselves are read only through <c>OwnRecordLabels</c> and the lists' own rules.
+    /// </summary>
+    DbSet<WorkNotice> WorkNotices { get; }
+
+    /// <summary>
+    /// What each person chose for themselves (roadmap 3.11, D25), one row a person and setting. Read the value in use through
+    /// <c>MySettings</c>, never the row.
+    /// </summary>
+    DbSet<UserSetting> UserSettings { get; }
 
     /// <summary>
     /// The restrictions each restricted record carries (roadmap 1.3). Written only by the persistence layer, in the
@@ -204,6 +399,10 @@ public interface IApplicationDbContext
     IQueryable<JuvenileOnlyNameRecord> JuvenileOnlyNameRecords => Enumerable.Empty<JuvenileOnlyNameRecord>().AsQueryable();
 
     DbSet<PicklistItem> PicklistItems { get; }
+    /// <summary>The picklists a region publishes (roadmap 3.11, D31), read through <c>RegionPicklists</c>: an agency's own list is its <see cref="PicklistItems"/>.</summary>
+    DbSet<JurisdictionPicklist> JurisdictionPicklists { get; }
+    /// <summary>What a region's list last gave each agency's item, and the agency's own that a lock put aside.</summary>
+    DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies { get; }
     DbSet<PicklistSetting> PicklistSettings { get; }
 
     // ---- Report facts (roadmap 1.21, D33 and D34) ----
@@ -219,16 +418,29 @@ public interface IApplicationDbContext
     DbSet<Reports.Facts.ViolationFact> ViolationFacts => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ClearanceFact> ClearanceFacts => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.CaseFact> CaseFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ReportFactArea> ReportFactAreas => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ReportFactsQueueEntry> ReportFactsQueue => throw new NotSupportedException("This context has no report facts.");
     DbSet<Reports.Facts.ReportFactsState> ReportFactsStates => throw new NotSupportedException("This context has no report facts.");
 
     /// <summary>
     /// Copies every column of <paramref name="source"/> (an untracked row) onto <paramref name="target"/> (a tracked row
     /// with the same key), so the save updates only the columns that differ. The report facts replace a record's rows
-    /// this way, in place, in the save that writes them.
+    /// this way, in place, in the save that writes them, and so does the read-model rebuild.
     /// </summary>
-    void CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class =>
+    /// <returns>Whether any column differs, so that the save will write the row.</returns>
+    bool CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class =>
         throw new NotSupportedException("This context cannot copy values.");
+
+    /// <summary>
+    /// Saves, in a transaction of its own, what <paramref name="stage"/> stages of these reports' areas (roadmap 1.12, D19). Until it ends, a
+    /// save that moves one of them waits to write its areas, and nothing removes one. What <paramref name="stage"/> reads is therefore what
+    /// stands, whichever of the two came first.
+    /// </summary>
+    /// <param name="stage">Given those of the reports that are there and that no court order holds: one it keeps is left out as one it removes.</param>
+    Task SaveReportAreasAsync(
+        IReadOnlyCollection<(string OwnerType, Guid OwnerId)> reports,
+        Func<IReadOnlyCollection<(string OwnerType, Guid OwnerId)>, CancellationToken, Task> stage, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This context has no area layers.");
 
     /// <summary>Stops tracking every entity this context holds: a long-running worker's context between its steps.</summary>
     void DetachAllTracked() => throw new NotSupportedException("This context cannot detach everything.");

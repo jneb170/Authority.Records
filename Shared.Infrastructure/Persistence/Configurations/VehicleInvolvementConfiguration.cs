@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -42,25 +41,7 @@ internal sealed class VehicleInvolvementConfiguration : IEntityTypeConfiguration
         builder.HasIndex(x => new { x.OwnerType, x.OwnerId, x.VehicleId });
 
         // The report's copy of the vehicle, in the involvement's own row (Snapshot_* columns).
-        builder.OwnsOne(x => x.Snapshot, s =>
-        {
-            s.Property(p => p.VinState).HasMaxLength(10);
-            s.Property(p => p.Vin).HasMaxLength(VehicleNumbers.VinMaxLength);
-            s.Property(p => p.VinWarnings).HasMaxLength(Vehicle.VinWarningsMaxLength);
-            s.Property(p => p.MakeCode).HasMaxLength(Vehicle.CodeMaxLength);
-            s.Property(p => p.ModelCode).HasMaxLength(Vehicle.ModelCodeMaxLength);
-            s.Property(p => p.Model).HasMaxLength(Vehicle.ModelMaxLength);
-            s.Property(p => p.StyleCode).HasMaxLength(Vehicle.CodeMaxLength);
-            s.Property(p => p.PrimaryColorCode).HasMaxLength(Vehicle.CodeMaxLength);
-            s.Property(p => p.SecondaryColorCode).HasMaxLength(Vehicle.CodeMaxLength);
-            s.Property(p => p.VehicleTypeCode).HasMaxLength(Vehicle.CodeMaxLength);
-            s.Property(p => p.OwnerAppliedNumber).HasMaxLength(Vehicle.OwnerAppliedNumberMaxLength);
-            s.Property(p => p.OwnerAppliedNumberAsMarked).HasMaxLength(Vehicle.OwnerAppliedNumberAsMarkedMaxLength);
-            s.Property(p => p.Features).HasMaxLength(Vehicle.FeaturesMaxLength);
-            s.Property(p => p.PlateNumber).HasMaxLength(VehicleNumbers.PlateMaxLength);
-            s.Property(p => p.PlateStateCode).HasMaxLength(VehiclePlate.CodeMaxLength);
-            s.Property(p => p.PlateTypeCode).HasMaxLength(VehiclePlate.CodeMaxLength);
-        });
+        builder.OwnsOne(x => x.Snapshot, s => s.ConfigureColumns());
         builder.Navigation(x => x.Snapshot).IsRequired(false);
     }
 }

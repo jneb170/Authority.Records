@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
@@ -96,7 +97,9 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     private async Task CreateDatabasesAsync()
     {
         await using var scope = Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+        var records = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await records.Database.EnsureCreatedAsync();
+        TestAuditTombstones.CreateFunction(records);
         await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
     }
 
@@ -107,6 +110,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Database.EnsureDeletedAsync();
         await db.Database.EnsureCreatedAsync();
+        TestAuditTombstones.CreateFunction(db);
     }
 
     /// <summary>
@@ -137,6 +141,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         services.AddSingleton<AuditChainSealer>();
         services.AddSingleton<AuditChainVerifier>();
         services.AddSingleton<AuditRetention>();
+        services.AddSingleton<IAuditTombstones, AuditTombstoner>();
         services.AddSingleton<AuditIdentifierKeyRing>();
         services.AddSingleton<AuditUserNameKeyRing>();
         services.AddSingleton<AuditCustodyKeyRing>();
@@ -310,6 +315,17 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         }
         await db.SaveChangesAsync();
         return ids;
+    }
+
+    /// <summary>Replaces content as the court order executor asks for it: in a transaction of the records context, committed after.</summary>
+    public async Task<IReadOnlyList<AuditTombstoneCount>> TombstoneAsync(AuditTombstoneRequest request)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var counts = await scope.ServiceProvider.GetRequiredService<IAuditTombstones>().ReplaceAsync(db, request, CancellationToken.None);
+        await transaction.CommitAsync();
+        return counts;
     }
 
     private static AuditLogReadModel ChangeRow(DateTime? at) => AuditLogReadModel.Create(

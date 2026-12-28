@@ -1,6 +1,11 @@
 @page "/super/jurisdictions/{JurisdictionId:guid}/admins"
 @attribute [Authorize(Policy = Permissions.SuperJurisdictions)]
 @using Microsoft.AspNetCore.Authorization
+@using MediatR
+@using Modules.Records.Application.Common.Exceptions
+@using Modules.Records.Application.Users.Commands.UnlockLockedOutAdministrator
+@using Modules.Records.Application.Users.Queries.GetLockedOutAdministrators
+@inject ISender Sender
 @inject IJurisdictionManagementService JurisdictionService
 @inject IUserManagementService UserService
 @inject NavigationManager Nav
@@ -23,12 +28,14 @@
 
 @if (_error is not null)
 {
-    <div class="alert alert-danger">@_error</div>
+    <div class="alert alert-danger" role="alert">@_error</div>
 }
+
+<PasswordNeeded @ref="_password" />
 
 @if (_successMessage is not null)
 {
-    <div class="alert alert-success">@_successMessage</div>
+    <div class="alert alert-success" role="status">@_successMessage</div>
 }
 
 @if (_showCreateForm)
@@ -55,10 +62,49 @@
                 </div>
             </div>
             <div class="mt-3">
-                <button class="btn btn-success btn-sm me-2" @onclick="CreateAdminAsync"><i class="bi bi-floppy-fill me-1"></i>Create Admin</button>
+                <button class="btn btn-success btn-sm me-2" @onclick="() => _password.RunAsync(CreateAdminAsync)"><i class="bi bi-floppy-fill me-1"></i>Create Admin</button>
                 <button class="btn btn-secondary btn-sm" @onclick="CancelCreate">Cancel</button>
             </div>
         </div>
+    </div>
+}
+
+@if (_lockedError is not null)
+{
+    <div class="alert alert-warning" role="alert">@_lockedError</div>
+}
+else if (_locked.Count > 0)
+{
+    @* The administrators of the jurisdiction and its agencies whom wrong passwords or codes locked (roadmap 1.5): Super unlocks only one
+       nobody else can. By any role that lets them manage users, so somebody here may not be in the table below. *@
+    <div class="card mb-3" id="jurisdiction-admins-locked">
+        <div class="card-header">Locked out after too many wrong passwords or codes</div>
+        @* Rows that wrap, not a table: on a phone a table puts the button past the edge of the screen. *@
+        <ul class="list-group list-group-flush">
+            @foreach (var u in _locked)
+            {
+                <li @key="u.UserId" class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <div class="fw-semibold">@u.Name</div>
+                        <div class="text-break">@u.Email</div>
+                        <div class="text-muted">@(u.HasHomeAgency ? string.Join(", ", u.Agencies) : "Whole jurisdiction")</div>
+                        @if (u.TemporaryPasswordExpired)
+                        {
+                            <div>Their temporary password has run out, so unlocking alone does not let them sign in.</div>
+                        }
+                    </div>
+                    @if (u.CanUnlock)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" aria-label="Unlock @u.Name" disabled="@_busy"
+                                @onclick="() => _unlockTarget = u">Unlock</button>
+                    }
+                    else
+                    {
+                        <span class="text-muted">Another administrator can unlock them on the Users page.</span>
+                    }
+                </li>
+            }
+        </ul>
     </div>
 }
 
@@ -102,8 +148,17 @@ else
     <ConfirmDialog Visible="_showRemoveConfirm"
                    Title="Remove Admin Role"
                    Message="@($"Remove Admin role from {_removeTarget.FullName}?")"
-                   OnConfirm="ExecuteRemoveAsync"
+                   OnConfirm="() => _password.RunAsync(ExecuteRemoveAsync)"
                    OnCancel="() => _showRemoveConfirm = false" />
+}
+
+@if (_unlockTarget is not null)
+{
+    <ConfirmDialog Visible="true"
+                   Title="Unlock Account"
+                   Message="@($"Unlock {_unlockTarget.Name}? Be sure who is asking first: call them back on a number you already had. Their password and two-step sign-in stay as they are.")"
+                   OnConfirm="ConfirmUnlockAsync"
+                   OnCancel="() => _unlockTarget = null" />
 }
 
 @code {
@@ -114,6 +169,7 @@ else
     private string? _error;
     private string? _successMessage;
 
+    private PasswordNeeded _password = null!;
     private bool _showCreateForm;
     private string _newFirstName = string.Empty;
     private string _newLastName = string.Empty;
@@ -122,6 +178,11 @@ else
 
     private bool _showRemoveConfirm;
     private UserDto? _removeTarget;
+
+    private IReadOnlyList<LockedOutAdministratorDto> _locked = [];
+    private LockedOutAdministratorDto? _unlockTarget;
+    private string? _lockedError;
+    private bool _busy;
 
     protected override async Task OnInitializedAsync()
     {
@@ -134,12 +195,62 @@ else
         _error = null;
         var allUsers = await UserService.GetByJurisdictionAsync(JurisdictionId);
         _admins = allUsers.Where(u => u.Roles.Contains(RoleNames.Admin)).ToList();
+        // After every change too: an administrator made or taken away may be the one who could unlock another.
+        await LoadLockedAsync();
+    }
+
+    /// <summary>Who is locked out. That it could not be read is said, and the rest of the page still works.</summary>
+    private async Task LoadLockedAsync()
+    {
+        try
+        {
+            _locked = await Sender.Send(new GetLockedOutAdministratorsQuery(JurisdictionId));
+            _lockedError = null;
+        }
+        catch (Exception ex)
+        {
+            _lockedError = "Who is locked out could not be read. " + UiErrors.Describe(ex);
+        }
+    }
+
+    private async Task ConfirmUnlockAsync()
+    {
+        if (_unlockTarget is not { } target || _busy) return;
+        _unlockTarget = null;
+        _busy = true;
+        try
+        {
+            await _password.RunAsync(() => UnlockAsync(target));
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task UnlockAsync(LockedOutAdministratorDto target)
+    {
+        _error = _successMessage = null;
+        try
+        {
+            await Sender.Send(new UnlockLockedOutAdministratorCommand(target.UserId));
+            _successMessage = target.TemporaryPasswordExpired
+                ? $"{target.Name} is unlocked, but still can't sign in: their temporary password has run out."
+                : $"{target.Name} is unlocked and can sign in again, with the same password and two-step sign-in as before.";
+        }
+        catch (Exception ex) when (ex is not ReauthenticationRequiredException)
+        {
+            // Somebody else unlocked them meanwhile, or can now: the list is read again and says so.
+            _error = UiErrors.Describe(ex);
+        }
+        await LoadLockedAsync();
     }
 
     private void CancelCreate()
     {
         _showCreateForm = false;
         _newFirstName = _newLastName = _newEmail = _newPassword = string.Empty;
+        _password.Clear();
     }
 
     private async Task CreateAdminAsync()
@@ -187,7 +298,11 @@ else
             _error = string.Join(" ", result.Errors.Select(e => e.Description));
         else
         {
-            _successMessage = $"Admin role removed from {_removeTarget.FullName}.";
+            // Only Super can clear what somebody with no home agency kept for themselves (roadmap 3.11, D32).
+            _successMessage = $"Admin role removed from {_removeTarget.FullName}."
+                + (_removeTarget.PrimaryAgencyId == Guid.Empty
+                    ? " If they kept narrative templates of their own, you can delete them under Former administrators in the menu."
+                    : "");
             await LoadAdminsAsync();
         }
         _removeTarget = null;

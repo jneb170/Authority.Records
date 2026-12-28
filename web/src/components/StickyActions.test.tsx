@@ -47,7 +47,7 @@ describe('StickyActions', () => {
         <p>Nothing to save here.</p>
       </AppFrame>,
     );
-    expect(slot()).toBeEmptyDOMElement();
+    expect(slot().querySelectorAll(':scope > * > *')).toHaveLength(0);
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -84,7 +84,7 @@ describe('StickyActions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
     const add = await screen.findByRole('button', { name: 'Add' });
     expect(screen.getByRole('dialog', { name: 'Add a person' })).toContainElement(add);
-    expect(slot()).toBeEmptyDOMElement();
+    expect(slot().querySelectorAll(':scope > * > *')).toHaveLength(0);
   });
 });
 

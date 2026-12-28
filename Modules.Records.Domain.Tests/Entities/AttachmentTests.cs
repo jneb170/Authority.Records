@@ -249,4 +249,97 @@ public sealed class AttachmentTests
     [Fact]
     public void It_is_never_deleted_without_a_reason() =>
         Assert.Equal("attachment.delete", Assert.Throws<DomainException>(() => Create().SoftDelete(UserId)).Code);
+
+    [Fact]
+    public void An_incidents_or_a_cases_file_is_cleared_and_its_clearance_withdrawn_with_a_reason()
+    {
+        var clearer = Guid.NewGuid();
+        var at = new DateTime(2026, 12, 21, 15, 0, 0, DateTimeKind.Utc);
+        foreach (var ownerType in new[] { AttachmentOwnerTypes.Incident, AttachmentOwnerTypes.Case })
+        {
+            var attachment = Create(ownerType);
+            attachment.ClearDomainEvents();
+
+            attachment.ClearOfProtectedNames(clearer, at);
+
+            Assert.Equal((clearer, at), (attachment.ClearedOfProtectedNamesByUserId, attachment.ClearedOfProtectedNamesAtUtc));
+            var cleared = Assert.IsType<AttachmentClearedOfProtectedNamesDomainEvent>(Assert.Single(attachment.DomainEvents));
+            Assert.Equal((attachment.Id, ownerType, 3, clearer), (cleared.AttachmentId, cleared.OwnerType, cleared.Sequence, cleared.UserId));
+
+            attachment.ClearDomainEvents();
+            Assert.Equal("attachment.reason", Assert.Throws<DomainException>(() => attachment.WithdrawClearance("No", clearer)).Code);
+            attachment.WithdrawClearance("  It shows the victim's car.  ", clearer);
+
+            Assert.Null(attachment.ClearedOfProtectedNamesByUserId);
+            Assert.Null(attachment.ClearedOfProtectedNamesAtUtc);
+            var withdrawn = Assert.IsType<AttachmentClearanceWithdrawnDomainEvent>(Assert.Single(attachment.DomainEvents));
+            Assert.Equal("It shows the victim's car.", withdrawn.WithdrawnReason);
+            Assert.Equal("attachment.not-cleared", Assert.Throws<DomainException>(() => attachment.WithdrawClearance("Again, twice.", clearer)).Code);
+        }
+    }
+
+    [Theory]
+    [InlineData(AttachmentOwnerTypes.Name)]
+    [InlineData(AttachmentOwnerTypes.Arrest)]
+    [InlineData(AttachmentOwnerTypes.Citation)]
+    [InlineData(AttachmentOwnerTypes.Location)]
+    [InlineData(AttachmentOwnerTypes.Property)]
+    [InlineData(AttachmentOwnerTypes.Vehicle)]
+    public void Only_an_incidents_or_a_cases_file_is_cleared(string ownerType)
+    {
+        var attachment = Create(ownerType);
+
+        var refused = Assert.Throws<DomainException>(() => attachment.ClearOfProtectedNames(UserId, DateTime.UtcNow));
+
+        Assert.Equal(Attachment.ClearOwnerCode, refused.Code);
+        Assert.Null(attachment.ClearedOfProtectedNamesAtUtc);
+    }
+
+    [Fact]
+    public void A_removed_file_is_not_cleared()
+    {
+        var attachment = Create();
+        attachment.Remove("Wrong incident entirely.", UserId);
+
+        Assert.Equal("attachment.removed", Assert.Throws<DomainException>(() => attachment.ClearOfProtectedNames(UserId, DateTime.UtcNow)).Code);
+    }
+
+    [Fact]
+    public void A_names_file_moves_to_another_name_keeping_its_old_reference()
+    {
+        var attachment = Create(AttachmentOwnerTypes.Name, sequence: 2);
+        attachment.ClearDomainEvents();
+        var survivor = Guid.NewGuid();
+        var mergeId = Guid.NewGuid();
+
+        attachment.MoveToName(survivor, 5, mergeId, UserId);
+
+        Assert.Equal((survivor, 5, "NAME-A5", "NAME-A2"), (attachment.OwnerId, attachment.Sequence, attachment.Reference, attachment.PreviousReference));
+        var moved = Assert.IsType<AttachmentMovedDomainEvent>(Assert.Single(attachment.DomainEvents));
+        Assert.Equal((survivor, 5, IncidentId, 2, mergeId), (moved.OwnerId, moved.Sequence, moved.PreviousOwnerId, moved.PreviousSequence, moved.MergeId));
+
+        // Back under the reference it had, by the merge's undoing.
+        attachment.MoveToName(IncidentId, 2, mergeId, UserId);
+        Assert.Equal((IncidentId, "NAME-A2", "NAME-A5"), (attachment.OwnerId, attachment.Reference, attachment.PreviousReference));
+
+        Assert.Equal("attachment.move", Assert.Throws<DomainException>(() => Create().MoveToName(survivor, 1, mergeId, UserId)).Code);
+    }
+
+    [Fact]
+    public void A_new_title_or_description_withdraws_a_clearance_and_a_new_type_or_time_does_not()
+    {
+        var attachment = Create(AttachmentOwnerTypes.Incident);
+        attachment.ClearOfProtectedNames(UserId, DateTime.UtcNow);
+        attachment.ClearDomainEvents();
+
+        attachment.UpdateDetails(new AttachmentDetails("Receipt", attachment.Title, attachment.Description, null), UserId);
+        Assert.NotNull(attachment.ClearedOfProtectedNamesAtUtc);
+        Assert.IsType<AttachmentDetailsChangedDomainEvent>(Assert.Single(attachment.DomainEvents));
+
+        attachment.UpdateDetails(new AttachmentDetails("Receipt", "Named in the title", attachment.Description, null), UserId);
+        Assert.Null(attachment.ClearedOfProtectedNamesAtUtc);
+        Assert.Null(attachment.ClearedOfProtectedNamesByUserId);
+        var withdrawn = Assert.IsType<AttachmentClearanceWithdrawnDomainEvent>(attachment.DomainEvents.Last());
+        Assert.Equal(Attachment.ClearanceWithdrawnByEditReason, withdrawn.WithdrawnReason);
+    }
 }

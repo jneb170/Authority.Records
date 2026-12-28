@@ -7,8 +7,8 @@ using Modules.Records.Domain.Common;
 namespace Shared.Infrastructure.Jurisdiction;
 
 /// <remarks>
-/// Scoped, so in a Blazor Server host it lives as long as the circuit, and several of the circuit's services call it
-/// at once (the layout's hotkeys and the page's Google Maps key). Each call therefore uses its own short-lived context
+/// Scoped, so in a Blazor Server host it lives as long as the circuit, and two parts of a page can ask it for the Google
+/// Maps key at once. Each call therefore uses its own short-lived context
 /// from <see cref="IApplicationDbContextFactory"/>: one context held for the scope was used by two calls at the same
 /// time, which PostgreSQL refuses ("A second operation was started on this context instance").
 /// </remarks>

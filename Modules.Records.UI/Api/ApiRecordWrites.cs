@@ -278,6 +278,7 @@ internal sealed record LockedRecord(LockableRecord Record, Guid Id, Func<Cancell
     {
         LockableRecord.PropertyItem => "property item",
         LockableRecord.ProtectionOrder => "protection order",
+        LockableRecord.FieldContact => "field contact",
         _ => Record.ToString().ToLowerInvariant(),
     };
 }

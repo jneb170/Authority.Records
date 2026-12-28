@@ -1,6 +1,6 @@
 // How an evidence item's place and people read on the screens. The server sends ids, names as they were recorded, a
 // location's path and an outside party's code; a party's name comes from the agency's picklist (`partyLabel`).
-import type { Endpoint, EvidenceItem, EvidenceListItem, EvidenceLocation, PicklistItem } from './api';
+import type { Endpoint, EvidenceItem, EvidenceListItem, EvidenceLocation, PicklistItem, TagOnlyItem } from './api';
 import { statusLabels } from './labels';
 
 export type PartyLabel = (code: string) => string;
@@ -27,11 +27,35 @@ export function endpointText(endpoint: Endpoint | null | undefined, partyLabel: 
 
 type Placed = Pick<
   EvidenceListItem,
-  'status' | 'locationPath' | 'holderUserId' | 'holderUserName' | 'holderPartyCode' | 'pendingReceiverUserId'
+  | 'tagOnly'
+  | 'status'
+  | 'disposedKind'
+  | 'locationPath'
+  | 'holderUserId'
+  | 'holderUserName'
+  | 'holderPartyCode'
+  | 'pendingReceiverUserId'
+  | 'pendingMissingEventId'
 >;
 
-/** Where the item is now, in a few words: a location's path, who has it, or what it waits for. */
-export function whereText(item: Placed, partyLabel: PartyLabel, meId?: string): string {
+/** Where an item told by its tag alone is: its shelf, or that it is on none, never why. */
+export const tagOnlyWhere = (item: { locationPath: string | null }) => item.locationPath ?? 'Not on a shelf';
+
+/**
+ * Where the item is now, in a few words: a location's path, who has it, or what it waits for; and that it was reported missing,
+ * while that waits for a second person. The list's CSV says the same (ExportEvidenceList.cs).
+ */
+export function whereText(
+  item: Placed | Pick<TagOnlyItem, 'tagOnly' | 'locationPath'>,
+  partyLabel: PartyLabel,
+  meId?: string,
+): string {
+  if (item.tagOnly) return tagOnlyWhere(item);
+  const where = placeText(item, partyLabel, meId);
+  return item.pendingMissingEventId ? `${where}; reported missing, not confirmed yet` : where;
+}
+
+function placeText(item: Placed, partyLabel: PartyLabel, meId?: string): string {
   const isMe = Boolean(meId) && item.holderUserId === meId;
   const holder = isMe ? 'you' : personText(item.holderUserName);
   switch (item.status) {
@@ -41,6 +65,9 @@ export function whereText(item: Placed, partyLabel: PartyLabel, meId?: string): 
         return item.pendingReceiverUserId === meId ? 'Handed to you to accept' : 'Handed to a custodian to accept';
       return item.holderUserId ? `Sent back to ${holder}` : 'Submitted';
     case 'InStorage':
+      // A destruction its witness has not confirmed: the agency still answers for the item, but nobody should look for it on its shelf.
+      if (item.disposedKind)
+        return `Recorded as destroyed from ${item.locationPath ?? 'storage'}, not confirmed by the witness yet`;
       return item.locationPath ?? 'In storage';
     case 'InTransit':
       return item.pendingReceiverUserId === meId && meId

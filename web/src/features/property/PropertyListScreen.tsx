@@ -18,6 +18,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList } from '../../lists/listSettings';
 import {
   PropertyPicklists,
   PropertySort,
@@ -37,6 +38,7 @@ import styles from './property.module.css';
 
 export function PropertyListScreen({ params }: { params: PropertyListParams }) {
   const navigate = useNavigate({ from: '/property' });
+  const { hidden } = useRecordList('property');
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data: page, error, isFetching } = useQuery(propertyListQuery(params));
@@ -180,6 +182,7 @@ export function PropertyListScreen({ params }: { params: PropertyListParams }) {
               <DataTable
                 label="Property items"
                 columns={columns}
+                hidden={hidden}
                 rows={page?.items ?? []}
                 rowKey={(p) => p.id}
                 rowHref={(p) => `/app/property/${p.id}`}
@@ -225,6 +228,7 @@ const columns: DataColumn<PropertyListItem>[] = [
   {
     id: 'description',
     header: 'Item',
+    width: 11,
     sortKey: PropertySort.description,
     isRowHeader: true,
     phone: 'title',
@@ -239,20 +243,23 @@ const columns: DataColumn<PropertyListItem>[] = [
   {
     id: 'recordNumber',
     header: 'Record #',
+    width: 5.5,
     sortKey: PropertySort.recordNumber,
     cell: (p) => <span className={styles.mono}>{p.recordNumber}</span>,
   },
-  { id: 'make', header: 'Make', sortKey: PropertySort.make, cell: (p) => p.make || '—' },
-  { id: 'model', header: 'Model', cell: (p) => p.model || '—' },
+  { id: 'make', header: 'Make', width: 5, sortKey: PropertySort.make, cell: (p) => p.make || '—' },
+  { id: 'model', header: 'Model', width: 7, cell: (p) => p.model || '—' },
   {
     id: 'serial',
     header: 'Serial number',
+    width: 8,
     phoneLabel: 'Serial',
     cell: (p) => <span className={styles.mono}>{serialText(p)}</span>,
   },
   {
     id: 'lock',
     header: 'Lock',
+    width: 5.5,
     cell: (p) => (p.isLocked ? <LockBadge isYou={false} /> : <span className={styles.muted}>Not locked</span>),
   },
 ];

@@ -121,7 +121,7 @@ public sealed partial class CaseManagementFlowTests
         await SetRequiredFieldsAsync(IncidentReportRequirements.None);
         var incident = await CreateDraftIncidentAsync();
         await Send(new OpenIncidentCommand(incident.Id));
-        await SetRequiredFieldsAsync(IncidentReportRequirements.DefaultValue);
+        await SetRequiredFieldsAsync(string.Join(",", IncidentReportRequirements.Default));
 
         var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new CloseIncidentCommand(incident.Id)));
         Assert.Equal("incident.incomplete", ex.Code);
@@ -518,7 +518,7 @@ public sealed partial class CaseManagementFlowTests
     private async Task CompleteAsync(Guid incidentId, string narrative = "Rear door forced overnight.")
     {
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
-        var location = new Location(JurisdictionId, "2300 Park", "Plano");
+        var location = new LocationFactory().Create(JurisdictionId, "2300 Park", "Plano");
         await using (var db = CreateDb())
         {
             db.Locations.Add(location);

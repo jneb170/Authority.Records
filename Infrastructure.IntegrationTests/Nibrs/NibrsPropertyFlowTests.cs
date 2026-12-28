@@ -227,6 +227,13 @@ public sealed class NibrsPropertyFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         Assert.Equal(1, (await BackgroundContextAsync(incidentId)).LinkedRecordPropertyCount);
 
+        // A sealed arrest's is not, for anybody (3.3 D25): the finding would say that there is one. With the seal lifted it is again.
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId);
+        Assert.Equal(0, (await ContextAsync(incidentId)).LinkedRecordPropertyCount);
+        Assert.Equal(0, (await BackgroundContextAsync(incidentId)).LinkedRecordPropertyCount);
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId, sealedNow: false);
+        Assert.Equal(1, (await ContextAsync(incidentId)).LinkedRecordPropertyCount);
+
         // A deleted arrest's property is not counted.
         await using (var db = CreateDb())
             Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE Arrests SET IsDeleted = 1 WHERE Id = {0}", arrestId));

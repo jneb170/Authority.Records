@@ -22,6 +22,9 @@ using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Arrests.Queries.GetDeletedArrestsPage;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
 using Modules.Records.Application.Arrests.Review;
+using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Arrests.Tracking;
+using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -168,7 +171,51 @@ public static class ArrestApiEndpoints
                 + "The former holder's next save is refused and told who took the lock and why.");
 
         arrests.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
-            .WithSummary("The charges on the arrest");
+            .WithSummary("The charges on the arrest, in its own order")
+            .WithDescription("arrestLine is what the arrest says of the charge: its line (lineId names it in a save), place, counts, offense date and "
+                + "family violence answer. The same charge may stand on more than one line.");
+        arrests.MapGet("/{id:guid}/tracking", GetTrackingAsync).Produces<ArrestTrackingDto>()
+            .WithSummary("The arrest's booking number, state tracking number (TRN), state ID number (SID) and each charge's number (TRS)")
+            .WithDescription("labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other "
+                + "arrests you may see with the same state tracking number: one arrest has one, so it is worth a look. saidByOthers is what connected systems, "
+                + "such as the jail's, say of the arrest, each with its source: it is never copied into the arrest's own numbers.");
+        arrests.MapGet("/{id:guid}/sending", GetSendingAsync).Produces<ArrestSendingDto>()
+            .WithSummary("Where the agency's live rules send the arrest, and what stands in the way")
+            .WithDescription("One entry for each connected system, such as a jail's, that a live rule sends arrests such as this one to: it Goes (and goes again when "
+                + "it changes), Waits for what needs lists, or is HeldBack for reasons. Empty when no rule is for it: nothing is connected, or the person was not "
+                + "taken to a jail. It states the rules, never what became of this arrest: whether it was sent, waits or failed is not told here. "
+                + "courtOrdersLeftOut is true, on every arrest, for a reader to whom an order can hold one back without this saying so. stopped: nothing goes to that "
+                + "system now, whatever the record.");
+        arrests.MapPut("/{id:guid}/tracking", SaveTrackingAsync).Produces<ArrestTrackingDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record the arrest's booking and state numbers (needs no lock, and changes no approval)")
+            .WithDescription("The numbers come from the jail or the Livescan station, often after the report is approved or closed, so they are not "
+                + "part of the report: any arrest but an archived one takes them. Needs arrest.write. Refusals are 422s: arrest.tracking.number, "
+                + "arrest.tracking.state-id, arrest.tracking.booking-number, arrest.tracking.suffix, arrest.tracking.suffix-count, "
+                + "arrest.tracking.suffix-twice and arrest.tracking.archived.");
+        arrests.MapGet("/{id:guid}/custody", GetCustodyAsync).Produces<ArrestCustodyDto>()
+            .WithSummary("Where the arrested person went, the jail, the magistrate and the release, and the clocks that run from the arrest")
+            .WithDescription("answers holds the answers to choose from, each with the fields asked under it; alwaysAsked those asked under every one. "
+                + "Times are the clock in the arrest's own zone (timeZoneId) with its instant. clocks holds the magistrate's clock and, for an "
+                + "arrest without a warrant where the agency sets a release limit, the release clock, worked out now: a client counts on from "
+                + "dueAt.atUtc. law cites the agency's own state's law, and only where it is on file. There are none for a person cited, let go or "
+                + "turned over, for a juvenile, or for an arrest of more than seven days ago that nobody has answered for. The arrest of a person "
+                + "taken into custody as a juvenile has other answers and fields, and juvenile: what only a juvenile's record has, the choices for "
+                + "it, and the juvenile's own clocks (the processing office, the parent told, the referral). juvenile is null for any other arrest, but "
+                + "where parts of a juvenile's are still recorded on it: then applies is false, and they can be read and cleared. "
+                + "juvenile.namesWithheld says that relatives' names are recorded and kept from you. juvenile.victimWithheldIn names the texts "
+                + "shown with a pseudonym in place of a victim's details, since you may not see those: they are sent back as shown.");
+        arrests.MapPut("/{id:guid}/custody", SaveCustodyAsync).Produces<ArrestCustodyDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record what became of the arrested person (needs no lock, and changes no approval)")
+            .WithDescription("Known hours after the report and from the jail, so it is not part of the report: any arrest but an archived one takes it. "
+                + "Every field is sent, and one left out is cleared; no answer clears the whole record. Needs arrest.write. Refusals are 422s named "
+                + "for the field: arrest.custody.answer, .facility, .place, .booked-at, .medical-release-at, .magistrate-at, .magistrate-name, "
+                + ".probable-cause-at, .released-at, .release-method, .country, .consular-rights-at, .consulate-told-at, and arrest.custody.archived; "
+                + "for a juvenile also .released-to-name, .released-to-relation, .return-promised, .juvenile-facility, .processing-office, "
+                + ".processing-in-at, .processing-out-at, .parent-name, .parent-relation, .parent-told-at, .parent-note, .court-office-told-at, "
+                + ".statement-warned-at, .statement-warned-by, .case-handling and .case-handled-at. juvenile is sent whole as the rest is, but left "
+                + "out it stays as recorded, less what the new answer no longer asks. A text juvenile.victimWithheldIn names is sent back as shown and "
+                + "stays as recorded: any other is a 400 on its field. "
+                + "A time that happens twice or never when the clocks change is a 400 on its field, answered with its choice, as arrestedAt is.");
         arrests.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentArrestLinkDto>>()
             .WithSummary("The incidents the arrest is linked to")
             .WithDescription("Refused (403) when your roles cannot read incidents, or the agency switched incidents off: "
@@ -198,7 +245,12 @@ public static class ArrestApiEndpoints
             parameters.Sort ?? ArrestListSortFields.RecordNumber,
             parameters.Descending ?? true,
             parameters.Page ?? 1,
-            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+            parameters.PageSize ?? ListPaging.DefaultPageSize,
+            parameters.StopDataMissing ?? false,
+            parameters.TrackingMissing ?? false,
+            parameters.MagistrateDue ?? false,
+            parameters.PastCustodyLimit ?? false,
+            parameters.JuvenileDue ?? false), ct);
         return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
     }
 
@@ -375,6 +427,30 @@ public static class ArrestApiEndpoints
             ? ApiProblems.NotFound("arrest")
             : TypedResults.Ok(await sender.Send(new GetChargesByArrestQuery(id), ct));
 
+    private static async Task<IResult> GetTrackingAsync(Guid id, ISender sender, CancellationToken ct) =>
+        // The arrest first, as for its charges: opening a sealed or juvenile one is audited as such, and so is being refused it.
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null || await sender.Send(new GetArrestTrackingQuery(id), ct) is not { } numbers
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(numbers);
+
+    private static async Task<IResult> GetSendingAsync(Guid id, ISender sender, CancellationToken ct) =>
+        // The arrest first, as for its numbers.
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null || await sender.Send(new GetArrestSendingQuery(id), ct) is not { } sending
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(sending);
+
+    private static Task<IResult> SaveTrackingAsync(Guid id, ArrestTrackingRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(request.ToCommand(id), Locked(id, sender), c => sender.Send(new GetArrestTrackingQuery(id), c), sender, users, user, ct);
+
+    private static async Task<IResult> GetCustodyAsync(Guid id, ISender sender, CancellationToken ct) =>
+        // The arrest first, as for its numbers.
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null || await sender.Send(new GetArrestCustodyQuery(id), ct) is not { } custody
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(custody);
+
+    private static Task<IResult> SaveCustodyAsync(Guid id, ArrestCustodyRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(request.ToCommand(id), Locked(id, sender), c => sender.Send(new GetArrestCustodyQuery(id), c), sender, users, user, ct);
+
     private static async Task<IResult> ListIncidentsAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is null
             ? ApiProblems.NotFound("arrest")
@@ -388,7 +464,7 @@ public static class ArrestApiEndpoints
     private static async Task<IResult> AddNarrativeAsync(Guid id, CreateRecordNarrativeRequest request, ISender sender, CancellationToken ct)
     {
         var recordNumber = await sender.Send(new CreateNarrativeCommand(
-            NarrativeOwnerTypes.Arrest, id, request.Title ?? string.Empty, request.Content ?? string.Empty), ct);
+            NarrativeOwnerTypes.Arrest, id, request.Title ?? string.Empty, request.Content ?? string.Empty, KindId: request.KindId), ct);
 
         var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, id), ct));
         return narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative
@@ -420,6 +496,18 @@ public static class ArrestApiEndpoints
 /// <param name="Sort">One of <see cref="ArrestListSortFields"/>: num (the default), arrestnum, suspect, arrestedat, status.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="StopDataMissing">Only those from a motor vehicle stop with no stop data recorded; none in an agency that records none here.
+/// Not asked of deleted arrests.</param>
+/// <param name="TrackingMissing">Only those that lack the state tracking number their charges need; none in an agency that sets no days to
+/// report an arrest. Not asked of deleted arrests.</param>
+/// <param name="MagistrateDue">Only those of a person still held (or, for seven days, of whom nobody has said where they went) whom no
+/// magistrate has seen, within the agency's warning hours of its limit or past it; none in an agency that sets no limit. Not asked of
+/// deleted arrests.</param>
+/// <param name="PastCustodyLimit">Only those of such a person past the magistrate limit, or past a release limit with no finding of probable
+/// cause, and those of a juvenile past the limit for the processing office; none in an agency that sets no limit. Not asked of deleted
+/// arrests.</param>
+/// <param name="JuvenileDue">Only those of a juvenile that need someone: near the end of their time in the processing office or past it, no
+/// parent told in the agency's time, or near the day by which the case is referred or past it. Not asked of deleted arrests.</param>
 public sealed record ArrestListParameters(
     string? SuspectContains = null,
     DateOnly? ArrestedFrom = null,
@@ -428,4 +516,9 @@ public sealed record ArrestListParameters(
     string? Sort = null,
     bool? Descending = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    bool? StopDataMissing = null,
+    bool? TrackingMissing = null,
+    bool? MagistrateDue = null,
+    bool? PastCustodyLimit = null,
+    bool? JuvenileDue = null);

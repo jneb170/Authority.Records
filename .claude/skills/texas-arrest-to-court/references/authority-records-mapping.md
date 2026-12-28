@@ -19,21 +19,24 @@ relying on them. The proposals are not built.
 | Area | Code | State |
 |---|---|---|
 | Charge catalog | `Charge` aggregate (`Modules.Records.Domain/Entities/Charge.cs`): legacy `OffenseName`, `UcrCategory`, `NibrsGroup`, `CrimeAgainst`, `UcrCode`, `ChargeLevel`, `StateClass`, plus (2026-11-22) `OffenseLevel` (capital to Class C, from the DPS L/D codes), `StatuteCode`, `StatuteCitation`, `DpsOffenseCode`, `EffectiveFrom`/`EffectiveTo`, `DpsListVersion`, and NIBRS mapping fields: `NibrsMappingKind`, `NibrsCandidateCodes` and `NibrsMappingText`. Every row also records `State`, the state whose law it follows (2026-11-25): the seed's state, Texas for DPS rows, or the agency's state for a row an administrator adds. Pickers and the link handlers offer only the agency's own state's rows, and outside Texas a row may carry only `FelonyUnspecified` or `MisdemeanorUnspecified`. Agency-defined rows seeded from `Documents/charges.tx.json`; DPS rows imported from `Documents/dps/v20offensecodes.xls` by `ImportDpsOffenseCodesCommand`, with NIBRS codes from `Documents/dps/txucroffensecodetable.xlsx` by `ImportDpsNibrsMappingCommand` (Admin > Charges > Import DPS files; the demo imports both on startup) | Statute, degree, DPS code and effective dates done. DPS rows are read-only and versioned (closed, never edited). Pickers filter by the record's offense date. NIBRS mapping done; rows with several candidate codes leave the choice to the incident's offense entry, and agencies cannot yet override a DPS row's mapping (needed for `LAD` Class C rows). Still missing: a source attribute beyond "DPS or agency", fine-only flag separate from level, cite-and-release policy list |
-| Arrest | `Arrest`: `NameId`, `ArrestedAt`, `ArrestNum`, `ArrestTypeId`, `PrimaryIncidentId`, `LocationId`, `IsFinalized`; `ArrestNameSnapshot` with identifiers and descriptors as of arrest; `ArrestChargeLink` (arrest, charge, who linked, when) | No magistration, bail, custody, warrant, tracking number or state ID fields. The charge link carries no instance facts (offense date, counts, family violence, suffix) |
+| Arrest | `Arrest`: `NameId`, `ArrestedAt`, `ArrestNum`, `ArrestTypeId`, `PrimaryIncidentId`, `LocationId`, `IsFinalized`; `ArrestNameSnapshot` with identifiers and descriptors as of arrest; `ArrestChargeLink` (arrest, charge, who linked, when, and since 2026-12-22 its place, counts, offense date and family violence); `ArrestTracking` beside it (booking number, TRN, SID, and a TRS for each count of a charge line); `ArrestsLackingNumber` says which arrests lack a TRN the state is to be sent, by the `ArrestReportDays` setting; since 2026-12-23 `ArrestCustody` beside it (where the person went, jail, booked, medical release, magistrate, probable cause found, release, affidavit written, foreign national and consulate) with the 24 and 48 hour clocks (`ArrestCustodyClocks`, `ArrestsHeld`) by the agency's settings, and for a juvenile the answers, parts and clocks of their own (`JuvenileCustody`, `JuvenileCustodyClocks`) | No bail or warrant fields, no 17.033(c) postponement. A charge line has no attempt or conspiracy code, warrant reference or status |
 | Citation | `Citation` with `CourtId`, `IssueDate`, `IsIssued`; `CitationOffenseDetails` (violation section, speed and zone, court appearance date and location, signatures, bond notes); `CitationTexasDetails`; `CitationVehicle`; `CitationViolationFlag`; a Texas citation PDF | The richest of the three. Since issue #124 `Citation.Issue` refuses until the elements in `CitationIssueRequirements` are present (name and address, offense, date/time/place, officer, court and court address, appearance after the issue time), plus the agency's `CitationIssueRequiredFields` (default: statute and section, officer ID) and `CitationMinimumDaysToAppearance` (default 10); the PDF marks drafts "not valid". `CitationOffenseDetails.DefendantDemandedEarlierHearing` records that the defendant demanded an earlier hearing (Transp. Code 543.006(a)): where the state profile has that exception (Texas), the appearance is then not held to the minimum days, on issue or in the issued-citation warning, and only has to be after the issue time; elsewhere the page does not offer it and the server does not keep it. The Texas PDF prints the art. 14.06(b)(4) notice (agency wording via `CitationFineAlternativesNotice`, default citing art. 45A.252) and the (5) admonishment word for word (#196). Other required notices (the TMCEC checklist) have not been reconciled |
-| Person | `Name.DateOfBirth`; snapshots copy it | No juvenile determination anywhere; nothing in the domain mentions juveniles |
-| Mugshots | `Mugshot`, `MugshotLink` | No gate for juveniles |
+| Person | `Name.DateOfBirth`; snapshots copy it | `JuvenileRule` (`RecordRestrictions.cs`) decides who is a juvenile for the conduct (the restriction, by `AdultCriminalAge`) and who was taken into custody as one (`IsInCustodyAsOne`) |
+| Mugshots | `Mugshot`, `MugshotLink` | No recorded basis is asked for a juvenile's |
 
 ## Gaps
 
 In order of how much they block a Texas agency:
 
 1. The charge catalog cannot express a Texas charge (statute, degree, DPS code).
-2. Arrest charges cannot carry the facts state reporting and the prosecutor need.
-3. No tracking number or state ID number on an arrest.
-4. No juvenile workflow or restriction.
-5. No record of magistration, bail or release, so the agency cannot show it met its
-   deadlines.
+2. (Built 2026-12-22, but for attempt or conspiracy: `Documents/specs/arrest-to-court.md`.) Arrest charges
+   cannot carry the facts state reporting and the prosecutor need.
+3. (Built 2026-12-22.) No tracking number or state ID number on an arrest.
+4. (Built: the restriction with roadmap 1.3; the custody record and its screens on 2026-12-23: `Documents/specs/juvenile-custody.md`.)
+   No juvenile workflow or restriction. Still missing: destruction under 58.001(c), the school notice (CCP 15.27), the basis for
+   photographs and fingerprints.
+5. (Built 2026-12-23, but for bail: `Documents/specs/arrest-to-court.md`, PRs 3 and 4.) No record of magistration,
+   bail or release, so the agency cannot show it met its deadlines.
 6. Printed citation notices unverified against current law.
 
 ## Charge catalog redesign
@@ -90,8 +93,9 @@ catalog row needs"). Migration approach:
   seed now has 55 rows, one of them retired. It runs once on an empty catalog in the demo; an agency seeded
   earlier gets the change only when the seed is run again (a demo reset; the Test Data page's Seed button went with classic A3).
 - **Pickers search by literal, statute citation and code,** show the level, and hide
-  rows not effective on the offense date. For a picker the search lists the rows that cite
-  a statute first (Admin > Charges keeps the order by name: `SearchChargesQuery.StatuteFirst`),
+  rows not effective on the offense date. For a picker the search also reads shorthand and a value and
+  orders by the agency's use (`Documents/specs/charge-search.md`); rows that cite a statute come before those that
+  cite none only where nothing else parts them (Admin > Charges keeps the order by name: `SearchChargesQuery.StatuteFirst`),
   and the picker (React `ChargePicker`; the classic `ChargeSearchModal` went in classic retirement B11b) say "no statute" on a
   row that cites none: one with no section, such as the seed's generic "Burglary" (Felony,
   degree per statute) or an agency row typed without one, or a DPS generic Class C code,
@@ -124,7 +128,7 @@ Per arrest charge, turning `ArrestChargeLink` into a real charge instance: offen
 counts, family violence flag, attempt or conspiracy, tracking suffix (TRS), warrant
 reference, and status (filed, accepted, declined, disposed) once case filing exists.
 
-Guidance:
+Guidance (built in arrest to court PRs 1 and 3 but for bail, the emergency protective order and the jail observations):
 
 - Group magistration, bail and release as an owned "custody" section or child entity so
   the arrest aggregate does not become a flat list of thirty nullable columns.
@@ -138,29 +142,30 @@ Guidance:
 
 ## Juvenile handling
 
+Guidance. Built on 2026-12-23 but for the third point and the "unknown" of the first
+(`Documents/specs/juvenile-custody.md`):
+
 - A domain service computes juvenile status from date of birth and offense date using
   configured ages. Unknown date of birth yields "unknown", which must be resolved before
   finalisation.
 - The arrest page switches to the juvenile variant: custody vocabulary, parent
   notification fields, processing office times, referral or release outcome.
 - Mugshot and fingerprint attachment requires a recorded basis.
-- The record gets the Juvenile restriction from `agency-structure-and-permissions`. That
-  model does not exist yet. Until it does, do not present the product as handling
-  juvenile records, and keep juvenile examples out of the public demo dataset.
+- The record gets the Juvenile restriction from `agency-structure-and-permissions` (built, roadmap 1.3).
 
 ## Settings, not constants
 
 Use the agency configuration mechanism that exists (`AgencyConfiguration`,
-`ConfigurationKeys`, the Admin Configurations page; jurisdiction-level rules in
-`JurisdictionConfiguration`). Candidates:
+`ConfigurationKeys`, `SettingsCatalog`, the Admin Configurations page; a value a region may
+hold declares the region layer, roadmap 3.11). Candidates:
 
 | Setting | Default to seed (check the tag in the reference file first) |
 |---|---|
 | Juvenile minimum and maximum age | 10 and 16 (verified 2026-11-22) |
 | Magistration warning and limit, hours from arrest | Agency choice below the limit, and 48 (verified 2026-11-22) |
 | Probable cause release thresholds, misdemeanor and felony | 24 and 48 hours (verified 2026-11-22) |
-| Juvenile processing office limit, hours | 6 (verified 2026-11-22) |
-| Juvenile referral window before destruction, days | 10 (verified 2026-11-22) |
+| Juvenile processing office limit, hours | 6 (verified 2026-11-22, again 2026-12-23). Built as `JuvenileProcessingHours` |
+| Juvenile referral window before destruction, days | 10 (verified 2026-11-22, again 2026-12-23). Built as `JuvenileReferralDays`, a reminder only |
 | Criminal history reporting threshold, days from arrest | 7 (verified 2026-11-22) |
 | In-custody filing warning, days | Prosecutor's intake rule |
 | Cite-and-release offense list | Empty until the agency sets policy |
@@ -174,7 +179,8 @@ State defaults belong in a Texas profile applied when a jurisdiction's state is 
 
 1. **Charge catalog attributes and DPS import** (done 2026-11-22, NIBRS mapping included). Unblocks everything else and improves
    the demo immediately: real statute citations and degrees.
-2. **Arrest charge instance facts,** then TRN, TRS and state ID with the reporting queue.
+2. **Arrest charge instance facts,** then TRN, TRS and state ID (built 2026-12-22, screens included), then
+   the reporting queue (1G.4).
 3. **Custody section** on the arrest with elapsed-time display from settings.
 4. **Citation notice reconciliation** against the current checklist; versioned notice
    texts.

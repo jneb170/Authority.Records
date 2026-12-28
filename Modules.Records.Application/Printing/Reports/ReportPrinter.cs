@@ -1,10 +1,12 @@
 using System.Globalization;
-using Microsoft.EntityFrameworkCore;
+using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
-using Modules.Records.Application.Configurations;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations;
+using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Printing.Commands;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -35,30 +37,62 @@ internal sealed class ReportPrinter(
     public StateProfile State { get; private set; } = StateProfile.Unknown;
     public PrintSettings Settings => _settings ?? throw new InvalidOperationException("Call LoadAsync first.");
 
+    /// <summary>Reads the agency's settings, once: a print of several records reads them for the first.</summary>
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
+        if (_settings is not null)
+            return;
         var agencyId = tenant.GetAgencyId();
         _settings = await PrintSettings.ReadAsync(db, directory, agencyId, cancellationToken);
         Zone = timeZones.GetTimeZone(agencyId);
-        var state = await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken);
-        AdultCriminalAge = state.AdultCriminalAge;
-        State = state.State;
-        var timeDisplay = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeDisplayFormat)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        _dateTimePattern = TimeDisplayFormats.DateTimePattern(timeDisplay);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        AdultCriminalAge = settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);
+        State = settings.State;
+        _dateTimePattern = TimeDisplayFormats.DateTimePattern(settings.Effective(ConfigurationKeys.TimeDisplayFormat));
     }
 
     /// <summary>
     /// The victims with a pseudonym in force on <paramref name="incidentIds"/> (roadmap 1.19 PR 6, D26), read to decide
     /// whatever the printer can read.
     /// </summary>
-    public async Task<PseudonymSubstitution> PseudonymsAsync(IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
+    /// <param name="asking"><inheritdoc cref="PrintPseudonyms.LoadAsync" path="/param[@name='asking']"/></param>
+    public async Task<PseudonymSubstitution> PseudonymsAsync(
+        IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken, IEnumerable<Guid?>? asking = null)
     {
         var ids = incidentIds.ToList();
-        return (await PrintPseudonyms.LoadAsync(db, ids, cancellationToken)).For(ids);
+        return (await PrintPseudonyms.LoadAsync(db, ids, cancellationToken, asking)).For(ids);
     }
+
+    /// <summary>
+    /// What was typed about a place is printed as recorded, whoever prints it: for a court order's return package, which gives the court the whole record. Any other
+    /// print gives a name there that its own report does not protect only to somebody whose screens show it (roadmap 1.12, 1.27).
+    /// </summary>
+    public bool PlacesAsRecorded { get; init; }
+
+    /// <summary>
+    /// The place a report names, as it prints it: the names its own incidents protect are replaced, and then the place is as the screens show it to whoever
+    /// prints (<see cref="PlaceWords"/>). Null when there is none, or none the printer may read.
+    /// </summary>
+    public async Task<string?> PlaceCellAsync(ISender sender, Guid? locationId, PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
+    {
+        if (locationId is not { } id || !Can(Permissions.LocationRead)
+            || await sender.Send(new GetLocationByIdQuery(id) { AsRecorded = true }, cancellationToken) is not { } place)
+            return null;
+        var recorded = PrintedPlace.Of(place);
+        var cell = pseudonyms.PlaceCell(id, recorded);
+        if (PlacesAsRecorded)
+            return cell;
+        var words = await ScreenPseudonyms.ForPlacesAsync(db, currentUser, [PlaceTyped.Of(place)], cancellationToken);
+        // The place's next name, given where the first is hidden from whoever prints, can be that of somebody the report protects.
+        return cell == recorded.Text ? pseudonyms.PlaceCell(id, PrintedPlace.Of(LocationAddressFormatter.Shown(place, words))) : words.Address(id, cell);
+    }
+
+    /// <summary>The addresses copied with a report's people, likewise: what is left of one after the names its own incidents protect are replaced.</summary>
+    /// <param name="copies">Each person and the address their copy holds.</param>
+    /// <returns>For a person and that address, what is printed of what is left of it.</returns>
+    public async Task<Func<Guid?, string?, string?, string?>> CopiedAddressesAsync(
+        IEnumerable<(Guid? NameId, string? Address)> copies, CancellationToken cancellationToken) =>
+        PlacesAsRecorded ? (_, _, left) => left : await ScreenPseudonyms.ForCopiedAddressesAsync(db, currentUser, copies, cancellationToken);
 
     /// <summary>
     /// The note a print carries when a victim's pseudonym replaced their name on it: the fixed line, then the agency's
@@ -100,6 +134,13 @@ internal sealed class ReportPrinter(
     {
         var instant = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
         return $"{TimeZoneInfo.ConvertTimeFromUtc(instant, Zone).ToString(_dateTimePattern, CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(Zone, instant)}";
+    }
+
+    /// <summary>As <see cref="Time"/>, with the zone's offset from UTC then as well, for a paper that has to stand by itself: "11/26/2026 10:15 CST (UTC-06:00)".</summary>
+    public string TimeWithOffset(DateTime utc)
+    {
+        var offset = Zone.GetUtcOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
+        return $"{Time(utc)} (UTC{(offset < TimeSpan.Zero ? '-' : '+')}{offset.ToString("hh\\:mm", CultureInfo.InvariantCulture)})";
     }
 
     /// <summary>A record's own local time (stored with its zone, #134), e.g. an incident's occurred time.</summary>
@@ -186,14 +227,28 @@ internal sealed class ReportPrinter(
         return reservation;
     }
 
+    /// <summary>Logs the print of one record's <paramref name="body"/> and hands it out with its header and output number.</summary>
+    public async Task<RecordReport> FinishAsync(RecordReportBody body, string? recipient, CancellationToken cancellationToken)
+    {
+        var outputType = body.OutputType ?? throw new InvalidOperationException($"A {body.RecordType} has no print of its own.");
+        var reservation = await LogAsync(outputType, body.RecordType, body.RecordId, body.RecordNumber,
+            body.Printed, recipient, cancellationToken);
+        var header = await HeaderAsync(reservation, recipient, body.ContainsJuvenile, cancellationToken,
+            restricted: await NondisclosureMarking.ForRecordAsync(db, body.RecordId, cancellationToken));
+        return new RecordReport(header, body.Title, body.RecordLabel, body.Watermark, body.Sections, body.NotIncluded) { AlsoNames = body.AlsoNames ?? [] };
+    }
+
     /// <summary>The page header and footer of a print logged under <paramref name="reservation"/>.</summary>
+    /// <param name="marking">The handling line in place of the agency's internal-copy marking: a return package is the court's.</param>
+    /// <param name="restricted">What the print says of a record under an order of nondisclosure that it holds (<see cref="NondisclosureMarking"/>), or null.</param>
     public async Task<ReportHeader> HeaderAsync(
-        RecordOutputLog.Reservation reservation, string? recipient, bool containsJuvenile, CancellationToken cancellationToken)
+        RecordOutputLog.Reservation reservation, string? recipient, bool containsJuvenile, CancellationToken cancellationToken,
+        string? marking = null, string? restricted = null)
     {
         var logo = await GetAgencyPrintLogoHandler.ReadAsync(db, storage, reservation.AgencyId, cancellationToken);
         var printedBy = await users.GetDisplayNameAsync(reservation.UserId, cancellationToken) ?? "Unknown user";
-        var marking = containsJuvenile ? $"{Settings.Marking} Contains juvenile information." : Settings.Marking;
-        return new ReportHeader(Settings.HeaderText, logo?.Content, marking, reservation.DisplayNumber, printedBy,
+        var line = NondisclosureMarking.After(marking ?? Settings.Marking, restricted);
+        return new ReportHeader(Settings.HeaderText, logo?.Content, containsJuvenile ? $"{line} Contains juvenile information." : line, reservation.DisplayNumber, printedBy,
             Time(reservation.AtUtc), string.IsNullOrWhiteSpace(recipient) ? null : recipient.Trim(), containsJuvenile);
     }
 

@@ -4,6 +4,8 @@ using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -38,7 +40,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.Matches(@"^P-\d{4}-000001$", report.Header.OutputNumber);
         Assert.Equal(PrintSections.Front, report.Sections[0].Code);
         Assert.Equal(
-            [PrintSections.Front, .. PrintSections.Incident],
+            // No family violence section: nobody answered it, and nothing on the report shows signs of any.
+            [PrintSections.Front, .. PrintSections.Incident.Where(s => s != PrintSections.FamilyViolence)],
             report.Sections.Select(s => s.Code));
         Assert.Empty(report.NotIncluded);
 
@@ -116,6 +119,31 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.Empty(await db.RecordOutputs.IgnoreQueryFilters().ToListAsync());
     }
 
+    /// <summary>Post-MVP item 12: the arrest print heads a narrative with its kind, and one with none as it always was.</summary>
+    [Fact]
+    public async Task An_arrest_print_heads_each_narrative_with_its_kind()
+    {
+        var nameId = await CreateNameAsync("Printkind", "Ada", new DateTime(1990, 6, 1));
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINTKIND", null);
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+        var kind = (await Send(new Modules.Records.Application.Picklists.Queries.GetPicklistItems.GetPicklistItemsQuery(PicklistTypes.NarrativeKind)))
+            .Single(i => i.Value == NarrativeKinds.ArrestNarrative).Id;
+        await Send(new Modules.Records.Application.Narratives.Commands.CreateNarrative.CreateNarrativeCommand(
+            NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest", "Taken into custody.", KindId: kind));
+        await Send(new Modules.Records.Application.Narratives.Commands.CreateNarrative.CreateNarrativeCommand(
+            NarrativeOwnerTypes.Arrest, arrest.Id, "Transport", "Taken to the county jail."));
+
+        var report = await Send(new PrintArrestReportCommand(arrest.Id, Sections: [PrintSections.Narratives]));
+
+        Assert.Equal(
+            ["Arrest narrative: Arrest", "Narrative: Transport"],
+            report.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks.OfType<ReportText>().Select(t => t.Heading));
+    }
+
     [Fact]
     public async Task An_arrest_of_a_juvenile_is_marked_by_the_linked_names_date_of_birth()
     {
@@ -137,6 +165,51 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.Contains(report.Sections.Single(s => s.Code == PrintSections.Photo).Blocks, b => b is ReportNote { Text: "No photo." });
         await using var check = CreateDb();
         Assert.Equal(RecordOutputs.ArrestReport, (await check.RecordOutputs.IgnoreQueryFilters().SingleAsync()).OutputType);
+    }
+
+    private const string NotForThePublic = "Not for release to the public.";
+
+    /// <summary>
+    /// 3.3 D15: a print of a record under an order of nondisclosure is for use inside the agency, and says so with the law the order
+    /// rests on, whether the record printed is the one under the order or one it shows. A reader the agency keeps such records from is
+    /// told nothing by the print of a record they may see.
+    /// </summary>
+    [Fact]
+    public async Task A_print_of_a_record_under_an_order_of_nondisclosure_says_it_is_not_for_the_public()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTND");
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        var arrest = new Arrest(JurisdictionId, AgencyA, await CreateNameAsync("Printorder", "Kay", new DateTime(1980, 6, 1)),
+            new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINTND", incidentId);
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incidentId, arrest.Id, UserA));
+            await db.SaveChangesAsync();
+        }
+        async Task<(string Incident, string Case, string Arrest)> MarkingsAsync() => (
+            (await Send(new PrintIncidentReportCommand(incidentId))).Header.Marking,
+            (await Send(new PrintCaseReportCommand(caseId))).Header.Marking,
+            (await Send(new PrintArrestReportCommand(arrest.Id))).Header.Marking);
+
+        var before = await MarkingsAsync();
+        Assert.DoesNotContain("order", before.Incident + before.Case + before.Arrest, StringComparison.OrdinalIgnoreCase);
+
+        // The arrest alone: its report and the case show it, so all three say so.
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, arrest.Id);
+        var law = CourtOrderKinds.FindAny(CourtOrderKinds.TexasNondisclosure)!.Authority;
+        var line = $"Under a court order restricting disclosure ({law}). {NotForThePublic}";
+        var after = await MarkingsAsync();
+        Assert.All(new[] { after.Incident, after.Case, after.Arrest }, m => Assert.EndsWith(line, m));
+        Assert.All(new[] { after.Incident, after.Case, after.Arrest }, m => Assert.StartsWith(ConfigurationKeys.PrintInternalCopyLine, m));
+
+        // Kept to the permission: the arrest is not on the report's print for a reader without it, and the print does not say why.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly));
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CaseRead));
+        var kept = await Send(new PrintIncidentReportCommand(incidentId));
+        Assert.DoesNotContain("order", kept.Header.Marking, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("AR-PRINTND", string.Join("\n", AllText(kept)));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new PrintArrestReportCommand(arrest.Id)));
     }
 
     [Fact]
@@ -178,15 +251,17 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         }
     }
 
-    [Fact]
-    public async Task A_linked_arrest_is_marked_juvenile_by_its_own_primary_incident_on_another_incidents_print()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_linked_arrest_is_marked_juvenile_by_any_incident_it_is_linked_to_on_another_incidents_print(bool earlierIsPrimary)
     {
-        // Seventeen (an adult in Texas) at the arrest and at the printed incident, sixteen at the arrest's own primary
-        // incident, an earlier one: the conduct that makes the person a child is that incident's.
+        // Seventeen (an adult in Texas) at the arrest and at the printed incident, sixteen at an earlier one the arrest is also
+        // linked to, its own primary incident or not: the conduct that makes the person a child is that incident's.
         var nameId = await CreateNameAsync("Printearlier", "Ned", DateTime.Today.AddYears(-17).AddDays(-20));
         var earlierId = await CreateIncidentAsync(number: "26-PRINTEARLY");
         var printedId = await CreateIncidentAsync(number: "26-PRINTLATER");
-        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, DateTime.Today.AddDays(-1).AddHours(9), "AR-PRINTEARLY", earlierId);
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, DateTime.Today.AddDays(-1).AddHours(9), "AR-PRINTEARLY", earlierIsPrimary ? earlierId : printedId);
         await using (var db = CreateDb())
         {
             var context = new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA);
@@ -199,7 +274,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
             db.Arrests.Add(arrest);
             await db.SaveChangesAsync();
         }
-        await Send(new Modules.Records.Application.Arrests.Commands.LinkArrestToIncident.LinkArrestToIncidentCommand(arrest.Id, printedId));
+        foreach (var id in new[] { printedId, earlierId })
+            await Send(new Modules.Records.Application.Arrests.Commands.LinkArrestToIncident.LinkArrestToIncidentCommand(arrest.Id, id));
 
         var report = await Send(new PrintIncidentReportCommand(printedId, Sections: [PrintSections.Persons, PrintSections.Links]));
 
@@ -457,7 +533,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
 
         var report = await Send(new PrintIncidentReportCommand(incidentId));
 
-        Assert.Equal([PrintSections.Front, PrintSections.Narratives], report.Sections.Select(s => s.Code));
+        // Attachments (roadmap 1.8 PR 7a) came after the setting was saved, so it prints until the agency leaves it out too.
+        Assert.Equal([PrintSections.Front, PrintSections.Narratives, PrintSections.Attachments], report.Sections.Select(s => s.Code));
     }
 
     [Fact]

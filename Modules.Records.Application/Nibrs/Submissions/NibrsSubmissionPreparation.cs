@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Review;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Incidents.Review;
 using Modules.Records.Application.Nibrs.Arrestees;
@@ -254,10 +255,13 @@ public static class NibrsSubmissionPreparation
                 _include.UnionWith(await NibrsDueReports.RejectedInAsync(db, _agencyId, earlier, cancellationToken));
 
             var pending = await NibrsDueReports.AwaitingOutcomeAsync(db, _agencyId, cancellationToken);
+            // A record a restored backup brought back against a court order (roadmap 1.20, D29): nothing about it is sent, a
+            // delete included, until somebody has dealt with it.
+            var ordered = await db.HeldForCourtOrder().Where(r => r.AgencyId == _agencyId).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
             var seen = new HashSet<(NibrsReportSourceKind, Guid)>();
             void Add(Candidate candidate)
             {
-                if (!pending.Contains((candidate.Kind, candidate.Id)) && seen.Add((candidate.Kind, candidate.Id)))
+                if (!pending.Contains((candidate.Kind, candidate.Id)) && !ordered.Contains(candidate.Id) && seen.Add((candidate.Kind, candidate.Id)))
                     _candidates.Add(candidate);
             }
 

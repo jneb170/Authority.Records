@@ -86,7 +86,7 @@ public sealed class ReadModelAuditTimestampTests
     [Fact]
     public void A_locations_row_shows_when_the_location_was_created_until_it_is_modified()
     {
-        var location = new Location(Guid.NewGuid(), "Main St", "Springfield", "123");
+        var location = new LocationFactory().Create(Guid.NewGuid(), "Main St", "Springfield", "123");
         Stamp(location, CreatedAt, modifiedAt: null);
 
         var row = LocationReadModel.From(location);

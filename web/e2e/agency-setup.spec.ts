@@ -5,7 +5,7 @@
 // Modules.Records.UI.Tests/Api/AgencySetupApiTests.cs.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { openAdministration, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 const defaults = {
   fields: [
@@ -64,8 +64,23 @@ const defaults = {
       suggestions: [],
     })),
   ],
+  fromRegion: [
+    {
+      key: 'MustCloseAllArrests',
+      title: 'Arrests closed before the incident',
+      value: 'Off',
+      lock: 'Fixed',
+      regionOnly: false,
+    },
+    { key: 'SessionAbsoluteLimitHours', title: 'Session limit (hours)', value: '10', lock: 'None', regionOnly: false },
+  ],
   applies: ['The state and time zone, and any clock or number format you chose that is not the default.'],
-  stillToAdd: ["The agency's first administrator: add them on the Users page."],
+  stillToAdd: ["The agency's first administrator: add them on the Users page.", 'Its rosters and beats.'],
+  administratorStillToAdd: "The agency's first administrator: add them on the Users page.",
+  administratorRoles: [
+    { name: 'Admin', displayName: 'Administrator' },
+    { name: 'RecordsClerk', displayName: 'Records Clerk' },
+  ],
 };
 
 /** Gives the signed-in visitor the setup permission and answers the setup routes; returns the bodies it was sent. */
@@ -91,6 +106,8 @@ async function asJurisdictionAdmin(page: Page): Promise<unknown[]> {
           settingsWritten: ['AgencyState', 'TimeZoneId', 'TimeDisplayFormat'],
           picklistsSeeded: ['Race', 'Sex', 'EyeColor'],
         },
+        administrator: { id: '22222222-2222-4222-8222-222222222222', temporaryPassword: 'Kestrel-49-Harbor' },
+        administratorNotCreated: null,
       },
     });
   });
@@ -102,6 +119,7 @@ test("an agency's administrator is not offered setup, and its address is not fou
   await signInAsAdmin(page);
   await page.goto('/app/');
   await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
+  await openAdministration(page);
   await expect(page.getByRole('link', { name: 'Set up an agency' })).toHaveCount(0);
   await page.goto('/app/agencies/setup');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
@@ -113,11 +131,12 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   await signInAsVisitor(page);
   const sent = await asJurisdictionAdmin(page);
   await page.reload();
+  await openAdministration(page);
   await page.getByRole('link', { name: 'Set up an agency' }).click();
 
   await expect(page.getByRole('heading', { level: 1, name: 'Set up an agency' })).toBeVisible();
   await expect(page).toHaveTitle('Set up an agency — Authority Records');
-  await expect(page.getByRole('heading', { name: 'Step 1 of 3: Agency' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Step 1 of 4: Agency' })).toBeVisible();
 
   // Next checks the step first.
   await page.getByRole('button', { name: 'Next' }).click();
@@ -126,7 +145,7 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   await page.getByRole('textbox', { name: /Agency name/ }).fill('North Plano PD');
   await page.getByRole('textbox', { name: /Agency code/ }).fill('npd');
   await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByRole('heading', { name: 'Step 2 of 3: Time and numbering' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Step 2 of 4: Time and numbering' })).toBeFocused();
 
   // The previews follow what is chosen and typed.
   await page.getByRole('button', { name: /Clock/ }).click();
@@ -136,12 +155,24 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   const year = new Date().getUTCFullYear();
   await expect(page.getByText(`The first number this year: INC-${year}-0001`)).toBeVisible();
 
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('heading', { name: 'Step 3 of 4: First administrator' })).toBeFocused();
+  await page.getByRole('textbox', { name: /First name/ }).fill('Dana');
+  await page.getByRole('textbox', { name: /Last name/ }).fill('Reyes');
+  await page.getByRole('textbox', { name: /E-mail address/ }).fill('dana@example.gov');
+  await page.getByText('Give other roles too').click();
+  await page.getByText('Records Clerk').click();
+
   // A double click on Next shows the review; its second click does not set the agency up.
   // (The second click's press leaves the focus on the button, so the heading is only checked as shown here.)
   await page.getByRole('button', { name: 'Next' }).dblclick();
-  await expect(page.getByRole('heading', { name: 'Step 3 of 3: Review and set up' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Step 4 of 4: Review and set up' })).toBeVisible();
   expect(sent).toEqual([]);
   await expect(page.getByText('INC-yyyy-xxxx')).toBeVisible();
+  const fromRegion = page.getByRole('region', { name: 'What it has from the region' });
+  await expect(fromRegion).toContainText(
+    'Arrests closed before the incident: Off (locked: the agency can’t choose its own)',
+  );
 
   // Leaving now asks first.
   await page.getByRole('link', { name: 'Names' }).first().click();
@@ -152,7 +183,10 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   await page.getByRole('button', { name: 'Set up the agency' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'North Plano PD (NPD) is set up' })).toBeFocused();
   await expect(page.getByText('Settings: State, Time zone, Clock.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Add the first administrator on the Users page' })).toBeVisible();
+  const password = page.getByRole('region', { name: 'Temporary password for Dana Reyes' });
+  await expect(password).toContainText('Kestrel-49-Harbor');
+  await expect(password).toContainText('The user must change it at first sign-in, within 7 days.');
+  await expect(page.getByRole('link', { name: 'Go to the Users page' })).toBeVisible();
   expect(sent).toEqual([
     {
       name: 'North Plano PD',
@@ -163,6 +197,12 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
       incidentFormat: 'INC-yyyy-xxxx',
       arrestFormat: 'AR-yyyy-xxxxxx',
       citationFormat: 'CT-yyyy-xxxxxx',
+      administrator: {
+        firstName: 'Dana',
+        lastName: 'Reyes',
+        email: 'dana@example.gov',
+        roles: ['Admin', 'RecordsClerk'],
+      },
     },
   ]);
   noErrors();

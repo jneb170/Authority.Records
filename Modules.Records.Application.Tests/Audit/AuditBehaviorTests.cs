@@ -161,6 +161,22 @@ public sealed class AuditBehaviorTests
         Assert.Equal("Garcia, Maria", JsonDocument.Parse(Assert.Single(_writer.Entries).Payload).RootElement.GetProperty("Term").GetString());
     }
 
+    /// <summary>Whoever reads the log may not know the name: the message is the one of any other record's view.</summary>
+    [Fact]
+    public async Task The_message_does_not_say_that_a_record_showed_a_protected_name()
+    {
+        var pseudonym = AuditSubject.ById(AuditSubjects.VictimPseudonym, Guid.NewGuid());
+        await Behavior<ViewThing, string?>().Handle(new ViewThing(10023), _ =>
+        {
+            AuditScope.Current!.RecordProtectedShown(pseudonym);
+            return Task.FromResult<string?>("the record");
+        }, default);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Contains(pseudonym, entry.Subjects);
+        Assert.Equal("Viewed incident 10023 (ViewThing).", entry.Message);
+    }
+
     [Fact]
     public async Task A_names_list_that_showed_a_protected_true_name_keeps_its_typed_filter_only_as_its_token()
     {
@@ -193,6 +209,49 @@ public sealed class AuditBehaviorTests
         Assert.Equal(rows, entry.Subjects);
         Assert.Equal(3, entry.ResultCount);
         Assert.Equal(4, entry.ResponseBytes);
+    }
+
+    [Fact]
+    public async Task A_reference_read_about_one_record_that_is_not_there_is_recorded_as_not_found()
+    {
+        var id = Guid.NewGuid();
+        await Run(new ReferenceOfRecord(id), "held");
+        Assert.Empty(_writer.Entries);
+
+        await Run(new ReferenceOfRecord(id), (string?)null);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal((AuditOutcomes.NotFound, nameof(AuditKind.Reference)), (entry.Outcome, entry.Category));
+        Assert.Equal([AuditSubject.ById(AuditSubjects.FieldContact, id)], entry.Subjects);
+    }
+
+    /// <summary>A program with a key that asks by guessed ids adds no row with every call (roadmap 1G.0 PR 11); a person's misses stay a row each.</summary>
+    [Fact]
+    public async Task What_an_outside_system_does_not_find_is_one_row_whatever_it_asks_for_and_from_where()
+    {
+        async Task Ask(string key, string address) =>
+            await new AuditBehavior<ReferenceOfRecord, string?>(_writer, new SystemOrigin(key, address), new Tenant(Jurisdiction, Agency, User),
+                new NoAuditIdentifierTokenizer(), _coalescer).Handle(new ReferenceOfRecord(Guid.NewGuid()), _ => Task.FromResult<string?>(null), default);
+        await Ask("key-1", "203.0.113.9");
+        await Ask("key-1", "203.0.113.9");
+        await Ask("key-1", "198.51.100.7");
+        await Ask("key-2", "203.0.113.9");
+        Assert.Equal(["key-1", "key-2"], _writer.Entries.Select(e => e.SessionId));
+        Assert.All(_writer.Entries, e => Assert.Equal((AuditOutcomes.NotFound, 1, $$"""{"ConnectionId":"{{SystemOrigin.Connection}}"}"""),
+            (e.Outcome, e.Subjects.Count, e.Payload)));
+
+        await Run(new ReferenceOfRecord(Guid.NewGuid()), (string?)null);
+        await Run(new ReferenceOfRecord(Guid.NewGuid()), (string?)null);
+        Assert.Equal(4, _writer.Entries.Count);
+    }
+
+    private sealed class SystemOrigin(string key, string address) : IAuditOrigin
+    {
+        public static readonly Guid Connection = Guid.NewGuid();
+        public string Source => AuditSources.Interface;
+        public string? ClientAddress => address;
+        public string? SessionId => key;
+        public Guid? InterfaceConnectionId => Connection;
     }
 
     [Fact]
@@ -302,6 +361,21 @@ public sealed class AuditBehaviorTests
         }, default);
 
         Assert.Empty(_writer.Entries);
+    }
+
+    [Fact]
+    public async Task A_print_names_what_its_response_says_it_printed_beside_what_was_asked_for()
+    {
+        // Labels asked for by tag (roadmap 1.11 PR 7a): only the response knows which items they were. Each is named once.
+        var first = new Item(Guid.NewGuid(), 812).GetAuditSubject();
+        var second = new Item(Guid.NewGuid(), 977).GetAuditSubject();
+
+        await Behavior<PrintShowing, Showing>().Handle(new PrintShowing([first]), _ => Task.FromResult(new Showing([first, second])), default);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(("Print", AuditOutcomes.Succeeded), (entry.ActionType, entry.Outcome));
+        Assert.Equal([first, second], entry.Subjects);
+        Assert.Null(entry.ResultCount);
     }
 
     [Fact]
@@ -624,6 +698,35 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public void A_refusal_over_a_court_order_is_kept_as_that_of_an_item_on_hold()
+    {
+        // The row names the items beside it, and the trail never says that an order of the register is the basis of a disposition (3.3, D21).
+        const string order = Modules.Records.Domain.Evidence.EvidenceDispositionCodes.Order;
+        static string Kept(Exception refusal) => JsonSerializer.Serialize(RequestExceptionClassifier.Describe(refusal));
+        static Exception Batch(string code) => new Modules.Records.Application.Evidence.Items.EvidenceBatchRefusedException([new("26-000001", code, "Refused.")], []);
+
+        // Letter for letter, or the row would mark the item all the same.
+        var held = Kept(Batch("evidence.on-hold"));
+        Assert.Contains("evidence.on-hold", held);
+        Assert.Equal(held, Kept(Batch(order)));
+        Assert.Equal(held, Kept(new DomainException(order, "The court order named is not an open one of the register.")));
+    }
+
+    [Fact]
+    public void A_refused_custody_record_does_not_tell_that_the_person_is_a_foreign_national()
+    {
+        // Only a foreign national has a country or a consulate to tell (post-MVP item 5, D16).
+        static string Kept(Exception refusal) => JsonSerializer.Serialize(RequestExceptionClassifier.Describe(refusal));
+        foreach (var field in new[] { "foreign-national", "country", "consular-rights-at", "consulate-told-at" })
+            Assert.Equal("{\"Error\":\"DomainException\",\"Code\":\"arrest.custody.nationality-and-consulate\"}", Kept(new DomainException($"arrest.custody.{field}", "Refused.")));
+        foreach (var property in new[] { "ConsularRightsAt", "ConsulateToldAt" })
+            Assert.Contains("\"PropertyName\":\"NationalityAndConsulate\"", Kept(new FluentValidation.ValidationException([new(property, "This time happens twice.")])));
+
+        Assert.Contains("arrest.custody.booked-at", Kept(new DomainException("arrest.custody.booked-at", "Refused.")));
+        Assert.Contains("\"PropertyName\":\"BookedAt\"", Kept(new FluentValidation.ValidationException([new("BookedAt", "This time happens twice.")])));
+    }
+
+    [Fact]
     public void A_handlers_not_found_is_classified_as_not_found()
     {
         // Handlers in this assembly say "X not found." (the convention ApiProblems maps to 404).
@@ -638,7 +741,10 @@ public sealed class AuditBehaviorTests
         // 1.21's issued file (PublicOutputRules.IssuedNotFound): the 404 says "No issued output with that id".
         Assert.Equal("issued output", RequestExceptionClassifier.NotFoundRecordType("Issued output not found."));
         Assert.Equal("evidence location", RequestExceptionClassifier.NotFoundRecordType("Evidence location record not found."));
+        Assert.Equal("evidence inventory", RequestExceptionClassifier.NotFoundRecordType("Evidence inventory record not found."));
+        Assert.Equal("digital evidence reference", RequestExceptionClassifier.NotFoundRecordType("Digital evidence reference not found."));
         Assert.Equal("picklist item", RequestExceptionClassifier.NotFoundRecordType("Picklist item not found."));
+        Assert.Equal("added field", RequestExceptionClassifier.NotFoundRecordType("Added field not found."));
         Assert.False(RequestExceptionClassifier.IsNotFound("One or more charges were not found."));
     }
 
@@ -1376,6 +1482,12 @@ public sealed record ViewThing(long RecordNumber) : IRequest<string?>;
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
 public sealed record SaveShowing(Guid Id) : IRequest<Showing>;
 
+[Audited(AuditKind.Print)]
+public sealed record PrintShowing(IReadOnlyList<AuditSubject> Asked) : IRequest<Showing>, IAuditSubjectSource
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Asked;
+}
+
 public sealed record Showing(IReadOnlyList<AuditSubject> Shown) : IAuditSubjects
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() => Shown;
@@ -1427,6 +1539,9 @@ public sealed record RenewThingCommand : IRequest<Unit>;
 
 [Audited(AuditKind.Reference)]
 public sealed record ReferenceLookup(string Type) : IRequest<int>;
+
+[Audited(AuditKind.Reference, Subject = AuditSubjects.FieldContact, SubjectKey = nameof(Id))]
+public sealed record ReferenceOfRecord(Guid Id) : IRequest<string?>;
 
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
 public sealed record ChangeThing(Guid Id) : IRequest<Unit>;

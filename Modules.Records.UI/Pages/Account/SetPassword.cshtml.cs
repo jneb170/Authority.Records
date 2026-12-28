@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
+using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Pages.Account;
@@ -13,8 +15,8 @@ namespace Modules.Records.UI.Pages.Account;
 /// <summary>
 /// Setting a new password (roadmap 1.5, D14 and D15; CJIS IA-5 e, IA-5(1)(a)(2) and (4), IA-11): the page a session whose
 /// account must set one is confined to (<see cref="Middleware.MustChangePasswordMiddleware"/>: a temporary password from an
-/// administrator, or a reset second factor), and the page every user changes their own password on, in place of the
-/// Blazor page that could not issue the cookie again. The rule is <see cref="OwnPasswordChange"/>'s.
+/// administrator, a reset second factor, or a password that is on the banned list or too old), and the page every user changes
+/// their own password on, in place of the Blazor page that could not issue the cookie again. The rule is <see cref="OwnPasswordChange"/>'s.
 /// </summary>
 /// <remarks>
 /// A plain Razor Page, as sign-in, enrolment and unlock are, because the cookie is issued again here: the same <c>sid</c>,
@@ -28,6 +30,7 @@ public class SetPasswordModel(
     OwnPasswordChange passwords,
     SignInManager<ApplicationUser> signInManager,
     IAccountRules rules,
+    SignInThrottle throttle,
     TimeProvider time,
     ILogger<SetPasswordModel> logger) : PageModel
 {
@@ -50,6 +53,9 @@ public class SetPasswordModel(
     public DateTime? TemporaryExpiresUtc { get; private set; }
 
     public int MinimumLength { get; private set; } = ConfigurationKeys.DefaultPasswordMinimumLength;
+
+    /// <summary>How many days a password may be used, for an account whose password is too old.</summary>
+    public int MaxAgeDays { get; private set; } = ConfigurationKeys.DefaultPasswordMaxAgeDays;
 
     public bool IsDemoAccount { get; private set; }
 
@@ -83,11 +89,19 @@ public class SetPasswordModel(
         if (!ModelState.IsValid)
             return Cleared();
 
+        // Before the current password is checked, counted as an unlock is (roadmap 1.5 PR 7a, D17).
+        using var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
+        if (attempt.IsRefused)
+        {
+            this.Refuse(attempt);
+            return Cleared();
+        }
+
         OwnPasswordChangeResult result;
         try
         {
-            result = await passwords.ChangeAsync(User, Input.CurrentPassword ?? string.Empty, Input.NewPassword ?? string.Empty,
-                HttpContext.RequestAborted);
+            result = await attempt.WatchAsync(passwords.ChangeAsync(User, Input.CurrentPassword ?? string.Empty,
+                Input.NewPassword ?? string.Empty, HttpContext.RequestAborted));
         }
         catch (AuditUnavailableException)
         {
@@ -100,6 +114,10 @@ public class SetPasswordModel(
             TempData["LoginError"] = "Your password was changed, but your session could not be renewed. Sign in with your new password.";
             return SignIn();
         }
+
+        // The current password was right. A new one the rules refuse is not a wrong try, however many are turned down.
+        if (result.Outcome is OwnPasswordChangeOutcome.Changed or OwnPasswordChangeOutcome.SamePassword or OwnPasswordChangeOutcome.Refused)
+            attempt.GiveBack();
 
         switch (result.Outcome)
         {
@@ -157,6 +175,8 @@ public class SetPasswordModel(
         TemporaryExpiresUtc = Reason == PasswordChangeReasons.Temporary ? user.TemporaryPasswordExpiresUtc : null;
         Expired = TemporaryPasswords.HasExpired(user, time.GetUtcNow().UtcDateTime);
         MinimumLength = await rules.PasswordMinimumLengthAsync(user.AgencyId, HttpContext.RequestAborted);
+        if (Reason == PasswordChangeReasons.Expired)
+            MaxAgeDays = await rules.PasswordMaxAgeDaysAsync(user.AgencyId, HttpContext.RequestAborted);
         return true;
     }
 

@@ -1,14 +1,17 @@
 // The public "About this demo" page (roadmap 0.1, landing page): what the demo shows, that all of it is fictional, how
-// to explore it, and where to read how it is built. Public like the sign-in page, and shown only where the demo
-// sign-in is on (routes/base.tsx); the page itself calls no API.
+// to explore it, how it is built and, where the server names them, who built it. Public like the sign-in page, and shown
+// only where the demo sign-in is on (routes/base.tsx, which has read the sign-in options); the page calls no other API.
 import { useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { signInOptionsQuery } from '../../auth/session';
 import styles from './AboutDemoScreen.module.css';
-
-const repo = 'https://github.com/jneb170/Authority.Records';
 
 export function AboutDemoScreen() {
   const heading = useRef<HTMLHeadingElement>(null);
+  const options = useQuery(signInOptionsQuery).data;
+  const builtBy = options?.builtBy;
+  const offersRoles = (options?.demoRoles ?? []).length > 0;
   useEffect(() => {
     document.title = 'About this demo — Authority Records';
     heading.current?.focus();
@@ -33,8 +36,8 @@ export function AboutDemoScreen() {
 
         <h2>What it is</h2>
         <p>
-          Authority Records is a records management system for a police agency: the reports, people, vehicles,
-          property, arrests and citations an agency keeps, with the review, audit and reporting rules around them.
+          Authority Records is a records management system for a police agency: the reports, people, vehicles, property,
+          arrests and citations an agency keeps, with the review, audit and reporting rules around them.
         </p>
 
         <h2>What the demo shows</h2>
@@ -42,24 +45,46 @@ export function AboutDemoScreen() {
           <li>Incident reports from draft to supervisor approval, with narratives, people, vehicles and property.</li>
           <li>Arrests and citations linked to incidents, with charges from a code catalog.</li>
           <li>Case management: assignment, screening, tasks and filing with the prosecutor.</li>
-          <li>The master name, vehicle, property and location indexes, with duplicate checks, and duplicate review and merge for names.</li>
+          <li>
+            The master name, vehicle, property and location indexes, with duplicate checks, and duplicate review and
+            merge for names.
+          </li>
           <li>Search across records, standard reports and an analytics page.</li>
+          <li>One app on a computer, a tablet and a phone, with a menu and actions that follow the role.</li>
           <li>NIBRS segments checked in the report, and warrants and protection orders.</li>
           <li>Roles and permissions checked on the server, record locks, and an audit trail of who viewed what.</li>
         </ul>
+        <p>
+          <Link className="standaloneLink" to="/features">
+            See the features, with pictures
+          </Link>
+        </p>
         <p className={styles.muted}>
-          Not everything on the roadmap is built. For example, only juvenile records are withheld by rule today; the
-          sensitive and internal restriction kinds are planned.
+          Not everything planned is built. For example, the app needs a connection to the server, and it does not check
+          names or plates with the state and the FBI yet.
         </p>
 
         <h2>How to explore it</h2>
         <ul>
           <li>
-            Press <strong>Explore the live demo</strong> on the sign-in page. Each press starts a visitor who is a
-            supervisor at a fictional agency, so you can approve reports and open the supervisor's screens.
+            {offersRoles ? (
+              <>
+                Choose your role on the sign-in page and press <strong>Explore the live demo</strong>. Each press starts a
+                new visitor at a fictional agency. <strong>Switch role</strong>, at the top of every page, shows the same
+                agency with another role's menu and actions.
+              </>
+            ) : (
+              <>
+                Press <strong>Explore the live demo</strong> on the sign-in page. Each press starts a new visitor at a
+                fictional agency.
+              </>
+            )}
           </li>
           <li>Create or change anything you like. Visitors have an hourly limit on new records.</li>
-          <li>The demo is reset to its starting data each night, so what you add will not last.</li>
+          <li>
+            Other visitors see what you add, and it stays until the demo is next set back to its starting data. That has
+            no fixed day.
+          </li>
         </ul>
         <Link className={styles.primaryLink} to="/sign-in">
           Go to sign-in
@@ -68,22 +93,23 @@ export function AboutDemoScreen() {
         <h2>How it is built</h2>
         <p>
           A .NET application with a React front end, PostgreSQL, and a documented HTTP API, deployed by a pipeline that
-          rolls back by itself when a release fails its checks. The code, the design and the plan are public:
+          rolls back by itself when a release fails its checks.
         </p>
-        <ul>
-          <li>
-            <a className="standaloneLink" href={`${repo}/blob/master/ARCHITECTURE.md`}>Architecture</a>
-          </li>
-          <li>
-            <a className="standaloneLink" href={`${repo}/blob/master/Documents/rms-feature-roadmap.md`}>Roadmap</a>
-          </li>
-          <li>
-            <a className="standaloneLink" href={`${repo}/tree/master/deploy/aws`}>Deployment code</a>
-          </li>
-          <li>
-            <a className="standaloneLink" href={repo}>Source code</a>
-          </li>
-        </ul>
+        {builtBy && (
+          <p className={styles.builtBy}>
+            {builtBy.authorName && <span>Built by {builtBy.authorName}</span>}
+            {builtBy.linkedInUrl && (
+              <a className="standaloneLink" href={builtBy.linkedInUrl} target="_blank" rel="noopener">
+                LinkedIn
+              </a>
+            )}
+            {builtBy.websiteUrl && (
+              <a className="standaloneLink" href={builtBy.websiteUrl} target="_blank" rel="noopener">
+                Website
+              </a>
+            )}
+          </p>
+        )}
       </main>
     </div>
   );

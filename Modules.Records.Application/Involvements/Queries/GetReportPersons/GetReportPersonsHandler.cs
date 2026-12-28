@@ -57,12 +57,17 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(n => nameIds.Contains(n.Id))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
-        var addresses = await PrimaryAddressesAsync(names.Values.Where(n => !n.IsDeleted), cancellationToken);
+        var homes = await PrimaryLocationsAsync(names.Values.Where(n => !n.IsDeleted), cancellationToken);
         var reportDate = await ReportPersonRules.ReportLocalDateAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         var arrestees = request.OwnerType == InvolvementOwnerTypes.Incident
             ? await LinkedArresteesAsync(request.OwnerId, canReadNames, cancellationToken)
             : [];
+
+        // The copy of an address begins with its place's name, which can name somebody protected on another report (roadmap 1.12).
+        string? AddressNow(Guid nameId) => LocationAddressText.Format(homes.GetValueOrDefault(nameId), PlaceWords.AsRecorded);
+        var address = request.AsRecorded ? (_, _, left) => left : await ScreenPseudonyms.ForCopiedAddressesAsync(_dbContext, _currentUser,
+            involvements.SelectMany(x => new[] { ((Guid?)x.NameId, x.Snapshot?.Address), (x.NameId, AddressNow(x.NameId)) }), cancellationToken);
 
         var labelIds = involvements.Select(x => x.RoleId)
             .Concat(involvements.Where(x => x.Snapshot is not null).SelectMany(x => SnapshotPicklistIds(x.Snapshot!)))
@@ -85,10 +90,13 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             {
                 var name = names[x.NameId];
                 labels.TryGetValue(x.RoleId, out var role);
-                // A deleted record is not compared: there is nothing to refresh the copy from.
+                // A deleted record is not compared: there is nothing to refresh the copy from. Nor is an address that differs only in what the
+                // caller is not shown: that it does would say something is hidden.
+                var addressNow = AddressNow(name.Id);
+                if (address(name.Id, addressNow, addressNow) == address(name.Id, x.Snapshot?.Address, x.Snapshot?.Address))
+                    addressNow = x.Snapshot?.Address;
                 var differs = canReadNames && !name.IsDeleted
-                    && (x.Snapshot is null
-                        || !x.Snapshot.HasSameValuesAs(ReportPersonSnapshot.Of(name, addresses.GetValueOrDefault(name.Id), Guid.Empty)));
+                    && (x.Snapshot is null || !x.Snapshot.HasSameValuesAs(ReportPersonSnapshot.Of(name, addressNow, Guid.Empty)));
                 var hidden = name.IsDeleted && !canSeeDeletedNames;
                 return new ReportPersonDto(
                     x.Id,
@@ -109,6 +117,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                     differs,
                     x.LinkedAtUtc)
                 {
+                    OrganizationType = canReadNames && !hidden && name.NameType == NameTypes.Business ? name.OrganizationTypeCode : null,
                     IncidentVersion = incidentVersion,
                 };
             })
@@ -135,8 +144,11 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         // citation is linked to) is shown by it, unless the caller may see the true name, which is audited.
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
         var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        var recorded = involvements.ToDictionary(x => x.Id, x => x.Snapshot?.Address);
         return new ReportPersonsDto(
-            people.Select(p => Screen(p, screen)).ToList(),
+            // The report's own pseudonyms first: they say who, where the other rule only leaves a name out.
+            people.Select(p => Screen(p, screen))
+                .Select(p => p.Snapshot is { } copy ? p with { Snapshot = copy with { Address = address(p.NameId, recorded[p.InvolvementId], copy.Address) } } : p).ToList(),
             arresteeDtos.Select(a => Screen(a, screen)).ToList());
     }
 
@@ -151,40 +163,52 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         };
         var s = p.Snapshot;
         if (screen.Person(p.NameId, s is null ? null : PrintedName(s.FirstName, s.MiddleName, s.LastOrBusinessName), s?.DateOfBirth) is not { } shown)
-            // Someone else whose copy holds the victim's address or phone (a household member): withheld, as the print does.
-            return s is null || (!screen.HidesAddress(null, s.Address) && !screen.HidesPhone(s.Phone))
-                ? screened
-                : screened with
-                {
-                    Snapshot = s with
-                    {
-                        Address = screen.HidesAddress(null, s.Address) ? null : s.Address,
-                        Phone = screen.HidesPhone(s.Phone) ? null : s.Phone,
-                        PhoneExtension = screen.HidesPhone(s.Phone) ? null : s.PhoneExtension,
-                    },
-                };
+            return screened with { Snapshot = Screen(s, screen, shown: null) };
         if (!shown.Hide)
-            return screened with { Pseudonym = shown.Pseudonym };
+            return screened with { Pseudonym = shown.PseudonymShown };
         return screened with
         {
             NameId = Guid.Empty,
             NameRecordNumber = null,
             NameRecordDiffers = false,
-            Pseudonym = shown.Pseudonym,
+            OrganizationType = null,
+            Pseudonym = shown.PseudonymShown,
             NameWithheld = true,
-            Snapshot = s is null ? null : s with
+            Snapshot = Screen(s, screen, shown),
+        };
+    }
+
+    /// <summary>
+    /// A record's copy of a person as the screen shows it (roadmap 1.27), a field contact's too: nothing that identifies a hidden
+    /// victim, and no copy of a victim's address or phone on someone else (a household member), as the print does.
+    /// </summary>
+    /// <param name="shown">How the person is shown when they are a victim with a pseudonym (<see cref="ScreenSubstitution.Person"/>); null for anyone else.</param>
+    internal static ReportPersonSnapshotDto? Screen(ReportPersonSnapshotDto? copy, ScreenSubstitution screen, ScreenSubstitution.Shown? shown)
+    {
+        if (copy is not { } s || shown is { Hide: false })
+            return copy;
+        if (shown is null)
+        {
+            var hidesPhone = screen.HidesPhone(s.Phone);
+            return s with
             {
-                DisplayName = shown.NameCell,
-                LastOrBusinessName = shown.Pseudonym,
-                FirstName = null,
-                MiddleName = null,
-                Suffix = null,
-                DateOfBirth = null,
-                Address = null,
-                Phone = null,
-                PhoneExtension = null,
-                SourceNameRecordNumber = null,
-            },
+                Address = screen.Address(s.Address),
+                Phone = hidesPhone ? null : s.Phone,
+                PhoneExtension = hidesPhone ? null : s.PhoneExtension,
+            };
+        }
+        return s with
+        {
+            DisplayName = shown.NameCell,
+            LastOrBusinessName = shown.PseudonymShown ?? PrintPseudonyms.NameWithheld,
+            FirstName = null,
+            MiddleName = null,
+            Suffix = null,
+            DateOfBirth = null,
+            Address = null,
+            Phone = null,
+            PhoneExtension = null,
+            SourceNameRecordNumber = null,
         };
     }
 
@@ -194,14 +218,15 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         if (screen.Person(a.NameId, a.DisplayName, a.DateOfBirth) is not { } shown)
             return a;
         return shown.Hide
-            ? a with { NameId = null, NameRecordNumber = null, DisplayName = shown.NameCell, DateOfBirth = null, Pseudonym = shown.Pseudonym, NameWithheld = true, NameNotInIndex = false }
-            : a with { Pseudonym = shown.Pseudonym };
+            ? a with { NameId = null, NameRecordNumber = null, DisplayName = shown.NameCell, DateOfBirth = null, Pseudonym = shown.PseudonymShown, NameWithheld = true, NameNotInIndex = false }
+            : a with { Pseudonym = shown.PseudonymShown };
     }
 
     private static string? PrintedName(string? first, string? middle, string? last) =>
         string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())) is { Length: > 0 } name ? name : null;
 
-    private async Task<Dictionary<Guid, string?>> PrimaryAddressesAsync(IEnumerable<Name> names, CancellationToken cancellationToken)
+    /// <summary>Each person's current address in the name index, by their name's id.</summary>
+    private async Task<Dictionary<Guid, Location>> PrimaryLocationsAsync(IEnumerable<Name> names, CancellationToken cancellationToken)
     {
         var byLocation = names.Where(n => n.PrimaryLocationId.HasValue).ToList();
         var locationIds = byLocation.Select(n => n.PrimaryLocationId!.Value).Distinct().ToList();
@@ -212,9 +237,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             .Where(l => locationIds.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, cancellationToken);
 
-        return byLocation.ToDictionary(
-            n => n.Id,
-            n => LocationAddressText.Format(locations.GetValueOrDefault(n.PrimaryLocationId!.Value)));
+        return byLocation.Where(n => locations.ContainsKey(n.PrimaryLocationId!.Value))
+            .ToDictionary(n => n.Id, n => locations[n.PrimaryLocationId!.Value]);
     }
 
     /// <summary>
@@ -310,13 +334,13 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             DisplayName(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName), name.DateOfBirth, name.SexId, name.RaceId,
             name.NameType, NameNotInIndex: false);
 
-    private static IEnumerable<Guid> SnapshotPicklistIds(ReportPersonSnapshot s) =>
+    internal static IEnumerable<Guid> SnapshotPicklistIds(ReportPersonSnapshot s) =>
         new[] { s.SuffixId, s.SexId, s.RaceId, s.EthnicityId, s.HairColorId, s.EyeColorId, s.SkinToneId }
             .Where(id => id.HasValue)
             .Select(id => id!.Value);
 
     /// <param name="hiddenRecordNumber">A deleted name record's number the reader may not see: the copy does not name it.</param>
-    private static ReportPersonSnapshotDto ToDto(
+    internal static ReportPersonSnapshotDto ToDto(
         ReportPersonSnapshot s, Func<Guid?, string?> label, bool canReadNames, long? hiddenRecordNumber) => new(
         s.NameType,
         DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName),
@@ -341,7 +365,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         s.CapturedAtUtc);
 
     /// <summary>"LAST, First Middle" for a person, the name alone for a business.</summary>
-    private static string DisplayName(string nameType, string last, string? first, string? middle)
+    internal static string DisplayName(string nameType, string last, string? first, string? middle)
     {
         if (nameType == NameTypes.Business || string.IsNullOrWhiteSpace(first))
             return last;

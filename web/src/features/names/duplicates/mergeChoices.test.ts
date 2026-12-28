@@ -27,9 +27,12 @@ const side = (over: Partial<MergeSide> = {}): MergeSide => ({
   involvements: 3,
   nibrsSegments: 1,
   photos: 1,
+  attachments: 0,
   detailRows: 4,
   protectionOrders: null,
   warrants: null,
+  fieldContacts: null,
+  evidenceReturns: null,
   ...over,
 });
 
@@ -74,13 +77,25 @@ describe('mergeChoices', () => {
     expect(linkedCounts(side())).toBe(
       '2 arrests, 0 citations, 1 filing, 3 report involvements, 1 NIBRS victim or offender',
     );
-    expect(linkedCounts(side({ arrests: null, protectionOrders: 1, warrants: 2, nibrsSegments: 2 }))).toBe(
-      '0 citations, 1 filing, 3 report involvements, 2 NIBRS victims and offenders, 1 protection order, 2 warrants',
+    expect(linkedCounts(side({ arrests: null, protectionOrders: 1, warrants: 2, fieldContacts: 1, nibrsSegments: 2 }))).toBe(
+      '0 citations, 1 filing, 3 report involvements, 2 NIBRS victims and offenders, 1 protection order, 2 warrants, 1 field contact',
     );
     expect(
       linkedCounts(side({ arrests: null, citations: null, filings: null, involvements: null, nibrsSegments: null })),
     ).toBe('');
+    // Evidence to give back to them (roadmap 1.11): said, as 0 too, to who works on it, and to nobody else that there is any.
+    expect(
+      [2, 0, null].map((evidenceReturns) =>
+        linkedCounts(
+          side({ arrests: null, citations: null, filings: null, involvements: null, nibrsSegments: null, evidenceReturns }),
+        ),
+      ),
+    ).toEqual(['2 evidence returns', '0 evidence returns', '']);
     expect(ownCounts(side())).toBe('1 photo, 4 detail rows');
+    // The agency's files (roadmap 1.8, D35): said when there are some; none is left unsaid, since the count leaves out
+    // files the reviewer may not be told of.
+    expect(ownCounts(side({ attachments: 1 }))).toBe('1 photo, 4 detail rows, 1 file of your agency’s');
+    expect(ownCounts(side({ attachments: 2 }))).toBe('1 photo, 4 detail rows, 2 files of your agency’s');
   });
 
   it('says what the merge did, and the report links left on the retired record', () => {

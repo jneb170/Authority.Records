@@ -1,3 +1,4 @@
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
@@ -42,6 +43,11 @@ public sealed class NibrsSubmissionWorkerTests : NibrsSubmissionHarness
             await db.SaveChangesAsync();
         }
 
+        // Under an order of nondisclosure, in an agency that keeps such records to a permission (3.3 D15, D24).
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly));
+        var nondisclosed = await RobberyAsync(At(Day(8)), "26-N0006");
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, nondisclosed);
+
         // Each is restricted, so a context with no user outside system mode would not see it.
         await using (var db = CreateDb())
         {
@@ -58,7 +64,7 @@ public sealed class NibrsSubmissionWorkerTests : NibrsSubmissionHarness
         var submission = await LoadAsync(id);
         Assert.Equal(NibrsSubmissionStatus.Prepared, submission.Status);
         Assert.Equal(UserA, submission.PreparedByUserId); // who asked; the build itself ran as no one
-        foreach (var incident in new[] { plain, sensitive, internalOnly, juvenile, sealedIncident })
+        foreach (var incident in new[] { plain, sensitive, internalOnly, juvenile, sealedIncident, nondisclosed })
         {
             var item = ItemOf(submission, incident);
             Assert.False(item.Held, item.HoldReasons);

@@ -4,8 +4,10 @@
 
 - [The stack in one screen](#the-stack-in-one-screen)
 - [Deploy](#deploy)
+  - [Tell users before a release](#tell-users-before-a-release)
 - [Verify a deploy](#verify-a-deploy)
 - [Roll back](#roll-back)
+- [The demo's maps](#the-demos-maps)
 - [Migrations](#migrations)
 - [Back up](#back-up)
 - [Restore](#restore)
@@ -28,7 +30,8 @@ against this deployment when written. Rehearse them on a local instance first.
 | Databases | PostgreSQL: `db` container, `postgres:16-bookworm`, volume `pg-data`, databases `authority_app` (records) and `authority_auth` (accounts) | Provider fixed in the image: `DefaultDatabaseProvider=Postgres` (since the 1.6D cutover). On a network only the app shares, no published port. The app's role `authority` and its password are in `postgres.env` (mode 600, created by `deploy.sh`, applied at every deploy, reset and rollback); the superuser has no network password and is reached only with `docker compose exec db psql -U postgres`, so by whoever has a shell as `ubuntu` |
 | SQLite files | `app.db` and `auth.db` (and the `predeploy` and `prereset` copies) on volume `app-db`, mounted nowhere since 1.6D PR 8 | The demo as it was before the 1.6D cutover; nothing reads them. `auth.db` holds every account, password hash and authenticator key of that day, so the owner deletes the volume (see "Back up") |
 | Keys | ASP.NET Data Protection keys on volume `app-keys` | Losing them signs everyone out and invalidates reset tokens; they are stored unencrypted |
-| Uploads | Mugshots and attachments (roadmap 1.8) on volume `app-uploads`, outside the web root: mugshots served through `/mugshots/{id}`, attachments under `attachments/` (no extensions) through the attachment routes; `incoming/` is the upload buffer, emptied of day-old files at start-up | |
+| Uploads | Mugshots and attachments (roadmap 1.8) on volume `app-uploads`, outside the web root: mugshots served through `/mugshots/{id}`, attachments under `attachments/` (no extensions) through the attachment routes; `attachments/quarantine/leftover/` holds files set aside because no record names them ([Leftover attachment files](#leftover-attachment-files)); `incoming/` is the upload buffer, emptied of day-old files at start-up | |
+| Court order journal | Volume `app-court-orders`: small files that say which records court orders removed (roadmap 1.20), by internal id; the same entries are in the accounts database | What the app removes again after a restore. `deploy.sh` never touches it. Backed up apart from everything else: see "Back up" |
 | Settings | `.env` (written by each deploy: `APP_IMAGE`, `SITE_ADDRESS`, `ACME_EMAIL`) and `app.env` (hand-maintained, never overwritten, mode 600) | Any ASP.NET setting, `__` for nesting |
 | Pipeline | `.github/workflows/deploy.yml`: Build & Test, Publish Image, Deploy to Lightsail | The last two run only from the nightly run (`nightly.yml`) or a manual run, never on a push or a pull request |
 
@@ -67,10 +70,11 @@ load the bad one. A Caddyfile Caddy accepts but that breaks the site fails the v
 below, and `deploy.sh rollback` then puts back the Caddyfile from before the deploy
 (`Caddyfile.rollback`) as well as the app image and databases. The job then runs
 `scripts/demo-browser/check-deploy.js` from the runner against the public site (sign in as
-a demo visitor, see the React home render, open the React incident list and its first incident, then load a Blazor page's server
+a demo visitor, see the React home render, open the React incident list and its first incident, see a call from the simulated dispatch system and open the review queue, then load a Blazor page's server
 render and script, negotiate with the Blazor hub and complete its WebSocket handshake (no circuit is started), the one classic step kept while classic pages carry work: no classic page is open to a visitor
 since classic retirement B11b removed the arrest page it opened before) and runs `deploy.sh rollback` if
-that fails. Deploys are serialised by a concurrency group and are not cancelled
+that fails. CI runs the same script first, against a freshly seeded instance (`a11y.yml`, `PostgreSQL smoke`), which
+cannot show what only the host's kept database lacks. Deploys are serialised by a concurrency group and are not cancelled
 mid-flight. The nightly run then calls `.github/workflows/demo-reset.yml` to reset the demo
 data (see "Reset the demo data"), which runs the visitor check again;
 `.github/workflows/demo-check.yml` runs that check on demand only.
@@ -86,6 +90,40 @@ Things to know before merging:
 - **Every deploy restarts the app** and drops every Blazor Server circuit. Users see the
   reconnect overlay and lose unsaved form state. For an agency, deploy at the quietest
   hour and announce it.
+
+### Tell users before a release
+
+A deploy restarts the app: open pages reconnect and unsaved typing is lost. For an installation agencies rely on, say so
+first (roadmap 1.6, D32; CJIS CM-3). The demo's nightly deploy does not need it.
+
+1. Signed in as Super, open **Installation notice** (`/app/installation-notice`) and write what will happen and when it
+   begins, in UTC. Every signed-in user of every agency sees it above each page until then, beside their agency's own
+   maintenance notice, the next time their page asks for it: at the next page they open, or when they come back to its tab.
+   The one exception is a role whose agency took away "Read the agency's settings" (`config.read`, which every role has by
+   default): tell such an agency directly.
+2. Set it at least 24 hours ahead for an ordinary release. **Changing the message or the time starts that again**: users
+   count as told from the last change.
+3. Check it from the image that is serving, before the new one is deployed:
+
+   ```bash
+   docker compose exec -T app dotnet Modules.Records.UI.dll check-notice --time 2027-01-10T04:00:00Z --lead-hours 24
+   ```
+
+   | Exit code | Meaning |
+   |---|---|
+   | 0 | Covered: the notice is for that time, to the minute, and was set at least that long before it |
+   | 1 | The notice could not be read, so nothing was checked |
+   | 2 | The arguments are wrong: a UTC time with `Z` or an offset, and whole hours, are both needed |
+   | 3 | No notice is set |
+   | 4 | The notice is for another time |
+   | 5 | The notice is for that time but was set too late |
+
+   It reads the notice and the account that set it from the accounts database, writes nothing, starts nothing else and
+   prints one line. It does not look
+   at the clock: a window that has already gone by is still "covered", so deploy at the time you asked about. The release
+   workflow (roadmap 1.6 PR 9) runs it as its gate.
+
+Nothing takes the notice away when the release is done. It stops showing at its time by itself.
 
 ## Verify a deploy
 
@@ -127,7 +165,7 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   the snapshot's records would come back without the files the reset set aside, so the reset
   records `authority_app` as absent in `predeploy-postgres`: a rollback after a reset restores
   the accounts and drops the records database, which the older image seeds again as on a first
-  start. It does nothing when
+  start: run that one as `HEALTH_TRIES=120 bash deploy.sh rollback`, since filling the database takes as long as in a reset. It does nothing when
   the previous image is already running. The workflow runs it detached
   (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
@@ -156,6 +194,33 @@ everything entered since is lost. `deploy.sh rollback` makes that restore automa
 which is right for the demo's fictional data and wrong for an agency's records. Decide
 which kind of release it is before merging, not during the outage.
 
+**Rolling back to an image from before 1.3R PR 5b** (roles given for dates): that image does not read `auth."RoleAssignments"`, so
+everybody holds their standing roles only until the newer image runs again, and what was given by date grants nothing meanwhile. An
+agency whose administrators hold it by date alone has none under that image, and only a jurisdiction admin or Super could change its people:
+since the item's second part, one by date may stand in for the last standing one. So **before rolling back**, list the agencies with no
+standing `Admin`, and give one there the role for good (`PUT /api/v1/users/{id}/roles`) before the image is changed:
+
+```sql
+-- docker compose exec -T db psql -U postgres authority_auth
+SELECT a."Id", a."Name" FROM auth."Agencies" a WHERE NOT EXISTS (
+  SELECT 1 FROM auth."AspNetUsers" u
+  JOIN auth."AspNetUserRoles" ur ON ur."UserId" = u."Id"
+  JOIN auth."AspNetRoles" r ON r."Id" = ur."RoleId" AND r."Name" = 'Admin'
+  WHERE u."IsActive" AND u."AgencyId" <> '00000000-0000-0000-0000-000000000000'
+    AND (u."AgencyId" = a."Id" OR EXISTS (
+      SELECT 1 FROM auth."UserAgencies" m WHERE m."UserId" = u."Id" AND m."AgencyId" = a."Id"))
+    AND u."JurisdictionId" = a."JurisdictionId"
+    AND NOT EXISTS (  -- a Super user works in no agency
+      SELECT 1 FROM auth."AspNetUserRoles" s JOIN auth."AspNetRoles" sr ON sr."Id" = s."RoleId"
+      WHERE s."UserId" = u."Id" AND sr."Name" = 'Super'));
+```
+
+The rows are kept. Somebody who left an agency while the older image ran still has open rows there; joining it again under the newer image withdraws them.
+Somebody who left **and** joined again while the older image ran holds the old roles by date once the newer one runs, with no check
+and no line in the log. So after going forward again, compare the open rows with the changes of agencies made meanwhile (the audit
+log's account entries), and revoke what should have ended. An image from before the agency or non-agency marker (roadmap 1.3R PR 5c)
+does the same with a person's marker: check it for the same people, and set it again where it is no longer so.
+
 ## Reset the demo data
 
 `.github/workflows/demo-reset.yml` runs `deploy.sh reset` every night (09:07 UTC) and
@@ -164,16 +229,17 @@ script resets the storage of the image the app container runs (read from that im
 from `.env`, which it sets back to that image if they differ, and it refuses an image that
 is not a PostgreSQL one). It stops the app, drops `authority_app_prereset` and renames
 `authority_app` to it, moves the mugshot and attachment directories to `/data/uploads/prereset`
-(an empty attachment directory, `0700`, takes the old one's place; the upload buffer
-`/data/uploads/incoming` is left alone, as the app empties it of day-old files at start-up), marks
+(an empty attachment directory, `0700`, takes the old one's place; the buffer of uploads and of
+filing packets being put together, `/data/uploads/incoming`, is left alone, as the app empties it of day-old files at start-up), marks
 the pre-deploy snapshot's records database as absent (see "Roll back") and starts the
 app (and Caddy, by name, never the `db` container) on an empty records database, so
 migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_auth` and the
-Data Protection keys are untouched. With `Demo__History__Enabled=true` in `app.env` the app also writes the demo's year of
+Data Protection keys are untouched, so the list of who has tried the demo stays (`Documents/specs/frontend-shell.md`, "As built: the demo's visits"). With `Demo__History__Enabled=true` in `app.env` the app also writes the demo's year of
 history (130 incidents with their arrests and cases, `DemoDataset.History.cs`) once it answers, in the background and only on a
-database it has just filled: it takes minutes, longer than the wait below, which is why it does not run before the app listens.
-It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears. If `/health` does not answer within the usual wait, it
-puts the data back and exits 1. If the app comes up but the visitor check then fails (for
+database it has just filled: it takes minutes on top of the seed's own, which is why it does not run before the app listens.
+It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears. If `/health` does not answer within the wait, it
+puts the data back and exits 1. That wait is longer than a deploy's: at least eight minutes (`HEALTH_TRIES`, set in `demo-reset.yml`), because the app
+fills the empty database before it answers, an estimated three minutes on this host in December 2026 and more with each addition to the seed. If the app comes up but the visitor check then fails (for
 example, the seeder did not fill the database), the workflow runs `deploy.sh undo-reset`,
 which puts the set-aside data back. `undo-reset` acts only on a finished set-aside
 (`prereset-complete` next to `deploy.sh`, naming the image, the kind and the reset's token)
@@ -195,7 +261,8 @@ session (`deploy/aws/run-detached.sh`), so cancelling the run cannot stop it hal
 is in `deploy-reset.log` on the host. Setting the repository variable `DEMO_RESET` to
 `off` skips the nightly run; a run started by hand ignores it. `deploy.sh` holds a lock
 (`.deploy.lock`), so a reset started by hand waits for a deploy or rollback and the other
-way round. The deploy job uploads into `incoming/` and moves the files into place only
+way round. Each gives up after 10 minutes, and a reset that fails can hold the lock longer: start a deploy only once the reset has ended, and
+a reset only once the deploy's visitor check has. The deploy job uploads into `incoming/` and moves the files into place only
 once it holds that lock, so a running reset never has its script or `.env` changed under
 it. The reset workflow has its own concurrency group: sharing the deploy job's would let a
 queued reset cancel a queued deploy, because GitHub keeps one pending run per group.
@@ -204,6 +271,23 @@ Two consequences when changing the seeder or a migration: whatever a fresh datab
 needs must come from migrations or the seeder, because the reset tests the first-start
 path every night; and a visitor's session survives the reset while the records they
 created do not.
+
+To see whether the year of history is in, run **Demo check** from the Actions tab ten minutes after the reset. Its log ends with a
+line saying what the demo holds. A finished year has about 110 incidents over 90 days old and about 110 closed cases; until then one
+of the two is much lower.
+
+## The demo's maps
+
+Set `Demo__GoogleMapsApiKey='<key>'` in `app.env` and deploy (or reset): each start writes it to the demo region, on a kept
+database too, and Analytics, the location screens and Beats and districts show Google's maps. Unset, nothing is written: a
+key already stored stays until the next reset empties it.
+
+Every map page sends the key to the browser, so what protects it is its restrictions. In Google Cloud (Keys & Credentials),
+limit it to **Websites** `https://<the site's host>/*` and to the **Maps JavaScript API** and **Geocoding API** (address
+search and picking a point on the map use the second), with both APIs enabled and billing on; a daily quota caps what a
+misused key could cost. Analytics loads one map each time it is opened; the other screens wait for a button. A key Google
+refuses shows a message on the map screens (Analytics then shows its drawing) and does not fail the deploy's visitor
+check. Never put the key in the repository, a workflow or a ticket.
 
 ## Migrations
 
@@ -281,8 +365,18 @@ Rules for writing a migration that is safe to deploy and to roll back:
    database must hold no row once migrated, or the start after the nightly reset does not move the audit chain heads to
    a new epoch (1.4 PR 5) and the new chains are reported as the old ones deleted
    (`MigrationSetModelTests.The_records_migrations_insert_no_row` fails on such a migration).
-3. **Remove later (contract).** Drop or rename the old column in a later release, once no deployed image reads it. A
-   rename is an add, a copy and a later drop.
+3. **Remove later (contract), in two releases.** An image whose model still maps a column reads it with every row of the
+   entity, writes it, and refuses to start on a database without it (`PostgresDatabaseStartup.RequireTheModelsTablesAsync`),
+   whether or not anything uses the value. So first a release that takes the column out of the model: `migrations add`
+   proposes dropping it, and the migration is edited to leave it there, with a default (or nullable) where it is `NOT NULL`,
+   so that both images can add a row (`StopUsingRegionSettingColumns` is the example). Then, once a deploy has carried that
+   release, a migration that drops it: write its `DropColumn` by hand, since `migrations add` finds nothing to do for a column
+   the model no longer has, and no test notices one left behind. If the values were copied somewhere first, that migration
+   checks the copy before it drops anything, and stops with a message that says what to install, by its full revision (the
+   migration stays in every later version, so "the version before" would soon be one without the copy): migrations run before the
+   start-up steps, so an upgrade that skips the release with the copy step would otherwise lose them
+   (`DropRegionSettingColumnsAndUserHotkeyOverrides` is the example; give the `RAISE` no `ERRCODE`, since Npgsql takes some
+   codes, `55000` among them, for a passing fault, and EF then hides the message behind advice to retry). A rename is an add, a copy and those two.
 4. **Mind locks on PostgreSQL.** Adding a column with a constant default is instant; changing a column's type, or
    adding a `NOT NULL` column without a default, rewrites the table under an exclusive lock. Check the generated SQL
    (`dotnet ef migrations script`) for such steps and test them on a copy of realistic size.
@@ -312,6 +406,39 @@ host setting. Keys are kept for ever (a retired key is never deleted), so every 
 accounts database and the `app-keys` volume are kept together. Lose either and a new custody key is made at the next
 start (a `KeyReplaced` row, a critical line and a `KeyUnavailable` alert): the custody events digested before then can
 no longer be checked, and the chain-of-custody print says "could not be checked" for each, never "verified".
+
+**The field key ring (roadmap 1.6 D13; built by 1G.0 PR 2).** Interface message content (and, with 1.6 PR 3a, Social
+Security numbers) is encrypted with field keys kept in `auth.FieldKeys`, protected by the Data Protection keys, with no
+host setting. Retired keys are kept, so everything encrypted stays readable while the accounts database and the
+`app-keys` volume are kept together. Lose the keys volume and the next start retires each key it cannot read, logs a
+critical line naming it and makes a new one; lose the accounts database (or restore an older copy) and the keys made
+since are gone, and new ones are made. Either way new values are protected again, and what the lost keys protected
+fails closed (an interface message is tried again until its tries run out, then marked failed). Restore the keys
+volume or the accounts database if one can be found: a running server reads a key again once its Data Protection key
+is back, with no restart. There is no other way to read those values.
+
+**The journal of carried-out court orders (roadmap 1.20, D29) is backed up apart.** An expunction deletes records for
+good, and an old backup still has them. The only thing that knows they must go again is the journal: one entry for each
+record removed, kept in the accounts database and as files on the `app-court-orders` volume. It holds internal ids and
+digests and no name, but beside an old records backup it would show which of that backup's records were expunged, so
+protect it as you protect the backups. After each order that is carried out, and at least as often as the databases, copy it
+off the host to a place of its own:
+
+```bash
+(umask 077; docker run --rm -v authority-records_app-court-orders:/v:ro alpine tar czf - -C /v . > court-orders.tgz.new \
+  && tar tzf court-orders.tgz.new > /dev/null && mv court-orders.tgz.new court-orders.tgz)
+```
+
+- Keep only the newest copy that is complete: an entry is never changed, so the newest holds every earlier one. The command
+  replaces the copy you have only when the new one could be written and read back, and so should whatever takes it off the host.
+- **It is not part of the set above, and is never put back to the day of a database backup.** An instance snapshot holds
+  the journal as it was when the snapshot was taken, both homes of it, so after an order was carried out the snapshots
+  from before it know nothing of it. The copy taken since is then the only thing that does.
+- Keep it where few can write. The check after a restore removes records on its word, and its digests show damage, not
+  who wrote an entry: they are made without a key.
+- Lose the journal in both homes and nothing in the system knows what an old backup must not bring back, and the agency
+  cannot simply ask for the order again: the clerk of court gives a copy of an expunction order only to the person it is
+  about, unless the court orders otherwise (Code of Criminal Procedure 55A.356(c-1)).
 
 **The SQLite files from before the 1.6D cutover** are on the `app-db` volume, which nothing has mounted since 1.6D
 PR 8. They are not part of a backup: `auth.db` holds every account, password hash and authenticator key as they were on
@@ -374,7 +501,9 @@ retention matching the agency's records schedule, and a tested restore.
 ## Restore
 
 **Whole instance (from the guide):** create a new instance from a snapshot in the
-Lightsail console, then move the static IP to it. Everything since the snapshot is lost.
+Lightsail console, then move the static IP to it. Everything since the snapshot is lost, the
+newest entries of the court order journal among it: before you move the static IP, put the
+newest copy of the journal back and check, as "After a restore" says.
 
 **A database from a dump (not yet exercised):**
 
@@ -397,20 +526,108 @@ Lightsail console, then move the static IP to it. Everything since the snapshot 
 
    The same for `authority_auth` if it is affected. If `pg_restore` fails, stop here: do
    not start the app on that database. Restoring the accounts without the records (or the
-   reverse) is fine for the demo; an agency restores both from one set. An older accounts
+   reverse) is fine for the demo; an agency restores both from one set. **Leave the court order
+   journal (the `app-court-orders` volume) as it is**: it has to be newer than the backup. An older accounts
    dump brings back the accounts as they were: an account disabled, a password changed or
    a second factor reset since then is undone, so do those again before people sign in.
-5. Restore keys and uploads from the same set if they are affected.
+5. Restore keys and uploads from the same set if they are affected. With the databases alone restored, attachments
+   uploaded since the backup are files that no record names: read "After a restore" under
+   [Leftover attachment files](#leftover-attachment-files) before anybody clears any.
 6. `docker compose start app`, close the shell that holds the lock, and watch the logs: an
    older dump is migrated forward by the current image, and the start refuses a database
-   that lacks a table or column.
-7. Rebuild read models from the Admin read-model rebuild page, and verify as after a
+   that lacks a table or column. A dump taken before the versions of 22 and 23 December 2026 had copied a
+   region's own settings and people's own shortcuts is refused too, if it holds any: the log names the one version to
+   start on it first, which copies them (roadmap 3.11 PR 4b-2).
+7. Do what "After a restore: records a court ordered removed" says, before anybody uses the system.
+8. Rebuild read models from the Admin read-model rebuild page, and verify as after a
    deploy.
+
+### After a restore: records a court ordered removed
+
+A backup from before a court order was carried out brings the expunged records back. The app checks for that by itself
+(roadmap 1.20 PR 4c), at each start before it answers anyone, and in each maintenance window (the first request after five quiet minutes): it holds the records database
+and the files against the journal, removes again what is back, and hides what it cannot remove from everyone but the
+people who carry court orders out (`court-order.carry-out`). An order of nondisclosure removed nothing: the check puts the mark that keeps its records
+from the public on again, or takes it off again where the order was lifted since (1.20 PR 6b). A rollback is a restore too (`deploy.sh` puts the databases
+of before the deploy back); the nightly reset is not (an empty database has nothing to remove).
+
+1. **Is the journal the newest there is?** After a restore of databases alone it is: the volume was not touched. On an
+   instance made from a snapshot, or when the volume was lost, lay the newest copy over what is there. That loses nothing,
+   because an entry is never changed. Then start the app again, so that it checks:
+
+   ```bash
+   cd /opt/authority-records
+   docker compose stop app
+   docker run --rm -i -v authority-records_app-court-orders:/v alpine tar xzf - -C /v < court-orders.tgz
+   docker compose start app
+   ```
+
+   That keeps each file's owner and mode. A file put there any other way must be readable by the app's user (uid 1654):
+   one it cannot read is reported as damaged, and the copy of that entry in the accounts database is used. When that
+   database was restored to before the order, it has no such copy: nothing says then which records the entry is about, so none
+   is removed or hidden until the file can be read. Make it the app user's and restart the app.
+
+2. **Read the answer.** `docker compose exec -T caddy wget -q -O - http://app:8080/health/ready` lists `restore`.
+   `Healthy`: nothing is back, or what was back is removed again. `Degraded` (the answer is still 200, so it never
+   undoes a deploy): something waits for a person, or the check did not end.
+   `docker compose logs app | grep -i "court order"` says what was done and what is left, by the order's id and in counts,
+   never which record or who. The same is in the audit trail (`RestoredRecordsRemoved`, `RestoredRecordsHeld`, and `RestoredRecordsShown` for a report that stays and was hidden until a person was taken out of it again; `RestoredEntriesEmptied` when only the audit trail said again what an order had removed, and was emptied of it; `RestoredMarksSet` for an order of nondisclosure, with what was done and what is left). The audit
+   alert "Records were not as a court order left them" is raised for every order the check removed records for again, also when
+   nothing is left to do (records the system deletes by itself are something a person should know of), for every order whose audit entries it emptied again, for every order of nondisclosure it put right, and once for
+   each order something is left of. If you restored nothing, an alert means that somebody changed the database, the files or
+   the journal: treat it as a suspected security incident. One exception: the first start of the version that empties the audit trail (roadmap 1.20 PR 9) on an instance
+   where orders were carried out before raises it once for each of them, with `RestoredEntriesEmptied` alone.
+3. **Do what is left.** The check tries again in each maintenance window and at each start (restart the app to have it
+   check now), and `restore` is `Healthy` once nothing is left:
+
+   | What it says | What to do |
+   |---|---|
+   | Records are hidden and cannot be removed again | The log line gives the reasons, such as a hold on evidence of the report. Somebody with `court-order.carry-out` opens the record, which only they can see, and deals with the reason. The next check removes the record. A hidden name that other records still refer to shows on those records until they are corrected: do that first. An order that the backup has as confirmed, the system finishes by itself with the last of its records: until then nobody can change, hold, close or carry out that order. One that the backup has from before that is a person's (next row): do not close it as withdrawn, or its records stay hidden for good. Evidence taken on the record since, a hold on it, a case opened on it since, or another agency's print of a name record since cannot be removed yet (1.20 PR 4d): the order stays open and the record hidden until a version that can |
+   | The order itself is not in the register as carried out | The backup is from before the order was logged or confirmed, or from while it could not be matched. The records are gone; log the order again, from the copy the agency was served, or note on it that it was carried out |
+   | Records that stay have text that may speak of them | What a person had marked when the order was carried out is taken out again where the text is still the same one; the others may name the person: an older narrative or note of a record that stays, and so may a proposed update that waits on somebody else's name. Read them. Of an order for a mistaken identity it is also said where the backup does not have the name record of whoever took the person's place: the arrest or the citation then names nobody. Enter that person again and put them on it |
+   | An arrest or a citation of a mistaken identity is hidden | It names somebody again, and nothing says whether that is the person the order took off it; or its link and its copy of the name are of two people; or a filing would have no defendant, because whoever took the place is not in the backup; or two orders put the record right one after the other and the backup has neither, so that it names whom the first one put there. Somebody with `court-order.carry-out` opens it. They bring the arrest's copy of the name up to date with its link, or put on it whom the order put there. For a filing they enter that person again and make them the filing's defendant, and leave the arrest to the next check, which takes the wrong person off it. Of two orders, they take whom the first one put there off it, entries too, and put on it whom the second did. The next check does the rest and shows the record again |
+   | An order of nondisclosure was written again (`RestoredMarksSet`, "written again with its records alone") | The backup is from before it was logged. Its records are kept from the public, unless the entry says that it had been lifted, and it is in the register with its number, its kind and those records alone. The register has no way yet to enter the rest on an order that is carried out (roadmap 1.20 PR 11): keep the paper with the order's number. It can be lifted like any other. If the entry says that it has a new number, another order was given the old one since: write the new one on the paper |
+   | An order of nondisclosure was lifted, or an entry says so, and that could not be done again (`RestoredMarksSet`, "it was lifted") | Its lift or another entry is damaged, contradicted, not understood or cannot be read, so nothing was changed: its records are as the backup has them. Best is to put the entry right (the next rows): the next check then does the rest. Where that cannot be done, look at the paper of the later order. If the register has the order as carried out and it was lifted, two people lift it again (there is no way before roadmap 1.20 PR 11). If the register has it as confirmed only, do not carry it out again: that would restrict what a court has released |
+   | An order of nondisclosure could not be put right in the register (`RestoredMarksSet`, "cannot be relied on" and nothing of a lift) | One entry of its journal is damaged, contradicted or not understood, or one that can be any order's cannot be read. The records of its other entries are kept from the public, and that entry's own record is hidden where nothing says that it has its mark. The order removed nothing: delete none of them. Put the entry right first (the next rows); the next check then does the rest. Until then lift no other order that shares a record with it, and issue no release copy of a report on it |
+   | An entry of the journal is damaged | One of its two copies is not as it was written. The sound one is used. Compare them: the file `<entry id>.intent.json` on the volume, and the row in `"CourtOrderJournalEntries"` in `authority_auth`. Put the sound one in place of the other. If neither is sound, the records they name are hidden, and whoever reads the entry decides. A file that cannot be read, of an entry the accounts database does not have, names none: make it readable (step 1) |
+   | An entry cannot be relied on | What the register of court orders says contradicts it: the order is another agency's, was closed for good (no records, or withdrawn), or was carried out without that record. Or it says something no version of the app writes. Nothing is deleted on its word: records of the order's own agency are hidden, and another agency's are left as they are. The other records of the same order are hidden with them. Find out who wrote it. If the entry cannot be put right, an order that is still confirmed can be carried out again by hand, unless the system had already begun to finish it: that one waits for the entry |
+   | The check did not end | The alert says so once, and the log has the error. When it is that the journal's folder cannot be read, make it the app user's (uid 1654, mode 700). Until a check ends, treat the restored records as if some of them should not be there |
+
+   **Nothing is sent to other systems meanwhile** (roadmap 1G.0 PR 12b-1). Until a check has ended, or while an entry of the journal
+   is damaged, records that a rule would send wait, for every agency; the log says "Nothing is sent to other systems". They go once
+   the next check ends well.
+
+   **The mark that hides a record is not lifted by hand.** It goes with the record. An entry this version does not
+   understand (written by a newer image, before a rollback) hides its records until the newer image runs again.
 
 **Restore drill.** A backup that has never been restored is a hope. For any deployment
 holding real records, restore the latest backup to a scratch machine on a schedule, start
 the image against it, check record counts against production and record the date and
 result. That record is contingency-plan evidence in a CJIS audit.
+
+### Disposed field contacts
+
+An agency's records managers dispose of field contacts whose retention has run out (roadmap 1.17 PR 6b): one proposes, another confirms, and what the contacts say of
+anybody is removed for good, from the audit log's entries too. Nothing disposes of a contact by itself. The list of disposals (`GET /api/v1/field-contacts/disposals?view=Confirmed`)
+says who, when, under which schedule item, and which numbers.
+
+**What a disposal does not reach**, and the agency's own retention of these has to:
+- backups made before it, off-host copies and the snapshots `deploy.sh` keeps included, until they are rotated out;
+- files exported, printed or sent before it;
+- what somebody typed into a search of the audit log itself, and what a records manager typed as the disposal's reason (the API says to name nobody);
+- a finished court order's own account of a contact on one of its lines, or set aside: the contact's number and what was typed about that decision stay in the order's tables (`CourtOrderScopeLines`, `CourtOrderSetAsides`) for as long as the
+  order does.
+
+**After a restore from before a disposal** its contacts are back as they were: expired, on no list, and on the retention queue. The record of the disposal is gone with it, so there is nothing that
+removes them again. Compare the agency's own note of its disposals (or the list from the database that was replaced, if it can still be read) with the queue, and propose them again.
+
+**A roll back past this version** works on the same database, before a disposal and after one: the version before starts, and its lists do not show a disposed contact. Two things differ until this version is back:
+- its retention queue lists each disposed contact again, as an empty one with a number and a day. There is nothing to do with it;
+- it does not know the mark that keeps closed the name of a child, or of somebody on a restricted contact, once the contact is disposed of. It takes the name off the list of closed names the next time it works that name out (somebody
+  changes the name or a record it is on; for a name that is also on a deleted report, at its first start), and whoever reads names then finds it.
+
+So after a disposal, go back only for as long as it takes. Once this version runs again, rebuild the read models (Administration, or `POST /api/v1/admin/read-models/rebuild`): that closes those names again by their marks, which the
+older version leaves alone. (Tried on the demo's data on 25 December 2026, the version before and back.)
 
 ## Logs and what to look for
 
@@ -427,10 +644,25 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | Antiforgery or cookie decryption errors for all users after a redeploy | Data Protection keys volume missing or unreadable |
 | Repeated outbox failures or dead-letter writes | A projection handler is throwing; read models will be stale |
 | Caddy certificate errors | DNS not pointing at the instance, or ports 80 and 443 blocked |
+| `Tries to sign in from … are refused for … seconds: too many wrong passwords or codes …`, or `Tries to unlock or confirm a password from …` (warning) | Sixty wrong tries in a minute from one address, or ten for one account from it: somebody guessing, or a program with an old password. It ends by itself within a minute of the last wrong try, so if the line comes back every minute find the machine that sends them and stop it, or block an outside address at the firewall; the audit log has one `SignInThrottled` row for each such address and minute, with how many tries were refused. Right passwords are never counted, but until the minute is over they are refused too: for that one account after ten, for everybody at that address after sixty. If the line goes on to say that an `X-Forwarded-For` was not read, the proxy in front is counted as one client: see "A proxy of your own" in `Documents/aws-deployment-guide.md` |
+| `Below the CJIS Security Policy: …` (warning) at startup | A sign-in setting in `app.env` is looser than the policy, or the demo is on: the line names the setting and says whether it is ignored. Administrators see a banner on every page of the app while any is set (the demo's own administrator, only for a setting other than the demo). Expected on the demo |
+| `Tries to … from … are refused for 2 seconds: … were being checked at the same moment` (warning) | More than sixty people behind one address, or ten for one account, pressed the button within the same moment. They are told to try again in 2 seconds, and nothing is wrong unless it keeps coming back: then the database or the audit trail answers slowly, or a program sends sign-ins without waiting for the answers |
+| `Sign-in tries come from more than … addresses within a minute …` (warning) | A distributed flood: addresses past that many are not counted. The account lockout still holds. Block the traffic at the host's firewall or in front of it |
 | Circuit disconnects for one user | Their network; for everyone at once, an app restart or memory pressure |
 | `Audit integrity break in chain …` (critical) | The verifier or the sealer found an audit row altered, inserted outside the app, or missing, a deleted chain, or an altered head. Treat as a suspected security incident (below) until explained; each break is also an `Integrity` row. Roadmap 1.4, `Documents/specs/1.4-complete-audit.md`, "Integrity" |
 | `Audit alert opened: …` (critical) | An audit alert opened (1.4 PR 5e): an audit row could not be written (`WriteFailed`), rows waited more than 15 minutes for the sealer (`SealerBehind`), a break (`Break`), an audit key that cannot be read (`KeyUnavailable`), or no completed verification in 48 hours (`VerifierOverdue`). It is in `auth.AuditAlerts` and stays open until acknowledged; see "Audit alerts" below |
 | `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or `Audit__IntegrityKey` was changed or removed (a deliberate change logs this too): a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume, or the earlier configured key, if that was not intended |
+| `The field key …` or `The digest key … of the field key ring cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or the accounts database restored without it: a new key was made. What the old field key protected (interface message content) cannot be opened; content digested with an old digest key no longer matches a repeat of it. See "Back up", the field key ring |
+| `… are back, as after a restored backup, and could not be removed again. They are hidden …` (error), or `… could be neither removed nor hidden …` (critical) | A restored database brought back records a court ordered removed. See "After a restore: records a court ordered removed" |
+| `… keeps from the public are without its mark, as after a restored backup …` (error, or critical when they could not be hidden either), or `Court order …, which keeps records from the public, could not be held against its journal …` (error) | An order of nondisclosure lost its marks with a restored database, and they could not be put on again. The order removed nothing: delete nothing. See the same section |
+| `The file store has … attachment files, and the database has no attachment at all …`, or `… attachment files have no attachment in the database, more than crashes leave …` (critical) | The app runs on a database that was restored or reset, or on the wrong one. None was set aside. See "Leftover attachment files" |
+| `Set aside … attachment files that no attachment in the database names …` (warning) | An upload stored its file and the app stopped before it saved the record, or the file could not be deleted after a save that failed; or the databases were put back to an earlier time, by a restore **or a roll back**, and the files are the agency's own. See "Leftover attachment files" before you delete any |
+| `… attachment files that no attachment names are set aside, waiting for a person.` (warning, once a day) | Files set aside on an earlier day are still there. It stops when a person has dealt with each: "Leftover attachment files" |
+| `The attachment file … could not be moved to …` (error) | A file is there under both names, or the folder cannot be written to. See "Leftover attachment files" |
+| `The sweep for leftover attachment files did not finish …` (error) | The database did not answer, or a folder under `/data/uploads/attachments` cannot be read: the error below the line says which. The next sweep starts afresh; the same line each day means that none finishes until it is put right |
+| `The stored file of attachment … is missing from the file store …` (critical) | Somebody opened an attachment whose file is not in its place. Look for it under `/data/uploads/attachments/quarantine/leftover/` first (its name is the id in the line **without the hyphens**): after a restore a file can be set aside there, and the next sweep puts it back by itself. Restore it from a backup only when it is not there |
+| `Journal entry … of a carried-out court order is not as it was written …` (error) | A copy of a court order journal entry was changed or damaged, or the two differ. The same section says how to compare them. Nobody should be able to change one: ask who could write to the volume or to the accounts database |
+| `Interface message … try … failed with …FieldProtectionException (NotAuthentic …)` or `(Malformed …)` (critical) | A message's stored content failed its integrity check: it was changed in the database, moved from another message, or is not in the protector's format. The message is failed at once, not tried again. Treat it as a suspected security incident: who can write to the records database, and when (PostgreSQL's log, the host's access). The content itself cannot be read, and nothing about it is logged |
 | `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, `The audit custody key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored); evidence custody events digested before it can no longer be checked ("could not be checked" on the chain-of-custody print, roadmap 1.11). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
 
 **Identifier tokens (roadmap 1.4 PR 5b).** An identifier the audit trail records as such (an SSN, licence, plate, phone
@@ -512,7 +744,8 @@ not depend on the records database), or is refreshed (its count and when it was 
 open for the same log, for: an audit row that could not be written (`WriteFailed`, on the failed row's log: a read refused
 or a change that went on without its access row), rows waiting more than 15 minutes for the sealer (`SealerBehind`), each
 break (`Break`, one per break record), an audit key that cannot be read (`KeyUnavailable`: the integrity key at a start, or
-an identifier, user-name or evidence custody key), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
+an identifier, user-name or evidence custody key), records a court ordered removed that a restored backup brought back and
+that somebody has to deal with (`RestoredRecords`, roadmap 1.20 PR 4c: on the jurisdiction's integrity log), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
 `auth.AuditVerifierRuns`, or from the epoch's start). Each opening logs `Audit alert opened: …` as critical and, but for a
 break (whose `BreakDetected` row stands for it), writes an `AlertOpened` `Integrity` row. A failed write's alert is written
 by the alert monitor within seconds, not on the request's path. `Audit__AlertWebhookUrl` in `app.env` (an absolute http or
@@ -540,13 +773,18 @@ Data Protection keys are lost, the alerts acknowledged in the last 30 days read 
 ## Background processing
 
 Inside the UI host: the outbox processor (domain events to projections; they are also
-dispatched in-process on save), outbox cleanup, lock cleanup (expired record locks),
-scheduled read-model rebuilds, and the maintenance coordinator that defers heavy work
-until the app has been idle. The audit sealer chains audit rows, and the refusal drain
+dispatched in-process on save), the outbox cleanup (`OutboxCleanupService`: at the start and every six hours it
+deletes messages delivered, and dead letters queued again, more than 7 days ago, and logs "Outbox cleanup removed" with
+the count when it deleted any; `OutboxCleanup__RetentionPeriod` (`7.00:00:00`, from a day to 365) and
+`OutboxCleanup__ExecutionInterval` (`06:00:00`, from a minute to a day) change the two times, and a message that was not delivered is never deleted), lock
+cleanup (expired record locks), scheduled read-model rebuilds, and the maintenance coordinator that defers heavy work
+until the app has been idle. The coordinator also runs the check for records a court ordered removed (`CourtOrderRestoreCheck`;
+see "After a restore"). The audit sealer chains audit rows, and the refusal drain
 (`RestrictedRefusalService`, roadmap 1.3 D22, #505) writes the `RestrictedRecordRefused` rows
 of refused attempts queued in `RestrictedRefusalChecks` within seconds of each attempt; a check
 that stays there, with a critical "could not be recorded yet" log line, is one the audit store
-refused, and it is retried every few minutes at most. The NIBRS re-check worker (`NibrsRecheckWorker`, roadmap
+refused, and it is retried every few minutes at most. The attachment sweep (`AttachmentOrphanSweeper`, roadmap 1.8
+PR 3b) sets aside files that no record names, an hour after each start and then once a day (see "Leftover attachment files"). The NIBRS re-check worker (`NibrsRecheckWorker`, roadmap
 1.15 PR 5a) re-evaluates an agency's accepted NIBRS reports after a change of a setting they follow, which the save
 queues in `NibrsRecheckQueue`; a row that stays with `Attempts` above zero, beside a warning line "could not be rebuilt"
 and an error line naming the report row, is an agency with a record its report can't be built from: once the record is
@@ -564,7 +802,7 @@ from the Admin page (`RebuildReadModelsCommand`, Admin only).
 |---|---|
 | Each deploy | Verify as above |
 | Weekly | Skim app logs for errors; check disk free (`df -h`, `docker system df`); confirm the latest snapshot exists |
-| Monthly | Reboot for kernel updates (unattended upgrades install them; containers restart by themselves); review Dependabot pull requests; restore drill if real data is held |
+| Monthly | Reboot for kernel updates (unattended upgrades install them; containers restart by themselves); review Dependabot pull requests; restore drill if real data is held; look at the [leftover attachment files](#leftover-attachment-files) |
 | On .NET or base-image security releases | Rebuild and redeploy; the image is only patched when rebuilt |
 | Quarterly (January, April, July, October) | [Refresh the banned password list](#refresh-the-banned-password-list) |
 | Certificate renewal | Automatic through Caddy; nothing to do unless logs show failures |
@@ -572,6 +810,99 @@ from the Admin page (`RebuildReadModelsCommand`, Admin only).
 Disk fills from database growth, mugshots and attachments, the audit trail and outbox tables, and old images
 (the deploy runs `docker image prune -f`). A full disk corrupts nothing by itself but
 stops writes and can fail a migration halfway.
+
+### Leftover attachment files
+
+An upload stores its file first and saves the attachment's record after it. When the app stops between the two, or cannot delete the file
+after a save that failed, a file is left that no record names and nobody can see. It is still criminal justice information. Once a day
+`AttachmentOrphanSweeper` (roadmap 1.8 PR 3b) moves such files, at least 24 hours old, from `/data/uploads/attachments/att/` to
+`/data/uploads/attachments/quarantine/leftover/att/`, under the same folders and name. **It never deletes one: that is a person's decision.**
+
+**Look at what is set aside**, from `/opt/authority-records`. Nothing printed, or `No such file or directory` where no file was ever set aside, means there is nothing:
+
+```bash
+docker compose exec -T app find /data/uploads/attachments/quarantine/leftover -type f -printf '%TY-%Tm-%Td %TH:%TM  %s bytes  %P\n'
+docker compose logs app | grep -i "attachment file"
+```
+
+The time (UTC) is when the file was uploaded. The folders are the jurisdiction's id, the agency's id, the year and the month; the name is the
+attachment's id, which no record has. A name that starts with `.put-` is part of a file, from an upload that was cut off.
+
+**Deal with each file:**
+
+1. **Were the databases put back to an earlier time since it was uploaded?** A restore does that, and so does every roll back, one that a failed deploy did by itself included. The runs of `Build & Deploy (AWS Lightsail)` and `Nightly`
+   on the Actions tab since that day show those (`deploy-deploy.log` and `deploy-rollback.log` on the host hold the last run only); ask whoever keeps the host about one done by hand. Then stop here and read "After a restore": whoever uploaded the file saw that succeed.
+2. Ask the agency who uploaded a file at that time. An upload that failed with an error is in its audit trail (`AddAttachmentCommand`, not
+   successful) at about that time; one the app went down during is not, and the app's log shows the start after it. Whoever it was saw
+   the upload fail, and has normally added the file again: the record then has it.
+3. Find out whether a record has the same file. The size on the screen is rounded and proves nothing; this compares the content. It prints the kind of record, the id in its page's address
+   and the attachment's number for each attachment of that agency that is the same file, and nothing under the file's own hash when there is none.
+   Part of a file (`.put-…`) matches nothing, so it needs the agency's word (step 4):
+
+   ```bash
+   f=att/<jurisdiction>/<agency>/<yyyy>/<MM>/<name>
+   sum=$(docker compose exec -T app sha256sum "/data/uploads/attachments/quarantine/leftover/$f" | cut -c1-64); echo "$sum"
+   docker compose exec -T db psql -U postgres -d authority_app -At -v sum="$sum" -v key="$f" <<'SQL'
+   SELECT "OwnerType", "OwnerId", "Sequence" FROM "Attachments"
+   WHERE "Sha256" = :'sum' AND NOT "IsDeleted" AND split_part("StorageKey", '/', 3) = split_part(:'key', '/', 3);
+   SQL
+   ```
+
+4. Delete that one file when the query names an attachment **and** somebody at the agency has opened it on its record, or when the agency says in writing that the file is not needed. Keep a note of its name,
+   the day and who decided. Whoever handles the files is cleared for criminal justice information, and does not copy them off the host to look at them:
+
+   ```bash
+   docker compose exec -T app rm /data/uploads/attachments/quarantine/leftover/att/<jurisdiction>/<agency>/<yyyy>/<MM>/<name>
+   ```
+
+   A file the agency wants on a record is added to it as any other, by the person who has it. Do not leave files here for longer than it takes to ask:
+   nothing says whose they are, so no search for a court order, a records request or a retention date finds them. Look here also before a court order of that agency is carried out.
+
+**After a restore**, or a roll back, the database may lack attachments that were added since the backup. Their files look just the same, but they are the agency's own,
+perhaps the only copies of its photographs. Delete none until the agency has gone through what was lost.
+
+- **10 or fewer** in all are set aside, each as it turns a day old. When a database that has their records is put in place (a newer
+  backup, or the one that was replaced), the next sweep puts them back by itself. Until then such a record says that its file is missing; restart the app to
+  have it done in an hour.
+- **More than 10, those not yet a day old among them, or a database without any attachment:** the sweep moves nothing and logs a critical line each day until it is settled. First make sure
+  that the app is on the right database. This lists the files a day old that no record names, in the folder you are in, and changes nothing:
+
+  ```bash
+  umask 077
+  docker compose exec -T db psql -U postgres -d authority_app -At > named.txt <<'SQL'
+  SELECT "StorageKey" FROM "Attachments" UNION SELECT "Key" FROM "CourtOrderPendingFiles";
+  SQL
+  docker compose exec -T app find /data/uploads/attachments/att -type f -mmin +1440 -printf 'att/%P\n' > stored.txt
+  LC_ALL=C comm -13 <(LC_ALL=C sort named.txt) <(LC_ALL=C sort stored.txt) > leftover.txt; wc -l named.txt stored.txt leftover.txt
+  ```
+
+  `named.txt` empty beside a full `stored.txt` is an empty or a wrong database, or a query that failed: find out which before you go on. Once it is settled that the records are
+  gone for good, set the files of the list aside by hand, since the sweep goes on standing down while there are more than 10. Make the list again just before.
+  Nothing is written over, and a sweep would put back a file moved by mistake:
+
+  ```bash
+  docker compose exec -T app sh -c 'cd /data/uploads/attachments && umask 077 && while IFS= read -r key; do
+    mkdir -p "quarantine/leftover/${key%/*}" && mv -n "$key" "quarantine/leftover/$key"; done' < leftover.txt
+  ```
+
+  The agency adds the files it needs again, and the rest is dealt with as above.
+- **"could not be moved" in the log**, again each day: the file is most often in both places, as when an older copy of the uploads was laid over the volume after a sweep.
+  The commands above leave it alone. Compare the two, with the two names from the log:
+
+  ```bash
+  docker compose exec -T -w /data/uploads/attachments app cmp att/<…>/<name> quarantine/leftover/att/<…>/<name> && echo the same
+  ```
+
+  If they are the same, delete the one under `quarantine/leftover/`. Where the line says that the file could not be moved **to `att/…`**, a record names it and has it again: that is all. Where it says **to
+  `quarantine/leftover/…`**, no record does: such a file counts toward the 10, and the next sweep sets it aside. If they are not the same, keep both and find out why.
+
+A file that a court order removes is never set aside: the order deletes it, and tries again until it is gone (`"CourtOrderPendingFiles"`). An order also deletes a file that
+had been set aside before, so do not rename or move files in this folder.
+
+`app.env` can change `AttachmentOrphanSweeper__Enabled` (`true`), `AttachmentOrphanSweeper__InitialDelay` (`01:00:00`, at most 7 days) and
+`AttachmentOrphanSweeper__Interval` (`1.00:00:00`, from a minute to 7 days). Write days before the point (`2.00:00:00`): `48:00:00` is read as 48 days, and the app does not start with a time out of
+its range. Turn it off while somebody works on a restored database or its files, and bring the app back with `docker compose up -d --no-deps app`: a `start` or a `restart` keeps the settings it had. The 24 hours and the
+10 files are fixed.
 
 ### Refresh the banned password list
 
@@ -594,8 +925,38 @@ in the image, `Shared.Infrastructure/Identity/BannedPasswords/` (`passwords.txt.
 4. Run `PasswordLiteralsTests` (a test or default password the new list refuses is replaced, as PR 6a did) and the
    identity tests, then merge; the next deploy ships it.
 
-The list applies to passwords set from then on: a change, a reset or a new account. Passwords already set are compared
-again at their next sign-in once roadmap 1.5 PR 6b ships (D14's `Listed`); until then a refresh does not reach them.
+The list applies to passwords set from then on, and to those already set at each account's next sign-in (roadmap 1.5 PR
+6b-2): a password now on it still signs in, with the second factor, but its session does nothing until a new one is set on
+`/account/set-password`. Nobody is signed out by the deploy. How many it reached is in the audit log: `AccountChanged` rows
+whose message ends in "(Listed)."
+
+### Give an installation a region administrator
+
+Name auto-linking, the Google Maps key and the region's own values and locks (roadmap 3.11 PR 5) are changed only by a region
+administrator, an Admin with no home agency. An installation from before that version, or with one agency, may have none:
+add one as the Super user (`Documents/aws-deployment-guide.md`, "First region administrator").
+
+### Let an interface connection call out over HTTPS
+
+An interface that signs what it sends (roadmap 1G.0 PR 13a; `jail-https` is the first) calls only an address the operator
+approved, and no screen sets it. The agency gives the connection's id, the last part of its page's address, and the other
+party gives the address in writing. In `deploy/aws/app.env` on the host:
+
+```
+Interfaces__ApprovedAddresses__<connection id>__Url=https://jail.example.gov/arrests
+Interfaces__ApprovedAddresses__<connection id>__Networks__0=203.0.113.0/24
+```
+
+- The id is written without its dashes in a variable's name (`3f2a…`, 32 digits); the server reads it either way.
+- `Url` is `https`, whole, with no user, query or fragment. `Networks__0`, `__1` and so on are the ranges its name may lead to: ask
+  the other party for them, 20 at most. Where it cannot say, `__AnyPublicAddress=true` instead (`true` and no other word: with one
+  the server cannot read, the whole entry is passed over, and the page says that no address is approved). An entry with neither, or
+  both, approves nothing. A link-local or cloud metadata address is never called, whatever is named. Ranges also stand in for what is not
+  checked: a certificate its issuer revoked.
+- Restart the app for a change to take effect. The connection's page then shows the address, or what is wrong with it. Give the
+  other party the address as the page shows it: it is part of what is signed.
+- No secret goes here: the agency stores the signing secret on the connection's page, and it is encrypted in the database.
+- Nothing real is called while `Interfaces__LiveTraffic` is off, as it is on the demo host. Turning it on is the owner's decision.
 
 ### Restore an agency's role to its default
 
@@ -649,6 +1010,45 @@ password again and hands the new one over in person. Five wrong current password
 sign-in. The bootstrapped Super's configured password is temporary as well: if its 7 days pass before anyone signs in,
 start the app again with the same `Bootstrap__*` lines in `app.env`, which gives it 7 more days (the log says so), then
 sign in and set the Super's own.
+
+### A user is asked for a new password at sign-in
+
+Since roadmap 1.5 PR 6b-2 a sign-in asks for a new password, once the code was right, when the one used is on the banned
+list or in use longer than the agency's `PasswordMaxAgeDays` ("Longest password age", 365 days by default and at most). The
+user sets it on the page they land on; an administrator need not do anything, and a reset only makes them do it twice. On
+the React sign-in screen they are sent to the older sign-in page for it, which takes the next authenticator code, not the
+one just used. The account's `AccountChanged` row says which of the two it was (`Listed` or `Expired`).
+
+### The only administrator is locked out
+
+Five wrong passwords or codes in a row (recovery codes too since roadmap 1.5 PR 5a) lock an account until an administrator
+unlocks it on the Users page. For an administrator nobody else can unlock, a Super user does it: Jurisdictions, the
+jurisdiction's **Admins**, and **Unlock** beside their name under "Locked out after too many wrong passwords or codes". That
+list shows only while an administrator there is locked out.
+
+1. Be sure who is asking: call them back on a number you already had.
+2. Press **Unlock**. It asks for the Super user's password when that was last given over 15 minutes ago.
+3. They sign in with the same password and authenticator as before. The agency's audit log says "Account unlocked." with the
+   Super user's name.
+
+A phone whose clock is wrong locks the account again: have its clock set automatically first, or use a recovery code. Where the
+list says that their temporary password has run out, unlocking does not let them in: only another administrator of their agency can reset
+it, and no screen or step on the server does that yet for an only administrator, or for a jurisdiction administrator ("Whole
+jurisdiction" in the list), whom no agency's administrator manages. So give each agency a second administrator, who can do
+both.
+
+**When there is no button, use the server.** That is so for a Super user's own account; for an administrator whose list line
+says that another administrator can unlock them, when that one can't be reached; and when no Super user can sign in. Be as sure
+who is asking, then unlock the account in the database:
+
+```sql
+-- docker compose exec -T db psql -U postgres authority_auth
+UPDATE auth."AspNetUsers" SET "LockoutEnd" = NULL, "AccessFailedCount" = 0
+WHERE "NormalizedEmail" = upper('admin@agency.example') RETURNING "Email";
+```
+
+It must return one row. The password and the second factor stay as they were. The statement writes no audit row, so record who
+asked, who ran it and when.
 
 ## Suspected security incident
 

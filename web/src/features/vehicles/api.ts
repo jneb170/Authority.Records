@@ -26,6 +26,7 @@ export type LinkVehiclePersonRequest = components['schemas']['LinkVehiclePersonR
 export type RecordVehicleStatusRequest = components['schemas']['RecordVehicleStatusRequest'];
 export type RestoreVehicleRequest = components['schemas']['RestoreVehicleRequest'];
 export type Involvement = components['schemas']['InvolvementDto'];
+export type ReportVehicles = components['schemas']['ReportVehiclesDto'];
 export type ReportVehicle = components['schemas']['ReportVehicleDto'];
 export type ReportPropertyVehicle = components['schemas']['ReportPropertyVehicleDto'];
 export type ReportVehicleFacts = components['schemas']['ReportVehicleFactsInput'];

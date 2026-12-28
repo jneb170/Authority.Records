@@ -3,8 +3,8 @@ using System.Globalization;
 namespace Modules.Records.Application.Common.Queries.GetMapMarkers;
 
 /// <summary>
-/// Reads a location's stored coordinates ("latitude, longitude"), for the analytics map and hot spots (roadmap 1.21, D21).
-/// It stays where the classic home map's query was (removed in classic retirement A1), so its users keep their imports.
+/// Reads the "latitude, longitude" text of the agency's map starting point (<c>MapStartCoordinates</c>), for the hot spots (roadmap 1.21).
+/// A location's point is its numbers, which the maps read as they are (roadmap 1.12, D25).
 /// </summary>
 public static class MarkerCoordinates
 {

@@ -107,6 +107,50 @@ public sealed class CaseDisclosableItemsTests
         Assert.Equal(asStoredOnFilings, CaseDisclosableItems.ActivityFingerprint(activity));
     }
 
+    [Fact]
+    public void AFilesFingerprint_IsItsBytesItsTypeAndItsTitle_AndNothingElse()
+    {
+        // Roadmap 1.8, D26: what the prosecutor was sent and told of it. Its description is not in a packet, so a new one sends nothing again.
+        static Attachment File(string title = "Front door", string? type = "ScenePhotograph", char hash = 'a', string? description = null, string name = "door.jpg") =>
+            new AttachmentFactory().Create(Guid.NewGuid(), Guid.NewGuid(), AttachmentOwnerTypes.Incident, Guid.NewGuid(), 1,
+                new AttachmentDetails(type, title, description, null),
+                new AttachmentFile(name, "image/jpeg", 2_048, new string(hash, 64)), AttachmentScanStatuses.NotScanned, Detective);
+
+        var sent = CaseDisclosableItems.AttachmentFingerprint(File());
+
+        Assert.Equal(HashAsFilingsDo("F", new string('a', 64), "ScenePhotograph", "Front door"), sent);
+        Assert.Equal(sent, CaseDisclosableItems.AttachmentFingerprint(File(description: "From the porch", name: "IMG_0001.jpg")));
+        Assert.All(new[] { File(title: "Back door"), File(type: null), File(hash: 'b') },
+            changed => Assert.NotEqual(sent, CaseDisclosableItems.AttachmentFingerprint(changed)));
+    }
+
+    [Theory]
+    [InlineData(1, null, null, true)] // a supplement written since
+    [InlineData(-1, null, null, false)] // a narrative the filing had, changed since
+    [InlineData(null, 1, 2, true)] // work done and logged since
+    [InlineData(null, -2, 1, false)] // work done before the filing and logged after it
+    [InlineData(null, -2, -1, false)] // an entry the filing had, struck since
+    [InlineData(1, -2, 1, false)] // one that was not is enough
+    public void ASupplement_IsOfWhatWasAcquiredSince_OnlyWhenAllOfItWas(int? writtenHours, int? performedHours, int? loggedHours, bool allSince)
+    {
+        var filed = new DateTime(2026, 11, 20, 15, 0, 0, DateTimeKind.Utc);
+        var narratives = writtenHours is { } written
+            ? new[] { new DisclosableNarrative(Guid.NewGuid(), 1, "Supplement", "Text.", filed.AddHours(written), Detective, null, "f") }
+            : [];
+        var activities = performedHours is { } performed
+            ? new[] { new DisclosableActivity(OpenCase(filed.AddDays(-3)).LogActivity(
+                "Canvass", filed.AddHours(performed), "Spoke to the neighbours.", null, Detective, filed.AddHours(loggedHours!.Value)), "f") }
+            : [];
+
+        var said = new CaseDisclosableSet(narratives, activities, []).SinceFiling(filed, new HashSet<string>(), "Agency", "filing 1 of case 26-000001");
+
+        Assert.Equal(
+            allSince
+                ? "discovered or acquired by Agency after filing 1 of case 26-000001"
+                : "discovered, acquired or changed by Agency after filing 1 of case 26-000001, or were not in an earlier disclosure",
+            said);
+    }
+
     // CaseDisclosableItems.Hash, written out again on purpose: the stored fingerprints are data now.
     private static string HashAsFilingsDo(params string[] parts)
     {

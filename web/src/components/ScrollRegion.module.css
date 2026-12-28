@@ -1,0 +1,15 @@
+/* Positioned, so the screen-reader-only words in a wide table's cells (absolutely placed) stay inside the scroll box
+   rather than widening the page. */
+.region {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.region:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}

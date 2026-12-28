@@ -48,11 +48,12 @@ public sealed class ReviewOrganizationContactHandler : IRequestHandler<ReviewOrg
     {
         var name = await NameProfileRules.LoadAsync(
             _dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.OrganizationContact, cancellationToken);
-        NameProfileRules.EnsureItemOnName(request.ItemId, name.OrganizationContacts.FirstOrDefault(i => i.Id == request.ItemId),
+        var itemId = await NameProfileRules.OpenItemAsync(_dbContext, name, NameProfileItemKinds.OrganizationContact, request.ItemId, cancellationToken) ?? Guid.Empty;
+        NameProfileRules.EnsureItemOnName(itemId, name.OrganizationContacts.FirstOrDefault(i => i.Id == itemId),
             NameProfileItemKinds.OrganizationContact);
 
-        if (name.ReviewOrganizationContact(request.ItemId, DateOnly.FromDateTime(_agencyClock.Now), _modificationContext))
+        if (name.ReviewOrganizationContact(itemId, DateOnly.FromDateTime(_agencyClock.Now), _modificationContext))
             await _dbContext.SaveChangesAsync(cancellationToken);
-        return request.ItemId;
+        return itemId;
     }
 }

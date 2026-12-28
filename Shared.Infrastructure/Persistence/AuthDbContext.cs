@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.DemoVisits;
 using AgencyEntity = Shared.Infrastructure.Identity.Agency;
 using JurisdictionEntity = Shared.Infrastructure.Identity.Jurisdiction;
 using UserAgencyEntity = Shared.Infrastructure.Identity.ApplicationUserAgency;
@@ -16,6 +18,12 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     public DbSet<JurisdictionEntity> Jurisdictions => Set<JurisdictionEntity>();
     public DbSet<AgencyEntity> Agencies => Set<AgencyEntity>();
     public DbSet<UserAgencyEntity> UserAgencies => Set<UserAgencyEntity>();
+
+    /// <summary>The roles people hold in an agency for dates (roadmap 1.3R, R11), beside their standing roles.</summary>
+    public DbSet<Identity.RoleAssignment> RoleAssignments => Set<Identity.RoleAssignment>();
+
+    /// <summary>Who is an agency's own personnel and who is not (roadmap 1.3R, R27).</summary>
+    public DbSet<Identity.UserAgencyAttributes> UserAgencyAttributes => Set<Identity.UserAgencyAttributes>();
 
     // Roadmap 1.4 PR 5 (D7): the audit trail's keys and chain heads, kept apart from the records database it protects.
     public DbSet<AuditKey> AuditKeys => Set<AuditKey>();
@@ -32,6 +40,18 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     // Roadmap 1.5 (D1): the server's record of each signed-in session, keyed by the sid its cookie carries.
     public DbSet<Identity.UserSession> UserSessions => Set<Identity.UserSession>();
 
+    // Roadmap 1.6 D13 (c), built by 1G.0 PR 2 (D30): the field key ring, apart from the records database whose values it protects.
+    public DbSet<Security.FieldKey> FieldKeys => Set<Security.FieldKey>();
+
+    // Roadmap 1.20 PR 4b (3.3 D29): which rows each carried-out order removed, kept apart from the database they went from.
+    public DbSet<CourtOrderRegister.CourtOrderJournalEntry> CourtOrderJournalEntries => Set<CourtOrderRegister.CourtOrderJournalEntry>();
+
+    /// <summary>The maintenance notice for every agency (roadmap 1.6, D32): one row at most.</summary>
+    public DbSet<Identity.InstallationNotice> InstallationNotices => Set<Identity.InstallationNotice>();
+
+    /// <summary>Who has tried the public demo (roadmap 0.1): here, because a reset of the demo empties the records database.</summary>
+    public DbSet<RecordedDemoVisit> DemoVisits => Set<RecordedDemoVisit>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -39,7 +59,24 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
 
         // Roadmap 1.5 PR 6b (D14): the forced change's reason. Nullable, no default, so the previous image runs on the new schema.
         builder.Entity<Identity.ApplicationUser>(e =>
-            e.Property(u => u.PasswordChangeRequired).HasMaxLength(Identity.PasswordChangeReasons.MaxLength));
+        {
+            e.Property(u => u.PasswordChangeRequired).HasMaxLength(Identity.PasswordChangeReasons.MaxLength);
+
+            // Roadmap 1.5 PR 5a (D12): the last authenticator code used. Left out of every save: Identity saves an account with
+            // all its columns as it read them, so one read before a code was used would put the old step back and let the code
+            // be used again. RecordsAuthenticatorTokenProvider alone writes it, by a conditional update.
+            NeverSaved(e.Property(u => u.LastAuthenticatorStep).Metadata);
+
+            // Roadmap 1.5 PR 6b (D14): when, and against which list, the password was last looked up. PasswordRecheck alone writes them.
+            NeverSaved(e.Property(u => u.PasswordListCheckedUtc).Metadata);
+            NeverSaved(e.Property(u => u.PasswordListVersion).HasMaxLength(Identity.PasswordRecheck.ListVersionMaxLength).Metadata);
+
+            static void NeverSaved(IMutableProperty property)
+            {
+                property.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
+                property.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+            }
+        });
 
         builder.Entity<JurisdictionEntity>(e =>
         {
@@ -64,6 +101,69 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.HasKey(ua => new { ua.UserId, ua.AgencyId });
         });
 
+        builder.Entity<Identity.RoleAssignment>(e =>
+        {
+            e.ToTable("RoleAssignments");
+            e.HasKey(a => a.Id);
+            e.Property(a => a.Id).ValueGeneratedNever();
+            e.Property(a => a.UserId).IsRequired();
+            e.Property(a => a.RoleKey).IsRequired().HasMaxLength(Modules.Records.Domain.Entities.AgencyRole.KeyMaxLength);
+            e.Property(a => a.Version).IsConcurrencyToken();
+            e.Ignore(a => a.Note);
+            e.Ignore(a => a.IsWithdrawn);
+            // No foreign key to the account: the history stays when it is deleted (R29 ends what was open), and the audit log names it.
+            e.HasIndex(a => new { a.UserId, a.AgencyId });
+            e.HasIndex(a => new { a.AgencyId, a.RoleKey });
+        });
+
+        builder.Entity<Identity.UserAgencyAttributes>(e =>
+        {
+            e.ToTable("UserAgencyAttributes");
+            e.HasKey(a => new { a.UserId, a.AgencyId });
+            // Its own concurrency token: the audit row of a change names what the marker was, so that must be what it replaces.
+            e.Property(a => a.Affiliation).HasConversion<string>().HasMaxLength(16).IsConcurrencyToken();
+        });
+
+        builder.Entity<CourtOrderRegister.CourtOrderJournalEntry>(e =>
+        {
+            e.ToTable("CourtOrderJournalEntries");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Disposition).IsRequired().HasMaxLength(20);
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.ContentSha256).IsRequired().HasMaxLength(64);
+            e.HasIndex(x => x.OrderId);
+            // The entries not yet marked complete: few, and asked for every pass of the after-commit service.
+            e.HasIndex(x => x.CompletedAtUtc).HasFilter("\"CompletedAtUtc\" IS NULL");
+        });
+
+        builder.Entity<Identity.InstallationNotice>(e =>
+        {
+            e.ToTable("InstallationNotices", t => t.HasCheckConstraint(
+                "CK_InstallationNotices_One", $"\"Id\" = {Identity.InstallationNotice.OnlyId}"));
+            e.HasKey(n => n.Id);
+            e.Property(n => n.Id).ValueGeneratedNever();
+            e.Property(n => n.Message).IsRequired().HasMaxLength(Modules.Records.Domain.Common.ConfigurationKeys.MaxMaintenanceNoticeLength);
+            e.Property(n => n.ConcurrencyStamp).IsConcurrencyToken();
+        });
+
+        builder.Entity<RecordedDemoVisit>(e =>
+        {
+            e.ToTable("DemoVisits");
+            e.HasKey(v => v.Id);
+            e.Property(v => v.Id).ValueGeneratedNever();
+            e.Property(v => v.SessionId).IsRequired().HasMaxLength(Identity.UserSession.IdLength);
+            e.Property(v => v.Roles).IsRequired().HasMaxLength(RecordedDemoVisit.RolesMaxLength);
+            e.Property(v => v.Address).HasMaxLength(RecordedDemoVisit.AddressMaxLength);
+            e.Property(v => v.City).HasMaxLength(RecordedDemoVisit.PlaceMaxLength);
+            e.Property(v => v.Region).HasMaxLength(RecordedDemoVisit.PlaceMaxLength);
+            e.Property(v => v.Country).HasMaxLength(RecordedDemoVisit.PlaceMaxLength);
+            e.HasIndex(v => v.StartedUtc);
+            e.HasIndex(v => v.SessionId);
+            // The few still to be looked up, asked for every minute.
+            e.HasIndex(v => v.PlaceCheckedUtc).HasFilter("\"PlaceCheckedUtc\" IS NULL");
+        });
+
         builder.Entity<AuditKey>(e =>
         {
             e.ToTable("AuditKeys");
@@ -71,6 +171,17 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.Property(k => k.Purpose).IsRequired().HasMaxLength(16);
             e.Property(k => k.Source).IsRequired().HasMaxLength(16);
             e.Property(k => k.KeyCheck).HasMaxLength(16);
+            // One current key per purpose; a second process that made one at the same moment is refused and reads it.
+            e.HasIndex(k => k.Purpose).IsUnique().HasFilter("\"RetiredUtc\" IS NULL");
+        });
+
+        builder.Entity<Security.FieldKey>(e =>
+        {
+            e.ToTable("FieldKeys");
+            e.HasKey(k => k.Id);
+            e.Property(k => k.Id).ValueGeneratedNever();
+            e.Property(k => k.Purpose).IsRequired().HasMaxLength(Security.FieldKey.PurposeMaxLength);
+            e.Property(k => k.ProtectedKey).IsRequired();
             // One current key per purpose; a second process that made one at the same moment is refused and reads it.
             e.HasIndex(k => k.Purpose).IsUnique().HasFilter("\"RetiredUtc\" IS NULL");
         });

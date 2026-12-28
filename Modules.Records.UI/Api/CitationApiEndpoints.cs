@@ -111,7 +111,10 @@ public static class CitationApiEndpoints
             .WithDescription("The same for every agency. A citation's violationFlags carries these keys by name.");
         citations.MapGet("/print-notices", PrintNoticesAsync).Produces<CitationPrintNoticesDto>()
             .WithSummary("The legal notices the agency's printed citations carry, from its state")
-            .WithDescription("Both are null outside Texas: another state's citation never carries a Texas notice.");
+            .WithDescription("The two notices are null outside Texas: another state's citation never carries a Texas notice. "
+                + "raceOrEthnicityCategory says whether the RACE box prints the state's combined race-or-ethnicity category, and the "
+                + "three compliment and complaint contacts are the agency's, each null when not set or outside a state whose law asks "
+                + "for them.");
 
         citations.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The citation's edit lock as it stands, without taking it")
@@ -154,16 +157,17 @@ public static class CitationApiEndpoints
 
     private static Task<PagedResult<CitationDto>> ListAsync([AsParameters] CitationListParameters parameters, ISender sender, CancellationToken ct) =>
         PageAsync(null, parameters.IssuedFrom, parameters.IssuedTo, parameters.IsIssued, parameters.NeedsCorrection,
-            parameters.Sort, parameters.Descending, parameters.Page, parameters.PageSize, sender, ct);
+            parameters.Sort, parameters.Descending, parameters.Page, parameters.PageSize, sender, ct, stopDataMissing: parameters.StopDataMissing);
 
     private static Task<PagedResult<CitationDto>> SearchAsync(CitationSearchRequest request, ISender sender, CancellationToken ct) =>
         PageAsync(NullIfBlank(request.DescriptionContains), request.IssuedFrom, request.IssuedTo, request.IsIssued, request.NeedsCorrection,
-            request.Sort, request.Descending, request.Page, request.PageSize, sender, ct, NullIfBlank(request.CitationNumber));
+            request.Sort, request.Descending, request.Page, request.PageSize, sender, ct, NullIfBlank(request.CitationNumber), request.StopDataMissing);
 
     /// <summary>The Citations list's page query, with the defaults the page applies.</summary>
     private static async Task<PagedResult<CitationDto>> PageAsync(
         string? descriptionContains, DateOnly? issuedFrom, DateOnly? issuedTo, bool? isIssued, bool? needsCorrection,
-        string? sort, bool? descending, int? page, int? pageSize, ISender sender, CancellationToken ct, string? citationNumber = null)
+        string? sort, bool? descending, int? page, int? pageSize, ISender sender, CancellationToken ct, string? citationNumber = null,
+        bool? stopDataMissing = null)
     {
         var result = await sender.Send(new GetCitationsPageQuery(
             descriptionContains,
@@ -175,7 +179,8 @@ public static class CitationApiEndpoints
             page ?? 1,
             pageSize ?? ListPaging.DefaultPageSize,
             needsCorrection ?? false,
-            citationNumber), ct);
+            citationNumber,
+            stopDataMissing ?? false), ct);
         return result with { Items = result.Items.Select(ApiSnapshots.Mask).ToList() };
     }
 
@@ -310,7 +315,7 @@ public static class CitationApiEndpoints
     private static async Task<IResult> AddNarrativeAsync(Guid id, CreateRecordNarrativeRequest request, ISender sender, CancellationToken ct)
     {
         var recordNumber = await sender.Send(new CreateNarrativeCommand(
-            NarrativeOwnerTypes.Citation, id, request.Title ?? string.Empty, request.Content ?? string.Empty), ct);
+            NarrativeOwnerTypes.Citation, id, request.Title ?? string.Empty, request.Content ?? string.Empty, KindId: request.KindId), ct);
 
         var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Citation, id), ct));
         return narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative
@@ -341,6 +346,7 @@ public static class CitationApiEndpoints
 /// <param name="Sort">One of <see cref="CitationListSortFields"/>: num (the default), citationnum, description, issuedate, issued.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="StopDataMissing">Only those from a motor vehicle stop with no stop data recorded; none in an agency that records none here.</param>
 public sealed record CitationListParameters(
     DateOnly? IssuedFrom = null,
     DateOnly? IssuedTo = null,
@@ -349,7 +355,8 @@ public sealed record CitationListParameters(
     string? Sort = null,
     bool? Descending = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    bool? StopDataMissing = null);
 
 /// <summary>
 /// The Citations list's search, filters, sort and page, as the body of <c>POST /citations/search</c>: typed search text
@@ -365,6 +372,7 @@ public sealed record CitationListParameters(
 /// <param name="Sort">One of <see cref="CitationListSortFields"/>: num (the default), citationnum, description, issuedate, issued.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="StopDataMissing">Only those from a motor vehicle stop with no stop data recorded; none in an agency that records none here.</param>
 public sealed record CitationSearchRequest(
     string? DescriptionContains = null,
     DateOnly? IssuedFrom = null,
@@ -375,4 +383,5 @@ public sealed record CitationSearchRequest(
     bool? Descending = null,
     int? Page = null,
     int? PageSize = null,
-    string? CitationNumber = null);
+    string? CitationNumber = null,
+    bool? StopDataMissing = null);

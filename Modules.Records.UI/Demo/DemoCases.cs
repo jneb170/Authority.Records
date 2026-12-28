@@ -42,6 +42,8 @@ internal static class DemoCases
     /// </summary>
     private enum Ask { Approved, Waiting }
 
+    /// <param name="Gap">From the case's opening to its assignment; left out, the steps are spread a day or so apart.</param>
+    /// <param name="StatusDaysAgo">When the case got its last status; left out, a step after the assignment.</param>
     private sealed record Story(
         string IncidentNum,
         Who? AssignTo,
@@ -58,14 +60,16 @@ internal static class DemoCases
         string? ScreenOutCode = null,
         string? VictimNotifiedBy = null,
         Ask? Asked = null,
-        string? ApprovalNote = null);
+        string? ApprovalNote = null,
+        TimeSpan? Gap = null,
+        double? StatusDaysAgo = null);
 
     /// <summary>
     /// An activity-log entry, done by the case's investigator. <paramref name="At"/> places it
-    /// between the assignment (0) and now, or the suspension for a suspended case (1).
+    /// between the assignment (0) and now, or the suspension for a suspended case (1); <paramref name="FromArrest"/> gives the time instead, from the arrest's.
     /// </summary>
     /// <param name="Task">When set, the work was first assigned as a task with these instructions, and this entry completed it.</param>
-    private sealed record Work(string Type, double At, string Summary, string? Task = null);
+    private sealed record Work(string Type, double At, string Summary, string? Task = null, Func<DateTime, DateTime>? FromArrest = null);
 
     /// <summary>
     /// An open task on the case, assigned <paramref name="AssignedDaysAgo"/> days ago by the case's
@@ -77,7 +81,7 @@ internal static class DemoCases
     /// <summary>
     /// What happened to each seeded incident's case. The shoplift, the car break-in and the parcel
     /// theft are left in the "To screen" queue on purpose, with the reporting officer's solvability
-    /// answers, so a visitor (a supervisor) has a real screening decision to make; the harassment
+    /// answers, so a visiting supervisor has a real screening decision to make; the harassment
     /// case goes quiet after one call, so the "No recent activity" queue has something to show.
     /// Cases given to a detective were screened in; the collision and the welfare check were
     /// screened out at intake. The library trespass was suspended at the detective's request with a
@@ -92,16 +96,18 @@ internal static class DemoCases
             [
                 new("VictimContact", 0.05, "Met the store manager and confirmed the loss: register drawer (about $240) and several boxes of OTC medication."),
                 new("VideoReview", 0.2, "Reviewed the full exterior footage: one male, dark hooded sweatshirt, in at 02:47 and out at 02:58 with a black duffel bag. No vehicle in frame."),
-                new("LabSubmission", 0.35, "Lab result on the register latents: match to Marcus Carter.",
-                    Task: "Follow up with the lab on the latents lifted from the register."),
-                new("ArrestWarrant", 0.5, "Arrest warrant for Carter signed by the magistrate."),
+                new("LabSubmission", 0.4, "Lab result on the register latents: match to Marcus Carter.",
+                    Task: "Follow up with the lab on the latents lifted from the register.", FromArrest: DemoBurglary.LabMatchUtc),
+                new("ArrestWarrant", 0.5, "Arrest warrant for Carter signed by the magistrate.", FromArrest: DemoBurglary.WarrantSignedUtc),
                 new("ProsecutorConference", 0.9, "Walked the ADA through the prints and the video; charging decision expected next week."),
             ],
             [
                 new("VictimContact", "Get the store's written loss statement and a restitution figure for the ADA.", 5, 1),
                 new("PawnCheck", "Run Marcus Carter through the pawn database for the OTC medication and anything else from the store.", 1, 2, Who.Persons),
             ],
-            Factors: [SolvabilityFactors.SuspectDescribed, SolvabilityFactors.ModusOperandi, SolvabilityFactors.PhysicalEvidence]),
+            Factors: [SolvabilityFactors.SuspectDescribed, SolvabilityFactors.ModusOperandi, SolvabilityFactors.PhysicalEvidence],
+            // Assigned the day it was reported and pending since the filing (FilingStories), so the prints, the warrant and the arrest fall between.
+            Gap: TimeSpan.FromHours(4), StatusDaysAgo: 0.4),
         new("26-004588", Who.Persons, "CrimesAgainstPersons", "Robbery with an arrest near the scene; follow-up for the filing packet.",
             CaseStatus.PendingLab, "Store video sent to the lab for comparison with the booking photo.",
             null, null, null,
@@ -209,13 +215,13 @@ internal static class DemoCases
                 ("Warrants", CaseFilings.ChecklistIncluded, "Arrest warrant, affidavit and return"),
                 ("WrittenStatements", CaseFilings.ChecklistNotApplicable, null),
                 ("RecordedStatements", CaseFilings.ChecklistNotApplicable, null),
-                ("EvidenceList", CaseFilings.ChecklistIncluded, "Duffel bag, item 26-0412-01"),
+                ("EvidenceList", CaseFilings.ChecklistIncluded, "Black duffel bag, seized at the arrest"),
                 ("LabResults", CaseFilings.ChecklistIncluded, "Latent print comparison"),
                 ("MediaIndex", CaseFilings.ChecklistIncluded, "Exterior camera footage, 02:40 to 03:05"),
                 ("VictimImpact", CaseFilings.ChecklistPending, "Restitution figure requested from the store"),
                 ("OffenseForms", CaseFilings.ChecklistNotApplicable, null),
             ],
-            LoggedAfterFiling: new("VictimContact", 0, "Store manager emailed the written loss statement: $243 cash and $418 of medication, for restitution.")),
+            LoggedAfterFiling: new("VictimContact", 0, "Store manager called with the loss: $240 cash and $150 of medication. The written statement is to follow.")),
         new("26-004530", Who.Persons, "CountyAttorney", CaseFilings.OnBond, CaseFilings.Accepted, 1.6, 1.5, CaseFilings.HandDelivery,
             [
                 ("ProbableCauseAffidavit", CaseFilings.ChecklistIncluded, null),
@@ -262,7 +268,7 @@ internal static class DemoCases
         if (arrest is null || office is null)
             return false;
 
-        var chargeIds = await db.ArrestChargeLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.ChargeId).ToListAsync();
+        var chargeIds = await db.ArrestChargeLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.ChargeId).Distinct().ToListAsync();
         if (chargeIds.Count == 0)
             return false;
 
@@ -276,7 +282,7 @@ internal static class DemoCases
 
         var details = await CaseFilingSupport.ResolveDetailsAsync(
             db, caseRecord, arrest.NameId, arrest.Id, office.Value, story.Custody,
-            chargeIds.Select(id => new FilingChargeInput(id)).ToList(), CancellationToken.None);
+            chargeIds.Select(id => new FilingChargeInput(id)).ToList(), currentUser: null, CancellationToken.None);
 
         var draftedAt = Ago(story.DraftedDaysAgo);
         var filing = caseRecord.StartFiling(1, details, investigator, draftedAt);
@@ -290,11 +296,11 @@ internal static class DemoCases
         if (story.FiledDaysAgo is { } filedDaysAgo && story.Method is { } method)
         {
             var filedAt = Ago(filedDaysAgo);
-            var disclosable = await CaseDisclosableItems.ReadAsync(db, caseRecord, CancellationToken.None);
+            var disclosable = await CaseDisclosableItems.ReadForAsync(db, sp.GetRequiredService<IMugshotStorageService>(), caseRecord, filing, CancellationToken.None);
             var disclosure = caseRecord.File(filing, method, null, certified: true, disclosable.Refs, checklistBlocks: false, investigator, filedAt);
             var packet = await FilingPacketBuilder.BuildAsync(
                 db, sp.GetRequiredService<ICaseAssigneeDirectory>(), sp.GetRequiredService<IUserLookupService>(),
-                sp.GetRequiredService<ICurrentUserContext>(), caseRecord, filing, disclosure, disclosable, investigator, filedAt, CancellationToken.None);
+                sp.GetRequiredService<ICurrentUserContext>(), caseRecord, filing, disclosure, disclosable, disclosable, investigator, filedAt, CancellationToken.None);
             db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), filedAt));
 
             if (story.Outcome == CaseFilings.Accepted && story.DecidedDaysAgo is { } decidedDaysAgo)
@@ -504,7 +510,7 @@ internal static class DemoCases
                 }
 
                 var played = await PlayAsync(sender, db, caseRecord.Id, story, detectives, units);
-                var moved = await SpreadHistoryAsync(db, caseRecord.Id, incident.CreatedAt);
+                var moved = await SpreadHistoryAsync(db, caseRecord.Id, incident.CreatedAt, story);
                 if (played || moved)
                     scripted++;
             }
@@ -589,10 +595,14 @@ internal static class DemoCases
         if (end <= start)
             end = now;
 
+        var arrestedAt = await db.Arrests.AsNoTracking().Where(a => a.PrimaryIncidentId == caseRecord.IncidentId)
+            .OrderBy(a => a.RecordNumber).Select(a => a.ArrestedAtUtc).FirstOrDefaultAsync();
         DateTime? previous = null;
         foreach (var (work, index) in story.Activities!.Select((w, i) => (w, i)))
         {
-            var at = DuringTheDay(start + TimeSpan.FromTicks((long)((end - start).Ticks * work.At)), index, start, end, previous);
+            var at = arrestedAt is { } arrested && work.FromArrest?.Invoke(arrested) is { } told && told > (previous ?? start) && told < end
+                ? told
+                : DuringTheDay(start + TimeSpan.FromTicks((long)((end - start).Ticks * work.At)), index, start, end, previous);
             previous = at;
             // Logged shortly after it was done, as an investigator would.
             if (work.Task is { } instructions && CaseStatuses.IsOpen(caseRecord.Status))
@@ -651,6 +661,8 @@ internal static class DemoCases
         await db.SaveChangesAsync();
         return count;
     }
+
+    private static DateTime Latest(DateTime a, DateTime b) => a > b ? a : b;
 
     private static readonly TimeZoneInfo DemoZone = AgencyTimeZone.FromConfigValue(null);
 
@@ -751,7 +763,7 @@ internal static class DemoCases
     /// was written and space each later step a day or so apart (never into the future), keeping
     /// the order, so ages and the timeline read like a real case.
     /// </summary>
-    private static async Task<bool> SpreadHistoryAsync(AppDbContext db, Guid caseId, DateTime incidentCreatedAt)
+    private static async Task<bool> SpreadHistoryAsync(AppDbContext db, Guid caseId, DateTime incidentCreatedAt, Story? story = null)
     {
         var caseRecord = await db.Cases.SingleAsync(c => c.Id == caseId);
         var now = DateTime.UtcNow;
@@ -782,11 +794,13 @@ internal static class DemoCases
             return false;
 
         var span = now - opened;
-        var gap = steps.Count <= 1 ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Min(TimeSpan.FromDays(1.5).Ticks, span.Ticks / steps.Count));
+        var gap = steps.Count <= 1 ? TimeSpan.Zero : TimeSpan.FromTicks(Math.Min((story?.Gap ?? TimeSpan.FromDays(1.5)).Ticks, span.Ticks / steps.Count));
 
         for (var i = 0; i < steps.Count; i++)
         {
             var when = opened + gap * i;
+            if (story?.StatusDaysAgo is { } daysAgo && i > 1 && i == steps.Count - 1)
+                when = Latest(when, now.AddDays(-daysAgo));
             foreach (var (_, move) in steps[i])
                 move(when);
         }
@@ -824,6 +838,7 @@ internal static class DemoCases
             entryCase.Property(nameof(Case.ClosedAtUtc)).CurrentValue = statusAt;
 
         await db.SaveChangesAsync();
+        await DemoNotices.BackdateCaseAsync(db, caseId, assignedAt ?? opened, statusAt);
         return true;
     }
 }

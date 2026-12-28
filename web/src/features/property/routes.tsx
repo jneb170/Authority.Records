@@ -7,6 +7,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission } from '../../auth/session';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { PropertyCreateScreen } from './PropertyCreateScreen';
 import { PropertyListScreen } from './PropertyListScreen';
 import { PropertyScreen } from './PropertyScreen';
@@ -18,7 +19,10 @@ const readable = ({ context }: { context: { user: Parameters<typeof requireRead>
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/property',
-  beforeLoad: readable,
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'property');
+  },
   validateSearch: propertyListSearch,
   component: function PropertyListRoute() {
     return <PropertyListScreen params={withDefaults(list.useSearch())} />;

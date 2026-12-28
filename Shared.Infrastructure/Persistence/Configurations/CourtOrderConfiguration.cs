@@ -38,10 +38,13 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.Ignore(x => x.IsOnHold);
         builder.Ignore(x => x.IsOpen);
         builder.Ignore(x => x.IsBeforeCarryOut);
+        builder.Ignore(x => x.IsFinishedBySystem);
 
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         // The queue: an agency's orders in the open statuses by the date each is worked to.
         builder.HasIndex(x => new { x.AgencyId, x.Status, x.DueOn });
+        // Carried out with files still to delete: none or a few, asked for every pass of the after-commit service.
+        builder.HasIndex(x => x.CarriedOutAtUtc).HasFilter("\"CarriedOutAtUtc\" IS NOT NULL AND \"Status\" = 'Confirmed'");
 
         builder.OwnsMany(x => x.Matters, m =>
         {
@@ -66,9 +69,30 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
             l.Property(x => x.Disposition).HasMaxLength(20).IsRequired();
             l.Property(x => x.Note).HasMaxLength(CourtOrders.NoteMaxLength);
             l.Property(x => x.Instruction).HasMaxLength(CourtOrders.InstructionMaxLength);
+            l.Property(x => x.IdentityBasis).HasMaxLength(20);
             // One line per record per order; and "which orders name this record", for the slices that carry orders out.
             l.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
             l.HasIndex(x => new { x.RecordType, x.RecordId });
+            // The person's entries on a report that stays which the line takes off it (PR 5b): ids only.
+            l.OwnsMany(x => x.Involvements, i =>
+            {
+                i.ToTable("CourtOrderLineInvolvements");
+                i.WithOwner().HasForeignKey(x => x.LineId);
+                i.HasKey(x => new { x.LineId, x.InvolvementId });
+                i.Property(x => x.InvolvementId).ValueGeneratedNever(); // set, and so new: otherwise one that is given is taken for one that is there
+            });
+            l.Navigation(x => x.Involvements).UsePropertyAccessMode(PropertyAccessMode.Field);
+            // What was decided of each detail learned from a record a wrongly named person is taken off (PR 8a): ids, decisions and digests only.
+            l.OwnsMany(x => x.RowDecisions, d =>
+            {
+                d.ToTable("CourtOrderLineRowDecisions");
+                d.WithOwner().HasForeignKey(x => x.LineId);
+                d.HasKey(x => new { x.LineId, x.RowId });
+                d.Property(x => x.RowId).ValueGeneratedNever();
+                d.Property(x => x.Decision).HasMaxLength(20).IsRequired();
+                d.Property(x => x.Digest).HasMaxLength(CourtOrders.DigestLength).IsRequired();
+            });
+            l.Navigation(x => x.RowDecisions).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         builder.Navigation(x => x.ScopeLines).UsePropertyAccessMode(PropertyAccessMode.Field);
 
@@ -85,6 +109,16 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
             a.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
         });
         builder.Navigation(x => x.SetAsides).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // The later order that lifts a carried-out one that only marks its records (D20): at most one, in a table of its own, so an order without one says so.
+        builder.Ignore(x => x.IsLifted);
+        builder.OwnsOne(x => x.Lift, l =>
+        {
+            l.ToTable("CourtOrderLifts");
+            l.WithOwner().HasForeignKey(x => x.OrderId);
+            l.HasKey(x => x.OrderId);
+            l.Property(x => x.Authority).HasMaxLength(CourtOrders.LiftAuthorityMaxLength);
+        });
 
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()

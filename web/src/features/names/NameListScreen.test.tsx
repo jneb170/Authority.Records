@@ -7,7 +7,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import type { NameListParams } from './api';
+import { organizationFilter, type NameListParams } from './api';
 import { nameListSearch, readNameTyped, withDefaults, type NameListSearch, type NameTypedSearch } from './listSearch';
 
 /** The URL's search and the typed search together, as the route gives them to the screen. */
@@ -68,6 +68,14 @@ vi.mock('./api', async (original) => ({
     queryKey: ['picklists', type],
     queryFn: () => Promise.resolve(type === 'State' ? [{ id: 'tx', label: 'Texas' }] : []),
   }),
+  organizationTypesQuery: {
+    queryKey: ['organization-types'],
+    queryFn: () =>
+      Promise.resolve([
+        { code: 'Business', label: 'Business' },
+        { code: 'FinancialInstitution', label: 'Financial institution' },
+      ]),
+  },
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', 'display-names', ids],
     queryFn: () => Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'D. Reyes']))),
@@ -401,5 +409,73 @@ describe('NameListScreen', () => {
     // Back, or a link, to another search.
     again({ q: 'Smith' });
     expect(await screen.findByRole('heading', { name: 'Results' })).toBeInTheDocument();
+  });
+});
+
+describe('organizations in the list (roadmap 1.13 PR 5a)', () => {
+  beforeEach(() => {
+    permissions = ['name.read', 'name.write'];
+  });
+  const org = (over: object) => ({
+    id: 'o1',
+    recordNumber: 10100,
+    nameType: 'Business',
+    lastOrBusinessName: 'Lone Star Credit Union',
+    organizationType: null,
+    suggestedOrganizationType: 'FinancialInstitution',
+    closedOn: null,
+    isLocked: false,
+    ...over,
+  });
+
+  it('is titled Organizations, drops the person columns and offers Classify to a writer', async () => {
+    listItems = [org({ organizationType: 'Business', closedOn: '2025-08-31', suggestedOrganizationType: null })];
+    show({ type: 'Business' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Organizations' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Classify organizations/ })).toBeInTheDocument();
+    const table = await screen.findByRole('grid', { name: /Recently added names|Names found/ });
+    expect(within(table).queryByRole('columnheader', { name: /Date of birth/ })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: /Suggested type/ })).toBeNull();
+    expect(await within(table).findByText('Business', { selector: 'span' })).toBeInTheDocument();
+    expect(within(table).getByText('Closed on 08/31/2025')).toBeInTheDocument();
+  });
+
+  it('filters by an organization type or "type not recorded", only with organizations', async () => {
+    show({});
+    await userEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    expect(screen.queryByRole('button', { name: /Organization type/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /People and organizations/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'Organization' }));
+    await userEvent.click(screen.getByRole('button', { name: /Organization type/ }));
+    await userEvent.click(screen.getByRole('option', { name: 'Type not recorded' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(lastUrl()).toMatchObject({ type: 'Business', org: 'none' });
+  });
+
+  it('shows the suggestion beside each organization whose type is not recorded', async () => {
+    listItems = [
+      org({}),
+      org({ id: 'o2', recordNumber: 10101, lastOrBusinessName: 'Acme', suggestedOrganizationType: null }),
+    ];
+    show({ type: 'Business', org: 'none' });
+    const table = await screen.findByRole('grid');
+    expect(within(table).getByRole('columnheader', { name: /Suggested type/ })).toBeInTheDocument();
+    expect(await within(table).findByText('Financial institution')).toBeInTheDocument();
+    expect(within(table).getByText('No suggestion')).toBeInTheDocument();
+    expect(within(table).getAllByText('Type not recorded')).toHaveLength(2);
+  });
+
+  it('shows the organization type column only on the list of organizations, so the list of everyone fits', async () => {
+    listItems = [org({})];
+    show({ q: 'Lone Star' });
+    const table = await screen.findByRole('grid');
+    expect(within(table).queryByRole('columnheader', { name: /Organization type/ })).toBeNull();
+  });
+
+  it('reads the filter from the address as a short word, and sends it only with organizations', () => {
+    expect(nameListSearch.parse({ org: 'Bad code!' }).org).toBeUndefined();
+    expect(organizationFilter({ type: 'Person', org: 'none' })).toEqual({});
+    expect(organizationFilter({ type: 'Business', org: 'none' })).toEqual({ organizationTypeNotRecorded: true });
+    expect(organizationFilter({ type: 'Business', org: 'School' })).toEqual({ organizationType: 'School' });
   });
 });

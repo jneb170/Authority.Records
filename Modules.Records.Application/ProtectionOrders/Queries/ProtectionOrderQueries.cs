@@ -173,7 +173,7 @@ public sealed class GetProtectionOrderHandlers :
             return null;
 
         var agency = await ProtectionOrderAgency.ReadAsync(_db, order.AgencyId, cancellationToken);
-        var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, [order], DateTime.UtcNow, cancellationToken);
+        var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, [order], DateTime.UtcNow, _user, cancellationToken);
         return presenter.ToDto(order);
     }
 }
@@ -248,7 +248,7 @@ public sealed class GetProtectionOrdersPageHandler : IRequestHandler<GetProtecti
         };
 
         var (rows, totalCount, page) = await ordered.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
-        var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, rows, DateTime.UtcNow, cancellationToken);
+        var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, rows, DateTime.UtcNow, reader: null, cancellationToken);
         return new PagedResult<ProtectionOrderListItemDto>(rows.Select(presenter.ToListItem).ToList(), totalCount, page, request.PageSize);
     }
 
@@ -330,7 +330,7 @@ public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProte
         if (orders.Count == 0 && pastD15.Count == 0)
             return await NameExistsAsync(request.NameId, jurisdictionId, cancellationToken) ? [] : null;
 
-        var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, orders, DateTime.UtcNow, cancellationToken);
+        var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, orders, DateTime.UtcNow, _user, cancellationToken);
         var listed = orders
             // A person on both sides of an order (two names merged, D28) is shown as restrained: the safer reading for an
             // officer. The order's own agency is advised to correct it.

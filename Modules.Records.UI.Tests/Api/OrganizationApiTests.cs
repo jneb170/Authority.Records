@@ -56,6 +56,11 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         return body.GetProperty("id").GetGuid();
     }
 
+    /// <summary>The person's assignments' version, which ending or cancelling one of them needs.</summary>
+    private static async Task<long> AssignmentsVersionAsync(ApiClient admin, Guid userId)
+        => (await JsonAsync(await admin.GetAsync($"/api/v1/personnel/{userId}/assignments"))).EnumerateArray()
+            .Select(a => a.GetProperty("version").GetInt64()).Distinct().Single();
+
     private static async Task<Guid> CreateIncidentAsync(ApiClient client)
     {
         var response = await client.PostAsync("/api/v1/incidents", new { description = "Theft from a vehicle" });
@@ -200,8 +205,8 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      await admin.PostAsync($"/api/v1/shifts/{random}/deactivate"),
                      await admin.PostAsync($"/api/v1/personnel/{outsiderOfficer.UserId}/assignments",
                          new { unitId = theirs, position = Member, kind = Primary, startsOn = Date(Today) }),
-                     await admin.PostAsync($"/api/v1/assignments/{random}/end", new { endsOn = Date(Today) }),
-                     await admin.DeleteAsync($"/api/v1/assignments/{random}"),
+                     await admin.PostAsync($"/api/v1/assignments/{random}/end", new { endsOn = Date(Today), expectedVersion = 1 }),
+                     await admin.DeleteAsync($"/api/v1/assignments/{random}?expectedVersion=1"),
                      await admin.PutAsync($"/api/v1/records/incidents/{random}/owning-unit", new { unitId = theirs }),
                  })
         {
@@ -242,8 +247,8 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
                      await client.GetAsync($"/api/v1/personnel/{officer.UserId}/assignments"),
                      await client.PostAsync($"/api/v1/personnel/{officer.UserId}/assignments",
                          new { unitId = unit, position = Member, kind = Temporary, startsOn = Date(Today) }),
-                     await client.PostAsync($"/api/v1/assignments/{assignment}/end", new { endsOn = Date(Today.AddDays(6)) }),
-                     await client.DeleteAsync($"/api/v1/assignments/{assignment}"),
+                     await client.PostAsync($"/api/v1/assignments/{assignment}/end", new { endsOn = Date(Today.AddDays(6)), expectedVersion = 1 }),
+                     await client.DeleteAsync($"/api/v1/assignments/{assignment}?expectedVersion=1"),
                      await client.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}/units", new { limited = true, unitIds = new[] { unit }, expectedVersion = 0 }),
                  })
         {
@@ -328,11 +333,27 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var later = (await JsonAsync(await admin.GetAsync($"/api/v1/units/{traffic}/members?on={Date(Today.AddDays(6))}"))).EnumerateArray().ToList();
         Assert.Equal(Supervisor, Assert.Single(later).GetProperty("assignment").GetProperty("position").GetInt32());
 
-        // Cancel the one that has not started; end the current one today. Both stay in the history.
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/assignments/{future}")).StatusCode);
-        var started = await Problem.ReadAsync(await admin.DeleteAsync($"/api/v1/assignments/{primary}"), (HttpStatusCode)422);
+        // Cancel the one that has not started; end the current one today. Both stay in the history. Each is refused to whoever
+        // read the person's assignments before the last change of them, whichever of them it changed.
+        var before = await AssignmentsVersionAsync(admin, officer.UserId);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.DeleteAsync($"/api/v1/assignments/{future}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/assignments/{future}?expectedVersion={before}")).StatusCode);
+        foreach (var stale in new[]
+                 {
+                     await admin.PostAsync($"/api/v1/assignments/{primary}/end", new { endsOn = Date(Today), expectedVersion = before }),
+                     await admin.PostAsync($"/api/v1/assignments/{primary}/end", new { endsOn = Date(Today) }),
+                     await admin.DeleteAsync($"/api/v1/assignments/{primary}?expectedVersion={before}"),
+                 })
+            Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(stale, HttpStatusCode.Conflict)));
+        var now = await AssignmentsVersionAsync(admin, officer.UserId);
+        var started = await Problem.ReadAsync(await admin.DeleteAsync($"/api/v1/assignments/{primary}?expectedVersion={now}"), (HttpStatusCode)422);
         Assert.Equal("assignment.started", Problem.Code(started));
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/v1/assignments/{primary}/end", new { endsOn = Date(Today) })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PostAsync($"/api/v1/assignments/{primary}/end", new { endsOn = Date(Today), expectedVersion = now })).StatusCode);
+        // The personnel list says when a person's unit ends.
+        var ending = (await JsonAsync(await admin.GetAsync("/api/v1/personnel"))).EnumerateArray()
+            .ToDictionary(p => p.GetProperty("userId").GetGuid(), p => p.GetProperty("unitEndsOn").GetString());
+        Assert.Equal((Date(Today), null), (ending[officer.UserId], ending[unassigned.UserId]));
 
         var history = (await JsonAsync(await admin.GetAsync($"/api/v1/personnel/{officer.UserId}/assignments"))).EnumerateArray().ToList();
         Assert.Equal([future, primary], history.Select(a => a.GetProperty("id").GetGuid()));
@@ -475,12 +496,62 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         }
         finally
         {
+            // Lifting it gives incidents and cases back to everyone, so it is asked first (roadmap 1.3R, R10).
+            var asked = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Incidents}/units",
+                new { limited = false, unitIds = Array.Empty<Guid>(), expectedVersion = version }), (HttpStatusCode)422);
+            Assert.Equal("confirmation-required", Problem.Code(asked));
             var lifted = await JsonAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Incidents}/units",
-                new { limited = false, unitIds = Array.Empty<Guid>(), expectedVersion = version }));
+                new { limited = false, unitIds = Array.Empty<Guid>(), expectedVersion = version, confirmRestrictedAccess = true }));
             Assert.True(lifted.GetProperty("version").GetInt64() > version);
         }
 
         Assert.Equal(HttpStatusCode.OK, (await outsideClient.GetAsync("/api/v1/incidents")).StatusCode);
+    }
+
+    [Fact]
+    public async Task WhatOpensALimitedModule_Is422_UntilConfirmed_OnEveryStructureRoute()
+    {
+        // Roadmap 1.3R, R10 (PR 4a): the module's switch, a unit's move, an assignment and a later last day.
+        var (agency, admin) = await NewAgencyAsync();
+        using var adminScope = admin;
+        var investigations = await CreateUnitAsync(admin, "Investigations");
+        var squad = await CreateUnitAsync(admin, "Squad A");
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        await JsonAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}/units",
+            new { limited = true, unitIds = new[] { investigations }, expectedVersion = 0 }));
+
+        async Task AskedThenDoneAsync(Func<bool, Task<HttpResponseMessage>> send)
+        {
+            var asked = await Problem.ReadAsync(await send(false), (HttpStatusCode)422);
+            Assert.Equal("confirmation-required", Problem.Code(asked));
+            Assert.Contains(asked.GetProperty("permissions").EnumerateArray(), p => p.GetString() == Permissions.ArrestRead);
+            Assert.Contains(asked.GetProperty("opens").EnumerateArray(), o => o.GetProperty("permission").GetString() == Permissions.ArrestRead
+                && o.GetProperty("area").GetString() == "Arrests" && !string.IsNullOrWhiteSpace(o.GetProperty("description").GetString()));
+            Assert.True((await send(true)).IsSuccessStatusCode);
+        }
+
+        async Task<long> VersionAsync(string route, string idName, string id)
+            => (await JsonAsync(await admin.GetAsync(route))).EnumerateArray()
+                .Single(x => x.GetProperty(idName).GetString() == id).GetProperty("version").GetInt64();
+
+        await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}",
+            new { enabled = false, expectedVersion = await VersionAsync("/api/v1/modules", "key", ModuleCatalog.Arrests) });
+        var off = await VersionAsync("/api/v1/modules", "key", ModuleCatalog.Arrests);
+        await AskedThenDoneAsync(confirm => admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}",
+            new { enabled = true, expectedVersion = off, confirmRestrictedAccess = confirm }));
+
+        var version = await VersionAsync("/api/v1/units", "id", squad.ToString());
+        await AskedThenDoneAsync(confirm => admin.PutAsync($"/api/v1/units/{squad}",
+            new { name = "Squad A", kind = 0, parentId = investigations, expectedVersion = version, confirmRestrictedAccess = confirm }));
+
+        await AskedThenDoneAsync(confirm => admin.PostAsync($"/api/v1/personnel/{officer.UserId}/assignments",
+            new { unitId = squad, position = Member, kind = Primary, startsOn = Date(Today), endsOn = Date(Today.AddDays(3)), confirmRestrictedAccess = confirm }));
+
+        var assignment = (await JsonAsync(await admin.GetAsync($"/api/v1/personnel/{officer.UserId}/assignments")))
+            .EnumerateArray().Single().GetProperty("id").GetGuid();
+        var read = await AssignmentsVersionAsync(admin, officer.UserId);
+        await AskedThenDoneAsync(confirm => admin.PostAsync($"/api/v1/assignments/{assignment}/end",
+            new { endsOn = Date(Today.AddDays(30)), expectedVersion = read, confirmRestrictedAccess = confirm }));
     }
 
     [Fact]

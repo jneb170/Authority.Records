@@ -14,12 +14,10 @@ namespace Modules.Records.Application.Roles.Commands.ResetAgencyRole;
 /// restricted access it gives needs <paramref name="ConfirmRestrictedAccess"/> (R10). Returns the role's new version (0 for
 /// a default role that was never changed).
 /// </summary>
-/// <param name="ConfirmRestrictedAccess">The R10 confirmation: true or false from the HTTP API, which always sends one; null
-/// only from the Blazor Roles page's "Use the Default", which asks none, until 1.3R PR 6 replaces the page and this becomes a
-/// plain <c>bool</c>.</param>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
-public sealed record ResetAgencyRoleCommand(string RoleName, long ExpectedVersion, bool? ConfirmRestrictedAccess = null) : IRequest<long>;
+public sealed record ResetAgencyRoleCommand(string RoleName, long ExpectedVersion, bool ConfirmRestrictedAccess) : IRequest<long>;
 
 public sealed class ResetAgencyRoleValidator : AbstractValidator<ResetAgencyRoleCommand>
 {
@@ -41,9 +39,10 @@ public sealed class ResetAgencyRoleHandler(
     IAgencyRolePermissions roles,
     IAgencyModules modules,
     ICurrentUserContext currentUser,
-    ISeparationOfDuties separation) : IRequestHandler<ResetAgencyRoleCommand, long>
+    ISeparationOfDuties separation,
+    LastAdministratorRule administrators) : IRequestHandler<ResetAgencyRoleCommand, long>
 {
     public Task<long> Handle(ResetAgencyRoleCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.ResetAsync(db, tenant, roles, modules, currentUser, separation, request.RoleName,
+        => AgencyRoleWriter.ResetAsync(db, tenant, roles, modules, currentUser, separation, administrators, request.RoleName,
             request.ExpectedVersion, request.ConfirmRestrictedAccess, cancellationToken);
 }

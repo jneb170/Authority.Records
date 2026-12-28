@@ -14,13 +14,15 @@ public sealed class GetArrestsByJurisdictionHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetArrestsByJurisdictionHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
+    public GetArrestsByJurisdictionHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyTimeZoneProvider? timeZones = null)
     {
         _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<IReadOnlyList<ArrestDto>> Handle(
@@ -38,7 +40,7 @@ public sealed class GetArrestsByJurisdictionHandler
         var zone = FallbackZone(_tenantProvider.GetAgencyId());
         results = results.OrderByDescending(a => RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, zone)).ToList();
 
-        return await ArrestDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);
+        return await ArrestDtoMapper.ToDtosAsync(results, _dbContext, _currentUser, cancellationToken);
     }
 
     // #134: the zone a row the startup backfill has not reached yet is read in, as the backfill itself reads it.

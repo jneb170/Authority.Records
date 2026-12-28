@@ -66,6 +66,22 @@ public sealed class DemoModulesTests
         Assert.Contains(ModuleCatalog.Evidence, DemoModules.Disabled("evidence"));
     }
 
+    /// <summary>Interfaces have their first React screens (roadmap 1G.0, PR 6), so the demo shows them unless configured off.</summary>
+    [Fact]
+    public void Interfaces_are_on_for_the_demo_unless_configured_off()
+    {
+        Assert.DoesNotContain(ModuleCatalog.Interfaces, DemoModules.Disabled(null));
+        Assert.Contains(ModuleCatalog.Interfaces, DemoModules.Disabled("interfaces"));
+    }
+
+    /// <summary>Field contacts have their React screens (roadmap 1.17, PR 8a), so the demo shows them unless configured off.</summary>
+    [Fact]
+    public void Field_contacts_are_on_for_the_demo_unless_configured_off()
+    {
+        Assert.DoesNotContain(ModuleCatalog.FieldContacts, DemoModules.Disabled(null));
+        Assert.Contains(ModuleCatalog.FieldContacts, DemoModules.Disabled("field-contacts"));
+    }
+
     [Fact]
     public void Every_module_without_screens_is_a_switchable_module()
         => Assert.All(DemoModules.WithoutScreens, key => Assert.True(ModuleCatalog.Find(key)?.Switchable));

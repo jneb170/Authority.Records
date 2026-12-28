@@ -32,5 +32,9 @@ public sealed class AdminServiceRegistrationTests(ApiTestHost host) : IClassFixt
 
         Assert.Contains(interceptors, i => i is AccountAuditInterceptor);
         Assert.IsType<AuditingUserManager>(scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
+
+        // Roadmap 1.3R, R15: what was read of an account is dropped first, so a role taken away never waits for the audit row.
+        Assert.Equal([typeof(UserAgencyRoleCacheInterceptor), typeof(AccountAuditInterceptor)],
+            interceptors.Select(i => i.GetType()).Where(t => t == typeof(UserAgencyRoleCacheInterceptor) || t == typeof(AccountAuditInterceptor)));
     }
 }

@@ -85,22 +85,181 @@ def validate_classes(classes: list[str]) -> None:
                 )
 
 
-# The balanced strategy weighs a class by its listed test count times the first multiplier whose
-# prefix matches (default 1). Test count is a poor stand-in for time where a class starts a real
-# PostgreSQL work or builds a volume fixture: since PR 767 those classes made one shard run
-# 11.5-14.6 min against the job's 15-min limit while the other took about 6. Roughly 9 s a test
-# there against about 0.3 s elsewhere is about 30; adjust from the job timings, and keep the job's
-# timeout-minutes as the safety net.
-WEIGHT_MULTIPLIERS: tuple[tuple[str, int], ...] = (
-    ("Infrastructure.IntegrationTests.Postgres.", 30),
-)
+# The balanced strategy weighs a class in seconds: its measured time below where it has one, else its listed
+# test count times the seconds an ordinary test takes. Test count alone is a poor stand-in where a class starts
+# real PostgreSQL databases or builds a volume fixture, so every class that took 40 seconds or more has a row
+# (names without the assembly's namespace). Measured 25 Dec 2026 on 4 cores with a trx logger and
+# AUTHORITY_TEST_POSTGRES set (a class's figure is the sum of its tests' durations). Measure all of them in one
+# go when a shard climbs towards the job's timeout-minutes: only their sizes relative to each other matter.
+# A class with a row keeps that weight however many tests it gains, until it is measured again.
+NAMESPACE = "Infrastructure.IntegrationTests."
+SECONDS_PER_TEST = 0.8
+# For a PostgreSQL class with no row, a new one most of all: each starts databases of its own.
+SECONDS_PER_POSTGRES_TEST = 3.3
+# The one long class that turns parallel running off, so its time adds to its shard's wall time on top of everything else
+# there, where nearly every other class runs four at a time: it weighs four times its own time.
+SERIAL_CLASSES = {"Postgres.PostgresNibrsSubmissionTests": 4}
+CLASS_SECONDS: dict[str, int] = {
+    "Postgres.PostgresCourtOrderExecutorTests": 413,
+    "Evidence.EvidenceHoldFlowTests": 394,
+    "Release.ReleaseCopyFlowTests": 331,
+    "Projections.ProjectionReplayTests": 323,
+    "Postgres.PostgresNibrsSubmissionTests": 307,
+    "Evidence.PostgresEvidenceInventoryTests": 277,
+    "Evidence.PostgresEvidenceAppendOnlyTests": 218,
+    "Postgres.PostgresEvidenceHoldTests": 199,
+    "Reports.StandardReportTests": 186,
+    "MasterIndices.FieldContactLinkedRecordPseudonymTests": 181,
+    "Cases.CaseManagementFlowTests": 178,
+    "CourtOrderRegister.CourtOrderRestoreCheckTests": 144,
+    "Reports.PublicOutputTests": 139,
+    "CourtOrderRegister.CourtOrderReIdentifyCarryOutTests": 138,
+    "Review.IncidentReviewFlowTests": 131,
+    "Reports.ReportBuilderTests": 112,
+    "CourtOrderRegister.CourtOrderObliterateTests": 112,
+    "Postgres.PostgresGeofileTests": 110,
+    "CourtOrderRegister.CourtOrderReIdentifyRestoreTests": 103,
+    "Interfaces.OutboundDeliveryWorkerTests": 100,
+    "Printing.PseudonymPrintTests": 100,
+    "Postgres.PostgresInterfaceDeliveryTests": 95,
+    "Postgres.PostgresDatabaseStartupTests": 92,
+    "Restrictions.RestrictedRecordSurfaceTests": 91,
+    "Postgres.PostgresUserSettingTests": 89,
+    "Postgres.PostgresCourtOrderCarryOutTests": 88,
+    "Search.SearchAllTests": 80,
+    "Restrictions.JuvenileOnlyNameTests": 78,
+    "CourtOrderRegister.CourtOrderExecutorRefusalTests": 76,
+    "Postgres.DefaultRoleSetStepsTests": 73,
+    "CourtOrderRegister.CourtOrderTextReviewTests": 71,
+    "Restrictions.SealedRecordTests": 71,
+    "MasterIndices.FieldContactDisposalTests": 70,
+    "Postgres.RetiredVehicleRolesOffTests": 69,
+    "Printing.ProtectedNameAuditLogTests": 68,
+    "MasterIndices.VictimVehicleTests": 67,
+    "Calls.CallImportTests": 66,
+    "Organization.RestrictedScopeTests": 66,
+    "CourtOrderRegister.CourtOrderReturnPackageContentTests": 66,
+    "Evidence.EvidenceCustodyFlowTests": 63,
+    "Reports.ReportFactsFlowTests": 63,
+    "Postgres.PostgresDigitalEvidenceTests": 63,
+    "Postgres.PostgresFieldContactDisposalTests": 63,
+    "Cases.CaseFilingPseudonymTests": 62,
+    "CourtOrderRegister.CourtOrderReIdentifyTests": 62,
+    "Postgres.PostgresAuditIntegrityTests": 61,
+    "Postgres.PostgresSuggestionTests": 60,
+    "Interfaces.InterfaceMessageMonitorTests": 59,
+    "CourtOrderRegister.CourtOrderObliterateRestoreTests": 58,
+    "Interfaces.JailAnswersTests": 57,
+    "Restrictions.OwnSealedRecordAuditLogTests": 56,
+    "CourtOrderRegister.CourtOrderHiddenReportTests": 56,
+    "Postgres.PostgresFamilyViolenceTests": 55,
+    "Postgres.PostgresRoleSettingTests": 55,
+    "Printing.PseudonymRecordTextTests": 52,
+    "Suggestions.CallDraftTests": 51,
+    "Postgres.PostgresNarrativeTemplateLayerTests": 51,
+    "MasterIndices.FieldContactSearchTests": 51,
+    "CourtOrderRegister.CourtOrderRestrictRestoreTests": 50,
+    "Nibrs.NibrsSubmissionPreparationTests": 49,
+    "MasterIndices.NameMatchingFlowTests": 48,
+    "Postgres.PostgresFieldContactQueriesTests": 48,
+    "Postgres.PostgresSearchAllTests": 47,
+    "Arrests.ArrestCustodyFlowTests": 47,
+    "Postgres.PostgresAddedFieldTests": 45,
+    "Arrests.ArrestReviewPseudonymTests": 45,
+    "Postgres.PostgresBehaviorTests": 44,
+    "MasterIndices.ProtectionOrderFlowTests": 44,
+    "MasterIndices.WarrantFlowTests": 43,
+    "CourtOrderRegister.CourtOrderExecutorScenarioTests": 43,
+    "Printing.RecordPrintFlowTests": 43,
+    "Nibrs.NibrsSubmissionResponseTests": 43,
+    "Evidence.PostgresEvidenceLocationConcurrencyTests": 42,
+    "MasterIndices.FieldContactStopDataTests": 40,
+    "Postgres.PostgresRegionPicklistTests": 40,
+    "MasterIndices.FieldContactReadTests": 40,
+}
 
 
-def class_weight(cls: str, count: int) -> int:
-    for prefix, multiplier in WEIGHT_MULTIPLIERS:
-        if cls.startswith(prefix):
-            return count * multiplier
-    return count
+# The UI tests have a table of their own, measured the same way (names without their namespace; every class of
+# 20 seconds or more, 27 Dec 2026). Their durations leave out what a class does before its first test, starting a
+# host of its own in about half of them, so every class also weighs a fixed cost. A class with no row is mostly
+# quick theory cases, hence the small figure per test.
+UI_NAMESPACE = "Modules.Records.UI.Tests."
+UI_SECONDS_PER_CLASS = 20
+UI_SECONDS_PER_TEST = 0.1
+UI_CLASS_SECONDS: dict[str, int] = {
+    "Demo.DemoSeederPasswordTests": 311,
+    "Postgres.PostgresQuerySweepTests": 138,
+    "Demo.DemoMapsTests": 80,
+    "Api.ArrestApiTests": 74,
+    "Api.NibrsApiTests": 72,
+    "Api.CaseApiTests": 47,
+    "Api.NibrsSubmissionApiTests": 47,
+    "Health.ReadinessEndpointTests": 45,
+    "Api.LockTakeoverApiTests": 43,
+    "Api.CitationApiTests": 42,
+    "Api.EvidenceDispositionApiTests": 42,
+    "Api.MyWorkApiTests": 42,
+    "Api.ClassicRedirectTests": 41,
+    "Api.ActiveAgencyApiTests": 37,
+    "Api.FieldContactApiTests": 37,
+    "Api.RecordActionsApiTests": 37,
+    "Api.ReleaseApiTests": 37,
+    "Api.IncidentReviewApiTests": 36,
+    "Api.RecordVersionApiTests": 36,
+    "Api.NameProfileApiTests": 35,
+    "Api.VehicleApiTests": 35,
+    "Api.EvidenceItemApiTests": 33,
+    "Api.OutputApiTests": 33,
+    "Api.NameApiTests": 32,
+    "Api.WarrantApiTests": 32,
+    "Api.EvidenceHoldApiTests": 31,
+    "Api.EvidenceInventoryApiTests": 31,
+    "Api.ProtectionOrderApiTests": 30,
+    "Api.MyLocksApiTests": 29,
+    "Api.SupplementReviewApiTests": 29,
+    "Api.AttachmentApiTests": 28,
+    "Api.SuggestionApiTests": 28,
+    "Demo.DemoCountyJailTests": 28,
+    "Api.IncidentReopenRequestApiTests": 27,
+    "Api.NarrativeApiTests": 27,
+    "Api.RelationshipApiTests": 27,
+    "Api.NameIndexApiTests": 26,
+    "Api.PropertyApiTests": 26,
+    "Api.FilingPacketBundleApiTests": 24,
+    "Api.IncidentAmendmentApiTests": 24,
+    "Api.ChargeAdminApiTests": 23,
+    "Api.ReportBuilderApiTests": 23,
+    "Api.ReportPersonApiTests": 23,
+    "Api.RoleApiTests": 23,
+    "Authorization.WithheldRecordPageTests": 23,
+    "Api.ReportApiTests": 22,
+    "Api.SearchInBodyApiTests": 22,
+    "Api.Systems.SystemsMessageTests": 22,
+    "Api.WorkNoticesApiTests": 22,
+    "Authorization.RefusedRecordPageTests": 22,
+    "Account.SessionLockTests": 21,
+    "Api.AreaApiTests": 21,
+    "Api.AuditSearchApiTests": 21,
+    "Api.DigitalEvidenceApiTests": 21,
+    "Api.IncidentApiTests": 21,
+    "Api.IncidentLifecycleApiTests": 21,
+    "Api.LocationApiTests": 21,
+    "Api.MugshotApiTests": 21,
+    "Api.AccessReadApiTests": 20,
+    "Api.Systems.SystemsApiTests": 20,
+    "Demo.DemoInterfacesTests": 20,
+}
+
+
+def class_weight(cls: str, count: int) -> float:
+    if cls.startswith(UI_NAMESPACE):
+        seconds = UI_CLASS_SECONDS.get(cls.removeprefix(UI_NAMESPACE), count * UI_SECONDS_PER_TEST)
+        return seconds + UI_SECONDS_PER_CLASS
+    name = cls.removeprefix(NAMESPACE)
+    seconds = CLASS_SECONDS.get(name)
+    if seconds is None:
+        seconds = count * (SECONDS_PER_POSTGRES_TEST if ".Postgres" in cls else SECONDS_PER_TEST)
+    return seconds * SERIAL_CLASSES.get(name, 1)
 
 
 def partition_classes(
@@ -112,7 +271,7 @@ def partition_classes(
         for idx, cls in enumerate(sorted(counts)):
             buckets[idx % total].append(cls)
     elif strategy == "balanced":
-        weights = [0] * total
+        weights = [0.0] * total
         weighted = {cls: class_weight(cls, cnt) for cls, cnt in counts.items()}
         for cls, weight in sorted(weighted.items(), key=lambda kv: (-kv[1], kv[0])):
             target = min(range(total), key=lambda i: (weights[i], i))

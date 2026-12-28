@@ -39,6 +39,8 @@ public sealed class GetMugshotsByOwnerHandler : IRequestHandler<GetMugshotsByOwn
         }
 
         var mugshotIds = links.Select(l => l.MugshotId).Distinct().ToList();
+        // A sealed record's photograph is not listed on the person's name record either (3.3 D18).
+        mugshotIds.RemoveAll((await SealedMugshots.HiddenAsync(_dbContext, mugshotIds, cancellationToken)).Contains);
         var mugshots = await _dbContext.MugshotReadModels
             .AsNoTracking()
             .Where(m => mugshotIds.Contains(m.Id) && m.JurisdictionId == jurisdictionId)

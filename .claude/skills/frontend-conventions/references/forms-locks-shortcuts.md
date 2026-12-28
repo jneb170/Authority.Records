@@ -114,7 +114,50 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
 - **Other actions in the bar.** `StickyActions` puts anything in the slot, and renders in place outside the frame
   and inside a dialog. A modal imports `ModalOverlay` from `web/src/layout/actionSlot.tsx`, never React Aria's (a
   static test fails otherwise), so a form inside it keeps its buttons in the dialog. A create form's Create and
-  Cancel, and the Sections menu, come in later 1.23 PRs; a subform saved by itself keeps its own buttons beside it.
+  Cancel come in later 1.23 PRs; a subform saved by itself keeps its own buttons beside it.
+- **The Sections menu** (roadmap 1.23 D18, PR 6b): a record with four or more sections renders `SectionNav`
+  (`web/src/components/SectionNav.tsx`) once, with every section it can show: `{ id, label, fields }`, the id being the
+  heading's, kept in a list beside the screen (`features/incidents/incidentSections.ts`) and passed through `withErrors`
+  with the form's errors. A section not on the page is not offered and the page decides the order, so a role or a state
+  needs no condition there. Give each heading `tabIndex={-1}`. The command palette offers the same sections under
+  "On this screen" with nothing more to do. A new card on such a screen adds its line to the list.
+- **A record's header and its empty parts** (roadmap 4.13, D2 and D3; the incident is the pattern):
+  - Pass `summary` to `PageHeader`: a headline, one sentence and the cells who, what, when and where; what must be acted
+    on (warnings, review notices) goes in `notices`, above the cells; an approval with nothing left to do goes below the
+    header. The words are a pure function beside the screen
+    (`features/incidents/incidentSummary.ts`) over what the screen's own queries returned (`useIncidentSources.ts`),
+    never a new read and never a name the server withheld.
+  - Each read is a `Source` (`components/sourceState.ts`). Say "none" ("No victim listed") only when every read behind it
+    is `read`; without the permission, or after a failure, leave the line out. The server leaves out linked records a
+    reader may not see without saying so.
+  - An optional part with nothing in it goes in `EmptyParts` (`components/EmptyParts.tsx`), with the words of its own Add
+    buttons; `usePartFolding` keeps a part open once it was opened, filled or linked to. A part the agency requires is a
+    `MissingPart`, one line where the part goes, and open while editing. A warning, a hold, a part that failed to load and
+    a part this user may not see are never told as empty.
+  - `goToSection`, the readiness links and Ctrl+K open a folded part on the way (`openFolded`); an anchor of your own must
+    call it too. In an end-to-end test use `openPart` (`web/e2e/helpers.ts`).
+- **A record that is read, not edited, reads as text** (roadmap 4.13, D4; the incident is the pattern,
+  `IncidentScreen.tsx`):
+  - The form is on the page only while there is something to edit or to keep (`showsForm`: editing, or typed values after
+    a lost lock). Otherwise its values are facts (`<Dd>`) and prose, never read-only fields.
+  - The parts stand in two orders, one per mode. Build each part once, under one key (`parts`, `editingOrder`,
+    `readingOrder`), and move it in the document, never with CSS `order`: a part that changes parent or key is mounted
+    anew and loses what was typed in it. A part with forms used without the lock keeps one parent in both modes.
+  - Every heading id stays on the page in both modes; a link to a field of the form names a second target that is there
+    while reading (`readinessTargets`).
+  - A list of things on the record is rows that open (`components/OpeningRow.tsx`): closed, the heading, its tags and the
+    few facts somebody entered; opened, the rest and the actions. Pass `held` while the row holds a form, a question or a
+    refusal (and to `useOpenedRow`, which keeps whether it is open), and `opens={false}` to draw the same content as a card while editing. A closed row keeps every warning and
+    every "withheld" in the part's own words. In an end-to-end test use `openRow` (`web/e2e/helpers.ts`).
+  - A whole part most readers do not need is one line that opens (D5; the state report, `nibrs/NibrsPart.tsx`): the heading,
+    what it says in a few words, and `OpenToggle`. What asks somebody to act (a finding, a refusal, a message, an answer from
+    outside) is drawn under the closed line, in the same place of the tree as in the open part. Each panel says what it holds
+    (`useHold`), and a part that holds something is open and offers no Close. While closed it declares every heading id inside
+    it (`declareFolded`), and a test compares that list with the headings of the open part.
+  - The form leaves the page when editing ends, so give the focus of a field in it a place to go: the heading of the same
+    part in the reading order. Never move the focus while somebody is typing (`isTyping`): a lock takes a moment.
+  - A form that adds something and is not needed by most readers is a button until asked for (`foldAddLabel` on
+    `NarrativesSection`); it never folds while it holds text.
 - Renew on the user's input (`lock.noteActivity()` from a `watch` subscription), never on a timer. The timeout is
   the agency's (`settings.lockTimeoutSeconds`).
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
@@ -164,8 +207,8 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
 
 ## Keyboard shortcuts
 
-`useShortcuts({ new, modify, save, release })` (`web/src/layout/shortcuts.ts`) binds the jurisdiction's hotkeys from
-`/agency/settings` while the screen is mounted, and returns them to show in `<kbd>` (`showBinding`). A key pressed
+`useShortcuts({ new, modify, save, release })` (`web/src/layout/shortcuts.ts`) binds the caller's hotkeys (their own
+over the region's, roadmap 3.11) from `/agency/settings` while the screen is mounted, and returns them to show in `<kbd>` (`showBinding`). A key pressed
 inside a dialog, menu or listbox is left to it, so Escape closes that first, and Escape typed in a combobox (a
 `SearchComboBox` picker) is left to it too: Release is Escape by default, and closing a list must not release the lock
 (`leftToControl`). Offer only the actions the screen currently allows (`IncidentScreen.tsx`). A subform saved by itself
@@ -174,14 +217,15 @@ out with `useContainHotkeys` (`web/src/layout/containHotkeys.ts`): Save there sa
 Modify do nothing, so Escape typed in it never releases the record's lock. A subform that stays on screen while it
 cannot be saved (the lock lapsed) passes `letModifyThrough`, so Modify, which its note asks for, works from inside it.
 
-**A user's own shortcuts** (roadmap 5.3): `hotkeys` in `/agency/settings` is what applies to the signed-in user, the agency's shortcut
-unless they set their own (`GET`/`PUT /api/v1/me/hotkeys`, the "My shortcuts" screen in `features/hotkeys/`), so `useShortcuts` needs no
-change and a screen never reads the agency's keys apart. The server refuses a conflict, a key the browser keeps and the command palette's
+**A user's own shortcuts** (roadmap 5.3, 3.11): `hotkeys` in `/agency/settings` is what applies to the signed-in user, the agency's shortcut
+unless they set their own on My settings (`GET`/`PUT /api/v1/me/settings`, `features/mySettings/`; the demo account visitors share may not,
+`canSave`), the region or the agency has locked it, or another action has its keys in this agency. So `useShortcuts` needs no
+change and a screen never reads the agency's keys apart. A save goes through `useSaveMySettings`, which reads `/agency/settings` again. The server refuses a conflict, a key the browser keeps and the command palette's
 Ctrl+K (`Modules.Records.Application/Hotkeys/HotkeyRules.cs`); a new shortcut that must not be rebound goes in its list.
 
-**The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `commandPalette.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
+**The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `paletteItems.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
 and the header's "Go to…" button. It offers only the entries of `visibleNavigation` and, for a typed number, the types with
-a `/by-number/{n}` route (add a type to `byNumberTypes` when its by-number route lands). An agency hotkey bound to the same key wins.
+a `/by-number/{n}` route (add a type to `byNumberTypes` when its by-number route lands), and the open record's sections (above). An agency hotkey bound to the same key wins.
 
 **Pickers** over server results are `SearchComboBox` (`web/src/components/SearchComboBox.tsx`): the screen owns the
 typed text and a query keyed on it (debounced with `components/useDebounced.ts`), the component owns the keyboard.

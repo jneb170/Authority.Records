@@ -1,16 +1,20 @@
 // The incident screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
 // shared and restored with Back. A user who cannot read incidents (the module switched off, or incident.read not in
 // their role) gets "Page not found" on every one of them (requireRead, layout/areas.ts).
-import { createRoute } from '@tanstack/react-router';
+import { createRoute, notFound } from '@tanstack/react-router';
+import { agencySettingsQuery } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { z } from 'zod';
 import { IncidentByNumberScreen } from './IncidentByNumberScreen';
 import { IncidentCreateScreen } from './IncidentCreateScreen';
 import { IncidentListScreen } from './IncidentListScreen';
 import { IncidentScreen } from './IncidentScreen';
 import { listSearch, withDefaults } from './listSearch';
+import { RecordsCheckScreen } from './RecordsCheckScreen';
+import { recordsCheckSearch } from './recordsCheckSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
   requireRead(context.user, Permissions.incidentRead, 'incidents');
@@ -18,7 +22,10 @@ const readable = ({ context }: { context: { user: Parameters<typeof requireRead>
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents',
-  beforeLoad: readable,
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'incidents');
+  },
   validateSearch: listSearch,
   component: function IncidentListRoute() {
     return <IncidentListScreen params={withDefaults(list.useSearch())} />;
@@ -31,7 +38,13 @@ const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/new',
   beforeLoad: ({ context }) => requireRead(context.user, Permissions.incidentWrite, 'incidents'),
-  component: IncidentCreateScreen,
+  // The call it is started from (roadmap 1G.0, D12): its id, never its number.
+  validateSearch: z.object({ call: z.guid().optional().catch(undefined) }),
+  component: function IncidentCreateRoute() {
+    const { call } = create.useSearch();
+    // Another call, or none, is another report: what was typed for the first is not carried into it.
+    return <IncidentCreateScreen key={call ?? ''} callId={call} />;
+  },
 });
 
 // ?edit=1 (or true) opens the editor editing: it takes the lock on arrival, as the classic page's ?autoModify=true. The
@@ -68,4 +81,22 @@ const byNumber = createRoute({
   },
 });
 
-export const incidentRoutes = [list, create, byNumber, detail] as const;
+// Records' list of approved reports to check (post-MVP item 14): for who may check and read incidents, and only while
+// the agency has the check on. Off means off: the address is then not found, as the server's list is (404).
+const recordsCheck = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/incidents/records-check',
+  beforeLoad: async ({ context }) => {
+    requireRead(context.user, Permissions.incidentRead, 'incidents');
+    requireRead(context.user, Permissions.incidentRecordsCheck);
+    // A refused or failed read of the settings shows nothing either: the page can't say the check is on.
+    const settings = await context.queryClient.ensureQueryData(agencySettingsQuery).catch(() => undefined);
+    if (!settings?.recordsReviewOn) throw notFound();
+  },
+  validateSearch: recordsCheckSearch,
+  component: function RecordsCheckRoute() {
+    return <RecordsCheckScreen search={recordsCheck.useSearch()} />;
+  },
+});
+
+export const incidentRoutes = [list, create, recordsCheck, byNumber, detail] as const;

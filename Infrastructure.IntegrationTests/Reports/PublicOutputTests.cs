@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.FamilyViolence;
 using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
@@ -6,8 +7,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Locations;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
@@ -20,6 +23,7 @@ using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.Reports;
 
@@ -126,13 +130,55 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await OpenAsync(later);
         await RestrictAsync(sealedOne, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
         await RestrictAsync(internalOne, RestrictableRecordTypes.Incident, RecordRestrictions.Internal);
-        await RestrictAsync(later, RestrictableRecordTypes.Incident, (RecordRestrictions)16); // a mark 3.3 has not classified
+        var held = await IncidentAsync("26-300005", null, ("220", Plain()));
+        await OpenAsync(held);
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Incident, held); // roadmap 1.20, D29
+        await RestrictAsync(later, RestrictableRecordTypes.Incident, (RecordRestrictions)(1 << 20)); // a mark 3.3 has not classified
+        var nondisclosed = await IncidentAsync("26-300006", null, ("220", Plain()));
+        await OpenAsync(nondisclosed);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, nondisclosed); // 3.3 D15: everybody inside reads it, and it is not public
 
         // The preparer authored them, so their grants let the preparer open them: the public rules drop them anyway.
         var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(plain));
 
         Assert.Equal([plain], blotter.Rows.Select(r => r.RecordId));
         Assert.Equal(0, blotter.LeftOut);
+    }
+
+    /// <summary>
+    /// 3.3 D15: an arrest under an order of nondisclosure leaves the blotter without a word, and its report stays; an arrest on a
+    /// report under one goes with the report. A blotter prepared before the order is not issued with what the order restricts.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_under_an_order_of_nondisclosure_is_dropped_and_a_blotter_prepared_before_the_order_is_not_issued()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        async Task<Guid> Arrested(string number, Guid? incident) =>
+            await ArrestAsync(await CreateNameAsync("ARRESTED", number, new DateTime(1980, 1, 1)), number, null, [theft], incident);
+        var incident = await IncidentAsync("26-320001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var restricted = await Arrested("AR-N1", incident);
+        var other = await Arrested("AR-N2", incident);
+        var restrictedReport = await IncidentAsync("26-320002", null, ("220", Plain()));
+        await OpenAsync(restrictedReport);
+        var onRestrictedReport = await Arrested("AR-N3", restrictedReport);
+        var prepared = await PrepareBlotterAsync(await ApprovedDateAsync(incident));
+        Guid[] all = [incident, restricted, other, restrictedReport, onRestrictedReport];
+        Assert.Equal(all.Order(), prepared.Rows.Select(r => r.RecordId).Order());
+
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, restricted);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, restrictedReport);
+
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        var changed = await Assert.ThrowsAsync<DomainException>(() => Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version))));
+        Assert.Equal(PublicOutputCodes.Changed, changed.Code);
+        Assert.DoesNotContain("order", changed.Message, StringComparison.OrdinalIgnoreCase);
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+        var again = await PrepareBlotterAsync(await ApprovedDateAsync(incident));
+        Assert.Equal(new[] { incident, other }.Order(), again.Rows.Select(r => r.RecordId).Order());
+        Assert.Equal(0, again.LeftOut);
     }
 
     [Fact]
@@ -213,6 +259,16 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var family = await IncidentAsync("26-400005", main, ("13B", Plain(weapon: "40")));
         await Send(new SetTexasFamilyViolenceCommand(family, true));
         await OpenAsync(family);
+        // Only the family violence section says so (post-MVP item 7): Yes, or Possible while nobody has settled it.
+        var answered = await IncidentAsync("26-400007", main, ("13B", Plain(weapon: "40")));
+        await Send(new SaveFamilyViolenceCommand(answered, null, new("Yes", Victims: [])));
+        await OpenAsync(answered);
+        var possible = await IncidentAsync("26-400008", main, ("13B", Plain(weapon: "40")));
+        await Send(new SaveFamilyViolenceCommand(possible, null, new("Possible", Victims: [])));
+        await OpenAsync(possible);
+        var answeredNo = await IncidentAsync("26-400009", main, ("13B", Plain(weapon: "40")));
+        await Send(new SaveFamilyViolenceCommand(answeredNo, null, new("No", Victims: [])));
+        await OpenAsync(answeredNo);
         // An arrest for a sensitive charge whose incident is still a draft: reduced, by its own charge.
         var draft = await IncidentAsync("26-400006", main, ("220", Plain()));
         var sexualAssault = await ChargeAsync("11990001", "SEXUAL ASSAULT", "11A", OffenseLevel.SecondDegreeFelony);
@@ -220,7 +276,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
         var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(withRape));
 
-        foreach (var id in new[] { withRape, unfoundedRape, hate, childWitness, family, arrest })
+        foreach (var id in new[] { withRape, unfoundedRape, hate, childWitness, family, answered, possible, arrest })
         {
             var row = Row(blotter, id);
             Assert.Equal(BlotterTreatment.Reduced, row.Treatment);
@@ -236,6 +292,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // An unfounded offense prints nowhere, but still reduces its incident's row (D39(b)).
         Assert.Equal("Crime against property", Row(blotter, unfoundedRape).Printed.What);
         Assert.Equal("Crime against a person", Row(blotter, arrest).Printed.What);
+        Assert.Equal(BlotterTreatment.Full, Row(blotter, answeredNo).Treatment);
         // The draft itself is not on the blotter.
         Assert.DoesNotContain(blotter.Rows, r => r.RecordId == draft);
     }
@@ -287,6 +344,13 @@ public sealed class PublicOutputTests : MasterIndexHarness
             Assert.DoesNotContain(blotter.Rows, r => r.RecordId == never);
         Assert.DoesNotContain("26-410003", PrintedText(blotter));
         Assert.Equal(3, blotter.LeftOut);
+
+        // The arrest held for a court order (roadmap 1.20, D29) decides nothing about its incident, as if it were gone.
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, youngOnIncident);
+        var without = await PrepareBlotterAsync(await ApprovedDateAsync(childVictim));
+        Assert.Equal(BlotterTreatment.Full, Row(without, burglary).Treatment);
+        Assert.DoesNotContain(without.Rows, r => r.RecordId == youngOnIncident);
+        Assert.Equal(1, without.LeftOut);
     }
 
     [Fact]
@@ -358,6 +422,57 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
         Assert.Contains("between 20:00 and 00:00", row.Printed.When);
         Assert.Equal("ZIP code 78701", row.Printed.Where);
+    }
+
+    /// <summary>
+    /// Roadmap 1.12, D24: a place's name or description can be a shelter's or a person's, so it never leaves, whatever the agency's
+    /// precision; a place with no street prints its ZIP code, or nothing. An intersection prints its two streets.
+    /// </summary>
+    [Fact]
+    public async Task A_place_prints_its_area_only_and_an_intersection_its_two_streets()
+    {
+        async Task<Guid> PlaceAsync(LocationContent content)
+        {
+            var location = new LocationFactory().Create(JurisdictionId, content);
+            await using var db = CreateDb();
+            db.Locations.Add(location);
+            await db.SaveChangesAsync();
+            return location.Id;
+        }
+        var shelter = await IncidentAsync("26-651001", await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Marigold Shelter", "The Yellow House"], City = "Austin", Zip = "78701",
+        }), ("220", Plain()));
+        var camp = await IncidentAsync("26-651002", await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.DescribedPlace, PlaceDescription = "Tent behind the grain elevator", City = "Austin",
+        }), ("220", Plain()));
+        var point = await IncidentAsync("26-651003", await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431",
+        }), ("220", Plain()));
+        var corner = await IncidentAsync("26-651004", await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.Intersection, StreetAddress = "1234 Lamar", CrossStreetName = "Fifth", City = "Austin", Zip = "78701",
+            PlaceNames = ["Marigold Corner"], PlaceDescription = "By the Marigold sign",
+        }), ("220", Plain()));
+        var named = await IncidentAsync("26-651005", await PlaceAsync(new LocationContent
+        {
+            StreetNumber = "4521", StreetAddress = "Maple", AptSuite = "400", UnitType = "STE", City = "Austin", Zip = "78702", PlaceNames = ["Marigold Court"],
+        }), ("220", Plain()));
+        foreach (var incident in new[] { shelter, camp, point, corner, named })
+            await OpenAsync(incident);
+
+        var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(shelter));
+
+        Assert.Equal("ZIP code 78701", Row(blotter, shelter).Printed.Where);
+        Assert.True(string.IsNullOrEmpty(Row(blotter, camp).Printed.Where));
+        Assert.True(string.IsNullOrEmpty(Row(blotter, point).Printed.Where));
+        Assert.Equal("Lamar & Fifth", Row(blotter, corner).Printed.Where);
+        Assert.Equal("4500 block of Maple", Row(blotter, named).Printed.Where);
+        var printed = System.Text.Json.JsonSerializer.Serialize(blotter);
+        Assert.All(["Marigold", "Yellow House", "grain elevator", "30.2672", "1234", "STE"],
+            secret => Assert.DoesNotContain(secret, printed, StringComparison.OrdinalIgnoreCase));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -529,6 +644,203 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal(2, (await Send(new GetIssuedPublicOutputsQuery())).Count);
     }
 
+    /// <summary>
+    /// Roadmap 1.20 (3.3 D25): a blotter issued with a record on it that was sealed since is kept as it left, and is the custodian of records' alone: to
+    /// anybody else it is one that does not exist, in the list, behind a correction and by its address. A blotter with none on it stays everybody's.
+    /// </summary>
+    [Fact]
+    public async Task A_blotter_issued_before_a_record_on_it_was_sealed_is_the_custodians_alone()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-805001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("ARRESTED", "LEE", new DateTime(1980, 1, 1)), "AR-SB1", null, [theft], incident);
+        var date = await ApprovedDateAsync(incident);
+
+        async Task<IssuedPublicOutputDto> IssuedAsync()
+        {
+            var prepared = await PrepareBlotterAsync(date);
+            AsIssuer(custodian: false);
+            return await Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version)));
+        }
+        var first = await IssuedAsync();
+        Assert.Contains(first.Records, r => r.RecordId == arrest);
+        var content = (await Send(new GetIssuedPublicOutputFileQuery(first.Id))).Content;
+
+        await RestrictAsync(arrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        var correction = await IssuedAsync();
+        Assert.Equal([incident], correction.Records.Select(r => r.RecordId!.Value));
+        // Neither the answer nor the page that leaves says that there was another; the register keeps it.
+        Assert.Null(correction.ReplacesId);
+        Assert.DoesNotContain("Replaces output", Encoding.UTF8.GetString((await Send(new GetIssuedPublicOutputFileQuery(correction.Id))).Content));
+        Guid preparedFirst;
+        await using (var db = CreateDb())
+            preparedFirst = await db.IssuedPublicOutputs.Where(o => o.Id == first.Id).Select(o => o.PreparedOutputId).SingleAsync();
+        Assert.Null(await Send(new GetPreparedPublicOutputQuery(preparedFirst)));
+        Assert.Equal("Prepared output not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new IssuePublicOutputCommand(preparedFirst, Guid.NewGuid())))).Message);
+        var listed = Assert.Single(await Send(new GetIssuedPublicOutputsQuery()));
+        Assert.Equal((correction.Id, (Guid?)null), (listed.Id, listed.ReplacesId));
+        Assert.Equal("Issued output not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetIssuedPublicOutputFileQuery(first.Id)))).Message);
+        Assert.NotEmpty((await Send(new GetIssuedPublicOutputFileQuery(correction.Id))).Content);
+
+        AsIssuer(custodian: true);
+        Assert.Equal([(correction.Id, first.Id), (first.Id, (Guid?)null)], (await Send(new GetIssuedPublicOutputsQuery())).Select(o => (o.Id, o.ReplacesId)));
+        Assert.Equal(content, (await Send(new GetIssuedPublicOutputFileQuery(first.Id))).Content);
+        Assert.NotNull(await Send(new GetPreparedPublicOutputQuery(preparedFirst)));
+    }
+
+    /// <summary>
+    /// The same of a blotter that was prepared and not issued: the sealed record's row, its number on the arrest's row, and both in the counts are left out,
+    /// so the reader sees nothing of it. One held row less, and it can be issued.
+    /// </summary>
+    [Fact]
+    public async Task A_prepared_blotter_shows_no_row_of_a_record_sealed_since()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var printed = await IncidentAsync("26-806001", null, ("220", Plain()));
+        await OpenAsync(printed);
+        var arrest = await ArrestAsync(await CreateNameAsync("ARRESTED", "LEE", new DateTime(1980, 1, 1)), "AR-SB2", null, [theft], printed);
+        var other = await IncidentAsync("26-806002", null, ("220", Plain()));
+        await OpenAsync(other);
+        var held = await IncidentAsync("26-806003", null, ("220", Plain()));
+        await LinkAsync(held, await CreateNameAsync("NOAGE", "VICTIM"), "Victim");
+        await OpenAsync(held);
+        var prepared = await PrepareBlotterAsync(await ApprovedDateAsync(printed));
+        Assert.Equal((3, 1, "26-806001"), (prepared.Entries, prepared.Held, Row(prepared, arrest).Printed.LinkedIncident));
+
+        async Task<PreparedBlotterDto> ReadAsync()
+        {
+            var blotter = (await Send(new GetPreparedPublicOutputQuery(prepared.Id)))!.Blotter!;
+            var listed = Assert.Single(await Send(new GetPreparedPublicOutputsQuery()));
+            Assert.Equal((blotter.Entries, blotter.Held, blotter.MayIssue), (listed.Entries, listed.Held, listed.MayIssue));
+            return blotter;
+        }
+        await RestrictAsync(held, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
+        AsIssuer(custodian: false);
+        var shown = await ReadAsync();
+        Assert.Equal(new[] { printed, arrest, other }.Order(), shown.Rows.Select(r => r.RecordId).Order());
+        Assert.Equal((3, 0, true), (shown.Entries, shown.Held, shown.MayIssue));
+
+        await RestrictAsync(printed, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
+        shown = await ReadAsync();
+        Assert.Equal(new[] { arrest, other }.Order(), shown.Rows.Select(r => r.RecordId).Order());
+        Assert.Equal((2, 0, (string?)null), (shown.Entries, shown.Held, Row(shown, arrest).Printed.LinkedIncident));
+        Assert.DoesNotContain(shown.GetAuditSubjects(), s => s.RecordId == printed || s.RecordId == held);
+        Assert.Equal(PublicOutputCodes.Changed,
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version))))).Code);
+
+        AsIssuer(custodian: true);
+        Assert.Equal((3, 1, 4), ((await ReadAsync()).Entries, (await ReadAsync()).Held, (await ReadAsync()).Rows.Count));
+    }
+
+    /// <summary>
+    /// An incident's row waits for the age of somebody arrested on it. Once that arrest is sealed the question names nobody and no arrest, on a
+    /// blotter prepared before and on a new one: the row is one that could not be read, and is left out or waits for the custodian of records.
+    /// </summary>
+    [Fact]
+    public async Task A_blotter_asks_no_age_of_a_person_on_a_sealed_arrest()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-807001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("NOAGE", "ARRESTED"), "AR-SB3", null, [theft], incident);
+        var date = await ApprovedDateAsync(incident);
+        var before = await PrepareBlotterAsync(date);
+        var question = Assert.Single(Row(before, incident).HeldPeople);
+        Assert.Contains(arrest.ToString(), question.Key);
+        var confirmed = await PrepareBlotterAsync(date, confirmed: [question.Key]);
+        Assert.Equal((2, 0), (confirmed.Entries, confirmed.Held));
+
+        await RestrictAsync(arrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        void AssertNobodyAsked(PreparedBlotterDto blotter)
+        {
+            var row = Assert.Single(blotter.Rows);
+            Assert.Equal((incident, BlotterTreatment.Held, true, 0), (row.RecordId, row.Treatment, row.Unreadable, row.HeldPeople.Count));
+            Assert.Equal((0, 1, false), (blotter.Entries, blotter.Held, blotter.MayIssue));
+        }
+        AsIssuer(custodian: false);
+        foreach (var prepared in new[] { before, confirmed })
+            AssertNobodyAsked((await Send(new GetPreparedPublicOutputQuery(prepared.Id)))!.Blotter!);
+        AssertNobodyAsked(await PrepareBlotterAsync(date));
+        Assert.Equal(BlotterTreatment.LeftOut, Row(await PrepareBlotterAsync(date, leftOut: [$"incident.{incident}"]), incident).Treatment);
+
+        AsIssuer(custodian: true);
+        Assert.Equal(2, (await Send(new GetPreparedPublicOutputQuery(before.Id)))!.Blotter!.Rows.Count);
+    }
+
+    /// <summary>
+    /// A blotter that was issued stays as it went out where the sealed record is not on it itself: the report's row printed once somebody confirmed the
+    /// age of the person arrested on another day, and does so still. The question, which names the arrest, is not shown.
+    /// </summary>
+    [Fact]
+    public async Task An_issued_blotter_keeps_the_row_that_asked_the_age_of_a_person_on_an_arrest_sealed_since()
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-809001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("NOAGE", "ARRESTED"), "AR-SB5", null, [theft], incident, arrestedAt: DateTime.UtcNow.Date.AddDays(-9).AddHours(10));
+        var date = await ApprovedDateAsync(incident);
+        var question = Assert.Single(Row(await PrepareBlotterAsync(date), incident).HeldPeople);
+        var prepared = await PrepareBlotterAsync(date, confirmed: [question.Key]);
+        AsIssuer(custodian: false);
+        var issued = await Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version)));
+        Assert.Equal([incident], issued.Records.Select(r => r.RecordId!.Value));
+
+        async Task AssertShownAsync(params string[] questions)
+        {
+            var blotter = (await Send(new GetPreparedPublicOutputQuery(prepared.Id)))!.Blotter!;
+            var row = Assert.Single(blotter.Rows);
+            Assert.Equal((incident, Row(prepared, incident).Treatment, false), (row.RecordId, row.Treatment, row.Unreadable));
+            Assert.Equal(questions, row.HeldPeople.Select(p => p.Key));
+            Assert.Equal((issued.Entries, 0), (blotter.Entries, blotter.Held));
+        }
+        await AssertShownAsync(question.Key);
+        await RestrictAsync(arrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        await AssertShownAsync();
+        AsIssuer(custodian: true);
+        await AssertShownAsync(question.Key);
+    }
+
+    /// <summary>
+    /// The same of somebody who is not an offender, a witness on the arrest alone: their age is asked of the custodian of records, and of nobody else
+    /// once the arrest is sealed. One who is on the report too is asked about as before.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_blotter_asks_no_age_of_a_witness_who_is_on_a_sealed_arrest_alone(bool onTheReportToo)
+    {
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-808001", null, ("220", Plain()));
+        var witness = await CreateNameAsync("NOAGE", "WITNESS");
+        if (onTheReportToo)
+            await LinkAsync(incident, witness, "Witness");
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("ARRESTED", "LEE", new DateTime(1980, 1, 1)), "AR-SB4", null, [theft], incident);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, arrest, witness, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        var date = await ApprovedDateAsync(incident);
+        var question = Assert.Single(Row(await PrepareBlotterAsync(date), incident).HeldPeople);
+        Assert.Contains(witness.ToString("N"), question.Key);
+
+        await RestrictAsync(arrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        var row = Row(await PrepareBlotterAsync(date), incident);
+        Assert.Equal((BlotterTreatment.Held, !onTheReportToo), (row.Treatment, row.Unreadable));
+        Assert.Equal(onTheReportToo ? [question.Key] : [], row.HeldPeople.Select(p => p.Key));
+
+        row = Row(await PrepareBlotterAsync(date, permissions: RolePermissions.For(RoleNames.Command).Append(Permissions.RestrictedSealed).ToHashSet()), incident);
+        Assert.Equal((BlotterTreatment.Held, false), (row.Treatment, row.Unreadable));
+        Assert.Equal([question.Key], row.HeldPeople.Select(p => p.Key));
+    }
+
+    /// <summary>A second person who may issue, and with it the custodian of records' own permission or not.</summary>
+    private void AsIssuer(bool custodian)
+    {
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command, custodian ? RolePermissions.For(RoleNames.Command).Append(Permissions.RestrictedSealed).ToHashSet() : null);
+    }
+
     [Fact]
     public async Task An_issue_whose_audit_row_was_not_written_is_confirmed_only_by_an_issuer_who_holds_what_issuing_needs()
     {
@@ -665,6 +977,57 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Contains(leftOut.Table.Notes, n => n.Contains("differ from the agency's NIBRS submission", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 3.3 D25: the report's row waits for the age of a person on an arrest the preparer may not know of. It is one whose protections
+    /// they cannot read: held, until it is left out or somebody who may see the arrest answers.
+    /// </summary>
+    [Fact]
+    public async Task A_row_that_waits_for_an_age_on_an_arrest_the_preparer_may_not_see_does_not_tell_of_it()
+    {
+        await SetAsync(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly);
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var incident = await IncidentAsync("26-330001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("ARRESTED", "AR-N4", null), "AR-N4", null, [theft], incident);
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, arrest);
+        var date = await ApprovedDateAsync(incident);
+        var prepared = Row(await PrepareBlotterAsync(date, permissions: new HashSet<string>(Permissions.Agency)), incident);
+        Assert.False(prepared.Unreadable);
+        var asked = Assert.Single(prepared.HeldPeople).Key;
+        Assert.Contains(arrest.ToString(), asked);
+
+        // Command prepares it, and does not hold the permission unless the agency gives it to them.
+        var row = Row(await PrepareBlotterAsync(date), incident);
+
+        Assert.Equal((BlotterTreatment.Held, true), (row.Treatment, row.Unreadable));
+        Assert.Empty(row.HeldPeople);
+        Assert.Equal("public-output.decision", (await Assert.ThrowsAsync<DomainException>(() => PrepareBlotterAsync(date, confirmed: [asked]))).Code);
+    }
+
+    /// <summary>
+    /// 3.3 D24: an order of nondisclosure changes nothing that is reported to the state, so the public count agrees with it, whoever
+    /// inside the agency may open the report; the agency's setting leaves it out as it does every restricted record.
+    /// </summary>
+    [Theory]
+    [InlineData(NondisclosureAccesses.AllReaders)]
+    [InlineData(NondisclosureAccesses.PermissionOnly)]
+    public async Task Public_statistics_count_a_record_under_an_order_of_nondisclosure_unless_the_agency_leaves_them_out(string access)
+    {
+        await SetAsync(ConfigurationKeys.NondisclosureAccess, access);
+        var (start, occurred) = LastMonth();
+        await OpenAsync(await IncidentAsync("26-910001", null, occurred, ("220", Plain())));
+        var restricted = await IncidentAsync("26-910002", null, occurred, ("220", Plain()));
+        await OpenAsync(restricted);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, restricted);
+
+        var counted = await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start);
+        Assert.Equal(2, counted.Table.Total!.Cells.Single().Value);
+
+        await SetAsync(ConfigurationKeys.PublicStatisticsRestrictedRecords, ReportSettingValues.LeaveRestrictedOut);
+        var leftOut = await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start);
+        Assert.Equal(1, leftOut.Table.Total!.Cells.Single().Value);
+    }
+
     [Fact]
     public async Task The_area_table_leaves_agency_only_offenses_out_of_every_area_and_says_so()
     {
@@ -767,6 +1130,193 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // The offenses table still counts every offense, as the NIBRS submission does, the sealed report's included.
         var offenses = (await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false)).Table;
         Assert.Equal(11, offenses.Total!.Cells.Single().Value);
+    }
+
+    /// <summary>
+    /// Roadmap 1.12, D24: an agency that chose its beats has them where its outputs gave the ZIP code, by kind and code, on the blotter's rows
+    /// and as the area table's columns. A report outside every beat prints no area, rather than the one area that would say it is outside them.
+    /// </summary>
+    [Fact]
+    public async Task With_beats_chosen_the_blotter_and_the_area_table_give_the_beat_in_place_of_the_zip_code()
+    {
+        await BeatLayerAsync("Patrol beats", usable: true, firstPass: true, "Main,,1200,1299,Both,Austin,78701,11\nMaple,,4500,4599,Both,Austin,78702,2\n");
+        var (start, occurred) = LastMonth();
+        var main = await LocationAsync("1234", "Main", "78701");
+        var maple = await LocationAsync("4521", "Maple", "78702");
+        var oak = await LocationAsync("300", "Oak", "78702");
+        var burglary = await IncidentAsync("26-917001", main, occurred, ("220", Plain()));
+        await OpenAsync(burglary);
+        var assault = await IncidentAsync("26-917002", maple, occurred, ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        var outside = await IncidentAsync("26-917003", oak, occurred, ("13A", Plain(weapon: "20")));
+        await OpenAsync(outside);
+        var outsideTheft = await IncidentAsync("26-917004", oak, occurred, ("23H", Plain()));
+        await OpenAsync(outsideTheft);
+        var arrest = await ArrestAsync(await CreateNameAsync("BOUVIER", "JACQUELINE", new DateTime(1975, 5, 5)), "AR-17", main,
+            [await ChargeAsync("22990001", "BURGLARY OF BUILDING", "220", OffenseLevel.StateJailFelony)], burglary);
+        await AreaWorkerAsync();
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+
+        var byBlock = await PrepareBlotterAsync(await ApprovedDateAsync(burglary));
+        Assert.Equal(["1200 block of Main", "Beat 2", null, "300 block of Oak", "1200 block of Main"],
+            new[] { burglary, assault, outside, outsideTheft, arrest }.Select(id => Row(byBlock, id).Printed.Where));
+        const string explained = "The area is the agency's beat that the report's location was in on the day it happened, by the boundaries in force that " +
+                                 "day or, for a day before there were any, the first there were.";
+        Assert.Contains(explained, byBlock.Notes);
+
+        await SetAsync(ConfigurationKeys.PublicLocationPrecision, ReportSettingValues.Area);
+        var byArea = await PrepareBlotterAsync(await ApprovedDateAsync(burglary));
+        Assert.Equal(["Beat 11", "Beat 2", null, null, "Beat 11"],
+            new[] { burglary, assault, outside, outsideTheft, arrest }.Select(id => Row(byArea, id).Printed.Where));
+        Assert.DoesNotContain("ZIP", PrintedText(byArea), StringComparison.Ordinal);
+
+        await SetAsync(ConfigurationKeys.PublicLocationPrecision, ReportSettingValues.HundredBlock);
+        var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
+        // The assault outside the beats has no place on the blotter, so it is not in the table; the theft has its block.
+        Assert.Equal([("2", "Beat 2"), ("11", "Beat 11"), ("none", "No beat recorded"), ("total", "Total")], table.Columns.Select(c => (c.Key, c.Label)));
+        Assert.Equal([1, 1, 1, 3], table.Total!.Cells.Select(c => c.Value));
+        Assert.Contains(explained, table.Counting, StringComparison.Ordinal);
+        Assert.DoesNotContain("ZIP", table.Counting, StringComparison.Ordinal);
+        // The page that prepares it says the same before.
+        Assert.Equal(table.Counting, (await TablesOfferedAsync()).Single(t => t.Key == PublicTables.OffensesByArea).Counting);
+    }
+
+    /// <summary>The ZIP code stands until the choice can be kept, and nothing an output says of it changes.</summary>
+    [Theory]
+    [InlineData("not chosen")]
+    [InlineData("not marked as usable")]
+    [InlineData("reports not gone over")]
+    [InlineData("dated ahead")]
+    [InlineData("two layers")]
+    [InlineData("another kind")]
+    public async Task Until_one_usable_layer_of_the_kind_is_ready_the_zip_code_is_given(string why)
+    {
+        const string lines = "Maple,,4500,4599,Both,Austin,78702,2\n";
+        await BeatLayerAsync("Patrol beats", usable: why != "not marked as usable", firstPass: why != "reports not gone over", lines,
+            on: why == "dated ahead" ? new(2099, 1, 1) : null);
+        if (why == "two layers")
+            await BeatLayerAsync("Night beats", usable: true, firstPass: true, lines);
+        var (start, occurred) = LastMonth();
+        var assault = await IncidentAsync("26-918001", await LocationAsync("4521", "Maple", "78702"), occurred, ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        var date = await ApprovedDateAsync(assault);
+        var before = await PrepareBlotterAsync(date);
+        if (why != "not chosen")
+            await SetAsync(ConfigurationKeys.PublicAreaLayer, why == "another kind" ? AreaLayerKinds.District : AreaLayerKinds.Beat);
+
+        var blotter = await PrepareBlotterAsync(date);
+        Assert.Equal("ZIP code 78702", Row(blotter, assault).Printed.Where);
+        Assert.Equal(before.Notes, blotter.Notes);
+        Assert.DoesNotContain(blotter.Notes, n => n.Contains("boundaries", StringComparison.Ordinal));
+        var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
+        Assert.Equal(["ZIP code 78702", "No ZIP code recorded", "Total"], table.Columns.Select(c => c.Label));
+        Assert.Contains("The area is the ZIP code of the report's location.", table.Counting, StringComparison.Ordinal);
+        Assert.Equal(PublicTables.All, await TablesOfferedAsync());
+    }
+
+    /// <summary>A blotter prepared by ZIP code is not issued once the agency's outputs go by beats: it would not say what the agency chose.</summary>
+    [Fact]
+    public async Task A_blotter_prepared_before_beats_were_chosen_is_prepared_again()
+    {
+        await BeatLayerAsync("Patrol beats", usable: true, firstPass: true, "Maple,,4500,4599,Both,Austin,78702,2\n");
+        var assault = await IncidentAsync("26-919001", await LocationAsync("4521", "Maple", "78702"), ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        await AreaWorkerAsync();
+        await TodaysApprovalsClosedAsync();
+        var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(assault));
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new IssuePublicOutputCommand(blotter.Id, Guid.Parse(blotter.Version))));
+        Assert.Equal(PublicOutputCodes.Changed, refused.Code);
+    }
+
+    /// <summary>
+    /// What was issued cannot be recalled, so nothing is prepared or issued by beats while a beat it would print is being worked out again: after a
+    /// report's place was corrected, for as long as the background job has not placed the report again, or a re-derive was asked for. By ZIP code none
+    /// of it matters.
+    /// </summary>
+    [Fact]
+    public async Task Nothing_is_issued_by_beats_while_the_reports_beats_are_being_worked_out()
+    {
+        await BeatLayerAsync("Patrol beats", usable: true, firstPass: true, "Maple,,4500,4599,Both,Austin,78702,2\n");
+        var place = await LocationAsync("4521", "Maple", "78702");
+        var elsewhere = await LocationAsync("300", "Oak", "78702");
+        var assault = await IncidentAsync("26-920001", place, ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        await AreaWorkerAsync();
+        await TodaysApprovalsClosedAsync();
+        var date = await ApprovedDateAsync(assault);
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+        await SavedAsync(elsewhere);
+        var blotter = await PrepareBlotterAsync(date);
+        Assert.Equal("Beat 2", Row(blotter, assault).Printed.Where);
+
+        await SavedAsync(place);
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(() => PrepareBlotterAsync(date));
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(IssueAsync);
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, ReportSettingValues.ZipArea);
+        Assert.Equal("ZIP code 78702", Row(await PrepareBlotterAsync(date), assault).Printed.Where);
+        await SetAsync(ConfigurationKeys.PublicAreaLayer, AreaLayerKinds.Beat);
+        // The job fails, and its queue is empty all the same.
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER \"Fails\" BEFORE UPDATE ON \"ReportAreaStamps\" BEGIN SELECT RAISE(ABORT, 'no'); END;");
+            await AreaWorkerAsync(fails: true);
+            Assert.Empty(await db.AreaWorkQueue.ToListAsync());
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER \"Fails\";");
+        }
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(IssueAsync);
+        await AreaWorkerAsync();
+        await FactsReadyAsync();
+        blotter = await PrepareBlotterAsync(date);
+
+        ActAs(UserA, AgencyA);
+        await using (var db = CreateDb())
+        {
+            var layer = await db.AreaLayers.SingleAsync();
+            await Send(new RederiveAreaStampsCommand(layer.Id, date.AddDays(-30), date, "A beat was drawn wrong."));
+        }
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(IssueAsync);
+        await AreaWorkerAsync();
+        await FactsReadyAsync();
+        await IssueAsync();
+
+        // As a save of the location leaves it.
+        async Task SavedAsync(Guid location)
+        {
+            await using var db = CreateDb();
+            await db.Locations.Where(l => l.Id == location).ExecuteUpdateAsync(s => s.SetProperty(l => l.ContentVersion, Guid.NewGuid()));
+            db.AreaWorkQueue.Add(new(JurisdictionId, location, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        async Task IssueAsync()
+        {
+            ActAs(UserB, AgencyA);
+            ActInRole(RoleNames.Command);
+            await Send(new IssuePublicOutputCommand(blotter.Id, Guid.Parse(blotter.Version)));
+        }
+    }
+
+    /// <summary>A layer of beats by street, with boundaries in force, and the background job's passes over the agency's reports.</summary>
+    private async Task BeatLayerAsync(string name, bool usable, bool firstPass, string lines, DateOnly? on = null)
+    {
+        var layer = (await Send(new CreateAreaLayerCommand(AreaLayerKinds.Beat, name, null, usable))).Id;
+        var draft = await Send(new ImportAreaVersionCommand(layer, on ?? new(2020, 1, 1), "AddressRanges", "beats.csv",
+            Encoding.UTF8.GetBytes("StreetName,StreetType,FromNumber,ToNumber,Side,City,Zip,AreaCode\n" + lines)));
+        await Send(new ActivateAreaVersionCommand(layer, draft.Version.Id));
+        if (firstPass)
+            await AreaWorkerAsync();
+    }
+
+    private async Task AreaWorkerAsync(bool fails = false)
+    {
+        var (user, agency, permissions) = Acting;
+        ActAs(Guid.Empty, Guid.Empty);
+        await using (var db = CreateDb())
+            Assert.Equal(fails, (await AreaWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, new AreaWorkMemory(), default)).Failures.Count > 0);
+        ActAs(user, agency);
+        ActWith(permissions);
     }
 
     /// <summary>
@@ -1229,7 +1779,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var (start, occurred) = LastMonth();
         var incident = await IncidentAsync("26-930001", null, occurred, ("220", Plain()));
         await OpenAsync(incident);
-        await RestrictAsync(incident, RestrictableRecordTypes.Incident, (RecordRestrictions)16);
+        await RestrictAsync(incident, RestrictableRecordTypes.Incident, (RecordRestrictions)(1 << 20));
 
         await Assert.ThrowsAsync<UnclassifiedRestrictionException>(() => PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start));
     }
@@ -1546,14 +2096,21 @@ public sealed class PublicOutputTests : MasterIndexHarness
     // The hundred block stays current (spec Review, PR 3, item 12)
     // ---------------------------------------------------------------------------------------------
 
-    [Fact]
-    public async Task Relabelling_a_street_direction_queues_the_locations_that_use_it()
+    [Theory]
+    [InlineData(false, "1200 block of N Main", "1200 block of North Main")]
+    [InlineData(true, "Main & N Fifth", "Main & North Fifth")]
+    public async Task Relabelling_a_street_direction_queues_the_locations_that_use_it(bool onCrossStreet, string before, string after)
     {
         var north = await RoleAsync(PicklistTypes.Direction, "N");
         Guid locationId;
         await using (var db = CreateDb())
         {
-            var location = new Location(JurisdictionId, "Main", "Austin", streetNumber: "1234", preDirectionId: north, zip: "78701");
+            var location = new LocationFactory().Create(JurisdictionId, onCrossStreet
+                ? new LocationContent
+                {
+                    Kind = LocationKinds.Intersection, StreetAddress = "Main", CrossPreDirectionId = north, CrossStreetName = "Fifth", City = "Austin", Zip = "78701",
+                }
+                : new LocationContent { StreetNumber = "1234", PreDirectionId = north, StreetAddress = "Main", City = "Austin", Zip = "78701" });
             db.Locations.Add(location);
             await db.SaveChangesAsync();
             locationId = location.Id;
@@ -1563,7 +2120,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await using (var db = CreateDb())
         {
             await db.ReportFactsQueue.IgnoreQueryFilters().ExecuteDeleteAsync();
-            Assert.Equal("1200 block of N Main", await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
+            Assert.Equal(before, await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
             var item = await db.PicklistItems.SingleAsync(p => p.Id == north);
             item.UpdateLabel("North");
             await db.SaveChangesAsync();
@@ -1574,7 +2131,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
                 q => q.RecordType == ReportFactRecordTypes.Location && q.RecordId == locationId);
         await RunFactsWorkerAsync();
         await using (var db = CreateDb())
-            Assert.Equal("1200 block of North Main", await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
+            Assert.Equal(after, await db.IncidentFacts.Where(f => f.IncidentId == incident).Select(f => f.HundredBlock).SingleAsync());
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1602,8 +2159,9 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
     private async Task<Guid> LocationAsync(string number, string street, string zip)
     {
-        var location = new Location(JurisdictionId, street, "Austin", streetNumber: number, zip: zip);
+        var location = new LocationFactory().Create(JurisdictionId, street, "Austin", streetNumber: number, zip: zip);
         await using var db = CreateDb();
+        await LocationMatchKeyBuilder.SetAsync(db, location, default);
         db.Locations.Add(location);
         await db.SaveChangesAsync();
         return location.Id;
@@ -1743,11 +2301,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     /// <summary>The blotter prepared by a Command user (UserA, who authored the records).</summary>
-    private async Task<PreparedBlotterDto> PrepareBlotterAsync(DateOnly date, IReadOnlyList<string>? confirmed = null, IReadOnlyList<string>? leftOut = null)
+    private async Task<PreparedBlotterDto> PrepareBlotterAsync(
+        DateOnly date, IReadOnlyList<string>? confirmed = null, IReadOnlyList<string>? leftOut = null, IReadOnlySet<string>? permissions = null)
     {
         await FactsReadyAsync();
         ActAs(UserA, AgencyA);
-        ActInRole(RoleNames.Command);
+        ActInRole(RoleNames.Command, permissions);
         try
         {
             return await Send(new PrepareMediaBlotterCommand(date, confirmed, leftOut));
@@ -1773,6 +2332,20 @@ public sealed class PublicOutputTests : MasterIndexHarness
         try
         {
             return await Send(new PreparePublicStatisticsCommand(table, period, start));
+        }
+        finally
+        {
+            ActWith(null);
+        }
+    }
+
+    /// <summary>The tables as the page that prepares one is given them.</summary>
+    private async Task<IReadOnlyList<PublicTableDefinition>> TablesOfferedAsync()
+    {
+        ActInRole(RoleNames.Command);
+        try
+        {
+            return await Send(new GetPublicTablesQuery());
         }
         finally
         {

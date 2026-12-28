@@ -20,7 +20,8 @@ public sealed record ReleaseSettings(
     IReadOnlyList<DateOnly> NonBusinessDays,
     string IssueSeparation,
     string CopyMarking,
-    string RedactionNotice)
+    string RedactionNotice,
+    string NondisclosureCitation)
 {
     /// <summary>The line every page of a release copy starts with, before the request number and the agency's own line.</summary>
     public const string PublicCopyLine = "Public release copy.";
@@ -45,7 +46,8 @@ public sealed record ReleaseSettings(
             ReleaseSettingValues.Dates(settings.Effective(ConfigurationKeys.ReleaseNonBusinessDays)),
             settings.Effective(ConfigurationKeys.ReleaseIssueSeparation) ?? ReleaseRequests.AnotherUser,
             settings.Effective(ConfigurationKeys.ReleaseCopyMarking) ?? "",
-            settings.Effective(ConfigurationKeys.ReleaseRedactionNotice) ?? "");
+            settings.Effective(ConfigurationKeys.ReleaseRedactionNotice) ?? "",
+            NondisclosureReleaseCitations.FromConfigValue(settings.Effective(ConfigurationKeys.NondisclosureReleaseCitation)));
     }
 }
 

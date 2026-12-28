@@ -13,7 +13,7 @@ namespace Shared.Infrastructure.Identity;
 /// <summary>
 /// Writes an <see cref="AuditCategories.Account"/> row for every change saved to <c>AuthDbContext</c> (roadmap 1.4,
 /// D14; CJIS AU-2 c (3) and (4)): accounts, passwords, second factors, roles, claims, tokens, agency memberships,
-/// agencies and jurisdictions, whichever service or page made the change.
+/// agencies, jurisdictions and the installation's maintenance notice, whichever service or page made the change.
 /// </summary>
 /// <remarks>
 /// <para>

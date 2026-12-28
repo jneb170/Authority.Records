@@ -62,7 +62,8 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var seeded = await JsonAsync(await tech.PostAsync("/api/v1/evidence-defaults"));
         Assert.Equal(9, seeded.GetProperty("locationsCreated").GetInt32());
         Assert.Equal(
-            ["EvidenceCategory", "EvidenceCheckoutPurpose", "EvidenceExternalParty", "EvidencePackaging"],
+            ["DigitalEvidenceCategory", "DigitalEvidenceSystem", "EvidenceCategory", "EvidenceCheckoutPurpose", "EvidenceDestructionMethod",
+             "EvidenceExternalParty", "EvidencePackaging"],
             seeded.GetProperty("picklistsSeeded").EnumerateArray().Select(p => p.GetString()).Order(StringComparer.Ordinal));
         var again = await JsonAsync(await tech.PostAsync("/api/v1/evidence-defaults"));
         Assert.Equal(0, again.GetProperty("locationsCreated").GetInt32());
@@ -311,7 +312,7 @@ public sealed class EvidenceApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         finally
         {
             Assert.Equal(HttpStatusCode.OK,
-                (await adminClient.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version })).StatusCode);
+                (await adminClient.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version, confirmRestrictedAccess = true })).StatusCode);
         }
 
         // Switched back on, the location is there as it was.

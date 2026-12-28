@@ -201,7 +201,7 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
-    public async Task OpenApiDocument_DescribesEachPostSearch_WithTheGetsParametersAsItsBody()
+    public async Task OpenApiDocument_DescribesEachPostSearch_WithItsFiltersAsItsBody()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var document = await JsonAsync(await client.GetAsync("/api/v1/openapi.json"));
@@ -213,7 +213,7 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
             ("/api/v1/arrests/search", "ArrestListParameters"),
             ("/api/v1/arrests/deleted/search", "ArrestListParameters"),
             ("/api/v1/names/search", "NameSearchRequest"),
-            ("/api/v1/locations/search", "LocationListParameters"),
+            ("/api/v1/locations/search", "LocationSearchRequest"),
         })
         {
             var post = paths.GetProperty(path).GetProperty("post");

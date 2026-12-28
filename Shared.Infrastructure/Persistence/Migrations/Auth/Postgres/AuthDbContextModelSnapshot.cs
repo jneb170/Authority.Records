@@ -546,6 +546,114 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.ToTable("AuditVerifierRuns", "auth");
                 });
 
+            modelBuilder.Entity("Shared.Infrastructure.CourtOrderRegister.CourtOrderJournalEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Disposition")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Format")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("RecordsEpoch")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("WrittenAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompletedAtUtc")
+                        .HasFilter("\"CompletedAtUtc\" IS NULL");
+
+                    b.HasIndex("OrderId");
+
+                    b.ToTable("CourtOrderJournalEntries", "auth");
+                });
+
+            modelBuilder.Entity("Shared.Infrastructure.DemoVisits.RecordedDemoVisit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("Automatic")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("LastActiveUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PlaceCheckedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Region")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Roles")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("StartedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlaceCheckedUtc")
+                        .HasFilter("\"PlaceCheckedUtc\" IS NULL");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("StartedUtc");
+
+                    b.ToTable("DemoVisits", "auth");
+                });
+
             modelBuilder.Entity("Shared.Infrastructure.Identity.Agency", b =>
                 {
                     b.Property<Guid>("Id")
@@ -608,6 +716,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
+                    b.Property<long?>("LastAuthenticatorStep")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("LastName")
                         .IsRequired()
                         .HasColumnType("text");
@@ -635,6 +746,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
 
                     b.Property<string>("PasswordHash")
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("PasswordListCheckedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PasswordListVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("PhoneNumber")
                         .HasColumnType("text");
@@ -680,6 +798,37 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.ToTable("UserAgencies", "auth");
                 });
 
+            modelBuilder.Entity("Shared.Infrastructure.Identity.InstallationNotice", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("SetAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SetByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("InstallationNotices", "auth", t =>
+                        {
+                            t.HasCheckConstraint("CK_InstallationNotices_One", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("Shared.Infrastructure.Identity.Jurisdiction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -710,6 +859,85 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.HasKey("Id");
 
                     b.ToTable("Jurisdictions", "auth");
+                });
+
+            modelBuilder.Entity("Shared.Infrastructure.Identity.RoleAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AssignedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("AssignedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EndedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("EndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RevokedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RoleKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateOnly>("StartsOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgencyId", "RoleKey");
+
+                    b.HasIndex("UserId", "AgencyId");
+
+                    b.ToTable("RoleAssignments", "auth");
+                });
+
+            modelBuilder.Entity("Shared.Infrastructure.Identity.UserAgencyAttributes", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Affiliation")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("UserId", "AgencyId");
+
+                    b.ToTable("UserAgencyAttributes", "auth");
                 });
 
             modelBuilder.Entity("Shared.Infrastructure.Identity.UserSession", b =>
@@ -762,6 +990,35 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.HasIndex("EndedUtc", "LastActivityUtc");
 
                     b.ToTable("UserSessions", "auth");
+                });
+
+            modelBuilder.Entity("Shared.Infrastructure.Security.FieldKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProtectedKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime?>("RetiredUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Purpose")
+                        .IsUnique()
+                        .HasFilter("\"RetiredUtc\" IS NULL");
+
+                    b.ToTable("FieldKeys", "auth");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

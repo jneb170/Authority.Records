@@ -56,7 +56,7 @@ public sealed class DeletedRecordCatalogTests
     }
 
     /// <summary>The record types the theory below checks against RecordAccess, and those restored by id only.</summary>
-    private static readonly string[] CheckedRecordTypes = ["Incident", "Arrest", "Citation", "Narrative", "Attachment", "Name", "Location", "PropertyItem"];
+    private static readonly string[] CheckedRecordTypes = ["Incident", "Arrest", "Citation", "Narrative", "Attachment", "Name", "Location", "PropertyItem", "FieldContact"];
 
     // No list or read shows a deleted order (1.18), vehicle (1.9) or warrant (1.16): each is restored by id, by its delete permission, so
     // RecordAccess has no rule for it yet. A list of deleted ones would need one, and an entry in the theory.
@@ -79,6 +79,7 @@ public sealed class DeletedRecordCatalogTests
     [InlineData("Name", Permissions.NameRead)]
     [InlineData("Location", Permissions.LocationRead)]
     [InlineData("PropertyItem", Permissions.PropertyRead)]
+    [InlineData("FieldContact", Permissions.FieldContactRead)]
     public void A_record_types_permission_is_what_lets_RecordAccess_see_its_deleted_rows(string type, string read)
     {
         var entry = DeletedRecordCatalog.Find(type);
@@ -127,6 +128,7 @@ public sealed class DeletedRecordCatalogTests
         "Name" => access.CanSeeDeletedNames,
         "Location" => access.CanSeeDeletedLocations,
         "PropertyItem" => access.CanSeeDeletedPropertyItems,
+        "FieldContact" => access.CanSeeDeletedFieldContacts,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 

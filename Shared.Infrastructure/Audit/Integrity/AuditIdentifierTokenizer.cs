@@ -133,6 +133,7 @@ public sealed class AuditIdentifierTokenLookup(AuditIdentifierKeyRing identifier
         ArgumentNullException.ThrowIfNull(value);
 
         var keys = await identifiers.ReadableAsync(cancellationToken);
-        return keys.Select(key => AuditTokens.Make(key, identifier, value)).ToList();
+        return AuditIdentifierTokens.Spellings(identifier, value)
+            .SelectMany(spelling => keys.Select(key => AuditTokens.Make(key, identifier, spelling))).ToList();
     }
 }

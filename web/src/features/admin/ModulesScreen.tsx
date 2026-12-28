@@ -4,7 +4,8 @@
 // that one is. A module limited to units is used only by members of those units and the units beneath them, as far as
 // their roles allow; limited to no unit, it is hidden from everyone. Core modules are always on and cannot be limited.
 // For holders of admin.roles (R23); the route already answers "Page not found" to anyone else. Each change sends the
-// version the list returned (`expectedVersion`), and the session is read again after it, so the menu follows. The server
+// version the list returned (`expectedVersion`), and the session is read again after it, so the menu follows. One that opens
+// restricted access, or a limited module to more people, is asked about first (ConfirmRestrictedAccessDialog, R10). The server
 // is the authority on every rule and words every refusal.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,9 +19,11 @@ import { CheckboxField, SelectField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { notConfirmed, useConfirmedChange } from './ConfirmRestrictedAccessDialog';
 import { adminKeys, modulesQuery, setModule, setModuleUnits, unitsQuery, type AgencyModule, type OrgUnit } from './api';
 import { unitPath } from './unitTree';
 import styles from './admin.module.css';
+import { Dd } from '../../components/Value';
 
 /** SetAgencyModuleUnitsValidator: at most this many units in one limit. */
 export const maxLimitUnits = 100;
@@ -122,6 +125,7 @@ export function ModulesScreen() {
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
   const [busy, setBusy] = useState<string>();
+  const confirmed = useConfirmedChange();
 
   useEffect(() => {
     document.title = 'Modules — Authority Records';
@@ -146,7 +150,10 @@ export function ModulesScreen() {
     setProblem(undefined);
     setNotice(undefined);
     try {
-      await setModule(m.key, { enabled, expectedVersion: m.version });
+      const saved = await confirmed.run((confirmRestrictedAccess) =>
+        setModule(m.key, { enabled, expectedVersion: m.version, confirmRestrictedAccess }),
+      );
+      if (saved === notConfirmed) return;
       await refresh();
       const names = (list: AgencyModule[]) => listOf(list.map((d) => d.name));
       setNotice(
@@ -173,9 +180,8 @@ export function ModulesScreen() {
     <>
       <PageHeader eyebrow="Administration" title="Modules" meta="The parts of the records system the agency uses" />
       <p className={styles.note}>
-        A module switched off takes its permissions from everyone in the agency: its screens and records are hidden, and
-        nothing is deleted, so switching it on again brings everything back. A module limited to units is used only by
-        members of those units and the units beneath them, as far as their roles allow.
+        Switching a module off hides its screens and records from everyone; nothing is deleted. A module limited to
+        units is used only by members of those units and the units beneath them, as far as their roles allow.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {problem && (
@@ -206,20 +212,20 @@ export function ModulesScreen() {
                   {m.dependsOn.length > 0 && (
                     <>
                       <dt>Needs</dt>
-                      <dd>{listOf(m.dependsOn.map((k) => nameOf(data, k)))}</dd>
+                      <Dd>{listOf(m.dependsOn.map((k) => nameOf(data, k)))}</Dd>
                     </>
                   )}
                   {dependants.length > 0 && (
                     <>
                       <dt>Needed by</dt>
-                      <dd>{listOf(dependants.map((d) => d.name))}</dd>
+                      <Dd>{listOf(dependants.map((d) => d.name))}</Dd>
                     </>
                   )}
                   {m.switchable && (
                     <>
                       <dt>Used by</dt>
                       {accessLines(m, data, units.data).map((line) => (
-                        <dd key={line}>{line}</dd>
+                        <Dd key={line}>{line}</Dd>
                       ))}
                     </>
                   )}
@@ -273,9 +279,8 @@ export function ModulesScreen() {
         {switchingOff && (
           <>
             <p>
-              Everyone in the agency loses its permissions while it is off: its screens answer "Page not found" and its
-              records leave every list and related-record view. Nothing is deleted, and switching it on again brings
-              everything back.
+              Everyone in the agency loses its permissions while it is off, and its screens and records are hidden.
+              Nothing is deleted, and switching it on again brings everything back.
             </p>
             {offDependants.length > 0 && (
               <p>
@@ -286,6 +291,7 @@ export function ModulesScreen() {
           </>
         )}
       </ConfirmDialog>
+      {confirmed.dialog}
       {limiting && (
         <ModuleUnitsDialog
           module={limiting}
@@ -351,6 +357,7 @@ function ModuleUnitsDialog({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
   const [error, setError] = useState<string>();
+  const confirmed = useConfirmedChange();
   const formRef = useRef<HTMLFormElement>(null);
 
   const limited = who === SOME_UNITS;
@@ -381,7 +388,15 @@ function ModuleUnitsDialog({
     setProblem(undefined);
     onStarted();
     try {
-      await setModuleUnits(base.key, { limited, unitIds: limited ? chosen : [], expectedVersion: base.version });
+      const saved = await confirmed.run((confirmRestrictedAccess) =>
+        setModuleUnits(base.key, {
+          limited,
+          unitIds: limited ? chosen : [],
+          expectedVersion: base.version,
+          confirmRestrictedAccess,
+        }),
+      );
+      if (saved === notConfirmed) return;
       const withIt = sharing.length ? `, and ${sharingText} with it` : '';
       await onSaved(
         !limited
@@ -489,6 +504,7 @@ function ModuleUnitsDialog({
           </Button>
         </div>
       </form>
+      {confirmed.dialog}
     </FormDialog>
   );
 }

@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Names.Merging;
@@ -8,6 +9,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -23,6 +25,7 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
     private readonly IModificationContext? _modificationContext;
     private readonly Officers.OfficersOfRecordWriter? _officers;
+    private readonly TimeProvider _time;
 
     public CreateCitationHandler(
         IApplicationDbContext dbContext,
@@ -30,8 +33,10 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         IAgencyTimeZoneProvider? agencyTimeZones = null,
         ILocalTimeEntryPolicyProvider? entryPolicies = null,
         IModificationContext? modificationContext = null,
-        Officers.OfficersOfRecordWriter? officers = null)
+        Officers.OfficersOfRecordWriter? officers = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         // Post-MVP item 1, PR 2: the issuing officer filled from the creator's account. A test that builds the handler by
         // hand without it creates a citation with no officer, as before.
         _officers = officers;
@@ -113,13 +118,23 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         if (chargeIds.Count > 0 && await _dbContext.Charges.AsNoTracking().AnyAsync(c => chargeIds.Contains(c.Id) && !c.IsCitationEligible, cancellationToken))
             throw new InvalidOperationException("This charge is not eligible for citation use.");
 
+        // Refused before a number is taken.
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
+            InvolvementOwnerTypes.Citation, recordId: null, cancellationToken);
+
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, agencyId, InvolvementOwnerTypes.Citation,
+            request.CitationNum, stored: null, recordId: null, nameof(request.CitationNum), cancellationToken);
         var citationNum = string.IsNullOrWhiteSpace(request.CitationNum)
-            ? await TryGenerateCitationNumAsync(cancellationToken)
+            ? await RecordNumbers.TakeNextAsync(
+                _dbContext, jurisdictionId, agencyId, InvolvementOwnerTypes.Citation, _time.GetUtcNow().UtcDateTime, cancellationToken)
             : request.CitationNum;
 
         var citation = entered is { } issuedAt
             ? new Citation(jurisdictionId, agencyId, request.Description, issuedAt, request.IssueTimeUnknown, citationNum)
             : new Citation(jurisdictionId, agencyId, request.Description, issuedAtLocal, citationNum);
+
+        if (request.FromMotorVehicleStop is { } fromStop)
+            citation.AnswerFromMotorVehicleStop(fromStop, _modificationContext ?? new UserModificationContext(userId));
 
         _dbContext.Citations.Add(citation);
 
@@ -163,63 +178,5 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return citation.RecordNumber;
-    }
-
-    private async Task<string> TryGenerateCitationNumAsync(CancellationToken cancellationToken)
-    {
-        var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var agencyId = _tenantProvider.GetAgencyId();
-        var now = DateTime.UtcNow;
-        var year = now.Year;
-
-        var config = await _dbContext.AgencyConfigurations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CitationFormat, cancellationToken);
-
-        var formatTemplate = config?.Value ?? ConfigurationKeys.DefaultCitationFormat;
-
-        AgencySequenceCounter? counter = null;
-
-        const int maxRetries = 5;
-        for (int attempt = 0; attempt < maxRetries; attempt++)
-        {
-            bool isNew = false;
-
-            if (counter is null)
-            {
-                counter = await _dbContext.AgencySequenceCounters
-                    .FirstOrDefaultAsync(c =>
-                        c.JurisdictionId == jurisdictionId &&
-                        c.AgencyId == agencyId &&
-                        c.CounterKey == ConfigurationKeys.CitationFormat &&
-                        c.Year == year, cancellationToken);
-            }
-
-            if (counter is null)
-            {
-                counter = new AgencySequenceCounter(jurisdictionId, agencyId, ConfigurationKeys.CitationFormat, year);
-                _dbContext.AgencySequenceCounters.Add(counter);
-                isNew = true;
-            }
-
-            var seq = counter.Increment();
-
-            try
-            {
-                await _dbContext.SaveChangesAsync(cancellationToken);
-                return IncidentNumFormatter.Format(formatTemplate, year, now.Month, now.Day, seq);
-            }
-            catch (DbUpdateConcurrencyException ex) when (!isNew)
-            {
-                await ex.Entries.Single().ReloadAsync(cancellationToken);
-            }
-            catch (DbUpdateException) when (isNew)
-            {
-                _dbContext.Detach(counter);
-                counter = null;
-            }
-        }
-
-        throw new InvalidOperationException("Could not generate a unique citation number after multiple attempts. Please try again.");
     }
 }

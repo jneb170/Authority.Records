@@ -11,6 +11,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
+import { useShownOnce } from '../../auth/activeAgency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -21,6 +22,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { TemporaryPassword, temporaryPasswordDays, temporaryPasswordTitleId } from '../../components/TemporaryPassword';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import {
   deleteUser,
@@ -37,9 +39,6 @@ import { UserDialog, type UserDialogMode, type UserSaved } from './UserDialog';
 import { isNoAgency } from './userForm';
 import type { UsersListParams } from './usersSearch';
 import styles from './users.module.css';
-
-/** TemporaryPasswords.Lifetime (roadmap 1.5, D14): the user sets their own password within this many days. */
-export const temporaryPasswordDays = 7;
 
 type Asking = { kind: 'password'; user: ManagedUser } | { kind: 'two-step'; user: ManagedUser };
 
@@ -61,6 +60,10 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
   const [failure, setFailure] = useState<{ error: unknown; action: string }>();
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState<Shown>();
+  // A reset replaces the password before its answer arrives: the page holds from the asking until Done. One hold
+  // for both, so there is no moment between the answer and the panel when a waiting restart would run.
+  const [resetting, setResetting] = useState(false);
+  useShownOnce(resetting || shown !== undefined);
 
   useEffect(() => {
     document.title = 'Users — Authority Records';
@@ -77,7 +80,7 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
 
   const showPassword = (password: string, forName: string) => {
     setShown({ password, forName });
-    focusAfterDialog(() => document.getElementById('users-temporary-password-title'));
+    focusAfterDialog(() => document.getElementById(temporaryPasswordTitleId));
   };
 
   const saved = async (s: UserSaved) => {
@@ -112,13 +115,19 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
     setAsking(undefined);
     if (!target) return;
     const { user: u } = target;
-    if (target.kind === 'password')
+    if (target.kind === 'password') {
+      if (busy) return;
+      setResetting(true);
       void run('Could not reset the password', async () => {
-        const { temporaryPassword } = await resetPassword(u.id);
-        showPassword(temporaryPassword, u.fullName);
-        return `Password reset for ${u.fullName}.`;
+        try {
+          const { temporaryPassword } = await resetPassword(u.id);
+          showPassword(temporaryPassword, u.fullName);
+          return `Password reset for ${u.fullName}.`;
+        } finally {
+          setResetting(false);
+        }
       });
-    else
+    } else
       void run('Could not reset two-step sign-in', async () => {
         await resetTwoStep(u.id);
         return `Two-step sign-in reset for ${u.fullName}. They will set up a new authenticator app at their next sign-in.`;
@@ -152,21 +161,24 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
         }
       />
       <p className={styles.note}>
-        The users who share one of the agencies where you manage users. A change of roles, agencies or Active signs the
-        user out everywhere.
+        A change of roles, agencies or Active signs the user out everywhere.
       </p>
+      {options.data?.custodianNotice && <StatusMessage kind="warning">{options.data.custodianNotice}</StatusMessage>}
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {failure && (
         <ProblemMessage error={failure.error} action={failure.action} onDismiss={() => setFailure(undefined)} />
       )}
       {shown && (
-        <TemporaryPassword
-          shown={shown}
-          onDone={() => {
-            setShown(undefined);
-            focusAfterDialog(() => document.querySelector<HTMLElement>('h1'));
-          }}
-        />
+        <div className={styles.password}>
+          <TemporaryPassword
+            password={shown.password}
+            forName={shown.forName}
+            onDone={() => {
+              setShown(undefined);
+              focusAfterDialog(() => document.querySelector<HTMLElement>('h1'));
+            }}
+          />
+        </div>
       )}
       {!canManage ? (
         <p className={styles.note}>Your role cannot manage users.</p>
@@ -269,6 +281,9 @@ function UserTable({
     {
       id: 'name',
       header: 'Name and email',
+      width: 16,
+      // Several lines and controls: wraps in its column, never cut (1.23 D16).
+      wraps: true,
       isRowHeader: true,
       phone: 'title',
       cell: (u) => (
@@ -291,11 +306,19 @@ function UserTable({
         </span>
       ),
     },
-    { id: 'roles', header: 'Roles', cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—') },
-    { id: 'agency', header: 'Primary agency', cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
+    {
+      id: 'roles',
+      header: 'Roles',
+      width: 12,
+      wraps: true,
+      cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—'),
+    },
+    { id: 'agency', header: 'Primary agency', width: 9, cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
     {
       id: 'password',
       header: 'Password',
+      width: 8,
+      wraps: true,
       cell: (u) => (
         <span className={styles.cellActions}>
           {u.isLockedOut ? (
@@ -309,7 +332,7 @@ function UserTable({
             <span className={styles.muted}>Not locked</span>
           )}
           {isSelf(u) ? (
-            <a href="/account/set-password" className={styles.accountLink}>
+            <a href="/account/set-password" className={`standaloneLink ${styles.accountLink}`}>
               Change your password
             </a>
           ) : (
@@ -323,12 +346,14 @@ function UserTable({
     {
       id: 'two-step',
       header: 'Two-step',
+      width: 6.5,
+      wraps: true,
       cell: (u) =>
         u.mfaEnabled ? (
           <span className={styles.cellActions}>
             <span className={`${styles.badge} ${styles.badgeOn}`}>On</span>
             {isSelf(u) ? (
-              <a href="/account/mfa" className={styles.accountLink}>
+              <a href="/account/mfa" className={`standaloneLink ${styles.accountLink}`}>
                 Manage yours <span className="sr-only">(two-step sign-in)</span>
               </a>
             ) : (
@@ -359,42 +384,5 @@ function Email({ address }: { address: string }) {
       <wbr />
       {address.slice(at)}
     </span>
-  );
-}
-
-/** The temporary password, shown this once (D14; CJIS IA-5 e): Copy, then Done forgets it. */
-function TemporaryPassword({ shown, onDone }: { shown: Shown; onDone: () => void }) {
-  const [copied, setCopied] = useState<string>();
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(shown.password);
-      setCopied('Copied.');
-    } catch {
-      setCopied('This browser did not allow copying. Select the password and copy it.');
-    }
-  };
-  return (
-    <section className={styles.password} aria-labelledby="users-temporary-password-title">
-      <h2 id="users-temporary-password-title" tabIndex={-1} className={styles.passwordTitle}>
-        Temporary password for {shown.forName}
-      </h2>
-      <p>Give this password to the user in person. It is shown only now.</p>
-      <div className={styles.passwordRow}>
-        {/* A code element cannot be named (ARIA 1.2): the group around it carries the name. */}
-        <span role="group" aria-label="Temporary password">
-          <code className={styles.passwordValue}>{shown.password}</code>
-        </span>
-        <Button onPress={() => void copy()}>Copy</Button>
-        <span role="status" className={styles.muted}>
-          {copied}
-        </span>
-      </div>
-      <p>
-        <strong>The user must change it at first sign-in, within {temporaryPasswordDays} days.</strong>
-      </p>
-      <Button variant="primary" onPress={onDone}>
-        Done
-      </Button>
-    </section>
   );
 }

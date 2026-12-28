@@ -4,11 +4,13 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { addCharge } from './chargeLines';
 import { ApiProblem } from '../../api/problems';
 import { markArrestDeleted, type Arrest } from './api';
 import { dateTimeParts, dateTimeValue, setDateTime } from '../../test/dateTime';
+import { focusHasCome, recentForm, recentRecord } from '../../test/recentFields';
 
 const settings = {
   agencyId: 'a',
@@ -78,21 +80,50 @@ vi.mock('./api', async (original) => ({
   arrestChargesQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'charges'],
     queryFn: () =>
-      Promise.resolve([
-        {
-          chargeId: 'c1',
-          offenseName: 'Robbery',
-          levelLabel: 'Felony 2',
-          statuteLabel: 'PC 29.02',
-          dpsOffenseCode: '12990003',
-          nibrsLabel: '120',
-          isActive: true,
-          isCitationEligible: false,
-          linkedAtUtc: '2026-11-20T20:31:00',
-          ucrCode: '120',
-          chargeLevel: 'Felony',
-        },
-      ]),
+      Promise.resolve(
+        !savedLine
+          ? []
+          : [
+              {
+                chargeId: 'c1',
+                offenseName: 'Robbery',
+                levelLabel: 'Felony 2',
+                statuteLabel: 'PC 29.02',
+                dpsOffenseCode: '12990003',
+                nibrsLabel: '120',
+                isActive: true,
+                isCitationEligible: false,
+                linkedAtUtc: '2026-11-20T20:31:00',
+                ucrCode: '120',
+                chargeLevel: 'Felony',
+                arrestLine: { lineId: 'l1', sequence: 1, offenseDate: null, familyViolence: null, ...savedLine },
+              },
+            ],
+      ),
+  }),
+  arrestCustodyQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'custody'],
+    queryFn: async () => (await import('./custodyFixtures')).custodyRecord(),
+  }),
+  saveArrestCustody: () => Promise.resolve(undefined),
+  arrestSendingQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'sending'],
+    queryFn: () => Promise.resolve({ destinations: [], courtOrdersLeftOut: true }),
+  }),
+  arrestTrackingQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'tracking'],
+    queryFn: () =>
+      Promise.resolve({
+        bookingNumber: null,
+        stateTrackingNumber: null,
+        stateIdNumber: null,
+        chargeNumbers: [{ lineId: 'l1', numbers: ['A001'] }],
+        version: 'v1',
+        sameNumber: [],
+        missingDueOn: null,
+        saidByOthers: [],
+        labels: { stateTrackingNumber: 'TRN', shortChargeNumber: 'TRS', chargeNumber: 'TRS' },
+      }),
   }),
   arrestIncidentsQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'incidents'],
@@ -139,7 +170,18 @@ vi.mock('./api', async (original) => ({
     queryKey: ['arrests', 'detail', id, 'narratives'],
     queryFn: () => Promise.resolve([]),
   }),
-  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  picklistQuery: (type: string) => ({
+    queryKey: ['picklists', type],
+    queryFn: () =>
+      Promise.resolve(
+        type === 'Ethnicity'
+          ? [
+              { id: 'eth-h', label: 'Hispanic or Latino' },
+              { id: 'eth-n', label: 'Not Hispanic or Latino' },
+            ]
+          : [],
+      ),
+  }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   picklistSettingQuery: (type: string) => ({
     queryKey: ['setting', type, typeRequired],
@@ -192,6 +234,8 @@ const place = (id: string, street: string, recordNumber: number) => ({
   city: 'Plano',
   zip: '75074',
 });
+/** What the arrest says of its one charge, as last read. */
+let savedLine: { counts: number } | undefined = { counts: 1 };
 /** The in-effect requests (GET /charges/in-effect), as { on, ids }. */
 const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
 /** When set, the in-effect request fails. */
@@ -236,6 +280,18 @@ vi.mock('../../api/lookups', async (original) => ({
 
 /** The arrest's photos as GET /arrests/{id}/mugshots answers them (classic retirement B11). */
 let photos: unknown[] = [];
+// Why no stop can be recorded from the arrest, as its page tells the stop section (tested by itself).
+let stopBlocked: string | undefined;
+// The restrictions line is the shared panel's, tested on its own (components/RestrictionsPanel.test.tsx).
+vi.mock('../../components/RestrictionsPanel', () => ({
+  RestrictionsPanel: (props: object) => <span data-testid="restrictions">{JSON.stringify(props)}</span>,
+}));
+vi.mock('../field-contacts/StopOnRecord', () => ({
+  StopOnRecord: ({ record: of }: { record: { blocked?: string } }) => {
+    stopBlocked = of.blocked;
+    return null;
+  },
+}));
 vi.mock('../photos/photosApi', async (original) => ({
   ...(await original<typeof import('../photos/photosApi')>()),
   photosQuery: (owner: { kind: string; id: string }) => ({
@@ -317,13 +373,15 @@ const base: Arrest = {
 const firstSave = () => screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement;
 
 let client: QueryClient;
+let recent: ReturnType<typeof recentForm>;
 
 function mount(setup?: (c: QueryClient) => void, modify?: boolean) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setup?.(client);
+  recent = recentForm();
   return render(
     <QueryClientProvider client={client}>
-      <ArrestScreen id={id} modify={modify} />
+      {recent.around(<ArrestScreen id={id} modify={modify} />)}
     </QueryClientProvider>,
   );
 }
@@ -361,7 +419,7 @@ describe('the arrest record', () => {
 
   it('shows the arrest as recorded: its time on the clock with its zone, the SSN only as the mask', async () => {
     const { container } = mount();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Doe, John' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Arrest #30001/ })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Arrested at' })).toHaveValue('Nov 20, 2026, 14:30 CST');
     expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-1234');
     expect(screen.getByRole('textbox', { name: 'Age at arrest (computed)' })).toHaveValue('35');
@@ -373,6 +431,74 @@ describe('the arrest record', () => {
     expect(screen.queryByRole('link', { name: /classic view/ })).toBeNull();
     expect(container.querySelector(`a[href="/arrests/${base.recordNumber}"]`)).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says the charge, then who, what, when and where, at the top', async () => {
+    record = { ...base, locationId: locA, primaryMugshotUrl: '/mugshots/1' };
+    user = { ...user, permissions: [...user.permissions, 'location.read'] };
+    const { container } = mount();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Arrest #30001 Robbery' })).toBeInTheDocument();
+    const cells = container.querySelector('[data-record-summary]') as HTMLElement;
+    expect(await within(cells).findByText('100 Main St')).toBeInTheDocument();
+    expect(within(cells).getByText('Doe, John')).toBeInTheDocument();
+    expect(within(cells).getByRole('img', { name: 'Mugshot of Doe, John' })).toBeInTheDocument();
+    expect(await within(cells).findByText('Where the person went is not recorded')).toBeInTheDocument();
+    expect(within(cells).getByText('Nov 20, 2026, 14:30 CST')).toBeInTheDocument();
+    expect(document.title).toBe('Doe, John — Authority Records');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  const reviewOf = (reviewStatus: string, canApprove: boolean) =>
+    ({
+      reviewStatus,
+      reviewStatusLabel: reviewStatus,
+      approvalRequired: true,
+      pendingReviewId: null,
+      history: [],
+      amendments: [],
+      actions: { canSubmit: false, canApproveNow: false, canApprove, canReturn: false, canWithdraw: false },
+    }) as never;
+  const isAbove = async (container: HTMLElement) => {
+    const review = await screen.findByRole('heading', { name: /^Supervisor review/ });
+    const cells = container.querySelector('[data-record-summary]') as Element;
+    return Boolean(review.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING);
+  };
+
+  it('keeps a review with something left to do above the four, and an approval with nothing left below them', async () => {
+    reviewAnswer = reviewOf('Pending', true);
+    const waiting = mount();
+    expect(await isAbove(waiting.container)).toBe(true);
+    waiting.unmount();
+
+    reviewAnswer = reviewOf('Approved', false);
+    const settled = mount();
+    expect(await isAbove(settled.container)).toBe(false);
+  });
+
+  it('leaves a review used above the four where it is once approved, so nothing open in it closes', async () => {
+    const history = [{ reviewId: 'r1', submittedAtUtc: '2026-11-21T10:00:00', outcomeLabel: 'Waiting' }];
+    reviewAnswer = { ...(reviewOf('Pending', false) as object), history };
+    const { container } = mount();
+    const list = (await screen.findByText('Review history (1)')).closest('details') as HTMLDetailsElement;
+    await userEvent.click(within(list).getByText('Review history (1)'));
+    reviewAnswer = { ...(reviewOf('Approved', false) as object), history };
+    await act(() => client.invalidateQueries({ queryKey: ['arrests'] }));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /^Supervisor review/ })).toHaveTextContent('Approved'),
+    );
+    expect(await isAbove(container)).toBe(true);
+    expect(list).toBeInTheDocument();
+    expect(list.open).toBe(true);
+  });
+
+  it('shows the arrest’s restrictions in its header', async () => {
+    mount();
+    expect(JSON.parse((await screen.findByTestId('restrictions')).textContent)).toEqual({
+      type: 'arrests',
+      id,
+      noun: 'arrest',
+      recordKey: ['arrests', 'detail', id],
+    });
   });
 
   it('offers Print report only with records.print and arrest.read', async () => {
@@ -415,6 +541,21 @@ describe('the arrest record', () => {
     mount();
     expect(await screen.findByText(/cannot search names/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Modify/ })).toBeNull();
+  });
+
+  it('offers no stop to record from an arrest of nobody or of a business: the server names no driver', async () => {
+    const blocked = async (change: Partial<Arrest>) => {
+      record = { ...base, ...change };
+      const { unmount } = mount();
+      await screen.findByRole('heading', { level: 1 });
+      unmount();
+      return stopBlocked;
+    };
+    expect(await blocked({})).toBeUndefined();
+    expect(await blocked({ nameId: null, atTimeOfName: null })).toMatch(/Choose the arrestee first/);
+    expect(await blocked({ atTimeOfName: { ...base.atTimeOfName, nameType: 'Business' } as never })).toMatch(
+      /names a business/,
+    );
   });
 
   it('copies the details again from the name record on save, with undo, and asks before discarding edits (classic B11)', async () => {
@@ -565,6 +706,19 @@ describe('the arrest record', () => {
     });
   });
 
+  it('records the arrestee’s ethnicity beside the race, from the agency’s Ethnicity list', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    const section = await screen.findByRole('region', { name: 'Arrestee at the time of arrest' });
+    expect(within(section).getByRole('button', { name: /Race/ })).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('button', { name: /Ethnicity/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hispanic or Latino' }));
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ atTimeOfName: { ethnicityId: 'eth-h' } });
+  });
+
   it('shows the arrest’s officers and sends the ones staged in Modify whole with the save (post-MVP item 1)', async () => {
     saved.length = 0;
     record = {
@@ -588,6 +742,19 @@ describe('the arrest record', () => {
         { role: 'Transporting', userId: 'u-olga' },
       ],
     });
+  });
+
+  it('reads the marks at its top again after a save, which may name a juvenile', async () => {
+    saved.length = 0;
+    mount((c) => c.setQueryData(['restrictions', 'arrests', id, 'marks'], { categories: [], canRestrict: false }));
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(client.getQueryState(['restrictions', 'arrests', id, 'marks'])?.isInvalidated).toBe(false);
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    await waitFor(() =>
+      expect(client.getQueryState(['restrictions', 'arrests', id, 'marks'])?.isInvalidated).toBe(true),
+    );
   });
 
   it('saves an arrest that is not final without the type the agency requires, warning; a final one needs it', async () => {
@@ -615,6 +782,17 @@ describe('the arrest record', () => {
     expect((await screen.findAllByText('Choose the arrest type.')).length).toBeGreaterThan(0);
     expect(saved).toHaveLength(0);
     expect(screen.queryByText(arrestTypeDraftWarning)).toBeNull();
+  });
+
+  it('shows an arrest recorded in another zone under that zone until the time is changed', async () => {
+    record = { ...base, arrestedAtZone: 'EST' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(dateTimeParts('Arrested at').time).toHaveAccessibleDescription(/^EST .*Recorded in EST\./);
+    expect(screen.getByText('A cleared number is not generated again.')).toBeVisible();
+    setDateTime('Arrested at', '2026-11-20T10:15');
+    expect(dateTimeParts('Arrested at').time).toHaveAccessibleDescription(/^CST /);
   });
 
   it('asks again which of a repeated hour once the time is changed, never reusing the old answer', async () => {
@@ -968,6 +1146,106 @@ describe('the arrest record', () => {
     expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('');
   });
 
+  it('changes the arrestee to a person from the Recent panel, as the search does (roadmap 5.1)', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
+    expect(screen.getByText(/Will be copied from Roe, Rick/)).toBeInTheDocument();
+    // The field's own Undo stands: no second one beside it.
+    expect(screen.getByRole('button', { name: 'Undo the change of arrestee' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
+  });
+
+  it('offers nothing to undo once the arrestee from the Recent panel is saved, though the editing goes on', async () => {
+    saved.length = 0;
+    const roe = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    saveAnswer = { ...base, nameId: roe, version: 'version-2' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Name', roe, 'Roe, Rick'), 'Arrestee');
+    expect(recent.line()).toBe('Roe, Rick will be the arrestee on save.');
+    record = saveAnswer as Arrest;
+    await userEvent.click(firstSave());
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(recent.line()).toBeUndefined();
+    expect(recent.undo()).toBe(false);
+  });
+
+  it('offers nothing to undo once the location from the Recent panel is saved, though the editing goes on', async () => {
+    saved.length = 0;
+    user = { ...user, permissions: [...user.permissions, 'location.read'] };
+    saveAnswer = { ...base, locationId: locB, version: 'version-2' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Location', locB, '200 Elm St'), 'Location');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    record = saveAnswer as Arrest;
+    await userEvent.click(firstSave());
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(saved[0]).toMatchObject({ locationId: locB });
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(recent.undo()).toBe(false);
+  });
+
+  it('lets go of what was typed in the search when a person comes from the Recent panel, as a choice there does', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const search = () => screen.getByRole('combobox', { name: 'Change the arrestee' });
+    await userEvent.type(search(), 'Ro');
+    recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
+    expect(search()).toHaveValue('');
+  });
+
+  it('puts back what was staged for the arrestee with a phone’s Undo', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
+    recent.use(recentRecord('Name', 'dddddddd-cccc-4ccc-8ccc-cccccccccccc', 'Lee, Ann'), 'Arrestee');
+    expect(screen.getByText(/Will be copied from Lee, Ann/)).toBeInTheDocument();
+    recent.undo();
+    expect(screen.getByText(/Will be copied from Roe, Rick/)).toBeInTheDocument();
+  });
+
+  it('asks before a person from the Recent panel discards snapshot edits, and says who is the arrestee already', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    recent.use(recentRecord('Name', base.nameId ?? '', 'Doe, John'), 'Arrestee');
+    // Read out, and shown beside the field, which looks as it did.
+    await focusHasCome();
+    expect(screen.getAllByText('Doe, John is already the arrestee.')).toHaveLength(2);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Place of birth' }), 'Plano');
+    recent.use(recentRecord('Name', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Roe, Rick'), 'Arrestee');
+    await screen.findByRole('alertdialog', { name: 'Change the arrestee?' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('Plano');
+    expect(screen.queryByText(/Will be copied from/)).toBeNull();
+  });
+
+  it('takes a person or a place from the Recent panel only while it is edited', async () => {
+    user = { ...user, permissions: [...user.permissions, 'location.read'] };
+    mount();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Modify/ }).then((modify) => {
+        expect([recent.offers('person'), recent.offers('place')]).toEqual([[], []]);
+        return modify;
+      }),
+    );
+    await screen.findByText(/You are editing/);
+    expect([recent.offers('person'), recent.offers('place')]).toEqual([['Arrestee'], ['Location']]);
+  });
+
   it('shows a refusal for an incident under review on the incidents, keeping what was staged', async () => {
     saveAnswer = new ApiProblem(422, {
       status: 422,
@@ -985,6 +1263,22 @@ describe('the arrest record', () => {
     // The server names no incident: the screen says which staged link waits for review.
     expect(await screen.findByText(/Waiting for review: 26-000222/)).toBeInTheDocument();
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['custody record', 'arrest.custody.pseudonym'],
+    ['narratives and files', 'arrest.pseudonym'],
+  ])('shows on the incidents that a victim hidden in the %s keeps the arrest on one', async (_, code) => {
+    const detail = 'Only a user who may see the victim’s name can take the arrest off it.';
+    saveAnswer = new ApiProblem(422, { status: 422, code, title: 'Refused', detail });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    expect(await within(screen.getByRole('region', { name: /Incidents/ })).findByText(detail)).toBeInTheDocument();
   });
 
   it.each([
@@ -1385,13 +1679,15 @@ describe('the arrest record', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery, charge 1' }));
     expect(screen.getByText('To be removed on save')).toBeInTheDocument();
-    await waitFor(() => expect(document.getElementById('arrest-charge-c1')).toHaveFocus());
-    expect(screen.getByText('Robbery will be removed on save.')).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById('arrest-charges-l1-charge')).toHaveFocus());
+    // Its own number goes with it, and the save would not stop for it: said here.
+    expect(screen.getByText('Robbery will be removed on save. A001 goes with this charge.')).toBeInTheDocument();
+    expect(screen.getByText('A001 goes with this charge.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Robbery' }));
-    await waitFor(() => expect(document.getElementById('arrest-charge-c1')).toHaveFocus());
-    await userEvent.click(screen.getByRole('button', { name: 'Remove Robbery' }));
+    await waitFor(() => expect(document.getElementById('arrest-charges-l1-charge')).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Robbery, charge 1' }));
     await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'theft');
     await screen.findByRole('option', { name: /Theft/ });
     await userEvent.keyboard('{ArrowDown}{Enter}');
@@ -1405,7 +1701,67 @@ describe('the arrest record', () => {
     expect(screen.getAllByText(/Not in effect/)).toHaveLength(1);
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ chargeIdsToAdd: ['c2'], chargeIdsToRemove: ['c1'] });
+    expect(saved[0]).toMatchObject({
+      charges: [{ chargeId: 'c2', lineId: null, counts: 1, offenseDate: null, familyViolence: null }],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+    });
+  });
+
+  it('puts a line’s error on the line, whether the screen or the server found it, and saves once it is corrected', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const counts = await screen.findByRole('textbox', { name: 'Counts' });
+    await userEvent.clear(counts);
+    await userEvent.type(counts, '0');
+    await userEvent.click(firstSave());
+    const link = await screen.findByRole('link', { name: 'Charge 1, Robbery, counts: Enter from 1 to 99 counts.' });
+    expect(saved).toHaveLength(0);
+    await userEvent.click(link);
+    expect(counts).toHaveFocus();
+    await userEvent.clear(counts);
+    await userEvent.type(counts, '2');
+    expect(screen.queryByText('Enter from 1 to 99 counts.')).toBeNull();
+    saveAnswer = new ApiProblem(400, {
+      status: 400,
+      code: 'validation',
+      detail: 'Refused by the server.',
+      errors: { 'Charges[0].OffenseDate': ['Refused by the server.'], ArrestNum: ['Taken.'] },
+    });
+    await userEvent.click(firstSave());
+    expect(
+      await screen.findByRole('link', { name: 'Charge 1, Robbery, offense date: Refused by the server.' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Arrest number: Taken.' })).toBeInTheDocument();
+    expect(screen.getByText('2 fields need attention')).toBeInTheDocument();
+    saveAnswer = undefined;
+    fireEvent.change(screen.getByLabelText('Offense date'), { target: { value: '2026-11-01' } });
+    expect(screen.queryByText('Refused by the server.')).toBeNull();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toMatchObject({
+      charges: [{ chargeId: 'c1', lineId: 'l1', counts: 2, offenseDate: '2026-11-01', familyViolence: null }],
+    });
+  });
+
+  it('does not send the list over charges someone else changed meanwhile: it is a version conflict', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const counts = await screen.findByRole('textbox', { name: 'Counts' });
+    await userEvent.type(counts, '{Backspace}4');
+    savedLine = { counts: 7 };
+    try {
+      await userEvent.click(firstSave());
+      expect(await screen.findByText('This arrest changed since you began editing')).toBeInTheDocument();
+      expect(saved).toHaveLength(0);
+      expect(screen.getByText('4 counts')).toBeInTheDocument();
+    } finally {
+      savedLine = { counts: 1 };
+    }
   });
 
   it('warns about no charge when the in-effect check fails, and says the charges went unchecked', async () => {
@@ -1428,7 +1784,7 @@ describe('the arrest record', () => {
     expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery, charge 1' }));
     expect(screen.getByText('To be removed on save')).toBeInTheDocument();
     expect(screen.queryByText(/Not in effect/)).toBeNull();
   });
@@ -1444,7 +1800,7 @@ describe('the arrest record', () => {
     await userEvent.type(number, '-2');
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ chargeIdsToAdd: [], chargeIdsToRemove: [] });
+    expect(saved[0]).toMatchObject({ charges: null, chargeIdsToAdd: [], chargeIdsToRemove: [] });
   });
 
   it('changes the location in Modify, and otherwise sends it as the newest read has it', async () => {
@@ -1477,6 +1833,10 @@ describe('the arrest record', () => {
 
   it('says a just-created arrest was created, names the incidents it could not link, and stages what was not saved', async () => {
     saved.length = 0;
+    savedLine = undefined;
+    onTestFinished(() => {
+      savedLine = { counts: 1 };
+    });
     const theft = { id: 'c2', offenseName: 'Theft', isActive: true, isCitationEligible: false };
     mount((c) =>
       handOver(c, id, {
@@ -1484,7 +1844,7 @@ describe('the arrest record', () => {
         dropped: [{ id: incB, recordNumber: 10022, incidentNum: '26-000222' }],
         unsaved: {
           arrestTypeId: 'type-1',
-          charges: [theft as never],
+          charges: addCharge([], theft, '').lines,
           problem: new ApiProblem(400, { status: 400, code: 'validation', title: 'Invalid', detail: 'Refused.' }),
         },
       }),
@@ -1500,7 +1860,31 @@ describe('the arrest record', () => {
     expect(await screen.findByText('To be added on save')).toBeInTheDocument();
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ arrestTypeId: 'type-1', chargeIdsToAdd: ['c2'] });
+    expect(saved[0]).toMatchObject({ arrestTypeId: 'type-1', charges: [{ chargeId: 'c2', counts: 1 }] });
+  });
+
+  it('leads to where the person went when that was not saved, and stops saying so once it is', async () => {
+    mount((c) =>
+      handOver(c, id, {
+        recordNumber: 30001,
+        dropped: [],
+        unsavedCustody: {
+          answer: 'CitedAndReleased',
+          facilityId: '',
+          processingOfficeId: '',
+          juvenileFacilityId: '',
+          placeName: '',
+          problem: new Error('offline'),
+        },
+      }),
+    );
+    const link = await screen.findByRole('link', { name: 'Save it under Custody' });
+    // Not followed: a change of the address would ask to throw away what the custody form holds.
+    expect(fireEvent.click(link)).toBe(false);
+    expect(screen.getByRole('heading', { name: 'Custody' })).toHaveFocus();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save the custody record' }));
+    expect(await screen.findByText('The custody record is saved.')).toBeInTheDocument();
+    expect(screen.queryByText(/Where the person went is not saved yet/)).toBeNull();
   });
 });
 

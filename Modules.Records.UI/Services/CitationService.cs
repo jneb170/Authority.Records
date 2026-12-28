@@ -18,7 +18,7 @@ public sealed class CitationService : ICitationService
     }
 
     public Task<CitationDto?> GetByRecordNumberAsync(long recordNumber) =>
-        _sender.Send(new GetCitationByRecordNumberQuery(recordNumber));
+        _sender.Send(GetCitationByRecordNumberQuery.ForCitationForm(recordNumber));
 
     public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id) =>
         _sender.Send(new GetCitationIssueProblemsQuery(id));

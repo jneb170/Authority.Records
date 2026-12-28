@@ -1,6 +1,6 @@
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -23,25 +23,19 @@ namespace Modules.Records.UI.Demo;
 /// </summary>
 internal static partial class DemoDataset
 {
-    /// <summary>Signs the scope in as the demo admin, as a Blazor circuit would be, so the tenant, user and modification contexts read it.</summary>
-    private static async Task ActAsAsync(IServiceProvider sp, ApplicationUser actor)
-    {
-        var principalFactory = sp.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>();
-        var principal = await principalFactory.CreateAsync(actor);
-        if (sp.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
-            throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
-        hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
-    }
-
     /// <summary>
     /// Writes the year of history, once, on a database the seeder has just filled: the history's people, incidents and arrests,
     /// their NIBRS segments, their approval and closing, their dates, and their cases. A step that fails is logged and the rest go on.
     /// </summary>
     /// <param name="limit">Only the oldest this many incidents (tests); all of them when null.</param>
+    /// <param name="renewSignIn">How often the seeder's sign-ins are renewed (tests); <see cref="DemoSeederSignIn.RenewalInterval"/> when null.</param>
     internal static async Task SeedHistoryAsync(
-        IServiceProvider sp, ApplicationUser actor, Guid jurisdictionId, Guid agencyId, ILogger logger, int? limit, CancellationToken stop)
+        IServiceProvider sp, ApplicationUser actor, Guid jurisdictionId, Guid agencyId, ILogger logger, int? limit, TimeSpan? renewSignIn,
+        CancellationToken stop)
     {
-        await ActAsAsync(sp, actor);
+        await DemoSeederSignIn.SignInAsync(sp, actor);
+        // The app is open to everyone while this runs, the demo admin's own sign-in included.
+        await using var signedIn = await DemoSeederSignIn.KeepAsync(sp, logger, renewSignIn);
         var db = sp.GetRequiredService<AppDbContext>();
 
         // Done already (a visitor's reset has not emptied the database): the first of its people is there.
@@ -54,8 +48,15 @@ internal static partial class DemoDataset
         }
 
         var started = DateTime.UtcNow;
-        var seeder = new Seeder(sp, db, logger);
-        await seeder.RunHistoryAsync(jurisdictionId, agencyId, limit, stop);
+        var seeder = new Seeder(sp, db, logger) { RenewSignIn = renewSignIn ?? DemoSeederSignIn.RenewalInterval };
+        try
+        {
+            await seeder.RunHistoryAsync(jurisdictionId, agencyId, limit, stop);
+        }
+        finally
+        {
+            await seeder.SignOutAsync();
+        }
         logger.LogInformation(
             "Demo dataset: the year of history was seeded in {Seconds:0} s: {Names} names, {Incidents} incidents, {Arrests} arrests ({Failures} step(s) failed).",
             (DateTime.UtcNow - started).TotalSeconds, seeder.Names.Count, seeder.Incidents.Count, seeder.Arrests.Count, seeder.Failures);
@@ -91,12 +92,25 @@ internal static partial class DemoDataset
     /// <summary>Whether a place of that seed key is seeded (the plan's places must be).</summary>
     internal static bool HasPlace(string key) => Places.Any(p => p.Key == key);
 
+    /// <summary>Where the place of that seed key is.</summary>
+    internal static (double Lat, double Lng) PointOf(string key) => Places.Where(p => p.Key == key).Select(p => (p.Lat, p.Lng)).Single();
+
     /// <summary>The NIBRS location type (DE 9) of each place, for the kinds that do not fix one.</summary>
     private static readonly Dictionary<string, string> PlaceLocationTypes = new()
     {
         ["pharmacy"] = "09", ["5th-main"] = "13", ["library"] = "11", ["oak22"] = "20", ["quickstop"] = "07", ["park"] = "50",
         ["mall"] = "12", ["elm415"] = "20", ["taproom"] = "03", ["storage"] = "19", ["oak-center"] = "13", ["pecan610"] = "20",
         ["willow1450"] = "20", ["lakeview88"] = "20",
+    };
+
+    /// <summary>
+    /// The organization <see cref="DemoOrganizations"/> seeds at a place: a history report's business or government victim there
+    /// is linked to it (roadmap 1.13 PR 6, D17), when it is there.
+    /// </summary>
+    internal static readonly Dictionary<string, string> PlaceOrganizations = new()
+    {
+        ["pharmacy"] = "Cottonbell Pharmacy", ["quickstop"] = "Redbud Corner Store", ["mall"] = "Harvest Lane Market",
+        ["library"] = "Cedar Elm Public Library",
     };
 
     private static readonly Dictionary<string, string> OfficerTexts = new()
@@ -136,9 +150,16 @@ internal static partial class DemoDataset
             await DemoNibrs.EnsureHistorySafelyAsync(sp, db, jurisdictionId, logger, HistoryNibrs, Arrests.Values.ToList(), stop);
             await ApplyLifecycleAsync();
             await ApplyIncidentReviewAsync();
+            await SignOutAsync();
             await Step("backdate the history", () => BackdateRecordsAsync(_now - Days(DemoHistory.OldestDaysAgo + 5) + Hours(13 * People.Length)));
             // After the approval, which opened each report's case.
             await DemoCases.PlayHistorySafelyAsync(sp, db, agencyId, HistoryCases, logger, stop);
+            // The cases' dates were moved in the records alone, after the rebuild above; a visitor's first page may have started one of its own.
+            await Step("bring the history's case rows up to its dates", async () =>
+            {
+                await RebuildReadModelsHandler.WhenIdleAsync(jurisdictionId).WaitAsync(stop);
+                await _sender.Send(new RebuildReadModelsCommand());
+            });
             await Step("queue the history's report facts", () => QueueReportFactsAsync(jurisdictionId, agencyId));
         }
 
@@ -166,7 +187,9 @@ internal static partial class DemoDataset
             foreach (var p in Places)
             {
                 var id = await db.Locations.AsNoTracking()
-                    .Where(l => l.StreetAddress == p.Street && l.StreetNumber == p.Number && l.AptSuite == p.Apt)
+                    // Before roadmap 1.12 PR 8 an intersection was seeded as one street text, "15th St & K Ave".
+                    .Where(l => (l.StreetAddress == p.Street && l.CrossStreetName == p.CrossStreet || p.CrossStreet != null && l.StreetAddress == p.StreetLine)
+                        && l.StreetNumber == p.Number && l.AptSuite == p.Apt)
                     .OrderBy(l => l.RecordNumber)
                     .Select(l => (Guid?)l.Id)
                     .FirstOrDefaultAsync();
@@ -247,11 +270,10 @@ internal static partial class DemoDataset
                 Times: new SeedTimes(plan.From, plan.To, plan.Reported));
         }
 
-        /// <summary>"Walgreens, 2300 E Park Blvd", or the intersection.</summary>
+        /// <summary>"Cottonbell Pharmacy, 2300 E Wrenfield Blvd", or the intersection.</summary>
         private static string PlaceText(PlaceSeed p)
         {
-            var street = string.Join(' ', new[] { p.Number, p.PreDirection, p.Street, p.StreetType }.Where(x => !string.IsNullOrEmpty(x)));
-            return p.PlaceName is null ? street : $"{p.PlaceName}, {street}";
+            return p.PlaceName is null ? p.StreetLine : $"{p.PlaceName}, {p.StreetLine}";
         }
 
         private static DemoCases.HistoryCase HistoryCaseOf(DemoHistory.HistoryIncident plan, string number)
@@ -308,7 +330,11 @@ internal static partial class DemoDataset
                 Injuries: kind.Injuries,
                 Circumstances: kind.Circumstances,
                 Relationship: person && offender is not null ? "ST" : null,
-                Resident: person ? "R" : null);
+                Resident: person ? "R" : null,
+                Organization: Modules.Records.Domain.Common.Nibrs.NibrsCodes.OrganizationVictimTypes.Contains(victimType)
+                              && PlaceOrganizations.TryGetValue(place.Key, out var organization)
+                    ? organization
+                    : null);
 
             return new DemoNibrs.Script(
                 number, offenses, [victim],

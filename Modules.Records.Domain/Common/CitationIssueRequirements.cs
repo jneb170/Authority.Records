@@ -48,9 +48,18 @@ public static class CitationIssueRequirements
     public const string OfficerIdentifier   = "OfficerIdentifier";
     public const string OfficerUnit         = "OfficerUnit";
     public const string DefendantDateOfBirth = "DefendantDateOfBirth";
+    /// <summary>The defendant's race and ethnicity give one of the state list's categories
+    /// (<see cref="CitationRaceOrEthnicity.GivesCategory"/>) where the state has a combined list, and state a race or an
+    /// ethnicity (<see cref="CitationRaceOrEthnicity.IsStated"/>) elsewhere; not recommended, so citations issue without it
+    /// until an agency adds it.</summary>
+    public const string DefendantRaceOrEthnicity = "DefendantRaceOrEthnicity";
     public const string DriversLicense      = "DriversLicense";
     public const string VehiclePlate        = "VehiclePlate";
     public const string DefendantSignature  = "DefendantSignature";
+    /// <summary>Whether the citation came from a motor vehicle stop is answered, and the stop's data is recorded when it did
+    /// (roadmap 1.17, A4). Asked only where the agency records stop data (<see cref="CitationIssuePolicy.RecordsStopData"/>); not
+    /// recommended, so by default a citation is issued first and the stop recorded after.</summary>
+    public const string StopData            = "StopData";
 
     /// <summary>Not an element: a problem with the appearance date (before the issue time, or too soon).</summary>
     public const string AppearanceTooSoon   = "AppearanceTooSoon";
@@ -82,9 +91,11 @@ public static class CitationIssueRequirements
         (OfficerIdentifier,    "Officer's badge or ID number"),
         (OfficerUnit,          "Officer's unit number"),
         (DefendantDateOfBirth, "Defendant's date of birth"),
+        (DefendantRaceOrEthnicity, "Defendant's race or ethnicity"),
         (DriversLicense,       "Defendant's driver licence number and state"),
         (VehiclePlate,         "Vehicle licence plate"),
         (DefendantSignature,   "Defendant's signature (or \"refused\")"),
+        (StopData,             "Whether it came from a motor vehicle stop, and the stop's data"),
     ];
 
     /// <summary>The recommended default when <see cref="ConfigurationKeys.CitationIssueRequiredFields"/> is unset.</summary>
@@ -152,6 +163,8 @@ public static class CitationIssueRequirements
         if (!facts.HasDefendantName) Missing(DefendantName);
         if (!facts.HasDefendantAddress) Missing(DefendantAddress);
         if (Requires(DefendantDateOfBirth) && !facts.HasDefendantDateOfBirth && !facts.DefendantIsBusiness) Missing(DefendantDateOfBirth);
+        var raceOrEthnicity = policy.RaceOrEthnicityFromStateList ? facts.HasDefendantRaceOrEthnicity : facts.HasDefendantRaceOrEthnicityStated;
+        if (Requires(DefendantRaceOrEthnicity) && !raceOrEthnicity && !facts.DefendantIsBusiness) Missing(DefendantRaceOrEthnicity);
         if (Requires(DriversLicense) && !facts.HasDriversLicense && !facts.DefendantIsBusiness) Missing(DriversLicense);
         if (Requires(VehiclePlate) && !facts.HasVehiclePlate) Missing(VehiclePlate);
 
@@ -187,6 +200,7 @@ public static class CitationIssueRequirements
         }
 
         if (Requires(DefendantSignature) && !facts.HasDefendantSignature) Missing(DefendantSignature);
+        if (Requires(StopData) && policy.RecordsStopData && !facts.HasStopData) Missing(StopData);
 
         return problems;
     }
@@ -255,15 +269,28 @@ public sealed record CitationIssueFacts(
     bool HasVehiclePlate = false,
     bool HasDefendantSignature = false,
     bool DefendantIsBusiness = false,
-    bool DefendantDemandedEarlierHearing = false);
+    bool DefendantDemandedEarlierHearing = false,
+    bool HasDefendantRaceOrEthnicity = false,
+    bool HasDefendantRaceOrEthnicityStated = false,
+    bool HasStopData = false);
 
 /// <summary>The agency's choices for <see cref="CitationIssueRequirements"/>.</summary>
 /// <param name="EarlierHearingDemandWaivesMinimum">
 /// Whether a recorded demand for an earlier hearing lifts <paramref name="MinimumDaysToAppearance"/>: the state
 /// profile's <see cref="StateProfile.CitationMinimumWaivedOnEarlierHearingDemand"/>.
 /// </param>
+/// <param name="RaceOrEthnicityFromStateList">
+/// Whether <see cref="CitationIssueRequirements.DefendantRaceOrEthnicity"/> needs one of the categories of the state's
+/// combined list (<see cref="StateProfile.HasCitationRaceOrEthnicityList"/>, which the form prints), rather than any
+/// stated race or ethnicity.
+/// </param>
+/// <param name="RecordsStopData">
+/// Whether the agency records stop data: its state asks for it (<see cref="StateProfile.RequiresMotorVehicleStopData"/>) and it
+/// keeps its field contacts here. Where it does not, <see cref="CitationIssueRequirements.StopData"/> asks nothing.
+/// </param>
 public sealed record CitationIssuePolicy(
-    IReadOnlySet<string> AdditionalRequired, int MinimumDaysToAppearance, bool EarlierHearingDemandWaivesMinimum = false)
+    IReadOnlySet<string> AdditionalRequired, int MinimumDaysToAppearance, bool EarlierHearingDemandWaivesMinimum = false,
+    bool RaceOrEthnicityFromStateList = false, bool RecordsStopData = false)
 {
     /// <summary>The recommended defaults, used when the agency has set nothing.</summary>
     public static CitationIssuePolicy Default { get; } = new(

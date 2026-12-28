@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations;
@@ -29,13 +29,10 @@ public sealed record AgencyStateSettings(StateProfile State, int AdultCriminalAg
     /// <summary>Reads the agency's state settings in one query.</summary>
     public static async Task<AgencyStateSettings> GetAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        string[] keys = [ConfigurationKeys.AgencyState, ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.CaseFilingDisclosureLaw];
-        var values = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
-
-        return From(Value(ConfigurationKeys.AgencyState), Value(ConfigurationKeys.AdultCriminalAge), Value(ConfigurationKeys.CaseFilingDisclosureLaw));
+        return From(await AgencySettings.ReadAsync(db, agencyId, cancellationToken));
     }
+
+    /// <summary>The state settings among an agency's settings already read.</summary>
+    public static AgencyStateSettings From(AgencySettings settings) =>
+        new(settings.State, settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge), settings.Effective(ConfigurationKeys.CaseFilingDisclosureLaw));
 }

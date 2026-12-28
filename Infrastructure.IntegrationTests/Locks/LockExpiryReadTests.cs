@@ -220,7 +220,7 @@ public sealed class LockExpiryReadTests : IDisposable
                 id = name.Id;
                 break;
             case "locations":
-                var location = new Location(_jurisdictionId, "Main St", "Austin", streetNumber: "10" + suffix);
+                var location = new LocationFactory().Create(_jurisdictionId, "Main St", "Austin", streetNumber: "10" + suffix);
                 db.Locations.Add(location);
                 id = location.Id;
                 break;

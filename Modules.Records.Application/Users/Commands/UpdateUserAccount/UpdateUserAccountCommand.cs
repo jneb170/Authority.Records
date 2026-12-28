@@ -33,6 +33,7 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// the rule (the ruling of about 16:09, Q3), as a role given is.
 /// </summary>
 [RequiresPermission(Permissions.AdminUsers)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin, Subject = AuditSubjects.User, SubjectKey = nameof(UserId))]
 public sealed record UpdateUserAccountCommand(
     Guid UserId,
@@ -57,12 +58,14 @@ public sealed class UpdateUserAccountHandler(
     IUserAccountAdministration users,
     IUserRoleStore store,
     UserRoleAssignment assignment,
-    IAgencyRolePermissions roles,
-    IAgencyDirectory agencies) : IRequestHandler<UpdateUserAccountCommand, Unit>
+    IUserOrganization organization,
+    LastAdministratorRule administrators) : IRequestHandler<UpdateUserAccountCommand, Unit>
 {
     public async Task<Unit> Handle(UpdateUserAccountCommand request, CancellationToken cancellationToken)
     {
-        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
+        var requestedAgencies = UserAccountInputRules.Agencies(request.AgencyIds);
+        await using var serialized = await administrators.EnterForUserAsync(
+            request.UserId, requestedAgencies.Append(request.PrimaryAgencyId), cancellationToken);
 
         // Only a user the administrator manages: any other is "not found", before any refusal could say they exist.
         var current = await users.FindManageableAsync(request.UserId) ?? throw UserAccountRefusals.NotFound();
@@ -71,7 +74,6 @@ public sealed class UpdateUserAccountHandler(
         var emailChanged = !string.Equals(current.Email, request.Email.Trim(), StringComparison.Ordinal);
         var account = await store.FindAsync(request.UserId, cancellationToken) ?? throw UserAccountRefusals.NotFound();
         var (caller, reach) = await assignment.CallerAsync(cancellationToken);
-        var requestedAgencies = UserAccountInputRules.Agencies(request.AgencyIds);
         var agenciesChanged = AgenciesChange(account, current, request.PrimaryAgencyId, requestedAgencies, reach);
         if ((deactivating || emailChanged || agenciesChanged) && await users.IsProtectedDemoAccountAsync(request.UserId))
             throw new DemoAccountRefusedException(
@@ -89,8 +91,18 @@ public sealed class UpdateUserAccountHandler(
         {
             // Nor reactivated when their roles grant more (the owner's ruling of 13 December, about 14:29, #705): it would give
             // back everything those roles grant.
-            await assignment.ThrowIfHoldsMoreAsync(account, UserRoleAssignmentRule.HoldsMoreReactivated, cancellationToken);
+            await assignment.ThrowIfReactivatesMoreAsync(account, cancellationToken);
         }
+
+        // The agencies the save takes the user out of, where every role they hold stops acting and one assigned to them ends (1.3R,
+        // R29): not when their roles there grant more than the administrator holds (the owner's ruling of 13 December, about 16:09,
+        // Q1, #706).
+        var homeAfter = reach.Contains(account.HomeAgencyId) ? request.PrimaryAgencyId : account.HomeAgencyId;
+        var leaving = account.Agencies
+            .Where(a => reach.Contains(a) && a != homeAfter && !requestedAgencies.Contains(a))
+            .ToList();
+        if (leaving.Count > 0)
+            await assignment.ThrowIfHoldsMoreInAsync(account, leaving, UserRoleAssignmentRule.HoldsMoreAgencyTakenAway, cancellationToken);
 
         // The roles are checked before anything is written, in every agency the user may belong to after the save: those they
         // belong to now and those the body adds where the administrator holds admin.users (one outside is refused by the save).
@@ -101,19 +113,21 @@ public sealed class UpdateUserAccountHandler(
             .ToList();
         var change = await assignment.CheckAsync(account, desiredRoles, agenciesAfter, cancellationToken);
 
-        // The separation rules over the whole change (PR 7c): the roles the user keeps, given back by a reactivation in the
-        // agencies they belong to now and given in each agency added (a role given is CheckAsync's), are refused where an
+        // The separation rules over the whole change (PR 7c): the roles the user keeps, those assigned to them for dates with them,
+        // given back by a reactivation in the agencies they belong to now, and given in each agency added (a role given is CheckAsync's), are refused where an
         // agency enforces user-admin-restricted; and no conflict an agency enforces is added to.
         var kept = account.Roles.Intersect(desiredRoles, StringComparer.Ordinal).ToList();
-        var givenBack = reactivating ? Grants(kept, account.Agencies) : [];
+        var givenBack = reactivating ? UserRoleAssignmentRule.HeldBy(account with { Roles = kept }, organization) : [];
         await assignment.ThrowIfRestrictedAccessEnforcedAsync(caller, givenBack, RestrictedAccessGrant.Reactivation, cancellationToken);
         await assignment.ThrowIfRestrictedAccessEnforcedAsync(
             caller, Grants(kept, agenciesAfter.Except(account.Agencies)), RestrictedAccessGrant.RoleGiven, cancellationToken);
         await assignment.ThrowIfConflictsAsync(
             account, change.After with { IsActive = request.IsActive, Agencies = agenciesAfter }, cancellationToken);
 
-        await LastAdministratorRule.ThrowIfLeftWithoutAsync(
-            store, roles, agencies, account, change.After with { IsActive = request.IsActive }, cancellationToken);
+        await administrators.ThrowIfLeftWithoutAsync(
+            account,
+            change.After with { IsActive = request.IsActive, HomeAgencyId = homeAfter, Agencies = account.Agencies.Except(leaving).ToList() },
+            cancellationToken);
 
         // A reactivation that gives back restricted access the administrator does not hold is recorded first, as a role given
         // is (D27's Warn mode; the owner's ruling of 13 December, about 16:09, Q3): before the save, so the grant is never made

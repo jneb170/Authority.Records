@@ -37,7 +37,7 @@ public static class AttachmentSettingValues
     public const string On = "On";
     public const string Off = "Off";
 
-    /// <summary>The kinds of the first half of 1.8 (A1), both on by default.</summary>
+    /// <summary>What an agency takes until it says otherwise: images and PDFs (the owner's question 2 of 7 December 2026).</summary>
     public static readonly IReadOnlyList<string> DefaultFileKinds = [RecordFileKinds.Image, RecordFileKinds.Pdf];
 
     public static string DefaultFileKindsValue => string.Join(",", DefaultFileKinds);
@@ -54,6 +54,9 @@ public static class AttachmentSettingValues
     {
         RecordFileKinds.Image => "Images (JPEG, PNG, WebP, GIF, TIFF, HEIC)",
         RecordFileKinds.Pdf => "PDF documents",
+        RecordFileKinds.OfficeDocument => "Word and Excel documents (DOCX, XLSX)",
+        RecordFileKinds.Text => "Plain text files",
+        RecordFileKinds.Audio => "Sound recordings (MP3, WAV, M4A)",
         _ => code,
     };
 

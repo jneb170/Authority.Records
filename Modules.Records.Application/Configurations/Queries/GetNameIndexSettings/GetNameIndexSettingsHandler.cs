@@ -1,7 +1,9 @@
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Queries.GetNameIndexSettings;
 
@@ -18,14 +20,8 @@ public sealed class GetNameIndexSettingsHandler : IRequestHandler<GetNameIndexSe
 
     public async Task<NameIndexSettingsDto> Handle(GetNameIndexSettingsQuery request, CancellationToken cancellationToken)
     {
-        var jurisdictionId = _tenantProvider.GetJurisdictionId();
-
-        var enabled = await _dbContext.JurisdictionConfigurations
-            .AsNoTracking()
-            .Where(c => c.JurisdictionId == jurisdictionId)
-            .Select(c => c.AutoLinkNamesOnDefinitiveIdentifier)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return new NameIndexSettingsDto(enabled);
+        var settings = await AgencySettings.ReadAsync(_dbContext, _tenantProvider.GetAgencyId(), cancellationToken);
+        return new NameIndexSettingsDto(
+            settings.Effective(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier) == AttachmentSettingValues.On);
     }
 }

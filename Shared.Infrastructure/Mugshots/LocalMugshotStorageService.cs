@@ -68,34 +68,36 @@ public sealed class LocalMugshotStorageService : IMugshotStorageService
         return Task.FromResult(stream);
     }
 
+    /// <summary>
+    /// Deletes the file wherever it is kept: the current root and, where an older upload was copied there and not removed, the
+    /// legacy one. An image a court ordered destroyed must not be left in the other place (roadmap 1.20, D31).
+    /// </summary>
     public Task DeleteAsync(string storagePath, CancellationToken cancellationToken)
     {
-        var fullPath = FindExistingFile(storagePath);
-        if (fullPath is not null)
-        {
+        foreach (var fullPath in ExistingFiles(storagePath))
             File.Delete(fullPath);
-        }
 
         return Task.CompletedTask;
     }
 
-    private string? FindExistingFile(string storagePath)
+    private string? FindExistingFile(string storagePath) => ExistingFiles(storagePath).FirstOrDefault();
+
+    /// <summary>The file under the key in each place it is found, the current root first.</summary>
+    private List<string> ExistingFiles(string storagePath)
     {
         if (string.IsNullOrWhiteSpace(storagePath))
-            return null;
+            return [];
 
         var relativePath = storagePath.Replace('\\', '/');
         if (relativePath.StartsWith(LegacyKeyPrefix, StringComparison.OrdinalIgnoreCase))
             relativePath = relativePath[LegacyKeyPrefix.Length..];
 
-        foreach (var root in new[] { _rootPath, _legacyRootPath })
-        {
-            var candidate = ResolveUnderRoot(root, relativePath);
-            if (candidate is not null && File.Exists(candidate))
-                return candidate;
-        }
-
-        return null;
+        return new[] { _rootPath, _legacyRootPath }
+            .Select(root => ResolveUnderRoot(root, relativePath))
+            .OfType<string>()
+            .Where(File.Exists)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
     }
 
     /// <summary>Combines root and key, refusing keys that would escape the root.</summary>

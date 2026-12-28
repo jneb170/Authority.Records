@@ -4,7 +4,7 @@
 // collision on 26-004377, the Camry among them with its plate KPX2290. Each run adds a vehicle of its own, with a VIN
 // and plate made up for it, so a run never meets the last one's duplicate check.
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { openRow, signInAsVisitor, watchForErrors } from './helpers';
 
 /** A run's own 17-character VIN, whose check digit is wrong on purpose (no I, O or Q), and its own plate. */
 function madeUp() {
@@ -45,7 +45,7 @@ test('a new vehicle: the VIN warning and its reason, then a plate under the lock
   await page.getByRole('textbox', { name: /^Why the VIN is right/ }).fill('Read twice off the frame');
   await page.getByRole('button', { name: /^Add vehicle/ }).click();
 
-  await expect(page.getByRole('heading', { level: 1, name: '1998 Test hauler' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Vehicle No\. \d+ 1998 Test hauler$/ })).toBeVisible();
   await expect(page.getByText(/Vehicle No\. \d+ added\./)).toBeVisible();
   await expect(page.getByText(/Accepted by override/)).toBeVisible();
   // The VIN never reaches the address.
@@ -102,6 +102,9 @@ test('the vehicles on an incident: numbered, with the plate seen and the reportâ
   const panel = page.getByRole('region', { name: 'Vehicles', exact: true });
   await expect(panel.getByRole('heading', { name: /^Vehicle 1:/ })).toBeVisible();
   await expect(panel.getByRole('heading', { name: /^Vehicle 2:/ })).toBeVisible();
+  // Read, each vehicle is a short row; opened, it holds the report's facts.
+  await expect(panel.getByText('Plate seen')).toHaveCount(0);
+  await openRow(panel.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /^Vehicle 1:/ }) }));
   await expect(panel.getByText('Plate seen').first()).toBeVisible();
   noErrors();
 });

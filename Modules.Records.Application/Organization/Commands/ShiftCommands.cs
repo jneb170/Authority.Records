@@ -11,20 +11,24 @@ namespace Modules.Records.Application.Organization.Commands;
 
 /// <summary>Adds one of the agency's shifts, in agency-local time (roadmap 1.3). Returns its id.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record CreateShiftCommand(string Name, TimeOnly StartsAt, TimeOnly EndsAt) : IRequest<Guid>;
 
 /// <summary>Renames or retimes one of the agency's shifts. Returns the new version.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record UpdateShiftCommand(Guid ShiftId, string Name, TimeOnly StartsAt, TimeOnly EndsAt, long ExpectedVersion) : IRequest<long>;
 
 /// <summary>Deactivates a shift; refused while someone is, or will be, assigned to it.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record DeactivateShiftCommand(Guid ShiftId) : IRequest;
 
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ReactivateShiftCommand(Guid ShiftId) : IRequest;
 

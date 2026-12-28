@@ -117,7 +117,7 @@ public sealed class IssueReleaseCopyHandler(
         var marking = string.Join(" ", new[] { ReleaseSettings.PublicCopyLine, settings.CopyMarking }
             .Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim()));
         var header = await printer.PublicHeaderAsync(reservation, marking, $"Records request {found.DisplayNumber}", cancellationToken);
-        var composed = ReleaseCopyReport.Compose(build, copy, settings.State, settings.RedactionNotice, header);
+        var composed = ReleaseCopyReport.Compose(build, copy, settings.State, settings.RedactionNotice, header, settings.NondisclosureCitation);
 
         // Drawn before the save: a copy that cannot be drawn is never recorded as issued.
         var content = renderer.Render(composed.Report);
@@ -147,6 +147,9 @@ public sealed class GetReleaseCopyFileHandler(IApplicationDbContext db, ITenantP
             .Select(c => new { c.Id, c.RequestId, c.Sequence, c.OutputId, c.RecordId })
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException(CopyRules.NotFound);
+        // The file is what left the agency, and stays as it left. Since an arrest on it was sealed it is the custodian's alone to open.
+        if (await CopyRules.IsClosedBySealAsync(db, copy.Id, cancellationToken))
+            throw new InvalidOperationException(CopyRules.NotFound);
         var included = await db.ReleaseCopies.AsNoTracking().Where(c => c.Id == copy.Id)
             .SelectMany(c => c.Decisions).Where(d => d.Decision == ReleaseCopies.Included).Select(d => d.ElementKey)
             .ToListAsync(cancellationToken);

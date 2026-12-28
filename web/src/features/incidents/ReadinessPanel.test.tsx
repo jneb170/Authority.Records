@@ -23,6 +23,7 @@ const targets = {
   Description: ['description'],
   Narrative: ['narrative-title'],
   Charge: ['charge-search'],
+  FamilyViolence: ['violence-answer'],
 };
 
 function mount() {

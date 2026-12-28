@@ -52,10 +52,10 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         return item.Id;
     }
 
-    private async Task SetAsync(Guid agencyId, string key, string value)
+    private async Task SetAsync(Guid agencyId, string key, string value, Guid? jurisdictionId = null)
     {
         await using var db = CreateDb();
-        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        db.AgencyConfigurations.Add(new AgencyConfiguration(jurisdictionId ?? JurisdictionId, agencyId, key, value));
         await db.SaveChangesAsync();
     }
 
@@ -222,7 +222,6 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
     [Fact]
     public async Task TheNotice_TellsOtherAgenciesTheStatusAndAgencyOnly_WhileTheLatestEntryIsListed()
     {
-        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusNotice, VehicleStatusValues.Stolen);
         ActAs(UserA, AgencyA);
         var vehicle = await VehicleAsync();
         var plate = new VehiclePlateInput("ABC1234", null, true, null, false, null, null, null, null, null);
@@ -230,7 +229,12 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         await Send(new RecordVehiclePlateCommand(vehicle, plate));
         await RecordStatusAsync(vehicle, AgencyA, VehicleStatusValues.Stolen, daysAgo: 2, remarks: "Taken from the driveway");
 
+        // Off by default, and a choice stored in another jurisdiction does not switch it on here.
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusNotice, VehicleStatusValues.Stolen, jurisdictionId: Guid.NewGuid());
         ActAs(UserB, AgencyB);
+        Assert.Empty((await Send(new GetVehicleByIdQuery(vehicle)))!.StatusNotices);
+
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusNotice, VehicleStatusValues.Stolen);
         var notice = Assert.Single((await Send(new GetVehicleByIdQuery(vehicle)))!.StatusNotices);
         Assert.Equal(VehicleStatusValues.Stolen, notice.Status);
         Assert.Equal("Another agency", notice.AgencyName);
@@ -250,6 +254,52 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         await RecordStatusAsync(vehicle, AgencyB, VehicleStatusValues.Stolen);
         ActAs(UserA, AgencyA);
         Assert.Empty((await Send(new GetVehicleByIdQuery(vehicle)))!.StatusNotices);
+    }
+
+    /// <summary>
+    /// Roadmap 1.20 (3.3 D25): an entry learned from a sealed report is told to that agency's custodian of records alone, whole: the status shown as
+    /// the present one, what may be removed, and what other agencies are told follow from the entries that are left.
+    /// </summary>
+    [Fact]
+    public async Task AStatusFromASealedReport_IsNobodysButTheCustodians()
+    {
+        ActAs(UserA, AgencyA);
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusNotice, $"{VehicleStatusValues.Stolen},{VehicleStatusValues.Impounded}");
+        var vehicle = await VehicleAsync();
+        await RecordStatusAsync(vehicle, AgencyA, VehicleStatusValues.Stolen, daysAgo: 3);
+        var incident = await CreateIncidentAsync();
+        var impounded = await Send(new RecordVehicleStatusCommand(vehicle, await StatusAsync(AgencyA, VehicleStatusValues.Impounded), DateTime.UtcNow.Date.AddDays(-1),
+            InvolvementOwnerTypes.Incident, incident, "Impounded at the arrest of a Mr. Petitionerson"));
+        async Task<string?[]> StatusesAsync() => [.. (await Send(new GetVehicleStatusHistoryQuery(vehicle)))!.Entries.Select(e => e.Status)];
+        async Task<string> NoticeAsync() => Assert.Single((await Send(new GetVehicleByIdQuery(vehicle)))!.StatusNotices).Status;
+        var allButTheCustodians = Permissions.All.Except([Permissions.RestrictedSealed, Permissions.RestrictedSensitive]).ToHashSet();
+
+        // Restricted for another reason, the entry stays, without its report: that a car is impounded is told to every officer.
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(incident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(allButTheCustodians);
+        var shown = (await Send(new GetVehicleStatusHistoryQuery(vehicle)))!.Entries[0];
+        Assert.Equal((impounded, VehicleStatusValues.Impounded, (Guid?)null), (shown.Id, shown.Status, shown.SourceOwnerId));
+
+        await SealAsync(RestrictableRecordTypes.Incident, incident);
+        Assert.Equal([VehicleStatusValues.Stolen], await StatusesAsync());
+        Assert.Equal("Status entry not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemoveVehicleStatusCommand(vehicle, impounded, "Entered in error")))).Message);
+        ActWith(Permissions.All.ToHashSet()); // the custodian of records
+        Assert.Equal([VehicleStatusValues.Impounded, VehicleStatusValues.Stolen], await StatusesAsync());
+
+        // Another agency is told of the newest one left, its own custodian of records too.
+        ActAs(UserB, AgencyB);
+        Assert.Equal(VehicleStatusValues.Stolen, await NoticeAsync());
+        await SealAsync(RestrictableRecordTypes.Incident, incident, sealedNow: false);
+        Assert.Equal(VehicleStatusValues.Impounded, await NoticeAsync());
+
+        ActAs(UserA, AgencyA);
+        await Send(new RemoveVehicleStatusCommand(vehicle, impounded, "Entered in error"));
     }
 
     [Fact]

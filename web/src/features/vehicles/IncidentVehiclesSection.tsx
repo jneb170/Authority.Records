@@ -10,7 +10,7 @@
 // read-only, with property.read only (withheld, never shown as none, without it), and "Add a stolen or recovered
 // vehicle" makes them through the property requests. The incident screen renders this panel only for a user who holds
 // vehicle.read: without it, the panel is withheld, never shown empty.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Link } from '@tanstack/react-router';
@@ -23,10 +23,19 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
+import { focusIfDialogLostIt } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { textWithheldHint } from '../../components/PseudonymNote';
+import {
+  PersonInRowNote,
+  textWithheldHint,
+  vehicleRoleHeldHint,
+  vehicleWithheldHint,
+} from '../../components/PseudonymNote';
 import { StatusMessage } from '../../components/StatusMessage';
+import type { RecentRecord } from '../recent/api';
+import { recentLabel } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
 import {
   VehicleLossTypes,
@@ -54,6 +63,8 @@ import { vehicleReportRules, type ApprovalState, type VehicleReportRules } from 
 import { VehiclePicker, type ChosenVehicle } from './VehiclePicker';
 import { acceptedWarningsText } from './vin';
 import styles from './vehicles.module.css';
+import { Dd, StandIn, isStandIn } from '../../components/Value';
+import { OpeningRow, RowFact, openingRowList, useOpenedRow } from '../../components/OpeningRow';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -67,14 +78,52 @@ export interface IncidentVehiclesSectionProps {
   headingId: string;
   /** On an approved report: whether the user's amendment is open, and whether they may open one. */
   approval?: ApprovalState | undefined;
+  /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
+  startAdding?: boolean | undefined;
+  /**
+   * The reading layout (roadmap 4.13, D4): each vehicle is a short row that opens to what the card holds. Left out, the
+   * cards of the report being edited.
+   */
+  rows?: boolean | undefined;
+  /** Opens with this vehicle in its Add form: dropped on the folded part from the Recent panel, or put there with "Use". */
+  startWith?: RecentRecord | undefined;
 }
 
-export function IncidentVehiclesSection({ incident, settings, headingId, approval }: IncidentVehiclesSectionProps) {
+export function IncidentVehiclesSection({
+  incident,
+  settings,
+  headingId,
+  approval,
+  startAdding = false,
+  rows = false,
+  startWith,
+}: IncidentVehiclesSectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data, error } = useQuery(incidentVehiclesQuery(incident.id));
   const rules = vehicleReportRules(incident, user, approval);
-  const [adding, setAdding] = useState<'vehicle' | 'property'>();
+  const [adding, setAdding] = useState<'vehicle' | 'property' | undefined>(
+    !startAdding || startWith ? undefined : rules.canLink ? 'vehicle' : rules.canAddAsProperty ? 'property' : undefined,
+  );
+  // The vehicle the Add form opens with, from the Recent panel (roadmap 5.1).
+  const [given, setGiven] = useState<FoundVehicle>();
+  const recent = useRecordField({
+    kind: 'vehicle',
+    label: 'Vehicles',
+    hint: 'Drop here to add this vehicle to the report.',
+    // Never by what is on the report: the server says so when the vehicle is added, as after a search.
+    enabled: rules.canLink && !rows,
+    value: undefined,
+    // The form is a window with its own ways back, "Choose another vehicle" and Cancel, so nothing more is offered here.
+    take: (record) => {
+      setDone(undefined);
+      setGiven({ id: record.recordId, recordNumber: record.recordNumber, title: recentLabel(record) });
+      setAdding('vehicle');
+      return undefined;
+    },
+  });
+  const startWithVehicle = useEffectEvent(() => startWith && recent.put(startWith));
+  useEffect(() => startWithVehicle(), []);
   const [done, setDone] = useState<{ kind: 'success' | 'info'; text: string }>();
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
   const incidentDate = incident.occurredOn
@@ -82,6 +131,13 @@ export function IncidentVehiclesSection({ incident, settings, headingId, approva
     : undefined;
   const today = todayIn(settings.timeZoneId);
   const dates = { today, incidentDate };
+
+  // The button that opened the dialog is gone when it stood on the card of what is not on the report.
+  const close = () => {
+    setAdding(undefined);
+    setGiven(undefined);
+    focusIfDialogLostIt(() => document.getElementById(headingId));
+  };
 
   const refresh = async () => {
     // The incident's vehicles and property, and the vehicles' own report lists, which name this incident.
@@ -91,7 +147,7 @@ export function IncidentVehiclesSection({ incident, settings, headingId, approva
 
   const vehicles = data?.vehicles ?? [];
   return (
-    <div className={styles.stack}>
+    <div {...recent.fieldProps} className={`${styles.stack} ${recent.fieldProps.className}`}>
       {error ? <ProblemMessage error={error} action="Could not load the vehicles on this report" /> : null}
       {rules.reason && <p className={styles.muted}>{rules.reason}</p>}
       {done && (
@@ -106,11 +162,12 @@ export function IncidentVehiclesSection({ incident, settings, headingId, approva
       )}
       {data && vehicles.length === 0 && <p className={styles.muted}>No vehicle is listed on this report.</p>}
       {vehicles.length > 0 && (
-        <ul className={styles.entries} aria-labelledby={headingId}>
+        <ul className={rows ? openingRowList : styles.entries} aria-labelledby={headingId}>
           {vehicles.map((entry) => (
             <EntryCard
               key={entry.involvementId}
               entry={entry}
+              rows={rows}
               incidentId={incident.id}
               rules={rules}
               dates={dates}
@@ -145,9 +202,10 @@ export function IncidentVehiclesSection({ incident, settings, headingId, approva
         <LinkDialog
           incidentId={incident.id}
           dates={dates}
-          onCancel={() => setAdding(undefined)}
+          startWith={given}
+          onCancel={close}
           onLinked={async (linkedToExisting, title) => {
-            setAdding(undefined);
+            close();
             await refresh();
             setDone(
               linkedToExisting
@@ -166,18 +224,22 @@ export function IncidentVehiclesSection({ incident, settings, headingId, approva
           recoveredOnly={rules.propertyRecoveredOnly}
           dates={dates}
           onReport={data?.propertyVehicles ?? []}
-          onCancel={() => setAdding(undefined)}
+          onCancel={close}
           onDone={async (text, kind) => {
-            setAdding(undefined);
+            close();
             await refresh();
             await queryClient.invalidateQueries({ queryKey: ['property'] });
             setDone({ kind, text });
           }}
         />
       )}
+      {recent.note}
     </div>
   );
 }
+
+/** What the Add form needs of the vehicle it puts on the report. */
+type FoundVehicle = Pick<ChosenVehicle, 'id' | 'recordNumber' | 'title'>;
 
 interface Dates {
   today: string;
@@ -202,6 +264,7 @@ function useVehicleRoles() {
 /** One entry: the report's copy of the vehicle, its role and date, the report's facts, and what may be done with it. */
 function EntryCard({
   entry,
+  rows,
   incidentId,
   rules,
   dates,
@@ -210,6 +273,8 @@ function EntryCard({
   onChanged,
 }: {
   entry: ReportVehicle;
+  /** A short row that opens (the reading layout), not a card. */
+  rows: boolean;
   incidentId: string;
   rules: VehicleReportRules;
   dates: Dates;
@@ -226,6 +291,10 @@ function EntryCard({
   // happening to a vehicle on the reader's own report, so this is a safeguard): its facts and copy need the vehicle
   // (VehicleReportRules.FindVehicleAsync), so they are not offered.
   const visible = entry.vehicleRecordNumber !== 0;
+  // A vehicle that leads back to a victim whose name the user may not see (1.27) comes without its record: its facts can
+  // still be saved, which keeps the plate the user was not shown, and its copy refreshed.
+  const withheld = entry.vehicleWithheld ?? false;
+  const roleHeld = isRoleHeld(entry);
   const date = calendarDate(entry.involvedOn);
 
   const act = async (what: 'refresh' | 'unlink') => {
@@ -247,28 +316,81 @@ function EntryCard({
     }
   };
 
+  const headingId = `vehicle-entry-${entry.involvementId}`;
+  // A question, a dialog and a refusal are never behind a closed row.
+  const kept = editing !== undefined || confirm !== undefined || busy || error !== undefined;
+  const [opened, setOpened] = useOpenedRow(headingId, rows && kept);
+  const vinWarnings = acceptedWarningsText(entry.vinWarnings ?? []);
+  const plate = withheld
+    ? 'Withheld'
+    : entry.plateNumber
+      ? plateText(entry.plateNumber, entry.plateStateCode)
+      : 'None seen';
   return (
-    <li className={styles.entry}>
-      <div className={styles.entryHead}>
-        <h3 className={styles.entryTitle}>
-          {entry.vehicleRecordNumber ? (
-            <Link to="/vehicles/$vehicleId" params={{ vehicleId: entry.vehicleId }}>
-              {title}
-            </Link>
-          ) : (
-            title
+    <OpeningRow
+      headingId={headingId}
+      heading={
+        entry.vehicleId && visible ? (
+          <Link to="/vehicles/$vehicleId" params={{ vehicleId: entry.vehicleId }}>
+            {title}
+          </Link>
+        ) : (
+          title
+        )
+      }
+      about={`${title} (${entry.roleLabel})`}
+      opens={rows}
+      open={opened}
+      onOpenChange={setOpened}
+      held={kept}
+      cardClassName={styles.entry}
+      headClassName={styles.entryHead}
+      titleClassName={styles.entryTitle}
+      marks={
+        <>
+          <span className={styles.badge}>{entry.roleLabel}</span>
+          {date && <span className={styles.muted}>{date}</span>}
+        </>
+      }
+      // The plate seen and the color, in the words the opened row uses; that no plate was seen is left to the opened row.
+      facts={
+        <>
+          {(withheld || entry.plateNumber) && (
+            <RowFact mono standIn={isStandIn(plate)}>
+              {plate}
+            </RowFact>
           )}
-        </h3>
-        <span className={styles.badge}>{entry.roleLabel}</span>
-        {date && <span className={styles.muted}>{date}</span>}
-      </div>
+          {entry.primaryColorCode && (
+            <RowFact>
+              {colourText(
+                entry.primaryColorLabel || entry.primaryColorCode,
+                entry.secondaryColorLabel || entry.secondaryColorCode,
+              )}
+            </RowFact>
+          )}
+        </>
+      }
+      // What never folds (D3): why the vehicle is withheld, a driver's or owner's withheld name or the pseudonym to use on
+      // what leaves, and the warnings. The opened row says each among its facts.
+      always={
+        rows && !opened && !kept ? (
+          <>
+            {withheld && <p className={styles.muted}>{vehicleWithheldHint}</p>}
+            <PersonInRowNote as="Driver" pseudonym={entry.driverPseudonym} withheld={entry.driverWithheld} />
+            <PersonInRowNote as="Owner" pseudonym={entry.ownerPseudonym} withheld={entry.ownerWithheld} />
+            {entry.carriesHazardousMaterial && <p>Hazardous material</p>}
+            {vinWarnings && <p className={styles.muted}>VIN check: {vinWarnings}</p>}
+          </>
+        ) : undefined
+      }
+    >
       {error !== undefined && (
         <ProblemMessage error={error} action="Could not change the vehicle" onDismiss={() => setError(undefined)} />
       )}
       <CopyFacts entry={entry} zone={zone} clock={clock} />
       {(rules.canEditFacts || rules.canLink || rules.canRefresh || rules.canUnlink) && (
         <div className={styles.formActions}>
-          {rules.canEditFacts && visible && (
+          {rules.canEditFacts && (visible || withheld) && (
             <Button isDisabled={busy} onPress={() => setEditing('facts')}>
               <Pencil aria-hidden="true" />
               Edit the facts of vehicle {entry.vehicleNumber} as {entry.roleLabel}
@@ -280,13 +402,13 @@ function EntryCard({
               Change role or date
             </Button>
           )}
-          {rules.canRefresh && visible && (
+          {rules.canRefresh && (visible || withheld) && (
             <Button variant="quiet" isDisabled={busy} onPress={() => setConfirm('refresh')}>
               <RefreshCw aria-hidden="true" />
               Refresh the report&apos;s copy
             </Button>
           )}
-          {rules.canUnlink && (
+          {rules.canUnlink && !roleHeld && (
             <Button variant="quiet" isDisabled={busy} onPress={() => setConfirm('unlink')}>
               <Trash2 aria-hidden="true" />
               Take off the report
@@ -338,7 +460,7 @@ function EntryCard({
       >
         The entry is kept as history. The vehicle stays in the index, and its number on this report is never reused.
       </ConfirmDialog>
-    </li>
+    </OpeningRow>
   );
 }
 
@@ -356,7 +478,7 @@ function Fact({
   return (
     <div className={[styles.fact, wide ? styles.factWide : ''].join(' ')}>
       <dt>{label}</dt>
-      <dd className={mono ? styles.mono : undefined}>{children}</dd>
+      <Dd className={mono ? styles.mono : undefined}>{children}</Dd>
     </div>
   );
 }
@@ -373,11 +495,11 @@ function RecordedPerson({
   withheld: boolean;
   canRead: boolean;
 }) {
-  if (withheld) return <>{`${pseudonym ?? 'Name withheld'} (pseudonym)`}</>;
+  if (withheld) return <StandIn>{`${pseudonym ?? 'Name withheld'} (pseudonym)`}</StandIn>;
   if (!id) return null;
   return (
     <>
-      {canRead ? <NameLink id={id} /> : 'A person is recorded; your role cannot read names.'}
+      {canRead ? <NameLink id={id} /> : <StandIn>A person is recorded; your role cannot read names.</StandIn>}
       {pseudonym && ` (pseudonym on file: use ${pseudonym} on anything that leaves)`}
     </>
   );
@@ -397,11 +519,20 @@ function CopyFacts({ entry, zone, clock }: { entry: ReportVehicle; zone: string;
   return (
     <dl className={styles.facts}>
       <Fact label="Plate seen" mono>
-        {entry.plateNumber ? plateText(entry.plateNumber, entry.plateStateCode) : 'None seen'}
+        {entry.vehicleWithheld
+          ? 'Withheld'
+          : entry.plateNumber
+            ? plateText(entry.plateNumber, entry.plateStateCode)
+            : 'None seen'}
       </Fact>
       <Fact label="VIN" mono>
-        {entry.vinState === VinStates.known && entry.vin ? entry.vin : 'Unknown'}
+        {entry.vehicleWithheld ? 'Withheld' : entry.vinState === VinStates.known && entry.vin ? entry.vin : 'Unknown'}
       </Fact>
+      {entry.vehicleWithheld && (
+        <Fact label="Why withheld" wide>
+          <StandIn>{vehicleWithheldHint}</StandIn>
+        </Fact>
+      )}
       {warnings && (
         <Fact label="VIN check" wide>
           {warnings}
@@ -482,14 +613,22 @@ function PropertyVehicles({ entries }: { entries: ReportPropertyVehicle[] | null
       <ul className={styles.entryList}>
         {entries.map((p) => (
           <li key={p.involvementId} className={styles.entryRow}>
-            <Link to="/property/$propertyId" params={{ propertyId: p.propertyItemId }}>
-              Item {p.itemNumber}
-            </Link>
+            {p.propertyItemId ? (
+              <Link to="/property/$propertyId" params={{ propertyId: p.propertyItemId }}>
+                Item {p.itemNumber}
+              </Link>
+            ) : (
+              <span>Item {p.itemNumber}</span>
+            )}
             <span className={styles.badge}>{p.roleLabel}</span>
             {p.involvedOn && <span className={styles.muted}>{calendarDate(p.involvedOn)}</span>}
-            <Link to="/vehicles/$vehicleId" params={{ vehicleId: p.vehicleId }}>
-              The vehicle
-            </Link>
+            {p.vehicleId ? (
+              <Link to="/vehicles/$vehicleId" params={{ vehicleId: p.vehicleId }}>
+                The vehicle
+              </Link>
+            ) : (
+              <span className={styles.muted}>Its record is withheld from you.</span>
+            )}
           </li>
         ))}
       </ul>
@@ -528,15 +667,26 @@ export function factsSnapshot(entry: ReportVehicle): string {
     entry.driverWithheld ?? false,
     entry.ownerWithheld ?? false,
     entry.textWithheld ?? false,
+    entry.vehicleWithheld ?? false,
   ]);
 }
 
-function toFacts(v: FactsValues): ReportVehicleFacts {
+/** What the entry came without, because it shows a victim's pseudonym in its place: the save keeps it. */
+interface CameWithheld {
+  vehicleWithheld: boolean;
+  driverWithheld: boolean;
+  ownerWithheld: boolean;
+}
+
+function toFacts(v: FactsValues, came?: CameWithheld): ReportVehicleFacts {
   return {
     plateId: v.plate && v.plate !== noPlate ? v.plate : null,
     noPlateSeen: v.plate === noPlate,
+    plateWithheld: came?.vehicleWithheld ?? false,
     driverNameId: v.driver,
+    driverWithheld: came?.driverWithheld ?? false,
     ownerNameId: v.owner,
+    ownerWithheld: came?.ownerWithheld ?? false,
     damage: v.damage.trim() || null,
     isCommercial: v.isCommercial,
     carriesHazardousMaterial: v.carriesHazardousMaterial,
@@ -624,7 +774,9 @@ function FactsFields({
   onChange: (change: Partial<FactsValues>) => void;
   /** On a link, "the current plate" is offered as the default (the server takes it when there is exactly one). */
   linking: boolean;
-  withheld?: { driver?: string | null | undefined; owner?: string | null | undefined; text: boolean } | undefined;
+  withheld?:
+    | { driver?: string | null | undefined; owner?: string | null | undefined; text: boolean; vehicle: boolean }
+    | undefined;
   /** False on a closed report, which keeps the plate seen it was closed with: the plate is shown, not offered. */
   canChangePlate?: boolean;
 }) {
@@ -643,7 +795,15 @@ function FactsFields({
   ];
   return (
     <>
-      {canChangePlate ? (
+      {withheld?.vehicle ? (
+        <TextField
+          id={`${formId}-plate`}
+          label="Plate seen"
+          value="Withheld"
+          isReadOnly
+          description={vehicleWithheldHint}
+        />
+      ) : canChangePlate ? (
         <SelectField
           id={`${formId}-plate`}
           label="Plate seen"
@@ -752,16 +912,24 @@ function RoleSelect({
 function LinkDialog({
   incidentId,
   dates,
+  startWith,
   onCancel,
   onLinked,
 }: {
   incidentId: string;
   dates: Dates;
+  /** The vehicle it opens with, as if it had been found here. */
+  startWith?: FoundVehicle | undefined;
   onCancel: () => void;
   onLinked: (linkedToExisting: boolean, title: string) => Promise<void>;
 }) {
   const { roles, error: rolesError } = useVehicleRoles();
-  const [vehicle, setVehicle] = useState<ChosenVehicle>();
+  const [vehicle, setVehicle] = useState(startWith);
+  const noteUsed = useNoteUsed();
+  const choose = (found: FoundVehicle) => {
+    noteUsed('Vehicle', found.id);
+    setVehicle(found);
+  };
   const [roleId, setRoleId] = useState('');
   const [date, setDate] = useState('');
   const [facts, setFacts] = useState<FactsValues>({
@@ -827,7 +995,7 @@ function LinkDialog({
             </Button>
           </p>
         ) : (
-          <VehiclePicker id="incident-vehicle-picker" onChoose={setVehicle} error={errors.vehicle} />
+          <VehiclePicker id="incident-vehicle-picker" onChoose={choose} error={errors.vehicle} />
         )}
         <RoleSelect roles={roles} value={roleId} onChange={setRoleId} error={errors.role} />
         <TextField label="Date" type="date" value={date} onChange={setDate} error={errors.date} />
@@ -859,7 +1027,8 @@ function FactsDialog({
   onSaved: () => Promise<void>;
 }) {
   const [facts, setFacts] = useState<FactsValues>({
-    plate: entry.plateId ?? (entry.plateNumber ? '' : noPlate),
+    // Withheld, the plate is sent as nothing at all, and the server keeps the one recorded.
+    plate: entry.plateId ?? (entry.plateNumber || entry.vehicleWithheld ? '' : noPlate),
     driver: entry.driverNameId ?? null,
     owner: entry.ownerNameId ?? null,
     damage: entry.damage ?? '',
@@ -875,7 +1044,15 @@ function FactsDialog({
   // once it is withdrawn, rather than saving the screened facts over the recorded ones, and the report's own save
   // meanwhile does not refuse it.
   const queryClient = useQueryClient();
-  const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
+  // Whether the plate, the driver or the owner came withheld is the opened entry's too: `facts` holds none then, and a later read that
+  // shows it would have the save take it off the report.
+  const [opened] = useState(() => ({
+    facts: factsSnapshot(entry),
+    version: entry.incidentVersion ?? null,
+    vehicleWithheld: entry.vehicleWithheld ?? false,
+    driverWithheld: entry.driverWithheld ?? false,
+    ownerWithheld: entry.ownerWithheld ?? false,
+  }));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (sending) return;
@@ -889,7 +1066,7 @@ function FactsDialog({
       await saveVehicleFacts(
         incidentId,
         entry.involvementId,
-        toFacts(facts),
+        toFacts(facts, opened),
         now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
       );
       await onSaved();
@@ -909,7 +1086,7 @@ function FactsDialog({
         {problem !== undefined && <ProblemMessage error={problem} action="Could not save the facts" />}
         <FactsFields
           formId={`incident-vehicle-facts-${entry.involvementId}`}
-          vehicleId={entry.vehicleRecordNumber ? entry.vehicleId : undefined}
+          vehicleId={entry.vehicleRecordNumber ? (entry.vehicleId ?? undefined) : undefined}
           values={facts}
           onChange={(change) => setFacts((f) => ({ ...f, ...change }))}
           linking={false}
@@ -918,6 +1095,7 @@ function FactsDialog({
             driver: entry.driverWithheld ? (entry.driverPseudonym ?? null) : undefined,
             owner: entry.ownerWithheld ? (entry.ownerPseudonym ?? null) : undefined,
             text: entry.textWithheld ?? false,
+            vehicle: opened.vehicleWithheld,
           }}
         />
         <DialogActions sending={sending} label="Save facts" onCancel={onCancel} />
@@ -925,6 +1103,12 @@ function FactsDialog({
     </FormDialog>
   );
 }
+
+/**
+ * A victim's vehicle shown without its record: the role says whose it is, so the server keeps it there for a user who may
+ * not see the victim's name (ScreenPseudonyms.EnsureMayTakeRoleAwayAsync).
+ */
+const isRoleHeld = (entry: ReportVehicle) => (entry.vehicleWithheld ?? false) && entry.roleValue === 'VictimVehicle';
 
 /** Change the entry's role or date. A role change moves the entry to a new one, with its facts and vehicle number. */
 function RoleDialog({
@@ -978,7 +1162,11 @@ function RoleDialog({
     <FormDialog isOpen title={`Change the role or date of vehicle ${entry.vehicleNumber}`} onCancel={onCancel}>
       <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         {problem !== undefined && <ProblemMessage error={problem} action="Could not change the role or date" />}
-        <RoleSelect roles={options} value={roleId} onChange={setRoleId} error={errors.role} />
+        {isRoleHeld(entry) ? (
+          <TextField label="Role on this report" value={entry.roleLabel} isReadOnly description={vehicleRoleHeldHint} />
+        ) : (
+          <RoleSelect roles={options} value={roleId} onChange={setRoleId} error={errors.role} />
+        )}
         <TextField label="Date" type="date" value={date} onChange={setDate} error={errors.date} />
         <DialogActions sending={sending} label="Save" onCancel={onCancel} />
       </form>
@@ -989,7 +1177,7 @@ function RoleDialog({
 /**
  * A stolen or recovered vehicle (D24): the property item naming the vehicle, kept to the agency (api.ts says why), put on
  * the report in a stolen or recovered role with its value. An item this report already lists for the vehicle is used again (a recovery of the vehicle
- * stolen on this report); otherwise one is made. The two steps are the property requests; if the second is refused,
+ * stolen on this report), by the server where the vehicle is withheld from the user (1.27); otherwise one is made. The two steps are the property requests; if the second is refused,
  * the item made stays in the index, and the message says so.
  */
 function PropertyVehicleDialog({

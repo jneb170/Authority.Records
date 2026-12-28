@@ -260,6 +260,11 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(NibrsCodes.CyberspaceLocationType, rules.GetProperty("cyberspaceLocationType").GetString());
         Assert.Equal(["11", "12", "13", "14", "15"], Strings(rules, "automaticWeapons"));
         Assert.Equal(["I", "L"], Strings(rules, "personVictimTypes"));
+        Assert.Equal(["B", "F", "G", "R", "O"], Strings(rules, "organizationVictimTypes"));
+        // The type map, in the organization types' own order; School, HealthCare, Nonprofit and Other suggest nothing.
+        Assert.Equal(["Business:B", "FinancialInstitution:F", "Government:G", "LawEnforcementAgency:G", "Religious:R"],
+            rules.GetProperty("suggestedVictimTypes").EnumerateArray()
+                .Select(s => $"{s.GetProperty("organizationType").GetString()}:{s.GetProperty("victimType").GetString()}"));
         Assert.Equal(("L", "S"), (rules.GetProperty("officerVictimType").GetString(), rules.GetProperty("societyVictimType").GetString()));
         Assert.Equal(["20", "21"], Strings(rules, "justifiableHomicideCircumstances"));
         Assert.Equal((IncidentOffense.MaxPerIncident, IncidentVictim.MaxPerIncident, IncidentOffender.MaxPerIncident, IncidentVictim.MaxOffenses,
@@ -1181,6 +1186,86 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PutAsync($"{nibrs}/victims/{linked}",
             new { details = new { victimType = "I", offenseCodes = new[] { "120" }, age = "41", sex = "F" } })).StatusCode);
         Assert.Equal(JsonValueKind.Null, (await NibrsAsync(supervisor, id)).GetProperty("victims")[0].GetProperty("details").GetProperty("nameId").ValueKind);
+    }
+
+    [Fact]
+    public async Task AnOrganizationVictim_LinksABusinessName_AndEachKindIsRefusedTheOther()
+    {
+        // Roadmap 1.13 PR 6 (spec D17): B, F, G, R and O link an organization, I and L a person, S and U nothing.
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var store = (await JsonAsync(await officer.PostAsync("/api/v1/names",
+                new { nameType = "Business", lastOrBusinessName = $"Corner Pharmacy {Guid.NewGuid():N}"[..25], organizationType = "Business" }),
+            HttpStatusCode.Created)).GetProperty("name").GetProperty("id").GetGuid();
+        var person = await CreatePersonAsync(officer, "Delgado");
+        var id = await CreateCompleteIncidentAsync(officer, "Robbery at a pharmacy");
+        var nibrs = $"/api/v1/incidents/{id}/nibrs";
+        await CreatedIdAsync(await officer.PostAsync($"{nibrs}/offenses", new { offenseCode = "120", details = Robbery }), $"{nibrs}/offenses");
+
+        // The business victim links the store; nothing is read from it into the segment.
+        var victim = await CreatedIdAsync(await officer.PostAsync($"{nibrs}/victims",
+            new { victimType = "B", nameId = store, offenseCodes = new[] { "120" } }), $"{nibrs}/victims");
+        var details = Assert.Single((await NibrsAsync(officer, id)).GetProperty("victims").EnumerateArray()).GetProperty("details");
+        Assert.Equal(store, details.GetProperty("nameId").GetGuid());
+        foreach (var field in new[] { "age", "sex", "race", "ethnicity", "residentStatus" })
+            Assert.Equal(JsonValueKind.Null, details.GetProperty(field).ValueKind);
+
+        // Each kind refuses the other, and a society or unknown victim refuses any name.
+        foreach (var (body, detail) in new (object Body, string Detail)[]
+                 {
+                     (new { victimType = "B", nameId = person, offenseCodes = new[] { "120" } },
+                         "Only an organization can be linked to a business, financial institution, government, religious organization or other victim."),
+                     (new { victimType = "I", nameId = store, offenseCodes = new[] { "120" } },
+                         "Only a person can be linked to an individual or law enforcement officer victim."),
+                     (new { victimType = "U", nameId = store, offenseCodes = new[] { "120" } },
+                         "A society/public or unknown victim is not linked to a name."),
+                 })
+        {
+            var problem = await Problem.ReadAsync(await officer.PostAsync($"{nibrs}/victims", body), HttpStatusCode.UnprocessableEntity);
+            Assert.Equal(detail, problem.GetProperty("detail").GetString());
+        }
+
+        // Changing the business victim to an individual while it keeps the store's link is refused the same way.
+        var changed = await officer.PutAsync($"{nibrs}/victims/{victim}",
+            new { details = new { victimType = "I", nameId = store, offenseCodes = new[] { "120" } }, openedNameId = store });
+        Assert.Equal("Only a person can be linked to an individual or law enforcement officer victim.",
+            (await Problem.ReadAsync(changed, HttpStatusCode.UnprocessableEntity)).GetProperty("detail").GetString());
+        Assert.Single((await NibrsAsync(officer, id)).GetProperty("victims").EnumerateArray());
+
+        // The store is on the report, and the report's people say what type of organization it is.
+        var role = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "V", "Victim");
+        var involvement = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/persons", new { nameId = store, roleId = role }),
+            HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+        JsonElement StoreOnReport(JsonElement persons) =>
+            persons.GetProperty("people").EnumerateArray().Single(p => p.GetProperty("involvementId").GetGuid() == involvement);
+        Assert.Equal("Business", StoreOnReport(await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/persons")))
+            .GetProperty("organizationType").GetString());
+        // A reader of the report who may not read names is not told it.
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Analyst,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.NameRead).ToArray());
+        using var withoutNames = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+        Assert.Equal(JsonValueKind.Null, StoreOnReport(await JsonAsync(await withoutNames.GetAsync($"/api/v1/incidents/{id}/persons")))
+            .GetProperty("organizationType").ValueKind);
+
+        // A records clerk moves the link to another organization, never to a person.
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var market = (await JsonAsync(await officer.PostAsync("/api/v1/names",
+                new { nameType = "Business", lastOrBusinessName = $"Market {Guid.NewGuid():N}"[..20] }), HttpStatusCode.Created))
+            .GetProperty("name").GetProperty("id").GetGuid();
+        var toPerson = await records.PostAsync("/api/v1/names/relink",
+            new { recordType = "IncidentVictim", recordId = victim, fromNameId = store, toNameId = person, reason = "The wrong store was chosen" });
+        Assert.Equal("name.link.organization", Problem.Code(await Problem.ReadAsync(toPerson, HttpStatusCode.UnprocessableEntity)));
+        await JsonAsync(await records.PostAsync("/api/v1/names/relink",
+            new { recordType = "IncidentVictim", recordId = victim, fromNameId = store, toNameId = market, reason = "The wrong store was chosen" }));
+        Assert.Equal(market, (await NibrsAsync(officer, id)).GetProperty("victims")[0].GetProperty("details").GetProperty("nameId").GetGuid());
+
+        // While the victim links it, the market (no organization type to clear first) cannot be made a person: the refusal
+        // names the incident.
+        var number = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString()!;
+        var made = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/names/{market}",
+            new { nameType = "Person", lastOrBusinessName = "Market", firstName = "Corner" }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("name.type.linked", Problem.Code(made));
+        Assert.Contains(number, made.GetProperty("detail").GetString());
     }
 
     [Fact]

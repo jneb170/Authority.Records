@@ -6,7 +6,7 @@
 // shown as it words it. Submitting waits while the arrest is being edited or someone else holds it, so it never freezes
 // with edits still on screen. Approval governs the arrest report as a record only: booking, criminal-history reporting
 // and taking the person before a magistrate never wait for it.
-import { useRef, useState } from 'react';
+import { useRef, useState, type ToggleEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -28,6 +28,8 @@ import {
   type ArrestReview,
   type ArrestReviewStep,
 } from './api';
+import { joined, sentByApproval } from './arrestDestinations';
+import { SentOnApproval, useArrestSending } from './ArrestSending';
 import styles from './ArrestReview.module.css';
 
 /**
@@ -100,15 +102,22 @@ export interface ArrestReviewPanelProps {
   held: boolean;
   zone: string;
   clock: string;
+  /**
+   * Somebody has begun something here: a step, whose question is then open and whose outcome is said here, or a list they
+   * opened. Moving the panel would close it, so the screen leaves it where it is (as the incident's ReviewSlot).
+   */
+  onUse?: () => void;
 }
 
-export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPanelProps) {
+export function ArrestReviewPanel({ arrest, held, zone, clock, onUse }: ArrestReviewPanelProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   const { data: review, error: readError } = useQuery({
     ...arrestReviewQuery(arrest.id),
     enabled: unlessDeleted(queryClient, arrest.id),
   });
+  // What an approval sends to another system (roadmap 1G.0 PR 14). A failure to read it is told on its own card.
+  const { data: sendingRules } = useArrestSending(arrest.id);
   // The decision being asked about, with the submission it was asked on, so the server says what happened meanwhile
   // (`arrest.review.not-pending`, `arrest.review.stale`) rather than that an id is missing.
   const [asking, setAsking] = useState<{ step: 'approve' | 'approveNow' | 'return'; reviewId: string | null }>();
@@ -125,6 +134,7 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
   if (!showsArrestReview(review)) return null;
 
   const steps = arrestReviewSteps(review, held);
+  const approvalSendsTo = sentByApproval(sendingRules);
   const why = arrestWithheldReason(
     review,
     hasPermission(user, Permissions.arrestApprove),
@@ -178,7 +188,11 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
     }
   };
 
+  const opened = (e: ToggleEvent<HTMLDetailsElement>) => {
+    if (e.currentTarget.open) onUse?.();
+  };
   const press = (step: ArrestReviewStep) => {
+    onUse?.();
     if (step === 'approve' || step === 'approveNow' || step === 'return')
       setAsking({ step, reviewId: review.pendingReviewId });
     else void run(step, review.pendingReviewId);
@@ -243,6 +257,8 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
           />
         )}
       </div>
+      {/* For who is about to approve it, or reads that it waits. */}
+      {(review.reviewStatus === 'Pending' || steps.includes('approveNow')) && <SentOnApproval sending={sendingRules} />}
       {steps.length > 0 && (
         <div role="group" aria-label="Arrest review actions" className={styles.actions}>
           {steps.map((step) => (
@@ -262,7 +278,7 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
         </div>
       )}
       {review.amendments.length > 0 && (
-        <details className={styles.history}>
+        <details className={styles.history} onToggle={opened}>
           <summary>Amendments after approval ({review.amendments.length})</summary>
           <ul className={styles.amendments}>
             {review.amendments.map((a) => (
@@ -278,7 +294,7 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
         </details>
       )}
       {review.history.length > 0 && (
-        <details className={styles.history}>
+        <details className={styles.history} onToggle={opened}>
           <summary>Review history ({review.history.length})</summary>
           <table>
             <thead>
@@ -334,6 +350,7 @@ export function ArrestReviewPanel({ arrest, held, zone, clock }: ArrestReviewPan
         {asking?.step === 'approveNow'
           ? 'It is recorded as a self-approval, which your agency allows. A draft arrest opens. It is not finalized.'
           : 'A draft arrest is opened by the approval. It is not finalized: that stays the officer’s step.'}
+        {approvalSendsTo.length > 0 && ` It is then sent to ${joined(approvalSendsTo)}.`}
       </ConfirmDialog>
       {asking?.step === 'return' && (
         <ReturnReviewDialog

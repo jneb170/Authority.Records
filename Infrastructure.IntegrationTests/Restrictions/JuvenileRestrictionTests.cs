@@ -173,6 +173,45 @@ public sealed class JuvenileRestrictionTests : MasterIndexHarness
             .AnyAsync(g => g.RecordId == incidentId && g.UserId == UserA && g.Reason == RecordAccessReason.Author));
     }
 
+    /// <summary>
+    /// One pass over records of two agencies takes each agency's own age and roles (roadmap 3.11, PR 3), and the state of
+    /// each: a 17-year-old is an adult to the Texas agency, a juvenile to the Nevada one, which stores no age of its own, and
+    /// the Texas agency also restricts a juvenile witness's report.
+    /// </summary>
+    [Fact]
+    public async Task Each_agencys_reports_follow_its_own_age_and_roles_in_one_pass_with_no_tenant()
+    {
+        await using (var settings = CreateDb())
+        {
+            settings.AgencyConfigurations.AddRange(
+                new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, "TX"),
+                new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.JuvenileRestrictionRoles, "Suspect,Witness"),
+                new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, AgencyB, ConfigurationKeys.AgencyState, "NV"));
+            await settings.SaveChangesAsync();
+        }
+        var (texasSuspect, _) = await IncidentWithAsync("Suspect", YearsAgo(17));
+        var (texasWitness, _) = await IncidentWithAsync("Witness", YearsAgo(16));
+        ActAs(UserB, AgencyB);
+        var (nevadaSuspect, _) = await IncidentWithAsync("Suspect", YearsAgo(17));
+        var (nevadaWitness, _) = await IncidentWithAsync("Witness", YearsAgo(16));
+        await using var seed = CreateDb();
+        Guid[] reports = [texasSuspect, texasWitness, nevadaSuspect, nevadaWitness];
+        async Task<IEnumerable<Guid>> RestrictedAsync() =>
+            (await seed.Set<Modules.Records.Domain.Entities.RestrictedRecord>().AsNoTracking().Where(r => reports.Contains(r.RecordId)).ToListAsync())
+                .Where(r => r.Flags == RecordRestrictions.Juvenile).Select(r => r.RecordId).Order();
+
+        // As each report was saved, and again in one pass over all four from nothing.
+        Assert.Equal(new[] { texasWitness, nevadaSuspect }.Order(), await RestrictedAsync());
+        await seed.Set<Modules.Records.Domain.Entities.RestrictedRecord>().ExecuteDeleteAsync();
+        var options = new DbContextOptionsBuilder<Infrastructure.IntegrationTests.TestInfrastructure.SqliteTestAppDbContext>()
+            .UseSqlite(seed.Database.GetDbConnection())
+            .Options;
+        await using var db = new Infrastructure.IntegrationTests.TestInfrastructure.SqliteTestAppDbContext(options, new NoTenant(), new NoDispatch());
+        await new Shared.Infrastructure.Persistence.RecordRestrictionMaintenance(db).RecomputeAsync(null, CancellationToken.None);
+
+        Assert.Equal(new[] { texasWitness, nevadaSuspect }.Order(), await RestrictedAsync());
+    }
+
     [Fact]
     public async Task The_backfill_runs_while_a_record_from_before_restrictions_is_not_stamped_and_then_no_more()
     {

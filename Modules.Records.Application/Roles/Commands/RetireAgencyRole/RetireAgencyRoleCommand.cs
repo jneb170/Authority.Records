@@ -14,6 +14,7 @@ namespace Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 /// default role never changed); returns the new one.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record RetireAgencyRoleCommand([property: AuditKeep] string RoleName, long ExpectedVersion) : IRequest<long>;
 
@@ -35,9 +36,11 @@ public sealed class RetireAgencyRoleHandler(
     ITenantProvider tenant,
     IAgencyRolePermissions roles,
     IUserRoleStore store,
+    IUserOrganization organization,
+    LastAdministratorRule administrators,
     TimeProvider? time = null) : IRequestHandler<RetireAgencyRoleCommand, long>
 {
     public Task<long> Handle(RetireAgencyRoleCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.RetireAsync(db, tenant, roles, store, request.RoleName, request.ExpectedVersion,
+        => AgencyRoleWriter.RetireAsync(db, tenant, roles, store, organization, administrators, request.RoleName, request.ExpectedVersion,
             (time ?? TimeProvider.System).GetUtcNow().UtcDateTime, cancellationToken);
 }

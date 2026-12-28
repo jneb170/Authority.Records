@@ -52,6 +52,8 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
     // Incident: segments (offense, victim, offender, cargo theft, Texas), details, clearance, lifecycle, reopen,
     // void, delete and restore, and a victim's or offender's name link moving (Segment 9 reads the offender's person).
     INotificationHandler<IncidentNibrsSegmentChangedDomainEvent>,
+    // The family violence section, whose answer Texas's indicator (T2) is derived from (post-MVP item 7).
+    INotificationHandler<IncidentFamilyViolenceUpdatedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     // A corrected number is DE 2: the report the state holds under the old one needs replacing.
     INotificationHandler<IncidentNumberCorrectedDomainEvent>,
@@ -96,6 +98,7 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
     INotificationHandler<AgencyConfigurationDeletedDomainEvent>
 {
     public Task Handle(IncidentNibrsSegmentChangedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
+    public Task Handle(IncidentFamilyViolenceUpdatedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
     public Task Handle(IncidentDetailsUpdatedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
     public Task Handle(IncidentNumberCorrectedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
     public Task Handle(IncidentExceptionalClearanceChangedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);

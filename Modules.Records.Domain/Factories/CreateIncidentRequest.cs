@@ -23,4 +23,7 @@ public sealed class CreateIncidentRequest
     /// started, which the creating handler works out. Null leaves it empty (a test that does not need it).
     /// </summary>
     public DateTime? ReportedOnUtc { get; init; }
+
+    /// <summary>The report's place in the location index, when its writer chose one at once (an accepted suggestion, roadmap 1G.0, D15).</summary>
+    public Guid? LocationId { get; init; }
 }

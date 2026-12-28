@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -37,9 +39,6 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly string _name = Guid.NewGuid().ToString("N");
     private SqliteConnection? _appKeepAlive;
     private SqliteConnection? _authKeepAlive;
-
-    /// <summary>Sign-in attempts allowed per minute. High by default, so tests that sign in often never meet it.</summary>
-    protected virtual int SignInPermitLimit => 10_000;
 
     /// <summary>The demo quota the visitor test meets: records per window for a demo account.</summary>
     public const int DemoCreatesPerWindow = 2;
@@ -70,7 +69,6 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Mugshots:StoragePath", _photoDirectory);
         builder.UseSetting("Attachments:StoragePath", AttachmentStoreRoot);
         builder.UseSetting("Demo:RateLimit:MaxCreatesPerWindow", DemoCreatesPerWindow.ToString());
-        builder.UseSetting("Api:SignIn:PermitLimit", SignInPermitLimit.ToString());
         builder.UseSetting("About:Enabled", "false");
 
         builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
@@ -171,13 +169,13 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// names another. With an authenticator key unless <paramref name="enrolMfa"/> is false.
     /// </summary>
     public async Task<TestAccount> CreateUserAsync(string role, Guid? agencyId = null, bool enrolMfa = true, bool demoVisitor = false, bool active = true,
-        Guid? jurisdictionId = null)
+        Guid? jurisdictionId = null, string? email = null)
     {
         await EnsureAgencyAsync(agencyId ?? AgencyA, jurisdictionId);
         using var scope = Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
-        var email = $"{role.ToLowerInvariant()}-{Guid.NewGuid():N}@api-tests.example";
+        email ??= $"{role.ToLowerInvariant()}-{Guid.NewGuid():N}@api-tests.example";
         var user = new ApplicationUser
         {
             UserName = email,
@@ -211,7 +209,20 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         BaseAddress = new Uri("https://localhost"),
         AllowAutoRedirect = false,
         HandleCookies = true,
-    }));
+    }), NextCodeAsync);
+
+    /// <summary>
+    /// <paramref name="account"/>'s authenticator code, as if its last one had been used a while ago: a code works once (roadmap
+    /// 1.5 PR 5a), and a test signs one account in many times within the half minute a code is shown.
+    /// </summary>
+    public async Task<string> NextCodeAsync(TestAccount account)
+    {
+        using var scope = Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>().Users
+            .Where(u => u.Id == account.UserId.ToString())
+            .ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)null));
+        return Totp.Code(account.AuthenticatorKey!);
+    }
 
     /// <summary>A client signed in as <paramref name="account"/>, second factor included, holding a fresh antiforgery token.</summary>
     public async Task<ApiClient> SignedInAsync(TestAccount account)
@@ -252,9 +263,31 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
-    /// <summary>Changes what <paramref name="role"/> holds in <paramref name="agencyId"/>, as an agency does on its Roles page.</summary>
+    /// <summary>
+    /// Test arrangement only: two arrests with one number, from before a second use was refused (roadmap 3.10), as a start of the server then lists them. The first
+    /// keeps its number and is first.
+    /// </summary>
+    public async Task ShareArrestNumberAsync(Guid first, Guid second)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        const string number = "(SELECT a.ArrestNum FROM Arrests a WHERE upper(a.Id) = upper($first))";
+        command.CommandText = $"UPDATE Arrests SET ArrestNum = {number} WHERE upper(Id) = upper($second); "
+            + $"UPDATE ArrestReadModels SET ArrestNum = {number} WHERE upper(Id) = upper($second); "
+            + "UPDATE RecordNumbersInUse SET Occurrence = 2, Number = (SELECT n.Number FROM RecordNumbersInUse n WHERE upper(n.RecordId) = upper($first)) "
+            + "WHERE upper(RecordId) = upper($second);";
+        command.Parameters.AddWithValue("$first", first.ToString());
+        command.Parameters.AddWithValue("$second", second.ToString());
+        Assert.Equal(3, await command.ExecuteNonQueryAsync());
+    }
+
+    /// <summary>
+    /// Changes what <paramref name="role"/> holds in <paramref name="agencyId"/>, as an agency does on its Roles page;
+    /// <paramref name="unseen"/> are permissions its default did not hold yet, so they are pending (roadmap 1.3R, R9).
+    /// </summary>
     public async Task SetAgencyRolePermissionsAsync(Guid agencyId, string role, IReadOnlyCollection<string> permissions,
-        Guid? jurisdictionId = null)
+        Guid? jurisdictionId = null, params string[] unseen)
     {
         var jurisdiction = jurisdictionId ?? JurisdictionId;
         await using var connection = new SqliteConnection(AppConnection);
@@ -272,13 +305,37 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         }
         // Against the default grants as stored (1.3 PR 6 narrows some) and what a legacy role holds: a list of names is the
         // role held agency-wide.
-        agencyRole.SetPermissions(permissions, Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role),
-            Modules.Records.Application.Roles.RoleGrants.StoredFallback(agencyRole));
+        agencyRole.SetPermissions(permissions,
+            [.. Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role)
+                .Where(g => !unseen.Contains(Modules.Records.Domain.Entities.AgencyRole.PermissionOf(g)))],
+            Modules.Records.Application.Roles.RoleGrants.StoredFallback(agencyRole), savedByEditor: unseen.Length > 0);
         await db.SaveChangesAsync();
 
         // Written around the roles command, so drop the agency's cached roles as it does.
         using var scope = Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
+    }
+
+    /// <summary>
+    /// Test arrangement only: a field contact (roadmap 1.17) <paramref name="author"/> recorded in <paramref name="agencyId"/>,
+    /// saved directly, so that a test decides its author and its people without the entry's rules.
+    /// </summary>
+    public async Task<Guid> AddFieldContactAsync(Guid agencyId, Guid author, params Modules.Records.Domain.Entities.FieldContactPersonInput[] persons)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var place = new LocationFactory().Create(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
+        db.Locations.Add(place);
+        await db.SaveChangesAsync();
+        var contact = TestFieldContacts.New(JurisdictionId, agencyId, place.Id, author, persons);
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        return contact.Id;
     }
 
     /// <summary>
@@ -483,6 +540,23 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.False(await store.ClearActiveAgencyAsync(sessionId, "nobody", Guid.NewGuid()));
     }
 
+    /// <summary>
+    /// Test arrangement only: makes the account's sign-in <paramref name="ago"/> ago, its latest activity left as it is: a session in
+    /// use whose password was given that long ago. Then drops this process's copy, so the next request reads the row.
+    /// </summary>
+    public async Task AgeSignInAsync(TestAccount account, TimeSpan ago)
+    {
+        var session = (await SessionsOfAsync(account.UserId)).Single(s => s.EndedUtc is null);
+        using (var scope = Services.CreateScope())
+        {
+            var at = DateTime.UtcNow - ago;
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Persistence.AuthDbContext>().UserSessions
+                .Where(s => s.Id == session.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SignedInUtc, at).SetProperty(x => x.LastAuthenticatedUtc, at)));
+        }
+        await ForgetCachedSessionAsync(session.Id);
+    }
+
     /// <summary>Test check only: every audit row about <paramref name="userId"/>'s doings, any agency or none, oldest first.</summary>
     public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuditRowsOfAsync(Guid userId)
     {
@@ -511,7 +585,15 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Test check only: every sign-in row (roadmap 1.4), any agency or none, oldest first.</summary>
-    public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync()
+    public Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync() =>
+        RowsAsync(a => a.Category == AuditCategories.Authentication);
+
+    /// <summary>Test check only: the rows of changes to a user's account (roadmap 1.4), whoever made them, oldest first.</summary>
+    public Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AccountRowsAboutAsync(Guid userId) =>
+        RowsAsync(a => a.Category == AuditCategories.Account && a.AggregateId == userId);
+
+    private async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> RowsAsync(
+        System.Linq.Expressions.Expression<Func<Modules.Records.Application.ReadModels.AuditLogReadModel, bool>> which)
     {
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
@@ -522,7 +604,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             new NoDispatch());
         return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
             Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.IgnoreQueryFilters(db.AuditLogReadModels)
-                .Where(a => a.Category == AuditCategories.Authentication).OrderBy(a => a.OccurredOnUtc));
+                .Where(which).OrderBy(a => a.OccurredOnUtc));
     }
 
     /// <summary>
@@ -559,9 +641,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 .UseSqlite(connection).Options,
             new FixedTenant(jurisdictionId, Guid.Empty),
             new NoDispatch());
-        var configuration = new Modules.Records.Domain.Common.JurisdictionConfiguration(jurisdictionId, false, false);
-        configuration.SetNameAutoLinking(true);
-        db.JurisdictionConfigurations.Add(configuration);
+        db.JurisdictionSettings.Add(new Modules.Records.Domain.Entities.JurisdictionSetting(
+            jurisdictionId, Modules.Records.Domain.Common.ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On"));
         await db.SaveChangesAsync();
     }
 
@@ -575,7 +656,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 .UseSqlite(connection).Options,
             new FixedTenant(jurisdictionId, Guid.Empty),
             new NoDispatch());
-        var configuration = new Modules.Records.Domain.Common.JurisdictionConfiguration(jurisdictionId, false, false);
+        var configuration = new Modules.Records.Domain.Common.JurisdictionConfiguration(jurisdictionId);
         configuration.UpdateGoogleMapsApiKey(key);
         db.JurisdictionConfigurations.Add(configuration);
         await db.SaveChangesAsync();
@@ -874,6 +955,22 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         finally { RebuildGate.Release(); }
     }
 
+    /// <summary>
+    /// The answer to what removes records for good, which is refused with <paramref name="busyCode"/> while a rebuild of the read models runs:
+    /// one of another class can, since every host in the process works in the one jurisdiction. As the refusal says, it is sent again.
+    /// </summary>
+    public static async Task<HttpResponseMessage> SendOnceNoRebuildRunsAsync(Func<Task<HttpResponseMessage>> send, string busyCode)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var response = await send();
+            if (response.StatusCode != HttpStatusCode.Conflict || attempt == 5 || Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Conflict)) != busyCode)
+                return response;
+            await Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler
+                .WhenIdleAsync(JurisdictionId).WaitAsync(TimeSpan.FromMinutes(2));
+        }
+    }
+
     private static readonly SemaphoreSlim RebuildGate = new(1, 1);
 
     private async Task RebuildCoreAsync(Guid agencyId)
@@ -917,6 +1014,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// </summary>
     public Task<int> PrepareNibrsSubmissionsAsync() =>
         ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Nibrs.NibrsSubmissionWorker>(Services).RunOnceAsync(CancellationToken.None);
+
+    /// <summary>
+    /// Processes every interface message waiting, as the inbound worker's pass does (roadmap 1G.0, D8): the host runs no
+    /// background service, so an uploaded file's items stay Waiting until this runs. Returns how many reached an outcome.
+    /// </summary>
+    public Task<int> ProcessInterfaceMessagesAsync() =>
+        ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.InboundMessageWorker>(Services).RunOnceAsync(CancellationToken.None);
+
+    /// <summary>Makes the draft reports that calls ask for, as the draft worker's pass does (roadmap 1G.0, D17). Returns how many were made or left to a person.</summary>
+    public Task<int> MakeCallDraftsAsync() =>
+        ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.CallDraftWorker>(Services).RunOnceAsync(CancellationToken.None);
 
     /// <summary>The agency's date now, in its time zone: what a NIBRS submission's dates (sent, answered) are checked against.</summary>
     public async Task<DateOnly> AgencyTodayAsync(Guid agencyId)
@@ -1136,7 +1244,7 @@ public sealed record TestAccount(Guid UserId, string Email, string DisplayName, 
 /// An API client as a browser app would be: it keeps the antiforgery request token in memory and sends it on every
 /// unsafe request, and fetches a new one after each sign-in step, because the token is bound to the user.
 /// </summary>
-public sealed class ApiClient(HttpClient http) : IDisposable
+public sealed class ApiClient(HttpClient http, Func<TestAccount, Task<string>> nextCode) : IDisposable
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -1151,15 +1259,24 @@ public sealed class ApiClient(HttpClient http) : IDisposable
         AntiforgeryToken = (await response.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("requestToken").GetString();
     }
 
+    /// <summary>The password step alone, for a user who was shown the server's notice and acknowledged it (roadmap 1.5 PR 4).</summary>
+    public async Task<HttpResponseMessage> PostPasswordAsync(string email, string password)
+    {
+        _noticeVersion ??= (await Http.GetFromJsonAsync<JsonElement>("/api/v1/auth/options", Json)).GetProperty("noticeVersion").GetString();
+        return await PostAsync("/api/v1/auth/sign-in", new { email, password, noticeAcknowledged = true, noticeVersion = _noticeVersion });
+    }
+
+    private string? _noticeVersion;
+
     /// <summary>Password, then the authenticator code when the account has one. Returns the last step's response.</summary>
     public async Task<HttpResponseMessage> SignInAsync(TestAccount account, string? password = null)
     {
         await RefreshAntiforgeryTokenAsync();
-        var response = await PostAsync("/api/v1/auth/sign-in", new { email = account.Email, password = password ?? ApiTestHost.Password });
+        var response = await PostPasswordAsync(account.Email, password ?? ApiTestHost.Password);
         if (response.StatusCode == HttpStatusCode.OK && await StatusOfAsync(response) == "second-factor-required")
         {
             await RefreshAntiforgeryTokenAsync();
-            response = await PostAsync("/api/v1/auth/sign-in/mfa", new { code = Totp.Code(account.AuthenticatorKey!) });
+            response = await PostAsync("/api/v1/auth/sign-in/mfa", new { code = await nextCode(account) });
         }
 
         await RefreshAntiforgeryTokenAsync();
@@ -1263,10 +1380,13 @@ public static class Problem
 /// <summary>RFC 6238 codes (HMAC-SHA1, 30-second step, 6 digits) from a base32 key, as an authenticator app computes them.</summary>
 public static class Totp
 {
-    public static string Code(string base32Key)
+    /// <summary>The code shown now. It works once (roadmap 1.5 PR 5a): for a second in one test, <see cref="ApiTestHost.NextCodeAsync"/>.</summary>
+    public static string Code(string base32Key) => Code(base32Key, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+
+    /// <summary>The code of one 30-second step (Unix time / 30).</summary>
+    public static string Code(string base32Key, long step)
     {
         var key = Base32Decode(base32Key);
-        var step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
         Span<byte> counter = stackalloc byte[8];
         System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter, step);
         var hash = HMACSHA1.HashData(key, counter);

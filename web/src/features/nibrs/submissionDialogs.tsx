@@ -34,6 +34,7 @@ import {
 import { itemName, manualOutcomesFrom, monthName, outcomeLabels, type ManualOutcome } from './labels';
 import type { NibrsSubmissionItem } from './api';
 import styles from './nibrs.module.css';
+import { Dd } from '../../components/Value';
 
 /** The problem code a response that also fits another submission of the month is refused with, until confirmed. */
 export const responseAmbiguous = 'nibrs.submission.response-ambiguous';
@@ -241,7 +242,7 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className={styles.fact}>
       <dt>{label}</dt>
-      <dd>{typeof value === 'number' ? value.toLocaleString() : value}</dd>
+      <Dd>{typeof value === 'number' ? value.toLocaleString() : value}</Dd>
     </div>
   );
 }

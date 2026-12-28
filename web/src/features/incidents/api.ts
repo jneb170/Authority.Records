@@ -15,7 +15,7 @@ export type OfficerOfRecord = components['schemas']['OfficerOfRecordDto'];
 export type OfficerOfRecordRequest = components['schemas']['OfficerOfRecordRequest'];
 export type OfficerChoice = components['schemas']['OfficerChoiceDto'];
 // The shared lookups the incident screens use (locations, charges, picklists) live in api/lookups.ts.
-export type { Charge, Location, LocationRequest, PicklistItem } from '../../api/lookups';
+export type { Charge, Location, PicklistItem } from '../../api/lookups';
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). */
 export interface IncidentListParams {
@@ -55,17 +55,23 @@ export const incidentKeys = {
 };
 
 /**
- * The agency's users a report (GET /incidents/officer-choices, needs incident.write) or an arrest (GET
- * /arrests/officer-choices, needs arrest.write) can name as its officers; `canReport` says who may answer for that record.
+ * The agency's users a record can name as its officers: a report (GET /incidents/officer-choices, needs incident.write), an
+ * arrest (/arrests/officer-choices, arrest.write) or a field contact (/field-contacts/officer-choices,
+ * fieldcontact.write); `canReport` says who may answer for that record.
  */
-export const officerChoicesQuery = (record: 'incident' | 'arrest' = 'incident') =>
+export const officerChoicesQuery = (record: 'incident' | 'arrest' | 'field-contact' = 'incident') =>
   queryOptions({
-    queryKey: record === 'arrest' ? (['arrests', 'officer-choices'] as const) : incidentKeys.officerChoices,
+    queryKey:
+      record === 'incident'
+        ? incidentKeys.officerChoices
+        : ([record === 'arrest' ? 'arrests' : 'field-contacts', 'officer-choices'] as const),
     queryFn: ({ signal }) =>
       unwrap(() =>
         record === 'arrest'
           ? api.GET('/api/v1/arrests/officer-choices', { signal })
-          : api.GET('/api/v1/incidents/officer-choices', { signal }),
+          : record === 'field-contact'
+            ? api.GET('/api/v1/field-contacts/officer-choices', { signal })
+            : api.GET('/api/v1/incidents/officer-choices', { signal }),
       ),
     staleTime: 5 * 60_000,
   });
@@ -302,20 +308,20 @@ export const narrativesQuery = (incidentId: string) =>
   });
 
 /** Adds a report narrative (a supplement is `addSupplement`'s). Saved at once, as the page does. */
-export const addNarrative = (incidentId: string, title: string, content: string) =>
+export const addNarrative = (incidentId: string, title: string, content: string, kindId: string | null = null) =>
   unwrap(() =>
     api.POST('/api/v1/incidents/{id}/narratives', {
       params: { path: { id: incidentId } },
-      body: { title, content, asSupplement: false },
+      body: { title, content, asSupplement: false, kindId },
     }),
   );
 
 /** A supplement on an open or closed report (post-MVP item 3): who may write one is the agency's choice, as the review's
  * `actions.canWriteSupplement` reports it. */
-export const addSupplement = (incidentId: string, title: string, content: string) =>
+export const addSupplement = (incidentId: string, title: string, content: string, kindId: string | null = null) =>
   unwrap(() =>
     api.POST('/api/v1/incidents/{id}/narratives', {
       params: { path: { id: incidentId } },
-      body: { title, content, asSupplement: true },
+      body: { title, content, asSupplement: true, kindId },
     }),
   );

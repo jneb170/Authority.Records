@@ -1,0 +1,112 @@
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Attachments;
+
+namespace Shared.Infrastructure.CourtOrderRegister;
+
+/// <summary>
+/// What a line of the carried-out journal can say (roadmap 1.20 PR 4c, D29). An order is refused whose removal could not be read
+/// back, and the check after a restore deletes nothing on the word of an entry that says anything else: such a one was written by
+/// another version, or not by this system.
+/// </summary>
+internal static class CourtOrderJournalForm
+{
+    /// <summary>The tables with a rule of their own (A1, A2) of which a removal deletes whole rows; in the others of those rules it edits.</summary>
+    private static readonly HashSet<string> OfOwnRules =
+        ["PreparedPublicOutputs", "PreparedPublicOutputDecisions", "IssuedPublicOutputFiles", "NibrsSubmissionResults",
+            "ReleaseRequests", "ReleaseRequestEntries"]; // a request the person made themselves (D23)
+
+    /// <summary>Whether this version writes such content and can do again what it says.</summary>
+    public static bool IsKnown(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
+        IsOfMark(disposition) ? IsMark(disposition, content) : IsRemoval(disposition, content, tables);
+
+    /// <summary>An entry of one that marks a record, or takes the marks off, and takes nothing (PR 6b).</summary>
+    public static bool IsOfMark(string disposition) => disposition is CourtOrders.Restrict or CourtOrderJournalEntry.Lifted;
+
+    /// <summary>It names a record that such an order can mark, or an order that was lifted, with the order's number and kind, and says that nothing went.</summary>
+    private static bool IsMark(string disposition, CourtOrderJournalContent content) =>
+        content is { Mark: { Year: > 0, Number: > 0, KindCode: { } kind } mark, Texts: null, Identity: null, Rows.Count: 0, Emptied.Count: 0, Files.Count: 0 }
+        && content.RecordId != Guid.Empty
+        && CourtOrderKinds.FindAny(kind)?.Effect == CourtOrders.Restrict
+        && (disposition == CourtOrderJournalEntry.Lifted
+            ? content.RecordType == AuditSubjects.CourtOrder && mark.PersonNameId is null
+            : CourtOrders.AllowedDispositions(CourtOrders.Restrict, content.RecordType, returnOnly: false).Contains(disposition)
+              && CourtOrders.NeedsPerson(disposition, content.RecordType) == mark.PersonNameId is not null);
+
+    private static bool IsRemoval(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
+        CourtOrderRemoval.FindTableOf(content.RecordType) is { } subject
+        && disposition switch
+        {
+            CourtOrders.Remove => content.Rows.TryGetValue(subject, out var own) && own?.Contains(content.RecordId.ToString("D")) == true,
+            // The record stays, and so does every other whole record (D14).
+            CourtOrders.Obliterate => content.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord
+                                      && !content.Rows.Keys.Any(CourtOrderRemoval.SubjectTables.Contains),
+            // So does one that named the wrong person (D17).
+            CourtOrders.ReIdentify => content.RecordType != CourtOrders.NameRecord && !content.Rows.Keys.Any(CourtOrderRemoval.SubjectTables.Contains),
+            _ => false,
+        }
+        && (disposition == CourtOrders.ReIdentify ? IsIdentity(content) : content.Identity is null)
+        && content.Rows.All(t => t.Value is not null && t.Value.All(row => IsRowOf(tables, t.Key, row)))
+        && content.Emptied.All(IsEmptied)
+        && content.Files.All(IsFile)
+        && (content.Texts is null || content.Texts.All(text => IsText(tables, text))
+            && content.Texts.DistinctBy(text => (text.Table, text.Column, Guid.Parse(text.Id))).Count() == content.Texts.Count);
+
+    /// <summary>A basis there is, and rows of tables whose rows can go to somebody else, where there is somebody: of those the line took.</summary>
+    private static bool IsIdentity(CourtOrderJournalContent content) =>
+        content.Identity is { Basis: { } basis, Moved: { } moved } identity
+        && CourtOrders.IdentityBases.Contains(basis)
+        && (identity.SubstituteNameId is { } name ? name != Guid.Empty : moved.Count == 0)
+        && moved.All(t => t.Value is not null && CanMove(t.Key) && content.Rows.TryGetValue(t.Key, out var gone) && t.Value.All(row => Guid.TryParse(row, out _) && gone.Contains(row)));
+
+    private static bool IsEmptied(CourtOrderJournalEmptied? emptied) =>
+        emptied is { Table: not null, Column: not null, Ids: { } ids } && ids.All(id => Guid.TryParse(id, out _));
+
+    private static bool CanMove(string table) =>
+        table is "NameInvolvements" or "IncidentOffenders" or "IncidentVictims"
+        || CourtOrderStoreCatalog.Find(table)?.Class == CourtOrderStoreClass.SourcedDetail;
+
+    /// <summary>A free text of the catalog, in a row with an id, with spans and a digest that can be read.</summary>
+    private static bool IsText(CourtOrderTables tables, CourtOrderJournalText? text) =>
+        text is { Table: not null, Column: not null, Spans: not null, Digest.Length: 64 }
+        && Guid.TryParse(text.Id, out _)
+        && tables.Find(text.Table) is { HasOwnId: true } table
+        && (!table.Fixed.Contains(text.Column) || text.Spans.Length == 0)
+        && CourtOrderStoreCatalog.Find(text.Table) is { } store
+        && store.FreeText.SelectMany(table.Columns).Contains(text.Column)
+        && CourtOrderTexts.Read(text.Spans) is not null;
+
+    /// <summary>
+    /// A row of a table that a removal deletes from: its id, or where the table's rows have none, the id in a column by which they
+    /// go with another.
+    /// </summary>
+    private static bool IsRowOf(CourtOrderTables tables, string name, string? row)
+    {
+        if (row is null || tables.Find(name) is not { } table || CourtOrderStoreCatalog.Find(name) is not { } store || !IsDeletedFrom(store))
+            return false;
+        try
+        {
+            return CourtOrderJournaledLine.Read(name, row).Column is { } column
+                ? !table.HasOwnId && store.Keys.Any(k => k.Rule == CourtOrderKeyRule.GoesWith && table.Column(k.Column) == column)
+                : table.HasOwnId;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsDeletedFrom(CourtOrderStore store) =>
+        OfOwnRules.Contains(store.Table)
+        || CourtOrderStoreRules.For(store, CourtOrders.Remove)
+            is CourtOrderStoreEffect.Deleted or CourtOrderStoreEffect.DeletedWithLastLink or CourtOrderStoreEffect.Searched;
+
+    private static bool IsFile(CourtOrderJournalFile? file) => file switch
+    {
+        { Store: CourtOrderPendingFile.MugshotStore } => !string.IsNullOrWhiteSpace(file.Key),
+        { Store: CourtOrderPendingFile.RecordFileStore } => RecordFileKeys.IsWellFormed(file.Key),
+        _ => false,
+    };
+}

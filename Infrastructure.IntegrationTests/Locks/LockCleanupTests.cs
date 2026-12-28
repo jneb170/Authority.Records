@@ -11,6 +11,7 @@ using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Locks;
 using Shared.Infrastructure.Persistence;
 
@@ -216,8 +217,8 @@ public sealed class LockCleanupTests : IDisposable
             db.AgencyConfigurations.Add(new AgencyConfiguration(
                 _jurisdictionId, agencyConfigured, ConfigurationKeys.LockTimeoutSeconds, "20"));
 
-            var configured = new Location(_jurisdictionId, "100 Main", "Plano");
-            var @default = new Location(_jurisdictionId, "200 Elm", "Plano");
+            var configured = new LocationFactory().Create(_jurisdictionId, "100 Main", "Plano");
+            var @default = new LocationFactory().Create(_jurisdictionId, "200 Elm", "Plano");
             db.Locations.Add(configured);
             db.Locations.Add(@default);
 
@@ -490,6 +491,43 @@ public sealed class LockCleanupTests : IDisposable
             var row = await db.AuditLogReadModels.IgnoreQueryFilters()
                 .SingleAsync(a => a.AggregateId == warrantId && a.EventType == "SystemLockExpired");
             Assert.Equal(agency, row.AgencyId);
+        }
+    }
+
+    [Fact]
+    public async Task ReleaseExpiredLocks_FieldContacts_AuditInTheirAgencysTrailOnly()
+    {
+        // As a warrant's: a field contact is its agency's record alone (roadmap 1.17, D2).
+        var agency = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        Guid expiredId, liveId;
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var place = new LocationFactory().Create(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
+            db.Locations.Add(place);
+            var expired = TestFieldContacts.New(_jurisdictionId, agency, place.Id, userId, TestFieldContacts.Unidentified(30, 40));
+            var live = TestFieldContacts.New(_jurisdictionId, agency, place.Id, userId, TestFieldContacts.Unidentified(30, 40));
+            db.FieldContacts.AddRange(expired, live);
+            await db.SaveChangesAsync();
+            (expiredId, liveId) = (expired.Id, live.Id);
+            foreach (var (id, lockedAt) in new[] { (expiredId, DateTime.UtcNow.AddHours(-2)), (liveId, DateTime.UtcNow) })
+                await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.LockedByUserId, userId).SetProperty(c => c.LockedAtUtc, lockedAt));
+        }
+
+        await _provider.GetRequiredService<LockCleanupService>()
+            .ReleaseExpiredLocksAsync(CancellationToken.None);
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var holders = await db.FieldContacts.IgnoreQueryFilters().ToDictionaryAsync(c => c.Id, c => c.LockedByUserId);
+            Assert.Null(holders[expiredId]);
+            Assert.Equal(userId, holders[liveId]);
+            var row = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.EventType == "SystemLockExpired");
+            Assert.Equal((expiredId, agency, "FieldContact"), (row.AggregateId, row.AgencyId!.Value, row.RecordType));
         }
     }
 

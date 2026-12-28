@@ -1,3 +1,5 @@
+using Modules.Records.Domain.FieldContacts;
+
 namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
@@ -57,6 +59,26 @@ public interface IUserOrganization
     /// default.
     /// </summary>
     bool ScopesByUnit(Guid agencyId) => false;
+
+    /// <summary>
+    /// True when the agency's <c>NondisclosureAccess</c> setting is <c>PermissionOnly</c>, so a record under an order of
+    /// nondisclosure is for holders of <c>restricted.nondisclosure</c> alone (roadmap 1.20; 3.3 D15); false at its default,
+    /// <c>AllReaders</c>. Cached with the structure, and dropped when the setting changes. An implementation that does not
+    /// answer closes such a record rather than opening it.
+    /// </summary>
+    bool NondisclosureByPermissionOnly(Guid agencyId) => true;
+
+    /// <summary>
+    /// How long the agency keeps its field contacts, and in which time zone it counts the days (roadmap 1.17, D19). Cached with the
+    /// structure, and dropped when a period changes. Null where it is not known: an implementation that does not answer has contacts
+    /// past their period rather than kept past it.
+    /// </summary>
+    FieldContactRetention? FieldContactRetention(Guid agencyId) => null;
+
+    /// <summary>
+    /// When the agency's field contacts pass their period, now: worked out on each call, never kept, so a contact expires with its day.
+    /// </summary>
+    FieldContactCutoffs FieldContactCutoffs(Guid agencyId) => Domain.FieldContacts.FieldContactCutoffs.Unknown;
 
     /// <summary>Forgets the cached structure of <paramref name="agencyId"/>, after a unit or assignment changed.</summary>
     void Invalidate(Guid agencyId);

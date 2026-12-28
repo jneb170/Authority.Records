@@ -4,14 +4,14 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Domain.Entities;
 
 /// <summary>
-/// The restrictions an incident, arrest or citation carries now (roadmap 1.3, D11): one row per restricted record, none
+/// The restrictions an incident, arrest, citation or field contact carries now (roadmap 1.3, D11): one row per restricted record, none
 /// for a record without restrictions. Written by the persistence layer in the transaction of the save that changed
 /// them (D14), and read by the visibility rule with a correlated <c>EXISTS</c>, so the aggregates, their read models and
 /// every child reached through them are hidden alike without each copy carrying the flags.
 /// </summary>
 public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
 {
-    /// <summary>The record's id: an incident, arrest or citation id (ids are unique across types).</summary>
+    /// <summary>The record's id: an incident, arrest, citation or field contact id (ids are unique across types).</summary>
     public Guid RecordId { get; private set; }
 
     public Guid JurisdictionId { get; private set; }
@@ -26,6 +26,33 @@ public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
     public DateTime ChangedAtUtc { get; private set; }
 
     private RestrictedRecord() { } // EF
+
+    /// <summary>
+    /// A record held for a court order that carries nothing else (roadmap 1.20, D29): of any type an order can name, a case and
+    /// a name record included. A case can carry no other mark, a name record only <see cref="NameStillClosed"/>'s.
+    /// </summary>
+    /// <param name="agencyId">The record's own agency. A name record is the jurisdiction's, and hidden from every agency, whichever entered it.</param>
+    public static RestrictedRecord HeldForCourtOrder(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, DateTime nowUtc)
+    {
+        if (!CourtOrders.RecordTypes.Contains(recordType))
+            throw new ArgumentException($"Not a type of record an order can name: {recordType}.", nameof(recordType));
+        return new RestrictedRecord
+        {
+            RecordId = recordId, JurisdictionId = jurisdictionId, AgencyId = agencyId, RecordType = recordType,
+            Restrictions = (int)RecordRestrictions.HeldForCourtOrder, ChangedAtUtc = nowUtc,
+        };
+    }
+
+    /// <summary>
+    /// A name record that a field contact closed (roadmap 1.3, D15) which was disposed of since (roadmap 1.17, D20): the mark closes it as the contact
+    /// did, for good, and as with the contact a live record that does not close the name opens it. It says for whom the name is closed, and not by what.
+    /// </summary>
+    /// <param name="agencyId">The agency whose contact it was. The name is closed to every agency's users who do not qualify, as it was.</param>
+    public static RestrictedRecord NameStillClosed(Guid nameId, Guid jurisdictionId, Guid agencyId, RecordRestrictions restrictions, DateTime nowUtc) => new()
+    {
+        RecordId = nameId, JurisdictionId = jurisdictionId, AgencyId = agencyId, RecordType = CourtOrders.NameRecord,
+        Restrictions = (int)restrictions, ChangedAtUtc = nowUtc,
+    };
 
     public RestrictedRecord(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, RecordRestrictions restrictions, DateTime nowUtc)
     {

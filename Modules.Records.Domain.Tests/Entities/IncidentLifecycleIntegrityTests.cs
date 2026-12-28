@@ -33,7 +33,8 @@ public sealed class IncidentLifecycleIntegrityTests
         Assert.Equal(
             [IncidentReportRequirements.OccurredOn, IncidentReportRequirements.Location, IncidentReportRequirements.Narrative],
             IncidentReportRequirements.Default);
-        Assert.Equal("OccurredOn,Location,Narrative", IncidentReportRequirements.DefaultValue);
+        Assert.Equal(IncidentReportRequirements.Default, IncidentReportRequirements.DefaultFor(StateProfile.FromConfigValue("OK")));
+        Assert.Equal([.. IncidentReportRequirements.Default, IncidentReportRequirements.FamilyViolence], IncidentReportRequirements.DefaultFor(StateProfile.Texas));
     }
 
     [Fact]
@@ -99,7 +100,8 @@ public sealed class IncidentLifecycleIntegrityTests
     [InlineData("Offense")]
     public void FromSetting_falls_back_to_the_default(string? value)
     {
-        Assert.Equal(IncidentReportRequirements.Default, IncidentReportRequirements.FromSetting(value));
+        Assert.Equal(IncidentReportRequirements.DefaultFor(StateProfile.Texas), IncidentReportRequirements.FromSetting(value, StateProfile.Texas));
+        Assert.Equal(IncidentReportRequirements.Default, IncidentReportRequirements.FromSetting(value, StateProfile.FromConfigValue("OK")));
     }
 
     // ---- Narratives by status ----

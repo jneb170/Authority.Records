@@ -9,6 +9,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.Search;
 
@@ -37,7 +38,7 @@ public sealed class SearchAllBudgetTests : MasterIndexHarness
     private async Task LocationAsync(string street)
     {
         await using var db = CreateDb();
-        db.Locations.Add(new Location(JurisdictionId, street, "Plano", streetNumber: "10"));
+        db.Locations.Add(new LocationFactory().Create(JurisdictionId, street, "Plano", streetNumber: "10"));
         await db.SaveChangesAsync();
     }
 
@@ -82,7 +83,7 @@ public sealed class SearchAllBudgetTests : MasterIndexHarness
     public async Task A_rebuild_that_begins_while_the_groups_are_read_fails_the_search()
     {
         await LocationAsync("Midway Rd");
-        // A rebuild starts (and here ends at once) while the location group is read: its tables may have been empty.
+        // A rebuild starts (and here ends at once) while the location group is read: rows it was about to add may have been missing.
         _hook.Before("\"LocationReadModels\"", (_, _) =>
         {
             RebuildReadModelsHandler.Begin(JurisdictionId).Dispose();

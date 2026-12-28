@@ -41,6 +41,34 @@ export function linkRefusal(incident: Incident, noun: 'arrest' | 'citation'): st
   return undefined;
 }
 
+/** What starts an arrest or a citation from this report while its list is folded away; none where one cannot be added. */
+export function addLinkedRecord(
+  incident: Incident,
+  user: CurrentUser,
+  records: 'arrests' | 'citations',
+): { link: ReactNode } | undefined {
+  const arrest = records === 'arrests';
+  const mayWrite = hasPermission(user, arrest ? Permissions.arrestWrite : Permissions.citationWrite);
+  if (!mayWrite || incident.isDeleted || linkRefusal(incident, arrest ? 'arrest' : 'citation')) return undefined;
+  return { link: arrest ? <AddArrest incidentId={incident.id} /> : <AddCitation incidentId={incident.id} /> };
+}
+
+/** A new arrest from this report (/app/arrests/new?incident=, #311) starts with it as the primary incident and comes back. */
+const AddArrest = ({ incidentId }: { incidentId: string }) => (
+  <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incidentId }}>
+    <Plus aria-hidden="true" />
+    Add arrest
+  </Link>
+);
+
+/** A new citation from this report (/app/citations/new?incident=) is linked to it, as the arrests' Add is. */
+const AddCitation = ({ incidentId }: { incidentId: string }) => (
+  <Link className={styles.secondaryLink} to="/citations/new" search={{ incident: incidentId }}>
+    <Plus aria-hidden="true" />
+    Add citation
+  </Link>
+);
+
 interface SectionProps {
   incident: Incident;
   user: CurrentUser;
@@ -132,7 +160,7 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
   );
   const clock = settings.timeDisplayFormat;
   const columns: DataColumn<LinkedArrest>[] = [
-    { id: 'number', header: 'Arrest number', isRowHeader: true, phone: 'title', cell: (a) => a.arrestNum },
+    { id: 'number', header: 'Arrest number', width: 10, isRowHeader: true, phone: 'title', cell: (a) => a.arrestNum },
     {
       id: 'suspect',
       header: 'Suspect',
@@ -143,10 +171,11 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
     {
       id: 'arrestedAt',
       header: 'Arrested',
+      width: 11.5,
       cell: (a) => formatWallClock(a.arrestedAt, a.arrestedAtZone, clock, a.arrestedAtTimeUnknown),
     },
     { id: 'status', header: 'Status', phone: 'badge', cell: (a) => <StatusBadge status={a.status} /> },
-    { id: 'lock', header: 'Lock', cell: lockCell(user, names) },
+    { id: 'lock', header: 'Lock', width: 5.5, cell: lockCell(user, names) },
   ];
   const refusal = linkRefusal(incident, 'arrest');
   const add =
@@ -154,14 +183,9 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
       refusal ? (
         <p className={styles.muted}>{refusal}</p>
       ) : (
-        // A new arrest from this report (/app/arrests/new?incident=, #311) starts with it as the primary incident
-        // and comes back here.
         <>
           <LinkedRecordsNote className={styles.muted} />
-          <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
-            <Plus aria-hidden="true" />
-            Add arrest
-          </Link>
+          <AddArrest incidentId={incident.id} />
         </>
       )
     ) : null;
@@ -196,7 +220,14 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
   );
   const clock = settings.timeDisplayFormat;
   const columns: DataColumn<LinkedCitation>[] = [
-    { id: 'number', header: 'Citation number', isRowHeader: true, phone: 'title', cell: (c) => c.citationNum },
+    {
+      id: 'number',
+      header: 'Citation number',
+      width: 10,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (c) => c.citationNum,
+    },
     {
       id: 'defendant',
       header: 'Defendant',
@@ -205,6 +236,7 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
     {
       id: 'issueDate',
       header: 'Issued on',
+      width: 11.5,
       cell: (c) => formatWallClock(c.issueDate, c.issuedAtZone, clock, c.issuedAtTimeUnknown),
     },
     {
@@ -213,7 +245,7 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       phone: 'badge',
       cell: (c) => (c.isIssued ? 'Issued' : 'Not yet issued'),
     },
-    { id: 'lock', header: 'Lock', cell: lockCell(user, names) },
+    { id: 'lock', header: 'Lock', width: 5.5, cell: lockCell(user, names) },
   ];
   const refusal = linkRefusal(incident, 'citation');
   const add =
@@ -221,14 +253,9 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       refusal ? (
         <p className={styles.muted}>{refusal}</p>
       ) : (
-        // A new citation from this report (/app/citations/new?incident=) is linked to it, as the arrests' Add is
-        // (classic retirement A1: the classic create form is gone).
         <>
           <LinkedRecordsNote className={styles.muted} />
-          <Link className={styles.secondaryLink} to="/citations/new" search={{ incident: incident.id }}>
-            <Plus aria-hidden="true" />
-            Add citation
-          </Link>
+          <AddCitation incidentId={incident.id} />
         </>
       )
     ) : null;

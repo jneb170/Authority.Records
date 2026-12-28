@@ -71,7 +71,7 @@ change later; none is a domain rule.
 | Demo visitor sign-in | The shell's "Explore the live demo" posts the existing Razor Pages demo handler (`/Account/Login?handler=Demo&returnUrl=/app/`) with the antiforgery token | Reuses the reviewed per-visitor account flow; no new authentication endpoint |
 | Second-factor enrolment | Stays on the Razor page `/account/mfa`; the shell links there on `mfa-required` | Enrolment is a security flow with QR codes and recovery codes; it moves later, not in the shell |
 | Reference screens | The incident list and the incident editor (fields, location, occurred-on, lock) in React at `/app/incidents` | They exercise every shared component; the Blazor incident pages stay the primary ones until incidents move (sprint rule: changes to existing pages stay in Blazor) |
-| How Blazor users reach `/app` | One "New interface (preview)" link in the Blazor navigation; new-module links point into `/app/...` as those screens land | The only Blazor change the shell makes |
+| How Blazor users reach `/app` | At first one "New interface (preview)" link in the Blazor navigation; since December 2026 the pages the host still serves draw the app's own menu and header ([Layout and navigation](#layout-and-navigation)) | So opening one does not look like leaving the app |
 | Theme direction | Three prototypes; the shell continues with the recommended one; the owner may switch at a checkpoint, which is a token-file change | See [Theme prototypes](#theme-prototypes) |
 
 ## Layout of `web/`
@@ -166,11 +166,15 @@ web/
 
 All of it goes through the existing API and pages; the shell adds no authentication rule.
 
+- **The notice** (roadmap 1.5 PR 4, CJIS AC-8): the anonymous `GET /api/v1/auth/options` gives its text, its version and
+  whether a tick is asked for. No field or button shows before it, a failed read offers "Try again", and both the password
+  and the demo sign-in send the version shown. `notice-not-acknowledged` (the text changed since) reads it again.
 - **Password**: `GET /api/v1/auth/antiforgery`, then `POST /api/v1/auth/sign-in` with the
   token. `second-factor-required` moves to the code step; `signed-in` stores the returned
   user in the session query and goes to the return path.
 - **Second factor**: `POST /api/v1/auth/sign-in/mfa` with an authenticator code or, behind
-  "Use a recovery code", a recovery code. Wording as on the Razor page.
+  "Use a recovery code", a recovery code. Wording as on the Razor page. A code works once (roadmap 1.5 PR 5a), so the
+  same one is refused at the next sign-in or unlock.
 - **Must enrol** (`403 mfa-required` at sign-in, which leaves no session): the screen
   explains and links to `/account/login?returnUrl=%2Fapp%2F`. The user signs in there
   again, `MfaEnforcementMiddleware` sends `/app/` to enrolment with that return URL, and
@@ -186,8 +190,15 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   failure renders the Razor sign-in page with its message. Since Brief F of
   `Documents/ui-demo-plan-2026-11.md`, the classic sign-in page's own demo button lands in
   the app too: on `/app/`, or on the page its `returnUrl` names when that is a local,
-  percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`).
-- **About this demo** (roadmap 0.1): `/app/about` is a public page, like sign-in, that says the data is fictional, lists what the demo shows and how to explore it, and links the architecture, roadmap and deployment code. Sign-in links to it beside the demo button. Shown only where the demo sign-in is on (anonymous `GET /api/v1/auth/options`); elsewhere the address is not found.
+  percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`). Both forms also send the role chosen
+  (`DemoRole`): [As built: the demo's role](#as-built-the-demos-role).
+- **The first page** (`/account/login`, with the project panel): the notice, one line on the app and the demo button, all
+  in view on a phone; then a picture of one report at a desk and on a phone, what to look for, and the sign-in card, which
+  the bar's "Sign in" link opens on; after a refused sign-in the card comes first, with the reason. The bar's links are the
+  place for further public pages. The mark, type and colours are this app's, set for every sign-in page in `wwwroot/css/app.css` (`.ar-auth-body`). The pictures are
+  in `wwwroot/images/first-page/`, retaken with `scripts/demo-browser/first-page-pictures.js` when the report's page changes.
+- **About this demo** (roadmap 0.1): `/app/about` is a public page, like sign-in, that says the data is fictional, lists what the demo shows and how to explore it, and, where the server's `About` settings name them, who built it (`builtBy` of the same options). It links to no code. Sign-in links to it beside the demo button. Shown only where the demo sign-in is on (anonymous `GET /api/v1/auth/options`); elsewhere the address is not found.
+- **Features page**: `/app/features` (`web/src/features/features-page/`) is public like About and shown only where it is. It says what the app does, with pictures of the seeded demo and links to the records that show it: a signed-out visitor who follows one signs in and lands on that record. The first page's bar, About and Home link to it. It claims only what the demo does today, so a PR that changes a screen, a record or a default role it names corrects its text, and its pictures are retaken with `scripts/demo-browser/features-pictures.js`.
 - **Token handling**: the antiforgery token is held in memory only, fetched again after
   sign-in, sign-out and any `antiforgery` 400. Before replaying a request after such a
   400, the client re-reads `/me`: it retries once only if the `userId` is unchanged;
@@ -229,9 +240,11 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   sign-in screen. The header's "Sign out" first lets a screen holding unsaved input ask in its own words, while the
   session is still open (`signOutAskingFirst`, `web/src/auth/session.ts`); Cancel keeps the page and the session. Once
   the session has ended (the lock screen's "Sign out", another tab, expiry, the absolute end) sign-in shows without a
-  screen's prompt (`showSignIn`): nothing can be saved, and the prompt would keep the page on show. Another user signed
-  in (news from another tab naming another user, or the session query's `/auth/me` naming someone else) loads `/app/`
-  afresh the same way, with no "Leave site?", the page hidden first and its title the app's
+  screen's prompt (`showSignIn`): nothing can be saved, and the prompt would keep the page on show. A session that ended by
+  itself comes back to the page after sign-in (from the home page, to the starting screen); one somebody signed out of does not, so the next person starts on their own
+  starting screen (3.11 PR 11). Another user signed
+  in (news from another tab naming another user, or the session query's `/auth/me` naming someone else) loads
+  `/app/start` afresh the same way, with no "Leave site?", the page hidden first and its title the app's
   (`startAfreshForAnotherUser`), as the lock leaves for `/account/unlock`. The lock's and the replay guard's same-user
   check (`sameUserStillSignedIn`) shows sign-in instead (`showSignIn`).
 - **Multi-agency users** (classic B0, `classic-B0-active-agency.md`): the API acts in the
@@ -240,7 +253,7 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   page loaded for in `X-Active-Agency` on every request. The header shows the agency's name;
   for a user of several agencies it is a select (`AgencySwitcher.tsx`) that, after a
   confirmation, sends `PUT /api/v1/auth/active-agency`, clears the query cache, tells the other
-  tabs (`agency-changed` on the session channel) and loads `/app/` afresh (D16). It is disabled,
+  tabs (`agency-changed` on the session channel) and loads the user's start, `/app/start`, afresh (D16). It is disabled,
   with the reason beside it, while the tab edits under a record lock or holds typed input. A tab
   that learns the session moved (the broadcast, a 409 `agency-changed`, or `/auth/me` naming
   another agency) restarts when idle; when editing it keeps the work under a blocking notice
@@ -262,12 +275,23 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   screen that focuses a notice itself claims focus (`claimFocus`); `document.title` is
   "{Page} — Authority Records".
 - Header: agency, user and role, theme (light, dark, system) and density (comfortable,
-  compact) controls, sign-out. Theme and density are per-browser preferences in
-  `localStorage` (they hold no record data).
-- Primary navigation (`<nav aria-label="Primary">`), the same entries and permissions as
-  `NavMenu.razor`. Entries without a React screen are plain links to the Blazor page
-  (full page load, same cookie); they move into the app as screens land. Collapses to a
+  compact) controls, sign-out. Theme and density are this device's choice, else the user's default from the server,
+  both kept in `localStorage` (they hold no record data; `Documents/specs/3.11-customization-layers.md`, "As built: PR 8").
+- Primary navigation (`<nav aria-label="Primary">`), declared once in
+  `web/src/layout/navigation.tsx`. Entries without a React screen are plain links to the page the host
+  still serves (full page load, same cookie); they move into the app as screens land. Collapses to a
   drawer on phone width.
+- The menu's entries stand in groups of like kind: Daily work, Indexes, Investigations, Records, Reports,
+  Administration (in three parts: People and access, Lists and templates, System) and Personal; a Super user's own
+  pages are a group too. Each person sees only what their role can open, and a group with nothing in it is left out.
+  A group's heading folds it. Administration starts folded, except for somebody with no other work in the menu; what a
+  person folds or opens is kept for them on the device (`layout/menuFolds.ts`), in `localStorage` as the theme is. A
+  folded group still shows the entry of the page that is open, and beside its heading how much waits in the entries it
+  hides (Incoming review, Interfaces).
+- The host draws the same menu and header around the pages it still serves (`NavMenu.razor`, `MainLayout.razor`), so
+  opening one does not look like leaving the app: the entries come from `Modules.Records.UI/Shared/menu.json` and the
+  colours from `wwwroot/css/tokens.css`, both written from `web/` by `npm run menu`, and `hostFrame.test.tsx` fails when
+  either is behind. Both menus start with the page's own entry in view, and fold the same groups (`js/menu.js`).
 - A demo banner (`role="status"`) for demo users, as in Blazor.
 
 ## Shared components
@@ -279,7 +303,7 @@ check.
 |---|---|
 | `TextField`, `TextAreaField`, `SelectField`, `PicklistField`, `DateTimeField`, `CheckboxField` | Label bound to the control, required marker hidden from screen readers and spelled out, description and error tied by `aria-describedby`, `aria-invalid`. Registered with React Hook Form through one `FormField` wrapper |
 | `Form` | Error summary (`role="alert"`) listing every error as a link to its field; on a failed submit focus moves to the summary (an improvement on Blazor, which does not move focus) |
-| `DataTable` | React Aria table: caption, `aria-sort` headers with real buttons, keyboard row navigation, a row link, a stacked card layout on phone width that keeps every label |
+| `DataTable` | React Aria table: caption, `aria-sort` headers with real buttons, keyboard row navigation, a row link, a stacked card layout that keeps every label when the list's own width has no room for its columns (1.23 PR 5) |
 | `Pager` | `nav` with "Previous page", "Next page", rows-per-page, a polite live range; page, page size and sort in the URL |
 | `StatusMessage` | `role="alert"`/`assertive` for errors, `role="status"`/`polite` otherwise, dismissible, never auto-hides |
 | `ProblemMessage` | Renders a problem-details error by its `code` (not its status), with the trace id for `server-error` |
@@ -313,6 +337,10 @@ longer takes `type="datetime-local"`.
   A date still half typed when a form is saved from the keyboard (the browser fires no change for it) reads blank with
   `validity.badInput` on the date part, which carries the field's id: the citation editor checks it at save, as it does
   for its date-only fields.
+- The zone's short name stands beside the time ("CST", "CDT"; "CDT/CST" in the hour a clock change repeats), for the
+  date entered, else today (`zoneAbbreviationFor`, `time/zonedTime.ts`), and is read with the time part. No field
+  carries a sentence naming the zone; a note names one only when a stored time was recorded in another zone (a
+  citation issued on another agency's clock).
 - The time part keeps the text keyboard on a phone or tablet, on purpose: `14:30` and `2:30p` need `:` and a letter.
 - The field's `id` (the error summary's link and React Hook Form's focus) is the date part's. Tests set and read the
   field with `web/src/test/dateTime.ts` (Vitest) and `fillDateTime` (`web/e2e/helpers.ts`).
@@ -360,9 +388,8 @@ no longer stands under the field on every visit. Every shared field takes it as 
 - **Which note goes where.** `description` stays visible for what the user must see while entering: an error or a load
   failure, a refusal or what the user's role cannot do, a warning or caution (legal, privacy, the audit trail, a record
   that cannot be changed afterwards, what a change overwrites, officer safety), the record's state or a live preview or
-  count, the time zone a time is entered in, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
-  explains what a field is for or how it is used is `help`. A note that held both was split (a zone kept visible, the
-  explanation moved; "Optional." kept, the rest moved). An example moved into the `placeholder` where the box is always
+  count, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
+  explains what a field is for or how it is used is `help`. A note that held both was split ("Optional." kept, the rest moved). An example moved into the `placeholder` where the box is always
   editable (a search box, a dialog, the agency setup): the name pickers ("Doe or Doe, J"), the location, incident,
   business and picklist searches, the charge picker ("Words, a statute or a code"), the time zone id, the agency name.
   On a record form, which is also its read view, an example stays in the help, so an empty read-only box shows no
@@ -373,6 +400,33 @@ no longer stands under the field on every visit. Every shared field takes it as 
 - Tests: `InfoTip.test.tsx` (read with the field, opened by a press and by the keyboard, Escape returns focus, a
   select's and a combo box's list untouched, the checkbox, date-time and file fields, axe, never the focused invalid
   field).
+
+### As built: the value look (entered data stands out)
+
+On every record screen, what somebody typed or chose is the heaviest text, and the app's own words step back, so a
+reader finds the record's facts without reading the prompts round them.
+
+- **Tokens** (`theme/tokens.css`): `--color-value`, the strongest text colour of each direction and theme, with
+  `--value-weight` (600; 700 in the Field direction) and `--value-prose-weight` for long typed text (500; 400 in
+  Field). `tokens.test.ts` holds the value colour to at least the body text's contrast on every surface.
+- **Shared fields** (`components/fields.module.css`, `ChoiceField.module.css`): a control's text, a selected option,
+  a ticked checkbox and a chosen file take the value look; a placeholder is muted and italic; an unchosen select, an
+  empty date box and a read-only field showing a stand-in are muted.
+- **Read views** (`theme/global.css`): `dt` is muted, `dd` takes the value look. Screens write `<Dd>`
+  (`components/Value.tsx`), which marks a stand-in ("Not recorded", "—", "[Withheld]", `isStandIn`'s list) so the
+  app's word for "nothing here" or "not shown to you" never looks like something a person entered; `<StandIn>` does
+  the same outside a list. "None" and "Unknown" are not in the list, because an officer can choose them: the screen
+  marks them where it writes them for an empty value (`<Dd standIn>`), as it does a sentence of its own (a refusal, a
+  "Withheld: …" with its reason). A rule or a law stated in full reads as plain text at full strength.
+- **A muted class on a value** loses to the value look only through its own `dd.` rule: `dd.mono:not([data-stand-in])`
+  in the four sheets whose monospace is muted for lists, so a plate, VIN or serial number reads as an entry.
+- **A time still on another zone's clock** (the agency's zone changed since) shows the zone it was recorded in, beside
+  the time and in a note, until it is changed (`DateTimeField`'s `recordedIn`, `otherZoneLabel`).
+- **Notes** were cut to what must stay in sight (errors, warnings, legal cautions, state) in a few words; the rest
+  moved behind the (i) or into a placeholder ("Next number if blank"). A record's page title no longer shows a
+  loading message as its headline.
+- Tests: `theme/valueLook.test.tsx` (no bare `<dd>`, the rules, no muted class on a value, the vocabulary, the marking), `tokens.test.ts`,
+  `DateTimeField.test.tsx`, `zonedTime.test.ts`.
 
 ## Server data and record locks
 
@@ -440,8 +494,8 @@ crawl per page.
 ## Keyboard shortcuts
 
 The four hotkeys (New `Alt+N`, Modify `F2`, Save `Alt+S`, Release `Escape` by default)
-work in the shell the same way, read from the jurisdiction's bindings in
-`/agency/settings` (they are per jurisdiction, `HotkeyConfigService`), and are listed in a
+work in the shell the same way, read from the bindings in `/agency/settings` (the person's own, else
+their agency's, its region's or the product's: roadmaps 5.3 and 3.11), and are listed in a
 shortcut panel.
 
 The command palette (roadmap 2.5) opens on `Ctrl+K`, or `Cmd+K` on a Mac, and is listed on the header's "Go to…" button. It
@@ -475,7 +529,7 @@ session:
 - **`GET /api/v1/agency/settings`**: the signed-in user's agency's name, IANA time zone,
   state, time display format, how ambiguous and non-existent local times are handled
   (`AmbiguousLocalTime`, `NonexistentLocalTime`), the record and narrative lock timeouts,
-  the incident required fields, and the jurisdiction's hotkey bindings, each with its code
+  the incident required fields, and the hotkey bindings, each with its code
   default when unset. One read the other tracks extend with their modules' settings,
   instead of growing `/auth/me`. Signed in, no permission beyond that (the pages read the
   same values for any signed-in user); tenant from the principal.
@@ -516,3 +570,112 @@ session:
 Moving name search (the next item), offline entry (3.10), saved views,
 autosaved drafts, enrolment and password change in React, a SignalR hub, per-agency client
 credentials, and removing any Blazor page.
+
+## As built: the demo's role
+
+A visitor chooses who they are when they enter the public demo, and can change it from the banner (roadmap 0.1), so they see
+how the menus, actions and records differ by role. The server decides everything; the two sign-in screens and the shell only ask.
+
+**The roles.** `Modules.Records.UI/Demo/DemoVisitorRoles.cs` is a closed list of three, and a request names a key of it, never a
+role of the product:
+
+| Key | Shown as | The account holds |
+|---|---|---|
+| `supervisor` (chosen unless another is) | Supervisor | what the demo account holds: Supervisor and InvestigationsSupervisor |
+| `patrol` | Patrol officer | Officer |
+| `records` | Records clerk | Records |
+
+Each has exactly what its role has in the product, as the demo agency configures it. The supervisor's and the clerk's lines say that
+the guided tour is included: it is offered to a visitor who may open every stop, and an officer has no Incoming review. No key leads to an administrator's role. A
+missing or empty key is the supervisor, as before there was a choice, so scripts and the deploy's visitor check are unchanged;
+anything else is refused.
+
+**One stay, one account for each role.** `DemoVisitorAccounts` makes the account on first use. A stay's accounts share the number and
+the random token in their user names (`visitor-{number}-{token}[-patrol|-records]@…`, `DemoVisit`), which the server makes and reads
+from the stored account, never from a request. The user name is unique, so a stay cannot get two accounts for a role. What the
+visitor did in a role stays under that account's name, so changing back finds it. No migration.
+
+**Entering** is the demo button's form post, with `DemoRole`. **Changing** is `PUT /api/v1/auth/demo-role` (`{"role": key}`,
+`Api/DemoRoleApi.cs`); both go through `Demo/DemoEntry.cs`, the one place that signs a visitor in without a password. A change of role
+is a new session: the one held ends, the new one ends when that one would have (12 hours after the visitor came in), and the audit has
+a row for each that says the visitor changed role. A request still on its way with the cookie of the one that ended is refused without
+deleting the browser's cookie (`SessionEndReasons.DemoRoleChanged`), which is the new session's by then. For the same reason a demo
+visitor's cookie is never issued again, as other users' are by the check of the account each minute
+(`ActiveUserSecurityStampValidator`): a late answer would put the old one back. The refusals are rows too, counted by the sign-in limit (`SignInThrottle`).
+
+- Anybody but a demo visitor gets 404, and so does everyone where the choice is not offered.
+- A role not on the list: 400. The page is shown again with a message, on the way in.
+- The hour's visitor accounts used up (`Demo:Visitors:MaxNewAccountsPerHour`): 429 `demo-limit`, and the visitor keeps the role they
+  have. On the way in, a supervisor still gets the shared demo account, as before; the other two are refused with a message, never
+  handed another role.
+- The stay's account for that role is being made by another request, or was deactivated or locked: 409 `demo-role-unavailable`.
+
+**Where it is offered** (`DemoRoleChoice`): the demo is on, visitors get accounts of their own (`Demo:Visitors:Enabled`), and the demo
+button signs in to the seeded demo account. Where an administrator pointed it at another account (`Demo:LoginEmail`), visitors are what
+that account is, with no choice. `GET /api/v1/auth/options` lists the roles (`demoRoles`, empty where there is no choice) and
+`/auth/me` names the visitor's (`demoRole`).
+
+**The limits are the same for all three.** Each account has the visitor's create quota (its own, as a new visit has) and write size,
+counts toward the hour's cap and the quota all visitors share, is deleted with the others after its retention, and cannot change its password or
+address. The Records role holds the court order register's permissions, which a visitor could not reach before, so every change of a
+court order is refused to a visitor in any role (`court-order.demo`, `CourtOrderRules.ChangesCourtOrder`): visitors share the demo's
+records, and an order can close or remove them for everybody.
+
+**In the app** (`web/src/layout/DemoBanner.tsx`, `web/src/auth/demoRole.ts`): the banner names the role and opens "Switch role". The
+button is disabled, with the reason beside it, while the page holds an edit, typed input or something shown only once. After the
+server agrees, the page tells the other tabs (another user is signed in, so they start afresh), hides itself, clears the cache and loads the same
+address when the other role's menu has its entry, otherwise that role's starting screen. The page still open ignores what the last
+user's requests are answered meanwhile (`sessionEvents.announceChangedUser`). The administration pages the host serves show the
+banner without the button.
+
+Tests: `Modules.Records.UI.Tests/Demo/DemoRoleTests.cs`, `DemoVisitorAccountsTests`, `DemoRateLimitBehaviorTests` (court orders),
+`web/src/layout/DemoBanner.test.tsx`, `web/e2e/demo-role.spec.ts`.
+
+## As built: the demo's visits
+
+Who has tried the public demo, for the installation's operator: whether anybody does, and how (roadmap 0.1; the owner's decisions are in
+[`rulings/0.1.md`](../rulings/0.1.md)). An agency's own installation records nothing: only the demo's entry (`Demo/DemoEntry.cs`) does.
+
+**What is kept.** One row for each visit (`RecordedDemoVisit`, table `DemoVisits`): when the visitor came in, the latest sign of them, the
+roles they took, the address they came from, and the city, region and country that address is roughly in. A change of role stays one visit.
+Never what a visitor opened, and nothing the browser is asked for. A row is deleted after a year (`RecordedDemoVisit.KeptFor`).
+
+**Where.** In the accounts database (`authority_auth`), because a reset of the demo sets the records database aside, the audit log with
+it, and because a visitor's account and sessions are removed after two weeks. Restoring that database from a snapshot takes the list back
+with it, and the copy a deploy makes of it (`authority_auth_predeploy`) keeps its entries, a year old or not, until the next deploy replaces it.
+
+**The address** is the connection's as the server sees it (`UiAuditOrigin.AddressOf`, the audit log's own). Behind Caddy that is the last
+entry of `X-Forwarded-For`, which Caddy writes itself, replacing what a visitor sent. An address that is not one of the public internet's
+(`PublicAddresses`) is kept, and has no place.
+
+**The place** is found on this server, never by asking another one about a visitor. `IpPlaceDatabase` fetches DB-IP's free "IP to City
+Lite" file (about 60 MB, 120 MB unpacked, no account) from `download.db-ip.com` when a visit from a public address first waits for it, into
+`Demo:Visits:PlacesPath` (the system's temporary folder unless set, so in a container it is fetched again after each deploy), and again when a new
+month begins. It sends the month and nothing else. `Demo:Visits:FindPlaces` = `false`
+switches it off. A place is a guess: a phone or a VPN can show another city.
+
+**A visitor does not wait for a place, and a failure stops nobody.** One row is written after the sign-in; if it cannot be, the log names the
+kind of error, without the address, and the visitor comes in all the same. At most 300 visits an hour are recorded
+(`DemoVisitLog.MostInAnHour`), and 30 of them from one address (`MostFromOneAddressInAnHour`), counted one visitor at a time, so a machine pressing the button neither fills the
+list nor keeps the people of that hour out of it; many machines together could. An IPv6 address counts as its /64. Only coming in adds an entry: a
+change of role adds none, so somebody whose visit was not recorded stays unrecorded. `DemoVisitUpkeep` does the rest every minute: how long each visit has lasted, copied from its session; the places of the new ones; and once a day the rows past their year. Until the file is there, places wait.
+
+**Who sees it.** `/app/demo-visits` ("Demo visits", System; `features/installation/DemoVisitsScreen.tsx`) from
+`GET /api/v1/installation/demo-visits`, with `super.audit-read`, which only Super holds: no role of an agency, so no visitor. The menu
+has it, and the page exists, only where the demo is offered. Where it no longer is, the visits stay until their year is up, unseen in the menu; the
+request still answers Super. No address of a visit is in the audit log's account changes (`AccountChangeReader`
+leaves the table out) or in the application's log. The demo agency's audit log has the address of each sign-in, as it had before (roadmap 1.4),
+for the holders of `audit.read` until the next reset; no role a visitor takes holds it.
+
+**The project's own checks** (after a deploy and a reset, and on demand) come in by the same button. `scripts/demo-browser/lib.js` sends
+the cookie `ar-demo-check`, and those visits are listed apart and left out of the count. Anybody can send it, which hides them among the checks and does nothing else.
+
+**Not recorded:** somebody who types the demo account's address and password on the sign-in form instead of using the button. Where the button
+leads to another account (`Demo:LoginEmail`), the role is still written as "Supervisor", the demo's name for the button's own.
+
+## As built: the Help page
+
+`/app/help` (`web/src/features/help/`), a menu entry under Personal for anybody signed in (roadmap 1.6, control SA-5).
+It shows the guides listed in `guides.ts`, one file each; there are guides for officers (`officerGuide.ts`), records
+clerks (`clerkGuide.ts`) and administrators (`administratorGuide.ts`). A step marks a screen label with `**…**`, shown in bold: check those
+when a screen changes. The page asks the server for nothing and shows no agency's data.

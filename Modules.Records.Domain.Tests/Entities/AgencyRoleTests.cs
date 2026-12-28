@@ -421,6 +421,100 @@ public sealed class AgencyRoleTests
     }
 
     [Fact]
+    public void What_a_change_without_an_editor_takes_from_the_default_counts_as_seen_and_what_the_role_never_held_does_not()
+    {
+        // Roadmap 1.3R, R9: an import. The role followed its default, which had gained evidence.read; then it is changed.
+        string[] later = [.. Defaults, "evidence.read@own"];
+        var role = NewRole();
+        role.SetPermissions(["incident.read@own"], later, defaultsSeen: Defaults);
+        Assert.Equal("evidence.read@own incident.read incident.write", role.DefaultsSeen);
+
+        // A default that gains one more, which the role does not hold: a change that takes nothing of it leaves it unseen.
+        string[] latest = [.. later, "records.route"];
+        role.SetPermissions(["incident.read", "name.read"], latest, defaultsSeen: role.DefaultsSeenGrants);
+        Assert.Equal("evidence.read@own incident.read incident.write", role.DefaultsSeen);
+
+        // Without it (a data step), what the row was saved against stays as it was.
+        role.SetPermissions(["name.read"], latest);
+        Assert.Equal("evidence.read@own incident.read incident.write", role.DefaultsSeen);
+    }
+
+    [Fact]
+    public void Accepting_a_default_permission_adds_it_at_the_defaults_scope_and_leaves_the_rest_pending()
+    {
+        // Roadmap 1.3R, R9: a release added two permissions to the default after the agency edited the role.
+        var role = NewRole();
+        role.SetPermissions(["incident.read", "name.read"], Defaults, savedByEditor: true);
+        role.ClearDomainEvents();
+        string[] later = [.. Defaults, "evidence.read@own", "records.route"];
+
+        role.AcceptDefaults(["evidence.read@own"], later, stillPending: ["records.route"], withoutHolding: ["evidence.read"]);
+
+        Assert.Equal("evidence.read@own incident.read name.read", role.Permissions);
+        // What was not accepted stays unseen, so it stays pending; what the agency took away before is not asked about again.
+        Assert.Equal("evidence.read@own incident.read incident.write", role.DefaultsSeen);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(["evidence.read@own"], changed.Added);
+        Assert.Empty(changed.Removed);
+        Assert.True(changed.AcceptedFromDefault);
+        Assert.Equal(["evidence.read"], changed.AcceptedWithoutHolding);
+        Assert.False(changed.FollowsDefault);
+        Assert.False(changed.ChangesEditorsOwnAccess);
+        Assert.Empty(changed.Confirmed!);
+    }
+
+    [Fact]
+    public void A_default_role_that_accepts_its_way_back_to_the_default_follows_it_and_a_custom_role_never_does()
+    {
+        string[] later = [.. Defaults, "records.route"];
+        // A role saved with a permission more than its default then held, which a later default holds with another.
+        var role = NewRole();
+        role.SetPermissions(Defaults, ["incident.read"], savedByEditor: true);
+        role.ClearDomainEvents();
+        role.AcceptDefaults(["records.route"], later, [], confirmed: ["records.route"], changesEditorsOwnAccess: true);
+        Assert.Null(role.Permissions);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.True(changed.FollowsDefault);
+        Assert.True(changed.ChangesEditorsOwnAccess);
+        Assert.Equal(["records.route"], changed.Confirmed);
+        Assert.Empty(changed.AcceptedWithoutHolding!);
+
+        var custom = AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001", "Reserve", null, "Officer", Defaults, Defaults);
+        custom.AcceptDefaults(["records.route"], later, []);
+        Assert.Equal("incident.read incident.write records.route", custom.Permissions);
+        Assert.Equal("incident.read incident.write records.route", custom.DefaultsSeen);
+    }
+
+    [Fact]
+    public void Accepting_refuses_a_role_that_follows_its_default_and_a_grant_the_default_does_not_hold()
+    {
+        Assert.Throws<InvalidOperationException>(() => NewRole().AcceptDefaults(["incident.read"], Defaults, []));
+
+        var role = NewRole();
+        role.SetPermissions(["incident.read"], Defaults, savedByEditor: true);
+        Assert.Throws<ArgumentException>(() => role.AcceptDefaults([], Defaults, []));
+        Assert.Throws<ArgumentException>(() => role.AcceptDefaults(["admin.users"], Defaults, []));
+        Assert.Throws<ArgumentException>(() => role.AcceptDefaults(["incident.write@own"], Defaults, []));
+        Assert.Equal("incident.read", role.Permissions);
+    }
+
+    [Fact]
+    public void A_stored_grant_no_scope_reads_gives_way_to_the_accepted_one()
+    {
+        // A grant at a scope a release no longer allows is not held, so the default's may be accepted in its place.
+        var role = NewRole();
+        role.SetPermissions(["incident.read", "records.route@own"], Defaults, savedByEditor: true);
+        role.ClearDomainEvents();
+
+        role.AcceptDefaults(["records.route"], [.. Defaults, "records.route"], []);
+
+        Assert.Equal("incident.read records.route", role.Permissions);
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(["records.route"], changed.Added);
+        Assert.Equal(["records.route@own"], changed.Removed);
+    }
+
+    [Fact]
     public void A_custom_role_is_never_kept_on_the_legacy_basis()
     {
         var role = NewCustom();
@@ -475,10 +569,11 @@ public sealed class AgencyRoleTests
         Assert.Throws<InvalidOperationException>(() => role.Retire(at));
 
         role.ClearDomainEvents();
-        role.Reinstate(["restricted.juvenile"]);
+        role.Reinstate(["restricted.juvenile"], changesEditorsOwnAccess: true);
         Assert.False(role.IsRetired);
         Assert.Null(role.RetiredAtUtc);
         var reinstated = Assert.IsType<AgencyRoleReinstatedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.True(reinstated.ChangesEditorsOwnAccess);
         Assert.Equal(("custom-abcdef123456", "Reserve officer"), (reinstated.RoleName, reinstated.RoleDisplayName));
         Assert.Equal(["restricted.juvenile"], reinstated.Confirmed);
         Assert.Throws<InvalidOperationException>(() => role.Reinstate());

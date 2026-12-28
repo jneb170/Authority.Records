@@ -19,6 +19,7 @@ import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { caseAttachmentOwner } from './caseAttachments';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
 import {
   caseByIncidentQuery,
@@ -31,6 +32,8 @@ import {
   type CaseDetail,
 } from './api';
 import { caseNumber } from './CaseListScreen';
+import { caseSummary } from './caseSummary';
+import { useCaseSources } from './useCaseSources';
 import {
   ActivitySection,
   ApprovalBanner,
@@ -47,6 +50,7 @@ import { supplementOwner } from './supplements';
 import { showsSupplementReview, SupplementReviewPanel } from './SupplementReview';
 import type { Narrative } from '../../api/narratives';
 import { FilingsSection } from './FilingsSection';
+import { shownName } from './filingDefendants';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import styles from './caseScreen.module.css';
 
@@ -104,6 +108,7 @@ function CaseView({
   const readsIncidents = hasPermission(user, Permissions.incidentRead) && !detail.incidentHidden;
   const incident = useQuery({ ...incidentByNumberQuery(s.incidentRecordNumber), enabled: readsIncidents });
   const filings = useQuery(caseFilingsQuery(s.id));
+  const sources = useCaseSources(detail, user);
   const queryClient = useQueryClient();
   const number = caseNumber(s);
   const ctx = {
@@ -148,13 +153,27 @@ function CaseView({
         </ol>
       </nav>
       <PageHeader
-        eyebrow="Case file"
+        eyebrow="Case"
         pin={{ recordType: 'Case', recordId: s.id }}
-        title={`Case ${number}`}
+        title={number}
+        summary={caseSummary(detail, sources, {
+          zone: settings.timeZoneId,
+          clock: settings.timeDisplayFormat,
+        })}
         meta={
           <span className={styles.headerMeta}>
             <CaseStatusBadge status={s.status} />
             {detail.approval?.pending && <span className={styles.flagInfo}>Awaiting approval</span>}
+            {/* A case has no restrictions of its own: its incident's decide who opens it (roadmap 1.3). */}
+            {readsIncidents && (
+              <RestrictionsPanel
+                type="incidents"
+                id={s.incidentId}
+                noun="incident"
+                recordKey={caseKeys.detail(s.id)}
+                onAnotherPage
+              />
+            )}
           </span>
         }
         actions={
@@ -164,6 +183,21 @@ function CaseView({
             print={printCaseReport(s.id)}
             fallbackName={`case-${s.incidentRecordNumber}.pdf`}
           />
+        }
+        // Above the four cells, as on an incident: a request waiting for approval or returned (owner, 24 December 2026),
+        // and an incident still cleared while its case is open again.
+        notices={
+          <div className={styles.notices}>
+            <StillClearedWarning detail={detail} user={user} incident={incident.data} />
+            <ApprovalBanner
+              detail={detail}
+              settings={settings}
+              userId={user.userId}
+              isSupervisor={isSupervisor}
+              canClear={hasPermission(user, Permissions.incidentClear)}
+              readsArrests={hasPermission(user, Permissions.arrestRead)}
+            />
+          </div>
         }
       />
       <div className={styles.page}>
@@ -177,15 +211,6 @@ function CaseView({
               ? { id: incident.data.id, recordNumber: incident.data.recordNumber, status: incident.data.status }
               : undefined
           }
-        />
-        <StillClearedWarning detail={detail} user={user} incident={incident.data} />
-        <ApprovalBanner
-          detail={detail}
-          settings={settings}
-          userId={user.userId}
-          isSupervisor={isSupervisor}
-          canClear={hasPermission(user, Permissions.incidentClear)}
-          readsArrests={hasPermission(user, Permissions.arrestRead)}
         />
         <CaseSteps
           detail={detail}
@@ -241,7 +266,7 @@ function CaseView({
                     <Link to="/arrests/$arrestId" params={{ arrestId: a.arrestId }}>
                       Arrest {a.arrestNum || `#${a.recordNumber}`}
                     </Link>
-                    {a.name && <> · {a.name}</>}
+                    {a.name && <> · {shownName(a.name, a.pseudonym, a.nameWithheld)}</>}
                     <span className={styles.muted}>
                       {' '}
                       · arrested{' '}

@@ -37,10 +37,10 @@ public enum RecordTargetKind
     /// <summary>A case, by id: covered by its assigned unit, else its incident's, and its incident's grants.</summary>
     Case,
 
-    /// <summary>A record by its owner type (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, or an index type) and id.</summary>
+    /// <summary>A record by its owner type (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, <c>FieldContact</c>, or an index type) and id.</summary>
     Owner,
 
-    /// <summary>An incident, arrest or citation of the type <see cref="RecordTarget.Type"/> by its record number.</summary>
+    /// <summary>An incident, arrest, citation or field contact of the type <see cref="RecordTarget.Type"/> by its record number.</summary>
     RecordNumber,
 
     /// <summary>A narrative: every record it is on.</summary>
@@ -66,6 +66,9 @@ public enum RecordTargetKind
 
     /// <summary>An attachment (roadmap 1.8, D33): the record it is on, removed or not.</summary>
     Attachment,
+
+    /// <summary>A field contact, by id (roadmap 1.17, D17).</summary>
+    FieldContact,
 }
 
 /// <summary>One record a request acts on (<see cref="ITargetsRecords"/>).</summary>
@@ -99,11 +102,12 @@ public readonly record struct RecordTarget(
     public static RecordTarget Pseudonym(Guid id) => new(RecordTargetKind.Pseudonym, id);
     public static RecordTarget Unit(Guid id) => new(RecordTargetKind.Unit, id);
     public static RecordTarget Attachment(Guid id) => new(RecordTargetKind.Attachment, id);
+    public static RecordTarget FieldContact(Guid id) => new(RecordTargetKind.FieldContact, id);
 
-    /// <summary>A record by its owner type (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, <c>Name</c>, ...) and id.</summary>
+    /// <summary>A record by its owner type (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, <c>FieldContact</c>, <c>Name</c>, ...) and id.</summary>
     public static RecordTarget Owner(string? type, Guid id) => new(RecordTargetKind.Owner, id, type);
 
-    /// <summary>An incident, arrest or citation by its record number.</summary>
+    /// <summary>An incident, arrest, citation or field contact by its record number.</summary>
     public static RecordTarget ByNumber(string type, long number) => new(RecordTargetKind.RecordNumber, Guid.Empty, type, number);
 
     /// <summary>The record a NIBRS report is built from.</summary>

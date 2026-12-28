@@ -20,14 +20,17 @@ import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PrintReportButton } from '../../components/DownloadButtons';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
 import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
@@ -37,12 +40,15 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   deleteName,
   displayNamesQuery,
+  locationQuery,
   nameKeys,
+  nameLastReportQuery,
   nameLockRoutes,
   nameMugshotsQuery,
   nameQuery,
   printNameReport,
   NamePicklists,
+  organizationTypesQuery,
   markNameDeleted,
   readName,
   saveName,
@@ -51,8 +57,13 @@ import {
 } from './api';
 import './notice';
 import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '../../components/DuplicateReview';
-import { ageOn, calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
+import { calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
 import { Addresses, Card, Fact, Facts, NameFields, phone, type LabelOf } from './nameCards';
+import { OrganizationPanel } from './organizations/OrganizationPanel';
+import { OrganizationPeople } from './organizations/OrganizationPeople';
+import { PriorNameDialog } from './organizations/PriorNameDialog';
+import { renamesOrganization, type PriorNameAnswer } from './organizations/priorName';
+import { labelOfType } from './organizations/organizationTypes';
 import { formId } from './nameFields';
 import {
   nameFormLabels,
@@ -63,6 +74,7 @@ import {
   type DuplicateReview,
   type NameFormValues,
 } from './nameForm';
+import { nameSummary } from './nameSummary';
 import { lastNameSearch, typedNameList } from './listSearch';
 import { typedSearchState } from '../../components/typedSearch';
 import { RecordPhotos } from '../photos/RecordPhotos';
@@ -78,6 +90,12 @@ import styles from './names.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A save refused for the prior name it was asked to keep (roadmap 1.13, D6): `name.prior-name.*`, or its date. */
+const refusesPriorName = (e: unknown) =>
+  e instanceof ApiProblem &&
+  ((e.code?.startsWith('name.prior-name') ?? false) ||
+    Object.keys(e.problem.errors ?? {}).some((key) => key.toLowerCase().endsWith('keeppriornameuntil')));
 
 export function NameScreen({ id }: { id: string }) {
   const valid = uuid.test(id);
@@ -191,6 +209,10 @@ function NameProfile({
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [duplicate, setDuplicate] = useState<DuplicateProblem>();
   const [confirmBusiness, setConfirmBusiness] = useState(false);
+  // Roadmap 1.13 PR 5b, D6: the answer to "Keep the old name as a prior name?" for the new name it was asked about (null:
+  // not kept), and the save waiting on it.
+  const [priorName, setPriorName] = useState<PriorNameAnswer>();
+  const [askingPrior, setAskingPrior] = useState<{ values: NameFormValues; review?: DuplicateReview | undefined }>();
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // From the new-name form: created, or an existing record used by automatic linking (notice.ts). Shown once: the
@@ -235,12 +257,15 @@ function NameProfile({
   const [wasEditing, setWasEditing] = useState(editing);
   if (editing !== wasEditing) {
     setWasEditing(editing);
+    // The prior-name question belongs to one Modify: a lapse, a take-over or a save ends it unanswered.
+    setAskingPrior(undefined);
     if (editing) {
       setSaved(false);
       setProposalApplied(false);
       setProposalError(undefined);
       setDuplicate(undefined);
       setShowingNewest(false);
+      setPriorName(undefined);
     }
   }
 
@@ -297,7 +322,15 @@ function NameProfile({
     ? { isYou: name.lockedByUserId === user.userId, name: holderName, userId: name.lockedByUserId }
     : undefined;
 
-  const send = async (values: NameFormValues, review?: DuplicateReview) => {
+  const send = async (values: NameFormValues, review?: DuplicateReview, answered?: PriorNameAnswer) => {
+    // An organization saved with a new name asks first whether to keep the old one (D6); the answer stands for that new
+    // name, so a duplicate review's second send, or a retry, does not ask again.
+    const renamed = renamesOrganization(name, values, Boolean(formState.dirtyFields.lastOrBusinessName));
+    const answer = answered ?? priorName;
+    if (renamed && answer?.newName !== renamed) {
+      setAskingPrior({ values, review });
+      return;
+    }
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
@@ -310,7 +343,9 @@ function NameProfile({
       const updated = await saveName(name.id, {
         ...toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
         expectedVersion: sentVersion ?? null,
+        keepPriorNameUntil: renamed ? (answer?.until ?? null) : null,
       });
+      setPriorName(undefined);
       setDuplicate(undefined);
       if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
       // The record is saved and its lock still held, so a proposal copied into the form can be marked applied. A
@@ -334,6 +369,9 @@ function NameProfile({
       // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
       await lock.stopEditing().catch(() => undefined);
     } catch (e) {
+      // A refusal of the prior name itself (no prior-name type switched on, a date the server will not take) drops the
+      // answer, so the next save asks again and "Save without keeping it" can be chosen.
+      if (refusesPriorName(e)) setPriorName(undefined);
       const dup = duplicateProblem(e);
       if (dup) {
         setDuplicate(dup);
@@ -360,6 +398,15 @@ function NameProfile({
     } finally {
       setSending(false);
     }
+  };
+  const answerPriorName = (until: string | null) => {
+    const asked = askingPrior;
+    setAskingPrior(undefined);
+    // Answered after the lock went (stale, taken over): nothing is sent, as the form's own submit.
+    if (!asked || !editing || stale || lock.takenOver) return;
+    const answer = { newName: asked.values.lastOrBusinessName.trim(), until };
+    setPriorName(answer);
+    void send(asked.values, asked.review, answer);
   };
   const submit = handleSubmit(
     (values) => send(values),
@@ -394,6 +441,18 @@ function NameProfile({
       // Read on the next focus or save instead: a save over the old version is refused as stale, which the screen shows.
       void queryClient.invalidateQueries({ queryKey: nameKeys.detail(name.id) });
     }
+  };
+
+  // The organization's type and closed date were saved under this edit's lock (OrganizationPanel): the name changed, so
+  // the screen takes the saved record, and the details save that follows is checked against the version this change
+  // made, as after a description (descriptionRecorded), only when nothing else had moved the version first.
+  const organizationSaved = async (saved: Name | undefined) => {
+    const before = name.version;
+    if (saved) {
+      queryClient.setQueryData(nameKeys.detail(name.id), saved);
+      if (baseVersion.current === before) baseVersion.current = saved.version;
+    }
+    await queryClient.invalidateQueries({ queryKey: nameKeys.all });
   };
 
   // "Copy into the record": the lock first (Modify, unless already editing), then the proposal's details over the
@@ -481,9 +540,19 @@ function NameProfile({
   const title = displayName(name, suffix && suffix !== '…' ? suffix : undefined);
   const dob = calendarDate(name.dateOfBirth);
   const deceased = calendarDate(name.deceasedDate);
-  // As the Blazor page: the age from the date of birth, and Deceased beside it.
-  const age = ageOn(dob, today);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
+  // What the header says, by the reads the cards below make, each asked for once: an organization's type, the photos
+  // (withheld without records.read, as their card is) and the primary address. And the newest report they are on.
+  const { data: organizationTypes } = useQuery({ ...organizationTypesQuery, enabled: name.nameType === 'Business' });
+  const { data: photos } = useQuery({ ...nameMugshotsQuery(name.id), enabled: canReadNames });
+  const photo = photos?.find((p) => p.isPrimary) ?? photos?.[0];
+  const canReadLocations = hasPermission(user, Permissions.locationRead);
+  const readable = unlessDeleted(queryClient, name.id);
+  const address = useQuery({
+    ...locationQuery(name.primaryLocationId ?? ''),
+    enabled: name.primaryLocationId && canReadLocations ? readable : false,
+  });
+  const lastReport = useQuery({ ...nameLastReportQuery(name.id), enabled: canReadNames ? readable : false });
 
   useEffect(() => {
     document.title = `${title} — Authority Records`;
@@ -506,19 +575,31 @@ function NameProfile({
         </ol>
       </nav>
       <PageHeader
-        eyebrow={`${name.nameType === 'Business' ? 'Business' : 'Person'} · Name No. ${name.recordNumber}`}
-        // A name merged away cannot be pinned (PinnableRecords leaves it out, and its pin state answers 404).
+        eyebrow={name.nameType === 'Business' ? 'Organization' : 'Person'}
+        // A name merged away cannot be pinned (OwnRecordLabels leaves it out, and its pin state answers 404).
         pin={merged ? undefined : { recordType: 'Name', recordId: name.id }}
-        title={title}
+        title={`No. ${name.recordNumber}`}
+        summary={nameSummary(name, {
+          title,
+          label,
+          organizationType: labelOfType(organizationTypes ?? [], name.organizationType),
+          today,
+          when,
+          photo: photo && { src: photo.publicUrl, isPrimary: photo.isPrimary },
+          reports: sourceOf(lastReport, canReadNames),
+          canReadProperty: hasPermission(user, Permissions.propertyRead),
+          canReadVehicles: hasPermission(user, Permissions.vehicleRead),
+          switchedOffModules: user.switchedOffModules?.map((m) => m.key),
+          address: name.primaryLocationId ? sourceOf(address, canReadLocations) : undefined,
+        })}
         meta={
-          <span className={styles.headerMeta}>
-            <span className={styles.typeBadge}>{name.nameType}</span>
-            {age !== undefined && <span>Age {age}</span>}
-            {deceased && <span>Deceased {formatDate(deceased)}</span>}
-            {name.isUnidentified && <span>Unidentified person</span>}
-            {/* A merged name has no lock banner; its lock still shows here. */}
-            {merged && name.isLocked && <LockBadge isYou={name.lockedByUserId === user.userId} holder={holderName} />}
-          </span>
+          (name.isUnidentified || (merged && name.isLocked)) && (
+            <>
+              {name.isUnidentified && <span className={styles.typeBadge}>Unidentified person</span>}
+              {/* A merged name has no lock banner; its lock still shows here. */}
+              {merged && name.isLocked && <LockBadge isYou={name.lockedByUserId === user.userId} holder={holderName} />}
+            </>
+          )
         }
         actions={
           <>
@@ -542,120 +623,128 @@ function NameProfile({
             )}
           </>
         }
+        // Above the four cells, at full size: that the record was merged away and its lock are read before what it says.
+        notices={
+          <>
+            {merged && (
+              <StatusMessage kind="warning" title="This record was merged away">
+                It was merged into{' '}
+                {name.mergedIntoNameId ? (
+                  <Link to="/names/$nameId" params={{ nameId: name.mergedIntoNameId }}>
+                    {name.mergedIntoRecordNumber ? `name No. ${name.mergedIntoRecordNumber}` : 'another name'}
+                  </Link>
+                ) : (
+                  'another name'
+                )}
+                {name.mergedAtUtc && ` on ${when(name.mergedAtUtc)}`}. It is kept so old paperwork still finds it, and
+                it cannot be changed.
+              </StatusMessage>
+            )}
+            <div ref={noticeRef} tabIndex={-1}>
+              {notice?.kind === 'created' && !saved && (
+                <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+                  Created.
+                </StatusMessage>
+              )}
+              {notice?.kind === 'linked' && (
+                <StatusMessage
+                  kind="info"
+                  title="This one was already in the index"
+                  dismissible
+                  onDismiss={() => setNotice(undefined)}
+                >
+                  Your agency links a new entry to an existing record when they clearly match, so this record was used
+                  instead of a new one.
+                  {notice.detailsProposed.length > 0 &&
+                    ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them under Proposed updates.`}
+                </StatusMessage>
+              )}
+            </div>
+            {saved && !editing && (
+              <StatusMessage kind="success" dismissible>
+                Saved.{proposalApplied && ' The proposed update was applied to the record.'}
+              </StatusMessage>
+            )}
+            {proposalError !== undefined && (
+              <ProblemMessage
+                error={proposalError}
+                action="The name was saved, but the proposed update could not be marked applied"
+                onDismiss={() => setProposalError(undefined)}
+              />
+            )}
+            {saveError !== undefined && (
+              <ProblemMessage
+                error={saveError}
+                action="Could not save the name"
+                onDismiss={() => setSaveError(undefined)}
+              />
+            )}
+            {deleteError !== undefined && (
+              <ProblemMessage
+                error={deleteError}
+                action="Could not delete the name"
+                onDismiss={() => setDeleteError(undefined)}
+              />
+            )}
+            {!canEdit && !merged && !name.isLocked && (
+              <StatusMessage kind="info">You can read this name but not change it.</StatusMessage>
+            )}
+
+            {stale && (
+              <div ref={staleRef} tabIndex={-1}>
+                <StatusMessage
+                  kind="error"
+                  title="Someone saved a newer version of this name"
+                  actions={<Button onPress={() => setConfirmRelease(true)}>Show the newest version</Button>}
+                >
+                  Your changes are not saved: the name changed after you began, and saving them would undo that change.
+                  They stay on screen, read only, so you can copy them.
+                </StatusMessage>
+              </div>
+            )}
+            {newestError !== undefined && (
+              <ProblemMessage
+                error={newestError}
+                action="Could not read the newest version"
+                onDismiss={() => setNewestError(undefined)}
+              />
+            )}
+            {showingNewest && (
+              <div ref={showingNewestRef} tabIndex={-1}>
+                <StatusMessage kind="info" dismissible onDismiss={() => setShowingNewest(false)}>
+                  The newest version of this name is shown.
+                </StatusMessage>
+              </div>
+            )}
+            {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
+            {unsaved && lock.mode === 'view' && !stale && (
+              <StatusMessage
+                kind="warning"
+                title="Your changes are not saved"
+                actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
+              >
+                They stay on screen, read only, until you take the lock again and save them, or discard them.
+              </StatusMessage>
+            )}
+
+            {!merged && (
+              <LockBanner
+                form={formId}
+                lock={lock}
+                holder={holder}
+                canEdit={canEdit && !stale}
+                isSaving={formState.isSubmitting || sending}
+                onRelease={() => void release()}
+                shortcuts={{
+                  modify: showBinding(bindings?.modify),
+                  save: showBinding(bindings?.save),
+                  release: showBinding(bindings?.release),
+                }}
+              />
+            )}
+          </>
+        }
       />
-
-      {merged && (
-        <StatusMessage kind="warning" title="This record was merged away">
-          It was merged into{' '}
-          {name.mergedIntoNameId ? (
-            <Link to="/names/$nameId" params={{ nameId: name.mergedIntoNameId }}>
-              {name.mergedIntoRecordNumber ? `name No. ${name.mergedIntoRecordNumber}` : 'another name'}
-            </Link>
-          ) : (
-            'another name'
-          )}
-          {name.mergedAtUtc && ` on ${when(name.mergedAtUtc)}`}. It is kept so old paperwork still finds it, and it
-          cannot be changed.
-        </StatusMessage>
-      )}
-      <div ref={noticeRef} tabIndex={-1}>
-        {notice?.kind === 'created' && !saved && (
-          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-            Created.
-          </StatusMessage>
-        )}
-        {notice?.kind === 'linked' && (
-          <StatusMessage
-            kind="info"
-            title="This one was already in the index"
-            dismissible
-            onDismiss={() => setNotice(undefined)}
-          >
-            Your agency links a new entry to an existing record when they clearly match, so this record was used instead
-            of a new one.
-            {notice.detailsProposed.length > 0 &&
-              ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them under Proposed updates.`}
-          </StatusMessage>
-        )}
-      </div>
-      {saved && !editing && (
-        <StatusMessage kind="success" dismissible>
-          Saved.{proposalApplied && ' The proposed update was applied to the record.'}
-        </StatusMessage>
-      )}
-      {proposalError !== undefined && (
-        <ProblemMessage
-          error={proposalError}
-          action="The name was saved, but the proposed update could not be marked applied"
-          onDismiss={() => setProposalError(undefined)}
-        />
-      )}
-      {saveError !== undefined && (
-        <ProblemMessage error={saveError} action="Could not save the name" onDismiss={() => setSaveError(undefined)} />
-      )}
-      {deleteError !== undefined && (
-        <ProblemMessage
-          error={deleteError}
-          action="Could not delete the name"
-          onDismiss={() => setDeleteError(undefined)}
-        />
-      )}
-      {!canEdit && !merged && !name.isLocked && (
-        <StatusMessage kind="info">You can read this name but not change it.</StatusMessage>
-      )}
-
-      {stale && (
-        <div ref={staleRef} tabIndex={-1}>
-          <StatusMessage
-            kind="error"
-            title="Someone saved a newer version of this name"
-            actions={<Button onPress={() => setConfirmRelease(true)}>Show the newest version</Button>}
-          >
-            Your changes are not saved: the name changed after you began, and saving them would undo that change. They
-            stay on screen, read only, so you can copy them.
-          </StatusMessage>
-        </div>
-      )}
-      {newestError !== undefined && (
-        <ProblemMessage
-          error={newestError}
-          action="Could not read the newest version"
-          onDismiss={() => setNewestError(undefined)}
-        />
-      )}
-      {showingNewest && (
-        <div ref={showingNewestRef} tabIndex={-1}>
-          <StatusMessage kind="info" dismissible onDismiss={() => setShowingNewest(false)}>
-            The newest version of this name is shown.
-          </StatusMessage>
-        </div>
-      )}
-      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && lock.mode === 'view' && !stale && (
-        <StatusMessage
-          kind="warning"
-          title="Your changes are not saved"
-          actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
-        >
-          They stay on screen, read only, until you take the lock again and save them, or discard them.
-        </StatusMessage>
-      )}
-
-      {!merged && (
-        <LockBanner
-          form={formId}
-          lock={lock}
-          holder={holder}
-          canEdit={canEdit && !stale}
-          isSaving={formState.isSubmitting || sending}
-          onRelease={() => void release()}
-          shortcuts={{
-            modify: showBinding(bindings?.modify),
-            save: showBinding(bindings?.save),
-            release: showBinding(bindings?.release),
-          }}
-        />
-      )}
 
       <ErrorSummary
         formId={formId}
@@ -731,6 +820,19 @@ function NameProfile({
         )}
 
         <aside className={styles.side} aria-label="About this record">
+          {/* Roadmap 1.13 PR 5a: the stored name's type and closed date, saved on their own under the lock (D2, D5). */}
+          {name.nameType === 'Business' && (
+            <OrganizationPanel
+              name={name}
+              editing={editing && !stale && !lock.takenOver}
+              canWrite={canEdit}
+              settings={settings}
+              today={today}
+              expectedVersion={baseVersion.current ?? name.version}
+              onSaved={organizationSaved}
+              onActivity={() => lock.noteActivity()}
+            />
+          )}
           {hasPermission(user, Permissions.recordsRead) && (
             <RecordPhotos
               owner={{ kind: 'name', id: name.id }}
@@ -786,23 +888,68 @@ function NameProfile({
         onDescriptionRecorded={descriptionRecorded}
       />
 
+      {/* Roadmap 1.13 PR 5b: the organization's contacts with their review, and its employees (D11 to D15). */}
+      {name.nameType === 'Business' && (
+        <OrganizationPeople
+          name={name}
+          editing={editing && !stale && !lock.takenOver}
+          canWrite={canEdit}
+          settings={settings}
+          today={today}
+          onActivity={() => lock.noteActivity()}
+        />
+      )}
+
+      {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. A merged-away
+          name holds none: they moved to the name it was merged into. */}
+      {!merged && canReadNames && (
+        <section className={styles.card} aria-labelledby="name-attachments">
+          <h2 id="name-attachments" tabIndex={-1} className={styles.cardTitle}>
+            Attachments
+          </h2>
+          <AttachmentsSection
+            owner={indexAttachmentOwner('names', name.id, user, {
+              heldByOther,
+              onActivity: () => lock.noteActivity(),
+              enabled: unlessDeleted(queryClient, name.id),
+            })}
+            user={user}
+            settings={settings}
+            headingId="name-attachments"
+          />
+        </section>
+      )}
+
       <NameMergeHistory nameId={name.id} editing={editing || unsaved} when={when} />
 
       {/* As the Blazor page: for reviewers, and not on a name merged away (its records moved to the survivor). */}
-      {hasPermission(user, Permissions.nameMerge) && !merged && <NameLinks nameId={name.id} />}
+      {hasPermission(user, Permissions.nameMerge) && !merged && (
+        <NameLinks nameId={name.id} isOrganization={name.nameType === 'Business'} />
+      )}
 
+      {askingPrior && editing && !stale && !lock.takenOver && (
+        <PriorNameDialog
+          oldName={name.lastOrBusinessName}
+          newName={askingPrior.values.lastOrBusinessName.trim()}
+          today={today}
+          onCancel={() => setAskingPrior(undefined)}
+          onKeep={(until) => answerPriorName(until)}
+          onDiscard={() => answerPriorName(null)}
+          onActivity={() => lock.noteActivity()}
+        />
+      )}
       <ConfirmDialog
         isOpen={confirmBusiness}
-        title="Change this name to a business?"
-        confirmLabel="Change to a business"
+        title="Change this name to an organization?"
+        confirmLabel="Change to an organization"
         onCancel={() => setConfirmBusiness(false)}
         onConfirm={() => {
           setConfirmBusiness(false);
           form.setValue('nameType', 'Business', { shouldDirty: true });
         }}
       >
-        Saving it as a business clears the person-only details: names other than the business name, date and place of
-        birth, the physical description, identification and modus operandi.
+        Saving it as an organization clears the person-only details: names other than the organization’s name, date and
+        place of birth, the physical description, identification and modus operandi.
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmDelete}
@@ -867,9 +1014,9 @@ function ReadView({
 }) {
   return (
     <div className={styles.column}>
-      <Card id="name-identity" title={isPerson ? 'Identity' : 'Business'}>
+      <Card id="name-identity" title={isPerson ? 'Identity' : 'Organization'}>
         <Facts>
-          <Fact label={isPerson ? 'Last name' : 'Business name'}>{name.lastOrBusinessName}</Fact>
+          <Fact label={isPerson ? 'Last name' : 'Organization name'}>{name.lastOrBusinessName}</Fact>
           {isPerson && (
             <>
               <Fact label="First name">{name.firstName}</Fact>

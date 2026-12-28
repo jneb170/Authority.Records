@@ -41,35 +41,47 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly Roles.ISeparationOfDuties _separation;
+    private readonly Roles.LastAdministratorRule _administrators;
+    private readonly IRoleAssignments _assignments;
+    private readonly IAgencyModules? _modules;
 
     public PreviewAgencyConfigurationImportHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null)
+        Roles.ISeparationOfDuties separation, Roles.LastAdministratorRule administrators, IRoleAssignments assignments,
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _separation = separation;
+        _administrators = administrators;
+        _assignments = assignments;
         _currentUser = currentUser;
+        _modules = modules;
     }
 
     public async Task<ConfigurationImportPreview> Handle(PreviewAgencyConfigurationImportQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
-        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
 
-        // A role change a separation rule the agency enforces refuses (roadmap 1.3 PR 7c) is shown refused, with the rule's
-        // words, on each role row the import would change, as the import refuses them all (it checks them together).
-        if (await ImportAgencyConfigurationHandler.SeparationRefusalAsync(_dbContext, _separation, agencyId, plan.Roles, cancellationToken)
+        // A row that opens restricted access says so, since approving the plan confirms it (1.3R, R10).
+        var preview = ImportAgencyConfigurationHandler.WithConfirmation(plan.Preview,
+            ImportAgencyConfigurationHandler.OpenedBy(plan, target, _modules, agencyId));
+
+        // Role changes the agency's rules refuse together (a separation rule it enforces, roadmap 1.3 PR 7c, or its last administrator,
+        // 1.3R's R14) are shown refused, with the rule's words, on each role row the import would change, as the import refuses them all.
+        if (await ImportAgencyConfigurationHandler.RolesRefusalAsync(
+                _dbContext, _separation, _administrators, agencyId, plan.Roles, cancellationToken)
             is not { } refused)
-            return plan.Preview;
+            return preview;
         var changed = plan.Roles.Select(r => r.Role).ToHashSet(StringComparer.Ordinal);
-        var rows = plan.Preview.Rows
-            .Select(r => r.Section == ConfigurationSections.Roles && changed.Contains(r.Key) && r.Kind != ImportRowKind.Refused
-                ? r with { Kind = ImportRowKind.Refused, Reason = refused.Message }
+        var rows = preview.Rows
+            .Select(r => ImportAgencyConfigurationHandler.IsRoleChange(r) && changed.Contains(r.Key)
+                ? r with { Kind = ImportRowKind.Refused, Reason = refused }
                 : r)
             .ToList();
-        return plan.Preview with { Rows = rows, CanImport = false };
+        return preview with { Rows = rows, CanImport = false };
     }
 }

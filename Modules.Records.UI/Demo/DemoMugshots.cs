@@ -28,8 +28,8 @@ internal static class DemoMugshots
     [
         new("Carter", "Marcus",
         [
-            new("carter-front", "carter-front.png", 3, Primary: true),
-            new("carter-side", "carter-side.png", 3, Primary: false),
+            new("carter-front", "carter-front.png", 2, Primary: true),
+            new("carter-side", "carter-side.png", 2, Primary: false),
         ]),
         new("Reyes", "Anthony", [new("reyes", "reyes.png", 9, Primary: true)]),
         new("Doyle", "Kevin", [new("doyle", "doyle.png", 2, Primary: true)]),

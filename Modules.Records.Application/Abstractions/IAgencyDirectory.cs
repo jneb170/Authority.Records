@@ -12,6 +12,9 @@ public interface IAgencyDirectory
     /// <summary>The agency, or null when there is none with that id.</summary>
     Task<AgencyListing?> FindAsync(Guid agencyId, CancellationToken cancellationToken = default);
 
+    /// <summary>The jurisdiction's active agencies, by name (roadmap 3.11: who a region's setting reaches).</summary>
+    Task<IReadOnlyList<AgencyListing>> ListActiveAsync(Guid jurisdictionId, CancellationToken cancellationToken = default);
+
     /// <summary>The jurisdiction's state as its record holds it (a code or a name; empty when unset).</summary>
     Task<string?> GetJurisdictionStateAsync(Guid jurisdictionId, CancellationToken cancellationToken = default);
 

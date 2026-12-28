@@ -20,6 +20,15 @@ public static class AuditCategories
     /// </summary>
     public const string AuditRead = nameof(AuditKind.AuditRead);
 
+    /// <summary>A search (<see cref="AuditKind.Search"/>): its row lists every record it found.</summary>
+    public const string Search = nameof(AuditKind.Search);
+
+    /// <summary>A page of a list (<see cref="AuditKind.List"/>): its row lists every record on it.</summary>
+    public const string List = nameof(AuditKind.List);
+
+    /// <summary>An export or a downloaded file (<see cref="AuditKind.Export"/>): its row lists every record in it.</summary>
+    public const string Export = nameof(AuditKind.Export);
+
     public static string Of(AuditKind kind) => kind == AuditKind.Change ? Command : kind.ToString();
 }
 
@@ -94,6 +103,39 @@ public static class IntegrityActions
     /// from the file store or could not be read, when it was to be served: it was not served, and the request failed.
     /// </summary>
     public const string RecordFileMismatch = "RecordFileMismatch";
+
+    /// <summary>
+    /// Records that a court order had removed were back, as after a restored backup, and the system removed them again (roadmap
+    /// 1.20 PR 4c, D29). The row names the order and counts, never a record (D21).
+    /// </summary>
+    public const string RestoredRecordsRemoved = "RestoredRecordsRemoved";
+
+    /// <summary>Such records could not be removed again exactly, and are hidden until somebody has dealt with them (D29).</summary>
+    public const string RestoredRecordsHeld = "RestoredRecordsHeld";
+
+    /// <summary>
+    /// Such a record that stays, because the order only took a person out of it, is as the order left it again and is no longer hidden (PR 5b).
+    /// </summary>
+    public const string RestoredRecordsShown = "RestoredRecordsShown";
+
+    /// <summary>
+    /// A restored backup had a carried-out order of nondisclosure, or its lift, as it was before (roadmap 1.20 PR 6b, D29): the system put the marks on
+    /// its records again, or took them off, and wrote on the order what was missing. The row names the order and counts, and says what is left to a person.
+    /// </summary>
+    public const string RestoredMarksSet = "RestoredMarksSet";
+
+    /// <summary>
+    /// The audit trail said again, as after a restore of it, or still, what a court order had removed, and the system emptied those entries
+    /// (roadmap 1.20 PR 9, D27, D29). The row names the order and counts.
+    /// </summary>
+    public const string RestoredEntriesEmptied = "RestoredEntriesEmptied";
+
+    /// <summary>
+    /// The content of an audit entry was removed, because the record it was about was (roadmap 1.20 PR 9): the row names the
+    /// entry and two digests, by which the chains still verify, and never why (D25). It is written in the same transaction, and
+    /// a content removed without one is a break.
+    /// </summary>
+    public const string Redaction = "Redaction";
 }
 
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>
@@ -102,6 +144,12 @@ public static class AuditSources
     public const string Web = "Web";
     public const string Api = "Api";
     public const string System = "System";
+
+    /// <summary>
+    /// An outside system calling with its key on <c>/api/v1/systems</c> (roadmap 1G.0 PR 3), or a connection of the agency's sending a record
+    /// to one by its rule (PR 12b): no user, no session.
+    /// </summary>
+    public const string Interface = "Interface";
 }
 
 /// <summary>The claims the audit trail reads from a signed-in principal.</summary>
@@ -150,6 +198,30 @@ public static class AuthenticationActions
     /// </summary>
     public const string PasswordChangeRequired = "PasswordChangeRequired";
 
+    /// <summary>
+    /// A sign-in that did not acknowledge the logon notice (roadmap 1.5 PR 4, D10; CJIS AC-8): a form with no tick where one is
+    /// asked for, one that showed another notice or none, or an API request that did not say so. No credential was checked.
+    /// </summary>
+    public const string NoticeNotAcknowledged = "NoticeNotAcknowledged";
+
+    /// <summary>
+    /// Tries to sign in, unlock or confirm a password were refused unread, because too many wrong ones had come from their address
+    /// within a minute (roadmap 1.5 PR 7a, D17). One row for each address and minute, with how many; no account is named.
+    /// </summary>
+    public const string SignInThrottled = "SignInThrottled";
+
+    /// <summary>
+    /// An outside system's key was accepted (roadmap 1G.0, D25, D28). One row for each key, address (an IPv6 one
+    /// counts as its /64) and hour: a system signs on with every call it makes.
+    /// </summary>
+    public const string KeyAccepted = "KeyAccepted";
+
+    /// <summary>
+    /// An outside system's calls were refused at the door (roadmap 1G.0, D29): the first for each address, key and minute as it
+    /// happens, and how many followed when the minute is over. The message says why; what was presented is never kept.
+    /// </summary>
+    public const string KeyRefused = "KeyRefused";
+
     /// <summary>The user signed out.</summary>
     public const string SignOut = "SignOut";
 
@@ -189,6 +261,18 @@ public static class AuthenticationActions
     /// the trail does not say the session was restored.
     /// </summary>
     public const string ReauthenticationNotApplied = "ReauthenticationNotApplied";
+
+    /// <summary>
+    /// Somebody asked to replace their own authenticator app or recovery codes without having given their password recently, so
+    /// nothing was changed (roadmap 1.5; CJIS IA-5 n). An administrator's change refused for that is the <c>Denied</c> row of its request.
+    /// </summary>
+    public const string ReauthenticationRequired = "ReauthenticationRequired";
+
+    /// <summary>
+    /// A change somebody made to their own authenticator app or recovery codes could not be saved, as when another request saved
+    /// the account at that moment (roadmap 1.5). What is saved is an <c>Account</c> row.
+    /// </summary>
+    public const string AuthenticatorNotChanged = "AuthenticatorNotChanged";
 
     /// <summary>
     /// The session moved from one agency to another at its user's request (classic B0, D8): one row in the agency left and

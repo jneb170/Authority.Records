@@ -6,15 +6,18 @@ import { useState } from 'react';
 import { SelectField } from '../../../components/fields';
 import type { FamilyViolenceIndicator } from './api';
 import { SaveProblem } from './NibrsFields';
+import { useHold, type HoldReporter } from './NibrsPart';
 import { familyViolenceDerivedLabel, familyViolenceValue } from './texas';
 import styles from './nibrs.module.css';
 import incidentStyles from '../incidents.module.css';
+import { Dd } from '../../../components/Value';
 
 export function FamilyViolencePanel({
   indicator,
   canWrite,
   isDisabled,
   setOverride,
+  onHold,
 }: {
   indicator: FamilyViolenceIndicator;
   /** The report is edited under this user's lock and the NIBRS segments may change. */
@@ -23,8 +26,12 @@ export function FamilyViolencePanel({
   isDisabled: boolean;
   /** Sends the override; rejects when refused (a lock refusal is the banner's, so the caller says which to show). */
   setOverride: (value: boolean | null) => Promise<void>;
+  /** Whether the panel holds a refusal: the section then stays open. */
+  onHold?: HoldReporter;
 }) {
   const [problem, setProblem] = useState<unknown>();
+  // A refusal that is not drawn holds nothing: the panel is empty once the indicator no longer applies.
+  useHold(onHold, 'family-violence', indicator.applies && problem !== undefined);
   if (!indicator.applies) return null;
   const effective = indicator.effective;
   return (
@@ -39,7 +46,7 @@ export function FamilyViolencePanel({
       <dl className={styles.facts}>
         <div className={styles.fact}>
           <dt>Family violence (T2)</dt>
-          <dd>
+          <Dd>
             {effective == null ? (
               <strong>A choice is needed</strong>
             ) : (
@@ -50,7 +57,7 @@ export function FamilyViolencePanel({
                 </span>
               </>
             )}
-          </dd>
+          </Dd>
         </div>
       </dl>
       <p className={styles.muted}>{indicator.reason}</p>

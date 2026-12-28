@@ -45,7 +45,7 @@ public enum AuditIdentifier
     /// <summary>A date of birth, tokenized as <c>yyyy-MM-dd</c>.</summary>
     DateOfBirth,
 
-    /// <summary>An NCIC miscellaneous number (MNU) or another agency's number for a person.</summary>
+    /// <summary>An NCIC miscellaneous number (MNU), or an agency's own or another agency's number for a person.</summary>
     MiscellaneousNumber,
 
     /// <summary>

@@ -19,9 +19,11 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
-import { SelectField, TextField } from '../../components/fields';
+import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { sameBurst, typedSearchState, useTypedSearch } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import {
   ArrestSort,
   arrestListQuery,
@@ -35,6 +37,7 @@ import { restoreArrest } from './lifecycle';
 import { readArrestTyped, statusOptions, typedArrestList as typedList } from './listSearch';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
 import { formatWallClock } from './wallClock';
+import { useAsksOfStops } from '../field-contacts/StopQuestion';
 import styles from './arrests.module.css';
 import { answeringOf, describeOfficer, fromRecord } from '../incidents/officers';
 
@@ -43,6 +46,7 @@ const typingPauseMs = 300;
 
 export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }) {
   const navigate = useNavigate({ from: '/arrests' });
+  const { hidden, everything } = useRecordList('arrests');
   const typed = readArrestTyped(useTypedSearch(typedList));
   const params: ArrestListParams = { ...inUrl, q: safeNameTerm(typed.q) };
   const user = useCurrentUser();
@@ -59,7 +63,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
   }, []);
 
   /** A change of the list: `q` into the history entry's state (when it is part of the change), the rest into the URL. */
-  const update = (change: Partial<ArrestListParams>, replace = false) => {
+  const update = (change: Partial<ArrestListParams> & Everything, replace = false) => {
     const { q, ...inAddress } = change;
     void navigate({
       search: (prev: Partial<ArrestListParams>) => ({ ...prev, ...inAddress }),
@@ -77,6 +81,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
     {
       id: 'photo',
       header: 'Photo',
+      width: 4,
       phone: 'hidden',
       cell: (a) =>
         a.primaryMugshotUrl ? (
@@ -93,6 +98,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
     {
       id: 'suspect',
       header: 'Suspect',
+      width: 8,
       sortKey: ArrestSort.suspect,
       isRowHeader: true,
       phone: 'title',
@@ -101,36 +107,45 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 5.5,
       sortKey: ArrestSort.recordNumber,
       cell: (a) => <span className={styles.mono}>{a.recordNumber}</span>,
     },
     {
       id: 'arrestNum',
       header: 'Arrest #',
+      width: 9,
       sortKey: ArrestSort.arrestNum,
       cell: (a) => (a.arrestNum ? <span className={styles.mono}>{a.arrestNum}</span> : '—'),
     },
     {
       id: 'arrestedAt',
       header: 'Arrested at',
+      width: 11.5,
       sortKey: ArrestSort.arrestedAt,
       cell: (a) => formatWallClock(a.arrestedAt, a.arrestedAtZone, clock, a.arrestedAtTimeUnknown),
     },
     {
       id: 'status',
       header: 'Status',
+      width: 8.5,
       sortKey: ArrestSort.status,
       phone: 'badge',
+      // What is missing stands under the status rather than cut off beside it.
+      wraps: true,
       cell: (a) => (
         <>
           <StatusBadge status={a.status} />
           {a.isFinalized && <span className={styles.final}> Final</span>}
+          {a.stopDataMissing && <span className={styles.tag}>Stop data missing</span>}
+          {a.trackingMissing && <span className={styles.tag}>Tracking number missing</span>}
         </>
       ),
     },
     {
       id: 'lock',
       header: 'Lock',
+      width: 5.5,
       cell: (a) =>
         a.isLocked ? (
           <LockBadge
@@ -145,6 +160,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       // Post-MVP item 1: the officer who answers for the arrest, as the incident list shows the reporting officer.
       id: 'arrestingOfficer',
       header: 'Officer',
+      width: 8,
       phoneLabel: 'Arresting officer',
       cell: (a) => {
         const arresting = answeringOf(fromRecord(a.officers));
@@ -186,10 +202,22 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the suspect text
           follows the history entry inside, so typing is never interrupted. */}
       <Filters
-        key={JSON.stringify([params.status, params.from, params.to])}
+        key={JSON.stringify([
+          params.status,
+          params.from,
+          params.to,
+          params.stopDataMissing,
+          params.trackingMissing,
+          params.magistrateDue,
+          params.pastCustodyLimit,
+          params.juvenileDue,
+        ])}
         params={params}
-        onApply={(f, replace) => update({ ...f, page: 1 }, replace)}
+        onApply={(f, replace) =>
+          update({ ...f, everything: everything(hasFilters({ ...params, ...f })), page: 1 }, replace)
+        }
       />
+      <StartingFilterNote list="arrests" params={params} />
       {error ? (
         <ProblemMessage error={error} action="Could not load arrests" />
       ) : (
@@ -197,6 +225,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
           <DataTable
             label="Arrests"
             columns={columns}
+            hidden={hidden}
             rows={items}
             rowKey={(a) => a.id}
             rowHref={(a) => `/app/arrests/${a.id}`}
@@ -226,10 +255,31 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
 }
 
 function hasFilters(p: ArrestListParams) {
-  return Boolean(p.q || p.status || p.from || p.to);
+  return Boolean(
+    p.q ||
+    p.status ||
+    p.from ||
+    p.to ||
+    p.stopDataMissing ||
+    p.trackingMissing ||
+    p.magistrateDue ||
+    p.pastCustodyLimit ||
+    p.juvenileDue,
+  );
 }
 
-type FilterValues = Pick<ArrestListParams, 'q' | 'status' | 'from' | 'to'>;
+type FilterValues = Pick<
+  ArrestListParams,
+  | 'q'
+  | 'status'
+  | 'from'
+  | 'to'
+  | 'stopDataMissing'
+  | 'trackingMissing'
+  | 'magistrateDue'
+  | 'pastCustodyLimit'
+  | 'juvenileDue'
+>;
 
 /**
  * The suspect filter applies on a typing pause and on Enter; the others on Search (or Enter). A term shaped like an
@@ -243,11 +293,24 @@ function Filters({
   /** `replace`: the history entry is replaced rather than pushed (a later pause in the same burst of typing). */
   onApply: (f: FilterValues, replace: boolean) => void;
 }) {
+  // Offered only where the agency's state asks for a stop's data.
+  const asksOfStops = useAsksOfStops();
+  // Offered where the agency says how soon an arrest is reported to the state (none does by default outside Texas).
+  const { data: settings } = useAgencySettings();
+  const asksForNumber = settings?.arrestNumberAsked ?? false;
+  // Offered where the agency holds an arrest to such a limit: its state's law gives one, or its own setting.
+  const hasMagistrateLimit = settings?.arrestMagistrateLimitSet ?? false;
+  const hasCustodyLimit = settings?.arrestLimitsSet ?? false;
   const [values, setValues] = useState<FilterValues>({
     q: params.q,
     status: params.status,
     from: params.from,
     to: params.to,
+    stopDataMissing: params.stopDataMissing,
+    trackingMissing: params.trackingMissing,
+    magistrateDue: params.magistrateDue,
+    pastCustodyLimit: params.pastCustodyLimit,
+    juvenileDue: params.juvenileDue,
   });
   // The suspect text this form last asked for, whether that came from a pause in typing, and when: the history entry
   // answers asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
@@ -282,7 +345,20 @@ function Filters({
     const timer = window.setTimeout(() => {
       const now = Date.now();
       setAsked({ q, byPause: true, at: now });
-      onApply({ q, status: params.status, from: params.from, to: params.to }, sameBurst(asked, now));
+      onApply(
+        {
+          q,
+          status: params.status,
+          from: params.from,
+          to: params.to,
+          stopDataMissing: params.stopDataMissing,
+          trackingMissing: params.trackingMissing,
+          magistrateDue: params.magistrateDue,
+          pastCustodyLimit: params.pastCustodyLimit,
+          juvenileDue: params.juvenileDue,
+        },
+        sameBurst(asked, now),
+      );
     }, typingPauseMs);
     return () => window.clearTimeout(timer);
     // Only the typed text restarts the pause: onApply is a new function on every render of the list.
@@ -294,7 +370,17 @@ function Filters({
     apply(values);
   };
   const clear = () => {
-    const empty = { q: undefined, status: undefined, from: undefined, to: undefined };
+    const empty = {
+      q: undefined,
+      status: undefined,
+      from: undefined,
+      to: undefined,
+      stopDataMissing: undefined,
+      trackingMissing: undefined,
+      magistrateDue: undefined,
+      pastCustodyLimit: undefined,
+      juvenileDue: undefined,
+    };
     setValues(empty);
     setAsked({ q: undefined, byPause: false, at: 0 });
     onApply(empty, false);
@@ -327,6 +413,43 @@ function Filters({
         options={statusOptions(values.status)}
         selectedKey={values.status ?? ''}
         onSelectionChange={(status) => setValues((v) => ({ ...v, status: status || undefined }))}
+      />
+      {asksOfStops && (
+        <CheckboxField
+          label="Stop data missing"
+          isSelected={values.stopDataMissing ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, stopDataMissing: on || undefined }))}
+        />
+      )}
+      {asksForNumber && (
+        <CheckboxField
+          label="Tracking number missing"
+          isSelected={values.trackingMissing ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, trackingMissing: on || undefined }))}
+        />
+      )}
+      {hasMagistrateLimit && (
+        <CheckboxField
+          label="Magistrate due"
+          help="People held who no magistrate has seen, close to the agency's limit or past it."
+          isSelected={values.magistrateDue ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, magistrateDue: on || undefined }))}
+        />
+      )}
+      {hasCustodyLimit && (
+        <CheckboxField
+          label="Held past a limit"
+          help="People held past the limit to see a magistrate, or past the limit to be released when no magistrate has found probable cause. Juveniles kept in the processing office past its limit too."
+          isSelected={values.pastCustodyLimit ?? false}
+          onChange={(on) => setValues((v) => ({ ...v, pastCustodyLimit: on || undefined }))}
+        />
+      )}
+      {/* For every reader: an officer finds the juveniles' arrests they took part in, whatever else they may see. */}
+      <CheckboxField
+        label="Juvenile needs someone"
+        help="Juveniles’ arrests with something close to its limit or past it: out of the processing office, a parent or guardian told, the case referred or handled."
+        isSelected={values.juvenileDue ?? false}
+        onChange={(on) => setValues((v) => ({ ...v, juvenileDue: on || undefined }))}
       />
       <div className={styles.filterActions}>
         <Button type="submit" variant="secondary">

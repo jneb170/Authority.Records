@@ -250,6 +250,17 @@ public static partial class PicklistDefaults
                 ("Gps",      "GPS"),
                 ("Manual",   "Manual pin"),
             ],
+            // Kinds of hazard note on a place (roadmap 1.12, D17). A place's notes are listed in this order, the most dangerous first.
+            PicklistTypes.PremiseHazard =>
+            [
+                ("OfficerSafety", "Officer safety"),
+                ("Weapons",       "Weapons history"),
+                ("Dog",           "Dog"),
+                ("Hazmat",        "Hazardous materials"),
+                ("Medical",       "Medical"),
+                ("AccessCode",    "Access or gate code"),
+                ("Other",         "Other"),
+            ],
 
             // ── Master Vehicle Index ────────────────────────────────────────────
             // NCIC VCO. The skill lists MUL or COL for multicolored and says to confirm it in

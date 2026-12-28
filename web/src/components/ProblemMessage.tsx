@@ -46,6 +46,19 @@ export function ProblemMessage({ error, action, actions, onDismiss }: ProblemMes
     );
   }
   const { problem } = error;
+  // The person's own choice, not a failure (roadmap 1.5 PR 7b): said quietly, so nobody takes the change for made.
+  if (problem.code === ProblemCodes.reauthenticationCancelled)
+    return (
+      <StatusMessage
+        kind="info"
+        title={problem.title}
+        actions={actions}
+        dismissible={!!onDismiss}
+        onDismiss={onDismiss}
+      >
+        <p>{problem.detail}</p>
+      </StatusMessage>
+    );
   const title = (problem.code && titles[problem.code]) ?? action ?? problem.title ?? 'Something went wrong';
   return (
     <StatusMessage kind="error" title={title} actions={actions} dismissible={!!onDismiss} onDismiss={onDismiss}>

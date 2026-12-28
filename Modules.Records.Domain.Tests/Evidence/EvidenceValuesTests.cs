@@ -108,6 +108,8 @@ public sealed class EvidenceValuesTests
         Assert.Equal(9, PicklistDefaults.For(PicklistTypes.EvidencePackaging).Count);
         Assert.Equal(6, PicklistDefaults.For(PicklistTypes.EvidenceExternalParty).Count);
         Assert.Equal(5, PicklistDefaults.For(PicklistTypes.EvidenceCheckoutPurpose).Count);
+        Assert.Equal(["Incineration", "Shredding", "Smelting", "ChemicalDestruction", "Other"],
+            PicklistDefaults.For(PicklistTypes.EvidenceDestructionMethod).Select(m => m.Value));
         // The same in every state.
         Assert.Equal(categories, PicklistDefaults.For(PicklistTypes.EvidenceCategory, StateProfile.FromConfigValue("CO")));
     }

@@ -45,6 +45,7 @@ public sealed record ReportFieldDto(
 /// <summary>
 /// A standard report as the reader may run it. <paramref name="Route"/> says how: <c>standard</c> runs it through
 /// <c>POST /reports/standard/{key}/run</c>; <c>daily-activity</c> reads <c>GET /reports/daily-activity</c>.
+/// <paramref name="AreaLayers"/> are the agency's layers whose areas its area filter takes, beside ZIP codes and cities (1.12, D24).
 /// </summary>
 public sealed record StandardReportDto(
     string Key,
@@ -59,6 +60,7 @@ public sealed record StandardReportDto(
     IReadOnlyList<ReportDateBasis> DateBases,
     ReportPeriodGrouping DefaultGrouping,
     bool TakesAreas,
+    IReadOnlyList<ReportAreaLayer> AreaLayers,
     string? CodesAre);
 
 /// <summary>One choice of rows, columns, measure or split; the first of each list is the report's default.</summary>
@@ -93,14 +95,18 @@ public sealed class GetReportCatalogHandler(IApplicationDbContext db, ICurrentUs
         {
             reports.Add(new StandardReportDto(StandardReports.DailyActivity, DailyActivity.Version, "Daily activity",
                 "What happened yesterday, or on this shift?", StandardReports.DailyActivity, [], [], [], [], [ReportDateBasis.Approved],
-                ReportPeriodGrouping.Day, false, null));
+                ReportPeriodGrouping.Day, false, [], null));
         }
-        foreach (var report in StandardReports.All.Where(r => Holds(r.ReadPermission) && Holds(r.AlsoNeeds)))
+        var settings = await ReportSettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
+        var layers = access.CanReadLocations
+            ? await ReportAreaLayers.ReadAsync(db, tenant.GetAgencyId(), settings.Today(DateTime.UtcNow), cancellationToken)
+            : [];
+        foreach (var report in StandardReports.All.Where(r => Holds(r.ReadPermission) && Holds(r.AlsoNeeds)).Select(r => r.With(layers)))
         {
             reports.Add(new StandardReportDto(
                 report.Key, report.Version, report.Title, report.Question, "standard",
                 Choices(report.Rows), Choices(report.Columns), Choices(report.Measures), Choices(report.Splits),
-                report.DateBases, report.DefaultGrouping, report.TakesAreas && access.CanReadLocations, report.CodesAre));
+                report.DateBases, report.DefaultGrouping, report.TakesAreas && access.CanReadLocations, report.AreaLayers, report.CodesAre));
         }
 
         var measures = ReportMeasures.All
@@ -112,7 +118,7 @@ public sealed class GetReportCatalogHandler(IApplicationDbContext db, ICurrentUs
         var sources = new List<ReportSourceDto>();
         if (user.HasPermission(Permissions.ReportsBuild))
         {
-            var state = (await ReportSettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken)).State;
+            var state = settings.State;
             foreach (var source in ReportFieldCatalog.Sources.Where(s => s.Needs.All(Holds)))
             {
                 var fields = source.Fields

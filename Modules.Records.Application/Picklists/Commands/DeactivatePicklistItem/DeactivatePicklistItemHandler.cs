@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Picklists.Commands.DeactivatePicklistItem;
@@ -27,6 +28,7 @@ public sealed class DeactivatePicklistItemHandler : IRequestHandler<DeactivatePi
                 cancellationToken)
             ?? throw new InvalidOperationException("Picklist item not found.");
 
+        await RegionPicklists.EnsureNotLockedAsync(_dbContext, item.JurisdictionId, item.PicklistType, cancellationToken);
         item.Deactivate();
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

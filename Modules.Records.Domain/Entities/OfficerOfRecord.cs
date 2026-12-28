@@ -8,7 +8,7 @@ namespace Modules.Records.Domain.Entities;
 /// <summary>The part an officer of record had in a record (post-MVP item 1).</summary>
 public static class OfficerOfRecordRoles
 {
-    /// <summary>The officer who wrote, or is answerable for, an incident report: one per report, an agency user.</summary>
+    /// <summary>The officer who wrote, or is answerable for, an incident report or a field contact: one per record, an agency user.</summary>
     public const string Reporting = "Reporting";
 
     /// <summary>An officer who assisted: an agency user, or an officer of another agency named by hand.</summary>
@@ -26,17 +26,21 @@ public static class OfficerOfRecordRoles
     /// <summary>The roles an arrest's officers may have.</summary>
     public static readonly IReadOnlyList<string> ForArrest = [Arresting, Transporting, Assisting];
 
+    /// <summary>The roles a field contact's officers may have (roadmap 1.17, A6): who answers for it, and the others present.</summary>
+    public static readonly IReadOnlyList<string> ForFieldContact = [Reporting, Assisting];
+
     /// <summary>The roles a record of <paramref name="ownerType"/> may name officers in; none for another type.</summary>
     public static IReadOnlyList<string> For(string ownerType) => ownerType switch
     {
         RestrictableRecordTypes.Incident => ForIncident,
         RestrictableRecordTypes.Arrest => ForArrest,
+        RestrictableRecordTypes.FieldContact => ForFieldContact,
         _ => [],
     };
 
     /// <summary>
-    /// The role that answers for a record of <paramref name="ownerType"/>: the incident's reporting officer, the arrest's
-    /// arresting officer. One per record, an agency user, who holds the <see cref="RecordAccessReason.OfficerOfRecord"/>
+    /// The role that answers for a record of <paramref name="ownerType"/>: the incident's or field contact's reporting officer, the
+    /// arrest's arresting officer. One per record, an agency user, who holds the <see cref="RecordAccessReason.OfficerOfRecord"/>
     /// grant and counts as one of the record's authors.
     /// </summary>
     public static string Answering(string ownerType) => ownerType == RestrictableRecordTypes.Arrest ? Arresting : Reporting;
@@ -58,7 +62,7 @@ public static class OfficerOfRecordRoles
     };
 }
 
-/// <summary>The record officers are named on (post-MVP item 1): an incident, or an arrest (PR 2).</summary>
+/// <summary>The record officers are named on (post-MVP item 1): an incident, an arrest (PR 2) or a field contact (roadmap 1.17, A6).</summary>
 public sealed record OfficerOwner(string Type, Guid Id, Guid JurisdictionId, Guid AgencyId)
 {
     public static OfficerOwner Of(Incident incident)
@@ -71,6 +75,12 @@ public sealed record OfficerOwner(string Type, Guid Id, Guid JurisdictionId, Gui
     {
         ArgumentNullException.ThrowIfNull(arrest);
         return new(RestrictableRecordTypes.Arrest, arrest.Id, arrest.JurisdictionId, arrest.AgencyId);
+    }
+
+    public static OfficerOwner Of(FieldContact contact)
+    {
+        ArgumentNullException.ThrowIfNull(contact);
+        return new(RestrictableRecordTypes.FieldContact, contact.Id, contact.JurisdictionId, contact.AgencyId);
     }
 }
 
@@ -103,7 +113,7 @@ public sealed class OfficerOfRecord : IMultiTenant, IAgencyOwned
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
 
-    /// <summary>The record it is on: <see cref="RestrictableRecordTypes.Incident"/> or <see cref="RestrictableRecordTypes.Arrest"/>.</summary>
+    /// <summary>The record it is on, of a type <see cref="OfficerOfRecordRoles.For"/> has roles for.</summary>
     public string OwnerType { get; private set; } = string.Empty;
 
     public Guid OwnerId { get; private set; }

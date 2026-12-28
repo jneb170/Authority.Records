@@ -14,7 +14,7 @@ namespace Shared.Infrastructure.Persistence;
 public partial class AppDbContext
 {
     /// <summary>
-    /// The Visibility filter (roadmap 1.3, D18): an incident, arrest or citation carrying a restriction the user does not
+    /// The Visibility filter (roadmap 1.3, D18): an incident, arrest, citation or field contact (roadmap 1.17, D18) carrying a restriction the user does not
     /// qualify for, and that they took no part in, is not found; a case follows its incident's restrictions (a unit or division
     /// grant covering it by its incident's unit or by the unit it is assigned to). From PR 5 the user's read scope
     /// for the type must also cover the record (<see cref="InReadScopeTemplate"/>), and a case needs both the user's incident
@@ -29,6 +29,12 @@ public partial class AppDbContext
             || (InReadScope(e.Id, e.OwningUnitId, VisibilityArrestScope) && RestrictionsAllowOwned(e.Id, e.OwningUnitId))));
         modelBuilder.Entity<Citation>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Citation>(e => VisibilityOff
             || (InReadScope(e.Id, e.OwningUnitId, VisibilityCitationScope) && RestrictionsAllowOwned(e.Id, e.OwningUnitId))));
+        // Its people, vehicles, actions and links are owned rows, read only through it, so this covers them too.
+        modelBuilder.Entity<FieldContact>().HasQueryFilter(QueryFilterNames.Visibility, Inline<FieldContact>(e => VisibilityOff
+            || (InReadScope(e.Id, e.OwningUnitId, VisibilityFieldContactScope) && RestrictionsAllowOwned(e.Id, e.OwningUnitId))));
+        // A filter of its own: a read that has to go past the restrictions, a rebuild's or a protective check's, does not find one that was
+        // disposed of either.
+        modelBuilder.Entity<FieldContact>().HasQueryFilter(QueryFilterNames.Disposed, e => e.DisposedAtUtc == null);
 
         // A case shows its incident, so the user's incident scope must cover the incident (whose unit its read model holds), and
         // their case scope the case: by its assigned unit, else its incident's. Its own and assigned are its incident's grants,
@@ -47,36 +53,43 @@ public partial class AppDbContext
                             || (e.AssignedUnitId == null && Set<IncidentReadModel>().Any(i => i.Id == e.IncidentId
                                 && (i.OwningUnitId == null || VisibilityDivisionSubtree.Contains(i.OwningUnitId.Value))))))
                     || ScopeGrant(e.IncidentId, VisibilityCaseScope))
+                && !HeldItself(e.Id)
                 && CaseRestrictionsAllow(e.IncidentId, e.AssignedUnitId))));
     }
 
     /// <summary>
-    /// The Visibility filter on the name index (roadmap 1.3, D15): a name that is only a juvenile subject
-    /// (<see cref="JuvenileOnlyNameRecord"/>) is not found by a user who does not qualify for Juvenile, unless one of the
+    /// The Visibility filter on the name index (roadmap 1.3, D15, widened by 3.3 D18 from Juvenile to every restriction): a name
+    /// every live record of which is closed to somebody (<see cref="JuvenileOnlyNameRecord"/>) is not found by a user to whom
+    /// each of them is, by a mark they do not qualify for (<see cref="RecordAccess.NameClosingRestrictions"/>), unless one of the
     /// records it is on is one they can see: of their agency, of a type they read, not deleted unless they may see deleted
     /// ones of its type, passing the records' own Visibility test (a grant, or a unit on its access list), and, from PR 5,
-    /// within their read scope for its type. The same test as <c>WhereVisibleTo</c> on the name read model. Off only in
-    /// system mode (D19).
+    /// within their read scope for its type. An expired field contact (roadmap 1.17, D17) opens a name no more than a deleted one
+    /// does, but to whoever manages retention and so is shown it. The same test as <c>WhereVisibleTo</c> on the name read model. Off
+    /// only in system mode (D19).
     /// </summary>
     private void ApplyNameVisibilityFilter(ModelBuilder modelBuilder)
     {
-        modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Name>(n => NameVisibilityOff
-            || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id)
-            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
-                && j.AgencyId == NameVisibilityAgencyId
+        modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, Inline<Name>(n => !HeldItself(n.Id) && (NameVisibilityOff
+            || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
+                && Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0))
+            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id && (NameVisibilityExpiredContacts || Unexpired(j)) && (
+                (!j.RecordDeleted && !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & NameVisibilityClosing) != 0))
+                || (j.AgencyId == NameVisibilityAgencyId
                 && NameVisibilityTypes.Contains(j.RecordType)
                 && (!j.RecordDeleted || NameVisibilityDeletedTypes.Contains(j.RecordType))
                 && (!Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
                         && Lacks(r, VisibilityUnqualified, WithinUnits(r), WithinDivisions(r)))
-                    || Set<RecordAccessGrant>().Any(g => g.RecordId == j.RecordId && g.UserId == VisibilityUserId)
+                    || ((Set<RecordAccessGrant>().Any(g => g.RecordId == j.RecordId && g.UserId == VisibilityUserId)
                     || Set<RecordAccessListEntry>().Any(l => l.RecordId == j.RecordId && l.UnitId != null
                         && NameVisibilityUnitIds.Contains(l.UnitId.Value)
                         && (l.LimitedTo == null
                             || !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
                                 && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value, WithinUnits(r), WithinDivisions(r))))))
+                        && !Held(j.RecordId)))
                 && (j.RecordType != RestrictableRecordTypes.Incident || InReadScopeById(RestrictableRecordTypes.Incident, j.RecordId))
                 && (j.RecordType != RestrictableRecordTypes.Arrest || InReadScopeById(RestrictableRecordTypes.Arrest, j.RecordId))
-                && (j.RecordType != RestrictableRecordTypes.Citation || InReadScopeById(RestrictableRecordTypes.Citation, j.RecordId)))));
+                && (j.RecordType != RestrictableRecordTypes.Citation || InReadScopeById(RestrictableRecordTypes.Citation, j.RecordId))
+                && (j.RecordType != RestrictableRecordTypes.FieldContact || InReadScopeById(RestrictableRecordTypes.FieldContact, j.RecordId))))))));
     }
 
     // ---- The parts the filters share, written once and inlined into each before EF Core sees it ----
@@ -134,6 +147,48 @@ public partial class AppDbContext
             && (r.OwningUnitId == null || VisibilityDivisionSubtree.Contains(r.OwningUnitId.Value))))
         || ScopeGrant(recordId, VisibilityCitationScope);
 
+    /// <summary>The read scope's test on a field contact's id, its owning unit looked up in its read model.</summary>
+    private Expression<Func<Guid, bool>> FieldContactInReadScopeTemplate => recordId =>
+        VisibilityFieldContactScope == (int)PermissionScope.Agency
+        || (VisibilityFieldContactScope == (int)PermissionScope.Unit && Set<FieldContactReadModel>().Any(r => r.Id == recordId
+            && (r.OwningUnitId == null || VisibilityUnitSubtree.Contains(r.OwningUnitId.Value))))
+        || (VisibilityFieldContactScope == (int)PermissionScope.Division && Set<FieldContactReadModel>().Any(r => r.Id == recordId
+            && (r.OwningUnitId == null || VisibilityDivisionSubtree.Contains(r.OwningUnitId.Value))))
+        || ScopeGrant(recordId, VisibilityFieldContactScope);
+
+    /// <summary>
+    /// A record a closed name is on is not an expired field contact of the user's agency (roadmap 1.17, D17, D19), which nobody but who
+    /// manages retention is shown. The same test as <c>AgencyScopeExtensions.WhereNotExpired</c>. Another agency's contact is not judged: its periods
+    /// are its own, and it shows the user nothing.
+    /// </summary>
+    private Expression<Func<JuvenileOnlyNameRecord, bool>> UnexpiredTemplate => j =>
+        !NameVisibilityContactsExpire
+        || j.RecordType != RestrictableRecordTypes.FieldContact
+        || j.AgencyId != NameVisibilityAgencyId
+        || Set<FieldContactReadModel>().Any(c => c.Id == j.RecordId
+            && (c.ContactedAtUtc >= NameVisibilityJuvenileContactsFrom
+                || (c.ContactedAtUtc >= NameVisibilityContactsFrom && !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
+                    && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0))))
+        || Set<FieldContactLiveLink>().Any(l => l.FieldContactId == j.RecordId)
+        || Set<FieldContactHold>().Any(h => h.FieldContactId == j.RecordId && h.ReleasedAtUtc == null && h.ReviewOn >= NameVisibilityToday)
+        || Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
+            && (r.Restrictions & (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder)) != 0);
+
+    /// <summary>
+    /// The record carries a court's mark that hides it from the user whatever part they took in it
+    /// (<see cref="RecordAccess.HiddenWhateverTheirPart"/>: held for its order, sealed, or under one of nondisclosure). A
+    /// report's mark is asked for beside its other restrictions.
+    /// </summary>
+    private Expression<Func<Guid, bool>> HeldTemplate => recordId =>
+        VisibilityHeld != 0 && Set<RestrictedRecord>().Any(r => r.RecordId == recordId && (r.Restrictions & VisibilityHeld) != 0);
+
+    /// <summary>
+    /// The case or name record itself is held for a court order, and closed to the user for that. The same test as <c>WhereNotHeld</c>: any other mark
+    /// on a name (<see cref="RestrictedRecord.NameStillClosed"/>) closes it as a record would, further down in the name filter.
+    /// </summary>
+    private Expression<Func<Guid, bool>> HeldItselfTemplate => recordId =>
+        VisibilityHeldForOrder != 0 && Set<RestrictedRecord>().Any(r => r.RecordId == recordId && (r.Restrictions & VisibilityHeldForOrder) != 0);
+
     /// <summary>
     /// The restriction test on a record's id (PR 4): it carries no restriction the user does not qualify for, or they hold a
     /// grant on it, or a unit on its access list covers them. A unit on the list covers the user when it is one of their
@@ -145,25 +200,27 @@ public partial class AppDbContext
     private Expression<Func<Guid, bool>> RestrictionsAllowTemplate => recordId =>
         VisibilityRestrictionsOff
         || !Set<RestrictedRecord>().Any(r => r.RecordId == recordId && Lacks(r, VisibilityUnqualified, WithinUnits(r), WithinDivisions(r)))
-        || Set<RecordAccessGrant>().Any(g => g.RecordId == recordId && g.UserId == VisibilityUserId)
-        || Set<RecordAccessListEntry>().Any(l => l.RecordId == recordId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
-            && (l.LimitedTo == null
-                || !Set<RestrictedRecord>().Any(r => r.RecordId == recordId
-                    && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value, WithinUnits(r), WithinDivisions(r)))));
+        || ((Set<RecordAccessGrant>().Any(g => g.RecordId == recordId && g.UserId == VisibilityUserId)
+             || Set<RecordAccessListEntry>().Any(l => l.RecordId == recordId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                 && (l.LimitedTo == null
+                     || !Set<RestrictedRecord>().Any(r => r.RecordId == recordId
+                         && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value, WithinUnits(r), WithinDivisions(r))))))
+            && !Held(recordId));
 
     /// <summary>
-    /// <see cref="RestrictionsAllowTemplate"/> on an incident, arrest or citation, whose own owning unit decides a unit or
+    /// <see cref="RestrictionsAllowTemplate"/> on an incident, arrest, citation or field contact, whose own owning unit decides a unit or
     /// division grant (no lookup, so a deleted record is decided as a live one).
     /// </summary>
     private Expression<Func<Guid, Guid?, bool>> RestrictionsAllowOwnedTemplate => (recordId, unit) =>
         VisibilityRestrictionsOff
         || !Set<RestrictedRecord>().Any(r => r.RecordId == recordId && Lacks(r, VisibilityUnqualified,
             unit == null || VisibilityUnitSubtree.Contains(unit.Value), unit == null || VisibilityDivisionSubtree.Contains(unit.Value)))
-        || Set<RecordAccessGrant>().Any(g => g.RecordId == recordId && g.UserId == VisibilityUserId)
-        || Set<RecordAccessListEntry>().Any(l => l.RecordId == recordId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
-            && (l.LimitedTo == null
-                || !Set<RestrictedRecord>().Any(r => r.RecordId == recordId && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value,
-                    unit == null || VisibilityUnitSubtree.Contains(unit.Value), unit == null || VisibilityDivisionSubtree.Contains(unit.Value)))));
+        || ((Set<RecordAccessGrant>().Any(g => g.RecordId == recordId && g.UserId == VisibilityUserId)
+             || Set<RecordAccessListEntry>().Any(l => l.RecordId == recordId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                 && (l.LimitedTo == null
+                     || !Set<RestrictedRecord>().Any(r => r.RecordId == recordId && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value,
+                         unit == null || VisibilityUnitSubtree.Contains(unit.Value), unit == null || VisibilityDivisionSubtree.Contains(unit.Value))))))
+            && !Held(recordId));
 
     /// <summary>
     /// <see cref="RestrictionsAllowTemplate"/> on a case, whose restrictions, grants and access list are its incident's
@@ -177,12 +234,13 @@ public partial class AppDbContext
         || !Set<RestrictedRecord>().Any(r => r.RecordId == incidentId && Lacks(r, VisibilityUnqualified,
             WithinUnits(r) || (assignedUnit != null && VisibilityUnitSubtree.Contains(assignedUnit.Value)),
             WithinDivisions(r) || (assignedUnit != null && VisibilityDivisionSubtree.Contains(assignedUnit.Value))))
-        || Set<RecordAccessGrant>().Any(g => g.RecordId == incidentId && g.UserId == VisibilityUserId)
-        || Set<RecordAccessListEntry>().Any(l => l.RecordId == incidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
-            && (l.LimitedTo == null
-                || !Set<RestrictedRecord>().Any(r => r.RecordId == incidentId && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value,
-                    WithinUnits(r) || (assignedUnit != null && VisibilityUnitSubtree.Contains(assignedUnit.Value)),
-                    WithinDivisions(r) || (assignedUnit != null && VisibilityDivisionSubtree.Contains(assignedUnit.Value))))));
+        || ((Set<RecordAccessGrant>().Any(g => g.RecordId == incidentId && g.UserId == VisibilityUserId)
+             || Set<RecordAccessListEntry>().Any(l => l.RecordId == incidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                 && (l.LimitedTo == null
+                     || !Set<RestrictedRecord>().Any(r => r.RecordId == incidentId && Lacks(r, VisibilityUnqualified & ~l.LimitedTo.Value,
+                         WithinUnits(r) || (assignedUnit != null && VisibilityUnitSubtree.Contains(assignedUnit.Value)),
+                         WithinDivisions(r) || (assignedUnit != null && VisibilityDivisionSubtree.Contains(assignedUnit.Value)))))))
+            && !Held(incidentId));
 
     /// <summary>
     /// True when the restricted record carries a category of <c>mask</c> the user does not qualify for on it by permission
@@ -197,7 +255,7 @@ public partial class AppDbContext
 
     /// <summary>
     /// True when the restricted record's owning unit, looked up in its type's read model, is within the user's unit subtree,
-    /// or it has none (D9). A record with no read-model row (a deleted arrest or citation, or any during a rebuild) is within
+    /// or it has none (D9). A record with no read-model row (a deleted arrest or citation) is within
     /// nothing: only an agency-wide grant then qualifies for it (fails closed).
     /// </summary>
     private Expression<Func<RestrictedRecord, bool>> WithinUnitsTemplate => r =>
@@ -207,7 +265,9 @@ public partial class AppDbContext
             || (r.RecordType == RestrictableRecordTypes.Arrest && Set<ArrestReadModel>().Any(a => a.Id == r.RecordId
                 && (a.OwningUnitId == null || VisibilityUnitSubtree.Contains(a.OwningUnitId.Value))))
             || (r.RecordType == RestrictableRecordTypes.Citation && Set<CitationReadModel>().Any(c => c.Id == r.RecordId
-                && (c.OwningUnitId == null || VisibilityUnitSubtree.Contains(c.OwningUnitId.Value)))));
+                && (c.OwningUnitId == null || VisibilityUnitSubtree.Contains(c.OwningUnitId.Value))))
+            || (r.RecordType == RestrictableRecordTypes.FieldContact && Set<FieldContactReadModel>().Any(f => f.Id == r.RecordId
+                && (f.OwningUnitId == null || VisibilityUnitSubtree.Contains(f.OwningUnitId.Value)))));
 
     /// <summary>As <see cref="WithinUnitsTemplate"/>, for the user's division subtree.</summary>
     private Expression<Func<RestrictedRecord, bool>> WithinDivisionsTemplate => r =>
@@ -217,7 +277,9 @@ public partial class AppDbContext
             || (r.RecordType == RestrictableRecordTypes.Arrest && Set<ArrestReadModel>().Any(a => a.Id == r.RecordId
                 && (a.OwningUnitId == null || VisibilityDivisionSubtree.Contains(a.OwningUnitId.Value))))
             || (r.RecordType == RestrictableRecordTypes.Citation && Set<CitationReadModel>().Any(c => c.Id == r.RecordId
-                && (c.OwningUnitId == null || VisibilityDivisionSubtree.Contains(c.OwningUnitId.Value)))));
+                && (c.OwningUnitId == null || VisibilityDivisionSubtree.Contains(c.OwningUnitId.Value))))
+            || (r.RecordType == RestrictableRecordTypes.FieldContact && Set<FieldContactReadModel>().Any(f => f.Id == r.RecordId
+                && (f.OwningUnitId == null || VisibilityDivisionSubtree.Contains(f.OwningUnitId.Value)))));
 
     // Markers: each is replaced by its template before EF Core sees the filter, and never runs.
     private static bool InReadScope(Guid recordId, Guid? unit, int scope) => throw new InvalidOperationException("Replaced before translation.");
@@ -226,6 +288,9 @@ public partial class AppDbContext
     private static bool RestrictionsAllow(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
     private static bool RestrictionsAllowOwned(Guid recordId, Guid? unit) => throw new InvalidOperationException("Replaced before translation.");
     private static bool CaseRestrictionsAllow(Guid incidentId, Guid? assignedUnit) => throw new InvalidOperationException("Replaced before translation.");
+    private static bool Unexpired(JuvenileOnlyNameRecord record) => throw new InvalidOperationException("Replaced before translation.");
+    private static bool Held(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
+    private static bool HeldItself(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
     private static bool Lacks(RestrictedRecord record, int mask, bool withinUnits, bool withinDivisions) => throw new InvalidOperationException("Replaced before translation.");
     private static bool WithinUnits(RestrictedRecord record) => throw new InvalidOperationException("Replaced before translation.");
     private static bool WithinDivisions(RestrictedRecord record) => throw new InvalidOperationException("Replaced before translation.");
@@ -248,6 +313,9 @@ public partial class AppDbContext
                 nameof(RestrictionsAllow) => db.RestrictionsAllowTemplate,
                 nameof(RestrictionsAllowOwned) => db.RestrictionsAllowOwnedTemplate,
                 nameof(CaseRestrictionsAllow) => db.CaseRestrictionsAllowTemplate,
+                nameof(Held) => db.HeldTemplate,
+                nameof(HeldItself) => db.HeldItselfTemplate,
+                nameof(Unexpired) => db.UnexpiredTemplate,
                 nameof(Lacks) => db.LacksTemplate,
                 nameof(WithinUnits) => db.WithinUnitsTemplate,
                 nameof(WithinDivisions) => db.WithinDivisionsTemplate,
@@ -256,6 +324,7 @@ public partial class AppDbContext
                     RestrictableRecordTypes.Incident => db.IncidentInReadScopeTemplate,
                     RestrictableRecordTypes.Arrest => db.ArrestInReadScopeTemplate,
                     RestrictableRecordTypes.Citation => db.CitationInReadScopeTemplate,
+                    RestrictableRecordTypes.FieldContact => db.FieldContactInReadScopeTemplate,
                     var other => throw new InvalidOperationException($"No read scope for {other}."),
                 },
                 _ => null,

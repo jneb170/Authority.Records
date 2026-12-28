@@ -230,8 +230,8 @@ class RegistryTests(unittest.TestCase):
 
 
 class OtherFilesTests(unittest.TestCase):
-    def test_documents_and_workflows_run_no_dotnet_test(self):
-        p = plan("Documents/rms-feature-roadmap.md", ".github/workflows/deploy.yml", "web/src/App.tsx", "CLAUDE.md")
+    def test_documents_and_the_front_end_run_no_dotnet_test(self):
+        p = plan("Documents/rms-feature-roadmap.md", "Dockerfile", "web/src/App.tsx", "CLAUDE.md")
         self.assertEqual({}, filters(p))
         self.assertEqual([], ta.commands(p, []))
         self.assertEqual(4, len(p.left_out))
@@ -252,6 +252,40 @@ class OtherFilesTests(unittest.TestCase):
         p = plan("scripts/ci/master-skip.py")
         self.assertTrue(p.script_tests)
         self.assertEqual({}, filters(p))
+
+
+class TreeWideTests(unittest.TestCase):
+    def terms(self, *paths) -> dict[str, list[str]]:
+        changed = [("M", p) for p in paths]
+        built = ta.build_plan(changed, Repo(), lambda path: None)
+        ta.add_tree_wide(built, Repo(), changed)
+        return {project: s.terms for project, s in built.selections.items() if not s.empty}
+
+    def test_a_code_change_runs_the_tree_wide_tests_beside_its_area(self):
+        terms = self.terms("Modules.Records.Application/Incidents/CloseIncidentCommand.cs")
+        self.assertIn(".OpenApiSnapshotTests", terms[ta.UI_TESTS])
+        self.assertIn("Incident", terms[ta.UI_TESTS])
+
+    def test_the_tree_wide_terms_do_not_count_toward_the_filter_limit(self):
+        selection = ta.Selection(terms=[f".C{i}Tests" for i in range(ta.MAX_TERMS)] + [".Architecture."], fixed=1)
+        self.assertIsNotNone(selection.filter())
+
+    def test_a_workflow_runs_the_script_tests(self):
+        self.assertTrue(plan(".github/workflows/a11y.yml").script_tests)
+
+    def test_a_term_no_test_holds_is_left_out(self):
+        # The listed tree has no Architecture folder: a filter of that alone would select nothing and fail the run.
+        self.assertNotIn(".Architecture.", self.terms("Modules.Records.UI/Services/IncidentService.cs")[ta.UI_TESTS])
+
+    def test_documents_run_none_and_a_browser_test_runs_the_password_scan(self):
+        self.assertEqual({}, self.terms("CLAUDE.md", "web/src/App.tsx"))
+        self.assertEqual({ta.INTEGRATION_TESTS: [".PasswordLiteralsTests"]}, self.terms("web/e2e/warrants.spec.ts"))
+
+    def test_every_tree_wide_term_still_names_a_test_in_the_real_tree(self):
+        real = ta.Repository(ROOT)
+        for project, terms in ta.TREE_WIDE.items():
+            for term in terms:
+                self.assertTrue(real.holds(project, term.strip(".")), f"{project}: {term}")
 
 
 class CommandTests(unittest.TestCase):

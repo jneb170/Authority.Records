@@ -138,14 +138,67 @@ html, body {
     color: var(--ar-ink);
 }
 
+/* Signing in, and the pages around it (codes, passwords, errors): the app's own mark, type and colours. The values are the night
+   direction's in web/src/theme/tokens.css: its dark theme around the card, its light theme in it, whatever the visitor's theme. */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-sans-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; font-display: swap; src: url('/lib/ibm-plex/ibm-plex-mono-latin-600-normal.woff2') format('woff2'); }
+
 .ar-auth-body {
+    --auth-canvas: #0d1117;
+    --auth-raised: #141a22;
+    --auth-line: #263040;
+    --auth-text: #e4e9f0;
+    --auth-muted: #9aa7b8;
+    --auth-accent: #f5b83d;
+    --auth-focus: #ffd27a;
+    --auth-card-text: #111821;
+    --auth-card-muted: #4f5b6b;
+    --auth-card-line: #cfd6df;
+    --auth-card-control: #6b7889;
+    --auth-card-sunken: #eef1f5;
+    --auth-card-focus: #8a5700;
+
     height: auto;
     min-height: 100vh;
     margin: 0;
-    background:
-        radial-gradient(circle at top left, rgba(201,162,39,.18), transparent 32%),
-        linear-gradient(160deg, #162236 0%, #1c2e49 46%, #111a29 100%);
-    color: #e8edf5;
+    background: var(--auth-canvas);
+    color: var(--auth-text);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+}
+
+.ar-auth-body .btn {
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.ar-auth-body .btn-lg {
+    font-size: 1.05rem;
+}
+
+.ar-auth-body .btn-primary {
+    --bs-btn-bg: #f0a91c;
+    --bs-btn-border-color: #f0a91c;
+    --bs-btn-color: #1b1300;
+    --bs-btn-hover-bg: #ffb933;
+    --bs-btn-hover-border-color: #ffb933;
+    --bs-btn-hover-color: #1b1300;
+    --bs-btn-active-bg: #ffb933;
+    --bs-btn-active-border-color: #ffb933;
+    --bs-btn-active-color: #1b1300;
+    --bs-btn-disabled-bg: #f0a91c;
+    --bs-btn-disabled-border-color: #f0a91c;
+    --bs-btn-disabled-color: #1b1300;
+}
+
+.ar-auth-body :is(a, button, .btn, .form-check-input):focus-visible {
+    outline: 3px solid var(--auth-focus);
+    outline-offset: 2px;
+}
+
+.ar-auth-card :is(a, button, .btn, .form-check-input):focus-visible {
+    outline-color: var(--auth-card-focus);
 }
 
 .ar-auth-shell {
@@ -156,45 +209,48 @@ html, body {
     padding: 1.5rem;
 }
 
+.ar-auth-shell.ar-auth-shell-wide {
+    align-items: flex-start;
+    padding: 0 2rem 3rem;
+}
+
+/* The mark, as the app's own frame draws it (web/src/layout/AppFrame.module.css, brandMark). */
+.ar-auth-mark {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 3px;
+    background: #f0a91c;
+    color: #1b1300;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
 .ar-auth-brand {
     display: flex;
     align-items: center;
-    gap: 0.85rem;
-}
-
-.ar-auth-brand-icon-wrap {
-    width: 3rem;
-    height: 3rem;
-    border-radius: 1rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(145deg, rgba(201,162,39,.2), rgba(255,255,255,.08));
-    border: 1px solid rgba(255,255,255,.12);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+    gap: 0.75rem;
 }
 
 .ar-auth-brand-title {
     font-size: 1.05rem;
-    font-weight: 700;
-    color: var(--ar-navy);
+    font-weight: 600;
+    color: var(--auth-card-text);
 }
 
 .ar-auth-brand-sub {
-    color: #748295;
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    color: var(--auth-card-muted);
+    font-size: 0.8125rem;
 }
 
 .ar-auth-eyebrow {
     display: inline-block;
-    color: #6f7c8d;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    color: var(--auth-card-muted);
+    font-size: 0.8125rem;
+    font-weight: 500;
 }
 
 .ar-auth-card-panel {
@@ -208,29 +264,29 @@ html, body {
     max-width: 30rem;
     margin: 0 auto;
     padding: 1.9rem;
-    border-radius: 1.3rem;
-    background: rgba(255,255,255,.96);
-    color: #1f3047;
-    border: 1px solid rgba(255,255,255,.35);
-    box-shadow: 0 24px 60px rgba(10, 17, 29, 0.22);
-    position: relative;
+    border: 1px solid var(--auth-card-line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--auth-card-text);
 }
 
-.ar-auth-card::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 1.25rem;
-    right: 1.25rem;
-    height: 3px;
-    border-radius: 999px;
-    background: linear-gradient(90deg, rgba(201,162,39,.95), rgba(201,162,39,.18));
+.ar-auth-layout-split .ar-auth-card {
+    margin-right: 0;
+}
+
+/* After a refused sign-in: the card before the project panel, across the page. */
+.ar-auth-card-panel-first {
+    grid-column: 1 / -1;
+}
+
+.ar-auth-layout-split .ar-auth-card-panel-first .ar-auth-card {
+    margin-right: auto;
 }
 
 .ar-auth-brand-card {
     margin-bottom: 1.35rem;
     padding-bottom: 1rem;
-    border-bottom: 1px solid rgba(30,45,69,.08);
+    border-bottom: 1px solid var(--auth-card-line);
 }
 
 .ar-auth-card-header {
@@ -238,15 +294,15 @@ html, body {
 }
 
 .ar-auth-card-title {
-    margin: 0.55rem 0 0.4rem;
+    margin: 0.25rem 0 0.4rem;
     font-size: 1.5rem;
-    font-weight: 800;
-    color: var(--ar-navy);
+    font-weight: 600;
+    color: var(--auth-card-text);
 }
 
 .ar-auth-card-text {
     margin: 0;
-    color: #5d6b7b;
+    color: var(--auth-card-muted);
     font-size: 0.92rem;
     line-height: 1.55;
 }
@@ -254,24 +310,85 @@ html, body {
 .ar-auth-card-notice {
     margin-bottom: 1rem;
     color: #b42318;
-    font-size: 0.83rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+/* The notice shown before signing in (roadmap 1.5 PR 4, CJIS AC-8): in the card, or across the top. */
+.ar-auth-logon-notice {
+    margin-bottom: 1.1rem;
+    padding: 0.7rem 0.9rem;
+    border-left: 3px solid #f0a91c;
+    border-radius: 3px;
+    background: var(--auth-card-sunken);
+    color: var(--auth-card-text);
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.ar-auth-logon-notice p {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.ar-auth-logon-notice p + p {
+    margin-top: 0.45rem;
+}
+
+.ar-auth-logon-notice-wide {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    border-left-color: var(--auth-accent);
+    background: var(--auth-raised);
+    color: var(--auth-text);
+    font-size: 0.8125rem;
+}
+
+.ar-auth-notice-tick {
+    margin-bottom: 0.9rem;
+    font-size: 0.9rem;
+}
+
+.ar-auth-notice-tick .form-check-input:not(:checked) {
+    border-color: #5d6b7b;
+}
+
+.ar-auth-about-cta .ar-auth-notice-tick {
+    margin-bottom: 0;
+}
+
+.ar-auth-notice-acknowledged {
+    margin: 0.5rem 0 0;
+    color: var(--auth-card-muted);
+    font-size: 0.8125rem;
+}
+
+.ar-auth-about-cta .ar-auth-notice-acknowledged {
+    margin: 0;
+    color: var(--auth-muted);
 }
 
 .ar-auth-form .form-label {
-    font-size: 0.8rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #4b5a6a;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--auth-card-text);
 }
 
 .ar-auth-form .form-control {
-    border-radius: 0.85rem;
-    border-color: rgba(30,45,69,.12);
+    border-radius: 4px;
+    border-color: var(--auth-card-control);
     box-shadow: none;
+}
+
+.ar-auth-form .form-control:focus {
+    border-color: var(--auth-card-focus);
+    outline: 2px solid var(--auth-card-focus);
+}
+
+/* The page's "Sign in" link opens on the email field: with the card's heading above it, where the window is tall enough. */
+.ar-auth-layout-split .ar-auth-form #Input_Email {
+    scroll-margin-top: min(16rem, 40vh);
 }
 
 .ar-auth-form .form-control::placeholder {
@@ -285,11 +402,21 @@ html, body {
 .ar-auth-validation {
     margin-bottom: 1rem;
     padding: 0.8rem 0.95rem;
-    border-radius: 0.9rem;
-    border: 1px solid rgba(185,28,28,.14);
-    background: rgba(185,28,28,.05);
-    color: #9d1b1b;
+    border-radius: 4px;
+    border: 1px solid #b42318;
+    background: #fdecea;
+    color: #8f1b12;
     font-size: 0.88rem;
+}
+
+/* No message: MVC leaves an empty list, not an empty box. */
+.ar-auth-validation.validation-summary-valid {
+    display: none;
+}
+
+.ar-auth-validation-wide {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
 }
 
 .ar-auth-validation ul {
@@ -301,10 +428,8 @@ html, body {
     display: flex;
     align-items: center;
     text-align: center;
-    color: #8a97a8;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+    color: var(--auth-card-muted);
+    font-size: 0.875rem;
     margin: 1.25rem 0;
 }
 
@@ -312,14 +437,14 @@ html, body {
 .ar-auth-divider::after {
     content: '';
     flex: 1;
-    border-bottom: 1px solid rgba(30,45,69,.12);
+    border-bottom: 1px solid var(--auth-card-line);
 }
 
 .ar-auth-divider span {
     padding: 0 0.85rem;
 }
 
-/* ── Login: project panel (portfolio deployments) ───────────── */
+/* ── The site's first page: the project panel (demo deployments) ───────────── */
 .ar-auth-layout {
     width: 100%;
     display: flex;
@@ -327,124 +452,449 @@ html, body {
 }
 
 .ar-auth-layout-split {
-    max-width: 72rem;
+    max-width: 82rem;
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    gap: 3rem;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 1.25rem 3.5rem;
+    align-items: start;
+}
+
+.ar-auth-bar {
+    grid-column: 1 / -1;
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    min-height: 3.5rem;
+    margin-bottom: -0.5rem;
+}
+
+.ar-auth-bar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.ar-auth-bar-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.ar-auth-bar-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    white-space: nowrap;
+}
+
+.ar-auth-bar-links a:last-child {
+    padding-right: 0;
+}
+
+.ar-auth-bar-links a,
+.ar-auth-about-links a {
+    color: var(--auth-text);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.ar-auth-bar-links a:hover,
+.ar-auth-about-links a:hover {
+    color: var(--auth-accent);
+    text-decoration: underline;
 }
 
 .ar-auth-about {
-    color: #dbe3ee;
-}
-
-.ar-auth-about-eyebrow {
-    display: inline-block;
-    color: var(--ar-gold-light);
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+    gap: 3rem;
+    align-items: center;
+    padding: 1.5rem 0 2.5rem;
 }
 
 .ar-auth-about-title {
-    margin: 0.5rem 0 0.75rem;
-    font-size: clamp(2rem, 4vw, 2.75rem);
-    font-weight: 800;
+    margin: 0 0 1rem;
+    font-size: clamp(1.75rem, 3.1vw, 2.6rem);
+    font-weight: 600;
+    line-height: 1.14;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
     color: #fff;
-    letter-spacing: -0.01em;
 }
 
 .ar-auth-about-lead {
+    max-width: 32rem;
+    margin-bottom: 1.5rem;
     font-size: 1.08rem;
-    line-height: 1.6;
-    color: #c5d0de;
-    max-width: 38rem;
+    line-height: 1.55;
+    color: #c5cedb;
+}
+
+.ar-auth-about-cta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+.ar-auth-about-cta-note {
+    max-width: 26rem;
+    font-size: 0.875rem;
+    color: var(--auth-muted);
+}
+
+/* The demo's role (Login.cshtml, DemoRoleFields): one card to a role with what it does. The radio button itself is the dot. */
+.ar-auth-roles {
+    display: grid;
+    gap: 0.4rem;
+    width: 100%;
+    max-width: 30rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.ar-auth-roles legend {
+    float: none;
+    margin-bottom: 0.4rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.ar-auth-role {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.65rem;
+    align-items: center;
+    padding: 0.45rem 0.75rem;
+    border: 1px solid var(--auth-role-line);
+    border-radius: 4px;
+    cursor: pointer;
+    --auth-role-line: #5d6b7b;
+    --auth-role-chosen: var(--auth-accent);
+}
+
+.ar-auth-card .ar-auth-role {
+    --auth-role-line: var(--auth-card-control);
+    --auth-role-chosen: var(--auth-card-focus);
+}
+
+.ar-auth-role input {
+    grid-row: 1 / span 2;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0;
+    accent-color: var(--auth-role-chosen);
+}
+
+.ar-auth-role:has(input:checked) {
+    border-color: var(--auth-role-chosen);
+    box-shadow: inset 0 0 0 1px var(--auth-role-chosen);
+}
+
+.ar-auth-role:has(input:focus-visible) {
+    outline: 3px solid var(--auth-focus);
+    outline-offset: 2px;
+}
+
+.ar-auth-card .ar-auth-role:has(input:focus-visible) {
+    outline-color: var(--auth-card-focus);
+}
+
+.ar-auth-role input:focus-visible {
+    outline: none;
+}
+
+.ar-auth-role-name {
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.ar-auth-role-what {
+    grid-column: 2;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    color: var(--auth-muted);
+}
+
+.ar-auth-card .ar-auth-role-what {
+    color: var(--auth-card-muted);
+}
+
+.ar-auth-card .ar-auth-roles {
+    margin-bottom: 0.9rem;
+}
+
+.ar-auth-picture {
+    margin: 0;
+}
+
+/* The phone stands over the computer's lower corner, so the stage leaves it room at the right and below. */
+.ar-auth-picture-stage {
+    position: relative;
+    padding: 0 7% 5% 0;
+}
+
+.ar-auth-picture-stage img {
+    display: block;
+    height: auto;
+    background: #eef1f5;
+}
+
+.ar-auth-picture-desk {
+    width: 100%;
+    border: 1px solid #3a475a;
+    border-radius: 6px;
+}
+
+.ar-auth-picture-phone {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 25%;
+    border: 4px solid #05070a;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px #5b6b80, 0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+/* Positioned, so the phone's shadow falls behind the words. */
+.ar-auth-picture figcaption {
+    position: relative;
+    margin-top: 0.75rem;
+    font-size: 0.875rem;
+    color: var(--auth-muted);
+}
+
+.ar-auth-about-subtitle {
+    margin: 0 0 1.25rem;
+    font-size: 1.375rem;
+    font-weight: 600;
+    color: #fff;
 }
 
 .ar-auth-about-list {
     list-style: none;
     padding: 0;
-    margin: 1.5rem 0;
+    margin: 0;
     display: grid;
-    gap: 0.7rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem 2rem;
 }
 
 .ar-auth-about-list li {
     display: flex;
     gap: 0.75rem;
+    font-size: 0.9375rem;
     line-height: 1.5;
-    font-size: 0.95rem;
+    color: #c5cedb;
+}
+
+.ar-auth-about-list strong {
+    font-weight: 600;
+    color: #fff;
 }
 
 .ar-auth-about-list i {
-    color: var(--ar-gold-light);
-    font-size: 1.1rem;
     flex: 0 0 auto;
+    font-size: 1.1rem;
+    color: var(--auth-accent);
 }
 
 .ar-auth-about-stack {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.45rem;
-    margin-bottom: 1.75rem;
+    gap: 0.4rem;
+    margin-top: 2rem;
 }
 
 .ar-auth-about-stack span {
-    padding: 0.28rem 0.7rem;
-    border-radius: 999px;
-    border: 1px solid rgba(255,255,255,.16);
-    background: rgba(255,255,255,.06);
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: #e8edf5;
-}
-
-.ar-auth-about-cta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.6rem 1rem;
-}
-
-.ar-auth-about-cta-note {
-    font-size: 0.85rem;
-    color: #9fb0c4;
-    max-width: 22rem;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--auth-line);
+    border-radius: 3px;
+    font-size: 0.8125rem;
+    color: #b6c1cf;
 }
 
 .ar-auth-about-links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem 1.25rem;
-    margin-top: 1.75rem;
-    padding-top: 1.25rem;
-    border-top: 1px solid rgba(255,255,255,.1);
-    font-size: 0.9rem;
+    gap: 0.25rem 1.5rem;
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--auth-line);
+    font-size: 0.9375rem;
 }
 
 .ar-auth-about-links a {
-    color: #e8edf5;
-    text-decoration: none;
-    font-weight: 600;
-}
-
-.ar-auth-about-links a:hover,
-.ar-auth-about-links a:focus-visible {
-    color: var(--ar-gold-light);
-    text-decoration: underline;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
 }
 
 .ar-auth-about-author {
-    color: #9fb0c4;
+    color: var(--auth-text);
 }
 
 @media (max-width: 991.98px) {
-    .ar-auth-layout-split {
+    .ar-auth-shell.ar-auth-shell-wide {
+        padding: 0 1rem 2rem;
+    }
+
+    .ar-auth-layout-split,
+    .ar-auth-about {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ar-auth-layout-split {
+        gap: 1rem;
+        max-width: 44rem;
+    }
+
+    .ar-auth-about {
         gap: 2rem;
-        max-width: 34rem;
+        padding: 0.75rem 0 1.5rem;
+    }
+
+    .ar-auth-about-title {
+        margin-bottom: 0.6rem;
+    }
+
+    .ar-auth-about-lead {
+        margin-bottom: 1.1rem;
+        font-size: 1rem;
+    }
+
+    .ar-auth-about-more {
+        margin-bottom: 1rem;
+    }
+
+    .ar-auth-layout-split .ar-auth-card {
+        margin-right: auto;
+    }
+}
+
+/* Phones: the notice, the heading and the demo button share the first screen. */
+@media (max-width: 575.98px) {
+    .ar-auth-logon-notice-wide {
+        padding: 0.5rem 0.7rem;
+        font-size: 0.75rem;
+        line-height: 1.4;
+    }
+
+    /* Two rows on most phones: the name, then the links, lined up with it. */
+    .ar-auth-bar {
+        min-height: 3rem;
+        padding-top: 0.5rem;
+    }
+
+    .ar-auth-bar-links {
+        margin-left: -0.75rem;
+    }
+
+    .ar-auth-bar-more {
+        display: none;
+    }
+
+    .ar-auth-about-title {
+        font-size: 1.6rem;
+    }
+
+    .ar-auth-about-list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ar-auth-about-cta .btn {
+        width: 100%;
+    }
+
+    /* Three names in one row, and under them what the chosen one does, so the button below stays on the first screen. */
+    .ar-auth-about-cta .ar-auth-roles {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .ar-auth-about-cta .ar-auth-role {
+        display: contents;
+    }
+
+    /* Unseen over its own name, so that a tap, or a finger exploring with a screen reader, finds the right one. */
+    .ar-auth-about-cta .ar-auth-role input {
+        position: relative;
+        z-index: 1;
+        grid-row: 1;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+    }
+
+    .ar-auth-about-cta .ar-auth-role:nth-of-type(1) :is(input, .ar-auth-role-name) {
+        grid-column: 1;
+    }
+
+    .ar-auth-about-cta .ar-auth-role:nth-of-type(2) :is(input, .ar-auth-role-name) {
+        grid-column: 2;
+    }
+
+    .ar-auth-about-cta .ar-auth-role:nth-of-type(3) :is(input, .ar-auth-role-name) {
+        grid-column: 3;
+    }
+
+    .ar-auth-about-cta .ar-auth-role-name {
+        grid-row: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 2.75rem;
+        padding: 0 0.25rem;
+        border: 1px solid var(--auth-role-line);
+        border-radius: 4px;
+        font-size: 0.875rem;
+        text-align: center;
+    }
+
+    .ar-auth-about-cta .ar-auth-role input:checked + .ar-auth-role-name {
+        border-color: var(--auth-role-chosen);
+        background: var(--auth-role-chosen);
+        color: #1b1300;
+    }
+
+    .ar-auth-about-cta .ar-auth-role input:focus-visible + .ar-auth-role-name {
+        outline: 3px solid var(--auth-focus);
+        outline-offset: 2px;
+    }
+
+    .ar-auth-about-cta .ar-auth-role-what {
+        display: none;
+        grid-row: 2;
+        grid-column: 1 / -1;
+    }
+
+    .ar-auth-about-cta .ar-auth-role input:checked ~ .ar-auth-role-what {
+        display: block;
+    }
+
+    /* Forced colours paint the three alike, and here no radio button is seen: the chosen one takes the system's own selection. */
+    @media (forced-colors: active) {
+        .ar-auth-about-cta .ar-auth-role input:checked + .ar-auth-role-name {
+            border-color: Highlight;
+            background: Highlight;
+            color: HighlightText;
+            forced-color-adjust: none;
+        }
+    }
+
+    .ar-auth-picture-phone {
+        width: 30%;
+        border-width: 3px;
+        border-radius: 10px;
     }
 }
 
@@ -459,11 +909,6 @@ html, body {
     border-left: 0;
     border-right: 0;
     font-size: 0.88rem;
-}
-
-.demo-banner a {
-    font-weight: 600;
-    color: var(--ar-link-hover); /* the default link blue is 3.9:1 on the info alert */
 }
 
 .demo-banner {
@@ -512,390 +957,6 @@ h1:focus,
 h1:focus-visible,
 [tabindex="-1"]:focus:not(:focus-visible) {
     outline: none;
-}
-
-/* ── Layout ─────────────────────────────────────────────────── */
-.app-shell {
-    display: flex;
-    height: 100vh;
-    height: 100dvh;
-    overflow: hidden;
-}
-
-.sidebar {
-    background: linear-gradient(180deg, #1b2940 0%, #142033 100%);
-    width: var(--ar-sidebar-width);
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    height: 100vh;
-    overflow: hidden;
-    box-shadow: inset -1px 0 0 rgba(255,255,255,.04);
-}
-
-.sidebar-nav {
-    flex: 1 1 auto;
-    min-height: 0;
-    width: 100%;
-    flex-wrap: nowrap;
-    align-content: flex-start;
-    overflow-y: auto;
-    overflow-x: hidden;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 0.5rem;
-}
-
-.sidebar-section {
-    width: 100%;
-}
-
-.sidebar-section-toggle {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin: 0.35rem 0.75rem 0.2rem;
-    padding: 0.7rem 0.85rem;
-    border: 1px solid rgba(255,255,255,.06);
-    border-radius: 0.85rem;
-    background: rgba(255,255,255,.03);
-    color: rgba(255,255,255,.68);
-    font-size: 0.68rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    text-align: left;
-    transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.03);
-}
-
-.sidebar-section-toggle:hover {
-    background: rgba(255,255,255,.05);
-    color: rgba(255,255,255,.88);
-    border-color: rgba(255,255,255,.1);
-}
-
-.sidebar-section-toggle:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 0.16rem rgba(30,45,69,.18), 0 0 0 0.32rem rgba(201,162,39,.28);
-}
-
-.sidebar-section-toggle[aria-expanded="true"] {
-    background: rgba(201,162,39,.10);
-    color: #fff;
-    border-color: rgba(201,162,39,.22);
-}
-
-.sidebar-section-chevron {
-    font-size: 0.8rem;
-    transition: transform .15s ease;
-}
-
-.sidebar-section-toggle[aria-expanded="true"] .sidebar-section-chevron {
-    transform: rotate(0deg);
-}
-
-.sidebar-section-toggle[aria-expanded="false"] .sidebar-section-chevron {
-    transform: rotate(-90deg);
-}
-
-.sidebar-section-content {
-    width: 100%;
-    padding-bottom: 0.15rem;
-}
-
-.sidebar-section-content.collapsed {
-    display: none;
-}
-
-.sidebar-brand {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    padding: 1rem 1rem 0.75rem;
-    border-bottom: 1px solid rgba(255,255,255,.1);
-    margin-bottom: 0.5rem;
-    text-decoration: none;
-}
-
-.sidebar-brand-icon-wrap {
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: 0.85rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: linear-gradient(145deg, rgba(201,162,39,.22), rgba(255,255,255,.06));
-    border: 1px solid rgba(255,255,255,.08);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
-}
-
-.sidebar-brand-text {
-    color: #fff;
-    font-weight: 700;
-    font-size: 0.95rem;
-    line-height: 1.2;
-    letter-spacing: 0.01em;
-}
-
-.sidebar-brand-sub {
-    display: block;
-    color: rgba(255,255,255,.45);
-    font-size: 0.68rem;
-    font-weight: 400;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
-
-/* Nav links */
-.sidebar .nav-link {
-    color: rgba(255,255,255,.65);
-    padding: 0.45rem 1rem;
-    border-radius: 0;
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    font-size: 0.875rem;
-    transition: background-color .15s ease, color .15s ease;
-    border-left: 3px solid transparent;
-    text-decoration: none;
-}
-
-.nav-link-label {
-    flex: 1 1 auto;
-    display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.nav-label-short {
-    display: none;
-}
-
-.sidebar .nav-link:hover {
-    background-color: var(--ar-navy-hover);
-    color: #fff;
-}
-
-.sidebar .nav-link.active {
-    background-color: rgba(201,162,39,.12);
-    color: #fff;
-    border-left-color: var(--ar-gold);
-    font-weight: 600;
-}
-
-.sidebar .nav-link i {
-    font-size: 0.95rem;
-    width: 1.1rem;
-    text-align: center;
-    flex-shrink: 0;
-}
-
-/* Section dividers */
-.sidebar-section-label {
-    padding: 1rem 1rem 0.25rem;
-    color: rgba(255,255,255,.35);
-    font-size: 0.65rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-}
-
-.sidebar-footer {
-    flex-shrink: 0;
-    padding: 0.75rem 0;
-    border-top: 1px solid rgba(255,255,255,.1);
-    background: rgba(0,0,0,.08);
-}
-
-.sidebar-footer-label {
-    padding: 0 1rem 0.35rem;
-    color: rgba(255,255,255,.35);
-    font-size: 0.65rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-}
-
-/* ── Top Header ─────────────────────────────────────────────── */
-.top-header {
-    min-height: 68px;
-    background-color: var(--ar-surface);
-    border-bottom: 1px solid var(--ar-border);
-    display: flex;
-    align-items: center;
-    padding: 0 1.5rem;
-    gap: 1rem;
-    flex-shrink: 0;
-    backdrop-filter: blur(12px);
-}
-
-/* Hamburger — visible on mobile only */
-.hamburger-btn {
-    display: none;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    background: none;
-    border: none;
-    color: var(--ar-ink);
-    font-size: 1.2rem;
-    cursor: pointer;
-    flex-shrink: 0;
-    border-radius: var(--ar-radius);
-    padding: 0;
-}
-.hamburger-btn:hover { background-color: var(--ar-tint); }
-
-.top-header-context {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.2;
-    gap: 0.15rem;
-    min-width: 0;
-}
-
-.top-header-context-label {
-    color: var(--ar-muted);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-}
-
-.top-header-context-name {
-    font-weight: 700;
-    font-size: 0.98rem;
-    color: var(--ar-ink);
-}
-
-.top-header-user {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    font-size: 0.85rem;
-    color: var(--ar-muted);
-}
-
-.top-header-agency {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    min-width: 15rem;
-}
-
-.top-header-agency-label {
-    color: var(--ar-muted);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.top-header-agency-select {
-    min-width: 15rem;
-    border-color: var(--ar-border);
-    box-shadow: none;
-}
-
-.top-header-agency-select:disabled {
-    background-color: var(--ar-neutral-bg);
-    color: var(--ar-muted);
-}
-
-.top-header-agency-note {
-    color: var(--ar-muted);
-    font-size: 0.7rem;
-    text-align: right;
-}
-
-.top-header-user-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    line-height: 1.1;
-}
-
-.top-header-user-name {
-    font-weight: 600;
-    color: var(--ar-ink);
-}
-
-.top-header-user-role {
-    font-size: 0.72rem;
-    color: var(--ar-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-}
-
-.top-header-avatar {
-    width: 38px;
-    height: 38px;
-    border-radius: 0.85rem;
-    background: linear-gradient(180deg, var(--ar-navy), #243854);
-    color: #fff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.78rem;
-    font-weight: 700;
-    flex-shrink: 0;
-    box-shadow: 0 10px 18px rgba(30,45,69,.16);
-}
-
-.top-header-role-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.3rem 0.6rem;
-    border-radius: 999px;
-    background: var(--ar-tint);
-    color: var(--ar-ink);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
-
-.top-header-pwd-link {
-    color: var(--ar-muted);
-    font-size: 0.9rem;
-    line-height: 1;
-    text-decoration: none;
-    opacity: 0.7;
-    transition: opacity 0.15s;
-}
-.top-header-pwd-link:hover {
-    opacity: 1;
-    color: var(--ar-ink);
-}
-
-.top-header-agency-banner {
-    margin: 0;
-    border-radius: 0;
-    border-left: 0;
-    border-right: 0;
-}
-
-/* ── Content Area ───────────────────────────────────────────── */
-.content-shell {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    min-width: 0;
-}
-
-.main-content {
-    flex: 1;
-    padding: 1.75rem;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
 }
 
 /* ── Accessibility (issue #132) ─────────────────────────────── */
@@ -1263,11 +1324,6 @@ h1:focus-visible,
     opacity: .4;
 }
 
-/* ── Scrollbar (sidebar) ────────────────────────────────────── */
-.sidebar-nav::-webkit-scrollbar { width: 4px; }
-.sidebar-nav::-webkit-scrollbar-track { background: transparent; }
-.sidebar-nav::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 2px; }
-
 /* ── Shortcut Hints ─────────────────────────────────────────── */
 kbd.shortcut-hint {
     display: inline-block;
@@ -1366,117 +1422,6 @@ kbd.shortcut-hint {
 /* ── Mobile Responsive ──────────────────────────────────────── */
 @media (max-width: 767.98px) {
 
-    /* Hamburger visible on mobile */
-    .hamburger-btn { display: flex; }
-
-    /* Sidebar becomes a fixed off-canvas drawer */
-    .sidebar {
-        position: fixed;
-        top: 0;
-        left: 0;
-        height: 100vh;
-        height: 100dvh;
-        max-height: 100dvh;
-        z-index: 1045;
-        transform: translateX(-100%);
-        /* Hidden once slid away, so its links leave the tab order (WCAG 2.4.3, 2.4.7). */
-        visibility: hidden;
-        transition: transform 0.25s ease, visibility 0s linear 0.25s;
-        width: min(92vw, 20rem);
-    }
-    .sidebar.sidebar-open {
-        transform: translateX(0);
-        visibility: visible;
-        transition: transform 0.25s ease;
-    }
-    /* Nav content scrolls inside the fixed drawer */
-    .sidebar-nav {
-        padding-bottom: 0.5rem;
-    }
-
-    .sidebar-footer {
-        padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
-    }
-
-    /* Dark backdrop when sidebar is open */
-    .sidebar-backdrop {
-        display: block;
-        position: fixed;
-        inset: 0;
-        background: rgba(0,0,0,.5);
-        z-index: 1040;
-    }
-
-    /* Content fills full width since sidebar is no longer in flow */
-    .content-shell {
-        width: 100%;
-    }
-
-    /* Reduce header padding on mobile */
-    .top-header {
-        padding: 0 0.75rem;
-        gap: 0.65rem;
-    }
-
-    .top-header-brand-copy,
-    .top-header-user-copy,
-    .top-header-role-pill {
-        display: none;
-    }
-
-    .top-header-context-label {
-        display: none;
-    }
-
-    .top-header-context-name {
-        font-size: 0.86rem;
-        line-height: 1.15;
-    }
-
-    .sidebar-brand {
-        padding-right: 0.85rem;
-    }
-
-    .sidebar-brand-sub {
-        display: none;
-    }
-
-    .sidebar-section-toggle {
-        margin: 0.25rem 0.75rem 0.35rem;
-        padding: 0.8rem 0.9rem;
-        border: 1px solid rgba(255,255,255,.08);
-        border-radius: 0.9rem;
-        background: rgba(255,255,255,.04);
-        color: rgba(255,255,255,.84);
-        box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
-    }
-
-    .sidebar-section-toggle[aria-expanded="true"] {
-        background: rgba(201,162,39,.14);
-        border-color: rgba(201,162,39,.28);
-        color: #fff;
-    }
-
-    .sidebar-section-content {
-        padding-bottom: 0.2rem;
-    }
-
-    .sidebar .nav-link {
-        padding: 0.65rem 1rem;
-    }
-
-    .nav-label-full {
-        display: none;
-    }
-
-    .nav-label-short {
-        display: inline;
-    }
-
-    .sidebar-section + .sidebar-section {
-        margin-top: 0.1rem;
-    }
-
     /* Page headers: stack title and action button on small screens */
     .page-header {
         flex-wrap: wrap;
@@ -1492,11 +1437,6 @@ kbd.shortcut-hint {
     .page-header a.btn {
         width: 100%;
         justify-content: center;
-    }
-
-    /* Reduce page content padding */
-    .main-content {
-        padding: 1rem 0.75rem;
     }
 
     .page-header-sub {
@@ -1559,31 +1499,6 @@ kbd.shortcut-hint {
     kbd.shortcut-hint { display: none; }
 }
 
-@media (min-width: 768px) {
-    .sidebar-nav {
-        padding-top: 0.35rem;
-    }
-
-    .sidebar-section-toggle {
-        margin: 0.35rem 0.75rem 0.15rem;
-        padding: 0.62rem 0.8rem;
-        background: rgba(255,255,255,.025);
-    }
-
-    .sidebar-section + .sidebar-section {
-        margin-top: 0.25rem;
-    }
-
-    .sidebar-section-content {
-        padding-bottom: 0.35rem;
-    }
-}
-
-@media (min-width: 768px) {
-    /* Backdrop never shown on desktop */
-    .sidebar-backdrop { display: none !important; }
-}
-
 @media (max-width: 991.98px) {
     .ar-auth-shell {
         padding: 1rem;
@@ -1591,43 +1506,6 @@ kbd.shortcut-hint {
 
     .ar-auth-card {
         padding: 1.45rem;
-    }
-}
-
-/* Phones: the agency picker already names the agency, so drop the duplicate
-   context name and the picker's label/note, and let the picker shrink instead
-   of overlapping its neighbours. */
-@media (max-width: 575.98px) {
-    .top-header-context:has(+ .top-header-user .top-header-agency) {
-        display: none;
-    }
-
-    .top-header-agency,
-    .top-header-agency-select {
-        min-width: 0;
-    }
-
-    .top-header-agency {
-        flex: 1 1 auto;
-    }
-
-    .top-header-agency-note {
-        display: none;
-    }
-
-    /* Hidden from view but still the select's accessible name. */
-    .top-header-agency-label {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        white-space: nowrap;
-    }
-
-    .top-header-user {
-        flex: 1 1 auto;
-        min-width: 0;
     }
 }
 

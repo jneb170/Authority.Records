@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Shared.Infrastructure.Persistence;
@@ -36,7 +37,9 @@ public static class ActiveAgency
 
 /// <summary>
 /// What a signed-in user may do in the agency their session works in (classic B0, D10): the active agency's version of
-/// their roles, and a jurisdiction-level permission by their own roles and home agency. A session of an account that has
+/// the roles they hold there (<see cref="IUserAgencyRoles"/>, roadmap 1.3R, R12), and a jurisdiction-level permission by the
+/// roles and home agency their sign-in carries (<see cref="RolePermissions.IsGrantedInJurisdiction"/>), the one power that is
+/// still asked of the claims. A session of an account that has
 /// a home agency but may work in none now (its agencies deactivated or left, before the stamp check ends the session)
 /// works in no agency, and holds no agency-level permission there: <see cref="Guid.Empty"/> has no stored roles, so the
 /// default role set would otherwise answer for it, with nothing the agency took away. A jurisdiction administrator (no
@@ -44,18 +47,60 @@ public static class ActiveAgency
 /// </summary>
 public static class ActiveAgencyPermissions
 {
-    /// <summary>Whether the user holds <paramref name="permission"/> working in <paramref name="activeAgencyId"/>.</summary>
+    /// <summary>Whether <paramref name="user"/>, signed in, holds <paramref name="permission"/> working in <paramref name="activeAgencyId"/>.</summary>
     public static bool IsGranted(
-        IAgencyRolePermissions roles, Guid activeAgencyId, Guid homeAgencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
-        MayHold(activeAgencyId, homeAgencyId, permission)
-        && roles.IsGrantedToUser(activeAgencyId, homeAgencyId, userId, permission, isInRole);
+        IAgencyRolePermissions roles, IUserAgencyRoles userRoles, ClaimsPrincipal user, Guid activeAgencyId, string permission) =>
+        MayHold(activeAgencyId, HomeAgencyOf(user), permission)
+        && roles.IsGrantedToUser(
+            activeAgencyId, HomeAgencyOf(user), UserIdOf(user), permission, IsInRole(userRoles, user, activeAgencyId, permission));
 
     /// <summary>The scope at which the user holds <paramref name="permission"/> there, as <see cref="IsGranted"/> decides.</summary>
     public static PermissionScope? ScopeOf(
-        IAgencyRolePermissions roles, Guid activeAgencyId, Guid homeAgencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
-        MayHold(activeAgencyId, homeAgencyId, permission)
-            ? roles.ScopeOfForUser(activeAgencyId, homeAgencyId, userId, permission, isInRole)
+        IAgencyRolePermissions roles, IUserAgencyRoles userRoles, ClaimsPrincipal user, Guid activeAgencyId, string permission) =>
+        MayHold(activeAgencyId, HomeAgencyOf(user), permission)
+            ? roles.ScopeOfForUser(
+                activeAgencyId, HomeAgencyOf(user), UserIdOf(user), permission, IsInRole(userRoles, user, activeAgencyId, permission))
             : null;
+
+    /// <summary>The roles <paramref name="user"/> holds in the agency they work in; none when they are not signed in.</summary>
+    public static IReadOnlyList<string> RolesOf(IUserAgencyRoles userRoles, ClaimsPrincipal? user, Guid activeAgencyId) =>
+        user?.Identity?.IsAuthenticated == true ? userRoles.RolesOf(activeAgencyId, UserIdOf(user)) : [];
+
+    /// <summary>As <see cref="RolesOf"/>, the roles they hold on every day from today on (<see cref="IUserAgencyRoles.RolesForGood"/>).</summary>
+    public static IReadOnlyList<string> RolesForGood(IUserAgencyRoles userRoles, ClaimsPrincipal? user, Guid activeAgencyId) =>
+        user?.Identity?.IsAuthenticated == true ? userRoles.RolesForGood(activeAgencyId, UserIdOf(user)) : [];
+
+    /// <summary>As <see cref="RolesOf"/>, the roles they hold today or later (<see cref="IUserAgencyRoles.RolesNowOrLater"/>).</summary>
+    public static IReadOnlyList<string> RolesNowOrLater(IUserAgencyRoles userRoles, ClaimsPrincipal? user, Guid activeAgencyId) =>
+        user?.Identity?.IsAuthenticated == true ? userRoles.RolesNowOrLater(activeAgencyId, UserIdOf(user)) : [];
+
+    /// <summary>
+    /// As <see cref="ScopeOf"/>, by the roles they hold for good. A jurisdiction-level permission has no dates: it stays with the
+    /// sign-in's own roles.
+    /// </summary>
+    public static PermissionScope? ScopeForGood(
+        IAgencyRolePermissions roles, IUserAgencyRoles userRoles, ClaimsPrincipal user, Guid activeAgencyId, string permission) =>
+        MayHold(activeAgencyId, HomeAgencyOf(user), permission)
+            ? roles.ScopeOfForUser(
+                activeAgencyId, HomeAgencyOf(user), UserIdOf(user), permission,
+                Permissions.IsJurisdictionLevel(permission) ? user.IsInRole : RolesForGood(userRoles, user, activeAgencyId).Contains)
+            : null;
+
+    /// <summary>
+    /// The user's own agency (their <c>agency</c> claim); <see cref="Guid.Empty"/> when they have none. It decides a
+    /// jurisdiction-level permission, and whether a session in no agency may hold an agency-level one (D10).
+    /// </summary>
+    public static Guid HomeAgencyOf(ClaimsPrincipal user) => GuidOf(user.FindFirst("agency"));
+
+    /// <summary>The signed-in user's id; <see cref="Guid.Empty"/>, who holds no role, for a principal that names none.</summary>
+    private static Guid UserIdOf(ClaimsPrincipal user) => GuidOf(user.FindFirst(ClaimTypes.NameIdentifier));
+
+    private static Guid GuidOf(Claim? claim) => Guid.TryParse(claim?.Value, out var id) ? id : Guid.Empty;
+
+    // Whom to ask whether the user is in a role: the claims for a jurisdiction-level power, the roles they hold in the agency
+    // for everything else.
+    private static Func<string, bool> IsInRole(IUserAgencyRoles userRoles, ClaimsPrincipal user, Guid activeAgencyId, string permission) =>
+        Permissions.IsJurisdictionLevel(permission) ? user.IsInRole : userRoles.RolesOf(activeAgencyId, UserIdOf(user)).Contains;
 
     /// <summary>
     /// Whether a session holds no agency-level permission at all: it works in no agency, and its account has a home agency.
@@ -77,15 +122,22 @@ public static class ActiveAgencyPermissions
 /// <param name="Agencies">The agencies the session may switch to, the active one included.</param>
 public sealed record ActiveAgencyFeature(Guid AgencyId, IReadOnlyList<SessionAgency> Agencies);
 
+/// <summary>
+/// An agency whose settings limit a session, and the region whose values it may be using (roadmap 3.11, D8): an agency that
+/// stores nothing has no row to tell its region by, so it is named here.
+/// </summary>
+/// <param name="AgencyId"><see cref="Guid.Empty"/> for an account of the region that belongs to no agency.</param>
+public readonly record struct AgencyInRegion(Guid JurisdictionId, Guid AgencyId);
+
 /// <summary>An account's agencies now, as the session checks and the switch read them (classic B0, D4).</summary>
 /// <param name="Home">The account's own agency (<see cref="ApplicationUser.AgencyId"/>); <see cref="Guid.Empty"/> when none.</param>
 /// <param name="Jurisdiction">The account's jurisdiction.</param>
-/// <param name="All">Every agency it belongs to, its own included, whatever their state (for 1.5 D8's strictest timer).</param>
+/// <param name="All">Every agency it belongs to, its own included, whatever their state, each with its own region (for 1.5 D8's strictest timer).</param>
 /// <param name="Usable">
 /// Those it may work in: active and in <paramref name="Jurisdiction"/>, by name (ordinal, ignoring case), then by code and
 /// id, so the first is the same on every read.
 /// </param>
-public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList<Guid> All, IReadOnlyList<SessionAgency> Usable)
+public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList<AgencyInRegion> All, IReadOnlyList<SessionAgency> Usable)
 {
     /// <summary>An account the database no longer holds: no agency at all.</summary>
     public static readonly AccountAgencies None = new(Guid.Empty, Guid.Empty, [], []);
@@ -108,6 +160,8 @@ public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList
         var agencies = await db.Agencies.AsNoTracking().Where(a => agencyIds.Contains(a.Id))
             .Select(a => new { a.Id, a.JurisdictionId, a.IsActive, a.Name, a.Code }).ToListAsync(cancellationToken);
 
+        var regionOf = agencies.ToDictionary(a => a.Id, a => a.JurisdictionId);
+
         return own.ToDictionary(u => u.Id, u =>
         {
             var all = agenciesOf[u.Id].Distinct().ToList();
@@ -119,7 +173,8 @@ public sealed record AccountAgencies(Guid Home, Guid Jurisdiction, IReadOnlyList
                 .ThenBy(a => a.Code, StringComparer.Ordinal)
                 .ThenBy(a => a.Id)
                 .ToList();
-            return new AccountAgencies(u.AgencyId, u.JurisdictionId, all, usable);
+            return new AccountAgencies(
+                u.AgencyId, u.JurisdictionId, [.. all.Select(a => new AgencyInRegion(regionOf.GetValueOrDefault(a, u.JurisdictionId), a))], usable);
         }, StringComparer.Ordinal);
     }
 }

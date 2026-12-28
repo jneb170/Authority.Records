@@ -155,6 +155,50 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
     }
 
     [Fact]
+    public async Task DocumentsTextAndRecordings_AreTakenOnceTheAgencySaysSo_AndOnlyEverDownloaded()
+    {
+        await host.SetAgencySettingAsync(ApiTestHost.AgencyB, ConfigurationKeys.AttachmentFileKinds, "Image,Pdf");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
+        var route = $"/api/v1/incidents/{await CreateIncidentAsync(officer)}/attachments";
+        (byte[] Bytes, string ContentType, string Extension)[] files =
+        [
+            (Docx("<w:p><w:r><w:t>Statement</w:t></w:r></w:p>"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"),
+            ("Statement of the witness."u8.ToArray(), "text/plain", ".txt"),
+            ([.. "RIFF\x24\0\0\0WAVEfmt "u8, .. new byte[64]], "audio/wav", ".wav"),
+        ];
+
+        foreach (var file in files)
+        {
+            var refused = await Problem.ReadAsync(await officer.PostAsync(route, Form(file.Bytes)), HttpStatusCode.UnsupportedMediaType);
+            Assert.Equal(ApiProblems.AttachmentKindNotAllowedCode, Problem.Code(refused));
+        }
+
+        await host.SetAgencySettingAsync(ApiTestHost.AgencyB, ConfigurationKeys.AttachmentFileKinds, "Image,Pdf,OfficeDocument,Text,Audio");
+        foreach (var file in files)
+        {
+            // Sent as a JPEG named photo.jpg: what it is comes from its bytes, and so does the name it is downloaded with.
+            var added = await JsonAsync(await officer.PostAsync(route, Form(file.Bytes)), HttpStatusCode.Created);
+            Assert.Equal(file.ContentType, added.GetProperty("contentType").GetString());
+            var id = added.GetProperty("id").GetGuid();
+
+            Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
+            var download = await officer.PostAsync($"/api/v1/attachments/{id}/download");
+            Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+            Assert.Equal("application/octet-stream", download.Content.Headers.ContentType?.MediaType);
+            Assert.EndsWith(file.Extension, download.Content.Headers.ContentDisposition?.FileNameStar);
+            Assert.Equal(file.Bytes, await download.Content.ReadAsByteArrayAsync());
+            AssertServedSafely(download);
+        }
+
+        // A document of a kind the agency takes, refused for what it holds: a validation problem on the file, not a 415.
+        var active = Docx("<w:p><w:fldSimple w:instr=\"DDEAUTO c:\\\\windows\\\\system32\\\\cmd.exe\"/></w:p>");
+        var problem = await Problem.ReadAsync(await officer.PostAsync(route, Form(active, fileName: "report.docx")), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(problem));
+        Assert.True(HasError(problem, "upload"));
+        AssertBufferEmpty();
+    }
+
+    [Fact]
     public async Task ArrestsCitationsAndCases_TakeFilesAtTheirOwnAddresses()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -172,6 +216,40 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         await Problem.ReadAsync(await officer.GetAsync($"/api/v1/cases/{Guid.NewGuid()}/attachments"), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await officer.GetAsync($"/api/v1/incidents/{arrest}/attachments"), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await officer.PostAsync($"/api/v1/cases/{Guid.NewGuid()}/attachments", Form(Jpeg())), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task IndexRecords_TakeFilesAtTheirOwnAddresses_AndAnotherUsersLock_IsAConflictNamingTheHolder()
+    {
+        // PR 4c: a name, location, property item or vehicle takes files without its lock, but not while another user holds it.
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
+        var holderAccount = await host.CreateUserAsync(RoleNames.Records);
+        using var holder = await host.SignedInAsync(holderAccount);
+        var owners = new[]
+        {
+            ("names", await CreatePersonAsync(clerk), AttachmentOwnerTypes.Name),
+            ("locations", await CreateLocationAsync(clerk), AttachmentOwnerTypes.Location),
+            ("property", await CreatePropertyItemAsync(clerk), AttachmentOwnerTypes.Property),
+            ("vehicles", await VehicleApiTests.CreateVehicleAsync(clerk, VehicleApiTests.NewVin()), AttachmentOwnerTypes.Vehicle),
+        };
+
+        foreach (var (route, owner, ownerType) in owners)
+        {
+            var added = await JsonAsync(await clerk.PostAsync($"/api/v1/{route}/{owner}/attachments", Form(Jpeg())), HttpStatusCode.Created);
+            Assert.Equal((ownerType, $"{AttachmentOwnerTypes.PrefixOf(ownerType)}-A1"),
+                (added.GetProperty("ownerType").GetString(), added.GetProperty("reference").GetString()));
+            Assert.Single((await JsonAsync(await clerk.GetAsync($"/api/v1/{route}/{owner}/attachments"))).GetProperty("items").EnumerateArray());
+
+            Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/{route}/{owner}/lock")).StatusCode);
+            var problem = await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/{route}/{owner}/attachments", Form(Jpeg())),
+                HttpStatusCode.Conflict);
+            Assert.Equal("record.locked", Problem.Code(problem));
+            Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        }
+        AssertBufferEmpty();
+
+        // An index record of another kind is not found at this kind's address.
+        await Problem.ReadAsync(await clerk.GetAsync($"/api/v1/vehicles/{owners[0].Item2}/attachments"), HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -225,6 +303,9 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             await anonymous.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Anyone", expectedVersion = 1 }),
             await anonymous.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Signed out" }),
             await anonymous.PostAsync($"/api/v1/attachments/{id}/restore"),
+            await anonymous.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z", expectedVersion = 1 }),
+            await anonymous.PostAsync($"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "Signed out" }),
+            await anonymous.GetAsync($"/api/v1/names/{Guid.NewGuid()}/attachments"),
         })
             Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Unauthorized)));
     }
@@ -248,6 +329,8 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             await other.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Mine now", expectedVersion = 1 }),
             await other.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Not ours to keep" }),
             await other.PostAsync($"/api/v1/attachments/{id}/restore"),
+            await other.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z", expectedVersion = 1 }),
+            await other.PostAsync($"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "Not ours to judge" }),
         })
         {
             var problem = await Problem.ReadAsync(refused, HttpStatusCode.NotFound);
@@ -325,6 +408,67 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         Assert.False(shownList.GetProperty("newFilesWithheld").GetBoolean());
         Assert.False(Assert.Single(shownList.GetProperty("items").EnumerateArray()).GetProperty("withheld").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, (await clerk.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
+        var marked = await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"));
+        Assert.True(marked.GetProperty("mayNameProtectedVictim").GetBoolean());
+        var pseudonymsRecordedUpToUtc = marked.GetProperty("pseudonymsRecordedUpToUtc").GetString();
+        var version = marked.GetProperty("version").GetInt64();
+        var seen = new { pseudonymsRecordedUpToUtc, expectedVersion = version };
+
+        // D13: only a holder clears it, having weighed the pseudonyms the file showed, and then every reader sees it.
+        var clear = $"/api/v1/attachments/{id}/clear-protected-names";
+        var unclear = $"/api/v1/attachments/{id}/unclear-protected-names";
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.PostAsync(clear, seen), HttpStatusCode.Forbidden)));
+        var nothingSeen = await Problem.ReadAsync(await clerk.PostAsync(clear), HttpStatusCode.BadRequest);
+        Assert.True(HasError(nothingSeen, "PseudonymsRecordedUpToUtc"));
+        Assert.True(HasError(nothingSeen, "ExpectedVersion"));
+        Assert.True(HasError(await Problem.ReadAsync(
+            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc }), HttpStatusCode.BadRequest), "ExpectedVersion"));
+        Assert.Equal("attachment.clear.changed", Problem.Code(await Problem.ReadAsync(
+            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc = "2026-01-01T00:00:00Z", expectedVersion = version }),
+            HttpStatusCode.UnprocessableEntity)));
+        // The file is not the one the holder looked at.
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
+            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc, expectedVersion = version + 1 }), HttpStatusCode.Conflict)));
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(clear, seen)).StatusCode);
+        var cleared = await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"));
+        Assert.False(cleared.GetProperty("mayNameProtectedVictim").GetBoolean());
+        Assert.NotEqual(JsonValueKind.Null, cleared.GetProperty("clearedAtUtc").ValueKind);
+        Assert.Equal(HttpStatusCode.OK, (await officer.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
+        Assert.Equal("attachment.clear.cleared",
+            Problem.Code(await Problem.ReadAsync(await clerk.PostAsync(clear, seen), HttpStatusCode.UnprocessableEntity)));
+
+        // Withdrawing it needs a reason, and withholds it again.
+        Assert.True(HasError(await Problem.ReadAsync(await clerk.PostAsync(unclear), HttpStatusCode.BadRequest), "Reason"));
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(unclear, new { reason = "The photo shows the victim's face." })).StatusCode);
+        await Problem.ReadAsync(await officer.GetAsync($"/api/v1/attachments/{id}/content"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task TheReferenceAFileHadBeforeAMerge_IsSentOnlyToAHolderOfPseudonymAccess()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var last = $"Merge{Guid.NewGuid():N}"[..20];
+        var survivor = await CreatePersonAsync(clerk, last);
+        var retired = await CreatePersonAsync(clerk, last + "a");
+        await JsonAsync(await clerk.PostAsync($"/api/v1/names/{survivor}/attachments", Form(Jpeg())), HttpStatusCode.Created);
+        var id = (await JsonAsync(await clerk.PostAsync($"/api/v1/names/{retired}/attachments", Form(Jpeg())), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        var mergeId = (await JsonAsync(await clerk.PostAsync("/api/v1/names/merge",
+            new { survivorNameId = survivor, retiredNameId = retired, fieldsFromRetired = Array.Empty<string>(), reason = "Same person" })))
+            .GetProperty("mergeId").GetGuid();
+        await JsonAsync(await clerk.PostAsync($"/api/v1/name-merges/{mergeId}/unmerge", new { reason = "Two people after all" }));
+
+        // Back on its own name, it was the survivor's second file meanwhile. To an officer it reads as one that never moved.
+        foreach (var route in new[] { $"/api/v1/names/{retired}/attachments", $"/api/v1/attachments/{id}" })
+        {
+            Assert.Contains("\"previousReference\":\"NAME-A2\"", (await JsonAsync(await clerk.GetAsync(route))).GetRawText());
+            var told = (await JsonAsync(await officer.GetAsync(route))).GetRawText();
+            Assert.Contains("\"reference\":\"NAME-A1\"", told);
+            Assert.Contains("\"previousReference\":null", told);
+            Assert.DoesNotContain("NAME-A2", told);
+        }
     }
 
     // ---- The form ----
@@ -463,7 +607,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             .Where(e => e.RoutePattern.RawText?.EndsWith("/attachments", StringComparison.Ordinal) == true
                         && e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
             .ToList();
-        Assert.Equal(4, limits.Count);
+        Assert.Equal(AttachmentOwnerTypes.All.Count, limits.Count);
         Assert.All(limits, e =>
         {
             Assert.Equal(Host.HostMegabytes * (long)Megabyte + AttachmentUploadReader.FormOverheadBytes,
@@ -559,6 +703,9 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             (HttpMethod.Post, $"/api/v1/attachments/{id}/download", null),
             (HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "No token here" }),
             (HttpMethod.Post, $"/api/v1/attachments/{id}/restore", null),
+            (HttpMethod.Post, $"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z", expectedVersion = 1 }),
+            (HttpMethod.Post, $"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "No token here" }),
+            (HttpMethod.Post, $"/api/v1/names/{Guid.NewGuid()}/attachments", Form(Jpeg())),
         })
         {
             var problem = await Problem.ReadAsync(await officer.SendAsync(method, url, body, withToken: false), HttpStatusCode.BadRequest);
@@ -665,7 +812,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
 
-        foreach (var owner in new[] { "incidents", "arrests", "citations", "cases" })
+        foreach (var owner in new[] { "incidents", "arrests", "citations", "cases", "names", "locations", "property", "vehicles" })
         {
             var route = paths.GetProperty($"/api/v1/{owner}/{{id}}/attachments");
             Assert.Contains("#/components/schemas/AttachmentListDto", route.GetProperty("get").GetRawText());
@@ -677,7 +824,8 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         }
 
         foreach (var route in new[] { "/api/v1/attachments/{id}", "/api/v1/attachments/{id}/content", "/api/v1/attachments/{id}/download",
-                     "/api/v1/attachments/{id}/restore" })
+                     "/api/v1/attachments/{id}/restore", "/api/v1/attachments/{id}/clear-protected-names",
+                     "/api/v1/attachments/{id}/unclear-protected-names" })
             Assert.True(paths.TryGetProperty(route, out _), route);
     }
 
@@ -724,6 +872,29 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
     /// <summary>The smallest PDF the type check takes.</summary>
     private static byte[] Pdf() => "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"u8.ToArray();
 
+    /// <summary>The smallest Word document the type check takes, with <paramref name="body"/> in it.</summary>
+    private static byte[] Docx(string body)
+    {
+        using var bytes = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(bytes, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            Write("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+            Write("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\""
+                + " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Write("word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" + body + "</w:body></w:document>");
+
+            void Write(string name, string xml)
+            {
+                using var entry = zip.CreateEntry(name).Open();
+                entry.Write(Encoding.UTF8.GetBytes(xml));
+            }
+        }
+
+        return bytes.ToArray();
+    }
+
     private static ByteArrayContent File(byte[] bytes, string fileName)
     {
         var content = new ByteArrayContent(bytes);
@@ -760,6 +931,10 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         var bytes = await form.ReadAsByteArrayAsync();
         return new HeldContent(bytes, bytes.Length - 200, form.Headers.ContentType!, release);
     }
+
+    /// <summary>A text body that stops halfway until <paramref name="release"/> completes.</summary>
+    internal static HttpContent Held(string body, string contentType, Task release) =>
+        new HeldContent(Encoding.UTF8.GetBytes(body), body.Length / 2, new MediaTypeHeaderValue(contentType), release);
 
     private sealed class HeldContent : HttpContent
     {
@@ -925,6 +1100,29 @@ public sealed class AttachmentUploadTimeoutTests(AttachmentUploadTimeoutTests.Ho
         var rows = await host.AuditRowsForAsync(account.UserId);
         Assert.Single(rows, r => r.Category == AuditCategories.Change && r.ActionType == "Added");
         Assert.DoesNotContain(rows, r => r.RequestName == "AddAttachmentCommand");
+    }
+
+    /// <summary>1G.0 PR 5a: a file or a sample for an interface connection has the same time to arrive.</summary>
+    [Theory]
+    [InlineData("POST", "files")]
+    [InlineData("POST", "test-files")]
+    [InlineData("PUT", "samples/call-for-service/1")]
+    public async Task An_interface_file_still_arriving_when_its_time_runs_out_is_refused(string method, string route)
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        var never = new TaskCompletionSource();
+        try
+        {
+            var sending = admin.SendAsync(new HttpMethod(method), $"/api/v1/interfaces/connections/{Guid.NewGuid()}/{route}",
+                AttachmentApiTests.Held("no,received\n26-0001,2026-01-05T14:05\n", "text/csv", never.Task));
+            Assert.Same(sending, await Task.WhenAny(sending, Task.Delay(TimeSpan.FromSeconds(60))));
+            var problem = await Problem.ReadAsync(await sending, HttpStatusCode.RequestTimeout);
+            Assert.Equal(ApiProblems.UploadTimeoutCode, Problem.Code(problem));
+        }
+        finally
+        {
+            never.TrySetResult();
+        }
     }
 
     public sealed class Host : ApiTestHost

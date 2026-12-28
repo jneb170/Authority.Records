@@ -10,8 +10,15 @@ marker, section and arrest-form warning (#469), the case card on the incident pa
 (#459), the command palette (#457), the licence scan on the new-name screen (#458) and "My recent work" keeping what
 you changed (#446). The live site gets what is on `master` with the
 Nightly run at 09:07 UTC, which then resets the demo data, so the record numbers below are the seeded ones. Nothing
-was run on the live site (cloud sessions cannot reach it): run through the checklist the day before. Later PRs are
-not covered, nor the custom report builder (back end in #471, no screens). The warrant lines on the classic name, arrest and citation pages (#469) were not walked.
+was run on the live site (cloud sessions cannot reach it): run through the checklist the day before. The custom report builder
+(back end in #471, no screens) is not covered.
+
+**Added 21 December from `master` at `04c7bc7` (PR #809), not walked.** Steps 9 to 14 and the notes under "What to steer around"
+cover what the demo sprint added: the evidence screens (1.11 PR 9, #789), organizations (1.13, #794 to #803, and in search, 1.14 PR 6,
+#804), supplements from the incident (#792, #793), attachments (1.8, #809 for the prints), Class C charges (#790), the frame, drawer
+and dialogs and the lists (1.23, #807, #808) and the year of seeded history (#788). They were written from the code, the seed data
+and the specs, not clicked through, so every number and label in them is to be checked on the rehearsal the day before (the seed
+files are named so you can find the source). Steps 1 to 8 above still carry the figures of the earlier walk. The warrant lines on the classic name, arrest and citation pages (#469) were not walked.
 
 `#10000` is a record number; `26-004512` is an incident number. The visitor is a Supervisor at a
 fictional agency, "Demo Police Department".
@@ -19,11 +26,13 @@ fictional agency, "Demo Police Department".
 ## Before you start
 
 Checklist:
-- [ ] The demo was reset last night. Home should show **Awaiting my review: 2**, and under Work waiting
-  **Awaiting approval 1**, **To screen 3**, **Unassigned 1**, **Overdue cases 1**, **To file 1**, **No recent activity 1**.
+- [ ] The demo was reset last night. Home should show, under Waiting for you, **Reports to review 2** and a
+  **Cases waiting** card with a count for each case queue (awaiting approval, to screen, unassigned, overdue, to file,
+  no recent activity), then **The agency's numbers**.
 - [ ] Sign in fresh: sign out, then press "Explore the live demo". Each press is a new visitor.
 - [ ] Browser at 100%, a window about 1366 wide, one tab.
-- [ ] A visitor may create 30 records an hour. This script creates one.
+- [ ] A visitor may create 30 records an hour. This script creates one, and step 15 one more.
+- [ ] For step 15: **Incoming review** in the sidebar shows a number of 3 or more. The simulated dispatch system fills it within a minute of a start.
 
 Q&A cheat sheet (six likely questions):
 1. **"Is this real data?"** No. Every person, record and photo is made up. The photos are generated
@@ -49,13 +58,16 @@ Q&A cheat sheet (six likely questions):
 
 ### 1. Start (1 min)
 1. Press "Explore the live demo". You land on the React home (`/app/`).
-2. Point at **Reports needing you** (two drafts waiting for review), **My recent work** ("Nothing yet": it
-   fills as you work, see step 4.4) and **Work waiting** (case counts, each a link).
-   *Why:* home shows the signed-in person's own work, not an agency-wide feed.
+2. Point at **Waiting for you** (a card for each queue that holds something: two reports waiting for review, the
+   records queues, the case queues, each a link), **The agency's numbers** (the last 28 days against last year, the
+   offenses by month and the most reported), and **My recent work** ("Nothing yet": it fills as you work, see step 4.4).
+   *Why:* home shows the signed-in person's own work first, in the order of their job, and counts only the records
+   they may open.
 
 ### 2. An incident (2.5 min)
 1. Incidents → **26-004512** (burglary of a business, `10000`). Show the offense, narrative, **Property** (the
-   register cash and medication stolen, a duffel bag as evidence), **People** (the arrestee comes from the linked arrest) and the linked arrest.
+   register cash and medication stolen, a duffel bag as evidence), **People** (the store manager who called it in, the suspect, and the arrestee from
+   the linked arrest), the linked arrest, and **Supervisor review** (written by Ofc. Ramirez, approved by Sgt. Thompson).
 2. Press **Print report**: a PDF downloads with persons, the charge and statute (PC 30.02(c)(1)), a
    **Property** section, the narrative, the arrest and the case.
    *Why:* what the officer enters is what the prosecutor receives.
@@ -64,15 +76,15 @@ Q&A cheat sheet (six likely questions):
    *Why:* a report is not part of the record until a supervisor opens it. (It then says "You submitted a report you
    didn't write, so someone else must approve it": you cannot approve this one.)
 4. Open **26-004593** (`10013`, found property, waiting for review). Press **Approve**, then **Confirm
-   approval** in the dialog. (A Supervisor may approve their own report: an agency setting, shown as
-   "self-approved" on other records.)
+   approval** in the dialog. (Whether a Supervisor may approve their own report is an agency setting; one approved that way
+   says "self-approved". None of the seeded reports is.)
 5. Optional, if time allows: open **26-004571** (`10006`, approved) and press **Modify**. Changing an approved report
    asks for a reason. Press Cancel.
 
 ### 3. Names (3 min)
 1. Names → **Carter, Marcus James** (`10000`). Show the **Photos** card: two pictures, the primary one large,
-   each marked "DEMO - NOT A PHOTO". Show the **Protection orders** card: order #50003, terminated, with the line
-   to confirm in TCIC or NCIC before acting.
+   each marked "DEMO - NOT A PHOTO". (**Kim, Jason** (`10011`) has the **Protection orders** card with a terminated order, #50003,
+   and the line to confirm in TCIC or NCIC before acting.)
    *Why:* one master index serves every record.
 2. Back on the **Names** list. Five rows carry an **ACTIVE WARRANT** marker beside the last name: Morales `10012`,
    Foster `10010`, Simmons `10009`, Doyle `10008` and Nguyen `10002`; Kim `10011` reads **RESTRICTED WARRANT ON
@@ -130,7 +142,7 @@ Q&A cheat sheet (six likely questions):
    now: 1 draft report not yet submitted, 2 reports waiting for first review".
 6. **Analytics** (catalog link or sidebar), 30 seconds: tiles for the last 7 days, each with prior period, last
    year, "How this is counted" and "See the report": 6 incidents entered, 1 violent crime offense, 2 property, 1
-   other, 3 arrests, 3 citations, 7 open cases, 1 with no recent activity. The **Activity map** lists 12 records with
+   other, 6 arrests, 3 citations, 7 open cases, 1 with no recent activity. The **Activity map** lists 15 records with
    coordinates; on the local demo it says "This jurisdiction has no map key, so the records are listed without a
    map". I did not see the live site: look before the showing, and if it is a list, say the map needs a key.
    *Why:* the same counts as the reports, at a glance.
@@ -178,6 +190,88 @@ Q&A cheat sheet (six likely questions):
    summary, "9 fields need attention". Do not enter a warrant in front of an audience: the form has about twenty
    fields.
 
+### 9. Evidence (2 min)
+1. **Evidence** in the sidebar (a Supervisor holds the evidence permissions on the demo). The list holds the three seeded items, taken
+   in on the marijuana (`26-004102`), the duffel bag (`26-004512`) and the robbery cash (`26-004588`). Open the marijuana: its chain of
+   custody runs from intake (witnessed by Officer Marcus Feld) through acceptance by the technician Priya Holloway, a check-out to the
+   crime laboratory (reference LAB-26-0193) and a check-in. *Why:* every hand-off is kept, with who, when and where.
+2. Back on the list, press **My evidence** (the items in your own custody) and **Scan station** (tags scanned in a batch for a
+   hand-off or a move). A scanner types, so pasting a tag works. Optional, +1 min: **Take into evidence** from an incident's property
+   and record a drop-locker intake. Do not rely on a second person to accept it live: the person has to be another user.
+   *Why:* an item is never "somewhere": it is with a named person or in a named place.
+3. Say what is not built: recount and reseal, corrections, reclassification and the evidence prints (1.11 PR 10), and a demo visitor
+   cannot be named as custodian or witness (visitor accounts are left out of the people directory).
+
+### 10. Organizations (2.5 min)
+1. **Organizations** in the sidebar (the Names list narrowed to businesses and other organizations). Rows: Cottonbell Pharmacy, Redbud Corner Store, Harvest
+   Lane Market, Cedar Elm Public Library, Prairie Creek Community Bank, Prairie Creek High School, Grace Fellowship Church,
+   Downtown Plano Video (closed last year) and Cedar Elm Credit Union (no type yet). The type is a column and a filter.
+   *Why:* the burglary's victim is the store, not a person.
+2. Open **Cottonbell Pharmacy**. Show the type and closed date card, the other names (Cottonbell Pharmacy Co., Cottonbell Drugs), the premises and
+   identifiers, and **People**: the key holder Marisol Ybarra (reviewed) and the emergency contact Glen Hutchins, due for review
+   because he was recorded fourteen months ago. Reviewing a contact needs the lock, so Edit first; do not save a change you will not
+   explain.
+3. **Classify** (Organizations list → the classify screen): Cedar Elm Credit Union is the "type not recorded" row. Optional, not saved.
+4. Open a location (Locations → the Cottonbell Pharmacy address): **Organizations here** lists the store. Open **26-004512** and show that its
+   victim is the organization, not a pseudonymised person (NIBRS victim type Business, linked to the profile).
+5. Search: type "Cottonbell Pharmacy" in the search box. The organization is found with its type, closed date and a type filter in the
+   organizations view. *Why:* one index, found by any name it has gone by.
+
+### 11. A supplement from the incident (1.5 min)
+1. Incidents → **26-004530** (the closed taproom report). Show **Narratives**: the report's narrative and, beside it, the pending
+   supplement "Assisting officer's statement" by Ofc. J. Ramirez, waiting for review. A supplement is written on the report itself,
+   on an open or a closed one, without opening a case.
+2. Home: **My supplements to finish** lists the ones the signed-in person owes. The print shows each supplement's standing and a
+   release copy labels an unapproved one "Supplement n (not approved)". *Why:* a late statement does not rewrite the report.
+3. Who may write one is an agency setting (**Supplement writing**: the case, the named officers, or every report writer).
+
+### 12. Attachments (1.5 min)
+1. Open **26-004512** and scroll to **Attachments**: "Rear service door, pry marks", a scene photograph. **26-004590** has the
+   restroom wall photograph; the case file of **26-004466** has the signed consent to search a phone (a PDF stamped "DEMO - NOT A REAL
+   DOCUMENT"). Each shows a type, a description and when it was taken and added.
+2. **Print report** on **26-004512** again: the print now carries an **Attachments** index (title, type, hash), not the files. The
+   release workbench tells the clerk that attachments are never in a release copy. *Why:* a file is released on its own decision.
+3. Not built: files on names, vehicles and property (1.8 PR 4c and 6b). Do not upload live: an upload is a shared record on the live site.
+
+### 13. A Class C citation (1 min)
+1. Citations → **New citation** (step 4's form). In the charge picker the traffic charges are there now (Ran Stop Sign, speeding and
+   the other 18 Texas Transportation Code offenses) beside the Class C assault by threat and criminal mischief under $100. The seeded
+   Morales stop citation carries Ran Stop Sign. *Why:* every citation needs a charge with a statute.
+2. Type "speeding", "TC 545.351" or "DWLI": shorthand and a statute's section find the charge (post-MVP item 11), and the charges
+   the agency uses most come first. Say what is not built: the traffic rows are loaded by the demo only; a real Texas agency adds
+   its own.
+
+### 14. A tablet or a phone (1 min, optional)
+1. Narrow the window to about 1024 wide, then 400. The sidebar becomes a drawer under a menu button, dialogs fit the screen, and
+   a list becomes cards when its columns no longer fit. *Why:* officers use this in a car and at a scene.
+2. A year of history: Reports → Offenses by period and area, **Last 12 months**, shows many months, not the seeded weeks'.
+
+### 15. Dispatch (2 min; from the first deploy or reset after 1G.0 PR 10)
+1. **Calls** in the sidebar: the day's calls for service, sent by Northline CAD, an invented dispatch system that runs inside the demo. Two
+   of its columns to point at: **Units**, and **Report** ("Needs a report" or "None needed"). *Why:* the call arrives by itself, and nobody retypes it.
+2. **Incoming review** (the number beside it is what waits). Open the first call. Dispatch's call number and time are filled in; the place is
+   not, and the matching one from the agency's own locations is offered. Choose it. *Why:* nothing from another system changes a report until a person accepts it.
+3. Press **Accept and next** (or the A key). A draft report is started and the next call opens. Press **Open incident** in the message
+   and show **Dispatch** on the report: the call, and "Started from a message of Northline CAD". It can be undone.
+   Accept or reject as many as you like: below three, the simulator sends more within a minute.
+4. **Interfaces** in the sidebar (a visitor looks and changes nothing): two connections that are live, to dispatch and to the jail (step 16), and one in test. The one in test has
+   **2 messages held**: open **Messages**, where one card says why, a call type nobody has matched. *Why:* a code nobody knows is held for
+   a person, never guessed, and a test never reaches live records.
+5. Optional, as the demo admin, +4 min: connect it from nothing. **Interfaces** → **Add a connection** → **Northline CAD (simulated)** → a
+   name → **Match fields** → **Start matching** → upload `scripts/demo-assets/northline-cad-sample.json` → **Fill in suggested
+   matches**, and set **Our unit** back to "Not matched" (a call sign is not one of the agency's units) → **Save and test with the sample** → **Match codes** (16 of them), **Save answers** →
+   **Test with the sample** → **Put version 1 live** → **Start testing** → **Manage its keys** → **Make a test key** (the simulated system is handed it; a real one's people would be given it). Two of its four test calls are held for `DRONE CMPL`: match it, **Save answers**, then **Turn on**, and make its live key.
+   Retire it afterwards. Visitors cannot do this: it takes the administrator's permissions.
+
+### 16. An arrest sent to the jail (2 min; from the first deploy or reset after 1G.0 PR 15a)
+1. **Interfaces** → **What was sent**: one line **Sent** and one **Held back**, to the County Jail, an invented jail that runs inside the demo, and the
+   monthly report to the state, which a person sends. Open the one that was sent to the jail: which fields left, never what they said. *Why:* the agency can say what it sent to whom, and what it held back.
+2. **Arrests** → **Crane, Tobias**: **Sent to other systems** says that it goes to the County Jail, and under the numbers **From other systems**
+   has the jail's booking number and "In custody". *Why:* the officer types the arrest once, and the jail's own number comes back by itself.
+3. Open the line that was held back: no date of birth, so nobody can say that the person is an adult. On **Teague, Roland** add a date of birth to the
+   name, then on the arrest **Modify** → **Copy from the name record** → **Save**. Within a minute the list has a new line, **Sent**. *Why:* the rule is the law's and the
+   software keeps it; nobody has to remember it. Do it once: it stays so until the reset.
+
 ### Quick tips (30 seconds)
 - **Ctrl+K** (Cmd+K on a Mac) opens the command palette ("Go to"), from any screen. Type part of a screen name
   ("warr" offers **Warrants**) or a record number ("10000" offers an incident, arrest, citation, protection order
@@ -214,16 +308,22 @@ Q&A cheat sheet (six likely questions):
 
 ## What to steer around
 
-- **Classic-only pages**, marked with an external-link icon in the sidebar: Possible duplicate names,
-  Picklist items, Charges and Test data. Back returns you.
-- **Links labelled "classic view"** inside records: Add citation, and on a name
-  the aliases, identifiers and photo upload.
+- **Classic pages are gone.** The classic incident, arrest, citation, name and picklist pages were removed (classic ports B3 to B11):
+  their old addresses redirect to the React screens. If the sidebar still shows an external-link icon, or step 6.2 still opens a
+  classic page, the demo is behind `master`: tell the audience it is a build in progress and check what `https://authorityrecords.dev/health`
+  reports as its revision.
 - **Warrants**: the sealed warrant (`60004`) is Kim's; his marker and profile say only "restricted" (step 3.5). It shows "Warrant not found" to a visitor if you type its number into the
   palette. Don't enter a new warrant live (about twenty fields). Validating `60005` (step 8.2) empties the
   worklist until the reset; if it is already empty, say it was done, and show the history on `60005`.
+- **Sprint additions (steps 9 to 14)**: evidence and organizations are shared data on the live site. Do not accept intakes or edit
+  Cottonbell Pharmacy in front of an audience unless you will say it stays until the reset. The year of history appears only when the
+  host's `app.env` has `Demo__History__Enabled=true`, a few minutes after a reset.
 - **Recording a NIBRS acceptance or deletion** removes a row from the queue until the nightly reset.
 - **Admin pages** (Users, Roles, Logs) are not in the visitor's sidebar; a typed address shows "You don't
-  have access".
+  have access". **Interfaces** is there, to read only (step 15).
+- **Dispatch** (step 15): the calls and what waits are shared data, so another visitor may answer the one you have open; you are told, and
+  the next one is there. **Import a file** says visitors cannot. Do not say it is connected to a real dispatch system: it is simulated, and the catalog says so.
+- **The jail** (step 16): the same holds. If another visitor already put Teague right, show the two lines instead.
 - **Shared data on the live site.** Every visitor sees the same seeded reports. Steps 2.3 and 2.4 change `10007`
   and `10013` until the next reset, so do them only after the morning's reset. If they are already submitted or
   approved, use `10012` (26-004590, waiting for review) for the approve step and skip the submit.

@@ -83,15 +83,10 @@ public sealed class UpdatePropertyInvolvementHandler : IRequestHandler<UpdatePro
         // stored, or refused if changed.
         var submitted = request.Facts;
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, cancellationToken);
-        if (involvement.OwnerNameId is { } owner && await ScreenPseudonyms.HidesPersonAsync(_dbContext, _currentUser, incidents, owner, cancellationToken))
-        {
-            if (submitted.OwnerNameId is not null)
-                throw new FluentValidation.ValidationException([new FluentValidation.Results.ValidationFailure(
-                    $"{nameof(request.Facts)}.{nameof(submitted.OwnerNameId)}", PseudonymScreens.LinkWithheldMessage)]);
-            submitted = submitted with { OwnerNameId = owner };
-        }
         submitted = submitted with
         {
+            OwnerNameId = await ScreenPseudonyms.PersonToSaveAsync(_dbContext, _currentUser, incidents, involvement.OwnerNameId, submitted.OwnerNameId,
+                submitted.OwnerWithheld, $"{nameof(request.Facts)}.{nameof(submitted.OwnerNameId)}", cancellationToken),
             Remarks = await ScreenPseudonyms.TextToSaveAsync(_dbContext, _currentUser, incidents, involvement.Remarks, submitted.Remarks,
                 $"{nameof(request.Facts)}.{nameof(submitted.Remarks)}", cancellationToken),
         };

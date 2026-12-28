@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Nibrs.Arrestees;
@@ -105,6 +106,8 @@ public sealed partial class IncidentReviewFlowTests
         ActAsOfficer();
         var flag = await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true)));
         Assert.Equal("incident.review.pending", flag.Code);
+        var section = await Assert.ThrowsAsync<DomainException>(() => Send(new SaveFamilyViolenceCommand(incidentId, null, new("Yes", Victims: []))));
+        Assert.Equal("incident.review.pending", section.Code);
         var line = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new AddTexasSexOffenseCommand(incidentId, new TexasSexOffenseLine(1, 1, ["02"], null))));
         Assert.Equal("incident.review.pending", line.Code);
@@ -112,6 +115,8 @@ public sealed partial class IncidentReviewFlowTests
         await using var db = CreateDb();
         var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.Null(unchanged.TexasFamilyViolenceOverride);
+        Assert.Null(unchanged.FamilyViolenceAnswer);
+        Assert.False(await db.IncidentFamilyViolences.IgnoreQueryFilters().AnyAsync(s => s.IncidentId == incidentId));
         Assert.Empty(unchanged.TexasSexOffenses);
     }
 

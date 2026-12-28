@@ -11,7 +11,8 @@ GitHub push (master)
                                         ├── caddy  :80/:443  Let's Encrypt TLS, HTTP→HTTPS, WebSockets
                                         ├── app    :8080     Blazor Server UI (Modules.Records.UI)
                                         │     ├── volume app-keys     → /data/keys     (Data Protection keys)
-                                        │     └── volume app-uploads  → /data/uploads  (mugshots, attachments; served only by authorized routes)
+                                        │     ├── volume app-uploads  → /data/uploads  (mugshots, attachments; served only by authorized routes)
+                                        │     └── volume app-court-orders → /data/court-order-journal  (which records court orders removed)
                                         └── db     :5432     PostgreSQL 16: the records and accounts, reachable from app only
                                               └── volume pg-data      → databases authority_app, authority_auth
 ```
@@ -232,6 +233,17 @@ your password, then **delete those two lines** (`sed -i '/^Bootstrap__/d' app.en
 `docker compose up -d` again. The step is
 a no-op once any Super user exists, so it never resets a password.
 
+### First region administrator
+
+Some settings belong to the whole region (the jurisdiction), not to one agency: automatic linking of
+names, the Google Maps key, and any value or lock the region sets for its agencies (roadmap 3.11).
+No agency's own administrator can change them, and **an installation with a single agency has nobody
+who can until this account exists**. Make one at install, or when an existing installation is upgraded
+to a version with roadmap 3.11 PR 5: signed in as the Super user, open Jurisdictions, choose the
+jurisdiction, then Admins, and add an administrator there. It is an Admin account with no home agency.
+In a one-agency installation it may be the same person as the agency's administrator, with a second
+account. They set the region's values and locks under Region settings (`/app/region/settings`).
+
 ---
 
 ## Operations
@@ -247,8 +259,8 @@ in `/opt/authority-records`.
 | Restart | `docker compose restart app` |
 | Apply `app.env` changes | `docker compose up -d --no-deps app` (a changed `postgres.env` needs a deploy or a reset instead, which also set the database role's password) |
 | Health | `curl -s https://authorityrecords.dev/health` (`{"status":"Healthy","revision":"<commit>"}`) |
-| Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot) |
-| Reset the demo data now | **Actions → Demo reset → Run workflow**, or `bash deploy.sh reset` on the host |
+| Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot; after a reset, `HEALTH_TRIES=120 bash deploy.sh rollback`, because the records are then seeded again) |
+| Reset the demo data now | **Actions → Demo reset → Run workflow**, or `HEALTH_TRIES=120 bash deploy.sh reset` on the host (without it the wait is a deploy's, too short for an empty database) |
 | Undo the last reset | `bash deploy.sh undo-reset` on the host (puts back the data the reset set aside; only for the image now running) |
 | Deploy an older commit | Re-run that commit's successful workflow run (**Actions → run → Re-run all jobs**) |
 
@@ -269,7 +281,8 @@ dropped) and starts the previous image again.
 A failed pull, a database that does not become ready, or an image that does not keep its
 records in PostgreSQL (one from before the cutover) stops the deploy before the running app
 is stopped, with `.env` naming the running image again. The deploy job then opens the site from a GitHub runner, signs in with **Explore the
-live demo**, waits for the React home it lands on, opens the React incident list and its first incident, and checks that a
+live demo**, waits for the React home it lands on, opens the React incident list and its first incident, looks for a call from the simulated dispatch system and opens
+the review queue (passed over while the interfaces module is off), and checks that a
 Blazor page renders on the server and the hub the classic administration pages connect to answers a connection and its WebSocket handshake, as the visitor (no classic page is open to a
 visitor since the arrest page went in classic retirement B11b) (`scripts/demo-browser/check-deploy.js`). If that fails,
 the job runs `deploy.sh rollback`, detached from the SSH session so a cancelled run cannot
@@ -305,7 +318,7 @@ day. The image reset is the one the app container runs, not the one `.env` names
 (the database `authority_auth`) are kept, so accounts,
 passwords, MFA enrolments and the roles you set in Admin, Users stay; any other change to
 the demo agency (records, settings, picklists) goes back to the seeded set. The app is down
-for under a minute. If it does not come back healthy, or the visitor check afterwards
+for some minutes while it fills the empty database. If it does not come back healthy, or the visitor check afterwards
 fails, the earlier files are moved back (`deploy.sh undo-reset`) and the run fails, which
 emails you. The set-aside data stays until the next reset. If putting it back fails,
 the script leaves `reset-undo-failed` in `/opt/authority-records` and refuses later resets
@@ -327,7 +340,8 @@ UptimeRobot or Better Stack:
 
 1. Create an HTTP(S) monitor for `https://authorityrecords.dev/health`, interval 5
    minutes, alerting when the status is not 200. Add a keyword check for `Healthy` if
-   the service offers one.
+   the service offers one. A nightly reset takes the site down for some minutes after 09:07 UTC:
+   set a maintenance window there, or alert only after two failed checks.
 2. Turn on push alerts in the service's phone app, and email as a fallback.
 3. Test it: on the host run `docker compose stop app`, wait for the alert, then
    `docker compose start app`.
@@ -345,6 +359,19 @@ The database provider and paths are fixed in the image (`DefaultDatabaseProvider
 with the connection strings in `postgres.env` below, `DataProtection__KeysPath=/data/keys`). Do not set
 `DefaultDatabaseProvider` in `app.env`: `deploy.sh` reads it from the image to decide what
 to snapshot, restore and reset.
+
+**Where to report a vulnerability (CJIS RA-5(11)).** Two settings publish `https://<host>/.well-known/security.txt`,
+which anyone can read without signing in. Without the first, which is how the demo runs, the address answers 404.
+
+- `Security__Contact`: a mailbox (`security@example.org`, published as `mailto:`) or an `https` page. Somebody must read
+  it: set it only once it does.
+- `Security__PolicyUrl` (optional): the `https` address of the reporting policy, such as this repository's
+  [SECURITY.md](../SECURITY.md) on GitHub.
+
+A mistyped value does not stop the app: it is left out, and the log says so at the start, naming the setting. So open the
+address after setting either one.
+The file's `Expires` is a year after the image was built. Both are for whoever runs the installation, not for an
+agency, so they are not on Agency Settings.
 
 **PostgreSQL passwords.** The first deploy that starts the `db` container creates two files
 beside `app.env`, mode 600, and never overwrites them:
@@ -375,7 +402,9 @@ environment (`docker inspect`), readable by the same people.
 
 On first start the app seeds the **Demo Police Department**: a demo admin
 (`admin@demo.authorityrecords.dev`), the public demo account that the sign-in page's
-**Explore the live demo** button uses (Supervisor role), and a curated sample dataset.
+**Explore the live demo** button uses (Supervisor role), and a curated sample dataset. A visitor may choose to enter as a patrol
+officer or a records clerk instead, and switch inside the demo; each role they take counts as one of the hour's visitor accounts
+(`Demo__Visitors__MaxNewAccountsPerHour`, 120).
 The dataset is seeded once and skipped once any Name exists in the demo jurisdiction.
 
 - **Demo admin password:** set `Demo__AdminPassword` in `app.env`. It is re-applied on
@@ -391,17 +420,45 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   either way.
 - **Breached-password check (optional):** `Authentication__PasswordRangeCheck=PwnedPasswords`
   also asks the Pwned Passwords range API (`api.pwnedpasswords.com`) about each new password,
-  sending only the first five hex characters of its SHA-1. Off by default: an agency turns it
-  on once its CJIS Systems Agency allows the call. If the API cannot be reached, the bundled
-  list alone decides and a warning is logged.
-- **About panel links:** `About__AuthorName`, `About__LinkedInUrl`, `About__WebsiteUrl`
-  and `About__GitHubUrl`. Set `About__Enabled=false` to hide the panel.
+  and about one in use at a sign-in every 90 days (roadmap 1.5 PR 6b-2), sending only the first
+  five hex characters of its SHA-1. Off by default: an agency turns it on once its CJIS Systems
+  Agency allows the call. If the API cannot be reached, the bundled list alone decides and a
+  warning is logged; sign-ins then ask again each time, waiting up to three seconds.
+- **The notice before sign-in:** every sign-in page shows the four statements CJIS AC-8 requires; no setting changes or
+  removes them. If your CJIS Systems Agency asks for wording of its own, put it in
+  `Authentication__LogonNotice__Text` in `app.env`: one line of plain text in single quotes, up to 2,000 characters, with
+  `\'` for an apostrophe (a bare one ends the text there: Docker Compose then refuses the whole file, or cuts the notice
+  short and says nothing); it follows the four statements. `Authentication__LogonNotice__Acknowledgement=Checkbox` asks for a tick before signing in; by default
+  selecting the sign-in button acknowledges the notice, and the page says so. Nobody is signed out by a change of either.
+  The log at start names a value that needs correcting. A misspelled setting name is not read and nothing says so, so open
+  the sign-in page after a change.
+- **Keep each wording.** The audit log's row of a sign-in names the version of the notice the user acknowledged, not its
+  words. The version is the first 16 digits of the text's SHA-256, so it can always be worked out again from a kept copy.
+  After setting or changing the wording, or turning the demo on or off, save what is shown and its version:
+
+  ```bash
+  curl -s https://your.domain/api/v1/auth/options | jq -j .notice > notice-$(date +%F).txt
+  sha256sum notice-$(date +%F).txt | cut -c1-16    # the version, as noticeVersion in the audit log
+  ```
+- **Who built the demo:** `About__AuthorName`, `About__LinkedInUrl` and `About__WebsiteUrl`, shown on the sign-in page and
+  on `/app/about`; with none set, no line is shown. `About__Enabled=false` hides the sign-in page's project panel
+  and that line on both pages.
+- **Maps:** `Demo__GoogleMapsApiKey`, a Google Maps browser key, is written to the demo region at every start; unset, the
+  demo shows no maps. Limit the key to the site's address and the Maps APIs: see "The demo's maps" in the
+  [runbook](../.claude/skills/production-operations/references/runbook.md#the-demos-maps).
+- **Who has tried the demo:** a Super user's **Demo visits** screen lists each visit, with its IP address and roughly where that is,
+  for a year and through every reset. The server fetches a free file of places from `download.db-ip.com` each month and after each
+  deploy (about 60 MB, 120 MB unpacked in the container), and sends it nothing about a visitor; `Demo__Visits__FindPlaces=false` stops that, and places then read "Unknown".
 - **Hide modules from the demo:** `Demo__DisabledModules=arrests,cases` (comma-separated module keys from
   `ModuleCatalog`: `incidents`, `arrests`, `citations`, `cases`). Applied to the demo agency after seeding, on
   every start; removing a key brings the module back with its data. An unknown key, or a core module, stops the
   start, and a failure to apply it is logged as an error. Modules whose screens have not merged yet
-  (`DemoModules.WithoutScreens`, empty since warrants and reports gained their React screens) are switched off whatever the setting says.
-- **Turn the demo off:** `Demo__Enabled=false`.
+  (`DemoModules.WithoutScreens`: none since roadmap 1.17 PR 8a) are switched off whatever the setting says.
+- **Turn the demo off:** `Demo__Enabled=false`. An agency's server must. Its demo accounts are then ordinary ones: they need a
+  second factor, and at the next start every demo visitor is signed out, and the shared account can lock and loses its published
+  password. That is for good: with the demo on again the button works as before, but nobody can sign in as that account with
+  `Demo@1234` until the accounts database is made anew. While the demo is on, administrators see a banner on every page of the app that the server's sign-in settings do not
+  meet the CJIS Security Policy; only the demo's own administrator (`admin@demo.authorityrecords.dev`) does not.
 - **Re-seed after visitors have changed the data:** this happens every night (see
   "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,
   run **Actions → Demo reset → Run workflow**.
@@ -425,6 +482,10 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   the cutover would start on them. Once the first deploy after 1.6D PR 8 has passed, delete the
   volume on the host: `cd /opt/authority-records && docker volume rm authority-records_app-db`.
   The runbook's "Back up" covers the keys and the uploads.
+- **The court order journal** (the `app-court-orders` volume, roadmap 1.20) is copied off the box apart from
+  the rest, after each order that is carried out, and is never put back to an older state: it is what tells the app, after a
+  restore, which records a court ordered removed. No deploy, rollback or reset touches it. The runbook's "Back up" and
+  "After a restore" say how.
 
 ### Scaling
 
@@ -443,6 +504,11 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - Ubuntu security updates install automatically (`unattended-upgrades`). Reboot
   occasionally for kernel updates: the containers restart on their own
   (`restart: unless-stopped`).
+- **A proxy of your own.** Caddy, as set up here, tells the app who is calling, and replaces whatever address a caller claims.
+  Another proxy or load balancer in front must do the same: set `X-Forwarded-For` and `X-Forwarded-Proto` itself on every
+  request, and be the only way to reach the app. Without the address, everybody behind the proxy counts as one client for the
+  limits on wrong sign-in tries (60 a minute in all), and a proxy on the app's own machine looks like a browser there, which
+  `Authentication__RequireMfa=false` would excuse from the second factor.
 - The app container runs as a non-root user. Data Protection keys are stored unencrypted
   on the `app-keys` volume (same as on Azure App Service); access to the instance is
   equivalent to access to those keys.

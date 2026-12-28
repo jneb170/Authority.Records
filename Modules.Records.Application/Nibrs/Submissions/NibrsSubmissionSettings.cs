@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Nibrs.Submissions;
 /// </summary>
 /// <param name="StartMonth">The first day of <c>NibrsSubmissionStartMonth</c>; null when it is not set (preparing is refused until it is).</param>
 /// <param name="HoldsReportsWithErrors"><c>NibrsHoldReportsWithErrors</c>, Yes by default (owner decision 2).</param>
-/// <param name="DueDay"><c>NibrsSubmissionDueDay</c>, the 15th of the following month by default.</param>
+/// <param name="DueDay"><c>NibrsSubmissionDueDay</c>, the 10th of the following month by default.</param>
 public sealed record NibrsSubmissionSettings(AgencyNibrsSettings Nibrs, DateOnly? StartMonth, bool HoldsReportsWithErrors, int DueDay)
 {
     public StateProfile State => Nibrs.State;

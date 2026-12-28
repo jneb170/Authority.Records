@@ -20,6 +20,17 @@ public sealed class AgencyDirectory(IServiceScopeFactory scopes) : IAgencyDirect
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<AgencyListing>> ListActiveAsync(Guid jurisdictionId, CancellationToken cancellationToken = default)
+    {
+        await using var lease = AccountsContextLease.Create(scopes);
+        var agencies = await lease.Context.Agencies.AsNoTracking()
+            .Where(a => a.JurisdictionId == jurisdictionId && a.IsActive)
+            .Select(a => new AgencyListing(a.Id, a.JurisdictionId, a.Name, a.Code, a.IsActive))
+            .ToListAsync(cancellationToken);
+        // Ordered here, not in SQL, so every database gives the same order.
+        return [.. agencies.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.Id)];
+    }
+
     public async Task<string?> GetJurisdictionStateAsync(Guid jurisdictionId, CancellationToken cancellationToken = default)
     {
         await using var lease = AccountsContextLease.Create(scopes);

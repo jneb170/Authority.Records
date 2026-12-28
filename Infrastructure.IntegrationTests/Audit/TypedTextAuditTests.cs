@@ -252,6 +252,159 @@ public sealed class TypedTextAuditTests
     }
 
     [Fact]
+    public void The_name_an_agency_gives_an_interface_connection_is_masked_in_its_rows()
+    {
+        // Roadmap 1G.0, D2: typed by the agency's administrator, as a role's name is, so its payload and message are scrubbed.
+        foreach (var type in new[]
+                 {
+                     typeof(InterfaceConnectionCreatedDomainEvent), typeof(InterfaceConnectionChangedDomainEvent),
+                     typeof(InterfaceConnectionStatusChangedDomainEvent), typeof(InterfaceMessagesSentBackDomainEvent),
+                     typeof(InterfaceRecordsSentAgainDomainEvent), typeof(InterfaceConnectionCheckedDomainEvent), typeof(InterfaceSigningSecretStoredDomainEvent),
+                 })
+            Assert.Contains("ConnectionName", AuditLogEntryFactory.TypedTextProperties(type));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var id = Guid.NewGuid();
+        var agency = Guid.NewGuid();
+        Assert.Equal($"Interface connection \"{Masked}\" made for the connector loopback, in set-up.",
+            Message(new InterfaceConnectionCreatedDomainEvent(id, agency, "loopback", Typed)));
+        Assert.Equal($"Interface connection \"{Masked}\": renamed.",
+            Message(new InterfaceConnectionChangedDomainEvent(id, agency, Typed, "renamed")));
+        Assert.Equal($"Interface connection \"{Masked}\": set-up to test.",
+            Message(new InterfaceConnectionStatusChangedDomainEvent(
+                id, agency, Typed, Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionStatus.Setup,
+                Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionStatus.Test)));
+        Assert.Equal($"Interface connection \"{Masked}\": 23 messages sent back to be processed again (Held, UnmatchedCode).",
+            Message(new InterfaceMessagesSentBackDomainEvent(
+                id, agency, Typed, TestMode: false, Modules.Records.Domain.Entities.Interfaces.InterfaceMessageOutcome.Held,
+                Modules.Records.Domain.Entities.Interfaces.InterfaceHeldCause.UnmatchedCode, 23)));
+        Assert.Equal($"Interface connection \"{Masked}\": 1 record to be sent again (a single arrest).",
+            Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "a single arrest", 1)));
+        Assert.Equal($"Interface connection \"{Masked}\": records to be sent again (arrests of a period).",
+            Message(new InterfaceRecordsSentAgainDomainEvent(id, agency, Typed, "arrests of a period", null)));
+        Assert.Equal($"Interface connection \"{Masked}\" checked: the other system answered and took our signature.",
+            Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, true, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.None)));
+        Assert.Equal($"Interface connection \"{Masked}\" checked: the check ended before an answer was known.",
+            Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, false, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.None)));
+        Assert.Equal($"Interface connection \"{Masked}\" checked: the other system answered too late.",
+            Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, false, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.TimedOut)));
+        Assert.Equal($"Interface connection \"{Masked}\" checked: the other system refused the message.",
+            Message(new InterfaceConnectionCheckedDomainEvent(id, agency, Typed, false, Modules.Records.Domain.Entities.Interfaces.InterfaceFailureCause.RecordRefused)));
+        Assert.Equal($"Interface connection \"{Masked}\": signing secret replaced.",
+            Message(new InterfaceSigningSecretStoredDomainEvent(id, agency, Typed, true, DateTime.UnixEpoch)));
+    }
+
+    [Fact]
+    public void The_name_an_agency_gives_a_field_it_adds_is_masked_in_its_rows()
+    {
+        // Roadmap 4.11, D12: typed by the agency's administrator, and so is the code of the role a field is about.
+        foreach (var type in new[]
+                 {
+                     typeof(AddedFieldSavedDomainEvent), typeof(AddedFieldActiveChangedDomainEvent), typeof(AddedFieldMovedDomainEvent),
+                     typeof(AddedFieldDeletedDomainEvent),
+                 })
+            Assert.Contains("FieldName", AuditLogEntryFactory.TypedTextProperties(type));
+        Assert.Contains("PreviousFieldName", AuditLogEntryFactory.TypedTextProperties(typeof(AddedFieldSavedDomainEvent)));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var (id, agency) = (Guid.NewGuid(), Guid.NewGuid());
+        var (was, now) = (new AddedFieldRules(AddedFieldKind.Number, Typed), new AddedFieldRules(AddedFieldKind.Date));
+        Assert.Equal($"Added field \"{Masked}\" changed: renamed from \"{Masked}\"; number, now date; about \"{Masked}\", now about the event.",
+            Message(new AddedFieldSavedDomainEvent(id, agency, Typed, Typed, false, now, was, false)), ignoreCase: true);
+        // The role stands a level down in the payload, in the rules as they were and in those there are.
+        var saved = AuditLogEntryFactory.CreateFromDomainEvent(
+            new AddedFieldSavedDomainEvent(id, agency, "Portal report", null, false, was, was with { Prints = false }, false), Guid.NewGuid(), Guid.NewGuid());
+        Assert.Contains("AboutRole", saved.Payload, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Ssn, saved.Message + saved.Payload);
+        Assert.DoesNotContain(Phone, saved.Message + saved.Payload);
+        Assert.Equal($"Added field \"{Masked}\" switched off.", Message(new AddedFieldActiveChangedDomainEvent(id, agency, Typed, false)));
+        Assert.Equal($"Added field \"{Masked}\" moved from place 3 to 1.", Message(new AddedFieldMovedDomainEvent(id, agency, Typed, 3, 1)));
+        Assert.Equal($"Added field \"{Masked}\" deleted.", Message(new AddedFieldDeletedDomainEvent(id, agency, Typed)));
+    }
+
+    [Fact]
+    public void The_name_an_agency_gives_a_layer_of_its_areas_and_the_file_it_loads_are_masked_in_their_rows()
+    {
+        // Roadmap 1.12, D14, D23: typed by the agency's administrator, or by whoever named the file.
+        Assert.Equal(["LayerName", "ParentLayerName", "PreviousLayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaLayerSavedDomainEvent)).Order(StringComparer.Ordinal));
+        Assert.Equal(["FileName", "LayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(AreaVersionChangedDomainEvent)).Order(StringComparer.Ordinal));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var (id, agency, digest) = (Guid.NewGuid(), Guid.NewGuid(), new string('a', 64));
+        Assert.Equal($"Area layer \"{Masked}\" added (kind Beat; not used in what is published).",
+            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, null, "Beat", null, false, null, true)));
+        Assert.Equal($"Area layer \"{Masked}\" changed, renamed from \"{Masked}\": name,parent,public outputs (kind Beat; may be used in what is published; within \"{Masked}\").",
+            Message(new AreaLayerSavedDomainEvent(id, agency, Typed, Typed, "Beat", Typed, true, "name,parent,public outputs", false)));
+        Assert.Equal($"Boundaries of area layer \"{Masked}\" from 2026-01-01 put in force (27 areas, 2 refused). It replaced the version of the same date. File of 2048 bytes, SHA-256 {digest}, named \"{Masked}\".",
+            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Activated, Typed, new(2026, 1, 1), "GeoJson", Typed, 2048, digest, 27, 2, Guid.NewGuid())));
+        Assert.Equal($"Boundaries of area layer \"Beats\" from 2026-01-01 loaded as a draft (27 areas). File of 2048 bytes, SHA-256 {digest}, named \"beats.csv\".",
+            Message(new AreaVersionChangedDomainEvent(id, id, agency, AreaVersionChanges.Loaded, "Beats", new(2026, 1, 1), "AddressRanges", "beats.csv", 2048, digest, 27, 0, null)));
+        // The longest names there can be push neither the counts nor the digest out of the row.
+        var longest = Message(new AreaVersionChangedDomainEvent(
+            id, id, agency, AreaVersionChanges.Deleted, new string('n', 100), new(2026, 1, 1), "GeoJson", new string('f', 255), 20_971_520, digest, 2000, 2000, null));
+        Assert.Contains($"(2000 areas, 2000 refused). File of 20971520 bytes, SHA-256 {digest}, named \"fff", longest, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Why_the_areas_of_reports_are_worked_out_again_is_masked_in_its_row()
+    {
+        // Roadmap 1.12, D21, D22.
+        Assert.Equal(["LayerName"], AuditLogEntryFactory.TypedTextProperties(typeof(ReportsFirstStampedDomainEvent)));
+        Assert.Equal(["LayerName", "RederiveReason"], AuditLogEntryFactory.TypedTextProperties(typeof(ReportAreasRederiveRequestedDomainEvent)).Order(StringComparer.Ordinal));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var (id, agency) = (Guid.NewGuid(), Guid.NewGuid());
+        Assert.Equal($"The agency's reports were given their areas of layer \"{Masked}\" for the first time.",
+            Message(new ReportsFirstStampedDomainEvent(id, id, agency, Typed)));
+        Assert.Equal($"The areas of layer \"{Masked}\" are worked out again for the reports of 2026-01-01 to 2026-06-30. Reason: {Masked}",
+            Message(new ReportAreasRederiveRequestedDomainEvent(id, id, agency, Typed, new(2026, 1, 1), new(2026, 6, 30), Typed)));
+    }
+
+    [Theory]
+    [InlineData(true, false, "Warning")]
+    [InlineData(false, true, "Warning")]
+    [InlineData(false, false, "Information")]
+    public void A_change_of_who_can_change_or_see_an_added_field_is_a_warning_both_ways(bool locked, bool restricted, string severity)
+    {
+        var (open, now) = (new AddedFieldRules(AddedFieldKind.Number), new AddedFieldRules(AddedFieldKind.Number, IsLocked: locked, IsRestricted: restricted, Prints: false));
+        string Severity(AddedFieldRules rules, AddedFieldRules previous) => AuditLogEntryFactory.CreateFromDomainEvent(
+            new AddedFieldSavedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), "Portal report", null, false, rules, previous, false), Guid.NewGuid(), Guid.NewGuid()).Severity;
+
+        Assert.Equal((severity, severity), (Severity(now, open), Severity(open, now)));
+    }
+
+    [Fact]
+    public void Who_can_see_an_added_field_is_never_cut_off_its_row_and_a_role_cannot_imitate_it()
+    {
+        // Names whose masked runs make them far longer than what was typed.
+        var name = string.Concat(Enumerable.Repeat("123456789 ", 40));
+        AddedFieldRules Rules(bool restricted, string? role = null) => new(AddedFieldKind.Number, role, IsRestricted: restricted);
+        AddedFieldSavedDomainEvent Saved(AddedFieldRules rules, AddedFieldRules? previous) =>
+            new(Guid.NewGuid(), Guid.NewGuid(), "Portal report", name, false, rules, previous, Created: previous is null);
+
+        Assert.StartsWith("Added field \"Portal report\" changed: restricted, now anyone can see it; renamed from ", Message(Saved(Rules(false), Rules(true))));
+
+        // A role's code has no rule on its characters: quotes and a line break in one do not read as the row's own words.
+        var imitating = Message(Saved(Rules(false, "the event\"; locked;\nrestricted"), null));
+        Assert.Contains("anyone can change it; anyone can see it; ", imitating);
+        Assert.Contains("about \"the event?; locked;?restricted\"", imitating);
+    }
+
+    [Fact]
+    public void A_long_confirmation_is_shortened_by_whole_permissions_and_an_assignments_sentence_for_it()
+    {
+        // Roadmap 1.3R PR 4a: a unit several modules are limited to can open more permissions than the message holds.
+        var many = Enumerable.Range(0, 60).Select(i => $"permission.number{i:D2}").ToArray();
+
+        var message = Message(new PersonnelAssignmentChangedDomainEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Assigned", new string('x', 600), many));
+
+        Assert.True(message.Length <= 512);
+        Assert.Contains("xxx… (confirmed as restricted access or limited to units: permission.number00, permission.number01, ", message);
+        Assert.Matches(@"permission\.number\d\d and \d\d more\)\.$", message);
+    }
+
+    [Fact]
     public void A_role_changes_confirmation_is_named_ahead_of_a_list_too_long_for_the_message()
     {
         // Roadmap 1.3R, R10: the row names what was confirmed, however many permissions the change lists.
@@ -265,12 +418,41 @@ public sealed class TypedTextAuditTests
     }
 
     [Fact]
+    public void An_acceptance_from_the_default_and_a_change_to_the_editors_own_role_say_so_ahead_of_the_lists()
+    {
+        // Roadmap 1.3R, R9 and R24.
+        Assert.Equal("Role Records changed, accepted from the default (beyond what the editor holds: name.merge): added name.merge.",
+            Message(RoleChange(["name.merge"], accepted: true, withoutHolding: ["name.merge"])));
+        Assert.Equal("Role Records changed, accepted from the default (confirmed as restricted access or limited to units: release.prepare): added release.prepare. It now follows the default.",
+            Message(RoleChange(["release.prepare"], accepted: true, confirmed: ["release.prepare"], followsDefault: true)));
+        Assert.Equal("Role Records changed (changes the editor's own access): added name.merge.",
+            Message(RoleChange(["name.merge"], own: true)));
+        Assert.Equal("Role Records reinstated (changes the editor's own access).",
+            Message(new AgencyRoleReinstatedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Records", null, [], ChangesEditorsOwnAccess: true)));
+
+        // However long the lists and the name are, every mark is read; the payload holds the lists whole.
+        var many = Enumerable.Range(0, 60).Select(i => $"permission.number{i:D2}").ToArray();
+        var message = Message(RoleChange(many, accepted: true, withoutHolding: many, confirmed: many, own: true) with
+        {
+            RoleName = "custom-abcdef123456", RoleDisplayName = new string('n', 60),
+        });
+        Assert.True(message.Length <= 512, $"{message.Length} characters");
+        Assert.StartsWith($"Role custom-abcdef123456 (\"{new string('n', 60)}\") changed, accepted from the default (beyond what the editor holds: permission.number00, ", message);
+        Assert.Matches(@"permission\.number\d\d and \d\d more\) \(changes the editor's own access\) \(confirmed as restricted access or limited to units: permission\.number00, .* and \d\d more\): added", message);
+
+        static AgencyRolePermissionsChangedDomainEvent RoleChange(
+            string[] added, bool accepted = false, string[]? withoutHolding = null, string[]? confirmed = null, bool own = false, bool followsDefault = false)
+            => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Records", added, [], followsDefault, null, confirmed,
+                AcceptedFromDefault: accepted, AcceptedWithoutHolding: withoutHolding, ChangesEditorsOwnAccess: own);
+    }
+
+    [Fact]
     public void No_typed_text_is_written_into_a_message_unmasked()
     {
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|RoleDisplayName|RoleDescription";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|\\w*Description|\\w*Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|\\w*FieldName|\\w*LayerName|AboutRole|\\w*PlaceName|AptSuite";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
             .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))

@@ -2,7 +2,7 @@
 // no seeded record another test reads is changed.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
 
 /** A 1x1 PNG: the server reads the kind from the bytes. */
 const png = Buffer.from(
@@ -44,7 +44,9 @@ test('photos: added, made primary and removed while editing the name, which then
   const last = unique('Photo');
   const person = await newPerson(post, last, 'Pat');
   await page.goto(`/app/names/${person.id}`);
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${last}, Pat`) })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^Person No\\. \\d+ ${last}, Pat`) }),
+  ).toBeVisible();
 
   const photos = page.getByRole('region', { name: 'Photos' });
   await expect(photos.getByText('No photos on this record.')).toBeVisible();
@@ -125,7 +127,9 @@ test('linked records: an arrest moved to another name with a reason; then a merg
   const description = (await entry.getByRole('link').textContent()) ?? '';
   await entry.getByRole('button', { name: /^Move to another name: Arrest / }).click();
   const form = page.getByRole('form', { name: /^Move Arrest .* to another name$/ });
-  await form.getByRole('combobox', { name: /Move to/ }).fill(rightLast);
+  // The form is below the fold: the page scrolling once the list is open would close it.
+  await focusInView(form.getByRole('combobox', { name: /Move to/ }));
+  await page.keyboard.type(rightLast);
   await page.getByRole('option', { name: new RegExp(rightLast) }).click();
   await expect(form.getByText(`Move to: ${rightLast}, Joe`)).toBeVisible();
   await form.getByRole('textbox', { name: /Reason/ }).fill('Wrong Joe chosen in an end-to-end test.');

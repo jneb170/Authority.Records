@@ -27,7 +27,7 @@ public sealed class PermissionCatalogTests
     {
         Assert.DoesNotContain(RoleNames.Super, RoleNames.Agency);
         Assert.All(Permissions.Agency, p => Assert.False(Permissions.IsJurisdictionLevel(p)));
-        Assert.Equal([Permissions.SuperAuditRead, Permissions.SuperAuditManage, Permissions.SuperJurisdictions, Permissions.AgencySetUp],
+        Assert.Equal([Permissions.SuperAuditRead, Permissions.SuperAuditManage, Permissions.SuperJurisdictions, Permissions.AgencySetUp, Permissions.JurisdictionSettings],
             Permissions.All.Except(Permissions.Agency));
     }
 
@@ -37,7 +37,8 @@ public sealed class PermissionCatalogTests
         foreach (var role in RoleNames.Agency)
             Assert.Subset(new HashSet<string>(RolePermissions.For(role)), new HashSet<string>(RolePermissions.LockedFor(role)));
         Assert.Equal(
-            [Permissions.AdminRoles, Permissions.AdminUsers],
+            // config.read with them: admin.roles needs it, so taking it would take the Roles page away (1.3R).
+            [Permissions.AdminRoles, Permissions.AdminUsers, Permissions.ConfigRead],
             RolePermissions.LockedFor(RoleNames.Admin).Order(StringComparer.Ordinal));
     }
 
@@ -48,10 +49,12 @@ public sealed class PermissionCatalogTests
         // exporting (1.7) change no record: they are reads, logged as outputs. Seeing restricted records (restricted.*)
         // widens what is read and changes nothing either. Reports (1.21) change no record: a run reads, a saved report is a
         // definition that holds no record (D25), and a public output is a disclosure logged as one (D40).
+        // Reading what left the agency through its interfaces (roadmap 1G.0, D35) changes no record either.
         static bool ChangesNothing(string p) => p.EndsWith(".read", StringComparison.Ordinal)
             || p.StartsWith("restricted.", StringComparison.Ordinal)
             || p is Permissions.ReportsRun or Permissions.ReportsBuild or Permissions.ReportsOfficer or Permissions.ReportsPublic
-            || p is Permissions.RecordsPrint or Permissions.RecordsExport;
+            || p is Permissions.RecordsPrint or Permissions.RecordsExport
+            || p is Permissions.InterfaceAudit;
         Assert.All(RolePermissions.For(RoleNames.Analyst), p => Assert.True(ChangesNothing(p), p));
         // Command oversees the property room (roadmap 1.11, D23): placing holds, approving a disposition and auditing a
         // location are its acts on evidence, and it changes no record of its own.

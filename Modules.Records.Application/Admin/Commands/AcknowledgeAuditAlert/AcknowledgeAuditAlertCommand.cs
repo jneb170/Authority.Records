@@ -22,6 +22,7 @@ namespace Modules.Records.Application.Admin.Commands.AcknowledgeAuditAlert;
 /// its token, as in a search's criteria.
 /// </remarks>
 [RequiresPermission(Permissions.AuditManage)]
+[PrivilegedFunction]
 [Audited(AuditKind.AuditRead)]
 public sealed record AcknowledgeAuditAlertCommand(
     Guid AlertId,
@@ -29,6 +30,7 @@ public sealed record AcknowledgeAuditAlertCommand(
 
 /// <summary>Acknowledges an open alert on a shared log (a jurisdiction's change log, the system's logs, the audit trail as a whole), for Super (D20).</summary>
 [RequiresPermission(Permissions.SuperAuditManage)]
+[PrivilegedFunction]
 [Audited(AuditKind.AuditRead)]
 public sealed record AcknowledgeSuperAuditAlertCommand(
     Guid AlertId,

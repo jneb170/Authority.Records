@@ -26,11 +26,11 @@ test('the description search stays out of every URL, and Back restores it with t
 
   // A seeded citation's description (DemoDataset.cs, "bennett-mip").
   const description = page.getByRole('searchbox', { name: 'Description contains' });
-  await description.fill('Haggard');
+  await description.fill('Lantern Hill');
   const rows = page.locator('[role="row"][data-href]');
-  await expect(rows.first()).toContainText('Haggard');
+  await expect(rows.first()).toContainText('Lantern Hill');
   await expect(rows).toHaveCount(1);
-  await expect(page).not.toHaveURL(/Haggard/i);
+  await expect(page).not.toHaveURL(/Lantern Hill/i);
 
   const issueDate = page.getByRole('columnheader', { name: /Issue date/ });
   await issueDate.click();
@@ -39,7 +39,7 @@ test('the description search stays out of every URL, and Back restores it with t
 
   await page.goBack();
   await expect(page).not.toHaveURL(/sort=issuedate/);
-  await expect(description).toHaveValue('Haggard');
+  await expect(description).toHaveValue('Lantern Hill');
   await expect(rows).toHaveCount(1);
 
   // Back once more is the list before the search: the box empties and every citation is listed again.
@@ -48,7 +48,7 @@ test('the description search stays out of every URL, and Back restores it with t
   await expect(rows.nth(1)).toBeVisible();
   // Forward restores the search, and Clear removes it.
   await page.goForward();
-  await expect(description).toHaveValue('Haggard');
+  await expect(description).toHaveValue('Lantern Hill');
   await expect(rows).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Clear' }).click();
@@ -266,7 +266,7 @@ test('the vehicle, violation, flags, court appearance and officer: edited under 
   await expect(page.getByText('Saved.')).toBeVisible();
 
   await page.reload();
-  const vehicle = page.getByRole('region', { name: 'Vehicle' });
+  const vehicle = page.getByRole('region', { name: 'Vehicle', exact: true });
   await expect(vehicle).toContainText(`P${word.slice(-6).toUpperCase()}`);
   await expect(vehicle).toContainText('Ford');
   const violation = page.getByRole('region', { name: 'Violation' });
@@ -319,6 +319,10 @@ test('adds a charge and links an incident in Modify, saved together and read bac
 
   const chargeSearch = page.getByRole('combobox', { name: 'Add a charge' });
   await focusInView(chargeSearch);
+  // A citation takes fine-only charges: a higher value has none here, and the charge that is listed says so.
+  await page.keyboard.type('theft 450');
+  await expect(page.getByRole('option').first()).toContainText('Not for a value of $450');
+  await chargeSearch.press('ControlOrMeta+a');
   await page.keyboard.type(charge?.offenseName ?? '');
   await page
     .getByRole('option', { name: new RegExp((charge?.offenseName ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })

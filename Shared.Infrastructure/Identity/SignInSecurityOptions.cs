@@ -15,16 +15,21 @@ public sealed class SignInSecurityOptions
 
     /// <summary>
     /// When true (the default), a session that was not established with a second factor can only
-    /// reach the sign-in and MFA enrollment pages. Demo accounts, whose credentials are public, are exempt.
+    /// reach the sign-in and MFA enrollment pages. Demo accounts, whose credentials are public, are exempt while the demo is on.
+    /// False holds only for a browser on this machine (<see cref="SignInHostSettings.RequiresSecondFactor"/>, D18).
     /// </summary>
     public bool RequireMfa { get; set; } = true;
 
-    /// <summary>Consecutive failed password or code attempts before the account locks. CJIS AC-7 allows at most 5.</summary>
+    /// <summary>
+    /// Consecutive failed password or code attempts before the account locks. CJIS AC-7 allows at most 5: more is taken as 5
+    /// outside Development (<see cref="SignInHostSettings"/>, D18).
+    /// </summary>
     public int MaxFailedAccessAttempts { get; set; } = 5;
 
     /// <summary>
     /// How long a lockout lasts. 0 (the default) keeps the account locked until an administrator
-    /// unlocks it in Admin, Users, as CJIS AC-7 requires. A positive value unlocks automatically.
+    /// unlocks it in Admin, Users (a Super user, one whom no other administrator can), as CJIS AC-7 requires. A positive value unlocks automatically, in Development only
+    /// (<see cref="SignInHostSettings"/>, D18).
     /// </summary>
     public int LockoutMinutes { get; set; }
 
@@ -44,8 +49,8 @@ public sealed class SignInSecurityOptions
     public bool AllowInsecureCookies { get; set; }
 
     /// <summary>
-    /// <see cref="PwnedPasswordsRangeCheckName"/> also asks the Pwned Passwords range API whether a new password has appeared
-    /// in a breach (roadmap 1.5 PR 6a, D13): only the first five hex characters of the password's SHA-1 are sent, and the
+    /// <see cref="PwnedPasswordsRangeCheckName"/> also asks the Pwned Passwords range API whether a new password, or one in use
+    /// at a sign-in every 90 days (<see cref="PasswordRecheck"/>), has appeared in a breach (roadmap 1.5 PR 6a, D13): only the first five hex characters of the password's SHA-1 are sent, and the
     /// answer is padded. Off by default (spec 1.5, owner decision 5): an agency turns it on once its CJIS Systems Agency
     /// allows the call. When the API cannot be reached the bundled list alone decides and a warning is logged. The bundled
     /// list applies whatever this says.
@@ -54,6 +59,12 @@ public sealed class SignInSecurityOptions
 
     /// <summary>The value of <see cref="PasswordRangeCheck"/> that turns the range check on.</summary>
     public const string PwnedPasswordsRangeCheckName = "PwnedPasswords";
+
+    /// <summary>
+    /// The installation's part of the notice shown before every sign-in (roadmap 1.5 PR 4, D11; CJIS AC-8): environment variables
+    /// <c>Authentication__LogonNotice__Text</c> and <c>Authentication__LogonNotice__Acknowledgement</c>.
+    /// </summary>
+    public LogonNoticeOptions LogonNotice { get; set; } = new();
 
     public TimeSpan LockoutDuration =>
         LockoutMinutes > 0 ? TimeSpan.FromMinutes(LockoutMinutes) : AdministratorReleaseLockout;

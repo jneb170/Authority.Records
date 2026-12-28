@@ -11,5 +11,5 @@ public sealed class LocationService : ILocationService
     public LocationService(ISender sender) => _sender = sender;
 
     public Task<LocationDto?> GetByIdAsync(Guid id) =>
-        _sender.Send(new GetLocationByIdQuery(id));
+        _sender.Send(GetLocationByIdQuery.ForCitationForm(id));
 }

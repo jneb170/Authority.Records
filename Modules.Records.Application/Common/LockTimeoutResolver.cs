@@ -1,12 +1,12 @@
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common;
 
 /// <summary>
-/// Reads an agency's configured record-lock timeout from <see cref="IApplicationDbContext.AgencyConfigurations"/>,
-/// falling back to <see cref="ConfigurationKeys.DefaultLockTimeoutSeconds"/> when unset.
+/// Reads an agency's configured record-lock timeout through <see cref="AgencySettings"/>, which falls back to
+/// <see cref="ConfigurationKeys.DefaultLockTimeoutSeconds"/> when unset.
 /// Used by the lock-acquisition handlers so the timeout passed to
 /// <c>AcquireLock</c> reflects the record's owning agency.
 /// </summary>
@@ -17,17 +17,13 @@ public static class LockTimeoutResolver
         Guid agencyId,
         CancellationToken cancellationToken)
     {
-        var value = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.LockTimeoutSeconds)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return LockTimeout.FromConfigValue(value);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return LockTimeout.FromConfigValue(settings.Effective(ConfigurationKeys.LockTimeoutSeconds));
     }
 
     /// <summary>
-    /// Resolves a lock timeout from an arbitrary config key with an explicit default (seconds).
+    /// Resolves a lock timeout from another setting of the catalog, whose own default is used when it is unset;
+    /// <paramref name="defaultSeconds"/> is for a setting that gives no positive number of seconds.
     /// Used for Narratives, which deliberately use a much longer timeout
     /// (<see cref="ConfigurationKeys.NarrativeLockTimeoutSeconds"/>) than ordinary records.
     /// </summary>
@@ -38,13 +34,8 @@ public static class LockTimeoutResolver
         int defaultSeconds,
         CancellationToken cancellationToken)
     {
-        var value = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == configKey)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return int.TryParse(value, out var seconds) && seconds > 0
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return int.TryParse(settings.Effective(configKey), out var seconds) && seconds > 0
             ? TimeSpan.FromSeconds(seconds)
             : TimeSpan.FromSeconds(defaultSeconds);
     }

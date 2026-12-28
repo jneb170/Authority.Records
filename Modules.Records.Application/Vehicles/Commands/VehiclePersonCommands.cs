@@ -3,6 +3,7 @@ using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -125,7 +126,7 @@ public sealed class VehiclePersonHandlers :
         VehicleRules.EnsureCanReadNames(_currentUser);
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
         var agencyId = _tenantProvider.GetAgencyId();
-        EnsureLinkVisible(vehicle, request.LinkId, agencyId);
+        await EnsureLinkVisibleAsync(vehicle, request.LinkId, agencyId, cancellationToken);
         vehicle.EndPersonLink(request.LinkId, request.ToDate, _modificationContext,
             await VehicleRules.AgencyTodayAsync(_db, agencyId, cancellationToken));
         await _db.SaveChangesAsync(cancellationToken);
@@ -135,16 +136,20 @@ public sealed class VehiclePersonHandlers :
     {
         VehicleRules.EnsureCanReadNames(_currentUser);
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
-        EnsureLinkVisible(vehicle, request.LinkId, _tenantProvider.GetAgencyId());
+        await EnsureLinkVisibleAsync(vehicle, request.LinkId, _tenantProvider.GetAgencyId(), cancellationToken);
         vehicle.RemovePersonLink(request.LinkId, _modificationContext);
         await _db.SaveChangesAsync(cancellationToken);
     }
 
-    /// <summary>A removed link is only its recording agency's to see (D20), so only that agency may touch it.</summary>
-    private static void EnsureLinkVisible(Vehicle vehicle, Guid linkId, Guid agencyId)
+    /// <summary>
+    /// A removed link is only its recording agency's to see (D20), so only that agency may touch it; one learned from a report closed to the
+    /// user (3.3 D18) is not there for them, as on the vehicle's page.
+    /// </summary>
+    private async Task EnsureLinkVisibleAsync(Vehicle vehicle, Guid linkId, Guid agencyId, CancellationToken cancellationToken)
     {
         var link = vehicle.PersonLinks.FirstOrDefault(l => l.Id == linkId);
-        if (link is null || (link.IsRemoved && link.RecordedByAgencyId != agencyId))
+        if (link is null || (link.IsRemoved && link.RecordedByAgencyId != agencyId)
+            || (await AgencyScopeExtensions.ClosedSourcesAsync(_db.Access, [link.SourceOwnerId], cancellationToken)).Count > 0)
             throw new InvalidOperationException("Person link not found.");
     }
 }

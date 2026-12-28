@@ -146,7 +146,7 @@ public sealed class ActiveAgencySwitcher(
 
             // A locked session cannot switch (roadmap 1.5 PR 3a, D5), whoever asks: the API's middleware refuses the request
             // first, but the classic header calls this from a circuit, outside MediatR. Read uncached, as the switch is.
-            var idle = await limits.IdleLockAsync(session.AgencyIds, cancellationToken);
+            var idle = await limits.IdleLockAsync(session.LimitedBy, cancellationToken);
             if (session.LockedUtc is not null || time.GetUtcNow().UtcDateTime >= session.LastActivityUtc + idle)
                 return new(ActiveAgencySwitchOutcome.SessionLocked, new ActiveAgencyFeature(ActiveAgency.Resolve(session), session.UsableAgencies));
         }

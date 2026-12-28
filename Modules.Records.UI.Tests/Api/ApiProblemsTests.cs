@@ -127,11 +127,19 @@ public sealed class ApiProblemsTests
     {
         // Roadmap 1.3R, R10 and R5.
         var confirm = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
-            new Modules.Records.Application.Roles.ConfirmationRequiredException(["restricted.juvenile", "release.read"])));
+            new Modules.Records.Application.Roles.ConfirmationRequiredException(
+                ["restricted.juvenile", "release.read"], new Dictionary<string, string> { ["restricted.juvenile"] = "Opens records about children." })));
         Assert.Equal(StatusCodes.Status422UnprocessableEntity, confirm.StatusCode);
         Assert.Equal(ApiProblems.ConfirmationRequiredCode, confirm.ProblemDetails.Extensions["code"]);
         Assert.Equal("confirmation-required", ApiProblems.ConfirmationRequiredCode);
         Assert.Equal(new[] { "restricted.juvenile", "release.read" }, (IReadOnlyList<string>)confirm.ProblemDetails.Extensions["permissions"]!);
+        // Each with the words the Roles page has for it, for the screen that asks (PR 4a).
+        var opens = System.Text.Json.JsonSerializer.SerializeToElement(confirm.ProblemDetails.Extensions["opens"]).EnumerateArray().ToList();
+        Assert.Equal(new[] { "restricted.juvenile", "release.read" }, opens.Select(o => o.GetProperty("permission").GetString()));
+        Assert.All(opens, o => Assert.False(string.IsNullOrWhiteSpace(o.GetProperty("description").GetString())));
+        Assert.Equal("Records release", opens[1].GetProperty("area").GetString());
+        // And why restricted access is kept apart, where it is that (PR 6).
+        Assert.Equal(["Opens records about children.", null], opens.Select(o => o.GetProperty("reason").GetString()));
 
         var retired = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
             new Modules.Records.Application.Roles.RoleRetiredException("Dispatcher")));
@@ -188,15 +196,6 @@ public sealed class ApiProblemsTests
         Assert.Null(ApiProblems.ForException(new NullReferenceException()));
     }
 
-    [Fact]
-    public void SignInRateLimit_TreatsAnIPv4MappedAddressAsTheSameClient()
-    {
-        Assert.Equal("203.0.113.7", RecordsApi.ClientAddressKey(System.Net.IPAddress.Parse("::ffff:203.0.113.7")));
-        Assert.Equal("203.0.113.7", RecordsApi.ClientAddressKey(System.Net.IPAddress.Parse("203.0.113.7")));
-        Assert.Equal("2001:db8::1", RecordsApi.ClientAddressKey(System.Net.IPAddress.Parse("2001:db8::1")));
-        Assert.Equal("unknown", RecordsApi.ClientAddressKey(null));
-    }
-
     /// <summary>Roadmap 1.14, A6: a search that could not finish is a 503 with its own code and message, never a 500.</summary>
     [Fact]
     public void A_search_that_timed_out_or_met_a_rebuild_is_503_with_its_code()
@@ -214,7 +213,6 @@ public sealed class ApiProblemsTests
 
     /// <summary>Roadmap 1.14, A6: a rate limit's refusal is worded by the policy that refused it.</summary>
     [Theory]
-    [InlineData(AuthApiEndpoints.SignInRateLimitPolicy, "rate-limited", "Too many sign-in attempts")]
     [InlineData(SearchApiEndpoints.ConcurrencyPolicy, "search-busy", "Too many searches at once")]
     [InlineData("some-later-policy", "rate-limited", "Too many requests")]
     [InlineData(null, "rate-limited", "Too many requests")]

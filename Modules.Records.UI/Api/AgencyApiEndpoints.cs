@@ -26,7 +26,7 @@ public static class AgencyApiEndpoints
             .WithSummary("The maintenance notice for a banner")
             .WithDescription("Needs config.read, which every role holds. The notice the agency's administrator scheduled (the MaintenanceNoticeMessage and "
                 + "MaintenanceNoticeAtUtc settings): its message and atUtc, the UTC instant the maintenance begins. 204 when there is none or its time has "
-                + "passed. Per agency: there is no notice for every agency at once.");
+                + "passed. The agency's own: the one for every agency is GET /installation/maintenance-notice.");
 
         return agency;
     }

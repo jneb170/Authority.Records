@@ -1,6 +1,7 @@
 using FluentValidation;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -12,7 +13,7 @@ public sealed class LocationListPagingFlowTests : MasterIndexHarness
 {
     private async Task<Guid> AddLocationAsync(string number, string street, string city, string? zip = null, string? place = null)
     {
-        var location = new Location(JurisdictionId, street, city, streetNumber: number, zip: zip, commonPlaceName: place);
+        var location = new LocationFactory().Create(JurisdictionId, street, city, streetNumber: number, zip: zip, commonPlaceName: place);
         await using var db = CreateDb();
         db.Locations.Add(location);
         await db.SaveChangesAsync();

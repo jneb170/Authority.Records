@@ -5,6 +5,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Application.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
@@ -14,15 +15,18 @@ public sealed class SoftDeleteArrestHandler : IRequestHandler<SoftDeleteArrestCo
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly EvidenceLinkHolds? _linkHolds;
 
     public SoftDeleteArrestHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        EvidenceLinkHolds? linkHolds = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _linkHolds = linkHolds;
     }
 
     public Task Handle(SoftDeleteArrestCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
@@ -46,6 +50,9 @@ public sealed class SoftDeleteArrestHandler : IRequestHandler<SoftDeleteArrestCo
         arrest.Delete(_tenantProvider.GetUserId(), lockTimeout);
         // Roadmap 1.11, D26: not while property it records is held in evidence (voiding stays allowed).
         await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(_dbContext, arrest.AgencyId, InvolvementOwnerTypes.Arrest, arrest.Id, cancellationToken);
+        // Nor while a link to an incident holds evidence (D11).
+        var incidentIds = await _dbContext.IncidentArrestLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.IncidentId).ToListAsync(cancellationToken);
+        await EvidenceReportGuard.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Arrest, [arrest.Id], incidentIds, cancellationToken);
 
         if (!save)
             return;

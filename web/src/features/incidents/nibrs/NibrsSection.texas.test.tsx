@@ -66,25 +66,28 @@ function show({ editing = false, permissions = writer }: { editing?: boolean; pe
   const onDraft = vi.fn();
   const ui = (editingNow: boolean) => (
     <QueryClientProvider client={client}>
-      <h2 id="sec-nibrs" tabIndex={-1}>
-        NIBRS
-      </h2>
-      <NibrsSection
-        incident={incident}
-        user={user(...permissions)}
-        settings={settings}
-        editing={editingNow}
-        canChange
-        headingId="sec-nibrs"
-        onActivity={vi.fn()}
-        onDraft={onDraft}
-      />
+      <section aria-labelledby="sec-nibrs">
+        <NibrsSection
+          incident={incident}
+          user={user(...permissions)}
+          settings={settings}
+          editing={editingNow}
+          reading={!editingNow}
+          canChange
+          headingId="sec-nibrs"
+          onActivity={vi.fn()}
+          onDraft={onDraft}
+        />
+      </section>
     </QueryClientProvider>
   );
   const result = render(ui(editing));
   const setEditing = (editingNow: boolean) => result.rerender(ui(editingNow));
   return { ...result, client, onDraft, setEditing };
 }
+
+/** Opens the section of a report that is being read, where it is one line (roadmap 4.13, D5). */
+const openNibrs = async () => userEvent.click(await screen.findByRole('button', { name: 'Open NIBRS' }));
 
 const forbidden = () =>
   new ApiProblem(403, { title: 'Forbidden', status: 403, detail: 'You may not change this report.' });
@@ -191,6 +194,7 @@ describe('arrestees', () => {
       ],
     });
     const { container } = show();
+    await openNibrs();
     const block = await screen.findByRole('region', { name: 'Arrestees' });
     const links = within(block).getAllByRole('link', { name: /Arrest AR-2026-000002/ });
     // The record itself, then its name in the finding: both open the record's NIBRS section.
@@ -230,6 +234,7 @@ describe('arrestees', () => {
       ],
     });
     show();
+    await openNibrs();
     const block = await screen.findByRole('region', { name: 'Arrestees' });
     expect(within(block).getByText('Arrestee 01')).toBeInTheDocument();
     expect(within(block).getByText(/Reported from a record you cannot open\. DE 44: Multiple\./)).toBeInTheDocument();
@@ -239,6 +244,7 @@ describe('arrestees', () => {
 
   it('shows nothing with no arrestee', async () => {
     show();
+    await openNibrs();
     await screen.findByRole('region', { name: 'NIBRS check' });
     expect(screen.queryByRole('region', { name: 'Arrestees' })).not.toBeInTheDocument();
   });
@@ -268,6 +274,7 @@ describe('the Texas segments', () => {
         }),
       });
       show();
+      await openNibrs();
       const block = await screen.findByRole('region', { name: 'Family violence (Texas)' });
       expect(within(block).getByText('Y = Yes')).toBeInTheDocument();
       expect(within(block).getByText('(as the relationships say)')).toBeInTheDocument();
@@ -323,6 +330,54 @@ describe('the Texas segments', () => {
       expect(calls.setTexasFamilyViolence).toHaveBeenLastCalledWith('inc-1', null);
       expect(await screen.findByText('You may not change this report.')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Family violence/ })).toHaveTextContent('Y = Yes, family violence');
+    });
+
+    it('keeps a refused choice in view when editing ends', async () => {
+      view = emptyNibrs({
+        texas: texas({
+          familyViolence: {
+            applies: true,
+            derived: false,
+            override: null,
+            effective: false,
+            reason: 'No relationship says so.',
+            needsChoice: false,
+          },
+        }),
+      });
+      const { setEditing } = show({ editing: true });
+      calls.setTexasFamilyViolence.mockRejectedValueOnce(forbidden());
+      await userEvent.click(await screen.findByRole('button', { name: /Family violence/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Y = Yes, family violence' }));
+      const refusal = await screen.findByText('You may not change this report.');
+      act(() => (document.activeElement as HTMLElement).blur());
+      setEditing(false);
+      expect(refusal).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /(Open|Close) NIBRS/ })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /Dismiss/ }));
+      expect(await screen.findByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
+    });
+
+    it('holds nothing with a refusal that went when the indicator stopped applying', async () => {
+      const indicator = {
+        applies: true,
+        derived: false,
+        override: null,
+        effective: false,
+        reason: 'No relationship says so.',
+        needsChoice: false,
+      };
+      view = emptyNibrs({ texas: texas({ familyViolence: indicator }) });
+      const { client, setEditing } = show({ editing: true });
+      calls.setTexasFamilyViolence.mockRejectedValueOnce(forbidden());
+      await userEvent.click(await screen.findByRole('button', { name: /Family violence/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Y = Yes, family violence' }));
+      const refusal = await screen.findByText('You may not change this report.');
+      view = emptyNibrs({ texas: texas({ familyViolence: { ...indicator, applies: false } }) });
+      await client.invalidateQueries();
+      await waitFor(() => expect(refusal).not.toBeInTheDocument());
+      setEditing(false);
+      expect(await screen.findByRole('button', { name: /(Open|Close) NIBRS/ })).toBeInTheDocument();
     });
 
     it('sends one choice at a time, with the section waiting, and says what was saved', async () => {
@@ -399,15 +454,27 @@ describe('the Texas segments', () => {
     it('shows the lines in full to a reader, with nothing to change', async () => {
       view = emptyNibrs({ texas: texas({ sexualAssault: [extendedLine], offersSexualAssault: true }) });
       show();
+      await openNibrs();
       const block = await screen.findByRole('region', { name: 'Sexual assault (Texas Segment 9)' });
       expect(within(block).getByText('03 = Indecency with a Child by Exposure')).toBeInTheDocument();
       expect(within(block).getByText(/Victim: age 12 · female; Offender: not described/)).toBeInTheDocument();
       expect(within(block).queryByRole('button')).not.toBeInTheDocument();
     });
 
+    it('says on the closed line that a line with no Group A offense passes the check, as it is reported', async () => {
+      view = emptyNibrs({ texas: texas({ sexualAssault: [extendedLine], offersSexualAssault: true }) });
+      show();
+      await screen.findByRole('button', { name: 'Open NIBRS' });
+      expect(screen.getByText('No Group A offense')).toBeInTheDocument();
+      expect(screen.getByText('Passes the NIBRS check')).toBeInTheDocument();
+      await openNibrs();
+      expect(screen.getByText('The NIBRS check finds nothing to fix.')).toBeInTheDocument();
+    });
+
     it('is not shown to a reader where no line is expected or entered', async () => {
       view = emptyNibrs({ texas: texas() });
       show();
+      await openNibrs();
       await screen.findByRole('region', { name: 'NIBRS check' });
       expect(screen.queryByRole('region', { name: 'Sexual assault (Texas Segment 9)' })).not.toBeInTheDocument();
     });
@@ -523,6 +590,8 @@ describe('the Texas segments', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
       await waitFor(() => expect(calls.removeTexasSexOffense).toHaveBeenCalledWith('inc-1', 'line-1'));
       expect(await screen.findByText('Removed Victim 001 and offender 01.')).toBeInTheDocument();
+      // The focus move after the dialog (focusAfterDialog, three frames) is seen through, so it cannot run in a later test.
+      await act(() => frames(3));
     });
 
     it('does not save over a line someone changed meanwhile, and keeps one editor of the section at a time', async () => {
@@ -566,6 +635,19 @@ describe('the Texas segments', () => {
     });
   });
 
+  it('keep the section open over an editor with nothing typed in it when editing ends', async () => {
+    view = emptyNibrs({ texas: texas({ offersSexualAssault: true }) });
+    const { setEditing, onDraft } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a line' }));
+    act(() => (document.activeElement as HTMLElement).blur());
+    setEditing(false);
+    expect(onDraft).not.toHaveBeenCalledWith(true);
+    const editor = screen.getByRole('region', { name: 'Add a sexual assault line' });
+    expect(screen.queryByRole('button', { name: /(Open|Close) NIBRS/ })).not.toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
+  });
+
   describe('drug seizure (Segment 8)', () => {
     const seizure = {
       marijuanaFieldType: 3,
@@ -599,6 +681,7 @@ describe('the Texas segments', () => {
         },
       });
       show();
+      await openNibrs();
       const block = await screen.findByRole('region', { name: 'Drug seizure (Texas Segment 8)' });
       expect(within(block).getByText('Marijuana fields and gardens: 2 Cultivated Fields')).toBeInTheDocument();
       expect(within(block).getByText('Clandestine labs: Methamphetamine 1')).toBeInTheDocument();
@@ -730,15 +813,16 @@ describe('the report status', () => {
         status: 'ChangedSinceAcceptance',
         acceptedOn: '2026-11-20',
         acceptedReference: 'DPS-77',
-        changeSummary: 'an offense changed',
+        changeSummary: 'Changed since the state accepted it: Offense.',
       }),
     });
     const { container } = show();
+    await openNibrs();
     const block = await screen.findByRole('region', { name: 'Report status' });
     expect(within(block).getByText('Changed since acceptance')).toBeInTheDocument();
     expect(
       within(block).getByText(
-        'The state accepted it on Nov 20, 2026 (confirmation DPS-77), and it has changed since: an offense changed. Resubmit it, then record the new acceptance.',
+        'The state accepted it on Nov 20, 2026 (confirmation DPS-77). Changed since the state accepted it: Offense. Resubmit it, then record the new acceptance.',
       ),
     ).toBeInTheDocument();
     // Only a holder of nibrs.report records the state's answers.
@@ -749,6 +833,7 @@ describe('the report status', () => {
   it('records the acceptance against the report shown, without the lock, and reads the report again', async () => {
     view = emptyNibrs({ reportStatus: status() });
     const { client } = show({ permissions: reporter });
+    await openNibrs();
     // The work queue that sent the clerk here, cached: going back must not show the report as still to resubmit.
     const queue = ['nibrs', 'queue', { page: 1 }];
     client.setQueryData(queue, { items: [] });
@@ -781,6 +866,7 @@ describe('the report status', () => {
   it('does not offer the acceptance without the report’s fingerprint, and says why', async () => {
     view = emptyNibrs({ reportStatus: status({ currentFingerprint: null }) });
     show({ permissions: reporter });
+    await openNibrs();
     const block = await screen.findByRole('region', { name: 'Report status' });
     expect(within(block).queryByRole('button', { name: /Record acceptance/ })).not.toBeInTheDocument();
     expect(
@@ -791,6 +877,7 @@ describe('the report status', () => {
   it('reads a report changed since again and says so; a refused deletion stays with its reason', async () => {
     view = emptyNibrs({ reportStatus: status({ status: 'Accepted', acceptedOn: '2026-11-20' }) });
     show({ permissions: reporter });
+    await openNibrs();
     const block = await screen.findByRole('region', { name: 'Report status' });
     await openAnswer(block, /Record deletion/);
     calls.recordNibrsDeletion.mockRejectedValueOnce(forbidden());
@@ -822,18 +909,52 @@ describe('the report status', () => {
     expect(screen.queryByRole('region', { name: "Record the state's deletion" })).not.toBeInTheDocument();
   });
 
+  it('cannot be closed over the form for the state’s answer, a refusal, or what it says of a report changed since', async () => {
+    const noClose = () => expect(screen.queryByRole('button', { name: 'Close NIBRS' })).not.toBeInTheDocument();
+    view = emptyNibrs({ reportStatus: status({ status: 'Accepted', acceptedOn: '2026-11-20' }) });
+    show({ permissions: reporter });
+    await openNibrs();
+    const block = await screen.findByRole('region', { name: 'Report status' });
+    const send = async () => {
+      const form = screen.getByRole('region', { name: "Record the state's deletion" });
+      await userEvent.click(within(form).getByRole('button', { name: 'Record deletion' }));
+    };
+    // Nothing is typed: the form's date is today's.
+    await openAnswer(block, /Record deletion/);
+    noClose();
+    calls.recordNibrsDeletion.mockRejectedValueOnce(forbidden());
+    await send();
+    expect(await within(block).findByText('You may not change this report.')).toBeInTheDocument();
+    noClose();
+    // The report changed since: the form goes, and what is said of it stays until it is dismissed.
+    calls.recordNibrsDeletion.mockRejectedValueOnce(
+      new ApiProblem(409, { title: 'Changed', status: 409, code: 'concurrency', detail: 'Changed.' }),
+    );
+    await send();
+    expect(await within(block).findByText(/The report changed since you opened it/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: "Record the state's deletion" })).not.toBeInTheDocument();
+    noClose();
+    await userEvent.click(within(block).getByRole('button', { name: /Dismiss/ }));
+    expect(await screen.findByRole('button', { name: 'Close NIBRS' })).toBeInTheDocument();
+  });
+
   it('records an acceptance refused as stale again against the report as it is now', async () => {
     view = emptyNibrs({ reportStatus: status() });
     show({ permissions: reporter });
+    await openNibrs();
     const block = await screen.findByRole('region', { name: 'Report status' });
     await openAnswer(block, /Record acceptance/);
-    view = emptyNibrs({ reportStatus: status({ currentFingerprint: 'fp-2' }) });
+    // The report as the refused send reads it again. Its status differs too, so the test can see that read arrive.
+    view = emptyNibrs({
+      reportStatus: status({ status: 'ChangedSinceAcceptance', acceptedOn: '2026-11-20', currentFingerprint: 'fp-2' }),
+    });
     calls.recordNibrsAcceptance.mockRejectedValueOnce(
       new ApiProblem(409, { title: 'Changed', status: 409, code: 'concurrency', detail: 'Changed.' }),
     );
-    const record = () =>
+    // A form opened before the refused send is over says Saving… and sends nothing.
+    const record = async () =>
       userEvent.click(
-        within(screen.getByRole('region', { name: "Record the state's acceptance" })).getByRole('button', {
+        await within(screen.getByRole('region', { name: "Record the state's acceptance" })).findByRole('button', {
           name: 'Record acceptance',
         }),
       );
@@ -842,6 +963,8 @@ describe('the report status', () => {
       await within(block).findByText(/The report changed since you opened it, so it has been read again/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: "Record the state's acceptance" })).not.toBeInTheDocument();
+    // The refusal shows before the report has been read again, and a form keeps the report it opened on.
+    expect(await within(block).findByText('Changed since acceptance')).toBeInTheDocument();
     await openAnswer(block, /Record acceptance/);
     await record();
     await waitFor(() =>
@@ -860,6 +983,7 @@ describe('the report status', () => {
     // number (the window's focus, a segment saved meanwhile) must not move it to a report the clerk never saw.
     view = emptyNibrs({ reportStatus: status() });
     const { client } = show({ permissions: reporter });
+    await openNibrs();
     const block = await screen.findByRole('region', { name: 'Report status' });
     await openAnswer(block, /Record acceptance/);
     await userEvent.type(
@@ -899,6 +1023,7 @@ describe('the report status', () => {
   it('counts its form as unsaved only once something is typed, and holds a date after today', async () => {
     view = emptyNibrs({ reportStatus: status() });
     const { onDraft } = show({ permissions: reporter });
+    await openNibrs();
     const block = await screen.findByRole('region', { name: 'Report status' });
     await openAnswer(block, /Record acceptance/);
     const form = screen.getByRole('region', { name: "Record the state's acceptance" });

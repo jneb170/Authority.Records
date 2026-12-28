@@ -132,31 +132,48 @@ public sealed class UserManagementService(
         if (agencies is null || agencies.Count == 0)
             return agencies;
 
-        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        return UserRoleAssignmentRule.Reach(rolePermissions, callerRoles.Contains, agencies).ToHashSet();
+        return UserRoleAssignmentRule.Reach(rolePermissions, Organization(scope), await GetCallerAccountAsync(scope)).ToHashSet();
+    }
+
+    /// <summary>
+    /// A Super user's turn to change an account (<see cref="LastAdministratorRule"/>), in the user's agencies and
+    /// <paramref name="andIn"/>; null inside a request, which holds it already and has asked the rule, whoever sent it (an account may be
+    /// Super and an agency's administrator at once, and a turn is not re-entrant), and for an agency administrator. A turn not had in
+    /// time is the refusal instead, which the Super pages show.
+    /// </summary>
+    private async Task<(IAsyncDisposable? Turn, IdentityResult? Refused)> EnterAsSuperAsync(
+        AccountsContextLease accounts, string userId, IEnumerable<Guid> andIn)
+    {
+        if (AdminCallAuditRecorder.InsideRequest || !Guid.TryParse(userId, out var id) || await GetCallerAgencyIdsAsync(accounts) is not null)
+            return (null, null);
+        using var scope = serviceScopeFactory.CreateScope();
+        try
+        {
+            return (await scope.ServiceProvider.GetRequiredService<LastAdministratorRule>()
+                .EnterForUserAsync(id, andIn, CancellationToken.None), null);
+        }
+        catch (AccessChangeBusyException busy)
+        {
+            return (null, IdentityResult.Failed(new IdentityError { Code = "AccessChangeBusy", Description = busy.Message }));
+        }
     }
 
     /// <summary>
     /// The refusal of a change that leaves one of the user's agencies with no administrator (<see cref="LastAdministratorRule"/>),
-    /// or null: the user with <paramref name="roles"/> and <paramref name="isActive"/>, their agencies as they are.
+    /// or null: from the account as stored to what <paramref name="change"/> makes of it, null when it is deleted.
     /// </summary>
-    private async Task<IdentityResult?> LastAdministratorRefusalAsync(string userId, IReadOnlyCollection<string> roles, bool isActive)
+    private async Task<IdentityResult?> LastAdministratorRefusalAsync(string userId, Func<UserRoleAccount, UserRoleAccount?> change)
     {
         using var scope = serviceScopeFactory.CreateScope();
-        var store = scope.ServiceProvider.GetRequiredService<IUserRoleStore>();
-        if (!Guid.TryParse(userId, out var id) || await store.FindAsync(id) is not { } before)
+        if (!Guid.TryParse(userId, out var id)
+            || await scope.ServiceProvider.GetRequiredService<IUserRoleStore>().FindAsync(id) is not { } before)
             return null;
         try
         {
-            await LastAdministratorRule.ThrowIfLeftWithoutAsync(
-                store,
-                scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>(),
-                scope.ServiceProvider.GetRequiredService<IAgencyDirectory>(),
-                before,
-                before with { Roles = roles.ToList(), IsActive = isActive },
-                CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<LastAdministratorRule>()
+                .ThrowIfLeftWithoutAsync(before, change(before), CancellationToken.None);
             return null;
         }
         catch (LastAdministratorRefusedException refused)
@@ -181,17 +198,18 @@ public sealed class UserManagementService(
     /// when the caller holds, in each of those agencies, every permission the role grants there: here, the roles a user
     /// already holds in an agency added to them (a role itself is given through <c>UserRoleAssignment</c>, 1.3 PR 7b).
     /// </summary>
-    private async Task<IdentityResult?> RoleGrantRefusalAsync(AccountsContextLease accounts, IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
+    private async Task<IdentityResult?> RoleGrantRefusalAsync(IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
     {
         var list = grants.ToList();
         if (list.Count == 0)
             return null;
 
-        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         // Resolved per call, in a scope of its own, as every lookup of this service is: it takes no context of its own.
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, callerRoles.Contains, callerAgencies, list);
+        var organization = Organization(scope);
+        var refusal = UserRoleAssignmentRule.Refusal(
+            rolePermissions, organization, await GetCallerAccountAsync(scope), callerAgencies, list, RoleDays.ForGood(organization));
         return refusal is null
             ? null
             : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.RoleNotHeldCode, Description = refusal });
@@ -227,16 +245,29 @@ public sealed class UserManagementService(
     }
 
     /// <summary>
-    /// The caller's roles as stored, not as their sign-in or open circuit remembers them, so an administrator whose
-    /// roles were just taken away cannot keep giving them from an open tab (D37).
+    /// The caller's account as stored, not as their sign-in or open circuit remembers it, so an administrator whose
+    /// roles were just taken away cannot keep giving them from an open tab (D37); null, who holds nothing, when there is none.
     /// </summary>
-    private async Task<IReadOnlySet<string>> GetCallerStoredRolesAsync(AccountsContextLease accounts)
+    private async Task<UserRoleAccount?> GetCallerAccountAsync(IServiceScope scope) =>
+        Guid.TryParse(await GetCallerIdAsync(), out var callerId)
+            ? await scope.ServiceProvider.GetRequiredService<IUserRoleStore>().FindAsync(callerId)
+            : null;
+
+    /// <summary>The agencies' days, which a role's dates are read against (roadmap 1.3R PR 5b).</summary>
+    private static IUserOrganization Organization(IServiceScope scope) => scope.ServiceProvider.GetRequiredService<IUserOrganization>();
+
+    /// <summary>
+    /// Stops, for the accounts context's next save, what is assigned to the user for dates in <paramref name="agencies"/>, or in
+    /// every agency when null (roadmap 1.3R, R29; <see cref="RoleAssignments.WithdrawAllAsync"/>), and takes away what those agencies
+    /// say of them (<see cref="UserAffiliations.RemoveAllAsync"/>).
+    /// </summary>
+    private async Task WithdrawFromAgenciesAsync(AccountsContextLease accounts, string userId, IReadOnlyCollection<Guid>? agencies)
     {
-        var callerId = await GetCallerIdAsync();
-        var caller = callerId is null ? null : await accounts.Users.FindByIdAsync(callerId);
-        return caller is null
-            ? new HashSet<string>(StringComparer.Ordinal)
-            : (await accounts.Users.GetRolesAsync(caller)).ToHashSet(StringComparer.Ordinal);
+        using var scope = serviceScopeFactory.CreateScope();
+        await RoleAssignments.WithdrawAllAsync(accounts.Context, userId, agencies, Organization(scope).TodayIn,
+            scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().NameOf,
+            Guid.TryParse(await GetCallerIdAsync(), out var callerId) ? callerId : Guid.Empty, Now(accounts));
+        await UserAffiliations.RemoveAllAsync(accounts.Context, userId, agencies);
     }
 
     /// <summary>
@@ -251,12 +282,17 @@ public sealed class UserManagementService(
         if (callerAgencies is null || user.Id == await GetCallerIdAsync())
             return null;
 
-        var targetRoles = await accounts.Users.GetRolesAsync(user);
-        var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(accounts.Context, user.Id);
-        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         using var scope = serviceScopeFactory.CreateScope();
+        var target = Guid.TryParse(user.Id, out var userId)
+            ? await scope.ServiceProvider.GetRequiredService<IUserRoleStore>().FindAsync(userId)
+            : null;
+        // Gone meanwhile: there is no sign-in to reset.
+        if (target is null)
+            return Refused();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        if (UserRoleAssignmentRule.RefusesAccountTakeover(rolePermissions, callerRoles.Contains, callerAgencies, targetRoles, targetAgencies))
+        var organization = Organization(scope);
+        if (UserRoleAssignmentRule.RefusesAccountTakeover(
+                rolePermissions, organization, await GetCallerAccountAsync(scope), callerAgencies, target))
             return IdentityResult.Failed(new IdentityError
             {
                 Code = UserRoleAssignmentRule.AccountTakeoverCode,
@@ -266,8 +302,7 @@ public sealed class UserManagementService(
         // The takeover rule leaves restricted access out, as giving a role does (D27): the administrator who resets a
         // supervisor's password need not see juvenile records. But the reset lets them sign in as someone who does, so
         // under D27's Warn mode it is recorded as a grant is, before the reset, and refused when it cannot be recorded.
-        var held = targetAgencies.SelectMany(agencyId => targetRoles.Select(role => (role, agencyId))).ToList();
-        return await AuditRestrictedAccessGivenAsync(accounts, user.Id, held, RestrictedAccessGrant.SignInReset);
+        return await AuditRestrictedAccessGivenAsync(user.Id, UserRoleAssignmentRule.HeldBy(target, organization), RestrictedAccessGrant.SignInReset);
     }
 
     /// <summary>
@@ -299,20 +334,19 @@ public sealed class UserManagementService(
     /// cannot be written, or when an agency enforces the separation of user administration from restricted access (1.3 PR 7c).
     /// </summary>
     private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(
-        AccountsContextLease accounts, string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
+        string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants,
         RestrictedAccessGrant kind = RestrictedAccessGrant.RoleGiven)
     {
         if (grants.Count == 0)
             return null;
 
-        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         var caller = await callerResolver.GetAsync();
         using var scope = serviceScopeFactory.CreateScope();
         var refusal = await RestrictedAccessGivenAudit.WriteAsync(
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>(),
             scope.ServiceProvider.GetRequiredService<ISeparationOfDuties>(),
-            callerRoles.Contains,
+            await GetCallerAccountAsync(scope),
             (Guid.TryParse(caller.FindFirst("jurisdiction")?.Value, out var jurisdiction) ? jurisdiction : null,
                 Guid.TryParse(caller.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var callerId) ? callerId : null),
             // The caller's own origin (the circuit's or the request's), not one from the new scope, which knows neither and
@@ -321,6 +355,7 @@ public sealed class UserManagementService(
             targetUserId,
             grants,
             kind,
+            RoleDays.ForGood(Organization(scope)),
             logger);
         return refusal switch
         {
@@ -331,6 +366,18 @@ public sealed class UserManagementService(
             }),
             _ => IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.AuditUnavailableCode, Description = refusal.Message }),
         };
+    }
+
+    public async Task<IdentityResult> GetNewAccountRefusalAsync(string firstName, string lastName, string email)
+    {
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = new ApplicationUser { UserName = email, Email = email, FirstName = firstName, LastName = lastName };
+
+        // The validators Identity's own create runs before it saves; none of them saves anything.
+        var refusals = new List<IdentityError>();
+        foreach (var validator in accounts.Users.UserValidators)
+            refusals.AddRange((await validator.ValidateAsync(accounts.Users, user)).Errors);
+        return refusals.Count == 0 ? IdentityResult.Success : IdentityResult.Failed([.. refusals]);
     }
 
     public async Task<UserCreation> CreateAsync(
@@ -454,14 +501,21 @@ public sealed class UserManagementService(
                 Description = Modules.Records.Application.Users.UserAccountRefusals.DemoAccountRolesNotChanged,
             });
 
-        // A Super user's role removal or deactivation (the Super pages, which list every user holding Admin) keeps each
-        // agency's last administrator too (1.3 PR 7b, LastAdministratorRule), one at a time with the requests' own checks.
-        // Never for an agency administrator, whose requests apply the rule and already hold the gate (taking it again here
-        // would wait on itself): their role changes are refused above, and their deactivation is checked by the request.
-        using var serialized = (toRemove.Count > 0 || (user.IsActive && !isActive)) && await GetCallerAgencyIdsAsync(accounts) is null
-            ? await LastAdministratorRule.SerializeAsync(CancellationToken.None)
-            : null;
-        if (serialized is not null && await LastAdministratorRefusalAsync(userId, desiredRoles, isActive) is { } lastAdministrator)
+        // A Super user's save (the Super pages, which list every user holding Admin) keeps each agency's last administrator too
+        // (LastAdministratorRule), whether it takes a role or an agency away or deactivates the account, in turn with the requests'
+        // own saves. An agency administrator's request asks the rule and holds the turn: their role changes are refused above.
+        var requestedAgencies = agencyIds.ToList();
+        var (turn, busy) = await EnterAsSuperAsync(accounts, userId, requestedAgencies.Append(primaryAgencyId));
+        await using var serialized = turn;
+        if (busy is not null)
+            return busy;
+        if (serialized is not null && await LastAdministratorRefusalAsync(userId, account => account with
+            {
+                Roles = desiredRoles,
+                IsActive = isActive,
+                HomeAgencyId = primaryAgencyId,
+                Agencies = requestedAgencies.Append(primaryAgencyId).Where(a => a != Guid.Empty).Distinct().ToList(),
+            }) is { } lastAdministrator)
             return lastAdministrator;
 
         // Changing the email a password reset goes to lets the caller take the account over (D37).
@@ -469,7 +523,6 @@ public sealed class UserManagementService(
             && await AccountTakeoverRefusalAsync(accounts, user) is { } takeover)
             return takeover;
 
-        var requestedAgencies = agencyIds.ToList();
         var callerAgencies = await GetCallerReachAsync(accounts);
         List<(string Role, Guid AgencyId)> grantList = [];
         if (callerAgencies is not null)
@@ -498,12 +551,13 @@ public sealed class UserManagementService(
                 return Refused();
 
             // Nobody gives what they do not hold (D37): an agency added gives the user's roles there (roles themselves change
-            // only through the role writer, refused above). Taking an agency away is allowed.
+            // only through the role writer, refused above). Taking one away is held to what the caller holds there by the request
+            // (UpdateUserAccountCommand; the owner's ruling of 13 December, Q1, #706).
             var finalAgencies = requestedAgencies.Append(primaryAgencyId).Where(a => a != Guid.Empty).ToHashSet();
             grantList = currentRoles
                 .SelectMany(role => finalAgencies.Where(a => !targetAgencies.Contains(a)).Select(agency => (role, agency)))
                 .ToList();
-            if (await RoleGrantRefusalAsync(accounts, callerAgencies, grantList) is { } refusal)
+            if (await RoleGrantRefusalAsync(callerAgencies, grantList) is { } refusal)
                 return refusal;
         }
 
@@ -519,7 +573,7 @@ public sealed class UserManagementService(
             });
 
         // Restricted access given under D27's Warn mode is recorded before anything is saved (fail closed).
-        if (await AuditRestrictedAccessGivenAsync(accounts, userId, grantList) is { } unaudited)
+        if (await AuditRestrictedAccessGivenAsync(userId, grantList) is { } unaudited)
             return unaudited;
 
         user.FirstName = firstName;
@@ -531,6 +585,7 @@ public sealed class UserManagementService(
         var deactivating = user.IsActive && !isActive;
         user.IsActive = isActive;
         var primaryChanged = user.AgencyId != primaryAgencyId;
+        var agenciesBefore = memberships.Append(user.AgencyId).ToHashSet();
         user.AgencyId = primaryAgencyId;
 
         var existing = await accounts.Context.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
@@ -553,6 +608,13 @@ public sealed class UserManagementService(
         var desiredAgencies = requestedAgencies;
         if (desiredAgencies.Count > 0)
             accounts.Context.UserAgencies.AddRange(desiredAgencies.Select(aId => ApplicationUserAgency.Create(userId, aId)));
+
+        // Whoever leaves an agency holds nothing assigned to them there (1.3R, R29), in the same save. In an agency they join too:
+        // nothing is open there, but should a row be, joining must not give back a role nobody checked now. Nor is what an agency
+        // said of them kept for their return (PR 5c).
+        var agenciesNow = desiredAgencies.Append(primaryAgencyId).ToHashSet();
+        await WithdrawFromAgenciesAsync(accounts, userId, agenciesBefore.Where(a => !agenciesNow.Contains(a))
+            .Concat(agenciesNow.Where(a => !agenciesBefore.Contains(a))).ToList());
         await accounts.Context.SaveChangesAsync();
 
         if (toAdd.Count > 0)
@@ -688,8 +750,18 @@ public sealed class UserManagementService(
         if (!await CanManageUserAsync(accounts, userId))
             return Refused();
 
+        // Nor does a Super user delete an agency's last administrator; an agency administrator's request has asked.
+        var (turn, busy) = await EnterAsSuperAsync(accounts, userId, []);
+        await using var serialized = turn;
+        if (busy is not null)
+            return busy;
+        if (serialized is not null && await LastAdministratorRefusalAsync(userId, _ => null) is { } lastAdministrator)
+            return lastAdministrator;
+
         var agencies = await accounts.Context.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
         accounts.Context.UserAgencies.RemoveRange(agencies);
+        // What was assigned to them ends with the account (1.3R, R29); the rows stay, for who held a role when. The marker goes.
+        await WithdrawFromAgenciesAsync(accounts, userId, agencies: null);
         await accounts.Context.SaveChangesAsync();
 
         return await accounts.Users.DeleteAsync(user);

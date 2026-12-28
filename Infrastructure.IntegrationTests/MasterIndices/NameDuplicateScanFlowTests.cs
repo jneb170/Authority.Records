@@ -1,8 +1,6 @@
 using System.Text.Json;
 using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
@@ -19,7 +17,6 @@ using Modules.Records.Application.Names.Nicknames.Commands.LoadStandardNicknames
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
-using Shared.Infrastructure.Names;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
@@ -104,14 +101,14 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
                                                      .SetProperty(x => x.ModifiedAt, DateTime.UtcNow.AddHours(-1)));
         }
         Assert.Equal(0, (await Scan()).NamesScanned);
-        // A quiet scan's zeros, to a reviewer from whom a name may be hidden (the administrator does not hold
-        // restricted.juvenile), may be withheld counts: the queue says only when it ran. To one who sees every name, they
-        // are counts (classic retirement B9). Neither depends on whether a hidden name exists.
+        // A quiet scan's zeros may be withheld counts, to a reviewer from whom a name may be hidden: the queue says only when it ran
+        // (classic retirement B9). It does not depend on whether a hidden name exists, and is so for whoever holds every permission,
+        // since another agency's seal closes its names to them (1.20; 3.3 D18).
         var quiet = await Queue();
         Assert.Equal((0, 0, 0), (quiet.LastNamesScanned, quiet.LastPairsFound, quiet.LastPairsClosed));
         Assert.True(quiet.LastScanCountsWithheld);
-        ActWith(new HashSet<string>(RolePermissions.For(RoleNames.Admin)) { Permissions.RestrictedJuvenile });
-        Assert.False((await Queue()).LastScanCountsWithheld);
+        ActWith(Permissions.All.ToHashSet());
+        Assert.True((await Queue()).LastScanCountsWithheld);
         ActWith(null);
 
         await Send(new SaveNameAliasCommand(b, null, null, "Smith", "John", null));
@@ -237,16 +234,16 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
     [Fact]
     public async Task BackgroundService_ScansEveryJurisdictionWithNames()
     {
+        // With an alias: the scan reads a name's details by whether their source is closed to the reader, and it has no reader.
         await CreateNameAsync("Carter", "Marcus", Dob);
-        await CreateNameAsync("Carter", "Marcus", Dob);
+        var b = await CreateNameAsync("Smith", "John", Dob);
+        await Send(new SaveNameAliasCommand(b, null, null, "Carter", "Marcus", null));
 
-        var service = new NameDuplicateScanService(
-            Provider,
-            Options.Create(new NameDuplicateScanOptions()),
-            NullLogger<NameDuplicateScanService>.Instance);
-        await service.RunOnceAsync(CancellationToken.None);
+        await RunNameDuplicateScanAsync();
 
-        Assert.Single((await Queue()).Items);
+        var queue = await Queue();
+        Assert.Equal(["NAME_DOB", "ALIAS"], Assert.Single(queue.Items).Evidence.Select(e => e.Code));
+        Assert.Equal((2, 1), (queue.LastNamesScanned, queue.LastPairsFound));
     }
 
     private async Task UpdateAsync(Guid nameId, string last, DateTime dob)

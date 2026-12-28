@@ -1,6 +1,6 @@
 // The Picklists screens (classic retirement B5) mounted with the API replaced: the list in its groups and the search; one
 // list's items with Add item, Change, Switch off and on and what each sends; the required setting; the NCIC table offered
-// only to admin.code-tables, and what a load reports; a type that is not a picklist; a long list's filter and cap; and the
+// only to admin.code-tables, and what a load reports; the default items a list lacks, and adding them; a type that is not a picklist; a long list's filter and cap; and the
 // server's refusals shown as they come, on their fields where they name one.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,17 +10,19 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
-import type { NcicImportResult, PicklistItem, PicklistList } from './api';
+import type { NcicImportResult, PicklistItem, PicklistList, PicklistRegion } from './api';
 
 const mock = vi.hoisted(() => ({
   lists: vi.fn(),
   items: vi.fn(),
   setting: vi.fn(),
+  region: vi.fn(),
   add: vi.fn(),
   update: vi.fn(),
   active: vi.fn(),
   required: vi.fn(),
   ncic: vi.fn(),
+  defaults: vi.fn(),
   permissions: [] as string[],
 }));
 
@@ -63,10 +65,15 @@ vi.mock('./api', async (original) => ({
     queryKey: ['picklists', type, 'setting'],
     queryFn: () => mock.setting(type) as unknown,
   }),
+  picklistRegionQuery: (type: string) => ({
+    queryKey: ['picklists', 'admin', 'region', type],
+    queryFn: () => mock.region(type) as unknown,
+  }),
   addPicklistItem: (...args: unknown[]) => mock.add(...args) as unknown,
   updatePicklistItem: (...args: unknown[]) => mock.update(...args) as unknown,
   setPicklistItemActive: (...args: unknown[]) => mock.active(...args) as unknown,
   setPicklistRequired: (...args: unknown[]) => mock.required(...args) as unknown,
+  addMissingDefaults: (...args: unknown[]) => mock.defaults(...args) as unknown,
   importNcicTable: (...args: unknown[]) => mock.ncic(...args) as unknown,
 }));
 
@@ -82,6 +89,9 @@ const list = (type: string, over: Partial<PicklistList> = {}): PicklistList => (
   groupDescription: 'Person descriptors.',
   groupTag: 'MNI',
   ncicTable: null,
+  fromRegion: false,
+  regionLocked: false,
+  missingDefaults: [],
   ...over,
 });
 
@@ -134,6 +144,8 @@ beforeEach(() => {
   mock.active.mockReset().mockResolvedValue(undefined);
   mock.required.mockReset().mockResolvedValue(undefined);
   mock.ncic.mockReset();
+  mock.defaults.mockReset();
+  mock.region.mockReset();
 });
 
 describe('the picklists list', () => {
@@ -148,6 +160,7 @@ describe('the picklists list', () => {
         .map((l) => l.textContent),
     ).toEqual(['Eye Color', 'Race']);
     expect(names).toHaveTextContent('NCIC EYE');
+    expect(names).not.toHaveTextContent(/region/i);
     expect(screen.getByText('3 picklists in 2 groups.')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });
@@ -196,6 +209,49 @@ describe('a picklist', () => {
     expect(within(rows[2] as HTMLElement).getByRole('button', { name: 'Switch on MAR eyes' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Eye Color' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Picklists');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says which items came from the region, and what it calls one the agency calls something else', async () => {
+    const given: PicklistRegion = {
+      published: true,
+      locked: false,
+      items: [
+        { itemId: 'id-BLU', label: 'Region blue', isActive: true, ownLabel: null },
+        { itemId: 'id-BRO', label: 'BRO eyes', isActive: true, ownLabel: null },
+      ],
+    };
+    mock.lists.mockResolvedValue([list('EyeColor', { displayName: 'Eye Color', fromRegion: true })]);
+    mock.region.mockResolvedValue(given);
+    show(<PicklistItemsScreen type="EyeColor" />);
+    expect(await screen.findByText(/Your region publishes this list/)).toBeInTheDocument();
+    const rows = within(await screen.findByRole('grid', { name: 'Items' }))
+      .getAllByRole('row')
+      .slice(1);
+    await waitFor(() => expect(rows[0]).toHaveTextContent('Region: Region blue'));
+    expect(rows[1]).toHaveTextContent('From the region');
+    expect(rows[1]).not.toHaveTextContent('Region:');
+    expect(rows[2]).not.toHaveTextContent('From the region');
+    expect(screen.getByRole('button', { name: /Add item/ })).toBeInTheDocument();
+  });
+
+  it('shows a list the region has locked without the ways to change it, and what the lock put aside', async () => {
+    mock.lists.mockResolvedValue([
+      list('EyeColor', { displayName: 'Eye Color', fromRegion: true, regionLocked: true }),
+    ]);
+    mock.region.mockResolvedValue({
+      published: true,
+      locked: true,
+      items: [{ itemId: 'id-BLU', label: 'BLU eyes', isActive: true, ownLabel: 'Our blue' }],
+    } satisfies PicklistRegion);
+    const { container } = show(<PicklistItemsScreen type="EyeColor" />);
+    expect(await screen.findByText('Locked by your region')).toBeInTheDocument();
+    expect(await screen.findByText(/“Our blue” for BLU eyes/)).toBeInTheDocument();
+    await screen.findByRole('grid', { name: 'Items' });
+    for (const name of [/Add item/, /^Change/, /^Switch/])
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    // Whether a value is required is still the agency's.
+    expect(await screen.findByRole('checkbox', { name: /Required on the record pages/ })).toBeEnabled();
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -400,6 +456,78 @@ describe('a picklist', () => {
     show(<PicklistItemsScreen type="Race" />);
     await screen.findByRole('heading', { level: 1, name: 'Race' });
     expect(screen.queryByRole('region', { name: 'NCIC code table' })).toBeNull();
+  });
+
+  it('adds the default items the list lacks, names them, and moves the focus to the items when the offer goes', async () => {
+    const u = userEvent.setup();
+    const missing = [
+      { value: 'WarrantOtherAgency', label: 'Warrant from another agency' },
+      { value: 'TurnedSelfIn', label: 'Turned self in' },
+    ];
+    mock.lists.mockResolvedValue([list('ArrestType', { displayName: 'Arrest Type', missingDefaults: missing })]);
+    mock.defaults.mockImplementation(() => {
+      mock.lists.mockResolvedValue([list('ArrestType', { displayName: 'Arrest Type' })]);
+      return Promise.resolve({ added: missing });
+    });
+    const { container } = show(<PicklistItemsScreen type="ArrestType" />);
+    const panel = await screen.findByRole('region', { name: 'Default items this list does not have' });
+    expect(
+      within(panel)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Warrant from another agency WarrantOtherAgency', 'Turned self in TurnedSelfIn']);
+    expect(panel).toHaveTextContent('Arrest types in NIBRS');
+    expect((await axe(container)).violations).toEqual([]);
+
+    await u.click(within(panel).getByRole('button', { name: 'Add these items' }));
+    expect(
+      await screen.findByText('Added to Arrest Type: Warrant from another agency, Turned self in.'),
+    ).toBeInTheDocument();
+    expect(mock.defaults).toHaveBeenCalledExactlyOnceWith('ArrestType');
+    expect(screen.queryByRole('region', { name: 'Default items this list does not have' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Items' })).toHaveFocus());
+  });
+
+  it('says when there was nothing left to add, and shows a refusal as it comes, keeping the focus in the page', async () => {
+    const u = userEvent.setup();
+    mock.lists.mockResolvedValue([
+      list('ArrestType', { missingDefaults: [{ value: 'TurnedSelfIn', label: 'Turned self in' }] }),
+    ]);
+    mock.defaults.mockResolvedValueOnce({ added: [] }).mockRejectedValueOnce(
+      new ApiProblem(422, {
+        status: 422,
+        code: 'picklist.region-locked',
+        title: 'Refused',
+        detail: 'Your region has locked the Arrest Type list.',
+      }),
+    );
+    show(<PicklistItemsScreen type="ArrestType" />);
+    await u.click(await screen.findByRole('button', { name: 'Add these items' }));
+    expect(
+      await screen.findByText('Nothing was added: ArrestType has no default items left to add.'),
+    ).toBeInTheDocument();
+    // The region has locked the list since: the offer goes, and the focus moves to the items.
+    mock.lists.mockResolvedValue([list('ArrestType', { fromRegion: true, regionLocked: true })]);
+    mock.region.mockResolvedValue({ published: true, locked: true, items: [] } satisfies PicklistRegion);
+    await u.click(screen.getByRole('button', { name: 'Add these items' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your region has locked the Arrest Type list.');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Items' })).toHaveFocus());
+  });
+
+  it('offers the default items only to who may change the list', async () => {
+    const missingDefaults = [{ value: 'TurnedSelfIn', label: 'Turned self in' }];
+    mock.lists.mockResolvedValue([list('ArrestType', { missingDefaults, fromRegion: true, regionLocked: true })]);
+    mock.region.mockResolvedValue({ published: true, locked: true, items: [] } satisfies PicklistRegion);
+    const locked = show(<PicklistItemsScreen type="ArrestType" />);
+    await screen.findByRole('grid', { name: 'Items' });
+    expect(screen.queryByRole('button', { name: 'Add these items' })).toBeNull();
+    locked.unmount();
+
+    mock.permissions = ['picklist.read'];
+    mock.lists.mockResolvedValue([list('ArrestType', { missingDefaults })]);
+    show(<PicklistItemsScreen type="ArrestType" />);
+    await screen.findByRole('grid', { name: 'Items' });
+    expect(screen.queryByRole('button', { name: 'Add these items' })).toBeNull();
   });
 
   it('filters a long list and shows at most two hundred rows', async () => {

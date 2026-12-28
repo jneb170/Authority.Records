@@ -121,6 +121,42 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Contains(SearchKinds.Person, byOutsider.GetProperty("searchedKinds").EnumerateArray().Select(k => k.GetString()));
     }
 
+    /// <summary>
+    /// Roadmap 1.17, D22: a field contact is found by its record number, with nobody on it in the answer, and by its own agency alone.
+    /// </summary>
+    [Fact]
+    public async Task A_field_contact_is_found_by_its_number_and_names_nobody()
+    {
+        using var officer = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
+        using var neighbour = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
+        var surname = UniqueWord();
+        // Days ago, so that it is never past the agency's retention period (D19).
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-10).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        var reason = (await JsonAsync(await officer.GetAsync("/api/v1/field-contacts/options"))).GetProperty("reasons")[0];
+        var contact = await JsonAsync(await officer.PostAsync("/api/v1/field-contacts", new
+        {
+            details = new
+            {
+                kind = "Consensual", reasonId = reason.GetProperty("id").GetGuid(), contactedAt = $"{day}T22:30:00-05:00",
+                locationId = await CreateLocationAsync(officer), persons = new[] { new { role = "Contacted", nameId = await CreatePersonAsync(officer, surname) } },
+            },
+        }), HttpStatusCode.Created);
+        var (id, number) = (contact.GetProperty("id").GetGuid(), contact.GetProperty("recordNumber").GetInt64());
+        var term = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var found = await SearchAsync(officer, new { term });
+        var row = Assert.Single(Items(found, SearchKinds.FieldContact));
+        Assert.Equal((id, $"#{term}", day, "Draft"), (row.GetProperty("recordId").GetGuid(), row.GetProperty("title").GetString(),
+            row.GetProperty("date").GetString(), row.GetProperty("status").GetString()));
+        Assert.Equal(["Consensual encounter", reason.GetProperty("label").GetString()], row.GetProperty("details").EnumerateArray().Select(d => d.GetString()));
+        Assert.DoesNotContain(surname, found.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(Ids(await SearchAsync(officer, new { term = surname }), SearchKinds.FieldContact));
+
+        var byNeighbour = await SearchAsync(neighbour, new { term });
+        Assert.DoesNotContain(id.ToString(), byNeighbour.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(SearchKinds.FieldContact, byNeighbour.GetProperty("searchedKinds").EnumerateArray().Select(k => k.GetString()));
+    }
+
     [Fact]
     public async Task A_role_without_records_read_is_refused()
     {
@@ -219,9 +255,65 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         foreach (var code in new[] { ApiProblems.SearchTimeoutCode, ApiProblems.SearchRebuildingCode, ApiProblems.SearchBusyCode, ApiProblems.AuditUnavailableCode })
             Assert.Contains(code, description);
 
-        // The body is the client's four fields; the query's audit tokens are worked out from the term, never sent.
+        // The body is the client's fields; the query's audit tokens are worked out from the term, never sent.
         var request = document.GetProperty("components").GetProperty("schemas").GetProperty("SearchRequest").GetProperty("properties");
-        Assert.Equal(["kind", "page", "pageSize", "term"], request.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(["kind", "organizationType", "organizationTypeNotRecorded", "page", "pageSize", "term"],
+            request.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        var item = document.GetProperty("components").GetProperty("schemas").GetProperty("SearchResultItemDto").GetProperty("properties");
+        Assert.True(item.TryGetProperty("organizationType", out _));
+        Assert.True(item.TryGetProperty("closedOn", out _));
+    }
+
+    /// <summary>
+    /// 1.14 PR 6 over HTTP: the organization type filter narrows the Organization group to a type or to those not recorded,
+    /// as the query does; each row carries the type and the closed date; and a filter the validator refuses is a 400 keyed
+    /// by its field.
+    /// </summary>
+    [Fact]
+    public async Task The_organization_type_filter_narrows_the_organizations_and_each_row_carries_the_type_and_closed_date()
+    {
+        var account = await UserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(account);
+        var word = UniqueWord();
+        // The closed one is first by name, so its place after the open one is the closed date's doing.
+        var hardware = await CreateOrganizationAsync(officer, $"{word} Appliances", "Business");
+        var academy = await CreateOrganizationAsync(officer, $"{word} Studio", null);
+        var version = (await JsonAsync(await officer.GetAsync($"/api/v1/names/{hardware}"))).GetProperty("version").GetGuid();
+        await JsonAsync(await officer.PutAsync($"/api/v1/names/{hardware}/organization",
+            new { organizationType = "Business", closedOn = "2025-08-31", expectedVersion = version }));
+
+        var typed = await SearchAsync(officer, new { term = word, kind = SearchKinds.Organization, organizationType = "business" });
+        Assert.Equal(Serialize(await host.SendAsAsync(account, new SearchAllQuery(word, SearchKinds.Organization, 1, ListPaging.DefaultPageSize, "business"))),
+            typed.GetRawText());
+        var row = Assert.Single(Items(typed, SearchKinds.Organization));
+        Assert.Equal((hardware, "Business", "2025-08-31"),
+            (row.GetProperty("recordId").GetGuid(), row.GetProperty("organizationType").GetString(), row.GetProperty("closedOn").GetString()));
+
+        var unrecorded = await SearchAsync(officer, new { term = word, organizationTypeNotRecorded = true });
+        Assert.Equal([academy], Ids(unrecorded, SearchKinds.Organization));
+        var academyRow = Assert.Single(Items(unrecorded, SearchKinds.Organization));
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null),
+            (academyRow.GetProperty("organizationType").ValueKind, academyRow.GetProperty("closedOn").ValueKind));
+        Assert.Equal([academy, hardware], Ids(await SearchAsync(officer, new { term = word, kind = SearchKinds.Organization }), SearchKinds.Organization));
+
+        foreach (var (body, field) in new (object, string)[]
+        {
+            (new { term = word, kind = SearchKinds.Organization, organizationType = "Gang" }, "OrganizationType"),
+            (new { term = word, organizationType = "School", organizationTypeNotRecorded = true }, "OrganizationTypeNotRecorded"),
+            (new { term = word, kind = SearchKinds.Person, organizationType = "School" }, "Kind"),
+        })
+        {
+            var refused = await Problem.ReadAsync(await officer.PostAsync("/api/v1/search", body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(refused));
+            Assert.True(refused.GetProperty("errors").TryGetProperty(field, out _), refused.GetRawText());
+        }
+    }
+
+    private static async Task<Guid> CreateOrganizationAsync(ApiClient client, string name, string? type)
+    {
+        var created = await JsonAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Business", lastOrBusinessName = name, organizationType = type }), HttpStatusCode.Created);
+        return created.GetProperty("name").GetProperty("id").GetGuid();
     }
 
     internal static string UniqueWord()

@@ -49,6 +49,8 @@ public static class ModuleCatalog
     public const string Release = "release";
     public const string CourtOrders = "court-orders";
     public const string Reports = "reports";
+    public const string Interfaces = "interfaces";
+    public const string FieldContacts = "field-contacts";
 
     /// <summary>Every module, in the order the administrator sees them.</summary>
     public static readonly IReadOnlyList<ModuleInfo> All =
@@ -59,6 +61,9 @@ public static class ModuleCatalog
         new(Cases, "Cases", ["case"], Switchable: true, [Incidents], "Follow-up investigations on incidents."),
         new(ProtectionOrders, "Protection orders", ["protection-order"], Switchable: true, [], "Protective orders, magistrate's orders for emergency protection and bond conditions protecting a victim."),
         new(Warrants, "Warrants", ["warrant"], Switchable: true, [], "The warrants the agency holds for service, and the active warrants on a person's name record."),
+        // Roadmap 1.17 (D1). Switchable, depending on none: a contact may be linked to a report, and need not be.
+        new(FieldContacts, "Field contacts", ["fieldcontact"], Switchable: true, [],
+            "Field interviews and stops: observations, consensual encounters, detentions and motor vehicle stops, kept apart from incident reports."),
         new(Names, "Master name index", ["name"], Switchable: false, [], "People and businesses, shared by the agencies of the jurisdiction."),
         new(Locations, "Locations", ["location"], Switchable: false, [], "The location index, shared by the agencies of the jurisdiction."),
         new(Property, "Property index", ["property"], Switchable: false, [], "The property index, shared by the agencies of the jurisdiction."),
@@ -78,6 +83,10 @@ public static class ModuleCatalog
         new(CourtOrders, "Court orders", ["court-order"], Switchable: false, [], "Expunction, nondisclosure and sealing orders the agency received, the records each covers and what was done."),
         // Roadmap 1.21 and 1.28 (D27). Depends on no module: a report over a switched-off module's records leaves that part out.
         new(Reports, "Reports and statistics", ["reports"], Switchable: true, [], "Standard reports, the analytics page, custom reports, and the media blotter and public statistics."),
+        // Roadmap 1G.0 (D35). Switchable, depending on none: what other systems sent is accepted through the records' own
+        // requests, which their own modules decide. Switched off, no connection moves anything and nothing of it is shown.
+        new(Interfaces, "Interfaces", ["interface", "call"], Switchable: true, [],
+            "Connections to other systems (dispatch, the jail, the prosecutor, the state), their review queue and monitor, what left the agency, and the calls for service dispatch sent."),
     ];
 
     private static readonly IReadOnlyDictionary<string, ModuleInfo> ByKey =

@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -67,14 +68,35 @@ public sealed class GetVehicleHandlers :
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, vehicle.LockedByAgencyId ?? agencyId, cancellationToken);
         var dto = await VehicleDtoMapper.ToDtoAsync(_db, _tenantProvider, vehicle, vehicle.GetActiveLockHolder(lockTimeout), cancellationToken);
         var notices = await VehicleStatusNotices.ForVehiclesAsync(_db, _directory, [vehicle.Id], agencyId, cancellationToken);
-        return dto with
+        // The person section is the name index's: withheld (null), not empty, without name.read (D5).
+        var people = _currentUser.HasPermission(Permissions.NameRead)
+            ? await VehicleDtoMapper.PersonLinksAsync(_db, _tenantProvider, vehicle, cancellationToken)
+            : null;
+        return await WithoutHidingSourcesAsync(
+            dto with { PersonLinks = people, StatusNotices = notices.GetValueOrDefault(vehicle.Id) ?? [] }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The vehicle without the reports its plates, people or record came from that show it to this caller only as one that leads
+    /// back to a victim with a pseudonym (the owner's ruling of 23 December 2026), as one they may not read is left out.
+    /// </summary>
+    private async Task<VehicleDto> WithoutHidingSourcesAsync(VehicleDto vehicle, CancellationToken cancellationToken)
+    {
+        var sources = vehicle.Plates.Select(p => (Type: p.SourceOwnerType, Id: p.SourceOwnerId))
+            .Concat((vehicle.PersonLinks ?? []).Select(l => (Type: l.SourceOwnerType, Id: l.SourceOwnerId)))
+            .Append((Type: vehicle.CreatedFromOwnerType, Id: vehicle.CreatedFromOwnerId))
+            .Where(s => s is { Type: not null, Id: not null }).Select(s => (s.Type!, s.Id!.Value));
+        var hiding = await ScreenPseudonyms.ReportsHidingVehicleAsync(_db, _currentUser, vehicle.Id, sources, cancellationToken);
+        if (hiding.Count == 0)
+            return vehicle;
+        bool Hides(string? type, Guid? id) => type is not null && id is { } owner && hiding.Contains((type, owner));
+        var shown = vehicle with
         {
-            // The person section is the name index's: withheld (null), not empty, without name.read (D5).
-            PersonLinks = _currentUser.HasPermission(Permissions.NameRead)
-                ? await VehicleDtoMapper.PersonLinksAsync(_db, _tenantProvider, vehicle, cancellationToken)
-                : null,
-            StatusNotices = notices.GetValueOrDefault(vehicle.Id) ?? []
+            Plates = vehicle.Plates.Select(p => Hides(p.SourceOwnerType, p.SourceOwnerId) ? p with { SourceOwnerType = null, SourceOwnerId = null } : p).ToList(),
+            PersonLinks = vehicle.PersonLinks?.Select(l => Hides(l.SourceOwnerType, l.SourceOwnerId) ? l with { SourceOwnerType = null, SourceOwnerId = null } : l).ToList(),
         };
+        return Hides(vehicle.CreatedFromOwnerType, vehicle.CreatedFromOwnerId)
+            ? shown with { CreatedFromOwnerType = null, CreatedFromOwnerId = null } : shown;
     }
 }
 
@@ -157,6 +179,7 @@ public sealed class GetVehiclesPageHandler : IRequestHandler<GetVehiclesPageQuer
             var linked = _db.VehiclePersonLinks
                 .Where(l => l.JurisdictionId == jurisdictionId && l.NameId == nameId && l.RemovedAtUtc == null)
                 .WhereNameAllows(_db.Access, l => l.NameId)
+                .WhereSourceAllows(_db.Access, l => l.SourceOwnerId) // nor by a link learned from a report closed to them (3.3 D18)
                 .Select(l => l.VehicleId);
             query = query.Where(v => linked.Contains(v.Id));
         }
@@ -274,7 +297,11 @@ internal static class VehicleDtoMapper
         // 1.3, D15): a row with no name would still say someone of that role is on file.
         var hidden = await AgencyScopeExtensions.HiddenNamesAsync(
             db.JuvenileOnlyNameRecords, db.Access, links.Select(l => l.NameId).ToList(), cancellationToken);
-        links = links.Where(l => !hidden.Contains(l.NameId)).ToList();
+        // The same for a link learned from a report closed to them (roadmap 1.20; 3.3 D18).
+        var vehicleId = vehicle.Id;
+        var closed = await db.VehiclePersonLinks.Where(l => l.VehicleId == vehicleId)
+            .WhereSourceCloses(db.Access, l => l.SourceOwnerId).Select(l => l.Id).ToListAsync(cancellationToken);
+        links = links.Where(l => !hidden.Contains(l.NameId) && !closed.Contains(l.Id)).ToList();
         if (links.Count == 0)
             return [];
 

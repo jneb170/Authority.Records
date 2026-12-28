@@ -19,6 +19,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
     public string? MiddleName { get; private set; }
     public Guid? SexId { get; private set; }
     public Guid? RaceId { get; private set; }
+    public Guid? EthnicityId { get; private set; }
     public DateTime? DateOfBirth { get; private set; }
     public string? DriversLicenseNumber { get; private set; }
     public Guid? DriversLicenseStateId { get; private set; }
@@ -71,6 +72,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
         string? middleName,
         Guid? sexId,
         Guid? raceId,
+        Guid? ethnicityId,
         DateTime? dateOfBirth,
         string? driversLicenseNumber,
         Guid? driversLicenseStateId,
@@ -109,6 +111,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
             middleName,
             sexId,
             raceId,
+            ethnicityId,
             dateOfBirth,
             driversLicenseNumber,
             driversLicenseStateId,
@@ -148,6 +151,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
         string? middleName,
         Guid? sexId,
         Guid? raceId,
+        Guid? ethnicityId,
         DateTime? dateOfBirth,
         string? driversLicenseNumber,
         Guid? driversLicenseStateId,
@@ -185,6 +189,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
             middleName,
             sexId,
             raceId,
+            ethnicityId,
             dateOfBirth,
             driversLicenseNumber,
             driversLicenseStateId,
@@ -223,6 +228,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
         string? middleName,
         Guid? sexId,
         Guid? raceId,
+        Guid? ethnicityId,
         DateTime? dateOfBirth,
         string? driversLicenseNumber,
         Guid? driversLicenseStateId,
@@ -259,6 +265,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
             middleName,
             sexId,
             raceId,
+            ethnicityId,
             dateOfBirth,
             driversLicenseNumber,
             driversLicenseStateId,
@@ -296,6 +303,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
         string? middleName,
         Guid? sexId,
         Guid? raceId,
+        Guid? ethnicityId,
         DateTime? dateOfBirth,
         string? driversLicenseNumber,
         Guid? driversLicenseStateId,
@@ -331,6 +339,7 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
         MiddleName = middleName;
         SexId = sexId;
         RaceId = raceId;
+        EthnicityId = ethnicityId;
         DateOfBirth = dateOfBirth;
         DriversLicenseNumber = driversLicenseNumber;
         DriversLicenseStateId = driversLicenseStateId;

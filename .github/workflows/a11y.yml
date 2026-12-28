@@ -6,10 +6,10 @@ name: Accessibility
 # docs/assistant-config-only PRs skip the crawl; marking a draft PR ready triggers it via `ready_for_review`.
 #
 # To keep wall-clock time low on 2-vCPU runners, `publish` builds web/ and publishes Modules.Records.UI once
-# as a short-lived workflow artifact, and four parallel runners each start one isolated production-equivalent
+# as a short-lived workflow artifact, and six parallel runners each start one isolated production-equivalent
 # instance (scripts/run-local-demo.sh --fresh --no-publish: Production environment, PostgreSQL, seeded demo data)
 # to run `Accessibility (desktop)`, `Accessibility (phone)`, `Layout` (the layout rules alone at the touch laptop
-# and tablet profiles, roadmap 1.23) and `Front-end end-to-end tests` (`web/e2e`).
+# and tablet profiles, roadmap 1.23; two runners) and `Front-end end-to-end tests` (`web/e2e`; two shards).
 # `Accessibility crawl` aggregates their outcomes as the single required status check.
 #
 # Each crawl job signs in as a demo visitor and as the local admin and checks the main pages, including the
@@ -20,9 +20,11 @@ name: Accessibility
 # a job, and so does an entry that covers nothing at the job's profiles. The report is uploaded either way.
 #
 # `PostgreSQL smoke` (formerly its own workflow) starts the same published app on PostgreSQL, crawls every
-# page at desktop and phone width as a demo visitor (scripts/demo-browser/smoke.js) and fails if the app
-# logs an error. It runs whenever the server could have changed (not for web/-only or docs-only PRs) and
-# reuses the `publish` artifact, so the app is built once per run (development efficiency plan, A3).
+# page at desktop and phone width as a demo visitor (scripts/demo-browser/smoke.js), runs the deploy's visitor
+# check (scripts/demo-browser/check-deploy.js) and fails if the app logs an error. It runs whenever the crawl
+# does: a screen changed in web/ alone can fail the visitor check, which after a merge would only show as a
+# rolled-back deploy. It reuses the `publish` artifact, so the app is built once per run (development efficiency
+# plan, A3).
 #
 # A push to master skips the whole run when scripts/ci/master-skip.py finds that the same tree already passed
 # as a PR on top of a green master (plan A5). The nightly run (nightly.yml) calls this workflow to check master
@@ -55,13 +57,8 @@ concurrency:
 env:
   DOTNET_VERSION: '10.0.x'
 
-# Runner: the jobs here run on the repository variable CI_RUNNER when it is set (the label of the
-# self-hosted runners, for example `authority-ci`), else on GitHub's `ubuntu-latest`. Deleting the variable
-# sends the next runs back to GitHub's runners. Several runners on one machine each need their own
-# DEMO_PORT and E2E_BASE (http://127.0.0.1:<DEMO_PORT>) in the runner's .env file, so parallel jobs don't
-# share the demo app's port or its databases, plus TEST_REGISTRY_PORT for deploy-script.yml and a
-# DOTNET_INSTALL_DIR the runner's user can write to. Set CI_RUNNER only while the repository is private: on
-# a public one, a pull request from a fork would run its code on the self-hosted machine.
+# Runner: see the note above `jobs:` in deploy.yml. Pull request and master-push runs of a private repository use
+# the runners named by the variable CI_RUNNER; everything else stays on GitHub's `ubuntu-latest`.
 jobs:
   # Skip the crawl + e2e job on draft PRs (it runs once the PR is marked ready_for_review; draft or ready
   # is read from the PR itself, not the event payload, which can be stale) and on
@@ -70,7 +67,7 @@ jobs:
   # Uses a job-level `if:` so the required check reports Skipped rather than staying pending forever.
   changes:
     name: Changes
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -78,7 +75,6 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.diff.outputs.run }}
-      server: ${{ steps.diff.outputs.server }}
     steps:
       # Draft state comes from the PR as it is now, not from the event payload. A push followed within
       # a second or two by "ready for review" starts a `synchronize` and a `ready_for_review` run in the
@@ -141,18 +137,15 @@ jobs:
           if [ "$MASTER_SKIP" = "true" ]; then
             echo "This tree already passed as a PR on top of a green master: skipping the crawl and the smoke."
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "server=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "server=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$IS_DRAFT" = "true" ]; then
             echo "Draft PR: Accessibility crawl and the smoke will run when the PR is marked ready for review."
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "server=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -162,7 +155,6 @@ jobs:
 
           if [ ! -s "$changed_file" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "server=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -172,27 +164,17 @@ jobs:
           if [ -n "$(grep -vE "$DOCS_RE" "$changed_file" || true)" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Docs/assistant-config only: skipping Accessibility crawl."
+            echo "Docs/assistant-config only: skipping Accessibility crawl and the smoke."
             echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          # The smoke runs whenever the server could have changed: not for web/-only, docs or
-          # assistant-config changes (the rule the PostgreSQL smoke workflow had).
-          SKIP_RE='^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
-          if [ -n "$(grep -vE "$SKIP_RE" "$changed_file" || true)" ]; then
-            echo "server=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Only web/, docs, assistant config or Markdown files changed: the smoke is skipped."
-            echo "server=false" >> "$GITHUB_OUTPUT"
           fi
 
   # Build web/ and publish Modules.Records.UI once, then share the output across the parallel crawl and e2e runners.
   publish:
     name: Publish demo app
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.run != 'false' || needs.changes.outputs.server != 'false') }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 15
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     outputs:
       playwright_version: ${{ steps.pw-version.outputs.version }}
     steps:
@@ -209,6 +191,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Cache NuGet packages
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
@@ -219,7 +202,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
 
       - name: Read Playwright version from web/package-lock.json
@@ -238,15 +221,15 @@ jobs:
         with:
           name: demo-pub
           path: ${{ env.DEMO_WORK_DIR }}/pub
-          retention-days: 3
+          retention-days: ${{ github.event.repository.private && 1 || 3 }}
 
   # Desktop and phone axe-core crawls each run on their own runner so a 2-vCPU runner is never saturated.
   smoke:
     name: PostgreSQL smoke
     needs: [changes, publish]
     # `!= 'false'`, not `== 'true'`: a failed Changes job leaves the output empty, and the smoke then runs.
-    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' && needs.publish.result == 'success' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -272,6 +255,7 @@ jobs:
           path: ${{ env.DEMO_WORK_DIR }}/pub
 
       - name: Cache Playwright browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -282,15 +266,18 @@ jobs:
           PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
 
       - name: Start PostgreSQL
         id: postgres
         uses: ./.github/actions/test-postgres
 
       - name: Start the app on PostgreSQL
+        id: app
         env:
           DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
+          # What /health reports, as the image's build argument sets it: the visitor check below expects it.
+          App__Revision: ${{ github.sha }}
         run: scripts/run-local-demo.sh --fresh --no-publish
 
       - name: Crawl
@@ -298,11 +285,21 @@ jobs:
           SMOKE_STRICT: '1'
         run: node scripts/demo-browser/smoke.js
 
+      # What the deploy runs against the live site, where a failure rolls the deploy back. EXPECTED_REVISION is set
+      # as a deploy sets it, so the dispatch step is not skipped as it is for an older deployed version. It runs after
+      # a failed crawl too, so one run reports both.
+      - name: The deploy's visitor check
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        env:
+          EXPECTED_REVISION: ${{ github.sha }}
+          HEALTH_TRIES: '3'
+        run: node scripts/demo-browser/check-deploy.js
+
       - name: No server errors in the app log
         if: success() || failure()
         run: |
           if grep -nE '^(fail|crit): ' "$DEMO_WORK_DIR/app.log"; then
-            echo "::error::The app logged errors during the crawl (above)."
+            echo "::error::The app logged errors during the crawl or the visitor check (above)."
             exit 1
           fi
 
@@ -326,8 +323,8 @@ jobs:
     name: Accessibility (${{ matrix.viewport }})
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -356,6 +353,7 @@ jobs:
           path: ${{ env.DEMO_WORK_DIR }}/pub
 
       - name: Cache Playwright browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -366,7 +364,7 @@ jobs:
           PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
           (cd scripts/demo-browser && npm ci --no-audit --no-fund)
 
       # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
@@ -405,12 +403,22 @@ jobs:
   # Roadmap 1.23 (D5): the layout rules (scripts/demo-browser/layout-checks.js, R1 to R5) alone, on the /app/ page
   # states, at the touch laptop and both tablet profiles, in one theme. The desktop and phone jobs above run them too,
   # after axe. A finding layout-baseline.json does not cover fails it, and so does an entry that covers nothing here.
+  # The profiles are divided between two runners: a debt-list entry is judged per profile, so none is judged twice or
+  # skipped. A new layout-only profile goes in one of the two lists.
   layout:
-    name: Layout
+    name: Layout (${{ matrix.shard }}/2)
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            viewports: laptop,tablet-landscape
+          - shard: 2
+            viewports: tablet-portrait
     steps:
       - uses: actions/checkout@v7
 
@@ -435,6 +443,7 @@ jobs:
           path: ${{ env.DEMO_WORK_DIR }}/pub
 
       - name: Cache Playwright browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -445,11 +454,12 @@ jobs:
           PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
           (cd scripts/demo-browser && npm ci --no-audit --no-fund)
 
       # The layout rules and the debt list's refusals against small pages, before the app starts.
       - name: Test the layout checks
+        if: matrix.shard == 1
         run: node --test scripts/demo-browser/*.test.js
 
       # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
@@ -464,7 +474,7 @@ jobs:
 
       - name: Crawl (laptop and tablets, layout only)
         env:
-          A11Y_VIEWPORTS: laptop,tablet-landscape,tablet-portrait
+          A11Y_VIEWPORTS: ${{ matrix.viewports }}
           A11Y_CHECKS: layout
         run: node scripts/demo-browser/a11y.js
 
@@ -472,7 +482,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: a11y-report-layout
+          name: a11y-report-layout-${{ matrix.shard }}
           path: |
             ${{ env.DEMO_WORK_DIR }}/a11y/report.json
             ${{ env.DEMO_WORK_DIR }}/a11y/report.txt
@@ -486,13 +496,18 @@ jobs:
         if: always()
         run: scripts/run-local-demo.sh --stop || true
 
-  # The React app's Playwright end-to-end suite runs in parallel with the axe crawls on its own runner.
+  # The React app's Playwright end-to-end suite runs in parallel with the axe crawls, in two shards on runners of their own.
   e2e:
-    name: Front-end end-to-end tests
+    name: Front-end end-to-end tests (${{ matrix.shard }}/2)
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    # Two shards, split by spec file (Playwright's --shard), each with its own app and databases.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
 
@@ -509,7 +524,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
 
       - name: Download published app
@@ -519,6 +534,7 @@ jobs:
           path: ${{ env.DEMO_WORK_DIR }}/pub
 
       - name: Cache Playwright browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -528,7 +544,7 @@ jobs:
         working-directory: web
         run: |
           npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
 
       # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
       - name: Start PostgreSQL
@@ -542,17 +558,20 @@ jobs:
 
       - name: Front-end end-to-end tests
         working-directory: web
-        run: npx playwright test
+        run: npx playwright test --shard=${{ matrix.shard }}/2
 
       # The idle lock's screen (roadmap 1.5 PR 3b) needs the test clock, which only a Development host has
-      # (scripts/run-local-demo.sh --test-clock, Modules.Records.UI/Endpoints/TestClockEndpoints.cs): the run above skipped
+      # (scripts/run-local-demo.sh --test-clock, Modules.Records.UI/Endpoints/TestClockEndpoints.cs): the runs above skipped
       # web/e2e/session-lock.spec.ts. The same published app and databases, restarted as Development, for that spec alone.
+      # One shard is enough for this step: it names its spec, whichever shard the plain run listed it in.
       - name: Restart the app with the test clock
+        if: matrix.shard == 2
         env:
           DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
         run: scripts/run-local-demo.sh --no-publish --test-clock
 
       - name: Session lock end-to-end tests (test clock)
+        if: matrix.shard == 2
         working-directory: web
         env:
           # Fail rather than skip if the host has no test clock.
@@ -563,7 +582,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.shard }}
           path: |
             web/playwright-report
             web/test-results
@@ -583,7 +602,7 @@ jobs:
     name: Accessibility crawl
     needs: [changes, publish, a11y, layout, e2e]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Verify all accessibility and e2e jobs passed

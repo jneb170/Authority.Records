@@ -43,11 +43,11 @@ public sealed class AddAttachmentHandler(
         await AttachmentDemoSpace.EnsureRoomAsync(db, currentUser, tenant, demo.Value, upload.Length, cancellationToken);
 
         // The validator refused anything else; asked again from the same answer, so nothing unchecked is ever stored.
-        var check = await upload.CheckAsync(cancellationToken);
+        var check = await upload.CheckAsync(settings.FileKinds, cancellationToken);
         if (!check.IsAccepted || !settings.Allows(check.Kind))
             throw new DomainException("attachment.kind", check.IsAccepted
                 ? "This agency does not take this kind of file as an attachment."
-                : RecordFileTypes.RefusalMessage(check.Refusal));
+                : RecordFileTypes.RefusalMessage(check.Refusal, settings.FileKinds));
 
         var scanStatus = await scanner.ScanAsync(upload.OpenContent(), cancellationToken) switch
         {
@@ -65,7 +65,7 @@ public sealed class AddAttachmentHandler(
         // A user without records.pseudonym may add a file to a report with a pseudonym in force, but it is withheld from them
         // at once (A1): the answer shows it as the list will.
         var withholding = await AttachmentWithholding.ForOwnersAsync(db, currentUser, [(attachment.OwnerType, attachment.OwnerId)], cancellationToken);
-        return (await AttachmentReads.ToDtosAsync([attachment], withholding, users, cancellationToken))[0];
+        return (await AttachmentReads.ToDtosAsync(db, currentUser, [attachment], withholding, users, cancellationToken))[0];
     }
 
     /// <summary>The agency's own files on the record (D11), removed ones left out, under <c>AttachmentMaxPerRecord</c>.</summary>
@@ -90,6 +90,13 @@ public sealed class AddAttachmentHandler(
             try
             {
                 var sequence = await NextSequenceAsync(request.OwnerType, request.OwnerId, cancellationToken);
+                // A merge that retired the name while the file was checked and scanned has moved its files away: a file saved
+                // here now would take a number the unmerge needs back (D4, D35). Asked after the number, so the window left is
+                // that of one save.
+                if (request.OwnerType == AttachmentOwnerTypes.Name && await db.Names.AsNoTracking()
+                        .AnyAsync(n => n.Id == request.OwnerId && n.MergedIntoNameId != null, cancellationToken))
+                    throw new DomainException("name.merged",
+                        "This name was merged into another record while the file was being added. Add it to the surviving record.");
                 attachment = new AttachmentFactory().Create(
                     tenant.GetJurisdictionId(), tenant.GetAgencyId(), request.OwnerType, request.OwnerId, sequence,
                     details, file, scanStatus, tenant.GetUserId());
@@ -148,12 +155,19 @@ public sealed class AddAttachmentHandler(
 
     /// <summary>
     /// The next number of the agency's attachments on the record, removed ones counted, so a reference ("INC-A3") is never
-    /// reused (D4). Another agency's files on the record are not seen (the agency filter) and do not count (D11).
+    /// reused (D4). Another agency's files on the record are not seen (the agency filter) and do not count (D11). On a name,
+    /// the numbers a merge gave files that an unmerge took back away count too (D35).
     /// </summary>
-    private async Task<int> NextSequenceAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken) =>
-        (await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+    private async Task<int> NextSequenceAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken)
+    {
+        var highest = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(a => a.OwnerType == ownerType && a.OwnerId == ownerId)
-            .MaxAsync(a => (int?)a.Sequence, cancellationToken) ?? 0) + 1;
+            .MaxAsync(a => (int?)a.Sequence, cancellationToken) ?? 0;
+        if (ownerType == AttachmentOwnerTypes.Name)
+            highest = Math.Max(highest, (await NameAttachmentSequences.SpentOnSurvivorAsync(db, ownerId, everyAgency: false, cancellationToken))
+                .Values.DefaultIfEmpty(0).Max());
+        return highest + 1;
+    }
 
     private Task<bool> SequenceTakenByAnotherAsync(Attachment attachment, CancellationToken cancellationToken) =>
         db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()

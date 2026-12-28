@@ -1,4 +1,5 @@
-﻿using Infrastructure.IntegrationTests.Common;
+﻿using System.Reflection;
+using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.Data.Sqlite;
@@ -6,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Common.Exceptions;
@@ -14,13 +16,21 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Nibrs.Submissions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Evidence.DigitalEvidence;
+using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -320,6 +330,271 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         Assert.False(nextCalled);
     }
 
+    [Fact]
+    public async Task An_evidence_count_and_each_full_batch_of_its_scans_count_against_the_create_cap()
+    {
+        // Roadmap 1.11 PR 6: a count is a record, and its lines are kept for ever and need no item, so a full batch of them is
+        // as much as one.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(OpenEvidenceInventoryCommand)));
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(RecordInventoryScansCommand)));
+        var scan = new RecordInventoryScansCommand(Guid.NewGuid(), Guid.NewGuid(), ["STRAY-1"]);
+        async Task<bool> AllowedAsync(DemoRateLimitOptions options)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<RecordInventoryScansCommand, EvidenceInventoryScansRecorded>(scan, new(scan.InventoryId, 1, []), isDemo: true, options, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+        DemoRateLimitOptions Mine(int limit) => new() { MaxCreatesPerWindow = limit, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = 0 };
+        DemoRateLimitOptions Shared(int limit) => new() { MaxCreatesPerWindow = 100, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = limit };
+
+        await SeedEvidenceCountAsync(_demoUserId, scans: EvidenceInventory.MaxScans - 1); // the count, and not yet a batch
+        Assert.True(await AllowedAsync(Mine(2)));
+        Assert.False(await AllowedAsync(Mine(1)));
+        await SeedEvidenceCountAsync(_demoUserId, scans: EvidenceInventory.MaxScans + 1); // two counts and two batches
+        Assert.True(await AllowedAsync(Mine(5)));
+        Assert.False(await AllowedAsync(Mine(4)));
+
+        await SeedEvidenceCountAsync(Guid.NewGuid(), scans: EvidenceInventory.MaxScans); // another visitor's count and batch
+        Assert.True(await AllowedAsync(Mine(5)));
+        Assert.True(await AllowedAsync(Shared(7)));
+        Assert.False(await AllowedAsync(Shared(6)));
+    }
+
+    [Fact]
+    public async Task A_digital_evidence_reference_counts_against_both_create_caps_withdrawn_or_not()
+    {
+        // Roadmap 1.11 PR 8: a reference is a row kept for ever, and a visitor could name as many as they liked.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(AddDigitalEvidenceReferenceCommand)));
+        var add = new AddDigitalEvidenceReferenceCommand(Guid.NewGuid(), "BodyWornCamera", "AX-1", "Arrest", DateTime.UtcNow.AddDays(-1), null);
+        async Task<bool> AllowedAsync(int mine, int shared)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<AddDigitalEvidenceReferenceCommand, Guid>(add, Guid.NewGuid(), isDemo: true,
+                    new DemoRateLimitOptions { MaxCreatesPerWindow = mine, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = shared }, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+
+        // The report that names it was created before the window: only the references count.
+        await SeedDigitalEvidenceAsync(_demoUserId, withdrawn: false);
+        Assert.True(await AllowedAsync(mine: 2, shared: 0));
+        await SeedDigitalEvidenceAsync(_demoUserId, withdrawn: true);
+        Assert.False(await AllowedAsync(mine: 2, shared: 0));
+
+        await SeedDigitalEvidenceAsync(Guid.NewGuid(), withdrawn: false); // another visitor's
+        Assert.True(await AllowedAsync(mine: 3, shared: 4));
+        Assert.False(await AllowedAsync(mine: 3, shared: 3));
+    }
+
+    [Fact]
+    public async Task A_hold_on_evidence_and_a_release_count_against_both_create_caps()
+    {
+        // Roadmap 1.11 PR 4a: each is a row kept for ever, and a visitor could place as many as they liked.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(PlaceEvidenceHoldCommand)));
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(ReleaseDerivedHoldCommand)));
+        var place = new PlaceEvidenceHoldCommand(EvidenceHoldReason.LegalHold, Guid.NewGuid());
+        async Task<bool> AllowedAsync(int mine, int shared)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<PlaceEvidenceHoldCommand, Guid>(place, Guid.NewGuid(), isDemo: true,
+                    new DemoRateLimitOptions { MaxCreatesPerWindow = mine, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = shared }, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+
+        await SeedHoldAndLiftAsync(_demoUserId); // the hold and its lift
+        Assert.True(await AllowedAsync(mine: 3, shared: 0));
+        Assert.False(await AllowedAsync(mine: 2, shared: 0));
+        await SeedHoldAndLiftAsync(Guid.NewGuid()); // another visitor's
+        Assert.True(await AllowedAsync(mine: 3, shared: 5));
+        Assert.False(await AllowedAsync(mine: 3, shared: 4));
+    }
+
+    /// <summary>A hold on a report and its lift, both by <paramref name="userId"/> now, their creator stamped afterwards.</summary>
+    private async Task SeedHoldAndLiftAsync(Guid userId)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (now, visitor) = (DateTime.UtcNow, new EvidencePerson(userId, "A visitor", null));
+        var hold = EvidenceHold.OnReport(_jurisdictionId, _agencyId, InvolvementOwnerTypes.Incident, Guid.NewGuid(),
+            new EvidenceHoldTerms(EvidenceHoldReason.LegalHold, null, null, null), visitor, now);
+        var lift = EvidenceHoldRelease.Lift(hold, null, "No longer needed.", null, null, visitor, now);
+        db.EvidenceHolds.Add(hold);
+        db.EvidenceHoldReleases.Add(lift);
+        await db.SaveChangesAsync();
+        await db.EvidenceHolds.IgnoreQueryFilters().Where(h => h.Id == hold.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.CreatedBy, userId).SetProperty(h => h.CreatedAt, now));
+        await db.EvidenceHoldReleases.IgnoreQueryFilters().Where(r => r.Id == lift.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedBy, userId).SetProperty(r => r.CreatedAt, now));
+    }
+
+    [Fact]
+    public async Task A_field_contact_counts_against_both_create_caps_deleted_or_not()
+    {
+        // Roadmap 1.17, D25.
+        var create = new CreateFieldContactCommand(new FieldContactEntry());
+        async Task<bool> AllowedAsync(int mine, int shared)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<CreateFieldContactCommand, FieldContactSavedDto>(create, new FieldContactSavedDto(Guid.NewGuid(), 1, default, false, false, Guid.NewGuid()),
+                    isDemo: true, new DemoRateLimitOptions { MaxCreatesPerWindow = mine, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = shared }, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+
+        await SeedFieldContactAsync(_demoUserId, deleted: false);
+        Assert.True(await AllowedAsync(mine: 2, shared: 0));
+        await SeedFieldContactAsync(_demoUserId, deleted: true);
+        Assert.False(await AllowedAsync(mine: 2, shared: 0));
+
+        await SeedFieldContactAsync(Guid.NewGuid(), deleted: false); // another visitor's
+        Assert.True(await AllowedAsync(mine: 3, shared: 4));
+        Assert.False(await AllowedAsync(mine: 3, shared: 3));
+    }
+
+    [Fact]
+    public async Task A_hold_on_a_field_contact_and_a_proposal_to_dispose_of_one_count_against_both_create_caps()
+    {
+        // Roadmap 1.17 PR 8b: a demo visitor may place and propose, and each is a row that stays when it is released or withdrawn.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(PlaceFieldContactHoldCommand)));
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(ProposeFieldContactDisposalCommand)));
+        var place = new PlaceFieldContactHoldCommand(Guid.NewGuid(), "A claim.", new DateOnly(2026, 12, 31));
+        async Task<bool> AllowedAsync(int mine, int shared)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<PlaceFieldContactHoldCommand, Guid>(place, Guid.NewGuid(), isDemo: true,
+                    new DemoRateLimitOptions { MaxCreatesPerWindow = mine, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = shared }, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+
+        await SeedContactHoldAndProposalAsync(_demoUserId);
+        Assert.True(await AllowedAsync(mine: 3, shared: 0));
+        Assert.False(await AllowedAsync(mine: 2, shared: 0));
+        await SeedContactHoldAndProposalAsync(Guid.NewGuid()); // another visitor's
+        Assert.True(await AllowedAsync(mine: 3, shared: 5));
+        Assert.False(await AllowedAsync(mine: 3, shared: 4));
+    }
+
+    /// <summary>A released hold on a contact and a withdrawn proposal, by <paramref name="userId"/> now; the contact is from before the window.</summary>
+    private async Task SeedContactHoldAndProposalAsync(Guid userId)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var contactId = await SeedFieldContactAsync(userId, deleted: false);
+        await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == contactId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedAt, DateTime.UtcNow.AddDays(-2)));
+        var contact = await db.FieldContacts.IgnoreQueryFilters().SingleAsync(c => c.Id == contactId);
+        var today = DateOnly.FromDateTime(contact.ContactedAtUtc);
+        var hold = contact.PlaceHold("A claim.", today.AddDays(30), today, new UserModificationContext(userId));
+        db.FieldContactHolds.Add(hold);
+        var proposal = FieldContactDisposal.Propose(_jurisdictionId, _agencyId, [contact], "PS4125-05b", "The period is over.", true, DateTime.UtcNow, userId);
+        proposal.Withdraw(DateTime.UtcNow, userId);
+        db.FieldContactDisposals.Add(proposal);
+        await db.SaveChangesAsync();
+        await db.FieldContactHolds.IgnoreQueryFilters().Where(h => h.Id == hold.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(h => h.PlacedByUserId, userId).SetProperty(h => h.PlacedAtUtc, DateTime.UtcNow));
+        await db.FieldContactDisposals.IgnoreQueryFilters().Where(d => d.Id == proposal.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.CreatedBy, userId).SetProperty(d => d.CreatedAt, DateTime.UtcNow));
+    }
+
+    private async Task<Guid> SeedFieldContactAsync(Guid userId, bool deleted)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // At a place found in the index, entered before the window: only the contacts count.
+        var place = new LocationFactory().Create(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
+        db.Locations.Add(place);
+        var contact = TestFieldContacts.New(_jurisdictionId, _agencyId, place.Id, userId, TestFieldContacts.Unidentified(30, 40));
+        if (deleted)
+            contact.SoftDelete(userId, "Entered twice.");
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        await db.Locations.IgnoreQueryFilters().Where(l => l.Id == place.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.CreatedAt, DateTime.UtcNow.AddDays(-2)));
+        await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == contact.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedBy, userId).SetProperty(c => c.CreatedAt, DateTime.UtcNow));
+        return contact.Id;
+    }
+
+    /// <summary>A reference on a report of its own, added by <paramref name="userId"/> now, its creator stamped afterwards.</summary>
+    private async Task SeedDigitalEvidenceAsync(Guid userId, bool withdrawn)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var next = await db.DigitalEvidenceReferences.IgnoreQueryFilters().CountAsync() + 1;
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = _jurisdictionId,
+            AgencyId = _agencyId,
+            Details = new IncidentDetails { IncidentNum = $"26-DE{next:D3}", LocalNum = "", Description = "Test", CFSNum = "" },
+        });
+        var now = DateTime.UtcNow;
+        var reference = DigitalEvidenceReference.Add(_jurisdictionId, _agencyId, incident.Id, "BodyWornCamera", $"AX-{next}", "Arrest",
+            now.AddDays(-1), null, userId, now);
+        if (withdrawn)
+            reference.Withdraw("Wrong recording.", userId, now);
+        db.Incidents.Add(incident);
+        db.DigitalEvidenceReferences.Add(reference);
+        await db.SaveChangesAsync();
+        await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.CreatedBy, Guid.NewGuid()).SetProperty(i => i.CreatedAt, now.AddDays(-2)));
+        await db.DigitalEvidenceReferences.IgnoreQueryFilters().Where(r => r.Id == reference.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedBy, userId).SetProperty(r => r.CreatedAt, now));
+    }
+
+    /// <summary>An open count of an empty location with <paramref name="scans"/> unknown tags scanned in it by <paramref name="userId"/>, its creator stamped afterwards.</summary>
+    private async Task SeedEvidenceCountAsync(Guid userId, int scans)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var next = await db.EvidenceStorageLocations.IgnoreQueryFilters().CountAsync() + 1;
+        var visitor = new EvidencePerson(userId, "Demo Visitor", null);
+        var shelf = EvidenceStorageLocation.Create(_jurisdictionId, _agencyId, $"SHELF-{next}", "Shelf", EvidenceLocationKind.Shelf,
+            isTemporary: false, address: null, sortOrder: 0, parent: null);
+        var place = new EvidencePlace(shelf.Id, $"SHELF-{next} Shelf", IsTemporary: false, IsActive: true);
+        var (count, lines) = EvidenceInventory.Open(_jurisdictionId, _agencyId, EvidenceInventoryKind.Inventory, place, shelf.Path, visitor, visitor, null, [], [], DateTime.UtcNow);
+        db.EvidenceStorageLocations.Add(shelf);
+        db.EvidenceInventories.Add(count);
+        db.EvidenceInventoryLines.AddRange(lines);
+        foreach (var batch in Enumerable.Range(1, scans).Select(i => new EvidenceScan($"STRAY-{i}", null, null)).Chunk(EvidenceInventory.MaxScans))
+            db.EvidenceInventoryLines.AddRange(count.RecordScans(place, shelf.Path, batch, visitor, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+        await db.EvidenceInventories.IgnoreQueryFilters().Where(c => c.Id == count.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedBy, userId).SetProperty(c => c.CreatedAt, DateTime.UtcNow));
+    }
+
     /// <summary>
     /// Items taken in by <paramref name="userId"/> now, through the aggregate (an item is saved only with its first event), their
     /// creator stamped afterwards as the other seeds here do.
@@ -494,6 +769,43 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
 
     private static CreateIncidentCommand SampleCommand(string description = "test") =>
         new(new IncidentDetails { IncidentNum = "INC-1", LocalNum = "L-1", Description = description });
+
+    /// <summary>
+    /// A visitor who takes the records clerk's role holds the court order permissions, but the demo is one database that every visitor
+    /// shares: nothing that changes an order runs for them, and what only reads the register does.
+    /// </summary>
+    [Fact]
+    public async Task DemoUser_ChangingACourtOrder_IsRejected_AndARealUserIsNot()
+    {
+        var options = new DemoRateLimitOptions();
+        var change = new HoldCourtOrderCommand(Guid.NewGuid(), null, "Waiting for the court.", null);
+
+        var reached = 0;
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            RunBehavior<HoldCourtOrderCommand, Unit>(change, Unit.Value, isDemo: true, options, () => reached++));
+        Assert.Equal("court-order.demo", refused.Code);
+        Assert.Equal(0, reached);
+
+        await RunBehavior<HoldCourtOrderCommand, Unit>(change, Unit.Value, isDemo: false, options, () => reached++);
+        Assert.Equal(1, reached);
+    }
+
+    /// <summary>Every request of the register that changes something is refused, one added later too; no query is.</summary>
+    [Fact]
+    public void EveryChangeOfACourtOrder_AndNoOtherRequest_IsWhatAVisitorIsRefused()
+    {
+        var requests = typeof(LogCourtOrderCommand).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<RequiresPermissionAttribute>() is not null).ToList();
+        var refused = requests.Where(CourtOrderRules.ChangesCourtOrder).ToHashSet();
+
+        Assert.Equal(
+            requests.Where(t => t.Namespace == typeof(LogCourtOrderCommand).Namespace && t.Name.EndsWith("Command", StringComparison.Ordinal)
+                && t.GetCustomAttribute<AuditedAttribute>()!.Kind == AuditKind.Change).OrderBy(t => t.Name).Select(t => t.Name),
+            refused.OrderBy(t => t.Name).Select(t => t.Name));
+        Assert.Contains(typeof(LogCourtOrderCommand), refused);
+        Assert.Contains(typeof(ConfirmCourtOrderScopeCommand), refused);
+        Assert.DoesNotContain(typeof(GetCourtOrdersQuery), refused);
+    }
 
     /// <param name="demoAccounts">The users that are demo accounts; null treats every user as one.</param>
     private Task<long> Handle(

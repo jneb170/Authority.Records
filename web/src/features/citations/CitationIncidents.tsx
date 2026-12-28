@@ -25,14 +25,22 @@ export interface CitationIncidentsProps {
   editing: boolean;
   staged: StagedCitationLinks;
   onStage: (next: StagedCitationLinks) => void;
-  /** A save refused because of a link (`incident.review.pending`, `incident.link.voided`, `incident.link.archived`). */
+  /** A save refused because of a link (one of `incidentLinkCodes`). */
   refusal: unknown;
   /** Typing in the search is the user's input: it renews the lock. */
   onActivity?: () => void;
 }
 
-/** The save's refusals about one of its incident links, shown here rather than as the save's own error. */
-export const incidentLinkCodes = ['incident.review.pending', 'incident.link.voided', 'incident.link.archived'];
+/**
+ * The save's refusals about one of its incident links, shown here rather than as the save's own error. The last is the
+ * citation taken off an incident whose pseudonym hides a victim on a field contact linked to it (roadmap 1.17).
+ */
+export const incidentLinkCodes = [
+  'incident.review.pending',
+  'incident.link.voided',
+  'incident.link.archived',
+  'citation.pseudonym',
+];
 
 export const incidentSearchId = 'citation-incident-search';
 const label = (i: { incidentNum: string; recordNumber: number }) => i.incidentNum || `Incident ${i.recordNumber}`;

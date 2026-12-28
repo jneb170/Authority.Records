@@ -165,10 +165,11 @@ internal static class MediaBlotter
         var agencyId = access.AgencyId;
         var day = date.DayNumber;
         var sensitive = settings.SensitiveOffenses;
+        var areas = await PublicAreas.ReadAsync(db, settings, cancellationToken);
 
         // ---- Candidates, through the preparer's own visibility (D37) ----
         var incidents = await IncidentCandidatesAsync(
-            db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access).Where(f => f.AgencyId == agencyId && f.ApprovedDay == day),
+            db, areas, db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access).Where(f => f.AgencyId == agencyId && f.ApprovedDay == day),
             cancellationToken);
         var incidentIds = incidents.Select(i => i.IncidentId).ToList();
         var offenses = await OffensesAsync(db, incidentIds, cancellationToken);
@@ -183,6 +184,7 @@ internal static class MediaBlotter
                 .ToListAsync(cancellationToken)
             : [];
         var arrestIds = arrests.Select(a => a.ArrestId).ToList();
+        var arrestArea = await areas.OfAsync(db, arrestIds, cancellationToken);
         var charges = (await db.ArrestChargeFacts.AsNoTracking()
                 .Where(f => arrestIds.Contains(f.ArrestId))
                 .Select(f => new { f.ArrestId, f.ChargeId, f.NibrsCode, f.CrimeAgainst })
@@ -282,7 +284,7 @@ internal static class MediaBlotter
                 ps.Add(await decide.ProtectionsAsync(incidentId));
             var segment = arrestDetails.GetValueOrDefault(a.ArrestId);
             // A juvenile arrestee (D39(a)), by the people on the record or by the age its NIBRS arrestee segment gives.
-            if (ps.Any(p => p?.Refusal == "release.juvenile") || ExportJuveniles.ReportedAgeUnder(segment.Age, printer.AdultCriminalAge)
+            if (ps.Any(p => p?.Refusal == ReleaseRefusals.Juvenile) || ExportJuveniles.ReportedAgeUnder(segment.Age, printer.AdultCriminalAge)
                 || linked.Any(juvenileBySegment.Contains))
             {
                 leftOut++;
@@ -330,12 +332,12 @@ internal static class MediaBlotter
                 ? new BlotterPrintedRow(ArrestType, null, DateText(a.ArrestDate, false), Groups(arrestCharges.Select(c => c.CrimeAgainst)), null, null, null)
                 : new BlotterPrintedRow(ArrestType, null, WhenText(a.ArrestDate, a.ArrestHour, false, settings.BlotterTimePrecision),
                     level is { Length: > 0 } ? $"{name}, {level}" : name,
-                    placeShown ? Masked(a.HundredBlock, a.AreaZip, settings.PublicLocationPrecision) : null,
+                    placeShown ? Masked(a.HundredBlock, arrestArea(a.ArrestId, a.AreaZip) is { } area ? areas.Label(area) : null, settings.PublicLocationPrecision) : null,
                     null,
                     linked.Select(id => fullIncidentNumbers.GetValueOrDefault(id)).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault());
             var (treatment, held) = Treat(key, ps, reduced, confirmedAges, leftOutRows);
             rows.Add((new BlotterRowContent(key, ArrestType, a.ArrestId, arrestNumbers.GetValueOrDefault(a.ArrestId) ?? "", treatment, held,
-                    ps.Any(p => p is null), printed),
+                    ps.Any(CannotBeRead), printed),
                 (1, a.ArrestDate, reduced ? 99 : a.ArrestHour ?? 24, reduced ? a.ArrestId.ToString("N") : arrestNumbers.GetValueOrDefault(a.ArrestId) ?? "")));
         }
 
@@ -343,24 +345,30 @@ internal static class MediaBlotter
         // time (D39(b): no time).
         var ordered = rows.OrderBy(r => r.Sort.Order).ThenBy(r => r.Sort.Date).ThenBy(r => r.Sort.Hour)
             .ThenBy(r => r.Sort.Tie, StringComparer.Ordinal).Select(r => r.Row).ToList();
-        var content = new BlotterContent(date, ordered, settings.BlotterMarking?.Trim() ?? "", Notes(date, settings));
+        var content = new BlotterContent(date, ordered, settings.BlotterMarking?.Trim() ?? "", Notes(date, settings, areas));
         return new BlotterBuild(content, leftOut, ordered.Count(r => r.Treatment == BlotterTreatment.Held));
     }
 
     /// <summary>An incident the blotter may carry, from its facts: what its row prints when it prints in full.</summary>
+    /// <param name="Area">Its area as the row prints it (<see cref="PublicAreas"/>); null for one in none.</param>
     private sealed record IncidentCandidate(
-        Guid IncidentId, string Status, DateOnly OccurredDate, int? OccurredHour, bool OccurredEstimated, string? AreaZip, string? HundredBlock,
+        Guid IncidentId, string Status, DateOnly OccurredDate, int? OccurredHour, bool OccurredEstimated, string? Area, string? HundredBlock,
         int ApprovedDay);
 
     /// <summary>One offense of an incident, from its facts.</summary>
     private sealed record OffenseRow(Guid IncidentId, string OffenseCode, bool Attempted, bool Unfounded, string? CrimeAgainst);
 
     /// <summary>The incidents of <paramref name="facts"/> with a Group A offense that is not unfounded: none other is on a blotter (D38).</summary>
-    private static Task<List<IncidentCandidate>> IncidentCandidatesAsync(IQueryable<IncidentFact> facts, CancellationToken cancellationToken) =>
-        facts.Where(f => f.HasGroupAOffense)
+    private static async Task<List<IncidentCandidate>> IncidentCandidatesAsync(
+        IApplicationDbContext db, PublicAreas areas, IQueryable<IncidentFact> facts, CancellationToken cancellationToken)
+    {
+        var candidates = await facts.Where(f => f.HasGroupAOffense)
             .Select(f => new IncidentCandidate(f.IncidentId, f.Status, f.OccurredDate, f.OccurredHour, f.OccurredEstimated, f.AreaZip, f.HundredBlock,
                 f.ApprovedDay))
             .ToListAsync(cancellationToken);
+        var areaOf = await areas.OfAsync(db, candidates.ConvertAll(c => c.IncidentId), cancellationToken);
+        return candidates.ConvertAll(c => c with { Area = areaOf(c.IncidentId, c.Area) is { } area ? areas.Label(area) : null });
+    }
 
     private static async Task<ILookup<Guid, OffenseRow>> OffensesAsync(IApplicationDbContext db, IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken) =>
         incidentIds.Count == 0
@@ -416,7 +424,8 @@ internal static class MediaBlotter
         public async Task<ReleaseProtections?> ProtectionsAsync(Guid incidentId)
         {
             if (!_protections.TryGetValue(incidentId, out var p))
-                _protections[incidentId] = p = await TryAsync(() => ReleaseProtections.LoadAsync(_db, incidentId, _printer, _cancellationToken));
+                // The blotter prints no text that somebody typed, so it needs no plate, VIN or officer's name to look for.
+                _protections[incidentId] = p = await TryAsync(() => ReleaseProtections.LoadAsync(_db, incidentId, _printer, writers: null, _cancellationToken));
             return p;
         }
     }
@@ -427,7 +436,7 @@ internal static class MediaBlotter
     /// or the area at the agency's precision or where there is no street. Null when neither is known: the row prints no place.
     /// </summary>
     private static string? IncidentPlace(IncidentCandidate i, IReadOnlyList<OffenseRow> offenses, ReportSettings settings) =>
-        offenses.Any(o => o.CrimeAgainst == "Person") ? Area(i.AreaZip) : Masked(i.HundredBlock, i.AreaZip, settings.PublicLocationPrecision);
+        offenses.Any(o => o.CrimeAgainst == "Person") ? i.Area : Masked(i.HundredBlock, i.Area, settings.PublicLocationPrecision);
 
     /// <summary>
     /// The blotter's decision for one incident: null when the public rules drop it (never shown, counted, or counted as left
@@ -448,7 +457,7 @@ internal static class MediaBlotter
         var p = await rules.ProtectionsAsync(i.IncidentId);
         // A juvenile offender, arrestee or cited person (D39(a)): by the people on the record, or by the age the NIBRS
         // segment of an arrest or citation linked to it gives.
-        if (p?.Refusal == "release.juvenile" || rules.JuvenileBySegment.Contains(i.IncidentId))
+        if (p?.Refusal == ReleaseRefusals.Juvenile || rules.JuvenileBySegment.Contains(i.IncidentId))
             return (null, default);
 
         var counted = offenses.Where(o => !o.Unfounded && IsGroupA(o.OffenseCode)).OrderBy(o => o.OffenseCode, StringComparer.Ordinal).ToList();
@@ -463,7 +472,7 @@ internal static class MediaBlotter
                 IncidentPlace(i, offenses, settings),
                 StatusText(i.Status), null);
         var (treatment, held) = Treat(key, [p], reduced, confirmedAges, leftOutRows);
-        return (new BlotterRowContent(key, IncidentType, i.IncidentId, facts?.Number ?? "", treatment, held, p is null, printed),
+        return (new BlotterRowContent(key, IncidentType, i.IncidentId, facts?.Number ?? "", treatment, held, CannotBeRead(p), printed),
             (0, i.OccurredDate, reduced ? 99 : i.OccurredHour ?? 24, reduced ? i.IncidentId.ToString("N") : facts!.Number));
     }
 
@@ -483,14 +492,15 @@ internal static class MediaBlotter
     /// blotter's visibility would. Nothing here is shown.
     /// </summary>
     internal static async Task<IReadOnlySet<Guid>> PlacedIncidentsAsync(
-        IApplicationDbContext db, ReportPrinter printer, ReportSettings settings, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, ReportPrinter printer, ReportSettings settings, PublicAreas areas, IReadOnlyCollection<Guid> incidentIds,
+        CancellationToken cancellationToken)
     {
         if (incidentIds.Count == 0)
             return new HashSet<Guid>();
         var agencyId = db.Access.AgencyId;
         var ids = incidentIds.Distinct().ToList();
         var incidents = await IncidentCandidatesAsync(
-            db.IncidentFacts.AsNoTracking().Where(f => f.AgencyId == agencyId && ids.Contains(f.IncidentId)), cancellationToken);
+            db, areas, db.IncidentFacts.AsNoTracking().Where(f => f.AgencyId == agencyId && ids.Contains(f.IncidentId)), cancellationToken);
         var (issuedDays, placedWhenIssued) = await IssuedPlacementsAsync(db, incidents.Select(i => i.ApprovedDay).Distinct().ToList(), cancellationToken);
         var placed = incidents.Where(i => issuedDays.Contains(i.ApprovedDay) && placedWhenIssued.Contains(i.IncidentId)).Select(i => i.IncidentId).ToHashSet();
         incidents = incidents.Where(i => !issuedDays.Contains(i.ApprovedDay)).ToList();
@@ -551,7 +561,7 @@ internal static class MediaBlotter
     }
 
     /// <summary>What a blotter says about itself: what it holds and how it is masked.</summary>
-    internal static IReadOnlyList<string> Notes(DateOnly date, ReportSettings settings)
+    internal static IReadOnlyList<string> Notes(DateOnly date, ReportSettings settings, PublicAreas areas)
     {
         var notes = new List<string>();
         var byNibrs = settings.BlotterChargeWording != ReportSettingValues.CatalogDescription;
@@ -561,6 +571,9 @@ internal static class MediaBlotter
         notes.Add(settings.PublicLocationPrecision == ReportSettingValues.Area
             ? "Locations are given by area only."
             : "Locations are given to the hundred block, and only by area for a crime against a person.");
+        // A ZIP code says itself what it is.
+        if (areas.IsLayer)
+            notes.Add(areas.Explained);
         notes.Add("Some entries give only the kind of crime and the date, to protect the people involved. No entry names a person.");
         // Which categories is the spec's, not the blotter's: naming them would narrow each labelled row to a rarer few.
         notes.Add(byNibrs
@@ -580,7 +593,7 @@ internal static class MediaBlotter
     {
         var shown = reduced ? BlotterTreatment.Reduced : BlotterTreatment.Full;
         // Fails closed: a row whose protections could not be read is held until it is left out.
-        if (protections.Any(p => p is null))
+        if (protections.Any(CannotBeRead))
             return (leftOutRows.Contains(key) ? BlotterTreatment.LeftOut : BlotterTreatment.Held, []);
         var held = protections.SelectMany(p => p!.UnknownAges).DistinctBy(u => u.Key)
             .Select(u => new BlotterHeldPerson(u.Key, u.Label, confirmedAges.Contains(u.Key))).ToList();
@@ -590,6 +603,12 @@ internal static class MediaBlotter
             return (BlotterTreatment.LeftOut, held);
         return (held.All(h => h.Confirmed) ? shown : BlotterTreatment.Held, held);
     }
+
+    /// <summary>
+    /// True when the caller could not settle what protects the people: the protections could not be read, or an age waits on a record
+    /// under an order of nondisclosure, or on a sealed one, that the caller may not see, and so is not told of (roadmap 1.20; 3.3 D25).
+    /// </summary>
+    private static bool CannotBeRead(ReleaseProtections? protections) => protections is null || protections.UnknownAges.Any(u => u.IsHidden);
 
     private static async Task<ReleaseProtections?> TryAsync(Func<Task<ReleaseProtections>> load)
     {
@@ -633,10 +652,11 @@ internal static class MediaBlotter
         return incidents.ToDictionary(i => i.Id, i =>
         {
             var codes = i.Offenses.Select(o => o.OffenseCode).ToList();
-            // D5: the Texas addendum's flag where the state has it, else the relationship rule.
-            var familyViolence = state.HasTexasNibrsAddendum
+            // D5: the Texas addendum's flag where the state has it, else the relationship rule; and, in every state, what the
+            // incident's family violence section says or leaves open (post-MVP item 7).
+            var familyViolence = ReducesBySection(i, state) || (state.HasTexasNibrsAddendum
                 ? ReducesAsFamilyViolence(TexasFamilyViolence.Evaluate(i))
-                : NibrsOffenseGroups.IsFamilyViolence(codes, i.Victims.SelectMany(v => v.RelationshipList).Select(r => r.Code));
+                : NibrsOffenseGroups.IsFamilyViolence(codes, i.Victims.SelectMany(v => v.RelationshipList).Select(r => r.Code)));
             return new IncidentPublicFacts(
                 i.IncidentNum,
                 codes.Any(sensitive.Contains), // unfounded ones included (D39(b))
@@ -653,6 +673,16 @@ internal static class MediaBlotter
     /// relationship (OK or CO) still waits for the officer to say whether it is family violence. The facts count only a yes (D5).
     /// </summary>
     internal static bool ReducesAsFamilyViolence(TexasFamilyViolenceIndicator indicator) => indicator.Effective == true || indicator.NeedsChoice;
+
+    /// <summary>
+    /// Whether the incident's family violence section reduces a row whatever the offense is: it says yes, or that it may be. A "no" that a
+    /// relationship on the same report contradicts reduces too, in Texas, where that answer would otherwise turn the flag off: one of the two
+    /// is wrong, and which is not for a public list to guess. The officer's own answer in the NIBRS section still settles it.
+    /// </summary>
+    internal static bool ReducesBySection(Incident incident, StateProfile state) =>
+        FamilyViolenceAnswers.Concerns(incident.FamilyViolenceAnswer)
+        || (state.HasTexasNibrsAddendum && incident is { FamilyViolenceAnswer: FamilyViolenceAnswers.No, TexasFamilyViolenceOverride: null }
+            && TexasFamilyViolence.RelationshipMayBeFamily(incident));
 
     /// <summary>
     /// The incidents an arrest or citation linked to them (any day, read to decide) concerns a juvenile by its NIBRS segment's
@@ -678,8 +708,10 @@ internal static class MediaBlotter
             : await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => linkedCitations.Contains(c.Id))
                 .Select(c => new { c.Id, c.NibrsAge }).ToListAsync(cancellationToken);
 
-        var juvenileArrests = arrests.Where(a => ExportJuveniles.ReportedAgeUnder(a.NibrsAge, adultAge)).ToList();
-        var juvenileCitations = citations.Where(c => ExportJuveniles.ReportedAgeUnder(c.NibrsAge, adultAge)).Select(c => c.Id).ToHashSet();
+        // One held for a court order (roadmap 1.20, D29) decides nothing about the incident's row, as if it were not there.
+        var standing = await db.NotHeldForCourtOrderAsync([.. arrests.Select(a => a.Id), .. citations.Select(c => c.Id)], cancellationToken);
+        var juvenileArrests = arrests.Where(a => standing.Contains(a.Id) && ExportJuveniles.ReportedAgeUnder(a.NibrsAge, adultAge)).ToList();
+        var juvenileCitations = citations.Where(c => standing.Contains(c.Id) && ExportJuveniles.ReportedAgeUnder(c.NibrsAge, adultAge)).Select(c => c.Id).ToHashSet();
         var juvenile = juvenileArrests.Select(a => a.PrimaryIncidentId).OfType<Guid>().ToHashSet();
         var arrestIds = juvenileArrests.Select(a => a.Id).ToHashSet();
         juvenile.UnionWith(arrestLinks.Where(l => arrestIds.Contains(l.ArrestId)).Select(l => l.IncidentId));
@@ -730,9 +762,7 @@ internal static class MediaBlotter
         _ => null,
     };
 
-    private static string? Area(string? zip) => string.IsNullOrWhiteSpace(zip) ? null : $"ZIP code {zip}";
-
     /// <summary>The hundred block (D42), or the area where the agency gives only areas or there is no street.</summary>
-    internal static string? Masked(string? hundredBlock, string? zip, string precision) =>
-        precision == ReportSettingValues.HundredBlock && !string.IsNullOrWhiteSpace(hundredBlock) ? hundredBlock : Area(zip);
+    internal static string? Masked(string? hundredBlock, string? area, string precision) =>
+        precision == ReportSettingValues.HundredBlock && !string.IsNullOrWhiteSpace(hundredBlock) ? hundredBlock : area;
 }

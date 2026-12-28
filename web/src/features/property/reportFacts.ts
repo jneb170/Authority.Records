@@ -227,8 +227,13 @@ export function factsOf(entry: ReportProperty): FactsFormValues {
 /**
  * The facts as the API takes them. A save replaces every fact, drug lines included, so every one is named. Drug lines
  * go only for an item described as drugs (10): the server refuses them on anything else.
+ * @param ownerWithheld The entry came without its owner, whom the save keeps.
  */
-export function toFacts(v: FactsFormValues, propertyDescriptionCode: string): ReportPropertyFacts {
+export function toFacts(
+  v: FactsFormValues,
+  propertyDescriptionCode: string,
+  ownerWithheld = false,
+): ReportPropertyFacts {
   const intOrNull = (s: string) => (s.trim() === '' ? null : Number(s.trim().replace(/,/g, '')));
   return {
     quantity: intOrNull(v.quantity),
@@ -237,6 +242,7 @@ export function toFacts(v: FactsFormValues, propertyDescriptionCode: string): Re
     valueSourceId: v.valueSourceId || null,
     locationId: v.locationId || null,
     ownerNameId: v.ownerNameId || null,
+    ownerWithheld,
     remarks: v.remarks.trim() === '' ? null : v.remarks,
     drugLines:
       propertyDescriptionCode === PropertyCodes.drugs

@@ -32,7 +32,7 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         AssertHostCookie(antiforgery, SessionCookies.Antiforgery);
         client.AntiforgeryToken = await TokenOfAsync(antiforgery);
 
-        var password = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        var password = await client.PostPasswordAsync(officer.Email, ApiTestHost.Password);
         AssertHostCookie(password, SessionCookies.TwoFactorUserId);
 
         await client.RefreshAntiforgeryTokenAsync();
@@ -235,6 +235,30 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.DoesNotContain(await host.AuditRowsForAsync(officer.UserId), r => r.ActionType == AuthenticationActions.SessionRevoked);
     }
 
+    [Fact]
+    public async Task An_open_circuit_ends_when_another_sign_in_finds_that_its_user_must_set_a_new_password()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var sessionId = await OpenSessionOfAsync(officer);
+        var principal = await PrincipalOfAsync(officer, sessionId);
+        var provider = Provider();
+        Assert.True(await ValidateAsync(provider, principal));
+        using (var scope = host.Services.CreateScope())
+        {
+            // As a sign-in elsewhere saves it (roadmap 1.5, D14): the security stamp stays.
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await users.FindByIdAsync(officer.UserId.ToString()))!;
+            user.PasswordChangeRequired = PasswordChangeReasons.Listed;
+            Assert.True((await users.UpdateAsync(user)).Succeeded);
+        }
+
+        Assert.False(await ValidateAsync(provider, principal));
+
+        // The session stays: its own requests are confined to the new password, not signed out.
+        Assert.Null(RowOf(sessionId).EndedUtc);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -273,6 +297,8 @@ public sealed class ServerSessionTests(ApiTestHost host) : IClassFixture<ApiTest
             Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>();
         Assert.Equal(SessionCookies.Application, cookies.Get(IdentityConstants.ApplicationScheme).Cookie.Name);
         Assert.Equal(SessionCookies.TwoFactorUserId, cookies.Get(IdentityConstants.TwoFactorUserIdScheme).Cookie.Name);
+        // The code must follow the password within minutes, however often its page is loaded.
+        Assert.False(cookies.Get(IdentityConstants.TwoFactorUserIdScheme).SlidingExpiration);
         Assert.Equal(SessionCookies.TwoFactorRememberMe, cookies.Get(IdentityConstants.TwoFactorRememberMeScheme).Cookie.Name);
         Assert.Equal(SessionCookies.External, cookies.Get(IdentityConstants.ExternalScheme).Cookie.Name);
         Assert.Equal(SessionCookies.Antiforgery, host.Services.GetRequiredService<
@@ -445,7 +471,7 @@ public sealed class InsecureCookieTests(InsecureCookieTests.InsecureCookieHost h
         using var client = Client("http://records.example");
 
         await client.RefreshAntiforgeryTokenAsync();
-        var signIn = await client.PostAsync("/api/v1/auth/sign-in", new { email = officer.Email, password = ApiTestHost.Password });
+        var signIn = await client.PostPasswordAsync(officer.Email, ApiTestHost.Password);
 
         // The antiforgery cookie is Secure, so a plain-HTTP client never sends it back: the post is refused.
         Assert.Equal(HttpStatusCode.BadRequest, signIn.StatusCode);
@@ -456,7 +482,7 @@ public sealed class InsecureCookieTests(InsecureCookieTests.InsecureCookieHost h
         BaseAddress = new Uri(address),
         AllowAutoRedirect = false,
         HandleCookies = true,
-    }));
+    }), host.NextCodeAsync);
 
     private static IEnumerable<string> SetCookies(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Set-Cookie", out var values) ? values : [];

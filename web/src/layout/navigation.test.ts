@@ -1,13 +1,78 @@
-import { isCurrentScreen, visibleNavigation } from './navigation';
+import {
+  currentEntryOf,
+  isCurrentScreen,
+  menuGroups,
+  navigation,
+  onScreen,
+  switchedOnOf,
+  visibleNavigation,
+  type NavEntry,
+} from './navigation';
+
+describe('the lists of records', () => {
+  // The server says who can open a first list by `RecordListReads` (SettingsCatalog.cs), and FirstListNavigationTests holds it to
+  // the menu. CI runs no .NET test for a change of web/ alone, so this one stops it here: change both, then this.
+  it('are these, each opened by its own read permission', () => {
+    const lists = navigation.flatMap((s) => s.entries).filter((e) => e.recordList);
+    expect(lists.map((e) => [e.to, e.anyOf])).toEqual([
+      ['/incidents', ['incident.read']],
+      ['/arrests', ['arrest.read']],
+      ['/citations', ['citation.read']],
+      ['/field-contacts', ['fieldcontact.read']],
+      ['/calls', ['call.read']],
+      ['/names', ['name.read']],
+      ['/locations', ['location.read']],
+      ['/vehicles', ['vehicle.read']],
+      ['/property', ['property.read']],
+      ['/evidence', ['evidence.read']],
+      ['/warrants', ['warrant.read']],
+      ['/protection-orders', ['protection-order.read']],
+    ]);
+  });
+});
 
 describe('visibleNavigation', () => {
-  const labels = (perms: string[], demo = false) =>
-    visibleNavigation(perms, demo).flatMap((s) => s.entries.map((e) => e.label));
+  // Without the Personal section (My settings and Help), which everybody has whatever they hold: its own test is the first.
+  const sections = (perms: string[], demo = false) =>
+    visibleNavigation(perms, demo).filter((s) => s.title !== 'Personal');
+  const labels = (perms: string[], demo = false) => sections(perms, demo).flatMap((s) => s.entries.map((e) => e.label));
+
+  it('shows My settings and Help to anybody signed in, a Super user and one who holds nothing too (roadmap 3.11 PR 9a; 1.6, SA-5)', () => {
+    for (const perms of [[], ['config.read'], ['incident.read'], ['super.jurisdictions']]) {
+      const own = visibleNavigation(perms, false).filter((s) => s.title === 'Personal');
+      expect(own.flatMap((s) => s.entries.map((e) => [e.label, e.to]))).toEqual([
+        ['My settings', '/settings'],
+        ['Help', '/help'],
+      ]);
+    }
+  });
+
+  it('shows “Reports to check” only while the agency has Records check approved reports, to who may check and read incidents (post-MVP item 14)', () => {
+    const clerk = ['incident.read', 'incident.records-check'];
+    const shown = (perms: string[], on: boolean) =>
+      visibleNavigation(perms, false, switchedOnOf(on ? { recordsReviewOn: true } : undefined))
+        .flatMap((s) => s.entries)
+        .some((e) => e.to === '/incidents/records-check');
+    expect(shown(clerk, true)).toBe(true);
+    // Off means off, and until the settings are read nothing says it is on.
+    expect(shown(clerk, false)).toBe(false);
+    expect(labels(clerk)).not.toContain('Reports to check');
+    expect(shown(['incident.records-check'], true)).toBe(false);
+    expect(shown(['incident.read'], true)).toBe(false);
+    expect(switchedOnOf({ recordsReviewOn: false })).toEqual([]);
+  });
 
   it('shows an entry for any of its permissions and drops empty sections', () => {
     expect(labels(['incident.read'])).toEqual(['Incidents']);
-    expect(visibleNavigation(['incident.read'], false).map((s) => s.title)).toEqual(['Operations']);
+    expect(sections(['incident.read']).map((s) => s.title)).toEqual(['Daily work']);
     expect(labels(['charge.seed'])).toEqual(['Charges']);
+  });
+
+  it('shows Beats and districts to whoever reads locations, not to one who may only change them', () => {
+    expect(labels(['location.read'])).toContain('Beats and districts');
+    expect(labels(['admin.geofile'])).not.toContain('Beats and districts');
+    // An officer looks a boundary up: beside Locations, not under Administration, which starts folded.
+    expect(sections(['location.read']).map((s) => s.title)).toEqual(['Indexes']);
   });
 
   it('shows Property only to a user who may read the property index, never for writing it alone', () => {
@@ -32,33 +97,156 @@ describe('visibleNavigation', () => {
 
   it('shows Reports and Analytics in their own section to a holder of reports.run', () => {
     expect(labels(['reports.run'])).toEqual(['Reports', 'Analytics']);
-    expect(visibleNavigation(['reports.run'], false).map((s) => s.title)).toEqual(['Reports']);
+    expect(sections(['reports.run']).map((s) => s.title)).toEqual(['Reports']);
     // Building and officer figures alone open no screen.
     expect(labels(['reports.build', 'reports.officer'])).toEqual([]);
   });
 
   it('shows Units, Shifts and Personnel in Administration to a holder of admin.org only (1.3R, R23)', () => {
     expect(labels(['admin.org'])).toEqual(['Units', 'Shifts', 'Personnel']);
-    expect(visibleNavigation(['admin.org'], false).map((s) => s.title)).toEqual(['Administration']);
+    expect(sections(['admin.org']).map((s) => [s.group, s.title])).toEqual([['Administration', 'People and access']]);
     // Users, roles and restricted access open none: the structure is admin.org's alone.
     for (const other of ['admin.users', 'admin.roles', 'record.restrict', 'config.read', 'audit.read']) {
       for (const entry of ['Units', 'Shifts', 'Personnel']) expect(labels([other])).not.toContain(entry);
     }
   });
 
-  it('shows Modules in Administration to a holder of admin.roles only (1.3R, R23)', () => {
-    expect(labels(['admin.roles'])).toEqual(['Roles', 'Modules']);
+  it('shows Modules and Settings by role in Administration to a holder of admin.roles only (1.3R, R23)', () => {
+    expect(labels(['admin.roles'])).toEqual(['Roles', 'Settings by role', 'Modules']);
     for (const other of ['admin.org', 'admin.users', 'admin.config', 'config.read']) {
-      expect(labels([other])).not.toContain('Modules');
+      for (const entry of ['Settings by role', 'Modules']) expect(labels([other])).not.toContain(entry);
     }
-    expect(labels(['admin.users', 'admin.roles'])).toEqual(['Users', 'Roles', 'Modules']);
-    expect(labels(['admin.org', 'admin.roles'])).toEqual(['Roles', 'Units', 'Shifts', 'Personnel', 'Modules']);
+    expect(labels(['admin.users', 'admin.roles'])).toEqual(['Users', 'Roles', 'Settings by role', 'Modules']);
+    expect(labels(['admin.org', 'admin.roles'])).toEqual([
+      'Roles',
+      'Settings by role',
+      'Units',
+      'Shifts',
+      'Personnel',
+      'Modules',
+    ]);
+  });
+
+  it('shows Installation notice and Former administrators under System to Super only (roadmap 1.6, D32; 3.11, D32)', () => {
+    expect(labels(['super.jurisdictions'])).toEqual(['Jurisdictions', 'Installation notice', 'Former administrators']);
+    for (const other of ['jurisdiction.settings', 'admin.config', 'admin.users', 'config.read', 'super.audit-read']) {
+      expect(labels([other])).not.toContain('Installation notice');
+      expect(labels([other])).not.toContain('Former administrators');
+    }
+  });
+
+  it('shows Demo visits to Super only, and only where the demo is offered (roadmap 0.1)', () => {
+    const offered = (permission: string, demo: boolean) =>
+      visibleNavigation([permission], demo).flatMap((s) => s.entries.map((e) => e.label));
+    expect(offered('super.audit-read', true)).toContain('Demo visits');
+    expect(offered('super.audit-read', false)).not.toContain('Demo visits');
+    for (const other of ['audit.read', 'admin.users', 'jurisdiction.settings', 'super.jurisdictions'])
+      expect(offered(other, true)).not.toContain('Demo visits');
+  });
+
+  it('shows Interfaces in Administration to a holder of interface.read only (roadmap 1G.0)', () => {
+    expect(labels(['interface.read'])).toEqual(['Interfaces']);
+    expect(sections(['interface.read']).map((s) => [s.group, s.title])).toEqual([['Administration', 'System']]);
+    for (const other of ['interface.configure', 'interface.activate', 'interface.review', 'admin.config']) {
+      expect(labels([other])).not.toContain('Interfaces');
+    }
   });
 
   it('shows Public outputs in the Reports section to a holder of reports.public', () => {
     expect(labels(['reports.public'])).toEqual(['Public outputs']);
-    expect(visibleNavigation(['reports.public'], false).map((s) => s.title)).toEqual(['Reports']);
+    expect(sections(['reports.public']).map((s) => s.title)).toEqual(['Reports']);
     expect(labels(['reports.run', 'reports.public'])).toEqual(['Reports', 'Analytics', 'Public outputs']);
+  });
+});
+
+describe('menuGroups', () => {
+  const outline = (groups: ReturnType<typeof menuGroups>) =>
+    groups.map((g) => [g.title, g.openAtFirst, g.parts.map((p) => [p.title, p.entries.map((e) => e.label)])]);
+
+  it('puts every entry in its group, alike ones together, and folds Administration alone at first', () => {
+    expect(outline(menuGroups(navigation))).toEqual([
+      [
+        'Daily work',
+        true,
+        [
+          [
+            'Daily work',
+            ['Home', 'Search', 'Incidents', 'Arrests', 'Citations', 'Field contacts', 'Calls', 'Incoming review'],
+          ],
+        ],
+      ],
+      [
+        'Indexes',
+        true,
+        [['Indexes', ['Names', 'Organizations', 'Locations', 'Beats and districts', 'Vehicles', 'Property']]],
+      ],
+      ['Investigations', true, [['Investigations', ['Cases', 'Evidence', 'Warrants', 'Protection orders']]]],
+      [
+        'Records',
+        true,
+        [
+          [
+            'Records',
+            [
+              'Records requests',
+              'Reports to check',
+              'NIBRS work queue',
+              'NIBRS submissions',
+              'Possible duplicate names',
+              'Duplicate numbers',
+              'Location review',
+            ],
+          ],
+        ],
+      ],
+      ['Reports', true, [['Reports', ['Reports', 'Analytics', 'Public outputs']]]],
+      [
+        'Administration',
+        false,
+        [
+          ['People and access', ['Users', 'Roles', 'Settings by role', 'Units', 'Shifts', 'Personnel']],
+          ['Lists and templates', ['Picklist items', 'Charges', 'Added fields', 'Narrative templates', 'Nicknames']],
+          [
+            'System',
+            [
+              'Agency Settings',
+              'Name index settings',
+              'Location settings',
+              'Agencies',
+              'Set up an agency',
+              'Region settings',
+              'Region picklists',
+              'Region narrative templates',
+              'Modules',
+              'Interfaces',
+              'Hotkey settings',
+              'Read model rebuild',
+              'Logs',
+            ],
+          ],
+        ],
+      ],
+      ['Personal', true, [['Personal', ['My settings', 'Help']]]],
+      [
+        'System',
+        true,
+        [['System', ['Jurisdictions', 'Installation notice', 'Former administrators', 'Demo visits', 'System logs']]],
+      ],
+    ]);
+  });
+
+  it('starts Administration open for somebody with no other work in the menu', () => {
+    const open = (...permissions: string[]) =>
+      menuGroups(visibleNavigation(permissions, false)).map((g) => [g.title, g.openAtFirst]);
+    expect(open('jurisdiction.agency-setup', 'jurisdiction.settings', 'admin.org')).toEqual([
+      ['Administration', true],
+      ['Personal', true],
+    ]);
+    expect(open('evidence.read', 'admin.org')).toEqual([
+      ['Investigations', true],
+      ['Administration', false],
+      ['Personal', true],
+    ]);
   });
 });
 
@@ -78,5 +266,44 @@ describe('isCurrentScreen', () => {
     expect(isCurrentScreen('/', '/names', screens)).toBe(false);
     expect(isCurrentScreen('/names', '/names/1', screens)).toBe(true);
     expect(isCurrentScreen('/names', '/namesake', screens)).toBe(false);
+  });
+});
+
+describe('currentEntryOf', () => {
+  const entries: NavEntry[] = [
+    { label: 'Names', icon: null, anyOf: [], to: '/names' },
+    {
+      label: 'Organizations',
+      icon: null,
+      anyOf: [],
+      to: '/organizations',
+      also: [{ path: '/names', search: { type: 'Business' } }, { path: '/names/classify' }],
+    },
+    { label: 'Possible duplicate names', icon: null, anyOf: [], to: '/names/duplicates' },
+  ];
+
+  it('picks the entry that names the page among its other screens, by path and search value', () => {
+    expect(currentEntryOf(entries, '/names', { type: 'Business', org: 'none' })).toBe('/organizations');
+    expect(currentEntryOf(entries, '/names/classify', { page: 2 })).toBe('/organizations');
+  });
+
+  it('falls back to the nearest entry by path', () => {
+    expect(currentEntryOf(entries, '/names', {})).toBe('/names');
+    expect(currentEntryOf(entries, '/names', { type: 'Person' })).toBe('/names');
+    expect(currentEntryOf(entries, '/names/abc', { type: 'Business' })).toBe('/names');
+    expect(currentEntryOf(entries, '/names/duplicates', {})).toBe('/names/duplicates');
+    expect(currentEntryOf(entries, '/incidents', {})).toBeUndefined();
+  });
+
+  it('keeps Organizations current from its list through a new organization and the classify screen', () => {
+    const menu = navigation.flatMap((section) => section.entries);
+    expect(currentEntryOf(menu, '/names', { type: 'Business' })).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/new', { type: 'Business' })).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/classify', {})).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/new', {})).toBe('/names');
+  });
+
+  it('matches a search value only as the same text', () => {
+    expect(onScreen({ path: '/names', search: { type: 'Business' } }, '/names', { type: ['Business'] })).toBe(false);
   });
 });

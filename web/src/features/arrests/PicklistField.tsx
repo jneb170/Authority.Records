@@ -39,36 +39,45 @@ export function picklistLabel(
   return labelsFailed ? 'Could not load this value' : '…';
 }
 
-export interface PicklistFieldProps<T extends FieldValues> {
-  formId: string;
-  control: Control<T>;
-  name: FieldPath<T>;
+type Items = { id: string; label: string; value: string }[];
+
+export interface PicklistSelectProps {
+  id: string;
   label: string;
   picklist: string;
+  /** The item's id, or '' when not set. */
+  value: string;
+  onChange: (id: string) => void;
   isReadOnly: boolean;
   /** The id the record was loaded with, kept as an option when it is not in the active list. */
   loadedId: string;
-  isRequired?: boolean;
-  description?: string;
+  isRequired?: boolean | undefined;
+  description?: string | undefined;
+  /** Help, from the (i) beside the label while it can be changed; given the agency's active items, it can speak of those alone. */
+  help?: string | ((items: Items | undefined) => string | undefined) | undefined;
+  /** Shown while the agency's list has no active item to choose. */
+  whenEmpty?: string | undefined;
+  error?: string | undefined;
 }
 
-export function PicklistField<T extends FieldValues>({
-  formId,
-  control,
-  name,
+/** A picklist item, chosen outside React Hook Form (or by PicklistField, inside it). */
+export function PicklistSelect({
+  id,
   label,
   picklist,
+  value,
+  onChange,
   isReadOnly,
   loadedId,
   isRequired,
   description,
-}: PicklistFieldProps<T>) {
-  const { field, fieldState } = useController({ name, control });
+  help,
+  whenEmpty,
+  error: fieldError,
+}: PicklistSelectProps) {
   const { data: items, error } = useQuery(picklistQuery(picklist));
-  const value = (field.value as string | undefined) ?? '';
   const ids = [value, loadedId].filter(Boolean).sort();
   const labels = useQuery(picklistLabelsQuery([...new Set(ids)]));
-  const id = fieldId(formId, name);
   // Without picklist.read (a 403) the value cannot be named or changed here; the save sends it back as loaded.
   if (error) return <TextField id={id} label={label} value={value ? 'Not available' : '—'} isReadOnly />;
   if (isReadOnly)
@@ -86,10 +95,33 @@ export function PicklistField<T extends FieldValues>({
       id={id}
       label={label}
       isRequired={isRequired}
-      description={description}
+      description={description ?? (items?.length === 0 ? whenEmpty : undefined)}
+      help={typeof help === 'function' ? help(items) : help}
       options={picklistOptions(items, loadedId, labels.data?.[loadedId])}
       selectedKey={value}
-      onSelectionChange={(key) => {
+      onSelectionChange={onChange}
+      error={fieldError}
+    />
+  );
+}
+
+export interface PicklistFieldProps<T extends FieldValues> extends Omit<
+  PicklistSelectProps,
+  'id' | 'value' | 'onChange' | 'error'
+> {
+  formId: string;
+  control: Control<T>;
+  name: FieldPath<T>;
+}
+
+export function PicklistField<T extends FieldValues>({ formId, control, name, ...props }: PicklistFieldProps<T>) {
+  const { field, fieldState } = useController({ name, control });
+  return (
+    <PicklistSelect
+      {...props}
+      id={fieldId(formId, name)}
+      value={(field.value as string | undefined) ?? ''}
+      onChange={(key) => {
         field.onChange(key);
         field.onBlur();
       }}

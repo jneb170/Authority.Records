@@ -3,8 +3,13 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-2);
   max-width: 28rem;
+}
+
+/* Space only above something to read: an empty outcome must not make the column taller than the buttons beside it. */
+.outcome:not(:empty),
+.problem {
+  margin-top: var(--space-2);
 }
 
 /* In running content (a filing's packet in its list): from the start, as the text around it. */
@@ -18,7 +23,8 @@
 }
 
 .outcome {
-  margin: 0;
+  margin-block: 0;
+  margin-inline: 0;
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
   text-align: end;

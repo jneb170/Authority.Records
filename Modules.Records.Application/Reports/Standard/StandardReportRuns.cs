@@ -32,8 +32,10 @@ internal static class StandardReportRuns
             var run = await ReportRunContext.CreateAsync(db, tenant, user, modules, users, parameters, DateTime.UtcNow, cancellationToken);
             var choices = ReportChoices.For(report, parameters);
             RequirePermissions(report, choices, run);
-            var evaluation = await StandardReportEvaluators.EvaluateAsync(report, choices, run, cancellationToken);
-            return new Evaluated(report, choices, run, evaluation);
+            var offered = await ReportAreaLayers.OfferedAsync(report, choices, run, cancellationToken);
+            var evaluation = await StandardReportEvaluators.EvaluateAsync(offered, choices, run, cancellationToken);
+            var ofAreas = await ReportAreaRows.CaptionsAsync(run, offered, choices, evaluation, cancellationToken);
+            return new Evaluated(offered, choices, run, evaluation with { Captions = [.. evaluation.Captions, .. ofAreas] });
         });
     }
 
@@ -90,17 +92,21 @@ internal static class StandardReportRuns
     };
 
     /// <summary>How many records the period's figures count, each once (a figure at the run counts what it holds now).</summary>
-    public static int Counted(IEnumerable<ReportItem> items, IReadOnlyCollection<string> measures, ReportPeriod period)
+    public static int Counted(IEnumerable<ReportItem> items, IReadOnlyCollection<string> measures, ReportPeriod period) =>
+        CountedRecords(items, measures, [period.Current]).Count();
+
+    /// <summary>The records the figures of the ranges count, each once (a figure at the run counts what it holds now).</summary>
+    public static IEnumerable<ReportRecordKey> CountedRecords(
+        IEnumerable<ReportItem> items, IReadOnlyCollection<string> measures, IReadOnlyList<ReportDateRange> ranges)
     {
         var shown = measures
             .SelectMany(m => ReportMeasures.Get(m) is { Kind: MeasureKind.Rate } rate ? [m, rate.Numerator!, rate.Denominator!] : new[] { m })
             .ToHashSet(StringComparer.Ordinal);
         return items
             .Where(i => shown.Contains(i.Measure))
-            .Where(i => i.Date is not { } d || period.Current.Contains(d))
+            .Where(i => i.Date is not { } d || ranges.Any(r => r.Contains(d)))
             .Select(i => i.Record)
-            .Distinct()
-            .Count();
+            .Distinct();
     }
 
     /// <summary>
@@ -124,7 +130,7 @@ internal static class StandardReportRuns
             if (choice?.Permission is { } permission)
                 RequireRead(run, permission);
         }
-        if (run.Parameters.Areas.Count > 0)
+        if (run.Parameters.Areas.Count > 0 || ReportAreaRows.Is(choices.Rows) || ReportAreaRows.Is(choices.Columns))
             RequireRead(run, Permissions.LocationRead);
     }
 
@@ -199,11 +205,16 @@ internal static class StandardReportRuns
             var prefix = context.PropertyPath;
             void Fail(string property, string message) => context.AddFailure($"{prefix}.{property}", message);
             bool Offers(IReadOnlyList<ReportChoice> choices, string? value) => value is null || choices.Any(c => c.Key == value);
+            // Which layers an agency has is asked when the report runs (ReportAreaLayers.OfferedAsync).
+            bool OffersOrLayer(IReadOnlyList<ReportChoice> choices, string? value) =>
+                Offers(choices, value) || (ReportAreaLayer.IdOf(value) is not null && ReportAreaLayers.OffersLayers(choices));
+            string From(IReadOnlyList<ReportChoice> choices) =>
+                string.Join(", ", choices.Select(c => c.Key)) + (ReportAreaLayers.OffersLayers(choices) ? ", or a layer of your agency's" : string.Empty);
 
-            if (!Offers(report.Rows, p.Rows))
-                Fail(nameof(p.Rows), $"Choose rows from: {string.Join(", ", report.Rows.Select(r => r.Key))}.");
-            if (!Offers(report.Columns, p.Columns))
-                Fail(nameof(p.Columns), $"Choose columns from: {string.Join(", ", report.Columns.Select(c => c.Key))}.");
+            if (!OffersOrLayer(report.Rows, p.Rows))
+                Fail(nameof(p.Rows), $"Choose rows from: {From(report.Rows)}.");
+            if (!OffersOrLayer(report.Columns, p.Columns))
+                Fail(nameof(p.Columns), $"Choose columns from: {From(report.Columns)}.");
             if (!Offers(report.Measures, p.Measure))
                 Fail(nameof(p.Measure), $"Choose a measure from: {string.Join(", ", report.Measures.Select(m => m.Key))}.");
             if (p.Split is not null && !Offers(report.Splits, p.Split))
@@ -221,6 +232,8 @@ internal static class StandardReportRuns
             // A null list or a blank code is ReportParametersValidator's failure, which runs beside this rule: not read here.
             if (p.Areas is { Count: > 0 } && !report.TakesAreas)
                 Fail(nameof(p.Areas), "This report takes no area filter.");
+            else if (p.AreaLayerId is not null && p.Areas is { Count: 0 })
+                Fail(nameof(p.Areas), "Choose which of the layer's areas to count.");
             if (p.Codes is { Count: > 0 } && report.CodesAre is null)
                 Fail(nameof(p.Codes), "This report takes no code filter.");
             else if (p.Codes is { Count: > 0 })

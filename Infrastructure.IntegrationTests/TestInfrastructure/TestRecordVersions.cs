@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
@@ -42,6 +43,8 @@ public static class TestRecordVersions
         SaveOrganizationDetailsCommand { ExpectedVersion: null } c =>
             (c with { ExpectedVersion = Version(db.Names, c.NameId) } as T)!,
         UpdateLocationDetailsCommand { ExpectedVersion: null } c =>
+            (c with { ExpectedVersion = Version(db.Locations, c.LocationId) } as T)!,
+        SaveLocationCommand { ExpectedVersion: null } c =>
             (c with { ExpectedVersion = Version(db.Locations, c.LocationId) } as T)!,
         UpdateNarrativeContentCommand { ExpectedVersion: null } c =>
             (c with { ExpectedVersion = Version(db.Narratives, c.NarrativeId) } as T)!,

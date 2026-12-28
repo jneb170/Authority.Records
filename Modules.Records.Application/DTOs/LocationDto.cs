@@ -1,4 +1,6 @@
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
+
 namespace Modules.Records.Application.DTOs;
 
 public sealed record LocationDto(
@@ -39,9 +41,73 @@ public sealed record LocationDto(
     public Guid Version { get; init; }
 
     /// <summary>
+    /// A name of the place, or words in its texts, were left out of this copy because they name a protected person (roadmap 1.12, 1.27), so
+    /// <see cref="Version"/> is <c>PlaceWords.VersionShown</c>'s. Never part of an answer.
+    /// </summary>
+    internal bool HidesWords { get; init; }
+
+    /// <summary>
     /// "4521 N Maple Ave": number, directions, street name and street type, with the picklist ids resolved
-    /// (issue #135). Filled in by the location queries; format with
+    /// (issue #135). For a location that is not a street address, what says where it is instead: "15th St &amp; K Ave", the
+    /// place's name or description, or its coordinates (roadmap 1.12). Filled in by the location queries; format with
     /// <see cref="Locations.LocationAddressFormatter"/> rather than reading it directly.
     /// </summary>
     public string? StreetLine { get; init; }
+
+    /// <summary>
+    /// The street or streets of <see cref="StreetLine"/> alone, without a place's name or description or its coordinates: what an
+    /// output that must not give those prints. Empty when the location has no street; null when it wasn't resolved.
+    /// </summary>
+    internal string? Streets { get; init; }
+
+    /// <summary>What the location is: Address, Intersection, NamedPlace, DescribedPlace or CoordinatesOnly (roadmap 1.12, D1).</summary>
+    public string Kind { get; init; } = LocationKinds.Address;
+
+    // The second street of an intersection, in the same parts as the street (D3).
+    public Guid? CrossPreDirectionId { get; init; }
+    public string? CrossStreetName { get; init; }
+    public Guid? CrossStreetTypeId { get; init; }
+    public Guid? CrossPostDirectionId { get; init; }
+
+    /// <summary>What <see cref="AptSuite"/> numbers: APT, STE, UNIT, LOT, BLDG, FL, RM, SPC or TRLR (D5).</summary>
+    public string? UnitType { get; init; }
+
+    public string? County { get; init; }
+
+    /// <summary>Where it is, in words, for a place with no address.</summary>
+    public string? PlaceDescription { get; init; }
+
+    /// <summary>Every name the location is known by, in order; the first is <see cref="CommonPlaceName"/> (D6).</summary>
+    public IReadOnlyList<string> PlaceNames { get; init; } = [];
+
+    /// <summary>What the premises are: a NIBRS location type code (D17).</summary>
+    public string? PremiseTypeCode { get; init; }
+
+    public int? Floors { get; init; }
+
+    /// <summary>Unverified, or Verified when a person has confirmed the location (D8).</summary>
+    public string VerificationStatus { get; init; } = LocationVerificationStatuses.Unverified;
+
+    /// <summary>When a person last confirmed it; null while it is unverified. Who did is not told, here or by <see cref="ModifiedBy"/>: the audit log has it.</summary>
+    public DateTime? VerifiedAtUtc { get; init; }
+
+    /// <summary>In decimal degrees, with <see cref="Longitude"/>: both or neither. <see cref="Coordinates"/> is the same point as text (D4, D10).</summary>
+    public double? Latitude { get; init; }
+
+    public double? Longitude { get; init; }
+
+    /// <summary>
+    /// Where the point came from: Geocoder, Gps, MapPin, Typed, Unspecified (nobody said) or Legacy (read from text recorded before
+    /// the numbers). Null when there is no point.
+    /// </summary>
+    public string? CoordinateSource { get; init; }
+
+    /// <summary>How far off the point can be, in whole meters, where its source said.</summary>
+    public int? CoordinateAccuracyMeters { get; init; }
+
+    /// <summary>How close the geocoder's match was: Rooftop, Interpolated, Center or Approximate.</summary>
+    public string? GeocodeQuality { get; init; }
+
+    /// <summary><see cref="Coordinates"/> is text that could not be read as a point, so the location is on no map until somebody gives one.</summary>
+    public bool CoordinatesUnreadable { get; init; }
 }

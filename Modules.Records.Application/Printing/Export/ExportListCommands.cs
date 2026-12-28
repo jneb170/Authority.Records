@@ -1,3 +1,5 @@
+using Modules.Records.Application.Arrests;
+using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.ReadModels;
 using System.Globalization;
 using FluentValidation;
@@ -135,10 +137,11 @@ internal static class ExportShapes
               c.Value.Date(a.ArrestedAt), a.Status],
         a => new ExportedRecord("Arrest", a.Id, a.RecordNumber),
         // Juvenile status follows the age at the conduct, not at the arrest (Texas Family Code 51.02(2)): test the
-        // arrest date and the primary incident's occurred date, against every date of birth known for the person.
-        (a, ctx) => ctx.WasJuvenile(
+        // arrest date, the primary incident's occurred date and the charges' offense dates, against every date of birth known.
+        // An arrest restricted as a juvenile's is one whatever those say: the restriction counts every linked incident.
+        (a, ctx) => facts.IsRestrictedAsJuvenile(a.Id) || ctx.WasJuvenile(
             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
-            [a.ArrestedAt.Date, facts.OccurredOnOfArrest(a.Id, ctx.Zone)]),
+            [a.ArrestedAt.Date, facts.ConductOfArrest(a.Id, ctx.Zone)]),
         async (rows, ct) =>
         {
             await facts.LoadAsync(rows.Select(a => a.NameId), [], ct, rows.Select(a => a.Id));
@@ -211,8 +214,8 @@ internal static class ExportShapes
 
 /// <summary>
 /// What the juvenile test needs beyond the list row, read in one query each for the whole file: the linked master
-/// name's date of birth (the row's snapshot of the person may have none, or a different one), and the primary
-/// incident's occurred date (the conduct can predate the arrest).
+/// name's date of birth (the row's snapshot of the person may have none, or a different one), and when the conduct an
+/// arrest is for happened, which can predate the arrest: the primary incident's occurred date and its charges' offense dates.
 /// </summary>
 /// <remarks>
 /// A protective check must not get weaker because the caller can see less (the rule book's protective-check rule):
@@ -229,11 +232,14 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
     private Dictionary<Guid, DateTime?> _births = [];
     private Dictionary<Guid, (DateTime? On, short? Offset, string? ZoneId)> _occurred = [];
     private Dictionary<Guid, Guid?> _arrestIncidents = [];
+    private IReadOnlyDictionary<Guid, DateTime> _arrestOffenses = new Dictionary<Guid, DateTime>();
+    private HashSet<Guid> _juvenileArrests = [];
 
     /// <summary>
     /// Loads the dates for <paramref name="nameIds"/> and <paramref name="incidentIds"/>, and for each of
-    /// <paramref name="arrestIds"/> its primary incident's, found from the arrest itself: an arrest's page and list
-    /// leave the primary incident out for a reader who cannot read incidents.
+    /// <paramref name="arrestIds"/> its charges' and its primary incident's, found from the arrest itself: an arrest's page
+    /// and list leave the primary incident out for a reader who cannot read incidents. And which of them are restricted as a
+    /// juvenile's.
     /// </summary>
     public async Task LoadAsync(
         IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken,
@@ -242,11 +248,15 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
         var access = db.Access;
         var arrests = (arrestIds ?? []).Distinct().ToList();
         if (arrests.Count > 0)
+        {
             _arrestIncidents = await db.Arrests.AsNoTracking()
                 .ReadToDecide(access)
                 .Where(a => arrests.Contains(a.Id))
                 .Select(a => new { a.Id, a.PrimaryIncidentId })
                 .ToDictionaryAsync(a => a.Id, a => a.PrimaryIncidentId, cancellationToken);
+            _arrestOffenses = await ArrestOffenseDates.EarliestAsync(db, _arrestIncidents.Keys, cancellationToken);
+            _juvenileArrests = (await ArrestsHeld.JuvenileArrests(db).Where(id => arrests.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
+        }
 
         var names = nameIds.OfType<Guid>().Distinct().ToList();
         if (names.Count > 0)
@@ -267,9 +277,21 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 
     public DateTime? BirthOf(Guid? nameId) => nameId is { } id && _births.TryGetValue(id, out var dob) ? dob : null;
 
-    /// <summary>The occurred date of the arrest's primary incident, as <see cref="OccurredOn"/> gives it.</summary>
-    public DateTime? OccurredOnOfArrest(Guid arrestId, TimeZoneInfo agencyZone) =>
-        _arrestIncidents.TryGetValue(arrestId, out var incidentId) ? OccurredOn(incidentId, agencyZone) : null;
+    /// <summary>
+    /// Whether the arrest carries the Juvenile restriction. A file or a print asks it beside the dates it has itself, because the
+    /// restriction counts every incident the arrest is linked to and they count the primary one.
+    /// </summary>
+    public bool IsRestrictedAsJuvenile(Guid arrestId) => _juvenileArrests.Contains(arrestId);
+
+    /// <summary>
+    /// When what the arrest is for happened, as far as it is known: its primary incident's occurred date (as
+    /// <see cref="OccurredOn"/> gives it) or the earliest offense date of its charges, whichever is earlier.
+    /// </summary>
+    public DateTime? ConductOfArrest(Guid arrestId, TimeZoneInfo agencyZone)
+    {
+        var occurred = _arrestIncidents.TryGetValue(arrestId, out var incidentId) ? OccurredOn(incidentId, agencyZone) : null;
+        return _arrestOffenses.TryGetValue(arrestId, out var offense) && !(occurred < offense) ? offense : occurred;
+    }
 
     /// <summary>The incident's occurred date in its own zone (else the agency's), as its page shows it.</summary>
     public DateTime? OccurredOn(Guid? incidentId, TimeZoneInfo agencyZone) =>
@@ -280,7 +302,7 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 
 /// <summary>
 /// The victims with a pseudonym in force on the incidents an export's rows tie to (roadmap 1.19 PR 6, D26), loaded before
-/// the file is written: a row's own incident, or the incidents its arrest or citation is linked to. A cell naming such a
+/// the file is written: a row's own incident, or the incidents its arrest, citation or field contact is linked to. A cell naming such a
 /// victim prints the pseudonym, and a free-text cell has their names replaced (<see cref="PrintPseudonyms"/>), whatever
 /// the exporter can read.
 /// </summary>
@@ -313,6 +335,9 @@ internal sealed class ExportPseudonyms(IApplicationDbContext db)
 
     public async Task LoadForArrestsAsync(IEnumerable<Guid> arrestIds, CancellationToken cancellationToken) =>
         await LoadAsync(await PrintPseudonyms.IncidentsOfArrestsAsync(db, arrestIds, cancellationToken), cancellationToken);
+
+    public async Task LoadForContactsAsync(IEnumerable<Guid> contactIds, CancellationToken cancellationToken) =>
+        await LoadAsync(await PrintPseudonyms.IncidentsOfContactsAsync(db, contactIds, cancellationToken), cancellationToken);
 
     public async Task LoadForCitationsAsync(IEnumerable<Guid> citationIds, CancellationToken cancellationToken) =>
         await LoadAsync(await PrintPseudonyms.IncidentsOfCitationsAsync(db, citationIds, cancellationToken), cancellationToken);
@@ -440,13 +465,29 @@ public sealed class ExportLocationListHandler(ISender sender, IApplicationDbCont
     public async Task<CsvExport> Handle(ExportLocationListCommand request, CancellationToken cancellationToken)
     {
         var q = request.Query;
-        var description = ExportShapes.Describe(
-            ("address contains", q.AddressContains), ("city", q.City), ("state", q.StateId), ("ZIP", q.Zip),
-            ("common place", q.CommonPlaceName)) + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
+        // Where the list showed a place named for a protected person (1.12 PR 4), what was typed can be that name: the log says that an
+        // address, a place's name or an area was searched, never which. A point is where someone looked, not a value to keep: only its radius.
+        var layer = q.AreaLayerId is { } layerId
+            ? await Db.AreaLayers.AsNoTracking().Where(l => l.Id == layerId).Select(l => l.Name).FirstOrDefaultAsync(cancellationToken) ?? "a layer not found"
+            : null;
+        string Description(bool nameWithheld)
+        {
+            (string, object?) Typed(string label, string searched, string? text) =>
+                nameWithheld ? (searched, string.IsNullOrWhiteSpace(text) ? null : true) : (label, text);
+            return ExportShapes.Describe(
+                ("kind", q.Kind), Typed("address contains", "address search", q.AddressContains),
+                ("street number from", q.StreetNumberFrom), ("street number to", q.StreetNumberTo),
+                Typed("cross street", "cross street search", q.CrossStreetContains), Typed("city", "city search", q.City),
+                ("state", q.StateId), Typed("ZIP", "ZIP search", q.Zip), Typed("common place", "common place search", q.CommonPlaceName),
+                Typed("place name", "place name search", q.PlaceName),
+                ("near a point, within meters", q.NearLatitude is null ? null : q.RadiusMeters),
+                Typed("in area", "area search", layer is null ? null : $"{q.AreaCode?.Trim()} of {layer}"))
+                + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
+        }
 
         return await Exporter.ExportAsync(ExportShapes.Locations(),
             (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct),
-            description, cancellationToken);
+            Description(nameWithheld: false), cancellationToken, withheldFilterDescription: Description(nameWithheld: true));
     }
 }
 

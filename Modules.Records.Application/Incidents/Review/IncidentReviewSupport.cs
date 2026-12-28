@@ -34,15 +34,20 @@ public static class IncidentReviewSupport
     /// <summary>
     /// Everyone who changed the report since its last approval (or ever, if it was never approved), as the
     /// save-time freeze records them. The incident adds its creator and pending submitter to make its authors
-    /// (<see cref="Incident.AuthorsOf"/>).
+    /// (<see cref="Incident.AuthorsOf"/>). A report nobody created, a draft the interface engine started (roadmap 1G.0, D17), has the
+    /// officer it was started for in the creator's place, once they have worked on it: they stay an author after an approval, whoever
+    /// its reporting officer is by then.
     /// </summary>
     public static async Task<IReadOnlyCollection<Guid>> GetContributorsAsync(
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         var since = incident.ApprovedAtUtc;
+        var startedFor = incident.CreatedBy != Guid.Empty ? null
+            : await db.InterfaceRecordSources.AsNoTracking().Where(s => s.RecordId == incident.Id && s.MadeRecord)
+                .Select(s => s.DraftedForUserId).FirstOrDefaultAsync(cancellationToken);
         var contributors = await db.IncidentContributors
             .AsNoTracking()
-            .Where(c => c.IncidentId == incident.Id && (since == null || c.LastChangedAtUtc > since))
+            .Where(c => c.IncidentId == incident.Id && (since == null || c.LastChangedAtUtc > since || c.UserId == startedFor))
             .Select(c => c.UserId)
             .ToListAsync(cancellationToken);
         return [.. contributors.Union(await ReportingOfficersAsync(db, incident, cancellationToken))];

@@ -24,16 +24,19 @@ public sealed partial class ThemeTests
         Assert.True(app.IndexOf("js/theme.js", StringComparison.Ordinal) is > 0 and var i && i < app.IndexOf("</head>", StringComparison.Ordinal));
         var js = File.ReadAllText(Path.Combine(UiRoot, "wwwroot/js/theme.js"));
         Assert.Contains("'ar.theme'", js, StringComparison.Ordinal);
+        // The copy of the user's default (roadmap 3.11, D26); web/src/theme/classicTheme.test.ts runs the script.
+        Assert.Contains("'ar.theme.default'", js, StringComparison.Ordinal);
         Assert.Contains("prefers-color-scheme: dark", js, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TheLayoutOffersSystemLightAndDark()
+    public void TheMenuOffersTheThemesAndDensitiesTheReactAppStores()
     {
-        var layout = File.ReadAllText(Path.Combine(UiRoot, "Shared/MainLayout.razor"));
-        Assert.Contains("id=\"theme-selector\"", layout, StringComparison.Ordinal);
-        foreach (var v in new[] { "system", "light", "dark" })
-            Assert.Contains($"value=\"{v}\"", layout, StringComparison.Ordinal);
+        var menu = File.ReadAllText(Path.Combine(UiRoot, "Shared/NavMenu.razor"));
+        Assert.Contains("id=\"theme-selector\"", menu, StringComparison.Ordinal);
+        Assert.Contains("id=\"density-selector\"", menu, StringComparison.Ordinal);
+        foreach (var v in new[] { "system", "light", "dark", "auto", "standard", "comfortable", "compact" })
+            Assert.Contains($"value=\"{v}\"", menu, StringComparison.Ordinal);
     }
 
     [Fact]

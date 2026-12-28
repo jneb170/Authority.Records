@@ -1,9 +1,11 @@
 // Every location route answers "Page not found" to a user who cannot read locations (requireRead, layout/areas.ts): the
 // list and a record. A new location needs location.write instead, as the classic create page did (classic retirement A2,
-// finding 12). The server still refuses each request on its own.
+// finding 12), and so does the review queue, as its request does. The server still refuses each request on its own.
+import type { QueryClient } from '@tanstack/react-query';
 import { createRootRoute, isNotFound } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../auth/session';
+import { clientWithMySettings } from '../../test/mySettings';
 import { locationDeletion, unlessDeleted } from './api';
 
 // The signed-in layout without the shell (it reads the theme from the window); the guard is the location routes' own.
@@ -12,7 +14,9 @@ const { locationRoutes } = await import('./routes');
 
 const user = (...permissions: string[]) => ({ userId: 'u', permissions, roles: [] }) as unknown as CurrentUser;
 const guard = (route: (typeof locationRoutes)[number], u: CurrentUser) => () =>
-  (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser } }) => void)({ context: { user: u } });
+  (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser; queryClient: QueryClient } }) => void)({
+    context: { user: u, queryClient: clientWithMySettings() },
+  });
 
 const notFound = (attempt: () => void) => {
   try {
@@ -23,12 +27,13 @@ const notFound = (attempt: () => void) => {
   }
 };
 const pathOf = (r: (typeof locationRoutes)[number]) => (r.options as { path?: string }).path;
-const readRoutes = locationRoutes.filter((r) => pathOf(r) !== '/locations/new');
+const writeRoutes = ['/locations/new', '/locations/review'];
+const readRoutes = locationRoutes.filter((r) => !writeRoutes.includes(pathOf(r) ?? ''));
 
 describe('the location routes', () => {
-  it('/locations/new needs location.write, as the classic create page did', () => {
-    const create = locationRoutes.find((r) => pathOf(r) === '/locations/new');
-    if (!create) throw new Error('No /locations/new route');
+  it.each(writeRoutes)('%s needs location.write', (path) => {
+    const create = locationRoutes.find((r) => pathOf(r) === path);
+    if (!create) throw new Error(`No ${path} route`);
     expect(notFound(guard(create, user('location.read', 'location.write')))).toBe(false);
     // The guard decides by write alone, as the redirect's policy does (ClassicRedirectTests).
     expect(notFound(guard(create, user('location.write')))).toBe(false);

@@ -29,6 +29,7 @@ import {
 import { checkActTime, needsOccurrence, occurredAtIso, type Occurrence } from './actTime';
 import { locationLabel } from './display';
 import { ValuesFields, checkValues, valuesBody } from './CustodyActForm';
+import { ItemLabelsButton } from './EvidencePrints';
 import { asFieldErrors, placeServerErrors, without, type Errors } from './formErrors';
 import {
   reasonLabels,
@@ -59,16 +60,23 @@ export function useReportEvidence(ownerType: string, ownerId: string) {
   return { byNumber, isLoading: canRead && isPending };
 }
 
-/** The entry's evidence tag, with its state and a link to the item's page. */
+/**
+ * The entry's evidence tag, with its state and a link to the item's page; while it waits to be accepted, its label too, which the
+ * officer puts on the bag.
+ */
 export function EvidenceTagLine({ item }: { item: EvidenceListItem }) {
+  const user = useCurrentUser();
   return (
-    <p className={styles.tagLine}>
-      <span>In evidence: </span>
-      <Link to="/evidence/$evidenceId" params={{ evidenceId: item.id }} className={styles.mono}>
-        tag {item.tagNumber}
-      </Link>
-      <span className={styles.muted}> ({statusLabels[item.status]})</span>
-    </p>
+    <>
+      <p className={styles.tagLine}>
+        <span>In evidence: </span>
+        <Link to="/evidence/$evidenceId" params={{ evidenceId: item.id }} className={styles.mono}>
+          tag {item.tagNumber}
+        </Link>
+        <span className={styles.muted}> ({statusLabels[item.status]})</span>
+      </p>
+      {item.status === 'Submitted' && <ItemLabelsButton user={user} tags={[item.tagNumber]} />}
+    </>
   );
 }
 
@@ -360,9 +368,9 @@ export function TakeIntoEvidenceForm({
           <SelectField
             id={id('pawnshop')}
             label="From a pawnshop"
-            help="For an item your agency has recorded as stolen: whether it was recovered from a pawnshop."
+            help="For an item your agency has recorded as stolen or recovered: whether it came from a pawnshop."
             options={[
-              { id: '', label: 'Not recorded as stolen' },
+              { id: '', label: 'Not recorded as stolen or recovered' },
               { id: 'yes', label: 'Yes, from a pawnshop' },
               { id: 'no', label: 'No' },
             ]}
@@ -385,7 +393,7 @@ export function TakeIntoEvidenceForm({
         <DateTimeField
           id={id('when')}
           label="When it was submitted"
-          description={`Leave blank for now. In ${zone}.`}
+          description="Leave blank for now."
           value={v.when ?? ''}
           onChange={(x) => {
             set('when', x);

@@ -343,13 +343,20 @@ public sealed class GetReleaseRequestHandler(
                 .ToListAsync(cancellationToken);
             incidentIds = incidents.Select(i => i.Id).ToList();
         }
+        // An issued copy that tells of a record sealed since is in neither the copies nor the history, for all but the custodian of records.
+        var ofRequest = db.ReleaseCopies.AsNoTracking().WhereVisibleTo(access).Where(c => c.RequestId == found.Id);
+        var closed = await Copies.CopyRules.ClosedBySealsAsync(db, ofRequest, cancellationToken);
+        var closedSequences = closed.Count == 0 ? [] : await ofRequest.Where(c => closed.Contains(c.Id)).Select(c => c.Sequence).ToListAsync(cancellationToken);
         IReadOnlyList<Copies.ReleaseCopySummaryDto>? copies = null;
         if (access.CanReadIncidents)
-            copies = await Copies.CopyRules.Visible(db).AsNoTracking()
+        {
+            copies = (await Copies.CopyRules.Visible(db).AsNoTracking()
                 .Where(c => c.RequestId == found.Id)
                 .OrderBy(c => c.Sequence)
                 .Select(c => new Copies.ReleaseCopySummaryDto(c.Id, c.Sequence, c.Kind, c.Status, c.RecordId, c.RecordNumber, c.CreatedAtUtc, c.IssuedAtUtc))
-                .ToListAsync(cancellationToken);
+                .ToListAsync(cancellationToken))
+                .Where(c => !closed.Contains(c.Id)).ToList();
+        }
 
         return new ReleaseRequestDto(
             found.Id, found.DisplayNumber, found.RequesterName, found.RequesterOrganization, found.RequesterContact,
@@ -364,7 +371,7 @@ public sealed class GetReleaseRequestHandler(
                 state.PublicRecordsRulingSubmissionCitation, found.ProductionPromisedOn, found.ClarificationSentOn,
                 found.ClarificationMethod, found.ClarificationWithdrawalOn, found.ClockStartsOn, clock.NextDate, clock.Kind,
                 clock.DaysLeft, clock.Flag),
-            found.Entries.OrderBy(e => e.AtUtc).Select(e => new ReleaseRequestEntryDto(
+            found.Entries.Where(e => !closedSequences.Any(s => ReleaseRequest.NotesIssueOf(e, s))).OrderBy(e => e.AtUtc).Select(e => new ReleaseRequestEntryDto(
                 e.Kind, ReleaseRequests.EntryLabel(e.Kind, state), e.OnDate, e.Note, e.AtUtc, names.GetValueOrDefault(e.ByUserId))).ToList(),
             incidentIds, state.PublicRecordsLawName, found.ContentVersion.ToString(), copies,
             found.RulingOutstanding(await db.ReleaseCopies.AsNoTracking().ReadToDecide(db.Access)

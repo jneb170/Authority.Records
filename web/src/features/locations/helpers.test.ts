@@ -15,8 +15,23 @@ describe('address lines', () => {
     expect(cityLine({ city: 'Plano', zip: '75074' }, 'TX')).toBe('Plano, TX 75074');
     expect(cityLine({ city: 'Plano', zip: null })).toBe('Plano');
     expect(
-      streetWithUnit({ streetLine: '1 Main St', streetNumber: '1', streetAddress: 'Main', aptSuite: 'Apt 4' }),
-    ).toBe('1 Main St, Apt 4');
+      streetWithUnit({
+        streetLine: '1 Main St',
+        streetNumber: '1',
+        streetAddress: 'Main',
+        unitType: 'APT',
+        aptSuite: '4',
+      }),
+    ).toBe('1 Main St, APT 4');
+    expect(
+      streetWithUnit({
+        streetLine: '1 Main St',
+        streetNumber: '1',
+        streetAddress: 'Main',
+        unitType: null,
+        aptSuite: '4',
+      }),
+    ).toBe('1 Main St, 4');
   });
 });
 

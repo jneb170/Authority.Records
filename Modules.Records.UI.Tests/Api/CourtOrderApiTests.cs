@@ -1,7 +1,11 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -146,6 +150,81 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         });
     }
 
+    /// <summary>Roadmap 1.20 PR 8a (D17): who is taken off an arrest, how it happened, who takes their place, and whose each detail is.</summary>
+    [Fact]
+    public async Task A_mistaken_identity_says_who_takes_the_place_and_whose_each_detail_is_before_the_scope_is_declared()
+    {
+        var agency = Guid.NewGuid();
+        var clerkAccount = await host.CreateUserAsync(RoleNames.Records, agency);
+        using var clerk = await host.SignedInAsync(clerkAccount);
+        var (last, realLast) = ($"Quillfeather{Unique()}", $"Vexley{Unique()}");
+        var (person, real) = (await CreatePersonAsync(clerk, last), await CreatePersonAsync(clerk, realLast));
+        var arrest = await CreateArrestAsync(clerk, person);
+        // A detail says which record it was learned from when it is entered on that record's own page, not on the name's.
+        await host.SendAsAsync(clerkAccount, new SaveNameAliasCommand(real, null, null, last, "Pat", null, InvolvementOwnerTypes.Arrest, arrest));
+        var id = (await LogAsync(clerk, $"Pat {last}", CourtOrderKinds.TexasExpunctionIdentity)).GetProperty("id").GetGuid();
+        var scope = $"/api/v1/court-orders/{id}/scope";
+        async Task<string> RefusedAsync(HttpResponseMessage response) => Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity))!;
+
+        // The basis is asked and one of two, and the substitute is somebody else.
+        object Line(string? basis, Guid? substitute) => new
+        {
+            recordType = "Arrest", recordId = arrest, disposition = "ReIdentify", personNameId = person, identityBasis = basis, substituteNameId = substitute,
+            protectionOrderNamedWrongPerson = true,
+        };
+        Assert.Equal("court-order.identity", await RefusedAsync(await clerk.PostAsync(scope, Line(null, real))));
+        await Problem.ReadAsync(await clerk.PostAsync(scope, Line("Unknown", real)), HttpStatusCode.BadRequest);
+        Assert.Equal("court-order.substitute", await RefusedAsync(await clerk.PostAsync(scope, Line("GivenFalsely", person))));
+        var line = (await JsonAsync(await clerk.PostAsync(scope, Line("GivenFalsely", real)), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var added = Assert.Single((await OrderAsync(clerk, id)).GetProperty("scopeLines").EnumerateArray());
+        Assert.Equal(("GivenFalsely", real, true, 1), (added.GetProperty("identityBasis").GetString(), added.GetProperty("substituteNameId").GetGuid(),
+            added.GetProperty("protectionOrderNamedWrongPerson").GetBoolean(), added.GetProperty("undecidedRows").GetInt32()));
+
+        // The detail on the other's name record repeats the person: it is suggested to go, and nothing is decided until somebody says so.
+        var details = await JsonAsync(await clerk.GetAsync($"{scope}/{line}/rows"));
+        var row = Assert.Single(details.GetProperty("rows").EnumerateArray());
+        Assert.Equal(("Alias", real, "Delete", JsonValueKind.Null), (row.GetProperty("kind").GetString(), row.GetProperty("nameId").GetGuid(),
+            row.GetProperty("suggestedDecision").GetString(), row.GetProperty("decision").ValueKind));
+        var rest = (await JsonAsync(await clerk.GetAsync($"/api/v1/court-orders/{id}/candidates"))).GetProperty("candidates").EnumerateArray()
+            .Where(c => c.GetProperty("decision").GetString() == "Undecided")
+            .Select(c => new { recordType = c.GetProperty("recordType").GetString(), recordId = c.GetProperty("recordId").GetGuid() }).ToList();
+        if (rest.Count > 0)
+            await JsonAsync(await clerk.PostAsync($"/api/v1/court-orders/{id}/set-aside", new { records = rest, reason = "DifferentPerson" }));
+        Assert.Equal("court-order.rows", await RefusedAsync(await clerk.PostAsync($"{scope}/complete")));
+
+        // A body that is not valid, one that names another detail, a stale version, and the decision.
+        var read = details.GetProperty("version").GetString();
+        object Decide(object? rowId, string? digest, string? decision, object? version = null) => new { rows = new[] { new { rowId, digest, decision } }, expectedVersion = version ?? read };
+        var (rowId, digest) = (row.GetProperty("rowId").GetGuid(), row.GetProperty("digest").GetString());
+        await Problem.ReadAsync(await clerk.PostAsync($"{scope}/{line}/rows", new { }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(null, null, null)), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await clerk.PostAsync($"{scope}/{line}/rows", new { rows = new[] { new { rowId, digest, decision = "Keep" } } }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Hide")), HttpStatusCode.BadRequest);
+        Assert.Equal("court-order.rows", await RefusedAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(Guid.NewGuid(), digest, "Keep"))));
+        Assert.Equal("court-order.rows", await RefusedAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, new string('a', 64), "Keep"))));
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
+            await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Delete", Guid.NewGuid())), HttpStatusCode.Conflict)));
+        var decided = await JsonAsync(await clerk.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Delete")));
+        Assert.Equal(0, Assert.Single(decided.GetProperty("scopeLines").EnumerateArray()).GetProperty("undecidedRows").GetInt32());
+        Assert.Equal("Scoped", (await JsonAsync(await clerk.PostAsync($"{scope}/complete"))).GetProperty("status").GetString());
+
+        // A line that is not there, and another agency's order, are not found; a role without the register is refused.
+        await Problem.ReadAsync(await clerk.GetAsync($"{scope}/{Guid.NewGuid()}/rows"), HttpStatusCode.NotFound);
+        using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, Guid.NewGuid()));
+        await Problem.ReadAsync(await elsewhere.GetAsync($"{scope}/{line}/rows"), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await elsewhere.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Keep")), HttpStatusCode.NotFound);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        await Problem.ReadAsync(await officer.GetAsync($"{scope}/{line}/rows"), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await officer.PostAsync($"{scope}/{line}/rows", Decide(rowId, digest, "Keep")), HttpStatusCode.Forbidden);
+
+        // Nothing the register wrote says who was mistaken for whom, or which detail was whose.
+        var written = (await host.AuditRowsForAsync(clerkAccount.UserId))
+            .Where(r => r.RecordType == "CourtOrder" || (r.RequestName != null && r.RequestName.Contains("CourtOrder"))).ToList();
+        Assert.NotEmpty(written);
+        Assert.All(written, r => Assert.All([last, realLast, arrest.ToString(), person.ToString(), real.ToString(), rowId.ToString(), "GivenFalsely"],
+            word => Assert.DoesNotContain(word, r.Message + r.Payload, StringComparison.OrdinalIgnoreCase)));
+    }
+
     [Fact]
     public async Task No_records_is_proposed_once_every_candidate_is_set_aside_and_confirmed_by_a_second_clerk()
     {
@@ -204,6 +283,53 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal(JsonValueKind.Null, cancelled.GetProperty("proposedOutcome").ValueKind);
         var dated = await JsonAsync(await clerk.PostAsync($"/api/v1/court-orders/{notice}/due-date", new { dueOn = AgencyToday().AddDays(3), note = "The adviser asked for it sooner." }));
         Assert.True(dated.GetProperty("dueSetByHand").GetBoolean());
+    }
+
+    /// <summary>Roadmap 1.20 PR 7b-1a: an order to seal is a custodian of records' to confirm, who is shown first what closes with its reports.</summary>
+    [Fact]
+    public async Task An_order_to_seal_waits_for_a_custodian_who_reads_what_closes_with_it_and_confirms()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var second = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var last = $"Quillfeather{Unique()}";
+        var incident = await CreateIncidentAsync(clerk);
+        var arrest = await CreateArrestAsync(clerk, await CreatePersonAsync(clerk, last), incident);
+        var id = (await LogAsync(clerk, $"Pat {last}", CourtOrderKinds.TexasJuvenileSealing)).GetProperty("id").GetGuid();
+        foreach (var (recordType, recordId) in new[] { ("Arrest", arrest), ("Incident", incident) })
+            await JsonAsync(await clerk.PostAsync($"/api/v1/court-orders/{id}/scope", new { recordType, recordId, disposition = "Seal" }), HttpStatusCode.Created);
+        var scoped = await JsonAsync(await clerk.PostAsync($"/api/v1/court-orders/{id}/scope/complete"));
+        var scopeVersion = scoped.GetProperty("scopeVersion").GetString();
+
+        // Nobody holds the role: the order says that it waits, on the queue too.
+        Assert.False(scoped.GetProperty("confirmedByCustodian").GetBoolean());
+        Assert.True(scoped.GetProperty("needsCustodian").GetBoolean());
+        var queued = (await JsonAsync(await clerk.GetAsync("/api/v1/court-orders"))).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetGuid() == id);
+        Assert.True(queued.GetProperty("needsCustodian").GetBoolean());
+
+        // Somebody does: a second clerk cannot confirm, and what closes with the report is not a clerk's to read.
+        // The custodian's role opens a sealed record and reads no kind of record by itself, so they are in the Records role too.
+        var custodianAccount = await host.CreateUserAsync(RoleNames.CustodianOfRecords, agency);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(custodianAccount.UserId.ToString()))!, RoleNames.Records)).Succeeded);
+        }
+        using var custodian = await host.SignedInAsync(custodianAccount);
+        Assert.True((await OrderAsync(clerk, id)).GetProperty("confirmedByCustodian").GetBoolean());
+        var notTheirs = await second.PostAsync($"/api/v1/court-orders/{id}/confirm", new { scopeVersion });
+        Assert.Equal("court-order.custodian", Problem.Code(await Problem.ReadAsync(notTheirs, HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await clerk.GetAsync($"/api/v1/court-orders/{id}/closes-with")).StatusCode);
+        await Problem.ReadAsync(await custodian.GetAsync($"/api/v1/court-orders/{Guid.NewGuid()}/closes-with"), HttpStatusCode.NotFound);
+
+        var closes = await JsonAsync(await custodian.GetAsync($"/api/v1/court-orders/{id}/closes-with"));
+        var report = Assert.Single(closes.GetProperty("reports").EnumerateArray());
+        Assert.Equal(incident, report.GetProperty("incidentId").GetGuid());
+        Assert.Empty(report.GetProperty("otherPeople").EnumerateArray());
+        Assert.Empty(report.GetProperty("loseTheirReport").EnumerateArray());
+        var confirmed = await JsonAsync(await custodian.PostAsync($"/api/v1/court-orders/{id}/confirm", new { scopeVersion }));
+        Assert.Equal("Confirmed", confirmed.GetProperty("status").GetString());
+        Assert.False(confirmed.GetProperty("needsCustodian").GetBoolean());
     }
 
     [Fact]

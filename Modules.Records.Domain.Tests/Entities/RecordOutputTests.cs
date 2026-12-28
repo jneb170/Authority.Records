@@ -132,6 +132,18 @@ public sealed class RecordOutputTests
     }
 
     [Fact]
+    public void A_return_package_is_a_print_of_the_order_and_of_no_record()
+    {
+        var orderId = Guid.NewGuid();
+        var output = RecordOutput.Print(Jurisdiction, Agency, 2026, 4, RecordOutputs.CourtOrderReturnPackage, RecordOutputs.Pdf, "CourtOrder", orderId, 7, [], null, User, At);
+
+        Assert.Contains(RecordOutputs.CourtOrderReturnPackage, RecordOutputs.PrintTypes);
+        Assert.Equal("Court order return package", RecordOutputs.Label(output.OutputType));
+        Assert.Equal((RecordOutputs.Print, "CourtOrder", (Guid?)orderId, (string?)null, (string?)null),
+            (output.Kind, output.SubjectRecordType, output.SubjectId, output.Sections, output.Recipient));
+    }
+
+    [Fact]
     public void An_output_belongs_to_an_agency_and_is_numbered_from_one()
     {
         Assert.Throws<ArgumentException>(() => RecordOutput.Export(Jurisdiction, Guid.Empty, 2026, 1, RecordOutputs.IncidentList,
@@ -189,6 +201,52 @@ public sealed class RecordOutputTests
     {
         Assert.Equal("P-2027-000001", RecordOutputs.FormatNumber(2027, 1));
         Assert.Equal("P-2026-1234567", RecordOutputs.FormatNumber(2026, 1_234_567));
+    }
+
+    private static RecordOutput Labels(IReadOnlyList<Guid> items, IReadOnlyList<(string, Guid)>? covers = null, string type = RecordOutputs.EvidenceLabels) =>
+        RecordOutput.PrintOfSeveral(Jurisdiction, Agency, 2026, 46, type, RecordOutputs.Pdf, "EvidenceItem", items,
+            covers ?? items.Select(i => (RecordOutputSubject.EvidenceItem, i)).ToList(), User, At);
+
+    [Fact]
+    public void A_print_of_several_records_is_one_output_that_names_each()
+    {
+        // Roadmap 1.11 PR 7a: a batch of labels is one print and one number.
+        Guid[] items = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+
+        var output = Labels(items);
+
+        Assert.Equal((RecordOutputs.Print, RecordOutputs.Completed, 3), (output.Kind, output.Outcome, output.RowCount));
+        Assert.Equal(("EvidenceItem", (Guid?)null, (long?)null), (output.SubjectRecordType, output.SubjectId, output.SubjectRecordNumber));
+        Assert.Equal(items, output.Subjects.Select(s => s.RecordId));
+        Assert.All(output.Subjects, s => Assert.Equal((Jurisdiction, Agency, output.Id, RecordOutputSubject.EvidenceItem),
+            (s.JurisdictionId, s.AgencyId, s.RecordOutputId, s.RecordType)));
+        var e = Assert.IsType<RecordOutputRecordedDomainEvent>(Assert.Single(output.DomainEvents));
+        Assert.Equal((output.Id, null, 3), (e.AggregateId, e.SubjectId, e.RowCount));
+    }
+
+    [Fact]
+    public void A_print_of_one_of_them_names_it_as_any_print_does_and_a_receipt_names_the_events_it_covers()
+    {
+        var item = Guid.NewGuid();
+        var handOff = Guid.NewGuid();
+
+        var receipt = Labels([item], [(RecordOutputSubject.EvidenceCustodyEvent, handOff)], RecordOutputs.EvidenceReceipt);
+
+        Assert.Equal(item, receipt.SubjectId);
+        var covered = Assert.Single(receipt.Subjects);
+        Assert.Equal((RecordOutputSubject.EvidenceCustodyEvent, handOff), (covered.RecordType, covered.RecordId));
+    }
+
+    [Fact]
+    public void A_print_of_several_is_refused_for_none_too_many_one_named_twice_another_type_or_an_unknown_kind_of_record()
+    {
+        var item = Guid.NewGuid();
+        Assert.Throws<ArgumentException>(() => Labels([]));
+        Assert.Throws<ArgumentException>(() => Labels([item, item]));
+        Assert.Throws<ArgumentException>(() => Labels([Guid.Empty]));
+        Assert.Throws<ArgumentException>(() => Labels(Enumerable.Range(0, RecordOutputs.MaxSubjects + 1).Select(_ => Guid.NewGuid()).ToList()));
+        Assert.Throws<ArgumentException>(() => Labels([item], type: RecordOutputs.IncidentReport));
+        Assert.Throws<ArgumentException>(() => Labels([item], [("Incident", item)]));
     }
 }
 
@@ -269,9 +327,9 @@ public sealed class PrintSectionsTests
     [Fact]
     public void The_setting_lists_the_sections_left_out_and_every_other_section_prints_in_report_order()
     {
-        Assert.Equal([PrintSections.Screening, PrintSections.Activities, PrintSections.Filings],
+        Assert.Equal([PrintSections.Screening, PrintSections.Activities, PrintSections.Filings, PrintSections.Attachments],
             PrintSections.PrintedByDefault("tasks", PrintSections.CaseReport));
-        Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Links],
+        Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.FamilyViolence, PrintSections.Property, PrintSections.Attachments, PrintSections.Links],
             PrintSections.PrintedByDefault(" Case, NARRATIVES ", PrintSections.Incident));
         Assert.Empty(PrintSections.PrintedByDefault(string.Join(",", PrintSections.Arrest), PrintSections.Arrest));
     }
@@ -281,5 +339,21 @@ public sealed class PrintSectionsTests
     {
         // A list saved before Property existed (#424) does not name it, so Property prints.
         Assert.Contains(PrintSections.Property, PrintSections.PrintedByDefault("narratives,links", PrintSections.Incident));
+        // Nor before Attachments (roadmap 1.8 PR 7a), on any of the three reports.
+        Assert.Contains(PrintSections.Attachments, PrintSections.PrintedByDefault("narratives,links", PrintSections.Incident));
+        Assert.Contains(PrintSections.Attachments, PrintSections.PrintedByDefault("photo,charges,incidents,narratives", PrintSections.Arrest));
+        Assert.Contains(PrintSections.Attachments, PrintSections.PrintedByDefault("screening,activities,tasks,filings", PrintSections.CaseReport));
+    }
+
+    [Fact]
+    public void The_attachments_index_is_a_section_of_the_incident_arrest_and_case_reports_after_their_narratives_or_filings()
+    {
+        // Roadmap 1.8, D25: an agency may leave it out (its *PrintSectionsOff setting), so it is a code in each list.
+        Assert.Equal(PrintSections.Narratives, PrintSections.Incident[PrintSections.Incident.ToList().IndexOf(PrintSections.Attachments) - 1]);
+        Assert.Equal(PrintSections.Attachments, PrintSections.Arrest[^1]);
+        Assert.Equal(PrintSections.Attachments, PrintSections.CaseReport[^1]);
+        Assert.Equal("Attachments", PrintSections.Label(PrintSections.Attachments));
+        Assert.True(PrintSections.TryParse("ATTACHMENTS", PrintSections.CaseReport, out var codes, out _));
+        Assert.Equal([PrintSections.Attachments], codes);
     }
 }

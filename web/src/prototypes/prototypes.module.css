@@ -26,6 +26,7 @@
   margin-top: var(--space-1);
   font-size: var(--font-size-300);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .headerActions {
@@ -153,6 +154,7 @@
 .when {
   white-space: nowrap;
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .num {
@@ -371,6 +373,7 @@
 .locationSub {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .chargeList {
@@ -395,6 +398,7 @@
 .chargeMeta {
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .progress {

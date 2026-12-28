@@ -78,13 +78,22 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, sharedNumbers?: true, recordsCheck?: true, profiles?: [profile name...] }.
+// profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
 // who: 'anon' checks the page signed out; unthemed marks a signed-in page outside the layout (the account pages do
 // not load js/theme.js), checked once, as the sign-in page is. lockScreen shows the React shell's lock screen over the
 // page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
-// its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock. Record numbers are the fresh-database seed (see run-demo skill).
+// its session is locked (GET /api/v1/auth/session answered here) and renders the lock screen as it would at the lock.
+// asksPassword answers the page's changes of an account as the server does once the password was given too long ago (roadmap 1.5 PR 7b): 15 minutes
+// is longer than the crawl waits, so the refusal is given here, "Confirm it's you" opens over the page, and nothing is saved.
+// regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json,
+// region-picklists.json and region-narrative-templates.json (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
+// gives the page Super's permission to set the one for every agency (roadmap 1.6, D32); it answers the list of former administrators
+// too (roadmap 3.11 PR 13c). sharedNumbers answers the list of duplicate numbers (roadmap 3.10), which no seeded or new record can fill.
+// recordsCheck shows Records' check after approval (Documents/specs/records-review.md) as an agency that has it on and somebody who
+// may record it see it, answered from records-check.json: the demo has it off. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
@@ -114,13 +123,39 @@ const DEFAULT_PAGES = [
   ...[
     { route: '/app/sign-in', who: 'anon' },
     { route: '/app/about', who: 'anon' },
+    { route: '/app/features', who: 'anon' },
+    { route: '/app/help' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
+    // Roadmap 5.1: the Recent panel by itself, and beside a record that is being edited where it has a column of its own.
+    { route: '/app/', clicks: ['button[aria-label="Recent"]'], waitFor: '#recent-panel [data-recent-link]', as: 'recent' },
+    // Roadmap 1.23 PR 4: the navigation drawer, a modal at 52 rem and below (D12).
+    { route: '/app/', clicks: ['button[aria-label="Menu"]'], waitFor: '[role="dialog"] nav', as: 'navigation drawer', profiles: ['phone', 'tablet-portrait'] },
+    // The demo banner's change of role (roadmap 0.1), opened and left unanswered.
+    { route: '/app/', clicks: ['button:text-is("Switch role")'], waitFor: '[role="dialog"] [role="radiogroup"]', as: 'switch role dialog' },
     { route: '/app/incidents' },
-    { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident' },
-    { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    // The stalking report by its number, so that it stays the same one whatever the demo adds to the list.
+    // Its empty parts are folded into "Not on this report" (roadmap 4.13); then with one opened from the Sections menu.
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], waitFor: '#sec-not-on-report', as: 'incident' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")', '[role="menuitem"]:has-text("Digital evidence")'], waitFor: 'h2#sec-digital-evidence', as: 'incident opened part' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button[aria-label="Recent"]'], waitFor: '#recent-panel [data-recent-link]', as: 'incident editing beside recent', profiles: ['desktop', 'laptop'] },
+    // A form that takes a record from the panel: each row's grip and "Use" (5.1 PR 2), on a phone too.
+    { route: '/app/arrests/new', clicks: ['button[aria-label="Recent"]'], waitFor: '#recent-panel button:text-is("Use")', as: 'new arrest beside recent' },
+    // Roadmap 1.3R PR 10: the restrictions dialog, on a report with no mark, and on the seeded juvenile's arrest, which has one.
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:text-is("Restrict")'], waitFor: '[role="dialog"] textarea', as: 'incident restrict dialog' },
+    { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Who can open this")'], waitFor: '[role="dialog"] h3', as: 'arrest restrictions dialog' },
+    // Roadmap 1.23 PR 6b: the Sections menu, open over the report (D18).
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
+    // Records' check after approval: what waits for Records and for the officer on Home, both of its lists, its box on a
+    // report, and the dialog that sends one back.
+    { route: '/app/', recordsCheck: true, waitFor: 'h3:has-text("Sent back by Records")', as: 'home with a report sent back by records' },
+    { route: '/app/incidents/records-check', recordsCheck: true, waitFor: 'text=Officer answered: Fixed', as: 'reports to check' },
+    { route: '/app/incidents/records-check?list=with-officer', recordsCheck: true, waitFor: 'text=by Rita Records', as: 'reports with the officer' },
+    { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW], waitFor: 'button:text-is("Records checked")', as: 'incident records check' },
+    { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW, 'button:has-text("Send back for a correction")'], waitFor: '[role="alertdialog"] textarea', as: 'send back for a correction dialog' },
     // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
-    { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     // Roadmap 1.8 PR 8b: the seeded files (Demo/DemoAttachments.cs): the burglary's scene drawing, its preview, and the
     // harassment case's consent form (a PDF, offered for download only).
     { route: '/app/incidents?q=26-004512', clicks: ['[role="row"][data-href]'], waitFor: 'button:has-text("Preview")', as: 'incident with attachments' },
@@ -130,8 +165,14 @@ const DEFAULT_PAGES = [
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the
-    // seeded 7-Eleven robbery, whose arrestee is linked to the arrest.
-    { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
+    // seeded Redbud Corner Store robbery, whose arrestee is linked to the arrest. While a report is read the section is
+    // one line that opens (roadmap 4.13, D5); the other read reports here are crawled with it closed.
+    { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]', 'button[aria-label="Open NIBRS"]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
+    // The family violence section (post-MVP item 7), on the seeded draft that owes its victim's notice: read, and its form open.
+    { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]'], waitFor: 'section[aria-labelledby="sec-family-violence"] li', as: 'incident family violence' },
+    { route: '/app/incidents?q=26-004597', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")', 'button:has-text("Change the family violence section")'], waitFor: 'button:has-text("Save the family violence section")', as: 'incident family violence editing' },
+    // A lifecycle dialog (roadmap 1.23 PR 4, R4): Reopen on the seeded closed assault, opened and left unanswered.
+    { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]', 'button:text-is("Reopen")'], waitFor: '[role="alertdialog"]', as: 'incident reopen dialog' },
     { route: '/app/names/by-number/10000/relationships', as: 'name relationships' },
     { route: '/app/incidents?deleted=true', as: 'deleted' },
     // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.
@@ -140,12 +181,34 @@ const DEFAULT_PAGES = [
     { route: '/app/locations', clicks: [APP_FREE_ROW], as: 'location' },
     { route: '/app/locations', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'location editing' },
     { route: '/app/locations/new' },
+    // The form by kind (roadmap 1.12 PR 8), the last with its optional parts open.
+    { route: '/app/locations/new', clicks: ['label:has-text("Intersection")'], as: 'new intersection' },
+    { route: '/app/locations/new', clicks: ['label:has-text("Coordinates only")'], as: 'new coordinates-only location' },
+    { route: '/app/locations/new', clicks: ['label:has-text("Named place")', 'button:has-text("Add coordinates")', 'button:has-text("Add premises")'], as: 'new named place' },
+    // Roadmap 1.12 PR 8b: every filter open, the review queue, the seeded apartment with a hazard note, its note's window, and the
+    // yard whose note is past its review (reached from the queue, which lists it first).
+    { route: '/app/locations', clicks: ['button:has-text("More filters")'], as: 'locations more filters' },
+    { route: '/app/locations/review', waitFor: '[role="row"][data-href]' },
+    { route: '/app/locations/review?show=notes', clicks: ['[role="row"][data-href]'], waitFor: 'button[aria-label^="Change the"]', as: 'location with a hazard note' },
+    { route: '/app/locations/review?show=notes', clicks: ['[role="row"][data-href]', 'button:has-text("Add a hazard note")'], waitFor: '[role="dialog"]', as: 'hazard note dialog' },
+    // The new-location window over a report, opened from what was typed in the picker.
+    { route: '/app/incidents/new', fills: [['#new-incident-locationId', '4521 Heron Ln']], clicks: ['[role="option"]:has-text("New location from")'], waitFor: '[role="dialog"] input', as: 'new location window' },
     { route: '/app/arrests' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW], as: 'arrest' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'arrest editing' },
     // Classic B11a: the arrest's NIBRS fields and its photo dialog, open in Modify.
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Edit NIBRS fields")'], waitFor: '#arrestee-nibrs', as: 'arrest nibrs fields' },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a photo")'], waitFor: '[role="dialog"]', as: 'arrest add photo' },
+    // Arrest to court PR 2: the booking and tracking numbers, open for editing (no lock is taken).
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the numbers")'], waitFor: '#arrest-numbers', as: 'arrest numbers' },
+    // Arrest to court PR 4: the custody record open for editing with a foreign national's questions (no lock is taken), and
+    // an arrest with a limit past (the seeded juvenile's: no parent told), and the list's filter for one, which no seeded adult meets.
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Edit the custody record")', '#arrest-custody [role="radiogroup"] label:has-text("Yes")'], waitFor: '#arrest-custody a[href*="travel.state.gov"]', as: 'arrest custody' },
+    { route: '/app/arrests?status=%22Open%22&pastCustodyLimit=true', as: 'arrests past a custody limit' },
+    { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody ~ ul li[data-state="past"]', as: 'arrest past a custody limit' },
+    // Juvenile custody PR 2: the seeded juvenile's record, found by the list's filter, read and then open for editing.
+    { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody', as: 'arrest of a juvenile' },
+    { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Edit the custody record")'], waitFor: '#arrest-custody', as: 'arrest custody of a juvenile' },
     { route: '/app/arrests/new' },
     { route: '/app/citations' },
     { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation' },
@@ -166,9 +229,23 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a photo")'], waitFor: '[role="dialog"]', as: 'name add photo' },
     { route: '/app/names', clicks: ['[role="row"][data-href]', 'button:has-text("Move to another name")'], waitFor: 'form[aria-label^="Move "]', as: 'name move linked record' },
     { route: '/app/names/new' },
+    // Roadmap 1.13 PR 5a: a new organization (type first, premises, identifiers), the organizations list with the
+    // suggestion column, the classify screen, and the type and closed date dialog on an organization's profile.
+    { route: '/app/names/new?type=Business', as: 'new organization' },
+    { route: '/app/names?type=Business&org=none', as: 'organizations not classified' },
+    { route: '/app/names/classify' },
+    { route: '/app/names?type=Business', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Change type or closed date")'], waitFor: '[role="dialog"]', as: 'organization type dialog' },
+    // Roadmap 1.13 PR 5b: the seeded pharmacy's people (a key holder, an emergency contact due for review) and its
+    // location's "Organizations here", and the contact dialog while editing an organization.
+    { route: '/app/names?type=Business', clicks: ['[role="row"][data-href]:has-text("Cottonbell Pharmacy")'], waitFor: 'section[aria-labelledby="organization-contacts"]', as: 'organization people' },
+    { route: '/app/names?type=Business', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a contact")'], waitFor: '[role="dialog"]', as: 'organization add contact' },
+    { route: '/app/locations', clicks: ['[role="row"][data-href]:has-text("Cottonbell Pharmacy")'], waitFor: 'section[aria-labelledby="organizations-here"] li', as: 'location organizations here' },
     // Classic retirement B9: the possible duplicate queue (empty on a fresh demo; then the scan's outcome above it) and
     // the merge screen, empty and comparing two seeded names.
     { route: '/app/names/duplicates' },
+    // Roadmap 3.10: the numbers records share, for whoever may correct a report's number (empty on a fresh demo).
+    { route: '/app/record-numbers/duplicates', admin: true, waitFor: 'h1:has-text("Duplicate numbers")' },
+    { route: '/app/record-numbers/duplicates', admin: true, sharedNumbers: true, waitFor: 'a:has-text("Arrest record")', as: 'duplicate numbers listed' },
     { route: '/app/names/duplicates', clicks: ['button:has-text("Scan now")'], waitFor: '[role="status"]:has-text("Scan finished"), [role="status"]:has-text("already running")', as: 'duplicate scan' },
     { route: '/app/names/merge' },
     { route: '/app/names/merge?first=10000&second=10001', waitFor: 'button:has-text("Merge No.")', as: 'merge compare' },
@@ -185,16 +262,31 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Add item")'], waitFor: '[role="dialog"]', as: 'picklist item dialog' },
     { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Change")'], waitFor: '[role="dialog"]', as: 'picklist change dialog' },
     // The Charges screen (classic retirement B5b): the catalog as the visitor (a Supervisor) browses it, and as the demo
-    // admin keeps it, with the add dialog and the DPS import panel.
+    // admin keeps it, with the add dialog, the DPS import panel, and how officers find a charge (post-MVP item 11) with the
+    // dialog that adds a shorthand.
     { route: '/app/admin/charges' },
     { route: '/app/admin/charges', admin: true, as: 'charges as admin' },
     { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Add charge")'], waitFor: '[role="dialog"]', as: 'charge dialog' },
     { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Import DPS files")'], waitFor: 'text=Import the Texas DPS files', as: 'charge DPS imports' },
+    { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Shorthand and order")'], waitFor: 'h3:has-text("Shorthand")', as: 'charge shorthand and order' },
+    { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Shorthand and order")', 'button:has-text("Add shorthand")'], waitFor: '[role="dialog"]', as: 'charge shorthand dialog' },
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
+    { route: '/app/narrative-templates', clicks: ['button:has-text("Hide by role")'], waitFor: '[role="dialog"]', as: 'narrative template roles dialog' },
+    // Added fields (roadmap 4.11), as the demo admin (admin.config): the list, the add dialog and the seeded field's
+    // preview.
+    { route: '/app/admin/added-fields', admin: true },
+    { route: '/app/admin/added-fields', admin: true, clicks: ['button:has-text("Add a field")'], waitFor: '[role="dialog"]', as: 'added field dialog' },
+    { route: '/app/admin/added-fields', admin: true, clicks: ['ul[aria-label="Added fields"] button:has-text("Preview")'], waitFor: '[role="dialog"]', as: 'added field preview' },
     // The structure screens (1.3R PR 2a), as the demo admin (visitors are Supervisors, without admin.org): the units, a
     // unit's panel (the demo seeds the default investigative units), the move and new-unit dialogs, and the shifts.
+    // Roadmap 1.12 PR 9: the agency's beats and districts, as anyone who reads locations sees them, and an administrator's windows.
+    { route: '/app/admin/areas', waitFor: '[role="row"][data-href]' },
+    { route: '/app/admin/areas', clicks: ['[role="row"][data-href]:has-text("Patrol beats")', 'ul[aria-label="Areas"] button'], waitFor: 'ul[aria-label="Areas"] button[aria-pressed="true"]', as: 'beats' },
+    { route: '/app/admin/areas', admin: true, clicks: ['button:has-text("New layer")'], waitFor: '[role="dialog"]', as: 'new area layer' },
+    { route: '/app/admin/areas', admin: true, clicks: ['[role="row"][data-href]:has-text("Patrol beats")', 'button:has-text("Load boundaries")'], waitFor: '[role="dialog"]', as: 'load boundaries' },
+    { route: '/app/admin/areas', admin: true, clicks: ['[role="row"][data-href]:has-text("Patrol beats")', 'button:has-text("Work out reports again")'], waitFor: '[role="dialog"]', as: 'work out report areas' },
     { route: '/app/admin/units', admin: true },
     { route: '/app/admin/units', admin: true, clicks: ['ul[aria-label="Units"] a'], waitFor: 'h3:has-text("Members on a date")', as: 'unit' },
     { route: '/app/admin/units', admin: true, clicks: ['ul[aria-label="Units"] a', 'button:text-is("Move")'], waitFor: '[role="dialog"]', as: 'unit move dialog' },
@@ -207,16 +299,92 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/personnel', admin: true },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")'], waitFor: 'h2:has-text("Unit assignments")', as: 'person' },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'button:has-text("Add an assignment")'], waitFor: '[role="dialog"]', as: 'person assignment dialog' },
+    // Both maintenance notices above the screen where Super sets the one for every agency (roadmap 1.6 PR 5), and its
+    // question before the notice is taken away.
+    { route: '/app/installation-notice', notices: true, waitFor: 'button:has-text("Take the notice away")', as: 'installation notice' },
+    { route: '/app/installation-notice', notices: true, clicks: ['button:has-text("Take the notice away")'], waitFor: '[role="alertdialog"]', as: 'take the notice away question' },
+    // Who was a jurisdiction administrator and left narrative templates (roadmap 3.11 PR 13c), and the question before a delete.
+    { route: '/app/former-administrators', notices: true, waitFor: 'button:has-text("Delete")', as: 'former administrators' },
+    { route: '/app/former-administrators', notices: true, clicks: ['button:has-text("Delete")'], waitFor: '[role="alertdialog"]', as: 'delete templates question' },
+    // Who has tried the demo (roadmap 0.1): one from a known place, one still there from nowhere known.
+    { route: '/app/demo-visits', notices: true, waitFor: 'text="2001:db8:85a3::8a2e:370:7334"', as: 'demo visits' },
+    // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
+    { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
+    { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
+    { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Reset"):has-text("Idle lock")'], waitFor: '[role="dialog"] h3:has-text("Check before you save")', as: 'region setting review' },
+    // The region's picklists (roadmap 3.11 PR 12): the lists, one of them, the Add item form, and the review by agency.
+    { route: '/app/region/picklists', regionAdmin: true, waitFor: 'a:has-text("Booking Facility")' },
+    { route: '/app/region/picklists/BookingFacility', regionAdmin: true, waitFor: 'h2:has-text("Agencies")' },
+    { route: '/app/region/picklists/BookingFacility', regionAdmin: true, clicks: ['button:has-text("Add item")'], waitFor: '[role="dialog"]', as: 'region picklist item dialog' },
+    { route: '/app/region/picklists/BookingFacility', regionAdmin: true, clicks: ['button:has-text("Review and publish")'], waitFor: '[role="dialog"] h3:has-text("Check before you publish")', as: 'region picklist review' },
+    // The region's narrative templates (roadmap 3.11 PR 13b): the list, the form, and what is asked before every agency gets one.
+    { route: '/app/region/narrative-templates', regionAdmin: true, waitFor: 'h2:has-text("Family violence")' },
+    { route: '/app/region/narrative-templates', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Family violence")'], waitFor: '[role="dialog"]', as: 'region narrative template dialog' },
+    { route: '/app/region/narrative-templates', regionAdmin: true, clicks: ['button:has-text("Switch off"):has-text("Family violence")'], waitFor: '[role="alertdialog"]', as: 'region narrative template question' },
     { route: '/app/admin/modules', admin: true },
     // The question only: the crawl never confirms it.
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Switch off")'], waitFor: '[role="alertdialog"]', as: 'module switch-off question' },
     { route: '/app/admin/modules', admin: true, clicks: ['button:has-text("Who uses it")'], waitFor: '[role="dialog"]', as: 'module units dialog' },
+    // The roles (roadmap 1.3R PR 6): the list, a new one, a standard role as it is saved and with every module open and a change
+    // not saved, the questions a reset and a retirement ask (the crawl never confirms them), its name, and the demo's own role.
+    { route: '/app/admin/roles', admin: true, waitFor: 'a:has-text("Reserve officer")' },
+    { route: '/app/admin/roles/new', admin: true, waitFor: 'button:has-text("Make the role")' },
+    { route: '/app/admin/roles/Officer', admin: true, waitFor: 'section[aria-labelledby="role-preview"] li' },
+    { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:text-is("Open all")', 'label:has-text("name.merge")'], waitFor: 'text=not saved.', as: 'role with a change not saved' },
+    { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:has-text("Retire")'], waitFor: '[role="alertdialog"]', as: 'role retirement question' },
+    { route: '/app/admin/roles/Officer', admin: true, clicks: ['button:has-text("Name and description")'], waitFor: '[role="dialog"]', as: 'role name dialog' },
+    { route: '/app/admin/roles', admin: true, clicks: ['a:has-text("Reserve officer")', 'button:has-text("Reset to the default")'], waitFor: '[role="alertdialog"]', as: 'role reset question' },
+    // Settings by role (roadmap 3.11 PR 11): the values and the order of the roles, and the form for one role's.
+    { route: '/app/admin/roles/settings', admin: true, waitFor: 'h2:has-text("Order of the roles")' },
+    { route: '/app/admin/roles/settings', admin: true, clicks: ['button:has-text("Change"):has-text("Dispatcher")'], waitFor: '[role="dialog"]', as: 'role setting dialog' },
+    // What was sent to other systems (roadmap 1G.0 PRs 14 to 16), a line of each kind opened, a monthly report to the state among them, and its print. The demo's
+    // arrests for the simulated jail (Demo/DemoCountyJail.cs) are sent and held back half a minute after the start.
+    { route: '/app/admin/interfaces/ledger', admin: true, waitFor: '[role="row"]:has-text("Arrest for booking") [role="rowheader"] a' },
+    { route: '/app/admin/interfaces/ledger?source=StateReports', clicks: ['[role="rowheader"] a'], waitFor: '[role="dialog"] h3:has-text("What it holds")', as: 'line of a report to the state' },
+    { route: '/app/admin/interfaces/ledger', clicks: ['[role="row"]:has-text("Arrest for booking"):has-text("Sent") [role="rowheader"] a'], waitFor: '[role="dialog"] h3:has-text("What was sent")', as: 'line of one sent' },
+    { route: '/app/admin/interfaces/ledger', clicks: ['[role="row"]:has-text("No date of birth") [role="rowheader"] a'], waitFor: '[role="dialog"] h3', as: 'line of one held back' },
+    { route: '/app/admin/interfaces/ledger', admin: true, clicks: ['button:has-text("Print the list")'], waitFor: '[role="dialog"]', as: 'ledger print dialog' },
+    // The simulated jail's connection (roadmap 1G.0 PR 15), and the rule that says what it is sent.
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("County Jail")'], waitFor: 'h2:has-text("How records are sent")', as: 'jail connection' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("County Jail")', 'a:has-text("Choose what is sent")'], waitFor: 'h1:has-text("What is sent")', as: 'jail rule' },
+    // The interface engine (roadmap 1G.0 PRs 6 to 10), for interface.read, over the two connections to dispatch the demo is seeded
+    // with (Demo/DemoInterfaces.cs): the simulated dispatch system that is on, and one in test holding two messages of a type
+    // nobody has matched, so the monitor has a cause and a message to open. The simulator sends their calls within seconds
+    // of the start and keeps some waiting. The crawl changes nothing: a draft, a sample and an upload are checked by their
+    // Vitest tests and web/e2e (interfaces, messages and incoming), and so are the screens that neither account here may use: a
+    // version tried on recent messages, and what was sent checked against what is due (test-bench).
+    { route: '/app/admin/interfaces', admin: true, waitFor: '[role="row"]:has-text("Northline CAD upgrade")' },
+    { route: '/app/admin/interfaces', waitFor: '[role="row"]:has-text("Northline CAD upgrade")', as: 'as a visitor' },
+    { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },
+    { route: '/app/admin/interfaces/catalog', admin: true, clicks: ['button:has-text("Set up")'], waitFor: '[role="dialog"]', as: 'connection name dialog' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'h1:has-text("Northline")', as: 'live connection' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")'], waitFor: 'text=Nothing here reaches live records', as: 'connection in test' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match fields")'], waitFor: 'h1:has-text("Match fields")', as: 'connection fields' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match codes")'], waitFor: 'h3:has-text("No answer yet")', as: 'connection codes' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'a:has-text("Manage its keys")'], waitFor: 'h2:has-text("Its keys")', as: 'connection keys' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'a:has-text("Manage its keys")', 'button:has-text("Replace")'], waitFor: '[role="dialog"]', as: 'replace key dialog' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'a:has-text("Messages by day")'], waitFor: '#traffic-days', as: 'connection messages by day' },
+    { route: '/app/admin/interfaces/messages', admin: true, waitFor: 'h3:has-text("a code nobody has matched")' },
+    { route: '/app/admin/interfaces/messages', admin: true, clicks: ['[role="rowheader"] a'], waitFor: '[role="dialog"] h3', as: 'interface message' },
+    // What dispatch sent and what of it waits (roadmap 1G.0 PR 8): the queue with one opened, the calls, one call, and a
+    // report started beside its call.
+    { route: '/app/incoming', admin: true, waitFor: 'a:has-text("New report")' },
+    { route: '/app/incoming', clicks: ['a:has-text("New report")'], waitFor: 'h2:has-text(", call N")', as: 'new report in the queue' },
+    { route: '/app/incoming', clicks: ['a:has-text("New report")', 'button:has-text("Reject")'], waitFor: '[role="dialog"]', as: 'reject dialog' },
+    { route: '/app/calls', admin: true, waitFor: '[role="row"][data-href]' },
+    { route: '/app/calls', clicks: ['[role="row"][data-href]:has-text("Needs a report")'], waitFor: 'h1:has-text("Call N")', as: 'call' },
+    { route: '/app/calls', clicks: ['[role="row"][data-href]:has-text("Needs a report")', 'a:has-text("Start a report")'], waitFor: 'h2:has-text("Call N")', as: 'report beside its call' },
+    { route: '/app/calls/import', admin: true },
     // The Users screen (classic B1b), as the demo admin (admin.users): the list, and the New and Edit dialogs.
     { route: '/app/admin/users', admin: true },
     { route: '/app/admin/users', admin: true, clicks: ['button:has-text("New user")'], waitFor: '[role="dialog"]', as: 'new user dialog' },
     { route: '/app/admin/users', admin: true, clicks: ['[role="rowheader"] button'], waitFor: '[role="dialog"]', as: 'edit user dialog' },
-    // My shortcuts (roadmap 5.3): the signed-in user's own keyboard shortcuts.
-    { route: '/app/settings/shortcuts' },
+    // The password asked again over the Edit dialog (roadmap 1.5 PR 7b).
+    { route: '/app/admin/users', admin: true, asksPassword: true, clicks: ['[role="rowheader"] button', '[role="dialog"] button:has-text("Save")'], waitFor: '[role="dialog"]:has-text("Confirm it’s you") input[type="password"]', as: 'password asked again' },
+    // My settings (roadmap 3.11 PR 9a): the signed-in user's own theme, density and keyboard shortcuts.
+    { route: '/app/settings' },
+    { route: '/app/settings', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'own narrative template dialog' },
+    { route: '/app/settings', clicks: ['button:has-text("the Incidents list")'], waitFor: '[role="dialog"]', as: 'own list dialog' },
     // Search all records (roadmap 1.14): the empty screen, and the results of a seeded search (the stalking victim, shown
     // to the visitor with the pseudonym beside the name, and the reports and places that match). The term is typed, as
     // it never travels in an address.
@@ -224,11 +392,14 @@ const DEFAULT_PAGES = [
     { route: '/app/search', fills: [['input[type="search"]', 'Venn']], clicks: ['form[role="search"] button[type="submit"]'], waitFor: 'section h2', as: 'search results' },
     // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property
     // section of a seeded incident with its link form open (DemoProperty.cs puts the laptop on 26-004583, which is approved; its link form opens on the draft 26-004595).
+    // The item is the burglary's duffel bag by its description, so that it stays the same one whatever the demo adds to the index.
     { route: '/app/property' },
-    { route: '/app/property', clicks: [APP_FREE_ROW], as: 'property item' },
-    { route: '/app/property', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'property item editing' },
+    { route: '/app/property?q=duffel', clicks: [APP_FREE_ROW], as: 'property item' },
+    { route: '/app/property?q=duffel', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'property item editing' },
     { route: '/app/property/new' },
-    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property' },
+    // A report that is read lists its items, vehicles and people as short rows (roadmap 4.13 PR 4): the first is opened, so
+    // what a row holds is checked as well as the closed rows after it.
+    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'section[aria-labelledby="sec-property"] li button[aria-expanded="false"]'], waitFor: 'section[aria-labelledby="sec-property"] li button[aria-expanded="true"]', as: 'incident property' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
     // Evidence custody (roadmap 1.11 PR 9): the list, an item with its chain (DemoEvidence.cs records three, the newest the
     // robbery cash), My evidence, the scan station, the scan station's act submitted with no tag (its error), and the
@@ -238,22 +409,45 @@ const DEFAULT_PAGES = [
     { route: '/app/evidence/mine' },
     { route: '/app/evidence/scan' },
     { route: '/app/evidence/scan', clicks: ['section[aria-labelledby="scan-act-title"] button[type="submit"]'], waitFor: '[role="alert"]', as: 'scan station error' },
-    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]', 'button:has-text("Take into evidence")'], waitFor: 'h4:has-text("into evidence")', as: 'incident take into evidence' },
+    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]', 'section[aria-labelledby="sec-property"] li button[aria-expanded="false"]', 'button:has-text("Take into evidence")'], waitFor: 'h4:has-text("into evidence")', as: 'incident take into evidence' },
+    // The property room (roadmap 1.11 PR 10a): the storage locations with one chosen, the counts and the form that opens one,
+    // the count the demo completed (DemoEvidence.cs: one discrepancy), the list's Missing tab, an item's correction and
+    // reclassification forms, and a report's digital evidence with its form (the draft no review holds, 26-004595).
+    { route: '/app/evidence/locations', clicks: ['button:has-text("General shelving")'], waitFor: 'h2:has-text("General shelving")', as: 'storage location' },
+    { route: '/app/evidence/inventories' },
+    { route: '/app/evidence/inventories', clicks: ['button:has-text("Open a count")', 'button:has-text("Open the inventory")'], waitFor: '[role="alert"]', as: 'open a count error' },
+    { route: '/app/evidence/inventories?status=Completed', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("What the count says")', as: 'inventory' },
+    { route: '/app/evidence?tab=missing', as: 'evidence missing' },
+    { route: '/app/evidence', clicks: ['[role="row"][data-href]', 'button[aria-label^="Correct event 2"]'], waitFor: 'h3:has-text("Correct event 2")', as: 'evidence correction' },
+    { route: '/app/evidence', clicks: ['[role="row"][data-href]', 'button:has-text("Ask to change its category or class")'], waitFor: 'button:has-text("Ask to reclassify it")', as: 'evidence reclassify' },
+    { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add a recording")'], waitFor: 'h3:has-text("Add a recording")', as: 'incident digital evidence' },
+    // Holds, retention and dispositions (1.11 PR 10b): the queue, the seeded request that waits for approval with its Approve form, the
+    // one carried out, a new request sent empty (its errors), an item's hold form, what was kept long enough, and a report's hold form.
+    { route: '/app/evidence/dispositions' },
+    { route: '/app/evidence/dispositions?tab=Requested', clicks: ['[role="row"][data-href]', 'button:has-text("Approve")'], waitFor: 'button:has-text("Approve it")', as: 'disposition approval' },
+    { route: '/app/evidence/dispositions?tab=Completed', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("What is asked for")', as: 'disposition' },
+    { route: '/app/evidence/dispositions/new', clicks: ['button:has-text("Send the request")'], waitFor: '[role="alert"]', as: 'new disposition error' },
+    { route: '/app/evidence', clicks: ['[role="row"][data-href]', 'button:has-text("Place a hold on this item")'], waitFor: 'button:has-text("Place the hold")', as: 'evidence hold' },
+    { route: '/app/evidence?tab=eligible', as: 'evidence kept long enough' },
+    { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Hold this report’s evidence")'], waitFor: 'button:has-text("Place the hold")', as: 'incident evidence hold' },
     // The NIBRS section's Property (Segment 3) panel (roadmap 1.10N PR 7) on the seeded shoplifting, with stolen and
     // recovered property.
-    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },
+    { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]', 'button[aria-label="Open NIBRS"]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },
     // The vehicle index (roadmap 1.9): the list, a vehicle, a vehicle in Modify, the new-vehicle form, the Vehicles panel
     // of the seeded collision (DemoVehicles.cs puts two cars on 26-004377), and its add dialog on the seeded draft no
     // review holds (26-004595): the collision report is approved, so its vehicles change only under an amendment.
     { route: '/app/vehicles' },
     { route: '/app/vehicles', clicks: [APP_FREE_ROW], as: 'vehicle' },
     { route: '/app/vehicles', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'vehicle editing' },
+    // Roadmap 1.8 PR 6b: an index record's files, added without Modify.
+    { route: '/app/vehicles', clicks: [APP_FREE_ROW, 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'vehicle attachment upload dialog' },
     { route: '/app/vehicles/new' },
-    { route: '/app/incidents?q=26-004377', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Vehicle 1:")', as: 'incident vehicles' },
+    // Both vehicles' rows opened (the same selector finds the next closed one), for the people each row links.
+    { route: '/app/incidents?q=26-004377', clicks: ['[role="row"][data-href]', 'section[aria-labelledby="sec-vehicles"] li button[aria-expanded="false"]', 'section[aria-labelledby="sec-vehicles"] li button[aria-expanded="false"]'], waitFor: 'section[aria-labelledby="sec-vehicles"] li button[aria-expanded="true"]', as: 'incident vehicles' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add a vehicle")'], waitFor: '[role="dialog"]', as: 'incident vehicles link' },
     // The People section (spec web-incidents, PR 5b): the people of the taproom report's arrest and citation
     // (26-004530), and the add form on the seeded draft no review holds (26-004595).
-    { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("From the linked arrests and citations")', as: 'incident people' },
+    { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]', 'section[aria-labelledby="sec-people"] li button[aria-expanded="false"]'], waitFor: 'h3:has-text("From the linked arrests and citations")', as: 'incident people' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add person")'], waitFor: 'h3:has-text("Add a person")', as: 'incident people add' },
     { route: '/app/cases' },
     { route: '/app/cases?queue=screening', as: 'cases to screen' },
@@ -279,6 +473,32 @@ const DEFAULT_PAGES = [
     { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'main a[href^="/app/names/"]'], waitFor: 'h3:has-text("Active warrant")', as: 'name profile with a warrant' },
     { route: '/app/warrants/new' },
     { route: '/app/warrants/validation?within=0' },
+    // Field contacts and stop data (1.17 PR 8a): the list, the entry form with a stop's questions and those that follow
+    // from a search and an arrest, a contact with its answers (the seeded stop) and the link dialog (DemoFieldContacts.cs), and
+    // "Record stop data" on an arrest nobody has recorded a stop from. Another officer's submitted contact cannot be changed, so
+    // the form under the lock is left to web/e2e/stops.spec.ts: its fields are the entry form's.
+    { route: '/app/field-contacts' },
+    { route: '/app/field-contacts/new' },
+    { route: '/app/field-contacts/new', clicks: ['label:has-text("Motor vehicle stop")', '[role="radiogroup"]:has-text("Was a search made?") label:has-text("Yes")', '[role="radiogroup"]:has-text("Result of the stop") label:has-text("Citation and arrest")'], waitFor: '[role="radiogroup"]:has-text("What the arrest was based on")', as: 'new motor vehicle stop' },
+    { route: '/app/field-contacts/new', clicks: ['label:has-text("Detention")', 'button:has-text("Save and submit")'], waitFor: '[role="alert"]', as: 'new field contact errors' },
+    { route: '/app/field-contacts?kind=MotorVehicleStop', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("Stop data")', as: 'motor vehicle stop' },
+    { route: '/app/field-contacts?kind=Detention', clicks: ['[role="row"][data-href]', 'button:has-text("Link a report")'], waitFor: '[role="dialog"]', as: 'field contact link dialog' },
+    // The remaining screens (1.17 PR 8b): the search and what it finds, a person's contacts on their profile, the review queue, and for
+    // whoever answers for retention the queue's tabs, the seeded expired contact (70004) with its hold dialog, and a proposal's form.
+    { route: '/app/field-contacts/search', fills: [['form[aria-label="Find a field contact"] input >> nth=0', 'Patel']], clicks: ['button[type="submit"]:has-text("Search")'], waitFor: '[role="row"][data-href]', as: 'field contact search' },
+    // The same address again is a reload, which keeps what the entry before it typed: emptied first.
+    { route: '/app/field-contacts/search', fills: [['form[aria-label="Find a field contact"] input >> nth=0', '']], clicks: ['button[type="submit"]:has-text("Search")'], waitFor: '[aria-invalid="true"]', as: 'field contact search errors' },
+    { route: '/app/field-contacts/review' },
+    { route: '/app/field-contacts/retention' },
+    { route: '/app/field-contacts/retention', clicks: ['button:has-text("Choose all on this page")', 'button:has-text("Propose disposal of")'], waitFor: '[role="dialog"]', as: 'field contact disposal dialog' },
+    { route: '/app/field-contacts/retention?tab=held', waitFor: '[role="row"][data-href]', as: 'field contacts on hold' },
+    { route: '/app/field-contacts/retention?tab=proposed', as: 'field contact proposals' },
+    { route: '/app/field-contacts/retention?tab=disposed', as: 'field contacts disposed of' },
+    { route: '/app/field-contacts/retention', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("Retention")', as: 'expired field contact' },
+    { route: '/app/field-contacts/retention', clicks: ['[role="row"][data-href]', 'button:has-text("Place a hold")'], waitFor: '[role="dialog"]', as: 'field contact hold dialog' },
+    { route: '/app/field-contacts?kind=Consensual', clicks: ['[role="row"][data-href]', 'main a[href^="/app/names/"]'], waitFor: '#index-field-contacts', as: 'name profile with field contacts' },
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Record stop data")'], waitFor: 'form[aria-label="Record the stop"]', as: 'arrest record stop data' },
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Link a stop already recorded")'], waitFor: '[role="dialog"]', as: 'arrest link stop dialog' },
     { route: '/app/nibrs/queue' },
     { route: '/app/nibrs/queue?queue=awaiting', as: 'nibrs queue awaiting the state' },
     { route: '/app/nibrs/queue?queue=rejected', as: 'nibrs queue rejected' },
@@ -303,6 +523,8 @@ const DEFAULT_PAGES = [
     { route: '/app/reports/standard/offenses-by-period-and-area?compare=Both', waitFor: 'table', as: 'offenses report' },
     { route: '/app/reports/standard/clearance', waitFor: 'table', as: 'clearance report' },
     { route: '/app/reports/standard/offenses-by-period-and-area', clicks: ['table a[href*="cellMeasure"]'], waitFor: '[role="grid"]', as: 'report drill-down' },
+    // Roadmap 1.12 PR 9: only some of the agency's own beats.
+    { route: '/app/reports/standard/offenses-by-period-and-area', clicks: ['button:has-text("The whole agency")', '[role="option"]:has-text("Patrol beats")'], waitFor: 'fieldset label', as: 'report area choices' },
     { route: '/app/reports/daily-activity' },
     { route: '/app/analytics', waitFor: '[role="grid"]' },
     // The custom report builder (1.28 PR 8): a new report, run as a line chart, a list of records, the save dialog,
@@ -341,17 +563,31 @@ function loadBaseline() {
   return entries.map((e) => ({ ...e, routeRe: globToRegex(e.route || '*'), hits: 0 }));
 }
 
-// RFC 6238 TOTP (HMAC-SHA1, 30 s, 6 digits) from a base32 key, for the admin's two-step sign-in.
-function totp(base32) {
+// RFC 6238 TOTP (HMAC-SHA1, 30 s, 6 digits) from a base32 key, for the admin's two-step sign-in, for one 30-second step.
+function totp(base32, step) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
   for (const c of base32.replace(/[\s=-]/g, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
   const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  counter.writeBigUInt64BE(BigInt(step));
   const h = crypto.createHmac('sha1', key).update(counter).digest();
   const o = h[h.length - 1] & 0xf;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+// A code of the key in keyFile that was not given before: the server accepts each code once (roadmap 1.5 PR 5a). The last
+// step given is kept beside the key, as web/e2e/helpers.ts keeps it. The server takes the step ahead as well as the current
+// one, so only a third sign-in within half a minute waits for the clock.
+async function nextTwoStepCode(keyFile) {
+  const stepMs = 30000;
+  const lastStepFile = `${keyFile}.last-step`;
+  const last = fs.existsSync(lastStepFile) ? Number(fs.readFileSync(lastStepFile, 'utf8')) : 0;
+  const step = Math.max(Math.floor(Date.now() / stepMs), last + 1);
+  const wait = (step - 1) * stepMs - Date.now();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait + 250));
+  fs.writeFileSync(lastStepFile, String(step));
+  return totp(fs.readFileSync(keyFile, 'utf8').trim(), step);
 }
 
 async function signInAdmin(viewport) {
@@ -361,7 +597,7 @@ async function signInAdmin(viewport) {
   if (at().startsWith('/account/mfa')) {
     const key = (await t.page.textContent('code[aria-label="Setup key"]')).trim();
     fs.writeFileSync(keyFile, key);
-    await t.page.fill('input[name="Input.Code"]', totp(key));
+    await t.page.fill('input[name="Input.Code"]', await nextTwoStepCode(keyFile));
     await t.page.click('button:has-text("Turn on two-step sign-in")');
     await t.page.waitForLoadState('load');
     await Promise.all([
@@ -371,7 +607,7 @@ async function signInAdmin(viewport) {
     await t.page.waitForLoadState('load');
   } else if (at().startsWith('/account/login-mfa')) {
     if (!fs.existsSync(keyFile)) throw new Error(`admin needs a two-step code and ${keyFile} is missing (start the demo with --fresh)`);
-    await t.page.fill('input[name="Input.Code"]', totp(fs.readFileSync(keyFile, 'utf8').trim()));
+    await t.page.fill('input[name="Input.Code"]', await nextTwoStepCode(keyFile));
     await Promise.all([
       t.page.waitForURL((u) => !u.pathname.toLowerCase().startsWith('/account/'), { timeout: 10000 }),
       t.page.click('button:has-text("Verify")'),
@@ -432,6 +668,115 @@ async function showLockScreen(page) {
       },
     });
   });
+}
+
+// Two records with one number, for `sharedNumbers` entries: the server has refused a second use since the list was made.
+const SHARED_NUMBERS = '**/api/v1/record-numbers/duplicates*';
+async function showSharedNumbers(page) {
+  const record = (n, number, on, status) => ({ id: `00000000-0000-4000-8000-0000000${n}`, recordNumber: n, number, on, status });
+  await page.route(SHARED_NUMBERS, (route) => route.fulfill({
+    json: {
+      items: [
+        { recordType: 'Arrest', recordCount: 2, records: [record(10000, '26-A0012', '2026-07-14', 'Closed'), record(10001, '26-a0012', '2026-07-15', 'Open')] },
+        { recordType: 'Citation', recordCount: 1202, records: [record(10002, 'NONE', '2026-07-14', 'Issued'), record(10003, 'NONE', null, 'Draft')] },
+      ],
+      pageNumber: 1, pageSize: 50, totalCount: 2,
+    },
+  }));
+}
+
+// Every change of an account refused until the password is given again (401 `reauthentication-required`), for `asksPassword` entries.
+const USER_ROUTES = '**/api/v1/users/**';
+async function askForPassword(page) {
+  await page.route(USER_ROUTES, (route) => (route.request().method() === 'GET' ? route.fallback() : route.fulfill({
+    status: 401,
+    contentType: 'application/problem+json',
+    json: { status: 401, code: 'reauthentication-required', title: 'Password needed', detail: 'Enter your password again to make this change.' },
+  })));
+}
+
+// A region administrator's page (roadmap 3.11 PR 6), for `regionAdmin` entries: the permission the server gives none of the
+// demo's accounts, and the region's settings, picklists and narrative templates as the server sends them. Nothing is saved.
+const REGION_ROUTES = ['**/api/v1/auth/me', '**/api/v1/region/settings', '**/api/v1/region/settings/*/preview',
+  '**/api/v1/region/picklists', '**/api/v1/region/picklists/BookingFacility', '**/api/v1/region/picklists/*/preview',
+  '**/api/v1/region/narrative-templates'];
+async function actAsRegionAdmin(page) {
+  const { settings, preview } = require('./region-settings.json');
+  const picklists = require('./region-picklists.json');
+  await page.route(REGION_ROUTES[0], async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'jurisdiction.settings'] } });
+  });
+  await page.route(REGION_ROUTES[1], (route) => route.fulfill({ json: settings }));
+  await page.route(REGION_ROUTES[2], (route) => route.fulfill({ json: preview }));
+  await page.route(REGION_ROUTES[3], (route) => route.fulfill({ json: picklists.lists }));
+  await page.route(REGION_ROUTES[4], (route) => route.fulfill({ json: picklists.list }));
+  await page.route(REGION_ROUTES[5], (route) => route.fulfill({ json: picklists.preview }));
+  await page.route(REGION_ROUTES[6], (route) => route.fulfill({ json: require('./region-narrative-templates.json') }));
+}
+async function stopActingAsRegionAdmin(page) {
+  for (const url of REGION_ROUTES) await page.unroute(url);
+}
+
+// Both maintenance notices, for `notices` entries, answered here so that no other page of the crawl shows them, and the
+// permissions of Super's screens, which no account the crawl signs in with holds; with them, the former administrators who
+// left templates and who has tried the demo. Nothing is saved.
+const NOTICE_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/maintenance-notice', '**/api/v1/installation/maintenance-notice', '**/api/v1/installation/maintenance-notice/setting',
+  '**/api/v1/installation/former-administrators/narrative-templates', '**/api/v1/installation/demo-visits?*'];
+async function showNotices(page) {
+  const agency = { message: 'Our report room is closed for painting on Friday.', atUtc: '2099-01-09T15:00:00Z' };
+  const installation = { message: 'A new version is installed tonight. Save your work before then: pages reload and typing is lost.', atUtc: '2099-01-10T04:00:00Z' };
+  await page.route(NOTICE_ROUTES[0], async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'super.jurisdictions', 'super.audit-read'] } });
+  });
+  await page.route(NOTICE_ROUTES[1], (route) => route.fulfill({ json: agency }));
+  await page.route(NOTICE_ROUTES[2], (route) => route.fulfill({ json: installation }));
+  await page.route(NOTICE_ROUTES[3], (route) => route.fulfill({
+    json: { ...installation, setAtUtc: '2026-12-22T15:30:00Z', setBy: 'Sam Super', version: '00000000-0000-0000-0000-000000000001' },
+  }));
+  await page.route(NOTICE_ROUTES[4], (route) => route.fulfill({
+    json: [{ userId: '00000000-0000-0000-0000-000000000002', name: 'Lee Marsh', email: 'lee.marsh@region.example', jurisdiction: 'Travis County', count: 3 }],
+  }));
+  const now = new Date().toISOString();
+  const place = { city: 'Plano', region: 'Texas', country: 'United States' };
+  await page.route(NOTICE_ROUTES[5], (route) => route.fulfill({
+    json: {
+      visits: {
+        items: [
+          { id: '00000000-0000-0000-0000-000000000003', startedUtc: now, lastActiveUtc: now, roles: 'Records clerk', address: null, city: null, region: null, country: null },
+          { id: '00000000-0000-0000-0000-000000000004', startedUtc: '2026-12-22T15:30:00Z', lastActiveUtc: '2026-12-22T16:12:00Z', roles: 'Supervisor, Patrol officer', address: '2001:db8:85a3::8a2e:370:7334', ...place },
+        ],
+        totalCount: 2, pageNumber: 1, pageSize: 50,
+      },
+      visitorsLastSevenDays: 2, automaticChecks: 12,
+    },
+  }));
+}
+async function stopShowingNotices(page) {
+  for (const url of NOTICE_ROUTES) await page.unroute(url);
+}
+
+// Records' check after approval, for `recordsCheck` entries: the setting the demo keeps off, the permission the crawl's
+// supervisor does not hold, and the lists and a report's check as the server sends them. Nothing is saved.
+const RECORDS_CHECK_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/settings', /\/api\/v1\/incidents\/records-check(\?|$)/,
+  /\/api\/v1\/incidents\/[0-9a-f-]{36}\/records-check$/, /\/api\/v1\/incidents\/records-check\/sent-back(\?|$)/];
+async function showRecordsCheck(page) {
+  const { toCheck, withOfficer, check } = require('./records-check.json');
+  const change = (to) => async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: to(await response.json()) });
+  };
+  await page.route(RECORDS_CHECK_ROUTES[0], change((me) => ({ ...me, permissions: [...me.permissions, 'incident.records-check'] })));
+  await page.route(RECORDS_CHECK_ROUTES[1], change((settings) => ({ ...settings, recordsReviewOn: true })));
+  await page.route(RECORDS_CHECK_ROUTES[2], (route) => route.fulfill({ json: /WithOfficer/i.test(route.request().url()) ? withOfficer : toCheck }));
+  await page.route(RECORDS_CHECK_ROUTES[3], (route) => route.fulfill({ json: check }));
+  await page.route(RECORDS_CHECK_ROUTES[4], (route) => route.fulfill({ json: withOfficer }));
+}
+async function stopShowingRecordsCheck(page) {
+  for (const url of RECORDS_CHECK_ROUTES) await page.unroute(url);
 }
 
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
@@ -683,7 +1028,8 @@ async function runAxe(page) {
     const everyEntry = vp.checks.includes('axe');
     if (!axe && !runs(vp, 'layout')) continue;
     for (const who of ['visitor', 'admin', 'anon']) {
-      const set = pages.filter((p) => (p.who || (p.admin ? 'admin' : 'visitor')) === who && (axe || isReact(p.route)));
+      const set = pages.filter((p) => (p.who || (p.admin ? 'admin' : 'visitor')) === who && (axe || isReact(p.route))
+        && (!p.profiles || p.profiles.includes(vp.name)));
       if (!set.length || (who === 'admin' && (!runAdmin || !everyEntry))) continue;
       let t;
       try {
@@ -704,6 +1050,11 @@ async function runAxe(page) {
             });
             continue;
           }
+          if (p.regionAdmin) await actAsRegionAdmin(t.page);
+          if (p.notices) await showNotices(t.page);
+          if (p.recordsCheck) await showRecordsCheck(t.page);
+          if (p.asksPassword) await askForPassword(t.page);
+          if (p.sharedNumbers) await showSharedNumbers(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
             // waitFor holds the check until the lock screen shows.
@@ -734,6 +1085,11 @@ async function runAxe(page) {
           }
           await recordState(t.page, p, vp, react, p.bothThemes || (!react && who !== 'anon' && !p.unthemed));
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS);
+          if (p.asksPassword) await t.page.unroute(USER_ROUTES);
+          if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS);
+          if (p.regionAdmin) await stopActingAsRegionAdmin(t.page);
+          if (p.notices) await stopShowingNotices(t.page);
+          if (p.recordsCheck) await stopShowingRecordsCheck(t.page);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
@@ -741,6 +1097,11 @@ async function runAxe(page) {
           }
         } catch (e) {
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS).catch(() => {});
+          if (p.asksPassword) await t.page.unroute(USER_ROUTES).catch(() => {});
+          if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS).catch(() => {});
+          if (p.regionAdmin) await stopActingAsRegionAdmin(t.page).catch(() => {});
+          if (p.notices) await stopShowingNotices(t.page).catch(() => {});
+          if (p.recordsCheck) await stopShowingRecordsCheck(t.page).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);
         }

@@ -1,9 +1,11 @@
 using Modules.Records.Application.Release.Pseudonyms;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Officers;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 
@@ -54,9 +56,9 @@ internal static class CaseDetailReader
 
         var incidentFacts = await db.Incidents.AsNoTracking()
             .Where(i => i.Id == source.IncidentId)
-            .Select(i => new { i.CreatedBy, i.ExceptionalClearance, i.ExceptionalClearanceDate })
+            .Select(i => new { i.ExceptionalClearance, i.ExceptionalClearanceDate })
             .FirstOrDefaultAsync(cancellationToken);
-        var reportedBy = (Guid?)incidentFacts?.CreatedBy;
+        var reportedBy = await ReportWriters.OfAsync(db, source.IncidentId, cancellationToken);
 
         var userIds = source.Assignments
             .SelectMany(a => new[] { a.FromUserId, a.ToUserId, (Guid?)a.ByUserId })
@@ -208,6 +210,9 @@ internal static class CaseDetailReader
         var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, source.AgencyId, cancellationToken);
         var offenses = await CaseListMapper.TopOffensesAsync(db, [source.IncidentId], cancellationToken);
 
+        var arrestTimes = await CaseArrestTimes.AsSeenAsync(
+            db, db.CaseReadModels.AsNoTracking().WhereVisibleTo(access).Where(c => c.Id == row.Id), cancellationToken);
+
         var (suggested, suggestionReasons) = Suggestions(hasArrest, hasCitation);
         CaseSolvabilityAssessmentDto ToAssessmentDto(Domain.Entities.CaseSolvabilityAssessment a) => new(
             a.Id, a.FactorCodes, screening.Weights.Score(a.FactorCodes), a.AssessedOnUtc, a.AssessedByUserId,
@@ -240,8 +245,7 @@ internal static class CaseDetailReader
         var summary = await ScreenPseudonyms.SummariesAsync(
             db, screens, [(source.IncidentId, row.IncidentSummary)], CaseReadModel.MaxSummaryLength, cancellationToken);
         return Screened(new CaseDetailDto(
-            CaseListMapper.ForReader(
-                CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId)), db.Access),
+            CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId), arrestTimes),
             source.DispositionReason,
             // Withheld, not "no arrest", from a reader who cannot read arrests (the rule book, after #248).
             access.CanReadArrests ? hasArrest : null,

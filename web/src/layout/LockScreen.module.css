@@ -63,21 +63,12 @@
 .who {
   margin: 0 0 var(--space-4);
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-300);
 }
 
 .text {
   margin: 0 0 var(--space-4);
-}
-
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.form .text {
-  margin: 0;
 }
 
 .actions {

@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
 
 /// <summary>
 /// Sends the prosecutor what the RMS holds on the case that they have not received in its present
-/// form: supplements and log entries written since, and items changed or struck since they were
+/// form: supplements and log entries written and files added since, and items changed or struck since they were
 /// sent. All of it goes: the duty to disclose covers everything, so there is no picking. The packet
 /// is stored as sent, with a new certification. For a filing the prosecutor has (filed or accepted);
 /// for the case's primary investigator, or a supervisor or admin. Returns the disclosure number.
@@ -30,7 +30,7 @@ public sealed class DiscloseToProsecutorValidator : AbstractValidator<DiscloseTo
     {
         RuleFor(x => x.FilingId).NotEmpty();
         RuleFor(x => x.Certified).Equal(true)
-            .WithMessage("Confirm that everything required to be disclosed is being given to the prosecutor.");
+            .WithMessage("Confirm the statement of what is given to the prosecutor.");
     }
 }
 
@@ -39,7 +39,8 @@ public sealed class DiscloseToProsecutorHandler(
     ITenantProvider tenantProvider,
     ICurrentUserContext currentUser,
     ICaseAssigneeDirectory directory,
-    IUserLookupService users) : IRequestHandler<DiscloseToProsecutorCommand, int>
+    IUserLookupService users,
+    IMugshotStorageService images) : IRequestHandler<DiscloseToProsecutorCommand, int>
 {
     public async Task<int> Handle(DiscloseToProsecutorCommand request, CancellationToken cancellationToken)
     {
@@ -50,15 +51,18 @@ public sealed class DiscloseToProsecutorHandler(
         await CaseVisibility.EnsureIncidentSeenAsync(db, caseRecord.IncidentId, "Disclosing to the prosecutor", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
-        var undisclosed = (await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken)).NotYetDisclosedTo(filing);
+        var onCase = await CaseDisclosableItems.ReadForAsync(db, images, caseRecord, filing, cancellationToken);
+        var undisclosed = onCase.NotYetDisclosedTo(filing);
         if (undisclosed.Count == 0)
-            throw new InvalidOperationException("The prosecutor already has everything on this case as it is now.");
+            throw new InvalidOperationException(onCase.LeftOut.HasUnread
+                ? "The prosecutor already has everything this filing sends that you can read, as it is now."
+                : "The prosecutor already has everything this filing sends, as it is now.");
 
         var now = DateTime.UtcNow;
         var disclosure = caseRecord.DiscloseToProsecutor(filing, request.Certified, undisclosed.Refs, userId, now);
 
         var packet = await FilingPacketBuilder.BuildAsync(
-            db, directory, users, currentUser, caseRecord, filing, disclosure, undisclosed, userId, now, cancellationToken);
+            db, directory, users, currentUser, caseRecord, filing, disclosure, undisclosed, onCase, userId, now, cancellationToken);
         db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), now));
 
         await CaseFilingSupport.SaveAsync(db, cancellationToken);

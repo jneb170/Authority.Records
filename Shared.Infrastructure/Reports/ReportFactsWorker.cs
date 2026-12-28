@@ -34,7 +34,7 @@ public sealed class ReportFactsWorkerOptions
 /// Builds the report facts in the background (roadmap 1.21, D34): the first fill of every agency, the maintenance refresh,
 /// and the records a save queued instead of building them (a name merge, a charge, a location, a setting every row
 /// follows). Each pass runs <see cref="ReportFactsWork"/> for every jurisdiction in a scope of its own, in system mode. It
-/// is not part of the read-model rebuild, which runs inside a user's request and empties the read models first.
+/// is not part of the read-model rebuild, which runs inside a user's request.
 /// Register it in one host only (the UI host), so two processes never work one queue at once.
 /// </summary>
 public sealed class ReportFactsWorker : BackgroundService

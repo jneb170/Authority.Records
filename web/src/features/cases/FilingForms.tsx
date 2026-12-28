@@ -3,7 +3,7 @@
 // certification, disclose what the prosecutor has not received, record the prosecutor's decision and number, discard a
 // draft and refile a returned filing. The server decides each (who may, what the agency's checklist mode requires, the
 // statutory statement printed on the packet) and its refusal is shown as it words it.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -28,6 +28,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { claimFocus } from '../../layout/focusHeading';
 import { toLocalInput, utcInstant } from '../../time/zonedTime';
+import { arrestCustodyQuery, type ArrestCustodyRecord } from '../arrests/api';
 import { filingRoutes, type CaseDetail, type CaseFiling, type CaseFilings } from './api';
 import {
   checklistAnswers,
@@ -39,6 +40,18 @@ import {
   type CodeLabel,
 } from './caseCodes';
 import { afterCaseChange, type StepContext } from './CaseSteps';
+import {
+  arrested,
+  arrestLabel,
+  canGoWith,
+  defendantOf,
+  defendantOptions,
+  defendantSent,
+  onlyKnownBy,
+  ownDefendant,
+  shownName,
+} from './filingDefendants';
+import { arrangeLeftOut, filesText, leftOutFor, neverSent, sentence, someoneElseDownloads } from './filingFiles';
 import { addDays } from './performedAt';
 import styles from './caseScreen.module.css';
 
@@ -47,10 +60,20 @@ export type FilingFormKind = 'start' | 'edit' | 'refile' | 'file' | 'disclose' |
 /**
  * The certification each filing and disclosure carries. It cites no statute: which law requires the statement, and
  * which defines the disclosure duty, depend on the agency's state, and the screen does not know them yet (API gap 2).
- * The packet the server prints carries the statement with the state's citations.
+ * The packet the server prints carries the statement with the state's citations, and the same exceptions: what no packet
+ * holds, and what of this filing stays behind, in the server's words. A later disclosure's statement is only of what is
+ * sent with it, so it has none (CaseDisclosableSet.SinceFiling: the printed one says "discovered or acquired after" the
+ * filing alone where that is true of every item).
  */
-export const certificationText =
-  "I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed is being given to the prosecutor.";
+export const certificationText = (
+  kind: 'file' | 'disclose',
+  { notSent, number }: Pick<CaseFiling, 'notSent' | 'number'>,
+) =>
+  kind === 'file'
+    ? "I have knowledge of this case and acknowledge that everything in the agency's possession that is required to be disclosed is being given to the prosecutor, " +
+      `except the following, which is not in this packet: ${[neverSent, ...notSent].join('; ')}.`
+    : 'I have knowledge of this case and acknowledge that what is sent with this disclosure was discovered, acquired or changed by the agency ' +
+      `after filing ${number}, or was not in an earlier disclosure, and is being given to the prosecutor.`;
 
 /** The offense's date in the agency's calendar, for the charges in effect then (as the classic form converts it). */
 export function offenseDate(detail: CaseDetail, zone: string): string | undefined {
@@ -123,6 +146,11 @@ const detailsFields: Record<string, FieldPath<DetailsValues>> = {
   prosecutorofficeid: 'office',
   charges: 'charges',
 };
+/** A checklist note is named by its place in the list sent (`Checklist[2].Note`), which is the form's own order. */
+function detailsField(serverName: string): FieldPath<DetailsValues> | undefined {
+  const note = /^checklist\[(\d+)\]\.note$/i.exec(serverName);
+  return note ? `checklist.${Number(note[1])}.note` : detailsFields[serverFieldKey(serverName)];
+}
 const actFields: Record<string, FieldPath<ActValues>> = {
   method: 'method',
   prosecutorcasenumber: 'caseNumber',
@@ -148,18 +176,23 @@ export function detailsValues(data: CaseFilings, filing: CaseFiling | undefined,
   if (!filing) {
     // A new filing starts from the likely defendant and their arrest, with its charges (CaseFilingsSection.StartNew).
     const likely = data.defendants?.find((d) => d.isLikelyDefendant);
-    const arrest = likely ? data.arrests?.find((a) => a.nameId === likely.nameId) : undefined;
+    // With nobody else likely, from an arrestee the user may not see by name, who is offered by their arrest only.
+    const arrest = data.arrests?.find((a) => (likely ? a.nameId === likely.nameId : a.nameWithheld));
     return {
-      defendant: likely?.nameId ?? '',
+      defendant: likely?.nameId ?? (arrest && arrested(arrest)) ?? '',
       arrest: arrest?.arrestId ?? '',
       custody: arrest ? 'InCustody' : 'AtLargeNoWarrant',
       office: data.offices.length === 1 ? (data.offices[0]?.id ?? '') : '',
-      charges: (arrest?.charges ?? []).map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: '1' })),
+      charges: (arrest?.charges ?? []).map((c) => ({
+        chargeId: c.chargeId,
+        label: chargeLabel(c),
+        counts: String(c.counts),
+      })),
       checklist: [],
     };
   }
   return {
-    defendant: filing.defendantNameId,
+    defendant: defendantOf(filing),
     arrest: filing.arrestId ?? '',
     custody: filing.custodyStatus,
     office: filing.prosecutorOfficeId,
@@ -168,6 +201,25 @@ export function detailsValues(data: CaseFilings, filing: CaseFiling | undefined,
       kind === 'edit'
         ? filing.checklist.map((c) => ({ itemCode: c.itemCode, label: c.label, answer: c.answer, note: c.note ?? '' }))
         : [],
+  };
+}
+
+/**
+ * What the arrest's custody record says of "Custody now" on a new filing (arrest to court PR 4): in custody while the agency
+ * holds the person. Released, or never held: the record does not say which of the rest it is (on bond, at large), so the
+ * question is left to be answered, with what the record does say. Undefined while nobody has said where they went.
+ */
+export function custodyFromArrest(
+  record: ArrestCustodyRecord,
+): { custody: string; says: string | undefined } | undefined {
+  if (record.atFiling) return { custody: record.atFiling, says: undefined };
+  const answer = record.answers.find((a) => a.code === record.answer);
+  if (!answer) return undefined;
+  // Only a person the agency held is let go later: for the rest, when it was is part of the answer.
+  const letGo = record.releasedAt && answer.fields.includes('release-method');
+  return {
+    custody: '',
+    says: `The arrest's custody record says: ${answer.label}${letGo ? ', then released' : ''}.`,
   };
 }
 
@@ -238,29 +290,50 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
   const chosen = useWatch({ control, name: 'charges' });
   const defendant = useWatch({ control, name: 'defendant' });
   const arrestId = useWatch({ control, name: 'arrest' });
+  // A new filing starts "Custody now" from the arrest's custody record, until the user answers it; a draft and a refile
+  // keep what they say. A record that cannot be read leaves the form as it was.
+  const custodyRecord = useQuery({ ...arrestCustodyQuery(arrestId), enabled: kind === 'start' && Boolean(arrestId) });
+  const recorded =
+    kind === 'start' && arrestId && custodyRecord.data ? custodyFromArrest(custodyRecord.data) : undefined;
+  const custodyAnswered = useRef(false);
+  const [ownStart] = useState(() => form.getValues('custody'));
+  const startCustody = recorded?.custody ?? ownStart;
+  useEffect(() => {
+    if (kind === 'start' && !custodyAnswered.current) setValue('custody', startCustody);
+  }, [kind, startCustody, setValue]);
   // Asks before leaving, but not while sending; counts as unsaved until saved, sending included (classic B0, D17).
   const asks = formState.isDirty && !sending;
   const guard = useUnsavedGuard(formState.isDirty, { shouldBlock: () => asks, beforeUnload: () => asks });
   // The arrests of the chosen defendant, and those of no one on the list (CaseFilingsSection.DetailsForm).
-  const arrests = data.arrests?.filter((a) => !a.nameId || !defendant || a.nameId === defendant);
+  const arrests = data.arrests?.filter((a) => canGoWith(a, defendant, filing, kind === 'edit'));
+  const defendants = defendantOptions(data, filing, kind === 'edit');
 
-  const chooseDefendant = (nameId: string) => {
-    setValue('defendant', nameId, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+  const chooseDefendant = (chosenDefendant: string) => {
+    const known = onlyKnownBy(chosenDefendant);
+    if (known) {
+      chooseArrest(known);
+      return;
+    }
+    setValue('defendant', chosenDefendant, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     // An arrest of someone else no longer fits (CaseFilingsSection.DefendantChanged).
     const arrest = data.arrests?.find((a) => a.arrestId === form.getValues('arrest'));
-    if (arrest?.nameId && arrest.nameId !== nameId) setValue('arrest', '', { shouldDirty: true });
+    if (arrest && !canGoWith(arrest, chosenDefendant, filing, kind === 'edit'))
+      setValue('arrest', '', { shouldDirty: true });
   };
   const chooseArrest = (id: string) => {
     setValue('arrest', id, { shouldDirty: true });
     // Choosing an arrest names its arrestee and, when no charge is listed yet, starts from its charges.
     const arrest = data.arrests?.find((a) => a.arrestId === id);
     if (!arrest) return;
-    if (arrest.nameId)
-      setValue('defendant', arrest.nameId, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    const person = arrested(arrest);
+    // The filing's own defendant, not shown by name, stays with an arrest that can be theirs.
+    const stays =
+      form.getValues('defendant') === ownDefendant && canGoWith(arrest, ownDefendant, filing, kind === 'edit');
+    if (person && !stays) setValue('defendant', person, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     if (form.getValues('charges').length === 0 && arrest.charges.length > 0)
       setValue(
         'charges',
-        arrest.charges.map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: '1' })),
+        arrest.charges.map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: String(c.counts) })),
         { shouldDirty: true },
       );
   };
@@ -270,7 +343,7 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
     setUnplaced([]);
     setSending(true);
     const body = {
-      defendantNameId: v.defendant,
+      defendantNameId: defendantSent(v.defendant),
       arrestId: v.arrest || null,
       prosecutorOfficeId: v.office,
       custodyStatus: v.custody,
@@ -288,7 +361,7 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
       onDone(kind === 'edit' ? 'Draft saved.' : 'Filing started as a draft. Answer its checklist, then file it.');
     } catch (e) {
       setSending(false);
-      const placed = applyServerErrors(e, form, (name) => detailsFields[serverFieldKey(name)]);
+      const placed = applyServerErrors(e, form, detailsField);
       if (placed.handled) setUnplaced(placed.unplaced);
       else setProblem(e);
     }
@@ -328,14 +401,13 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
           label="Defendant"
           isRequired
           onChoose={chooseDefendant}
-          options={(data.defendants ?? []).map((d) => ({
-            id: d.nameId,
-            label: `${d.name}${d.dateOfBirth ? ` (${d.dateOfBirth})` : ''} – ${d.roles}`,
-          }))}
+          options={defendants}
           description={
-            data.defendants?.length === 0
-              ? "Add the suspect to the incident's people, or link the arrest, to name the defendant."
-              : undefined
+            kind === 'edit' && filing?.nameWithheld
+              ? 'This person is a victim who has a pseudonym. Only a user who may see their name can choose another defendant.'
+              : data.defendants && defendants.length === 0
+                ? "Add the suspect to the incident's people, or link the arrest, to name the defendant."
+                : undefined
           }
         />
         {/* Null for a reader who cannot read arrests: no field, never an empty one. */}
@@ -344,15 +416,16 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
             id={fieldId(formId, 'arrest')}
             label="Arrest (optional)"
             options={[
-              { id: '', label: 'None' },
+              // Someone known only by their arrest is named by it, so it stays.
+              ...(onlyKnownBy(defendant) ? [] : [{ id: '', label: 'None' }]),
               ...arrests.map((a) => ({
                 id: a.arrestId,
-                label: `${a.arrestNum || `#${a.recordNumber}`}${a.name ? ` – ${a.name}` : ''}`,
+                label: `${arrestLabel(a)}${a.name ? ` – ${shownName(a.name, a.pseudonym, a.nameWithheld)}` : ''}`,
               })),
             ]}
             selectedKey={arrestId}
             onSelectionChange={chooseArrest}
-            description="Choosing one names its arrestee and, with no charge listed yet, starts from its charges."
+            help="Choosing one names its arrestee and, with no charge listed yet, starts from its charges."
           />
         )}
         <Choice
@@ -362,6 +435,11 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
           label="Custody now"
           isRequired
           options={custodyStatuses.map(toOption)}
+          onChoose={(custody) => {
+            custodyAnswered.current = true;
+            setValue('custody', custody, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+          }}
+          description={recorded?.says}
         />
         <Choice
           formId={formId}
@@ -570,8 +648,8 @@ function ActFormBody({
     caseNumber: `Prosecutor's number, filing ${filing.number}`,
   }[kind as 'file' | 'disclose' | 'decide' | 'caseNumber'];
   const lead = {
-    file: `Sends the packet: the cover sheet, the charges, the people on the report, ${data.disclosableCount} ${data.disclosableCount === 1 ? 'narrative or log entry' : 'narratives and log entries'} (struck entries included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
-    disclose: `Sends the ${filing.undisclosed.length} ${filing.undisclosed.length === 1 ? 'item' : 'items'} not yet disclosed as disclosure ${filing.disclosures.length + 1}. Everything not yet disclosed goes; nothing is held back.`,
+    file: `Sends the packet: the cover sheet, the charges, the people on the report, ${filing.disclosableCount} ${filing.disclosableCount === 1 ? 'narrative, log entry or file' : 'narratives, log entries, files, arrests and citations'} (struck entries, and the narratives, files and booking photos of the report's arrests, citations and property, included), the checklist and your disclosure statement. The case moves to Pending: prosecution.`,
+    disclose: `Sends the ${filing.undisclosed.length} ${filing.undisclosed.length === 1 ? 'item' : 'items'} not yet disclosed as disclosure ${filing.disclosures.length + 1}. Everything on the case, its report and the report's arrests, citations and property not yet disclosed goes, but for what is named below.`,
     decide: 'What the prosecutor decided. A return can become a task for the investigator.',
     caseNumber: "The prosecutor's own case or cause number for this filing. Leave it empty to clear it.",
   }[kind as 'file' | 'disclose' | 'decide' | 'caseNumber'];
@@ -607,6 +685,27 @@ function ActFormBody({
           {blocked
             ? 'Your agency requires every item to be answered first: edit the draft.'
             : 'The packet will list them as not answered.'}
+        </StatusMessage>
+      )}
+      {(kind === 'file' || kind === 'disclose') && filing.withheldFileCount > 0 && (
+        <StatusMessage
+          kind="warning"
+          title={`${filesText(filing.withheldFileCount)} on this case may name a protected victim`}
+        >
+          {kind === 'file'
+            ? `${filing.withheldFileCount === 1 ? 'It goes' : 'They go'} to the prosecutor like the rest`
+            : 'What the prosecutor has not had goes like the rest'}
+          , and your copy of the packet leaves {filing.withheldFileCount === 1 ? 'it' : 'them'} out.{' '}
+          {someoneElseDownloads}
+        </StatusMessage>
+      )}
+      {(kind === 'file' || kind === 'disclose') && (
+        <StatusMessage
+          kind={filing.notSent.length > 0 ? 'warning' : 'info'}
+          title={filing.notSent.length > 0 ? 'Not everything goes with the packet' : 'What the packet does not hold'}
+        >
+          {sentence([...leftOutFor(filing.notSent), neverSent].join('; '))}. The cover tells the prosecutor to ask for
+          it, and you do not certify that it was given. {arrangeLeftOut}
         </StatusMessage>
       )}
       <Form id={`${formId}-form`} label={title} onSubmit={(e) => void submit(e)} className={styles.stepForm}>
@@ -683,7 +782,9 @@ function ActFormBody({
             )}
           </>
         )}
-        {(kind === 'file' || kind === 'disclose') && <Certification formId={formId} control={control} />}
+        {(kind === 'file' || kind === 'disclose') && (
+          <Certification formId={formId} control={control} kind={kind} filing={filing} />
+        )}
         {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${submitLabel.toLowerCase()}`} />}
         <div className={styles.stepButtons}>
           <Button id={`${formId}-submit`} type="submit" variant="primary" isPending={sending} isDisabled={blocked}>
@@ -781,7 +882,17 @@ function Choice<T extends Record<string, unknown>>({
   );
 }
 
-function Certification({ formId, control }: { formId: string; control: Control<ActValues> }) {
+function Certification({
+  formId,
+  control,
+  kind,
+  filing,
+}: {
+  formId: string;
+  control: Control<ActValues>;
+  kind: 'file' | 'disclose';
+  filing: Pick<CaseFiling, 'notSent' | 'number'>;
+}) {
   const { field, fieldState } = useController({ name: 'certified', control });
   return (
     <div className={styles.certification}>
@@ -791,7 +902,7 @@ function Certification({ formId, control }: { formId: string; control: Control<A
         onChange={field.onChange}
         isRequired
         error={fieldState.error?.message}
-        label={certificationText}
+        label={certificationText(kind, filing)}
       />
     </div>
   );

@@ -2,6 +2,7 @@ using Modules.Records.Application.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Arrests;
@@ -26,6 +27,7 @@ internal static class ArrestNameSnapshotBuilder
             name.MiddleName,
             name.SexId,
             name.RaceId,
+            name.EthnicityId,
             name.DateOfBirth,
             name.DriversLicenseNumber,
             name.DriversLicenseStateId,
@@ -70,6 +72,7 @@ internal static class ArrestNameSnapshotBuilder
             input.MiddleName,
             input.SexId,
             input.RaceId,
+            input.EthnicityId,
             input.DateOfBirth,
             input.DriversLicenseNumber,
             input.DriversLicenseStateId,
@@ -114,6 +117,7 @@ internal static class ArrestNameSnapshotBuilder
             name.MiddleName,
             name.SexId,
             name.RaceId,
+            name.EthnicityId,
             name.DateOfBirth,
             name.DriversLicenseNumber,
             name.DriversLicenseStateId,
@@ -184,6 +188,7 @@ internal static class ArrestNameSnapshotBuilder
             input.MiddleName,
             input.SexId,
             input.RaceId,
+            input.EthnicityId,
             input.DateOfBirth,
             input.DriversLicenseNumber,
             input.DriversLicenseStateId,
@@ -248,7 +253,8 @@ internal static class ArrestNameSnapshotBuilder
             ? new NameSnapshotAddressDto(snapshot.SecondaryLocationId, snapshot.SecondaryLocationRecordNumber, snapshot.SecondaryLocationAddress)
             : null,
         snapshot.LastCopiedAtUtc,
-        snapshot.LastCopiedByUserId);
+        snapshot.LastCopiedByUserId,
+        snapshot.EthnicityId);
 
-    private static string? FormatLocationAddress(Location? location) => LocationAddressText.Format(location);
+    private static string? FormatLocationAddress(Location? location) => LocationAddressText.Format(location, PlaceWords.AsRecorded);
 }

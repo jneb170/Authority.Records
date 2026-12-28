@@ -102,24 +102,99 @@ test('a signed-out visit to the site root signs in and lands on the React home',
   noErrors();
 });
 
-test("an administration page's classic menu goes to the React home and lists", async ({ page }) => {
-  // The administration pages are the last classic pages (the arrest page, the last record page, went in B11b). Their
-  // menu's Home and brand link to the root, which Blazor's router has no page for and so loads from the server (the
-  // redirect); its record entries are plain links to the React lists. Clicked once the circuit is live (the filter
-  // card folds), as a user would.
+test('an administration page the host serves shows the same menu, whose links open the React screens', async ({
+  page,
+}) => {
+  // The administration pages are the last classic pages (the arrest page, the last record page, went in B11b). They draw
+  // the app's own menu (Shared/menu.json): the same entries in the same order, with the page's own in view. Clicked once the circuit
+  // is live (the filter card folds), as a user would.
   const noErrors = watchForErrors(page);
   await signInAsAdmin(page);
-  for (const link of ['a.nav-link[title="Home"]', 'a.sidebar-brand', 'a[href="/app/incidents"]']) {
+  const menu = page.getByRole('navigation', { name: 'Primary' });
+  const entries = () => menu.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
+  await page.goto('/app/admin/roles');
+  await expect(menu.getByRole('link', { name: 'Roles', exact: true })).toHaveAttribute('aria-current', 'page');
+  // Administration starts folded, with the page's own entry alone; once opened it stays so, on the host's pages too.
+  const administration = menu.getByRole('button', { name: /^Administration/ });
+  await expect(administration).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu.getByRole('link', { name: 'Logs', exact: true })).toHaveCount(0);
+  await administration.click();
+  // The one entry that waits for an answer: whether this is a demo.
+  await expect(menu.getByRole('link', { name: 'Added fields', exact: true })).toBeVisible();
+  const ofTheApp = await entries();
+  const logs = menu.getByRole('link', { name: 'Logs', exact: true });
+  await expect(logs).not.toBeInViewport();
+
+  await logs.click();
+  await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
+  await expect(logs).toHaveAttribute('aria-current', 'page');
+  // Asked again until it holds: the circuit draws the menu afresh once it starts.
+  await expect.poll(entries).toEqual(ofTheApp);
+  await expect(logs).toBeInViewport({ ratio: 1 });
+
+  // Folded there, it keeps the page's own entry, and stays folded after the page is loaded again.
+  await administration.click();
+  await expect(administration).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu.getByRole('link', { name: 'Roles', exact: true })).toBeHidden();
+  await page.reload();
+  await expect(administration).toHaveAttribute('aria-expanded', 'false');
+  await expect(logs).toBeVisible();
+
+  for (const name of ['Home', 'Incidents']) {
     await page.goto('/admin/logs');
-    await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
     await expect(async () => {
       await page.locator('.list-filter-card-header').click();
       await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeHidden({ timeout: 2000 });
     }).toPass({ timeout: 20000 });
-    await page.locator(link).first().click();
-    await expect(page).toHaveURL(link.includes('incidents') ? /\/app\/incidents$/ : /\/app\/$/);
+    await menu.getByRole('link', { name, exact: true }).click();
+    await expect(page).toHaveURL(name === 'Incidents' ? /\/app\/incidents$/ : /\/app\/$/);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   }
+  noErrors();
+});
+
+test('at phone width the menu of a page the host serves is a drawer, closed by Escape, its button or a link', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/admin/name-index-settings');
+  const open = page.getByRole('button', { name: 'Menu', exact: true });
+  const drawer = page.getByRole('dialog', { name: 'Menu' });
+  const close = drawer.getByRole('button', { name: 'Close menu' });
+  await expect(async () => {
+    await open.click({ timeout: 1000 });
+    await expect(close).toBeFocused({ timeout: 1000 });
+  }).toPass({ timeout: 20000 });
+  // The page behind is out of reach until it is closed.
+  await expect(page.locator('.content-shell')).toHaveAttribute('inert', '');
+  await expect(page.locator('.skip-link')).toHaveAttribute('inert', '');
+  await drawer.getByRole('button', { name: /^Administration/ }).click();
+  // A tap on a heading keeps the focus inside, so Escape still closes it.
+  await drawer.getByRole('heading', { name: 'People and access' }).click();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(open).toBeFocused();
+
+  // The header keeps the agency's name readable: the user's own password and second factor are in the drawer.
+  await expect(page.getByRole('link', { name: 'Two-step sign-in' })).toBeHidden();
+  await open.click();
+  await expect(drawer.getByRole('link', { name: 'Two-step sign-in' })).toBeVisible();
+  await close.click();
+  await expect(open).toBeFocused();
+
+  // Made wider with the drawer open, the page has its menu beside it and can be used.
+  await open.click();
+  await expect(close).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('.content-shell')).not.toHaveAttribute('inert');
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await open.click();
+  await drawer.getByRole('link', { name: 'Nicknames', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Nicknames' })).toBeVisible();
+  await expect(drawer).toBeHidden();
   noErrors();
 });
 
@@ -170,7 +245,7 @@ test('a Super user lands on the jurisdictions page from either sign-in and from 
   await fresh.getByRole('textbox', { name: /Email/ }).fill(superAccount.email);
   await fresh.getByLabel(/Password/).fill(superAccount.password);
   await fresh.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await fresh.getByRole('textbox', { name: /Authentication code/ }).fill(twoStepCodeOf(superAccount.email));
+  await fresh.getByRole('textbox', { name: /Authentication code/ }).fill(await twoStepCodeOf(superAccount.email));
   await fresh.getByRole('button', { name: 'Continue' }).click();
   await expect(fresh).toHaveURL(/\/super\/jurisdictions$/);
   await expect(fresh.getByRole('heading', { name: 'Jurisdictions' })).toBeVisible();
@@ -200,7 +275,9 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   // for the evidence audits of roadmap 1.11), the menu's first entry an Auditor holds.
   await expect(auditor).toHaveURL(/\/app\/evidence$/);
   await expect(auditor.getByRole('heading', { level: 1, name: 'Evidence' })).toBeVisible();
-  await auditor.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: /^Logs/ }).click();
+  const auditorMenu = auditor.getByRole('navigation', { name: 'Primary' });
+  await auditorMenu.getByRole('button', { name: /^Administration/ }).click();
+  await auditorMenu.getByRole('link', { name: /^Logs/ }).click();
   await expect(auditor).toHaveURL(/\/admin\/logs$/);
   await expect(auditor.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
   noErrors();
@@ -368,7 +445,10 @@ test('the classic location, case and name addresses land on their React screens,
   await page.goto(`/names/${name.recordNumber}?autoModify=true`);
   await expect(page).toHaveURL(new RegExp(`/app/names/${name.name.id}$`));
   await expect(
-    page.getByRole('heading', { level: 1, name: new RegExp(`^${name.name.lastOrBusinessName}`) }),
+    page.getByRole('heading', {
+      level: 1,
+      name: new RegExp(`^(Person|Organization) No\\. \\d+ ${name.name.lastOrBusinessName}`),
+    }),
   ).toBeVisible();
   // Read, not editing: Modify is offered.
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();

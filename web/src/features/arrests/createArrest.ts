@@ -6,14 +6,19 @@
 //     checks lock ownership only past Draft), so none is taken. The PUT replaces every field, so the rest comes from
 //     the POST's answer, which carries the number the agency generated for a blank one; the snapshot is left out
 //     (atTimeOfName null), so the server keeps the one it copied.
+//  3. Only when where the person went was answered, PUT the custody record, which is no part of the report and has a
+//     version of its own (arrest to court, D12). It is sent whether or not the second step went through.
 // The POST is never repeated: whatever happens after it, the arrest exists.
+import { yesNoValue } from '../../components/ChoiceField';
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import type { components } from '../../api/schema.gen';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
-import type { Arrest, UpdateArrestRequest } from './api';
+import type { Arrest, SaveArrestCustody, UpdateArrestRequest } from './api';
 import { AmbiguousChoice } from './arrestForm';
-import type { IncidentRef, StagedCharge } from './links';
+import { toChargeInputs, type ChargeLine } from './chargeLines';
+import { custodyAnswers, custodyLimits, juvenileCustodyAnswers } from './custodyForm';
+import type { IncidentRef } from './links';
 
 export type CreateArrestRequest = components['schemas']['CreateArrestRequest'];
 
@@ -37,6 +42,15 @@ export const newArrestSchema = (ctx: { zone: string; modes: TimeModes }) =>
       // A date and time (datetime-local), or only a date when the time is unknown.
       arrestedAt: z.string(),
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
+      /** From a motor vehicle stop (1.17, A5): 'yes', 'no' or '' while not answered. */
+      fromMotorVehicleStop: z.string(),
+      /**
+       * Where the person went (custodyAnswers, or a juvenile's), '' while not known, with the one thing it asks for: the jail
+       * or a juvenile's office or facility, one field whose list is the answer's, or the hospital, agency or school.
+       */
+      custodyAnswer: z.string(),
+      custodyFacilityId: z.string(),
+      custodyPlace: z.string().max(custodyLimits.place, `Must be ${custodyLimits.place} characters or fewer.`),
     })
     .superRefine((v, issue) => {
       const add = (path: 'arrestedAt' | 'arrestedAtChoice', message: string) =>
@@ -65,7 +79,7 @@ export interface NewArrestPicks {
   /** The primary incident first, when there is one. */
   primary: IncidentRef | undefined;
   others: IncidentRef[];
-  charges: StagedCharge[];
+  charges: ChargeLine[];
 }
 
 export const newArrestLabels: Record<keyof NewArrestValues, string> = {
@@ -76,6 +90,10 @@ export const newArrestLabels: Record<keyof NewArrestValues, string> = {
   timeUnknown: 'Time unknown',
   arrestedAt: 'Arrested at',
   arrestedAtChoice: 'Which time',
+  fromMotorVehicleStop: 'From a motor vehicle stop',
+  custodyAnswer: 'Where the person went',
+  custodyFacilityId: 'Jail',
+  custodyPlace: 'Hospital or agency',
 };
 
 /** CreateArrestCommandValidator's and SaveArrestPageCommandValidator's names, lower-cased last segment. */
@@ -86,6 +104,7 @@ export const newArrestServerFields: Record<string, keyof NewArrestValues> = {
   locationid: 'locationId',
   arrestedat: 'arrestedAt',
   arrestedatchoice: 'arrestedAtChoice',
+  frommotorvehiclestop: 'fromMotorVehicleStop',
 };
 
 /** The form's starting values: now, on the agency's clock. */
@@ -97,6 +116,10 @@ export const newArrestDefaults = (zone: string, now = Date.now()): NewArrestValu
   timeUnknown: false,
   arrestedAt: toLocalInput(now, zone),
   arrestedAtChoice: undefined,
+  fromMotorVehicleStop: '',
+  custodyAnswer: '',
+  custodyFacilityId: '',
+  custodyPlace: '',
 });
 
 /**
@@ -111,6 +134,7 @@ export const nextArrestDefaults = (zone: string, previous: NewArrestValues, now 
   timeUnknown: previous.timeUnknown,
   arrestedAt: previous.arrestedAt,
   arrestedAtChoice: previous.arrestedAtChoice,
+  fromMotorVehicleStop: previous.fromMotorVehicleStop,
 });
 
 /** The user's answer for a repeated hour, sent only when the agency asks (otherwise its setting applies). */
@@ -139,6 +163,7 @@ export function toCreateRequest(
     incidentRecordNumbers: incidents.map((i) => i.recordNumber),
     primaryIncidentId: picks.primary?.id ?? null,
     locationId: v.locationId || null,
+    fromMotorVehicleStop: yesNoValue(v.fromMotorVehicleStop),
   } satisfies CreateArrestRequest;
 }
 
@@ -164,36 +189,108 @@ export function toFollowUpRequest(
     primaryIncidentId: created.primaryIncidentId ?? null,
     incidentIdsToAdd: [],
     incidentIdsToRemove: [],
-    chargeIdsToAdd: picks.charges.map((c) => c.id),
+    chargeIdsToAdd: [],
     chargeIdsToRemove: [],
     atTimeOfName: null,
     expectedVersion: created.version ?? null,
     // API 1.25 PR 8: null keeps the flag the create set (the time is sent back as created), and nothing is copied
-    // afresh from the name. The create itself now takes arrestTypeId and chargeIds, which can replace this follow-up.
+    // afresh from the name. The create itself takes arrestTypeId and charges too, which can replace this follow-up.
     arrestedAtTimeUnknown: null,
     refreshAtTimeOfName: false,
     // Post-MVP item 1: null keeps the officers the create named (the creator as arresting officer).
     officers: null,
+    // Null keeps the answer the create took.
+    fromMotorVehicleStop: null,
+    // The whole list, in the order entered (arrest to court, D2); none entered leaves the new arrest without any.
+    charges: picks.charges.length > 0 ? toChargeInputs(picks.charges) : null,
   } satisfies Required<UpdateArrestRequest>;
 }
 
+/** What the answer chosen asks for here: the same for a juvenile as for an adult, where both have it. */
+export const custodyAsks = (answer: string) =>
+  [...custodyAnswers, ...juvenileCustodyAnswers].find((a) => a.code === answer)?.asks;
+
+/** The one thing asked under the answer, by the field of the record it belongs to; '' for the rest. */
+export function custodyDetails(v: NewArrestValues) {
+  const asks = custodyAsks(v.custodyAnswer);
+  const item = (kind: typeof asks) => (asks === kind ? v.custodyFacilityId : '');
+  return {
+    facilityId: item('facility'),
+    processingOfficeId: item('processingOffice'),
+    juvenileFacilityId: item('juvenileFacility'),
+    placeName: asks === 'place' ? v.custodyPlace.trim() : '',
+  };
+}
+
+/** The third step's PUT: where the person went, and the one thing asked under that answer here; nothing when not answered. */
+export function toCustodyRequest(v: NewArrestValues, zone: string): SaveArrestCustody | undefined {
+  if (!v.custodyAnswer) return undefined;
+  const { facilityId, processingOfficeId, juvenileFacilityId, placeName } = custodyDetails(v);
+  return {
+    expectedVersion: null,
+    answer: v.custodyAnswer,
+    facilityId: facilityId || null,
+    placeName: placeName || null,
+    affidavitWritten: false,
+    entryTimeZoneId: zone,
+    juvenile:
+      processingOfficeId || juvenileFacilityId
+        ? { processingOfficeId: processingOfficeId || null, facilityId: juvenileFacilityId || null }
+        : null,
+  };
+}
+
+/**
+ * Whole years between two dates ("2026-11-20"); negative for a day before the birth. One born on February 29 has their
+ * birthday on the 28th in other years, as PersonAge counts it.
+ */
+function ageOn(birth: string, on: string): number {
+  const year = Number(on.slice(0, 4));
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const birthday = birth.slice(5, 10) === '02-29' && !leap ? '02-28' : birth.slice(5, 10);
+  const years = year - Number(birth.slice(0, 4));
+  return on.slice(5, 10) < birthday ? years - 1 : years;
+}
+
+/** From this age a person is held as an adult whatever their age at the offense (JuvenileRule.HeldAsAdultFrom). */
+const heldAsAdultFrom = 18;
+
+/**
+ * Whether the person is taken into custody as a juvenile by what is entered so far, so that a juvenile's answers are
+ * offered: a child for the earliest of the dates, and not grown up since. As JuvenileRule.IsInCustodyAsOne has it, but the
+ * server decides, by every date on file: an answer it refuses is asked again on the arrest.
+ */
+export function isJuvenileArrest(
+  dateOfBirth: string | null | undefined,
+  arrestedOn: string | undefined,
+  offenseDates: readonly string[],
+  underAge: number,
+): boolean {
+  if (!dateOfBirth || !arrestedOn) return false;
+  const earliest = [arrestedOn, ...offenseDates.filter(Boolean)].reduce((a, b) => (b < a ? b : a));
+  return (
+    ageOn(dateOfBirth, earliest) < underAge && ageOn(dateOfBirth, arrestedOn) < Math.max(heldAsAdultFrom, underAge)
+  );
+}
+
 export type CreateOutcome =
-  /** Created, and everything entered was saved. */
-  | { kind: 'created'; arrest: Arrest }
+  /** Created, and the type and charges entered were saved; `custodyProblem` when where the person went was not. */
+  | { kind: 'created'; arrest: Arrest; custodyProblem?: unknown }
   /** Created, but the follow-up save failed: the arrest exists; the type and charges are not saved yet. */
-  | { kind: 'partly-saved'; arrest: Arrest; problem: unknown }
+  | { kind: 'partly-saved'; arrest: Arrest; problem: unknown; custodyProblem?: unknown }
   /** Created, but the role may not read arrests: only the record number is known, and nothing more can be saved. */
   | { kind: 'no-id'; recordNumber: number };
 
 export interface CreateApi {
   create: (body: CreateArrestRequest) => Promise<Arrest | { recordNumber: number }>;
   save: (id: string, body: UpdateArrestRequest) => Promise<Arrest | undefined>;
+  saveCustody: (id: string, body: SaveArrestCustody) => Promise<unknown>;
 }
 
 const isArrest = (r: Arrest | { recordNumber: number }): r is Arrest => 'id' in r && typeof r.id === 'string';
 
 /**
- * Creates the arrest, then saves the type and charges when they were entered. A failed create throws (nothing was
+ * Creates the arrest, then saves the type and charges, and where the person went, when they were entered. A failed create throws (nothing was
  * created, or the caller cannot tell); anything after it is an outcome, never a throw, so the caller never creates
  * twice.
  */
@@ -206,13 +303,22 @@ export async function createArrest(
 ): Promise<CreateOutcome> {
   const created = await api.create(toCreateRequest(v, picks, zone, modes));
   if (!isArrest(created)) return { kind: 'no-id', recordNumber: created.recordNumber };
-  if (!needsFollowUpSave(v, picks)) return { kind: 'created', arrest: created };
-  try {
-    const saved = await api.save(created.id, toFollowUpRequest(v, picks, created, zone));
-    return { kind: 'created', arrest: saved ?? created };
-  } catch (problem) {
-    return { kind: 'partly-saved', arrest: created, problem };
-  }
+  let outcome: Exclude<CreateOutcome, { kind: 'no-id' }> = { kind: 'created', arrest: created };
+  if (needsFollowUpSave(v, picks))
+    try {
+      const saved = await api.save(created.id, toFollowUpRequest(v, picks, created, zone));
+      outcome = { kind: 'created', arrest: saved ?? created };
+    } catch (problem) {
+      outcome = { kind: 'partly-saved', arrest: created, problem };
+    }
+  const custody = toCustodyRequest(v, zone);
+  if (custody)
+    try {
+      await api.saveCustody(created.id, custody);
+    } catch (custodyProblem) {
+      outcome = { ...outcome, custodyProblem };
+    }
+  return outcome;
 }
 
 /** The incidents asked for that the create did not link (not found in the agency), by their labels. */

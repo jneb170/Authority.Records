@@ -17,10 +17,10 @@ namespace Modules.Records.Application.Tests.Audit;
 /// </summary>
 public sealed class OpensRecordCoverageTests
 {
-    /// <summary>The answers that are a restrictable record whole: an incident, an arrest, a citation, a case.</summary>
+    /// <summary>The answers that are a restrictable record whole: an incident, an arrest, a citation, a field contact, a case.</summary>
     private static readonly IReadOnlySet<string> WholeRecords = new HashSet<string>(StringComparer.Ordinal)
     {
-        "IncidentDto", "ArrestDto", "CitationDto", "CaseDetailDto",
+        "IncidentDto", "ArrestDto", "CitationDto", "FieldContactDto", "CaseDetailDto",
     };
 
     private static Type? ResponseType(Type request) => request.GetInterfaces()
@@ -36,10 +36,10 @@ public sealed class OpensRecordCoverageTests
             .ToList();
 
         // The opens by id and by number of each type, and the case's two: the discovery found them.
-        Assert.True(views.Count >= 8, $"Found only {views.Count} views of a whole record.");
+        Assert.True(views.Count >= 10, $"Found only {views.Count} views of a whole record.");
         var unmarked = views.Where(t => !AuditRequestRule.For(t).OpensRecord).Select(t => t.Name).ToList();
         Assert.True(unmarked.Count == 0,
-            "A view answering with a whole incident, arrest, citation or case opens it: mark it "
+            "A view answering with a whole incident, arrest, citation, field contact or case opens it: mark it "
             + "[Audited(AuditKind.View, ..., OpensRecord = true)] so an open of a restricted one is recorded (1.3, D22): "
             + string.Join(", ", unmarked));
     }
@@ -62,15 +62,18 @@ public sealed class OpensRecordCoverageTests
             Assert.False(AuditRequestRule.For(Assert.Single(all, t => t.Name == name)).OpensRecord, name);
 
         // Every marked view answers with a whole record, is a print or export, or is one of the hand-marked views.
-        // The release workbench (1.19) and a file's content view (roadmap 1.8, D24: the record's content leaving the screen).
-        var handMarked = new HashSet<string>(StringComparer.Ordinal) { "GetReleaseCopyQuery", "GetAttachmentContentQuery" };
+        // The release workbench (1.19), a file's content view (roadmap 1.8, D24: the record's content leaving the screen), and a name
+        // record, which carries no restriction but the mark of one held for a court order (roadmap 1.20, D29). What a message to another
+        // system said (roadmap 1G.0, PR 12b) is the record as it left.
+        var handMarked = new HashSet<string>(StringComparer.Ordinal)
+            { "GetReleaseCopyQuery", "GetAttachmentContentQuery", "GetNameByIdQuery", "GetNameByRecordNumberQuery", "GetInterfaceSentContentQuery" };
         var marked = all.Where(t => t.GetCustomAttribute<AuditedAttribute>(inherit: false)?.Kind == AuditKind.View)
             .Where(t => AuditRequestRule.For(t).OpensRecord)
             .Where(t => !(ResponseType(t) is { } r && WholeRecords.Contains(r.Name)) && !handMarked.Contains(t.Name))
             .Select(t => t.Name)
             .ToList();
         Assert.True(marked.Count == 0,
-            "Only a view of a whole incident, arrest, citation or case (or a hand-marked one) opens a record (D28); review views "
+            "Only a view of a whole incident, arrest, citation, field contact or case (or a hand-marked one) opens a record (D28); review views "
             + "and part lists are not opens: " + string.Join(", ", marked));
     }
 
@@ -86,6 +89,10 @@ public sealed class OpensRecordCoverageTests
     [InlineData("GetReleaseCopyQuery")]
     [InlineData("GetAttachmentContentQuery")]
     [InlineData("DownloadAttachmentCommand")]
+    [InlineData("GetInterfaceSentContentQuery")]
+    [InlineData("GetNameByIdQuery")]
+    [InlineData("GetNameByRecordNumberQuery")]
+    [InlineData("PrintNameReportCommand")]
     public void The_opens_of_each_record_are_marked(string requestName)
     {
         var request = Assert.Single(CommandAuthorizationCoverageTests.RequestTypes(), t => t.Name == requestName);
@@ -106,15 +113,16 @@ public sealed class OpensRecordCoverageTests
     }
 
     /// <summary>
-    /// Prints and exports that open no incident, arrest, citation or case as a whole, and why. Each other print or export
-    /// must name what it opens, so the restricted ones among them get their row.
+    /// Prints and exports that open no incident, arrest, citation or case as a whole, or record those opens themselves, and
+    /// why. Each other print or export must name what it opens, so the restricted ones among them get their row.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> OpenNoRestrictableRecord = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["ExportNameListCommand"] = "the name index, a shared index (D29); no incident, arrest, citation or case",
         ["ExportLocationListCommand"] = "the location index, a shared index (D29)",
-        ["PrintNameReportCommand"] = "a name's record, in the shared name index (D29); it lists no incident, arrest, citation or case",
         ["ExportAgencyConfigurationQuery"] = "the agency's settings, no record",
+        ["PrintCourtOrderReturnPackageCommand"] = "it opens every record on the order, and its own row may not name one (1.20, D21, "
+            + "D25): its handler writes the row of each restricted record, without the order (CourtOrderReturnPackageTests)",
     };
 
     [Fact]

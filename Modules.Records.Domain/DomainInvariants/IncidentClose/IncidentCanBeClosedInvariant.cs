@@ -20,7 +20,7 @@ public sealed class IncidentCanBeClosedInvariant : IDomainInvariant<IncidentClos
             new CitationsMustBeIssuedInvariant()
         };
 
-        if (_jurisdictionRules.MustCloseAllArrests(context.Incident.JurisdictionId))
+        if (_jurisdictionRules.MustCloseAllArrests(context.Incident.JurisdictionId, context.Incident.AgencyId))
             invariants.Add(new ArrestsMustBeClosedInvariant());
 
         var result = new CompositeDomainInvariant<IncidentCloseContext>(invariants).Check(context);

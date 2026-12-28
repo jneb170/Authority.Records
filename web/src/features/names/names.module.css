@@ -5,6 +5,11 @@
   color: var(--color-text-muted);
 }
 
+/* In a fact list a plate, VIN, serial or license number is an entry, so it takes the value look (global.css). */
+dd.mono:not([data-stand-in]) {
+  color: var(--color-value);
+}
+
 .recordNumber {
   font-family: var(--record-number-font);
   font-weight: 600;
@@ -17,6 +22,7 @@
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -200,13 +206,6 @@
   margin-right: var(--space-2);
 }
 
-.headerMeta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 18rem;
@@ -263,6 +262,7 @@
 
 .empty {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .prewrap {
@@ -452,7 +452,7 @@
   color: var(--color-danger);
 }
 
-@media (max-width: 64rem) {
+@container page (max-width: 52rem) {
   .refineGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -551,4 +551,11 @@
   gap: var(--space-3);
   padding-top: var(--space-3);
   border-top: var(--border-width) solid var(--color-border);
+}
+
+/* The Names list's organization type, with its closed date under it (roadmap 1.13 PR 5a). */
+.orgType {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }

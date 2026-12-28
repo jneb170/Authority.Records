@@ -4,11 +4,15 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.FieldContacts;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Entities;
 
@@ -30,6 +34,11 @@ internal static partial class AuditLogEntryFactory
         "LinkedByUserId",
         "UnlinkedByUserId"
     ];
+
+    /// <summary>How many of the contacts a disposal took the message of its row names; the row's payload has them all.</summary>
+    private const int DisposedNamedInMessage = 20;
+
+    private static string Contacts(int count) => count == 1 ? "1 field contact" : $"{count} field contacts";
 
     /// <summary>
     /// Builds the audit row for a domain event.
@@ -67,7 +76,7 @@ internal static partial class AuditLogEntryFactory
             metadata = metadata with
             {
                 Message = Truncate(
-                    $"{metadata.RecordType} lock taken over from {previousName ?? "another user"}. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}",
+                    $"{RestrictableRecordTypes.Title(metadata.RecordType)} lock taken over from {previousName ?? "another user"}. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}",
                     AuditMessageMaxLength)
             };
         }
@@ -135,11 +144,15 @@ internal static partial class AuditLogEntryFactory
     /// exceptional clearance, a name merge or unmerge, or a protection order's change, or a location's comments. It is
     /// record content: the record keeps it as typed, and the audit row keeps it readable for the auditor, but every
     /// SSN- or phone-shaped run is replaced as in search text (<see cref="AuditCriteria.ScrubFreeText"/>). A property
-    /// of an event is typed text when it holds text and its name ends in one of these; a custom report's or a code group's
-    /// name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a narrative template's (2.4) <c>TemplateName</c>, and the name
-    /// and description an agency gives a role (1.3R, R4) <c>RoleDisplayName</c> and <c>RoleDescription</c>.
+    /// of an event is typed text when it holds text and its name ends in one of these: a description or a title too (an
+    /// incident's or a citation's description, a narrative's title, a role's, an attachment's), and the name of a file a user
+    /// chose (a mugshot's), a location's place names, apartment, county and place description. A custom report's or a code group's name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a
+    /// narrative template's (2.4) <c>TemplateName</c>, the name an agency gives a role (1.3R, R4) <c>RoleDisplayName</c>,
+    /// the name it gives an interface connection (1G.0, D2) <c>ConnectionName</c>, and the name of a field it adds to its
+    /// reports (4.11, D12) <c>FieldName</c>, with the code of the role that field is about, <c>AboutRole</c>, and the name of a layer of
+    /// its areas (1.12, D14) <c>LayerName</c>.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|RoleDescription|AttachmentTitle|AttachmentDescription)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|Description|Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|FieldName|LayerName|AboutRole|PlaceNames?|AptSuite|County)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -220,29 +233,66 @@ internal static partial class AuditLogEntryFactory
     private static string WordsOf(string name) =>
         string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()));
 
-    /// <summary>The event as its row's payload, every typed-text property scrubbed as the message's is.</summary>
+    /// <summary>
+    /// The event as its row's payload: each identifier in it as its token, or as "provided", and every typed-text property
+    /// scrubbed as the message's is. The outbox keeps the event as it was raised, for the handlers that build the read
+    /// models from it.
+    /// </summary>
     public static string Payload(IDomainEvent domainEvent, IAuditIdentifierTokenizer? tokenizer = null)
     {
-        tokenizer ??= NoKey;
         var type = domainEvent.GetType();
-        var typed = TypedTextProperties(type);
-        if (typed.Count == 0)
+        if (MasksOf(type).Length == 0)
             return JsonSerializer.Serialize(domainEvent, type);
 
         var node = JsonSerializer.SerializeToNode(domainEvent, type);
         if (node is System.Text.Json.Nodes.JsonObject properties)
-        {
-            foreach (var name in typed)
-            {
-                if (properties[name] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text))
-                    properties[name] = Scrubbed(text, tokenizer);
-            }
-        }
+            MaskProperties(properties, domainEvent, tokenizer ?? NoKey);
         return node?.ToJsonString() ?? "null";
     }
 
     /// <summary>Matches the audit row's Message column length.</summary>
     private const int AuditMessageMaxLength = 512;
+
+    /// <summary>
+    /// The settings the application writes beside a change of another (roadmap 1.11, D27), said as what they mean: a change that waits, and
+    /// the states whose evidence rules still apply. Null for any other key.
+    /// </summary>
+    /// <summary>
+    /// The evidence retention rules a save changed, each from what it was; null for any other setting, or where none changed. The stored
+    /// value names all twelve, and two of them side by side are longer than a message (the payload holds both).
+    /// </summary>
+    private static string? RetentionRulesChanged(AgencyConfigurationSetDomainEvent set)
+    {
+        if (set.Key != ConfigurationKeys.EvidenceRetentionRules)
+            return null;
+        var (was, now) = (EvidenceRetentionRules.FromSetting(set.PreviousValue), EvidenceRetentionRules.FromSetting(set.Value));
+        var changed = EvidenceRetentionRules.Names.Where(n => was[n] != now[n]).Select(n => $"{n} from {was[n]} to {now[n]}").ToList();
+        return changed.Count == 0 ? null : string.Join(", ", changed);
+    }
+
+    /// <summary>
+    /// The order the agency gave its roles (roadmap 3.11, D21), said as what it is now: with the one before beside it, the end of both
+    /// would run past the message's length. The payload holds both whole. A custom role is named by its key, as this has no names.
+    /// </summary>
+    private static string RoleOrderSet(string value, string by) =>
+        Truncate($"The order of the roles was changed.{by} Highest first: {Ranked(value)}.", AuditMessageMaxLength);
+
+    /// <summary>The order taken away again, with what it was.</summary>
+    private static string RoleOrderReset(string was, string by) =>
+        Truncate($"The order of the roles went back to the standard one.{by} It was, highest first: {Ranked(was)}.", AuditMessageMaxLength);
+
+    private static string Ranked(string order) => string.Join(", ", order.Split(',').Select(r => RoleNames.DisplayName(r)));
+
+    private static string? DescribeKeptByTheApplication(string key, string value, string by)
+    {
+        if (SettingWaits.WaitsFor(key) is { } setting && WaitingChange.Find(value) is { } waiting)
+            return $"Configuration {setting.Key} changes on {waiting.TakesEffectAtUtc:yyyy-MM-dd HH:mm} UTC to " +
+                   $"{(waiting.Value is null ? "its default" : $"\"{waiting.Value}\"")}: what a change loosens of how evidence is kept waits.{by}";
+        return key == ConfigurationKeys.EvidenceFormerStates
+            ? "The agency left a state while it held evidence. Evidence rules still applied, until (UTC): " +
+              $"{string.Join(", ", FormerState.Read(value).Select(s => $"{UsStates.NameOf(s.Code)} {s.UntilUtc:yyyy-MM-dd HH:mm}"))}.{by}"
+            : null;
+    }
 
     private static bool IsLockOverridden(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockOverriddenDomainEvent<>);
@@ -252,15 +302,63 @@ internal static partial class AuditLogEntryFactory
     private static string RoleShown(string key, string? displayName, IAuditIdentifierTokenizer tokenizer)
         => string.IsNullOrWhiteSpace(displayName) ? key : $"{key} (\"{Scrubbed(displayName, tokenizer)}\")";
 
-    // The restricted access a role change confirmed (1.3R, R10), ahead of the lists so truncation never cuts it; nothing when
-    // none needed it.
-    private static string Confirmed(string[]? confirmed)
-        => confirmed is { Length: > 0 } ? $" (confirmed as restricted access or limited to units: {string.Join(", ", confirmed)})" : "";
+    // The restricted access a change to a role or to the structure confirmed (1.3R, R10), ahead of the lists so truncation never
+    // cuts it; nothing when none needed it.
+    private static string Confirmed(string[]? confirmed, int maxLength = ConfirmedMaxLength)
+        => confirmed is { Length: > 0 }
+            ? $" (confirmed as restricted access or limited to units: {Shortened(confirmed, maxLength)})"
+            : "";
+
+    // The permissions a change names: a long list is shortened by whole permissions, saying how many are left out; the row's
+    // payload has them all.
+    private static string Shortened(string[] permissions, int maxLength)
+    {
+        var named = 1;
+        for (var length = permissions[0].Length; named < permissions.Length && length + permissions[named].Length + 2 <= maxLength; named++)
+            length += permissions[named].Length + 2;
+        var more = named < permissions.Length ? $" and {permissions.Length - named} more" : "";
+        return $"{string.Join(", ", permissions.Take(named))}{more}";
+    }
+
+    // A change to a role the editor holds (1.3 D27; 1.3R, R24), ahead of the lists so truncation never cuts it.
+    private static string OwnAccess(bool changesEditorsOwnAccess) => changesEditorsOwnAccess ? " (changes the editor's own access)" : "";
+
+    private const int ConfirmedMaxLength = 240;
+
+    // An acceptance from the default (1.3R, R9) names two lists ahead of what it added, so each is shorter.
+    private const int AcceptedMaxLength = 110;
+
+    // A sentence that what was confirmed ends: the sentence is shortened for it, never the other way round.
+    private static string WithConfirmed(string? description, string[]? confirmed)
+    {
+        var ending = $"{Confirmed(confirmed)}.";
+        return Truncate(description ?? "", AuditMessageMaxLength - ending.Length) + ending;
+    }
 
     // An attachment's reference on its record (roadmap 1.8: INC-A3); never throws, since a row must be written whatever the
     // event holds.
     private static string AttachmentReference(string? ownerType, int sequence) =>
         AttachmentOwnerTypes.PrefixOf(ownerType) is { } prefix ? $"{prefix}-A{sequence}" : $"A{sequence}";
+
+    /// <summary>What a hold is on: the item's tag, or its report's kind, which the row's record says (1.11, D11).</summary>
+    private static string HeldBy(string? tagNumber, string? ownerType) =>
+        tagNumber is null ? $"every item on this {ownerType?.ToLowerInvariant()}" : tagNumber;
+
+    /// <summary>What was done to a disposition request, as a phrase of its row's message (1.11, D14).</summary>
+    private static string DispositionAct(string change) => change switch
+    {
+        EvidenceDispositionChanges.TermsChanged => "terms changed",
+        EvidenceDispositionChanges.ItemsAdded => "items added",
+        EvidenceDispositionChanges.ItemsRemoved => "items removed",
+        EvidenceDispositionChanges.CaseOfficerSignedOff => "signed off by the case officer",
+        EvidenceDispositionChanges.SupervisorSignedOff => "signed off by a supervisor for a case officer who has left",
+        EvidenceDispositionChanges.ProsecutorSignOffRecorded => "prosecutor's sign-off recorded",
+        EvidenceDispositionChanges.WitnessAwaited => "destruction recorded, waiting for its witness",
+        EvidenceDispositionChanges.CarriedOut => "carried out",
+        EvidenceDispositionChanges.RecipientRelinked => "recipient's name record corrected",
+        EvidenceDispositionChanges.RecipientMoved => "recipient's name record followed a merge of names or its undo",
+        _ => change.ToLowerInvariant(),
+    };
 
     private static string Truncate(string value, int maxLength)
     {
@@ -304,7 +402,7 @@ internal static partial class AuditLogEntryFactory
             recordType: recordType,
             actionType: "LockExpired",
             userId: null,
-            message: $"System released an expired {recordType.ToLowerInvariant()} lock.",
+            message: $"System released an expired {RestrictableRecordTypes.Noun(recordType)} lock.",
             payload: payload,
             agencyId: agencyId);
     }
@@ -319,13 +417,13 @@ internal static partial class AuditLogEntryFactory
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockAcquiredDomainEvent<>))
         {
             var recordType = type.GenericTypeArguments[0].Name;
-            return new AuditLogMetadata("Information", recordType, "LockAcquired", $"{recordType} lock acquired.");
+            return new AuditLogMetadata("Information", recordType, "LockAcquired", $"{RestrictableRecordTypes.Title(recordType)} lock acquired.");
         }
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockReleasedDomainEvent<>))
         {
             var recordType = type.GenericTypeArguments[0].Name;
-            return new AuditLogMetadata("Information", recordType, "LockReleased", $"{recordType} lock released.");
+            return new AuditLogMetadata("Information", recordType, "LockReleased", $"{RestrictableRecordTypes.Title(recordType)} lock released.");
         }
 
         if (IsLockOverridden(type))
@@ -333,7 +431,7 @@ internal static partial class AuditLogEntryFactory
             // CreateFromDomainEvent rewrites the message with the previous holder's name.
             var recordType = type.GenericTypeArguments[0].Name;
             return new AuditLogMetadata("Warning", recordType, "LockOverridden",
-                $"{recordType} lock taken over from another user. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}");
+                $"{RestrictableRecordTypes.Title(recordType)} lock taken over from another user. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"), tokenizer)}");
         }
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LifecycleStatusChangedDomainEvent<>))
@@ -457,11 +555,24 @@ internal static partial class AuditLogEntryFactory
         {
             // Roadmap 1.26: a change made by importing a configuration file says so.
             var by = set.Imported ? " By import of a configuration file." : string.Empty;
+            if (DescribeKeptByTheApplication(set.Key, set.Value, by) is { } kept)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", kept);
+            if (RetentionRulesChanged(set) is { } rules)
+                return new AuditLogMetadata(set.PreviousValue is null && !set.Restored ? "Information" : "Warning", "Configuration",
+                    set.PreviousValue is null && !set.Restored ? "Created" : "Updated", Truncate($"Configuration {set.Key} changed: {rules}.{by}", AuditMessageMaxLength));
+            if (set.Key == ConfigurationKeys.RoleOrder)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", RoleOrderSet(set.Value, by));
+            // The lock first (roadmap 3.11, D20), so that two long values never cut it off the message.
+            var also = set.LockChangedTo switch { true => "locked against roles' and people's own, and ", false => "unlocked, and ", null => "" };
             if (set.Restored)
-                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).{by}");
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} {also}set to \"{set.Value}\" (was the default).{by}");
+            if (set.LockChangedTo is { } nowLocked && set.PreviousValue == set.Value)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated",
+                    $"Configuration {set.Key} {(nowLocked ? "locked against roles' and people's own" : "unlocked")} at \"{set.Value}\".{by}");
             return set.PreviousValue is null
-                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".{by}")
-                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".{by}");
+                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} {also}set to \"{set.Value}\".{by}")
+                : new AuditLogMetadata("Warning", "Configuration", "Updated", Truncate(
+                    $"Configuration {set.Key} {also}changed from \"{set.PreviousValue}\" to \"{set.Value}\"{Confirmed(set.Confirmed)}.{by}", AuditMessageMaxLength));
         }
 
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
@@ -520,9 +631,59 @@ internal static partial class AuditLogEntryFactory
             case CourtOrderChangedDomainEvent changed:
                 return new AuditLogMetadata("Information", AuditSubjects.CourtOrder, "Changed",
                     Truncate($"Court order {CourtOrders.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));
+            case CourtOrderCarriedOutDomainEvent carriedOut:
+                return new AuditLogMetadata("Warning", AuditSubjects.CourtOrder, "CarriedOut",
+                    $"Court order {CourtOrders.FormatNumber(carriedOut.Year, carriedOut.Number)} carried out ({carriedOut.LineCount} {(carriedOut.LineCount == 1 ? "record" : "records")} in its scope).");
             case CourtOrderStatusChangedDomainEvent status:
                 return new AuditLogMetadata("Warning", AuditSubjects.CourtOrder, "StatusChanged",
                     $"Court order {CourtOrders.FormatNumber(status.Year, status.Number)}: {CourtOrders.StatusLabel(status.From).ToLowerInvariant()} to {CourtOrders.StatusLabel(status.To).ToLowerInvariant()}.");
+        }
+
+        // The interface engine's connections (roadmap 1G.0, D2; CJIS AC-2(4), CA-3): the connection by its name, which is typed
+        // text, scrubbed; never a record (a connection holds none) and never the agreement's values.
+        switch (domainEvent)
+        {
+            case InterfaceConnectionCreatedDomainEvent created:
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "Created", Truncate(
+                    $"Interface connection \"{Scrubbed(created.ConnectionName, tokenizer)}\" made for the connector {created.ConnectorKey}, in set-up.",
+                    AuditMessageMaxLength));
+            case InterfaceConnectionChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "Updated", Truncate(
+                    $"Interface connection \"{Scrubbed(changed.ConnectionName, tokenizer)}\": {changed.What}.", AuditMessageMaxLength));
+            case InterfaceConnectionStatusChangedDomainEvent status:
+                return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "StatusChanged", Truncate(
+                    $"Interface connection \"{Scrubbed(status.ConnectionName, tokenizer)}\": {InterfaceKindLabels.Of(status.From).ToLowerInvariant()} to {InterfaceKindLabels.Of(status.To).ToLowerInvariant()}.",
+                    AuditMessageMaxLength));
+            case InterfaceMessagesSentBackDomainEvent sent:
+                var why = sent.HeldCause == InterfaceHeldCause.None ? sent.Outcome.ToString() : $"{sent.Outcome}, {sent.HeldCause}";
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "MessagesProcessedAgain", Truncate(
+                    $"Interface connection \"{Scrubbed(sent.ConnectionName, tokenizer)}\": {sent.Messages} {(sent.TestMode ? "test " : "")}{(sent.Messages == 1 ? "message" : "messages")} sent back to be processed again ({why}).",
+                    AuditMessageMaxLength));
+            case InterfaceRecordsSentAgainDomainEvent again:
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "RecordsSentAgain", Truncate(
+                    $"Interface connection \"{Scrubbed(again.ConnectionName, tokenizer)}\": {(again.Records is { } records ? $"{records} {(records == 1 ? "record" : "records")}" : "records")} to be sent again ({again.What}).",
+                    AuditMessageMaxLength));
+            case InterfaceKeyMadeDomainEvent made:
+                return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "KeyMade", Truncate(
+                    $"Interface connection \"{Scrubbed(made.ConnectionName, tokenizer)}\": {made.Mode.ToString().ToLowerInvariant()} key {made.KeyIdentifier} made{(made.Replaces is null ? "" : $" in place of {made.Replaces}")}{(made.NetworkRanges == 0 ? "" : $", held to {made.NetworkRanges} network {(made.NetworkRanges == 1 ? "range" : "ranges")}")}.",
+                    AuditMessageMaxLength));
+            case InterfaceKeyStoppedDomainEvent stopped:
+                return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "KeyStopped", Truncate(
+                    $"Interface connection \"{Scrubbed(stopped.ConnectionName, tokenizer)}\": {stopped.Mode.ToString().ToLowerInvariant()} key {stopped.KeyIdentifier} {InterfaceConnection.DescribeStop(stopped.Why, stopped.WorksForHours)}.",
+                    AuditMessageMaxLength));
+            case InterfaceConnectionCheckedDomainEvent asked:
+                var came = asked.Cause switch
+                {
+                    InterfaceFailureCause.None => asked.Answered ? "the other system answered and took our signature" : "the check ended before an answer was known",
+                    InterfaceFailureCause.RecordRefused => "the other system refused the message", // a check tells of no record
+                    _ => LowerFirst(InterfaceKindLabels.Of(asked.Cause)),
+                };
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "Checked", Truncate(
+                    $"Interface connection \"{Scrubbed(asked.ConnectionName, tokenizer)}\" checked: {came}.", AuditMessageMaxLength));
+            case InterfaceSigningSecretStoredDomainEvent secret:
+                return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "SigningSecretStored", Truncate(
+                    $"Interface connection \"{Scrubbed(secret.ConnectionName, tokenizer)}\": signing secret {(secret.Replaces ? "replaced" : "stored")}.",
+                    AuditMessageMaxLength));
         }
 
         // The custom report builder's saved reports and code groups (1.28, D31): the report or group by its name, its source
@@ -553,15 +714,54 @@ internal static partial class AuditLogEntryFactory
                     $"Report code group \"{Scrubbed(groupDeleted.GroupName, tokenizer)}\" deleted{(groupDeleted.ByOwner ? "." : " by an administrator.")}", AuditMessageMaxLength));
         }
 
+        // A narrative's kind (post-MVP item 12): both by what the agency's list called them, which is the agency's wording and no
+        // text of the record.
+        if (domainEvent is NarrativeKindChangedDomainEvent narrativeKind)
+            return new AuditLogMetadata("Information", "Narrative", "Updated", Truncate(
+                $"Narrative kind: {narrativeKind.PreviousKind ?? "none"} to {narrativeKind.Kind ?? "none"}.", AuditMessageMaxLength));
+
         // Narrative templates (roadmap 2.4): the name, scrubbed as typed text, and what kind of change; never the template's text.
         if (domainEvent is NarrativeTemplateSavedDomainEvent template)
             return new AuditLogMetadata("Information", "NarrativeTemplate", template.Created ? "Created" : "Updated", Truncate(
-                $"Narrative template \"{Scrubbed(template.TemplateName, tokenizer)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}).",
+                $"Narrative template \"{Scrubbed(template.TemplateName, tokenizer)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}{(template.Created || !template.KindChanged ? "" : ", kind changed")}).",
                 AuditMessageMaxLength));
         if (domainEvent is NarrativeTemplateActiveChangedDomainEvent templateActive)
             return new AuditLogMetadata("Information", "NarrativeTemplate", templateActive.IsActive ? "Activated" : "Deactivated", Truncate(
                 $"Narrative template \"{Scrubbed(templateActive.TemplateName, tokenizer)}\" switched {(templateActive.IsActive ? "on" : "off")}.",
                 AuditMessageMaxLength));
+
+        // The fields an agency added to its reports (roadmap 4.11, D12): the name, scrubbed as typed text, and what changed of them.
+        switch (domainEvent)
+        {
+            case AddedFieldSavedDomainEvent field:
+                return new AuditLogMetadata(
+                    ChangesAccess(field) ? "Warning" : "Information", AddedFieldRecordType, field.Created ? "Created" : "Updated",
+                    Truncate($"Added field \"{Scrubbed(field.FieldName, tokenizer)}\" {DescribeAddedField(field, tokenizer)}.", AuditMessageMaxLength));
+            case AddedFieldActiveChangedDomainEvent fieldActive:
+                return new AuditLogMetadata("Information", AddedFieldRecordType, fieldActive.IsActive ? "Activated" : "Deactivated", Truncate(
+                    $"Added field \"{Scrubbed(fieldActive.FieldName, tokenizer)}\" switched {(fieldActive.IsActive ? "on" : "off")}.", AuditMessageMaxLength));
+            case AddedFieldMovedDomainEvent moved:
+                return new AuditLogMetadata("Information", AddedFieldRecordType, "Moved", Truncate(
+                    $"Added field \"{Scrubbed(moved.FieldName, tokenizer)}\" moved from place {moved.From} to {moved.To}.", AuditMessageMaxLength));
+            case AddedFieldDeletedDomainEvent fieldDeleted:
+                return new AuditLogMetadata("Warning", AddedFieldRecordType, "Deleted", Truncate(
+                    $"Added field \"{Scrubbed(fieldDeleted.FieldName, tokenizer)}\" deleted.", AuditMessageMaxLength));
+            case AreaLayerSavedDomainEvent layer:
+                return new AuditLogMetadata("Information", AreaLayerRecordType, layer.Created ? "Created" : "Updated",
+                    Truncate(DescribeAreaLayer(layer, tokenizer), AuditMessageMaxLength));
+            case AreaVersionChangedDomainEvent areas:
+                // Every report's area follows from the version in force (1.12, D13): putting one in force stands out.
+                return new AuditLogMetadata(
+                    areas.Change == AreaVersionChanges.Activated ? "Warning" : "Information", AreaLayerRecordType, "Version" + areas.Change,
+                    Truncate(DescribeAreaVersion(areas, tokenizer), AuditMessageMaxLength));
+            case ReportsFirstStampedDomainEvent stamped:
+                return new AuditLogMetadata("Information", AreaLayerRecordType, "ReportsStamped", Truncate(
+                    $"The agency's reports were given their areas of layer \"{Scrubbed(stamped.LayerName, tokenizer)}\" for the first time.",
+                    AuditMessageMaxLength));
+            case ReportAreasRederiveRequestedDomainEvent rederive:
+                // Figures by area that were given out before may read otherwise after it.
+                return new AuditLogMetadata("Warning", AreaLayerRecordType, "ReportAreasRederived", Truncate(DescribeRederive(rederive, tokenizer), AuditMessageMaxLength));
+        }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {
@@ -582,12 +782,17 @@ internal static partial class AuditLogEntryFactory
             var change = parts.Count > 0 ? string.Join("; ", parts) : "no permissions changed";
             var reset = role.FollowsDefault ? " It now follows the default." : "";
             // A default role reset follows its default again; a custom role never does (R2), so its reset says, ahead of the
-            // lists, which default it was given as it is now (R8, the spec's request table: "reset to the default").
-            var changed = !role.Reset ? "changed"
+            // lists, which default it was given as it is now (R8, the spec's request table: "reset to the default"). An
+            // acceptance says so (R9), and names what the editor accepted without holding it, as the code's grant.
+            var changed = role.AcceptedFromDefault
+                ? role.AcceptedWithoutHolding is { Length: > 0 } withoutHolding
+                    ? $"changed, accepted from the default (beyond what the editor holds: {Shortened(withoutHolding, AcceptedMaxLength)})"
+                    : "changed, accepted from the default"
+                : !role.Reset ? "changed"
                 : role.BasedOn is null ? "reset to the default (none: it was made empty)"
                 : $"reset to the default (the {role.BasedOn} default as it is now, which it does not follow)";
             return new AuditLogMetadata("Warning", "Role", "PermissionsChanged",
-                Truncate($"Role {RoleShown(role.RoleName, role.RoleDisplayName, tokenizer)} {changed}{Confirmed(role.Confirmed)}: {change}.{reset}",
+                Truncate($"Role {RoleShown(role.RoleName, role.RoleDisplayName, tokenizer)} {changed}{OwnAccess(role.ChangesEditorsOwnAccess)}{Confirmed(role.Confirmed, role.AcceptedFromDefault ? AcceptedMaxLength : ConfirmedMaxLength)}: {change}.{reset}",
                     AuditMessageMaxLength));
         }
 
@@ -627,8 +832,25 @@ internal static partial class AuditLogEntryFactory
                     AuditMessageMaxLength));
         if (domainEvent is AgencyRoleReinstatedDomainEvent reinstated)
             return new AuditLogMetadata("Warning", "Role", "Reinstated",
-                Truncate($"Role {RoleShown(reinstated.RoleName, reinstated.RoleDisplayName, tokenizer)} reinstated{Confirmed(reinstated.Confirmed)}.",
+                Truncate($"Role {RoleShown(reinstated.RoleName, reinstated.RoleDisplayName, tokenizer)} reinstated{OwnAccess(reinstated.ChangesEditorsOwnAccess)}{Confirmed(reinstated.Confirmed)}.",
                     AuditMessageMaxLength));
+
+        // What the agency gave the people of a role (roadmap 3.11, D22 and D28): how the product looks or starts, never access.
+        if (domainEvent is AgencyRoleSettingChangedDomainEvent roleSetting)
+        {
+            var ofRole = RoleShown(roleSetting.RoleName, roleSetting.RoleDisplayName, tokenizer);
+            var title = SettingsCatalog.Find(roleSetting.Key)?.Title ?? roleSetting.Key;
+            var (from, to) = (Quoted(roleSetting.PreviousValue), Quoted(roleSetting.Value));
+            var lockSaid = roleSetting.Locked == roleSetting.WasLocked ? roleSetting.Locked ? ", still locked" : ""
+                : roleSetting.Locked ? ", and locked" : ", and unlocked";
+            return new AuditLogMetadata("Information", "Role", "SettingChanged", Truncate(
+                $"Role {ofRole}: {title} " + (roleSetting.Value is not null && roleSetting.Value == roleSetting.PreviousValue
+                    ? $"{(roleSetting.Locked ? "locked" : "unlocked")} at {to}."
+                    : $"changed from {from} to {to}{lockSaid}."),
+                AuditMessageMaxLength));
+
+            static string Quoted(string? value) => value is null ? "the agency's" : $"\"{value}\"";
+        }
 
         // The upgrade to the default role set kept a role on its legacy basis (1.3 PR 6, D26): the row names what the agency
         // keeps beyond the new default, so the log shows why its role holds more than a new agency's.
@@ -656,7 +878,7 @@ internal static partial class AuditLogEntryFactory
         {
             var name = ModuleCatalog.Find(module.ModuleKey)?.Name ?? module.ModuleKey;
             return new AuditLogMetadata("Warning", "Module", module.IsEnabled ? "SwitchedOn" : "SwitchedOff",
-                $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
+                Truncate($"Module {name} switched {(module.IsEnabled ? "on" : "off")}{Confirmed(module.Confirmed)}.", AuditMessageMaxLength));
         }
 
         // Picklist changes (roadmap 1.26): which item, of which picklist, and what it was before.
@@ -688,10 +910,10 @@ internal static partial class AuditLogEntryFactory
             // A default restriction decides who sees the unit's records from their creation (1.3, PR 4c).
             if (unit.Change == OrgUnitChanges.DefaultRestriction)
                 return new AuditLogMetadata("Warning", "Unit", unit.Change,
-                    Truncate($"Unit default restriction changed: {unit.Description}.", AuditMessageMaxLength));
+                    Truncate($"Unit default restriction changed: {Scrubbed(unit.Description, tokenizer)}.", AuditMessageMaxLength));
             var severity = unit.Change is OrgUnitChanges.Deactivated or OrgUnitChanges.Moved ? "Warning" : "Information";
             return new AuditLogMetadata(severity, "Unit", unit.Change,
-                Truncate($"Unit {unit.Change.ToLowerInvariant()}: {unit.Description}.", AuditMessageMaxLength));
+                Truncate($"Unit {unit.Change.ToLowerInvariant()}{Confirmed(unit.Confirmed)}: {Scrubbed(unit.Description, tokenizer)}.", AuditMessageMaxLength));
         }
 
         // Evidence storage locations (1.11, D10): the code and kind, and an update's changed fields; never a name or address
@@ -717,6 +939,7 @@ internal static partial class AuditLogEntryFactory
         {
             var severity = custody.Kind is nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.Corrected) or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.ReportedMissing)
                 or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.MissingConfirmed) or nameof(Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind.ReclassifyConfirmed) || custody.IsLateEntry
+                || (Enum.TryParse<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyKind>(custody.Kind, out var custodyKind) && Modules.Records.Domain.Evidence.EvidenceDisposals.EndsCustody(custodyKind))
                 ? "Warning"
                 : "Information";
             var late = custody.IsLateEntry ? ", a late entry" : "";
@@ -730,16 +953,81 @@ internal static partial class AuditLogEntryFactory
                 Truncate($"Evidence {notes.TagNumber}: notes changed.", AuditMessageMaxLength));
         }
 
+        // An inventory or audit of a storage location (1.11, D19): its kind and, completed, how many items had each outcome. Never a
+        // tag, which would tell the state of an item the audit reader may not see (D24), nor why it was cancelled.
+        if (domainEvent is EvidenceInventoryChangedDomainEvent count)
+        {
+            var discrepancies = (count.FoundElsewhere ?? 0) + (count.Unexpected ?? 0) + (count.UnknownTag ?? 0) + (count.Missing ?? 0);
+            var outcome = count.Change == EvidenceInventoryChanges.Completed
+                ? $": {count.Found} found, {count.FoundElsewhere} found elsewhere, {count.Unexpected} unexpected, {count.UnknownTag} unknown, "
+                  + $"{count.MovedDuringCount} moved during the count, {count.Missing} missing"
+                : "";
+            return new AuditLogMetadata(
+                discrepancies > 0 || count.Change == EvidenceInventoryChanges.Cancelled ? "Warning" : "Information",
+                "EvidenceInventory", count.Change,
+                Truncate($"Evidence {count.Kind.ToLowerInvariant()} {count.Change.ToLowerInvariant()} ({count.Expected} items expected){outcome}.", AuditMessageMaxLength));
+        }
+
+        // A recording another system holds, named on an incident (1.11, D22): the system and what it shows. Never the system's id for
+        // it, its hash or why it was withdrawn (the spec's "What rows hold"). The incident is in the row's payload, so the row is
+        // withheld with it.
+        if (domainEvent is DigitalEvidenceReferenceChangedDomainEvent digital)
+        {
+            return new AuditLogMetadata(digital.Change == DigitalEvidenceReferenceChanges.Withdrawn ? "Warning" : "Information",
+                "DigitalEvidenceReference", digital.Change,
+                Truncate($"Digital evidence reference {digital.Change.ToLowerInvariant()} ({digital.SystemCode}, {digital.CategoryCode}).", AuditMessageMaxLength));
+        }
+
+        // A hold on evidence (1.11, D11): the reason's code and the item's tag. Never the court, a number, a date or the words typed
+        // (the spec's "What rows hold"). One on a report names it in the payload, so the row is withheld with the report.
+        if (domainEvent is EvidenceHoldPlacedDomainEvent placed)
+        {
+            return new AuditLogMetadata("Information", "EvidenceHold", "Placed",
+                Truncate($"Evidence hold placed ({placed.ReasonCode}) on {HeldBy(placed.TagNumber, placed.OwnerType)}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is EvidenceHoldLiftedDomainEvent lifted)
+        {
+            return new AuditLogMetadata("Warning", "EvidenceHold", "Lifted",
+                Truncate($"Evidence hold lifted ({lifted.ReasonCode}) from {HeldBy(lifted.TagNumber, lifted.OwnerType)}.", AuditMessageMaxLength));
+        }
+
+        if (domainEvent is EvidenceDerivedHoldReleasedDomainEvent released)
+        {
+            return new AuditLogMetadata("Warning", "EvidenceHold", released.Release,
+                Truncate(released.Release switch
+                {
+                    nameof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind.VoidedReport) =>
+                        $"Evidence of a voided {released.OwnerType.ToLowerInvariant()} released from its hold.",
+                    nameof(Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind.LinkEnded) =>
+                        $"Evidence this {released.OwnerType.ToLowerInvariant()} held through a link released with the link.",
+                    _ => $"Prosecution recorded as concluded for the evidence of this {released.OwnerType.ToLowerInvariant()}.",
+                }, AuditMessageMaxLength));
+        }
+
+        // A request to dispose of evidence (1.11, D14): the act, the kind asked for and how many items. Never the words typed, the
+        // prosecutor, the party, or that a court order is its basis (the spec's "What rows hold").
+        if (domainEvent is EvidenceDispositionChangedDomainEvent disposing)
+        {
+            return new AuditLogMetadata(
+                disposing.Change is EvidenceDispositionChanges.Approved or EvidenceDispositionChanges.Denied or EvidenceDispositionChanges.Cancelled
+                    or EvidenceDispositionChanges.WitnessAwaited or EvidenceDispositionChanges.CarriedOut
+                    or EvidenceDispositionChanges.RecipientMoved or EvidenceDispositionChanges.RecipientRelinked
+                    ? "Warning" : "Information",
+                "EvidenceDisposition", disposing.Change,
+                Truncate($"Evidence disposition ({disposing.Kind}): {DispositionAct(disposing.Change)}, {disposing.EvidenceItemIds.Count} item(s).", AuditMessageMaxLength));
+        }
+
         if (domainEvent is ShiftChangedDomainEvent shift)
         {
             return new AuditLogMetadata("Information", "Shift", shift.Change,
-                Truncate($"Shift {shift.Change.ToLowerInvariant()}: {shift.Description}.", AuditMessageMaxLength));
+                Truncate($"Shift {shift.Change.ToLowerInvariant()}: {Scrubbed(shift.Description, tokenizer)}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is PersonnelAssignmentChangedDomainEvent assignment)
         {
             return new AuditLogMetadata("Warning", "Assignment", assignment.Change,
-                Truncate($"{assignment.Description}.", AuditMessageMaxLength));
+                WithConfirmed(Scrubbed(assignment.Description, tokenizer), assignment.Confirmed));
         }
 
         // A badge number is printed on every report the person is named on from now (officers of record), so its change is
@@ -747,7 +1035,7 @@ internal static partial class AuditLogEntryFactory
         if (domainEvent is PersonnelBadgeChangedDomainEvent badge)
         {
             return new AuditLogMetadata("Warning", "Personnel", "BadgeChanged",
-                Truncate($"{badge.Description}.", AuditMessageMaxLength));
+                Truncate($"{Scrubbed(badge.Description, tokenizer)}.", AuditMessageMaxLength));
         }
 
         // The officers of record of an incident or arrest (post-MVP item 1): who was named or taken off, by name and part. An
@@ -764,7 +1052,7 @@ internal static partial class AuditLogEntryFactory
             var from = owning.PreviousUnitId is null ? "from no unit "
                 : owning.PreviousUnitName is { } previousName ? $"from unit {previousName} " : "";
             return new AuditLogMetadata("Warning", owning.RecordType, "OwningUnitChanged",
-                Truncate($"{owning.RecordType} {owning.RecordNumber} moved {from}to unit {owning.UnitName}.", AuditMessageMaxLength));
+                Truncate($"{RestrictableRecordTypes.Title(owning.RecordType)} {owning.RecordNumber} moved {from}to unit {owning.UnitName}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is AgencyModuleUnitsChangedDomainEvent limited)
@@ -776,7 +1064,7 @@ internal static partial class AuditLogEntryFactory
                 { Length: 0 } => "limited to no unit, so hidden from everyone",
                 var ids => $"limited to {ids.Length} unit(s)",
             };
-            return new AuditLogMetadata("Warning", "Module", "UnitsChanged", $"Module {name} {what}.");
+            return new AuditLogMetadata("Warning", "Module", "UnitsChanged", Truncate($"Module {name} {what}{Confirmed(limited.Confirmed)}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
@@ -787,11 +1075,20 @@ internal static partial class AuditLogEntryFactory
 
         if (domainEvent is AgencyConfigurationDeletedDomainEvent deleted)
         {
+            if (SettingWaits.WaitsFor(deleted.Key) is { } settled)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated",
+                    (WaitingChange.Find(deleted.PreviousValue) is { } due && due.TakesEffectAtUtc <= deleted.OccurredOnUtc
+                        ? $"Configuration {settled.Key}: the change that waited took effect on {due.TakesEffectAtUtc:yyyy-MM-dd HH:mm} UTC"
+                        : $"Configuration {settled.Key}: the waiting change was withdrawn before it took effect")
+                    + $" (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
+            if (deleted.Key == ConfigurationKeys.RoleOrder)
+                return new AuditLogMetadata("Warning", "Configuration", "Deleted",
+                    RoleOrderReset(deleted.PreviousValue, deleted.Imported ? " By import of a configuration file." : string.Empty));
             // A key the settings catalog does not declare has no default to go back to (roadmap 1.26).
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
-                Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(deleted.Key) is null
+                SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
-                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
+                    : Truncate($"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\"{(deleted.WasLocked ? ", locked" : string.Empty)}){Confirmed(deleted.Confirmed)}.{(deleted.Imported ? " By import of a configuration file." : string.Empty)}", AuditMessageMaxLength));
         }
 
         // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
@@ -946,6 +1243,22 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
                     Truncate($"Vehicle status entry removed as entered in error. Reason: {Scrubbed(removed.Reason, tokenizer)}", AuditMessageMaxLength));
 
+            // Who said that a shared location is right (roadmap 1.12, D8, D23): its own act, told from a change of what the location says.
+            case LocationVerifiedDomainEvent:
+                return new AuditLogMetadata("Information", AuditSubjects.Location, "Verified", "Location verified.");
+
+            // Hazard notes on a place (roadmap 1.12, D17, D23): the writing agency's own trail. The remarks can hold a gate code, so they are in no
+            // message; the payload keeps them, masked as typed text, since what officers were told of a place can matter later.
+            case PremiseNoteWrittenDomainEvent:
+                return new AuditLogMetadata("Information", AuditSubjects.PremiseNote, "Written", "Hazard note on a location written.");
+            case PremiseNoteChangedDomainEvent:
+                return new AuditLogMetadata("Information", AuditSubjects.PremiseNote, "Changed", "Hazard note on a location changed.");
+            case PremiseNoteReviewedDomainEvent:
+                return new AuditLogMetadata("Information", AuditSubjects.PremiseNote, "Reviewed", "Hazard note on a location reviewed: it still holds.");
+            case PremiseNoteRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", AuditSubjects.PremiseNote, "Removed",
+                    Truncate($"Hazard note on a location removed. Reason: {Scrubbed(removed.RemovedReason, tokenizer)}", AuditMessageMaxLength));
+
             // Attachments (roadmap 1.8, D21 and D22): named by their reference on the record (INC-A3), never by the file's
             // original name, which no event carries; the title and description stay in the payload, masked as typed text.
             case AttachmentAddedDomainEvent added:
@@ -962,6 +1275,18 @@ internal static partial class AuditLogEntryFactory
             case AttachmentRestoredDomainEvent restored:
                 return new AuditLogMetadata("Information", "Attachment", "Restored",
                     $"Attachment {AttachmentReference(restored.OwnerType, restored.Sequence)} restored.");
+            // Clearing (D13): who may see the file changed, not the file. The withdrawal's reason is record content, as a removal's.
+            case AttachmentClearedOfProtectedNamesDomainEvent cleared:
+                return new AuditLogMetadata("Information", "Attachment", "ClearedOfProtectedNames",
+                    $"Attachment {AttachmentReference(cleared.OwnerType, cleared.Sequence)} cleared: it names and shows no protected victim.");
+            case AttachmentClearanceWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Warning", "Attachment", "ClearanceWithdrawn",
+                    Truncate($"Clearance of attachment {AttachmentReference(withdrawn.OwnerType, withdrawn.Sequence)} withdrawn. " +
+                             $"Reason: {Scrubbed(withdrawn.WithdrawnReason, tokenizer)}", AuditMessageMaxLength));
+            // A name merge or its undoing (D35): the file's own agency's trail, by reference only.
+            case AttachmentMovedDomainEvent moved:
+                return new AuditLogMetadata("Information", "Attachment", "Moved",
+                    $"Attachment {AttachmentReference(moved.OwnerType, moved.PreviousSequence)} moved to another name record by a name merge or unmerge, now {AttachmentReference(moved.OwnerType, moved.Sequence)}.");
 
             // A citation's vehicle link (D16): the citation's agency's own trail, ids and the state only, never the plate.
             case CitationVehicleLinkedDomainEvent linked:
@@ -1015,14 +1340,45 @@ internal static partial class AuditLogEntryFactory
             case CitationNibrsArresteeUpdatedDomainEvent citationNibrs:
                 return new AuditLogMetadata("Information", "Citation", "NibrsArresteeUpdated",
                     $"NIBRS arrestee fields updated: {string.Join(", ", citationNibrs.ChangedElements)}.");
+            case CitationMotorVehicleStopAnsweredDomainEvent citationStop:
+                return new AuditLogMetadata("Information", "Citation", "MotorVehicleStopAnswered", StopAnswer("Citation", citationStop.FromMotorVehicleStop, citationStop.Previous));
+            case ArrestMotorVehicleStopAnsweredDomainEvent arrestStop:
+                return new AuditLogMetadata("Information", "Arrest", "MotorVehicleStopAnswered", StopAnswer("Arrest", arrestStop.FromMotorVehicleStop, arrestStop.Previous));
+            case ArrestTrackingUpdatedDomainEvent tracking:
+                return new AuditLogMetadata("Information", "Arrest", "TrackingUpdated", $"Arrest numbers changed: {string.Join(", ", tracking.ChangedFields)}.");
+            case ArrestCustodyUpdatedDomainEvent arrestCustody:
+                return new AuditLogMetadata("Information", "Arrest", "CustodyUpdated", CustodyChange(arrestCustody));
+            // Which parts changed, never what they say: whether it is family violence is read on the incident, under its own checks (post-MVP item 7).
+            case IncidentFamilyViolenceUpdatedDomainEvent familyViolence:
+                return new AuditLogMetadata("Information", "Incident", "FamilyViolenceUpdated", $"Family violence section changed: {string.Join(", ", familyViolence.ChangedParts)}.");
             case IncidentArrestLinkReportingChangedDomainEvent arrestLink:
                 return new AuditLogMetadata("Information", "Arrest", "NibrsLinkReportingChanged", arrestLink.ReportAsArrestee
                     ? "Arrest now reported as the linked incident's arrestee (NIBRS), which clears the incident."
-                    : "Arrest no longer reported as the linked incident's arrestee (NIBRS).");
+                    : "Arrest not reported as the linked incident's arrestee (NIBRS).");
             case IncidentCitationLinkReportingChangedDomainEvent citationLink:
                 return new AuditLogMetadata("Information", "Citation", "NibrsLinkReportingChanged", citationLink.ReportAsArrestee
                     ? "Citation now reported as the linked incident's arrestee (NIBRS), which clears the incident."
                     : "Citation no longer reported as the linked incident's arrestee (NIBRS).");
+            // A report started from a call for service, or linked to one (roadmap 1G.0, D12). The payload names the report and the call, by id.
+            case CallLinkedToIncidentDomainEvent linked:
+                return new AuditLogMetadata("Information", "Incident", "CallLinked",
+                    linked.ToExistingReport ? "Report linked to a call for service." : "Report started from a call for service.");
+            // A suggestion accepted or undone (roadmap 1G.0, D15, D16): the report's own row, beside those of the save that did it.
+            // The payload names the connection and the message, by id, and the fields; never a value.
+            case InterfaceSuggestionAppliedDomainEvent applied:
+                if (applied.DraftedForUserId is not null) // Nobody accepted it (D17): the row names no person, and the payload names the officer, by id.
+                    return new AuditLogMetadata("Information", "Incident", "DraftMadeFromCall",
+                        "Draft report made automatically from a call dispatch marked as needing one, for the call's first officer to finish.");
+                if (applied.AcceptedByUserId == Guid.Empty) // Nor this change: its connection accepts by itself (D17).
+                    return new AuditLogMetadata("Information", "Incident", "SuggestionAppliedAutomatically",
+                        $"Dispatch's correction written automatically, by an interface connection set to accept incoming data: {SuggestedFields(applied.Fields)}.");
+                return new AuditLogMetadata("Information", "Incident", "SuggestionAccepted", applied.MadeReport
+                    ? "Report made by accepting a suggestion from an interface connection."
+                    : $"Suggestion from an interface connection accepted: {SuggestedFields(applied.Fields)}.");
+            case InterfaceSuggestionUndoneDomainEvent undone:
+                return new AuditLogMetadata("Information", "Incident", "SuggestionUndone", undone.MadeReport
+                    ? "Accepting a suggestion from an interface connection undone: the draft it made was deleted."
+                    : $"Accepting a suggestion from an interface connection undone: {SuggestedFields(undone.Fields)}.");
         }
 
         // Name detail rows: the event carries the kind and ids only, so the message names the kind (LEITSC section 2).
@@ -1073,7 +1429,7 @@ internal static partial class AuditLogEntryFactory
             case NameNicknamesLoadedDomainEvent loaded:
                 return new AuditLogMetadata("Information", "Nickname", "Loaded",
                     $"Standard nickname list loaded: {loaded.Added} pairs added.");
-            // Merges carry ids, evidence codes and the reason; the message names no values.
+            // Merges carry ids and the reason, and the row does not keep the evidence codes (PayloadMask.Withheld); the message names no values.
             // The count is what the agency the row is written in may see: the names' own changes and its own records'
             // links; another agency's links are counted in that agency's own row (roadmap 1.3, D35).
             case NameMergedDomainEvent merged:
@@ -1190,9 +1546,9 @@ internal static partial class AuditLogEntryFactory
                         : $"Prosecutor's decision recorded: {CaseFilings.StatusLabel(decided.Decision).ToLowerInvariant()}.");
             case CaseFilingPacketExportedDomainEvent exported:
                 return new AuditLogMetadata("Information", "Case", "FilingPacketExported",
-                    exported.DisclosureNumber is { } n
-                        ? $"Filing packet printed or downloaded (filing {exported.FilingNumber}, disclosure {n})."
-                        : $"Draft filing packet previewed (filing {exported.FilingNumber}).");
+                    exported.DisclosureNumber is not { } n ? $"Draft filing packet previewed (filing {exported.FilingNumber})."
+                    : exported.FileCount is { } files ? $"Filing packet downloaded with {files} file(s) (filing {exported.FilingNumber}, disclosure {n})."
+                    : $"Filing packet printed or downloaded (filing {exported.FilingNumber}, disclosure {n}).");
             case CaseStatusChangedDomainEvent changed:
                 var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
                 return new AuditLogMetadata("Information", "Case", "StatusChanged",
@@ -1236,6 +1592,49 @@ internal static partial class AuditLogEntryFactory
             case WarrantSubjectMovedDomainEvent:
                 return new AuditLogMetadata("Information", "Warrant", "SubjectMoved",
                     "Warrant subject moved to another name by a name merge or unmerge.");
+            // Field contacts (roadmap 1.17, D20a): what changed, never what it says and nobody it names.
+            case FieldContactChangedDomainEvent contactChanged:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Updated",
+                    $"Field contact updated: {string.Join(", ", contactChanged.Changed.Select(FieldContactPart))}.");
+            case FieldContactOfficersChangedDomainEvent contactOfficers:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "OfficersChanged",
+                    contactOfficers.ReportingOfficerUserId == contactOfficers.PreviousReportingOfficerUserId
+                        ? "Field contact's officers present changed."
+                        : "Field contact's reporting officer changed.");
+            case FieldContactSubmittedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Submitted", "Field contact submitted.");
+            case FieldContactReviewedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Reviewed", "Field contact marked reviewed.");
+            case FieldContactReturnedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Returned", "Field contact returned to its officer.");
+            case FieldContactLinkedDomainEvent contactLinked:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Linked",
+                    $"Field contact linked to {LinkedReport(contactLinked.LinkedRecordType)}.");
+            case FieldContactUnlinkedDomainEvent contactUnlinked:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Unlinked",
+                    $"Field contact unlinked from {LinkedReport(contactUnlinked.LinkedRecordType)}.");
+            case FieldContactHoldPlacedDomainEvent held:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "HoldPlaced",
+                    $"Field contact put on hold until {held.ReviewOn:yyyy-MM-dd}.");
+            case FieldContactHoldReleasedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "HoldReleased", "Hold on a field contact released.");
+            // A disposal (D20): how many, and once it is carried out which, by number. Never what was typed about it.
+            case FieldContactDisposalProposedDomainEvent proposed:
+                return new AuditLogMetadata("Information", AuditSubjects.FieldContactDisposal, "Proposed",
+                    $"Disposal of {Contacts(proposed.ContactCount)} proposed.");
+            case FieldContactDisposalConfirmedDomainEvent disposed:
+                return new AuditLogMetadata("Warning", AuditSubjects.FieldContactDisposal, "Confirmed",
+                    $"{Contacts(disposed.RecordNumbers.Count)} disposed of for good: {string.Join(", ", disposed.RecordNumbers.Take(DisposedNamedInMessage))}"
+                    + (disposed.RecordNumbers.Count > DisposedNamedInMessage ? $" and {disposed.RecordNumbers.Count - DisposedNamedInMessage} more." : "."));
+            case FieldContactDisposalWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Information", AuditSubjects.FieldContactDisposal, "Withdrawn",
+                    $"Proposed disposal of {Contacts(withdrawn.ContactCount)} withdrawn.");
+            case FieldContactPersonMovedDomainEvent { MergeId: null }:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "PersonMoved",
+                    "A person on the field contact relinked to another name.");
+            case FieldContactPersonMovedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "PersonMoved",
+                    "A person on the field contact moved to another name by a name merge or unmerge.");
             case ProtectionOrderHistoryRecordedDomainEvent history:
                 var what = history.Kind switch
                 {
@@ -1274,7 +1673,7 @@ internal static partial class AuditLogEntryFactory
                 suffix.Value.Severity,
                 recordType,
                 suffix.Value.ActionType,
-                $"{recordType} {suffix.Value.MessageVerb}.");
+                $"{RestrictableRecordTypes.Title(recordType)} {suffix.Value.MessageVerb}.");
         }
 
         return new AuditLogMetadata(
@@ -1336,6 +1735,35 @@ internal static partial class AuditLogEntryFactory
 
         return $"{text} {AgencyTimeZone.Abbreviation(zone.IsDaylightSavingTime(local), zone.GetUtcOffset(local), zone)}";
     }
+
+    /// <summary>
+    /// A changed part of a field contact (<see cref="FieldContactChangedDomainEvent.Changed"/>) in words: "legal basis", "people", or,
+    /// of the stop data, "race or ethnicity source (stop data)".
+    /// </summary>
+    private static string FieldContactPart(string part)
+    {
+        var words = part.StartsWith($"{FieldContactStopData.Part}.", StringComparison.Ordinal) ? $"{part[(FieldContactStopData.Part.Length + 1)..]} (StopData)" : part;
+        return System.Text.RegularExpressions.Regex.Replace(words, "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant();
+    }
+
+    /// <summary>Where the person went, before and now, and which other parts changed: never what they say (a nationality among them).</summary>
+    private static string CustodyChange(ArrestCustodyUpdatedDomainEvent custody)
+    {
+        static string Answer(string? code) => code is null ? "not recorded" : $"\"{ArrestCustodyAnswers.Label(code)}\"";
+        var others = custody.ChangedFields.Where(f => f != ArrestCustodyFields.Label(ArrestCustodyFields.Answer)).ToList();
+        var went = custody.PreviousAnswer == custody.Answer ? "" : $"Where the arrested person went: {Answer(custody.Answer)} (before: {Answer(custody.PreviousAnswer)}).";
+        return $"{went}{(others.Count == 0 ? "" : $" Custody record changed: {string.Join(", ", others)}.")}".Trim();
+    }
+
+    private static string StopAnswer(string record, bool fromStop, bool? previous) =>
+        $"{record} recorded as {(fromStop ? "from" : "not from")} a motor vehicle stop{(previous is { } was ? $" (before: {(was ? "from one" : "not from one")})" : "")}.";
+
+    private static string LinkedReport(string recordType) => recordType switch
+    {
+        RestrictableRecordTypes.Citation => "a citation",
+        RestrictableRecordTypes.Arrest => "an arrest",
+        _ => "an incident",
+    };
 
     private static object? ReadProperty(object target, string propertyName) =>
         target.GetType().GetProperty(propertyName)?.GetValue(target);
@@ -1400,7 +1828,8 @@ internal static partial class AuditLogEntryFactory
         }
         if (e.Kind == RecordOutputs.Print)
         {
-            var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
+            // A print of several records (roadmap 1.11: labels, a receipt) says how many; its rows in the output log name each.
+            var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : e.RowCount is { } several and > 1 ? $" ({several} records)" : "";
             var sections = string.IsNullOrEmpty(e.Sections) ? "" : "; " + e.Sections.Replace(",", ", ", StringComparison.Ordinal);
             var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {Scrubbed(e.Recipient, tokenizer)}";
             return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Printed",
@@ -1449,7 +1878,107 @@ internal static partial class AuditLogEntryFactory
     /// <summary>The audit record type of a report's state at the state program (roadmap 1.2): its own row, not the record's.</summary>
     private const string NibrsReportRecordType = "NibrsReport";
     private const string SavedReportRecordType = "SavedReport";
+    private const string InterfaceConnectionRecordType = "InterfaceConnection";
     private const string ReportCodeGroupRecordType = "ReportCodeGroup";
+
+    /// <summary>The audit record type of a field an agency added to its reports (roadmap 4.11).</summary>
+    private const string AddedFieldRecordType = "AddedField";
+
+    /// <summary>The audit record type of a layer of an agency's areas and of its boundary versions (roadmap 1.12).</summary>
+    private const string AreaLayerRecordType = "AreaLayer";
+
+    private static string DescribeAreaLayer(AreaLayerSavedDomainEvent layer, IAuditIdentifierTokenizer tokenizer)
+    {
+        var shown = layer.UsableInPublicOutputs ? "may be used in what is published" : "not used in what is published";
+        var within = layer.ParentLayerName is { } parent ? $"; within \"{Scrubbed(parent, tokenizer)}\"" : null;
+        if (layer.Created)
+            return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" added (kind {layer.LayerKind}; {shown}{within}).";
+        var renamed = layer.PreviousLayerName is { } name ? $", renamed from \"{Scrubbed(name, tokenizer)}\"" : null;
+        return $"Area layer \"{Scrubbed(layer.LayerName, tokenizer)}\" changed{renamed}: {layer.ChangedFields} (kind {layer.LayerKind}; {shown}{within}).";
+    }
+
+    /// <summary>The file by its name, size, counts and digest, by which it can be told from another; never what it holds (1.12, D23).</summary>
+    private static string DescribeAreaVersion(AreaVersionChangedDomainEvent areas, IAuditIdentifierTokenizer tokenizer)
+    {
+        var done = areas.Change switch
+        {
+            AreaVersionChanges.Loaded => "loaded as a draft",
+            AreaVersionChanges.Activated => "put in force",
+            _ => "deleted while it was a draft"
+        };
+        var refused = areas.RefusedCount > 0 ? $", {areas.RefusedCount.ToString(CultureInfo.InvariantCulture)} refused" : null;
+        var replaced = areas.ReplacedVersionId is null ? null : " It replaced the version of the same date.";
+        return $"Boundaries of area layer \"{Scrubbed(areas.LayerName, tokenizer)}\" from {areas.EffectiveOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} "
+            + $"{done} ({areas.AreaCount.ToString(CultureInfo.InvariantCulture)} areas{refused}).{replaced} "
+            // The name last: of the row's text, only the end of a long one is ever cut off.
+            + $"File of {areas.FileBytes.ToString(CultureInfo.InvariantCulture)} bytes, SHA-256 {areas.FileSha256}, named \"{Scrubbed(areas.FileName, tokenizer)}\".";
+    }
+
+    /// <summary>The reason last, since only the end of a long row is ever cut off.</summary>
+    private static string DescribeRederive(ReportAreasRederiveRequestedDomainEvent rederive, IAuditIdentifierTokenizer tokenizer) =>
+        $"The areas of layer \"{Scrubbed(rederive.LayerName, tokenizer)}\" are worked out again for the reports of "
+        + $"{rederive.FromDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} to {rederive.ToDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}. "
+        + $"Reason: {Scrubbed(rederive.RederiveReason, tokenizer)}";
+
+    /// <summary>Whether a change moved who can change or see the field's answers.</summary>
+    private static bool ChangesAccess(AddedFieldSavedDomainEvent field) =>
+        field.PreviousRules is { } before && (before.IsLocked != field.Rules.IsLocked || before.IsRestricted != field.Rules.IsRestricted);
+
+    /// <summary>
+    /// What a new field asks, or what a change made of it, each rule by what it was and is. Who can change and see it comes first, so
+    /// that no name, however long its tokens make it, cuts that off the message.
+    /// </summary>
+    private static string DescribeAddedField(AddedFieldSavedDomainEvent field, IAuditIdentifierTokenizer tokenizer)
+    {
+        if (field.Created)
+            return $"added, switched off ({string.Join("; ", Access(field.Rules).Concat(Others(field.Rules)))})";
+        var changes = new List<string>();
+        if (field.PreviousRules is { } was)
+            changes.AddRange(Changed(Access(was), Access(field.Rules)));
+        if (field.PreviousFieldName is { } name)
+            changes.Add($"renamed from \"{Scrubbed(name, tokenizer)}\"");
+        if (field.HelpChanged)
+            changes.Add("help changed");
+        if (field.PreviousRules is { } before)
+            changes.AddRange(Changed(Others(before), Others(field.Rules)));
+        return "changed: " + string.Join("; ", changes);
+
+        static IEnumerable<string> Changed(string[] before, string[] now) =>
+            before.Zip(now).Where(r => r.First != r.Second).Select(r => $"{r.First}, now {r.Second}");
+
+        static string[] Access(AddedFieldRules rules) =>
+        [
+            rules.IsLocked ? "locked" : "anyone can change it",
+            rules.IsRestricted ? "restricted" : "anyone can see it",
+        ];
+
+        string[] Others(AddedFieldRules rules) =>
+        [
+            AddedFieldKinds.Label(rules.Kind),
+            rules.AboutRole is { } role ? $"about \"{Scrubbed(Quotable(role), tokenizer)}\"" : "about the event",
+            rules.IsRequired ? "required" : "not required",
+            rules.Prints ? "prints" : "does not print",
+        ];
+
+        // The role is a code of the agency's own list, typed by whoever keeps it, with no rule on its characters: one that could end
+        // the quotes, or hide what follows, is shown as "?".
+        static string Quotable(string code) =>
+            string.Concat(code.EnumerateRunes().Select(r => AgencyRole.UnsafeCharacter(r.ToString()) is null ? r.ToString() : "?"));
+    }
+
+    private static string LowerFirst(string text) => char.ToLowerInvariant(text[0]) + text[1..];
+
+    /// <summary>The report's fields a suggestion wrote, in words.</summary>
+    private static string SuggestedFields(IReadOnlyList<string> fields) =>
+        string.Join(", ", fields.Select(f => Enum.TryParse<InterfaceReportField>(f, out var field)
+            ? field switch
+            {
+                InterfaceReportField.CallNumber => "call number",
+                InterfaceReportField.ReportedOn => "reported on",
+                InterfaceReportField.Location => "location",
+                _ => "a field",
+            }
+            : "a field"));
 
     private static string DescribeSharing(string sharing, int units) => sharing switch
     {
@@ -1482,6 +2011,28 @@ internal static partial class AuditLogEntryFactory
         NibrsReportStatus.Deleted => "deleted at the state",
         _ => status.ToString(),
     };
+
+    /// <summary>
+    /// The calls for service the agency's own period deleted in one pass (roadmap 1G.0, D34): how many and by what period, never
+    /// which. Nobody did this but the setting, whose change is a row of its own.
+    /// </summary>
+    public static AuditLogReadModel CreateSystemCallsDeleted(
+        Guid jurisdictionId, Guid agencyId, int calls, int keptDays, DateTime heldBeforeUtc, DateTime occurredOnUtc) =>
+        AuditLogReadModel.Create(
+            id: Guid.NewGuid(),
+            eventId: Guid.NewGuid(),
+            eventType: "SystemCallsDeleted",
+            severity: "Warning",
+            occurredOnUtc: occurredOnUtc,
+            jurisdictionId: jurisdictionId,
+            aggregateId: agencyId,
+            aggregateVersion: 0,
+            recordType: "CallForService",
+            actionType: "Deleted",
+            userId: null,
+            message: $"System deleted {calls} {(calls == 1 ? "call" : "calls")} for service kept for the agency's {keptDays} days.",
+            payload: JsonSerializer.Serialize(new { Calls = calls, KeptDays = keptDays, HeldBeforeUtc = heldBeforeUtc }),
+            agencyId: agencyId);
 
     private sealed record AuditLogMetadata(
         string Severity,

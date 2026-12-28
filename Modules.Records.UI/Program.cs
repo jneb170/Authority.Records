@@ -13,7 +13,9 @@ using Modules.Records.UI.Demo;
 using Modules.Records.UI.Endpoints;
 using Modules.Records.UI.Middleware;
 using Modules.Records.UI.Services;
+using Modules.Records.UI.Setup;
 using Shared.Infrastructure;
+using Shared.Infrastructure.Attachments;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Mugshots;
@@ -35,6 +37,11 @@ if (builder.Environment.IsDevelopment())
         Optional = true,
     });
 }
+
+// Roadmap 1.6 (D32): started as `check-notice`, the application answers whether an installation notice covers a release and exits.
+// Before anything is registered, so nothing below migrates, writes or listens.
+if (CheckNoticeCommand.IsAskedFor(args))
+    return await CheckNoticeCommand.RunAsync(args, builder.Configuration, Console.Out, Console.Error);
 
 // QuestPDF runs under the Community license (free for individuals and organizations with
 // annual gross revenue under $1M USD). If this product crosses that threshold, switch to a
@@ -74,8 +81,18 @@ builder.Services.AddOptions<Modules.Records.Application.Common.DemoRateLimitOpti
 builder.Services.AddOptions<DemoVisitorOptions>().BindConfiguration(DemoVisitorOptions.SectionName);
 builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DemoVisitorAccounts>();
+builder.Services.AddScoped<DemoRecentRecords>();
+builder.Services.AddScoped<DemoNotices>();
+builder.Services.AddSingleton<DemoRoleChoice>();
+builder.Services.AddScoped<DemoEntry>();
 if (builder.Configuration.GetValue("Demo:Enabled", true))
+{
     builder.Services.AddHostedService<DemoVisitorCleanupService>();
+    // Roadmap 1G.0 PRs 10 and 15: the invented dispatch system and jail, their connectors and what plays their sides. No other host offers them.
+    Shared.Infrastructure.Interfaces.InterfaceConnectorRegistration.AddInterfaceSimulators(builder.Services);
+    builder.Services.AddSimulatedSystems();
+}
+Shared.Infrastructure.DemoVisits.DemoVisitRegistration.AddDemoVisitUpkeep(builder.Services);
 
 // Background duplicate scan of the Master Name Index. Registered here, in the one deployed host,
 // so the API host never scans at the same time.
@@ -89,8 +106,20 @@ builder.Services.Configure<Shared.Infrastructure.Vehicles.CitationVehicleIndexer
     builder.Configuration.GetSection(Shared.Infrastructure.Vehicles.CitationVehicleIndexerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Vehicles.CitationVehicleIndexerService>();
 
+// Once a day, sets aside the attachment files that no record names (roadmap 1.8, D15). Here, in the one deployed host, so two
+// processes never move one file.
+builder.Services.AddAttachmentOrphanSweeper(builder.Configuration);
+
+// Roadmap 5.1 and 4.4: once a day, deletes what is past its days on the users' own lists (recently opened records and
+// notifications). Here, in the one deployed host.
+builder.Services.Configure<Shared.Infrastructure.OwnLists.OwnListCleanerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.OwnLists.OwnListCleanerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.OwnLists.OwnListCleaner>();
+
 // Roadmap 1.5: ends sessions past their absolute limit and removes old session rows. Here, in the one deployed host.
 builder.Services.AddHostedService<UserSessionSweeper>();
+// Roadmap 1.5 PR 7a (D17): one audit row for each address and minute whose sign-in tries were refused. In the host that serves sign-in.
+builder.Services.AddHostedService<SignInThrottleRecorder>();
 
 // #134 step 3. Idempotent: fill the UTC, offset and zone columns of incidents, arrests and citations saved
 // before those columns existed, in each agency's current zone. It runs in the background once the app has
@@ -102,11 +131,21 @@ builder.Services.AddHostedService<RecordTimeBackfillService>();
 // started, so a large index never delays /health; until it has run the finder looks names up by both forms.
 builder.Services.AddHostedService<Shared.Infrastructure.Persistence.OrganizationMatchKeyBackfillService>();
 
+// Roadmap 1.12 PR 3 (D11): once, read the coordinate text of the locations from before the numbers into latitude and longitude. In the
+// background for the same reason; until it has run, those locations are on no map.
+builder.Services.AddHostedService<Shared.Infrastructure.Persistence.LocationBackfillService>();
+
 // Report facts (roadmap 1.21, D34): the first fill of every agency, the hourly refresh and the records a save queued.
 // Registered here, in the one deployed host, so two processes never work the queue at once.
 builder.Services.Configure<Shared.Infrastructure.Reports.ReportFactsWorkerOptions>(
     builder.Configuration.GetSection(Shared.Infrastructure.Reports.ReportFactsWorkerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Reports.ReportFactsWorker>();
+
+// The areas of locations (roadmap 1.12, D18): which beat and district each agency's map puts each shared location in, worked out again when a
+// location is saved or another map comes into force. Here, in the one deployed host, so two processes never write one row at once.
+builder.Services.Configure<Shared.Infrastructure.Geofile.AreaWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Geofile.AreaWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Geofile.AreaWorker>();
 
 // NIBRS submissions (roadmap 1.15, D18): builds each month's submission an agency asks for, in system mode, one scope per
 // submission. Here, in the one deployed host, so two processes never build one submission at once.
@@ -120,6 +159,38 @@ builder.Services.AddHostedService<Shared.Infrastructure.Nibrs.NibrsSubmissionWor
 builder.Services.Configure<Shared.Infrastructure.Nibrs.NibrsRecheckWorkerOptions>(
     builder.Configuration.GetSection(Shared.Infrastructure.Nibrs.NibrsRecheckWorkerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Nibrs.NibrsRecheckWorker>();
+
+// Roadmap 1G.0 (D5): real traffic with outside systems, both ways. Off unless the platform operator sets
+// Interfaces__LiveTraffic=true, which waits for roadmap 1.6; the demo never sets it.
+builder.Services.AddOptions<Modules.Records.Application.Interfaces.InterfaceHostOptions>()
+    .BindConfiguration(Modules.Records.Application.Interfaces.InterfaceHostOptions.SectionName);
+
+// Roadmap 1G.0 PR 2 (D8, D9, D32, D4): the inbound worker processes each stored message in system mode, pinned to its
+// connection's agency, and the content cleaner deletes content past the agency's period and test messages after 7 days.
+// Here, in the one deployed host, so two processes never work the same message at once.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.InboundMessageWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.InboundMessageWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InboundMessageWorker>();
+builder.Services.Configure<Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InterfaceContentCleaner>();
+
+// Roadmap 1G.0 (D17): starts a draft report from each call dispatch marks "report needed", in the agencies that have chosen it.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.CallDraftWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.CallDraftWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.CallDraftWorker>();
+
+// Roadmap 1G.0 PR 12b (D21, D22): the delivery worker sends each record that is due on a live connection, by the agency's rules and the
+// release decision, or holds it back. A connector that reaches a real system is sent nothing while Interfaces:LiveTraffic is off.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.OutboundDeliveryWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.OutboundDeliveryWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.OutboundDeliveryWorker>();
+
+// Roadmap 1G.0 PR 3 (D29): writes the counts of outside systems' refused calls to the audit trail, and disables keys not used
+// for 90 days. In the host that serves the systems routes, whose calls it counts.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.Keys.InterfaceKeyWatchOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.Keys.InterfaceKeyWatchOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.Keys.InterfaceKeyWatch>();
 
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
@@ -157,6 +228,8 @@ builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationServi
 builder.Services.AddScoped<IPicklistService, PicklistService>();
 // A release copy is drawn inside its issue command (roadmap 1.19).
 builder.Services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer, Modules.Records.UI.Printing.ReleaseCopyPdfRenderer>();
+// So is a filing packet that goes with its files (roadmap 1.8, D26).
+builder.Services.AddSingleton<Modules.Records.Application.Cases.Filing.IFilingPacketRenderer, Modules.Records.UI.Printing.FilingPacketPdfRenderer>();
 builder.Services.AddSingleton<Modules.Records.Application.Reports.Public.IPublicOutputRenderer, Modules.Records.UI.Printing.PublicOutputPdfRenderer>();
 builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();
@@ -180,6 +253,7 @@ builder.Services.AddScoped<Modules.Records.Application.Abstractions.IUserAccount
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddRecordsHealthChecks();
+builder.Services.AddSecurityTxt();
 builder.Services.AddOptions<SecurityHeadersOptions>().BindConfiguration(SecurityHeadersOptions.SectionName);
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
@@ -189,6 +263,22 @@ RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
 builder.Services.AddTestClock(builder.Environment);
 
 var app = builder.Build();
+
+// Roadmap 1G.0 (D1): the connector registry is built now, so a connector whose descriptor is incomplete, or a key used twice,
+// stops the host at start (and a deploy rolls back) rather than failing the first interface request.
+app.Services.GetRequiredService<Modules.Records.Application.Interfaces.IInterfaceConnectorRegistry>();
+
+// Roadmap 1.5 PR 4: a logon notice setting to correct is said at start, not first at somebody's sign-in. It stops nothing.
+foreach (var problem in app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Shared.Infrastructure.Identity.SignInSecurityOptions>>()
+             .Value.LogonNotice.Problems())
+{
+    app.Logger.LogWarning("{Problem}", problem);
+}
+// Roadmap 1.5 PR 7a (D18): so is each sign-in setting looser than the CJIS Security Policy. A warning, not critical: CI runs with some.
+foreach (var looser in SignInHostSettings.LooserThanPolicy(app.Services))
+{
+    app.Logger.LogWarning("Below the CJIS Security Policy: {Setting}", looser);
+}
 
 // First, so every response (error pages, static files, redirects) carries the headers (issue #133).
 app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -200,7 +290,9 @@ if (!app.Environment.IsDevelopment())
     // request's scope and still let the error page run.
     app.UseExceptionHandler(new ExceptionHandlerOptions { ExceptionHandlingPath = "/Error", CreateScopeForErrors = true });
     app.UseHsts();
-    app.UseMiddleware<CanonicalHostRedirectMiddleware>();
+    // Never a redirect for an outside system's call (roadmap 1G.0 PR 11): it would send its key to the address again, and a client
+    // that follows one from http:// has sent it readable. Its call is answered where it came, and refused over http://.
+    app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), web => web.UseMiddleware<CanonicalHostRedirectMiddleware>());
 }
 
 // Unknown URLs never reach the Blazor Router under MapRazorComponents, so without this they rendered
@@ -220,7 +312,7 @@ app.UseMiddleware<StatusPageAsGetMiddleware>();
 // HTTP API requests (/api) get problem details for every error, never the HTML error pages above (roadmap 1.25).
 app.UseRecordsApiErrors();
 
-app.UseHttpsRedirection();
+app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), web => web.UseHttpsRedirection());
 
 app.BlockLegacyUploadPaths(); // must precede UseStaticFiles
 app.UseWebAppIndexNoStore(); // likewise: /app/index.html by name is never cached
@@ -228,14 +320,19 @@ app.UseStaticFiles();
 app.MapStaticAssets();
 
 app.UseAuthentication();
-// Roadmap 1.5 (D1, D2): a cookie whose session the server no longer holds open is refused before anything else reads it.
-app.UseMiddleware<SessionStateMiddleware>();
-// Roadmap 1.5 (D14): a session that must set a new password reaches only /account/set-password, before enrolment.
-app.UseMiddleware<MustChangePasswordMiddleware>();
-app.UseMiddleware<MfaEnforcementMiddleware>();
+// A person's session, on everything but the systems routes: an outside system calls with a key and has none (roadmap 1G.0, D25).
+app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), person =>
+{
+    // Roadmap 1.5 (D1, D2): a cookie whose session the server no longer holds open is refused before anything else reads it.
+    person.UseMiddleware<SessionStateMiddleware>();
+    // Roadmap 1.5 (D14): a session that must set a new password reaches only /account/set-password, before enrolment.
+    person.UseMiddleware<MustChangePasswordMiddleware>();
+    person.UseMiddleware<MfaEnforcementMiddleware>();
+});
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
-// Only endpoints that name a policy (the API's sign-in, and the search's two at once per user) are limited.
+// Only endpoints that name a policy (such as the search's two at once per user) are limited here. Sign-in, unlock and set-password count
+// wrong tries themselves, pages and API alike (SignInThrottle, roadmap 1.5 PR 7a).
 app.UseRateLimiter();
 app.UseAntiforgery();
 
@@ -243,6 +340,7 @@ app.MapRazorPages();
 app.MapMugshotEndpoints();
 app.MapRecordsApi();
 app.MapRecordsHealthChecks();
+app.MapSecurityTxt();
 app.MapTestClock(app.Environment);
 app.MapWebApp();
 // The removed classic pages' addresses, each a redirect to its React screen with the page's policies (classic retirement A1).
@@ -282,9 +380,17 @@ else
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(PostgresDatabaseStartup)));
 }
 
+// Roadmap 3.10: the list of numbers in use, by which the database refuses a second use of an incident's, an arrest's or a citation's. Here, before
+// anything can create a record, and at every start: an older image, run again after a rollback, writes records without it. A failure stops the start.
+await RecordNumberList.RunAsync(app.Services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(RecordNumberList)));
+
 // Roadmap 1.4 PR 5: the audit key ring, and the epoch of the audit chain heads (a new one when the records database holds
 // nothing, as after the demo's reset), before anything below writes an audit row.
 await Shared.Infrastructure.Audit.Integrity.AuditIntegrityStartup.RunAsync(app.Services, recordsDatabaseEmpty);
+
+// Roadmap 1.6 D13 (c), built by 1G.0 PR 2 (D30): the field key ring (accounts database, keys wrapped by Data Protection),
+// loaded before the host serves anything, so a key that cannot be read is replaced and logged at start, not mid-request.
+await app.Services.GetRequiredService<Shared.Infrastructure.Security.FieldKeyRing>().EnsureLoadedAsync();
 
 // One-time, idempotent: point mugshots uploaded while images were public static files
 // (/uploads/mugshots/...) at the authorized /mugshots/{id} endpoint. No-op once clean.
@@ -333,6 +439,20 @@ await Shared.Infrastructure.Persistence.EditedRoleEvidenceGrant.RunAsync(
 await Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant)));
+// Once (roadmap 1G.0 PR 1, D35): the interface engine's permissions an edited Admin role's default gained, and a call's
+// remarks (restricted access) for the edited roles whose defaults hold them, which nobody could otherwise give.
+await Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant)));
+// Once (roadmap 1.17 PR 2, D16; the owner's answer to its open question 11): the field contact permissions given to the roles an
+// agency edited, as their defaults hold them.
+await Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant)));
+// Once (roadmap 1.12 PR 5a, D27): admin.geofile for each Admin role an agency edited, which nobody there could otherwise give.
+await Shared.Infrastructure.Persistence.EditedAdminGeofileGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedAdminGeofileGrant)));
 await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayContributorGrantCleanup)));
@@ -353,6 +473,17 @@ await Shared.Infrastructure.Persistence.RetiredOrganizationPicklists.RunAsync(
 await Shared.Infrastructure.Persistence.OrganizationPicklistDefaults.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.OrganizationPicklistDefaults)));
+// Once (roadmap 1.17 PR 2): the three field contact picklists added to each existing agency that holds none of them, each item
+// with its change row written through the application, so after the audit key ring and before the demo seeder.
+await Shared.Infrastructure.Persistence.FieldContactPicklistSeed.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.FieldContactPicklistSeed)));
+// Once (roadmap 3.11 PR 5): the rows agencies hold under the seven settings regions had first, from before an agency could hold
+// one, which nothing read, reset, so that opening the settings to agencies brings none into use. A failure stops the start: an
+// agency's shortcuts, name linking or close rules would otherwise change with nobody told.
+await Shared.Infrastructure.Persistence.StrayRegionSettingRows.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayRegionSettingRows)));
 
 {
     using var scope = app.Services.CreateScope();
@@ -382,7 +513,7 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
 
     // The year of history takes minutes, longer than the deploy waits for the app to answer: it is written once the host is listening,
     // and only on a database just filled (a nightly reset's). Off unless Demo:History:Enabled is true (app.env on the demo host). It starts
-    // after Demo:History:DelaySeconds (300 unless set), so the reset's visitor check has run before the lists are rebuilt under it.
+    // after Demo:History:DelaySeconds (300 unless set), so the reset's visitor check has run before the history is written under it.
     if (seededNow && app.Configuration.GetValue(DemoSeeder.HistoryEnabledConfigKey, false))
     {
         var delay = TimeSpan.FromSeconds(Math.Max(0, app.Configuration.GetValue("Demo:History:DelaySeconds", 300)));
@@ -405,8 +536,14 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
         app.Lifetime.ApplicationStopping.Register(() => history?.Wait(TimeSpan.FromSeconds(20)));
     }
 }
+else
+{
+    // Roadmap 1.5 PR 7a (D16): with the demo off, accounts and sessions left from when it was on have no exemption.
+    await DemoSeeder.RetireAsync(app.Services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("DemoSeeder"));
+}
 
 app.Run();
+return 0;
 
 static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
 {

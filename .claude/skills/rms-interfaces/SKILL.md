@@ -96,12 +96,26 @@ Check the current code before relying on this table.
 | Geocoding and addresses | `Location` aggregate, the React `LocationMap` (`web/src/features/locations/map/`; the server makes no call to Google) | Agency GIS layers for beats and districts would sit beside it |
 | File storage | `LocalMugshotStorageService`, `MugshotStorageOptions` | Model for attachments and interface payload archives. Storage must follow the record's retention and removal rules |
 | Printing | `Modules.Records.UI/Printing` (Texas citation PDF, print sizes) | Field printing is PDF generation plus the browser's print path. See the devices reference for mobile printers |
-| HTTP API (`/api/v1`, roadmap 1.25, partial) | `Modules.Records.UI/Api`: cookie sign-in with the web app's accounts and second factor, incidents, narratives, names, locations and lookups over the same MediatR requests the UI sends; the tenant comes from the principal. Conventions in `.claude/skills/http-api-conventions/SKILL.md` | An inbound interface uses this API or its own authenticated entry point (a background poller) that resolves the tenant from the interface credential and then sends the same MediatR commands. Per-agency client credentials for systems are not built yet. Do not bypass validators or aggregates with direct database writes |
+| HTTP API (`/api/v1`, roadmap 1.25, partial) | `Modules.Records.UI/Api`: cookie sign-in with the web app's accounts and second factor, incidents, narratives, names, locations and lookups over the same MediatR requests the UI sends; the tenant comes from the principal. Conventions in `.claude/skills/http-api-conventions/SKILL.md` | An inbound interface uses this API or its own authenticated entry point (a background poller) that resolves the tenant from the interface credential and then sends the same MediatR commands. A system calls the interface engine's own routes with its connection's key (`/api/v1/systems`, 1G.0 PR 3; so far only `ping`, messages come with its PR 11); credentials that open the people's routes to a system are not built. Do not bypass validators or aggregates with direct database writes |
 | Tenant resolution | `ITenantProvider`, `BlazorTenantProvider`, `HttpTenantProvider` | Background and inbound work has no user session. Resolve the agency from the interface credential or configuration, never from ambient state |
 | Record locking | Pessimistic locks on aggregates | An inbound update to a record an officer has locked must queue or merge, not fail silently or overwrite |
 | Read models | Projectors updated from domain events, with scheduled rebuilds | Outbound extracts (N-DEx, analytics) can read from projections. Rebuilds must not re-trigger outbound sends |
 | Time | `AgencyTimeZone` | Interfaces exchange local times, UTC, or local with offset. Convert explicitly per interface and test across daylight-saving changes |
 | Configuration and secrets | Environment variables (`deploy/aws/app.env`), user secrets in development | Per-agency interface credentials need encrypted storage. No credentials in tracked files |
+
+**The interface engine (roadmap 1G.0) is specified, and its first PRs are built** (`Documents/specs/1G.0-interface-engine.md`,
+23 December 2026; built so far: the connection with its agreement and history, the connector port and registry, the
+loopback connector and the contract every connector's tests derive from, the settings and the live-traffic switch; the
+field key ring, the message store and the inbound worker; mapping with the CSV, JSON and XML readers, the fixed list of
+changes, the crosswalk store and the sample preview; calls for service from a file or from a dispatch system that calls in
+with a key over HTTPS, with our own published contract, and the suggestions they make; the release table of Texas and the
+decision whether a record may leave, the `arrest-for-booking` message and the ledger; sending by rule over signed HTTPS,
+what a jail says back and the cancel message, against a simulated jail only (the demo's seed has one, with a rule), since live traffic is off;
+`Documents/area-maps/interfaces.md`): one message store, monitor, key scheme, release decision by kind of destination
+and ledger for every interface. Design a new interface as a connector of that engine, not as a port of its own, and read the specification's
+"Decisions taken" first: several of this skill's general patterns are narrowed there (a key is not a service identity
+that sends commands; a value the other system owns is kept beside the record; a call for service is kept as
+dispatch's record).
 
 ## Order of work for a new interface
 

@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.Locations.Queries.GetLocationReviewQueue;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
@@ -46,12 +48,17 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         // The paged list queries (issue #130): only the rows on the page are checked.
         typeof(PagedResult<IncidentDto>), typeof(PagedResult<ArrestDto>), typeof(PagedResult<CitationDto>),
         typeof(PagedResult<NameDto>), typeof(PagedResult<LocationDto>), typeof(PagedResult<NarrativeDto>),
+        // The locations to review (roadmap 1.12), each with why.
+        typeof(PagedResult<LocationReviewQueueItemDto>),
         // The property index's list and serial search (roadmap 1.10).
         typeof(PagedResult<PropertyItemListItemDto>),
         // The vehicle index's list (roadmap 1.9).
         typeof(PagedResult<VehicleListItemDto>),
         // The agency's protection orders (1.18) and warrants (1.16): the record reads, which the lock routes read too.
         typeof(ProtectionOrderDto), typeof(WarrantDto),
+        // The agency's field contacts (1.17): one, a page, those linked to a report, those a name is on, and the retention queue.
+        typeof(FieldContactDto), typeof(PagedResult<FieldContactListItemDto>), typeof(IReadOnlyList<FieldContactListItemDto>),
+        typeof(FieldContactsOnNameDto), typeof(FieldContactRetentionQueueDto),
     ];
 
     /// <summary>True when a query response of this declared type carries record lock state.</summary>
@@ -97,6 +104,29 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
             (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db => db.Warrants, narrative: false, ct);
 
+    public Task<IReadOnlyList<FieldContactDto>> ApplyAsync(IReadOnlyList<FieldContactDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.FieldContacts, narrative: false, ct);
+
+    public Task<IReadOnlyList<FieldContactListItemDto>> ApplyAsync(IReadOnlyList<FieldContactListItemDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.FieldContacts, narrative: false, ct);
+
+    public async Task<PagedResult<FieldContactListItemDto>> ApplyAsync(PagedResult<FieldContactListItemDto> page, CancellationToken ct) =>
+        page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<FieldContactsOnNameDto> ApplyAsync(FieldContactsOnNameDto section, CancellationToken ct) =>
+        section with { Contacts = await ApplyAsync(section.Contacts, ct) };
+
+    public async Task<FieldContactRetentionQueueDto> ApplyAsync(FieldContactRetentionQueueDto queue, CancellationToken ct)
+    {
+        var rows = queue.Contacts.Items;
+        var contacts = await ApplyAsync(rows.Select(r => r.Contact).ToList(), ct);
+        return queue with { Contacts = queue.Contacts with { Items = rows.Zip(contacts, (row, contact) => row with { Contact = contact }).ToList() } };
+    }
+
     public async Task<PagedResult<IncidentDto>> ApplyAsync(PagedResult<IncidentDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };
 
@@ -111,6 +141,12 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
 
     public async Task<PagedResult<LocationDto>> ApplyAsync(PagedResult<LocationDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };
+
+    public async Task<PagedResult<LocationReviewQueueItemDto>> ApplyAsync(PagedResult<LocationReviewQueueItemDto> page, CancellationToken ct)
+    {
+        var locations = await ApplyAsync(page.Items.Select(i => i.Location).ToList(), ct);
+        return page with { Items = page.Items.Zip(locations, (item, location) => item with { Location = location }).ToList() };
+    }
 
     public async Task<PagedResult<NarrativeDto>> ApplyAsync(PagedResult<NarrativeDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };

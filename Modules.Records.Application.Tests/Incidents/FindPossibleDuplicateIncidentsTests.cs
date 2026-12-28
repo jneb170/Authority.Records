@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
@@ -46,8 +47,14 @@ public sealed class FindPossibleDuplicateIncidentsTests
 
     private Task<IReadOnlyList<PossibleDuplicateIncidentDto>> Find(
         string? cfs, Guid? location = null, DateTime? occurred = null, Guid? exclude = null, Guid? agency = null) =>
-        new FindPossibleDuplicateIncidentsHandler(_db, new TestTenantProvider(Jurisdiction, agency ?? Agency, User))
+        new FindPossibleDuplicateIncidentsHandler(_db, new TestTenantProvider(Jurisdiction, agency ?? Agency, User), new Reader())
             .Handle(new FindPossibleDuplicateIncidentsQuery(cfs, location, occurred, exclude), CancellationToken.None);
+
+    private sealed class Reader : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool IsDemoUser => false;
+    }
 
     private void SetWindow(string minutes)
     {

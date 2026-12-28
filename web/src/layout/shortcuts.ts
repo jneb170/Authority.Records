@@ -1,4 +1,4 @@
-// The jurisdiction's four hotkeys (New, Modify, Save, Release; HotkeyBindings.cs), as the Blazor
+// The four hotkeys in use for the user (New, Modify, Save, Release; HotkeyBindings.cs), as the Blazor
 // KeyboardShortcutHandler handles them. A screen registers the actions it offers; the bindings come from
 // /agency/settings. A key is ignored while a dialog, menu or listbox has focus, so Escape closes that first; Escape is
 // also left to a combobox (a search picker), so it never releases the record's lock there: Release is Escape by

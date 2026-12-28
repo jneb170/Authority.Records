@@ -40,6 +40,9 @@ public sealed class SessionLockTests(ApiTestHost host) : IClassFixture<ApiTestHo
         client.StateAgency(Guid.NewGuid());
         Assert.Equal("session-locked", Problem.Code(await Problem.ReadAsync(
             await client.PutAsync("/api/v1/auth/active-agency", new { agencyId = ApiTestHost.AgencyB }), HttpStatusCode.Unauthorized)));
+        // Nor does a demo visitor's change of role, which would leave the lock behind with the session.
+        Assert.Equal("session-locked", Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync("/api/v1/auth/demo-role", new { role = "patrol" }), HttpStatusCode.Unauthorized)));
         // Activity cannot unlock.
         Assert.Equal("session-locked", Problem.Code(await Problem.ReadAsync(
             await client.PostAsync("/api/v1/auth/session/activity"), HttpStatusCode.Unauthorized)));
@@ -104,7 +107,7 @@ public sealed class SessionLockTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.True(missing.GetProperty("errors").TryGetProperty("Code", out _));
 
         var unlocked = await client.PostAsync("/api/v1/auth/reauthenticate",
-            new { password = ApiTestHost.Password, code = Totp.Code(officer.AuthenticatorKey!) });
+            new { password = ApiTestHost.Password, code = await host.NextCodeAsync(officer) });
         Assert.Equal("active", (await Json(unlocked)).GetProperty("state").GetString());
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Null((await RowAsync(client, sessionId)).LockedUtc);
@@ -123,7 +126,7 @@ public sealed class SessionLockTests(ApiTestHost host) : IClassFixture<ApiTestHo
         await host.IdleAsync(sessionId, TimeSpan.FromMinutes(31));
 
         var refused = await Problem.ReadAsync(await client.PostAsync("/api/v1/auth/reauthenticate",
-            new { password = "not-the-password", code = Totp.Code(officer.AuthenticatorKey!) }), HttpStatusCode.Unauthorized);
+            new { password = "not-the-password", code = await host.NextCodeAsync(officer) }), HttpStatusCode.Unauthorized);
         Assert.Equal("sign-in-failed", Problem.Code(refused));
         Assert.Single(await host.AuditRowsForAsync(officer.UserId), r =>
             r.ActionType == AuthenticationActions.SignInFailed && r.EventType == AuditingSignInManager.ReauthenticateStep && r.SessionId == sessionId);
@@ -166,7 +169,7 @@ public sealed class SessionLockTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Contains("Session locked", form);
         Assert.Contains("Input.Code", form);
         var unlocked = await PostFormAsync(client, "/account/unlock?returnUrl=%2Fincidents%3Fstatus%3Dopen", form,
-            ("Input.Password", ApiTestHost.Password), ("Input.Code", Totp.Code(officer.AuthenticatorKey!)));
+            ("Input.Password", ApiTestHost.Password), ("Input.Code", await host.NextCodeAsync(officer)));
         Assert.Equal(HttpStatusCode.Redirect, unlocked.StatusCode);
         Assert.Equal("/incidents?status=open", unlocked.Headers.Location!.OriginalString);
         Assert.Null((await RowAsync(client, sessionId)).LockedUtc);
@@ -197,10 +200,11 @@ public sealed class SessionLockTests(ApiTestHost host) : IClassFixture<ApiTestHo
         form = await noCode.Content.ReadAsStringAsync();
         Assert.Contains("Enter the code from your authenticator app, or a recovery code.", form);
 
-        var wrong = await PostFormAsync(client, "/account/unlock", form,
-            ("Input.Password", "not-the-password"), ("Input.Code", Totp.Code(officer.AuthenticatorKey!)));
+        var code = await host.NextCodeAsync(officer);
+        var wrong = await PostFormAsync(client, "/account/unlock", form, ("Input.Password", "not-the-password"), ("Input.Code", code));
         form = await wrong.Content.ReadAsStringAsync();
         Assert.Contains("That password or code was not accepted.", form);
+        Assert.DoesNotContain($"value=\"{code}\"", form);
         Assert.NotNull((await RowAsync(client, sessionId)).LockedUtc);
 
         // "Sign in as someone else": the session ends as a sign-out, and the sign-in page follows.

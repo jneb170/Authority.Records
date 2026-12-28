@@ -65,8 +65,14 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
 
         var a = await ReadAsync(AgencyA);
         var b = await ReadAsync(AgencyB);
-        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !d.IdentifiesAgency))
-            Assert.Equal(a.Effective(definition.Key), b.Effective(definition.Key));
+        foreach (var definition in SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !d.IdentifiesAgency && SettingLayerRules.HeldByAgency(d)))
+        {
+            // The shortcuts are read by the reader of what a person sees (roadmap 3.11, D3).
+            if (definition.Purpose == SettingPurpose.Experience)
+                Assert.Equal(MySettings.Over(a).Effective(definition.Key), MySettings.Over(b).Effective(definition.Key));
+            else
+                Assert.Equal(a.Effective(definition.Key), b.Effective(definition.Key));
+        }
         Assert.Null(b.StoredValue(ConfigurationKeys.LockTimeoutSeconds));
 
         // Each change is its own audit entry, filed under the agency imported into.
@@ -83,6 +89,145 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         // Importing the same file again changes nothing.
         var again = await PreviewAsync(document, changeStateAndTimeZone: true);
         Assert.All(again.Rows, r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
+    }
+
+    [Fact]
+    public async Task An_export_lists_what_the_agency_has_from_its_region_and_an_import_never_writes_it_nor_past_a_lock()
+    {
+        // Roadmap 3.11 PR 7 (D17). The test system's region: a limit, a locked shortcut, a default the agency changed, and the
+        // region's own setting.
+        await RegionAsync(
+            (ConfigurationKeys.SessionIdleLockMinutes, "20", true), (ConfigurationKeys.HotkeyNew, "Alt+K", true),
+            (ConfigurationKeys.MustCloseAllArrests, "On", false), (ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On", false));
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.MustCloseAllArrests, "Off");
+        await StoreAsync(AgencyA, ConfigurationKeys.SessionIdleLockMinutes, "25"); // from before the region's limit: put aside
+
+        // Through the file, as it is read back.
+        var json = System.Text.Json.JsonSerializer.Serialize(await ExportAsync(), Web);
+        var document = System.Text.Json.JsonSerializer.Deserialize<AgencyConfigurationDocument>(json, Web)!;
+        Assert.Equal([ConfigurationSections.Settings], document.Sections);
+        Assert.Contains(new ExportedSetting(ConfigurationKeys.MustCloseAllArrests, "Off"), document.Settings!);
+        Assert.Contains(new ExportedSetting(ConfigurationKeys.SessionIdleLockMinutes, "25"), document.Settings!);
+        Assert.Equal(
+            [
+                new(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On", false),
+                new(ConfigurationKeys.HotkeyNew, "Alt+K", true),
+                new(ConfigurationKeys.SessionIdleLockMinutes, "20", true),
+            ],
+            document.Inherited!.OrderBy(i => i.Key, StringComparer.Ordinal));
+
+        // Into an agency of the same region: its lock keeps the looser value out, and what both have from it is no row.
+        _tenant.AgencyId = AgencyB;
+        var regions = await RegionRowsAsync();
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == ConfigurationKeys.SessionIdleLockMinutes).Kind);
+        Assert.DoesNotContain(preview.Rows, r => r.Key is ConfigurationKeys.HotkeyNew or ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier);
+        var result = await ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false);
+        Assert.Equal((1, 0, 0), (result.Added, result.Changed, result.Reset));
+
+        var b = await ReadAsync(AgencyB);
+        Assert.Equal("Off", b.Effective(ConfigurationKeys.MustCloseAllArrests));
+        Assert.Null(b.StoredValue(ConfigurationKeys.SessionIdleLockMinutes));
+        Assert.Equal("20", b.Effective(ConfigurationKeys.SessionIdleLockMinutes));
+        Assert.Equal(regions, await RegionRowsAsync());
+    }
+
+    /// <summary>Roadmap 3.11 PR 10 (D20): a lock over the roles' and people's own travels with its value, and only for a setting that can have one.</summary>
+    [Fact]
+    public async Task An_agencys_locks_travel_with_their_values()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.StartingScreen, StartingScreens.Search, locked: true);
+        await SetAsync(ConfigurationKeys.HotkeySave, "Alt+J", locked: false);
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "21");
+        var json = System.Text.Json.JsonSerializer.Serialize(await ExportAsync(), Web);
+        Assert.Contains("""{"key":"CaseStalledAfterDays","value":"21"}""", json, StringComparison.Ordinal);
+        var document = System.Text.Json.JsonSerializer.Deserialize<AgencyConfigurationDocument>(json, Web)!;
+        Assert.Contains(new ExportedSetting(ConfigurationKeys.StartingScreen, StartingScreens.Search, true), document.Settings!);
+
+        _tenant.AgencyId = AgencyB;
+        await SetAsync(ConfigurationKeys.HotkeySave, "Alt+J", locked: true);
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        // A lock placed after the preview is a change like any other.
+        await SetAsync(ConfigurationKeys.HotkeyModify, "Alt+M", locked: true);
+        await Assert.ThrowsAnyAsync<Exception>(() => ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false));
+        preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        await ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false);
+
+        await using var db = CreateContext();
+        var stored = await db.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking().Where(c => c.AgencyId == AgencyB).ToListAsync();
+        Assert.Equal(
+            [
+                (ConfigurationKeys.CaseStalledAfterDays, "21", false, false), (ConfigurationKeys.HotkeyModify, "Alt+M", false, true),
+                (ConfigurationKeys.HotkeySave, "Alt+J", false, false), (ConfigurationKeys.StartingScreen, StartingScreens.Search, true, false),
+            ],
+            stored.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => (c.Key, c.Value, c.Locked, c.IsDeleted)));
+        var again = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.All(again.Rows, r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
+    }
+
+    [Fact]
+    public async Task A_file_from_before_the_regions_values_were_listed_imports_as_it_did_and_an_earlier_version_reads_a_new_one()
+    {
+        var old = System.Text.Json.JsonSerializer.Deserialize<AgencyConfigurationDocument>(
+            """
+            { "format": "authority-records.agency-configuration", "version": 1, "exportedAtUtc": "2026-11-27T14:00:00Z",
+              "source": { "agencyName": "Old PD", "state": "TX" }, "sections": ["settings"],
+              "settings": [ { "key": "AgencyState", "value": "TX" }, { "key": "TimeZoneId", "value": "America/Chicago" }, { "key": "CaseStalledAfterDays", "value": "21" } ] }
+            """, Web)!;
+        Assert.Null(old.Inherited);
+        Assert.True(new AgencyConfigurationDocumentValidator().Validate(old).IsValid);
+
+        await RegionAsync((ConfigurationKeys.SessionIdleLockMinutes, "20", true));
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(old, changeStateAndTimeZone: false);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.SessionIdleLockMinutes);
+        Assert.Equal(1, (await ImportAsync(old, preview.BaseFingerprint, changeStateAndTimeZone: false)).Added);
+
+        // What an earlier version checks: the same version, and no section it does not know.
+        var now = await ExportAsync();
+        Assert.Equal(1, now.Version);
+        // "chargeSearch" came with post-MVP item 11: a version from before it refuses a file that lists it, so such a file is
+        // imported there with the section taken off the list.
+        Assert.All(now.Sections, s => Assert.Contains(s, new[] { "settings", "picklists", "roles", "chargeSearch" }));
+        Assert.NotEmpty(now.Inherited!);
+    }
+
+    [Fact]
+    public async Task A_lock_the_region_places_after_the_preview_refuses_the_import_until_it_is_previewed_again()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.SessionIdleLockMinutes, "25", new AdminUser());
+        var document = await ExportAsync();
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.Equal(ImportRowKind.Add, preview.Rows.Single(r => r.Key == ConfigurationKeys.SessionIdleLockMinutes).Kind);
+
+        await RegionAsync((ConfigurationKeys.SessionIdleLockMinutes, "20", true));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, refused.Code);
+        Assert.Null((await ReadAsync(AgencyB)).StoredValue(ConfigurationKeys.SessionIdleLockMinutes));
+
+        var again = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.Equal(ImportRowKind.Skipped, again.Rows.Single(r => r.Key == ConfigurationKeys.SessionIdleLockMinutes).Kind);
+        await ImportAsync(document, again.BaseFingerprint, changeStateAndTimeZone: false);
+        Assert.Null((await ReadAsync(AgencyB)).StoredValue(ConfigurationKeys.SessionIdleLockMinutes));
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Web = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private async Task RegionAsync(params (string Key, string Value, bool Locked)[] values)
+    {
+        await using var db = CreateContext();
+        db.JurisdictionSettings.AddRange(values.Select(v => new JurisdictionSetting(JurisdictionId, v.Key, v.Value, v.Locked)));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<List<(string, string, bool)>> RegionRowsAsync()
+    {
+        await using var db = CreateContext();
+        return (await db.JurisdictionSettings.AsNoTracking().OrderBy(s => s.Key).ToListAsync()).Select(s => (s.Key, s.Value, s.Locked)).ToList();
     }
 
     [Fact]
@@ -390,6 +535,86 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_an_import_takes_from_a_role_is_not_offered_back_as_gained_by_its_default(bool editedBefore)
+    {
+        // Roadmap 1.3R, R9: agency B never changed Officer, or changed it before its default gained anything and was given what
+        // it gained since by a change no editor saw the defaults for, so the role holds it.
+        var gained = RolePermissions.For(RoleNames.Officer)
+            .Except(RolePermissions.AsOfRoleEditor(RoleNames.Officer).Select(AgencyRole.PermissionOf)).ToList();
+        Assert.Contains(Permissions.FieldContactRead, gained);
+        _tenant.AgencyId = AgencyA;
+        var file = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Except(gained)])],
+        };
+        _tenant.AgencyId = AgencyB;
+        if (editedBefore)
+            await StoreEditedRoleAsync(RoleNames.Officer, without: Permissions.CitationWrite);
+
+        await ImportAsync(file, (await PreviewAsync(file, false)).BaseFingerprint, false);
+
+        await using var read = CreateContext();
+        var officer = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
+        Assert.DoesNotContain(Permissions.FieldContactRead, Modules.Records.Application.Roles.RoleGrants.Held(officer).Keys);
+        Assert.Empty(Modules.Records.Application.Roles.PendingDefaults.Of(RoleNames.Officer, officer));
+    }
+
+    /// <summary>A role of agency B with a row of its own: its default now less <paramref name="without"/>, last saved against no default.</summary>
+    private async Task StoreEditedRoleAsync(string role, string without)
+    {
+        await using var db = CreateContext();
+        var row = AgencyRole.Create(JurisdictionId, AgencyB, role);
+        var defaults = Modules.Records.Application.Roles.RoleGrants.StoredDefaults(role);
+        row.SetPermissions([.. defaults.Where(g => AgencyRole.PermissionOf(g) != without)], defaults);
+        Assert.Null(row.DefaultsSeen);
+        db.AgencyRoles.Add(row);
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_import_that_changes_a_role_the_importer_holds_says_so_on_its_row(bool editedBefore)
+    {
+        // Roadmap 1.3R, R24, as a save on the Roles screen does.
+        _tenant.AgencyId = AgencyA;
+        var own = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.Admin, [.. RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.NameMerge)])],
+        };
+        _tenant.AgencyId = AgencyB;
+        if (editedBefore)
+            await StoreEditedRoleAsync(RoleNames.Admin, without: Permissions.NameWrite);
+
+        await ImportAsync(own, (await PreviewAsync(own, false)).BaseFingerprint, false);
+
+        await using var read = CreateContext();
+        Assert.Contains(await read.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AgencyId == AgencyB && a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+            m => m.StartsWith("Role Admin changed (changes the editor's own access)") && m.Contains("removed name.merge"));
+    }
+
+    [Fact]
+    public async Task An_import_does_not_switch_on_what_a_role_keeps_and_the_importer_does_not_hold()
+    {
+        // Agency B's role keeps evidence.custody without evidence.read, which grants nothing (1.3, D34); the file adds the read.
+        _tenant.AgencyId = AgencyA;
+        var file = await ExportAsync(new AdminUser()) with
+        {
+            Roles = [new ExportedRole(RoleNames.EvidenceTechnician, [.. RolePermissions.For(RoleNames.EvidenceTechnician)])],
+        };
+        _tenant.AgencyId = AgencyB;
+        await StoreEditedRoleAsync(RoleNames.EvidenceTechnician, without: Permissions.EvidenceRead);
+
+        var row = (await PreviewAsync(file, false)).Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.EvidenceTechnician);
+
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains("evidence.custody", row.Reason);
+    }
+
     [Fact]
     public async Task A_grant_travels_with_its_scope_and_an_import_gives_no_scope_the_importer_cannot()
     {
@@ -419,6 +644,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         {
             var stored = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
             Assert.Contains("incident.read@unit", stored.EffectiveGrants(RolePermissions.For(RoleNames.Officer)));
+            // The importer holds Admin, not Officer: nothing of their own changed (1.3R, R24).
+            Assert.DoesNotContain(await read.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.AgencyId == AgencyB && a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+                m => m.Contains("own access"));
         }
 
         // A scope a permission does not take, or one that cannot be read, is refused by name.
@@ -525,11 +754,11 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             Task.CompletedTask;
     }
 
-    private async Task SetAsync(string key, string value, ICurrentUserContext? user = null)
+    private async Task SetAsync(string key, string value, ICurrentUserContext? user = null, bool? locked = null)
     {
         await using var db = CreateContext();
         await new SetAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), user)
-            .Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None);
+            .Handle(new SetAgencyConfigurationCommand(key, value, locked), CancellationToken.None);
     }
 
     private async Task<AgencyConfigurationDocument> ExportAsync(ICurrentUserContext? user = null)
@@ -631,7 +860,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         var options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).AddInterceptors(retiring).Options;
         await using (var db = new SqliteTestAppDbContext(options, _tenant, new TestDomainEventDispatcher()))
         {
-            var stale = await Assert.ThrowsAsync<DomainException>(() => new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new NoSeparation(), new AdminUser())
+            var stale = await Assert.ThrowsAsync<DomainException>(() => new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new NoSeparation(), NoAccountsRoleStore.LastAdministrator(new DefaultRoles()), new NoRoleAssignments(), new AdminUser())
                 .Handle(new ImportAgencyConfigurationCommand(document, document.Sections, preview.BaseFingerprint, false), CancellationToken.None));
             Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
         }
@@ -674,7 +903,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Modules.Records.Application.Roles.ISeparationOfDuties? separation = null)
     {
         await using var db = CreateContext();
-        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), user ?? new AdminUser())
+        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), NoAccountsRoleStore.LastAdministrator(new DefaultRoles()), new NoRoleAssignments(), user ?? new AdminUser())
             .Handle(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone), CancellationToken.None);
     }
 
@@ -683,7 +912,7 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         ICurrentUserContext? user = null, Modules.Records.Application.Roles.ISeparationOfDuties? separation = null)
     {
         await using var db = CreateContext();
-        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), user ?? new AdminUser())
+        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), NoAccountsRoleStore.LastAdministrator(new DefaultRoles()), new NoRoleAssignments(), user ?? new AdminUser())
             .Handle(new ImportAgencyConfigurationCommand(document, sections ?? document.Sections, fingerprint, changeStateAndTimeZone), CancellationToken.None);
     }
 

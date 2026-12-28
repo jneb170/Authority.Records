@@ -34,6 +34,7 @@ public sealed class NarrativeFlowTests : IDisposable
     private readonly Guid _agencyId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _incidentId;
+    private readonly Dictionary<Guid, string> _userNames = [];
 
     public NarrativeFlowTests()
     {
@@ -48,6 +49,7 @@ public sealed class NarrativeFlowTests : IDisposable
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>(); // every command requires a role
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+        services.AddSingleton<IUserLookupService>(new TestUserNames(_userNames)); // who wrote a narrative
         services.AddApplication(); // real handlers, behaviors, validators, projections
 
         _provider = services.BuildServiceProvider();

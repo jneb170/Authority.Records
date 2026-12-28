@@ -96,11 +96,14 @@ up for something done at 16 is handled as a juvenile.
 | Rule | Source | Tag |
 |---|---|---|
 | A person who takes a child into custody must, without unnecessary delay and without first taking the child anywhere other than a juvenile processing office, do one of: release to a parent, guardian, custodian or other responsible adult on a promise to bring the child to court; bring the child to the office designated by the juvenile board; to a designated detention facility; to a secure detention facility; to a medical facility; dispose of the case under sec. 52.03; or, in school hours, return the child to their campus if the school agrees | Family Code 52.02(a) | V |
-| The person must promptly notify the parent, guardian or custodian, and the office designated by the juvenile board, of the custody and the reason | Family Code 52.02(b) | V |
+| The person must promptly notify the parent, guardian or custodian, and the office designated by the juvenile board, of the custody and the reason. No number of hours is given | Family Code 52.02(b) | V; read again 2026-12-23 |
 | A child may not be detained in a juvenile processing office for longer than six hours. The office is designated by the juvenile board and may not be a cell or holding facility used for other detentions | Family Code 52.025(a), (d) | V |
 | The office may be used only for: returning the child to a parent or other person; completing essential forms and records; photographing and fingerprinting if otherwise authorised; issuing warnings; receiving a statement under sec. 51.095 | Family Code 52.025(b) | V |
 | A child may not be left unattended there and is entitled to be accompanied by a parent, guardian, custodian or attorney | Family Code 52.025(c) | V |
 | A child's written statement is admissible only if it shows the child first received warnings from a magistrate; other conditions follow in the section | Family Code 51.095(a) | V for the magistrate warning; the remaining conditions were not read |
+| The juvenile court holds a detention hearing by the second working day after the child is taken into custody, and must find probable cause within 48 hours | Family Code 54.01(a), (o) | V 2026-12-23. The court's and the facility's to meet, not the arresting agency's |
+| A child is held only in a processing office, nonsecure custody, a certified or secure juvenile facility, or a county jail the juvenile board has designated: the last only for a child who used, possessed or exhibited a firearm, in a county outside a metropolitan statistical area with no such facility in it or next to it, apart from adults | Family Code 51.12(a), (l), 53.02(f) | V 2026-12-23 |
+| A person of 18 or more can be a respondent for what they did as a child; if not released, the juvenile court has them held in a juvenile facility, kept apart, or in the county's facility for adults | Family Code 54.02(o) to (r) | V 2026-12-23 |
 
 ## Juveniles: fingerprints, photographs and records
 

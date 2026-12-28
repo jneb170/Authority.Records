@@ -1,9 +1,10 @@
 // One picklist's items (classic retirement B5, in place of the classic Picklist Items page): every item, the switched-off
 // ones too, with Add item, Change (its label and place; a code never changes, as the records that hold it keep it),
 // Switch off and on (items are never deleted; one the server keeps always on is not offered Switch off), whether the record pages require a value, and for a list with an NCIC
-// code table, Load NCIC codes (admin.code-tables). A long list (vehicle makes) gets a filter and shows at most
+// code table, Load NCIC codes (admin.code-tables), and for one that lacks some of its default items (arrest types), a button that adds them. A long list (vehicle makes) gets a filter and shows at most
 // maxItemRows rows. For holders of admin.picklists; the route answers "Page not found" to anyone else, and the server
-// refuses each request itself. The type in the address is matched ignoring case (findList); one that names no picklist
+// refuses each request itself. A list the agency's region publishes says so on each item; one it has locked is shown and
+// not changed here (roadmap 3.11, D31), but for whether a value is required. The type in the address is matched ignoring case (findList); one that names no picklist
 // says so.
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,18 +16,20 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { CheckboxField, TextField } from '../../components/fields';
-import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { focusIfLost, focusWhenPresent } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import {
+  addMissingDefaults,
   addPicklistItem,
   importNcicTable,
   picklistItemsQuery,
   picklistKeys,
   picklistListsQuery,
+  picklistRegionQuery,
   picklistSettingQuery,
   setPicklistItemActive,
   setPicklistRequired,
@@ -34,6 +37,7 @@ import {
   type NcicImportResult,
   type PicklistItem,
   type PicklistList,
+  type PicklistRegion,
 } from './api';
 import {
   checkItem,
@@ -96,20 +100,22 @@ function PicklistItems({ list }: { list: PicklistList }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const canManage = hasPermission(user, Permissions.adminPicklists);
+  const canEditItems = canManage && !list.regionLocked;
   const canLoadNcic = hasPermission(user, Permissions.adminCodeTables);
   const items = useQuery(picklistItemsQuery(list.type));
   const setting = useQuery(picklistSettingQuery(list.type));
+  const region = useQuery({ ...picklistRegionQuery(list.type), enabled: list.fromRegion });
   const [filter, setFilter] = useState('');
   const [editing, setEditing] = useState<Editing>();
   const [notice, setNotice] = useState<string>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
-  // The change being sent ('ncic' for the NCIC load), so only one goes at a time.
+  // The change being sent ('ncic' for the NCIC load, 'defaults' for the missing default items), so only one goes at a time.
   const [pending, setPending] = useState<string>();
   const busy = pending !== undefined;
   const [imported, setImported] = useState<NcicImportResult>();
 
   const bindings = useShortcuts({
-    new: canManage && !editing && items.data ? () => setEditing({ kind: 'new' }) : undefined,
+    new: canEditItems && !editing && items.data ? () => setEditing({ kind: 'new' }) : undefined,
   });
 
   // Every picklist read, the pickers' included, so a switched-off item leaves them and a new one joins.
@@ -164,6 +170,19 @@ function PicklistItems({ list }: { list: PicklistList }) {
     await run('ncic', 'Could not load the NCIC codes', async () => setImported(await importNcicTable(list.type)));
   };
 
+  const addDefaults = async () => {
+    await run('defaults', 'Could not add the default items', async () => {
+      const { added } = await addMissingDefaults(list.type);
+      setNotice(
+        added.length > 0
+          ? `Added to ${list.displayName}: ${added.map((d) => d.label).join(', ')}.`
+          : `Nothing was added: ${list.displayName} has no default items left to add.`,
+      );
+    });
+    // The button goes with what it offered, or with a lock the region has set since: the items are the next thing to look at.
+    focusIfLost(() => document.getElementById('items-heading'));
+  };
+
   const shown = items.data ? matchingItems(items.data, filter) : [];
 
   return (
@@ -178,7 +197,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
           </>
         }
         actions={
-          canManage && (
+          canEditItems && (
             <Button variant="primary" onPress={() => setEditing({ kind: 'new' })} isDisabled={!items.data}>
               <Plus aria-hidden="true" />
               Add item
@@ -191,6 +210,9 @@ function PicklistItems({ list }: { list: PicklistList }) {
       {problem && (
         <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
       )}
+
+      {list.fromRegion && <RegionNote locked={list.regionLocked} region={region.data} />}
+      {region.error && <ProblemMessage error={region.error} action="Could not read which items came from the region" />}
 
       {setting.error ? (
         <ProblemMessage error={setting.error} action="Could not read whether a value is required" />
@@ -237,13 +259,50 @@ function PicklistItems({ list }: { list: PicklistList }) {
         </section>
       )}
 
-      <h2 className={styles.sectionHeading}>Items</h2>
+      {canEditItems && list.missingDefaults.length > 0 && (
+        <section className={styles.panel} aria-labelledby="defaults-heading">
+          <h2 id="defaults-heading" className={styles.panelHeading}>
+            Default items this list does not have
+          </h2>
+          <ul>
+            {list.missingDefaults.map((d) => (
+              <li key={d.value}>
+                {d.label} <code>{d.value}</code>
+              </li>
+            ))}
+          </ul>
+          <p>
+            They are added after your own items, and nothing you have is changed or switched on. If two items then mean
+            the same, switch off the one you do not use. Adding any other item to the list adds these too.
+          </p>
+          {list.type === 'ArrestType' && (
+            <p className={styles.note}>
+              If your agency has changed “Arrest types in NIBRS” or “Arrest types made on a warrant” in its settings,
+              add the new codes there too.
+            </p>
+          )}
+          <div className={styles.panelActions}>
+            <Button
+              variant="primary"
+              onPress={() => void addDefaults()}
+              isPending={pending === 'defaults'}
+              isDisabled={busy && pending !== 'defaults'}
+            >
+              Add these items
+            </Button>
+          </div>
+        </section>
+      )}
+
+      <h2 id="items-heading" tabIndex={-1} className={styles.sectionHeading}>
+        Items
+      </h2>
       {items.error ? (
         <ProblemMessage error={items.error} action="Could not load the items" />
       ) : !items.data ? (
         <p role="status">Loading the items…</p>
       ) : items.data.length === 0 ? (
-        <p className={styles.note}>No items yet.{canManage && ' Add the first one with Add item.'}</p>
+        <p className={styles.note}>No items yet.{canEditItems && ' Add the first one with Add item.'}</p>
       ) : (
         <>
           {items.data.length > itemFilterThreshold && (
@@ -266,7 +325,8 @@ function PicklistItems({ list }: { list: PicklistList }) {
           </p>
           <ItemTable
             items={shown.slice(0, maxItemRows)}
-            canManage={canManage}
+            canManage={canEditItems}
+            region={region.data}
             pending={pending}
             onChange={(item) => setEditing({ kind: 'change', item })}
             onToggle={(item) => void toggleActive(item)}
@@ -292,15 +352,41 @@ function PicklistItems({ list }: { list: PicklistList }) {
   );
 }
 
+/** Whose list it is, before the items: what the agency may change, and what a lock has put aside. */
+function RegionNote({ locked, region }: { locked: boolean; region: PicklistRegion | undefined }) {
+  if (!locked)
+    return (
+      <p className={styles.note}>
+        Your region publishes this list. What you change or add stays yours when it publishes again.
+      </p>
+    );
+  const aside = (region?.items ?? []).filter((i) => i.ownLabel);
+  return (
+    <StatusMessage kind="info" title="Locked by your region">
+      <p>
+        Only your region&rsquo;s administrator can change these items. Records keep what they hold.
+      </p>
+      {aside.length > 0 && (
+        <p>
+          Your own wording comes back when the lock is lifted:{' '}
+          {aside.map((i) => `“${i.ownLabel}” for ${i.label}`).join('; ')}.
+        </p>
+      )}
+    </StatusMessage>
+  );
+}
+
 function ItemTable({
   items,
   canManage,
+  region,
   pending,
   onChange,
   onToggle,
 }: {
   items: PicklistItem[];
   canManage: boolean;
+  region: PicklistRegion | undefined;
   /** The change being sent: every other control waits, and the pressed one stays enabled so it keeps the focus. */
   pending: string | undefined;
   onChange: (item: PicklistItem) => void;
@@ -310,22 +396,44 @@ function ItemTable({
   const text = (i: PicklistItem, value: string) => (
     <span className={i.isActive ? undefined : styles.inactive}>{value}</span>
   );
+  const fromRegion = new Map(region?.items.map((i) => [i.itemId, i]));
   const columns: DataColumn<PicklistItem>[] = [
-    { id: 'label', header: 'Label', isRowHeader: true, phone: 'title', cell: (i) => text(i, i.label) },
+    {
+      id: 'label',
+      header: 'Label',
+      width: 10,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => {
+        const given = fromRegion.get(i.id);
+        return (
+          <>
+            {text(i, i.label)}
+            {given && given.label !== i.label && <span className={styles.regionLabel}>Region: {given.label}</span>}
+          </>
+        );
+      },
+    },
     {
       id: 'value',
       header: 'Code',
+      width: 5,
       cell: (i) => <code className={i.isActive ? undefined : styles.inactive}>{i.value}</code>,
     },
-    { id: 'order', header: 'Order', align: 'end', cell: (i) => text(i, String(i.sortOrder)) },
+    { id: 'order', header: 'Order', width: 4.5, align: 'end', cell: (i) => text(i, String(i.sortOrder)) },
     {
       id: 'status',
       header: 'Status',
+      width: 10.5,
       phone: 'badge',
       cell: (i) => (
         <span className={styles.badges}>
           <span className={i.isActive ? styles.badgeOn : styles.badgeOff}>{i.isActive ? 'On' : 'Off'}</span>
-          {i.isSystemDefault && <span className={styles.badgeMuted}>System default</span>}
+          {fromRegion.has(i.id) ? (
+            <span className={styles.badgeMuted}>From the region</span>
+          ) : (
+            i.isSystemDefault && <span className={styles.badgeMuted}>System default</span>
+          )}
           {i.cannotBeSwitchedOff && <span className={styles.badgeMuted}>Always on</span>}
         </span>
       ),
@@ -335,6 +443,8 @@ function ItemTable({
     columns.push({
       id: 'actions',
       header: 'Actions',
+      width: 16.5,
+      wraps: true,
       cell: (i) => (
         <span className={styles.rowActions}>
           <Button id={changeButtonId(i)} onPress={() => onChange(i)} isDisabled={pending !== undefined}>

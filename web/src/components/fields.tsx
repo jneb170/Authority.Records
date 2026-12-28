@@ -23,6 +23,7 @@ import { Check, ChevronDown, Paperclip } from 'lucide-react';
 import { FieldHelpText, InfoTip } from './InfoTip';
 import infoTipStyles from './InfoTip.module.css';
 import { filterOptions, longListSize, prepareOptions } from './optionFilter';
+import { isStandIn, StandIn } from './Value';
 import styles from './fields.module.css';
 
 interface FieldChrome {
@@ -133,6 +134,8 @@ export interface TextFieldProps extends FieldChrome {
   spellCheck?: boolean;
   maxLength?: number;
   mono?: boolean;
+  /** What a read-only field shows is the app's, not an entry ("None" for an empty picklist): see `StandIn`. */
+  standIn?: boolean;
   multiline?: boolean;
   rows?: number;
   name?: string;
@@ -153,6 +156,7 @@ export function TextField({
   className,
   type = 'text',
   mono,
+  standIn,
   multiline,
   rows = 4,
   placeholder,
@@ -167,6 +171,12 @@ export function TextField({
 }: TextFieldProps) {
   // On the input or text area itself, so each reaches the element the on-screen keyboard reads.
   const keyboard = { inputMode, enterKeyHint, autoCapitalize, spellCheck, autoComplete };
+  // Not an entry (fields.module.css): what a read-only field says where it holds nothing ("Not answered", "—"), and
+  // the browser's own "mm/dd/yyyy" in an empty date.
+  const quiet = {
+    'data-stand-in': props.isReadOnly && (standIn || isStandIn(props.value)) ? true : undefined,
+    'data-empty': type === 'date' && props.value === '' ? true : undefined,
+  };
   return (
     <AriaTextField
       {...props}
@@ -185,6 +195,7 @@ export function TextField({
           rows={rows}
           placeholder={placeholder}
           {...keyboard}
+          {...quiet}
         />
       ) : (
         <Input
@@ -193,6 +204,7 @@ export function TextField({
           className={[styles.control, mono ? styles.mono : ''].join(' ')}
           placeholder={placeholder}
           {...keyboard}
+          {...quiet}
         />
       )}
       <FieldDescription description={description} help={help} />
@@ -203,9 +215,15 @@ export function TextField({
 
 export interface SelectFieldProps extends FieldChrome {
   options: { id: string; label: string }[];
-  selectedKey?: string;
+  /** The choice; null when the screen holds none, which clears one shown before. Undefined leaves the choice to the field. */
+  selectedKey?: string | null;
   defaultSelectedKey?: string;
   onSelectionChange?: (key: string) => void;
+  /**
+   * Its list closed with the focus still in the field, whatever was chosen, also the choice it had: for a screen that then puts
+   * the focus elsewhere.
+   */
+  onClose?: () => void;
   placeholder?: string;
   isDisabled?: boolean;
 }
@@ -219,6 +237,7 @@ export function SelectField({
   className,
   options,
   onSelectionChange,
+  onClose,
   placeholder,
   id,
   ...props
@@ -235,6 +254,7 @@ export function SelectField({
         className={className}
         options={options}
         onSelectionChange={onSelectionChange}
+        onClose={onClose}
         placeholder={placeholder}
         id={id}
       />
@@ -247,11 +267,20 @@ export function SelectField({
       isInvalid={Boolean(error)}
       validationBehavior="aria"
       onSelectionChange={(key) => onSelectionChange?.(String(key))}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose?.();
+      }}
       className={[styles.field, className].filter(Boolean).join(' ')}
     >
       <FieldLabel label={label} isRequired={isRequired} help={help} />
       <AriaButton id={id} className={`${styles.control} ${styles.selectButton}`}>
-        <SelectValue />
+        {/* "Not set" chosen is still the app's word for nothing chosen, as the prompt is; so is the option that holds
+            no value ("Any status", "No unit"), whatever a screen calls it. */}
+        <SelectValue>
+          {({ defaultChildren, selectedText, state }) =>
+            isStandIn(selectedText) || state.selectedKey === '' ? <StandIn>{defaultChildren}</StandIn> : defaultChildren
+          }
+        </SelectValue>
         <ChevronDown aria-hidden="true" className={styles.chevron} />
       </AriaButton>
       <FieldDescription description={description} help={help} />
@@ -301,12 +330,16 @@ function LongSelectField({
   selectedKey,
   defaultSelectedKey,
   onSelectionChange,
+  onClose,
   placeholder,
   isDisabled,
   id,
 }: SelectFieldProps) {
+  const box = useRef<HTMLInputElement>(null);
+  // Tab was pressed with the list open, which closes it before the focus moves on.
+  const tabbed = useRef(false);
   const [ownKey, setOwnKey] = useState(defaultSelectedKey ?? null);
-  const current = selectedKey ?? ownKey;
+  const current = selectedKey === undefined ? ownKey : selectedKey;
   // The text typed since the last choice; null while the box shows the choice itself.
   const [query, setQuery] = useState<string | null>(null);
   const empty = options.find((o) => o.id === '');
@@ -365,6 +398,9 @@ function LongSelectField({
       onOpenChange={(isOpen, trigger) => {
         // The chevron opens the list from the top, not narrowed to the choice's own name.
         if (isOpen && trigger === 'manual') setQuery(null);
+        if (isOpen) tabbed.current = false;
+        // Leaving the box closes the list as well, on the way to where the user went.
+        if (!isOpen && !tabbed.current && document.activeElement === box.current) onClose?.();
       }}
       disabledKeys={[moreKey]}
       allowsEmptyCollection
@@ -375,10 +411,18 @@ function LongSelectField({
       className={[styles.field, className].filter(Boolean).join(' ')}
     >
       <FieldLabel label={label} isRequired={isRequired} help={help} />
-      <div className={styles.comboControl}>
+      <div
+        className={styles.comboControl}
+        onKeyDownCapture={(e) => {
+          tabbed.current = e.key === 'Tab';
+        }}
+      >
         <Input
+          ref={box}
           id={id}
           className={`${styles.control} ${styles.comboInput}`}
+          // The empty option's name ("Not set", "Any") in the box is the app's word, as in the short list.
+          data-stand-in={query === null && current === '' ? true : undefined}
           placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
@@ -584,7 +628,7 @@ export function FileField({
         </FileTrigger>
         <span className={styles.description}>or drop one here</span>
       </DropZone>
-      <p id={chosenId} className={styles.fileChosen}>
+      <p id={chosenId} className={styles.fileChosen} data-chosen={file ? true : undefined}>
         {file ? describeFile(file) : 'No file chosen.'}
       </p>
       {description && (

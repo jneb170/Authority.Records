@@ -38,6 +38,9 @@ services:
       # files); the same volume is now mounted outside the web root, so existing files
       # keep their relative paths under Mugshots__StoragePath (/data/uploads/mugshots).
       - app-uploads:/data/uploads
+      # Which records court orders removed (roadmap 1.20): what the app removes again after a
+      # backup is restored. Never restored with the databases: see the runbook's "Restore".
+      - app-court-orders:/data/court-order-journal
     networks:
       - default
       - data
@@ -125,6 +128,8 @@ volumes:
   app-db:
   app-keys:
   app-uploads:
+  # New in 1.20 PR 4c. deploy.sh neither snapshots, rolls back nor resets it.
+  app-court-orders:
   caddy-data:
   caddy-config:
   # PostgreSQL's data directory. New in 1.6D; no existing volume is renamed or removed.

@@ -17,6 +17,7 @@ import { vi } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { forgetAntiforgeryToken } from '../api/client';
 import { followAgencyChange, page, resetActiveAgencyForTests } from '../auth/activeAgency';
+import { TemporaryPassword } from '../components/TemporaryPassword';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
 import { sessionEvents } from '../auth/sessionEvents';
 import { resetUnsavedChangesForTests, useReportUnsaved } from '../components/useUnsavedGuard';
@@ -44,6 +45,7 @@ function userIn(agencies: (typeof first)[]): CurrentUser {
     email: 'pat@example.com',
     permissions: ['records.read', 'name.read'],
     roles: ['Officer'],
+    roleNames: ['Officer'],
     isDemoUser: false,
     switchedOffModules: [],
     agencyId: first.id,
@@ -167,7 +169,7 @@ describe('the agency selector (D16)', () => {
     expect(options.map((o) => o.textContent)).toEqual(['First PD', 'Second PD']);
   });
 
-  it('asks first, then sends the request, clears the cache, tells the other tabs and loads /app/, in that order', async () => {
+  it('asks first, then sends the request, clears the cache, tells the other tabs and loads the user’s start, in that order', async () => {
     const user = userEvent.setup();
     const { container } = mountAt('/app/names', userIn([first, second]));
     await screen.findByRole('heading', { level: 1, name: 'Names' });
@@ -181,7 +183,7 @@ describe('the agency selector (D16)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Switch agency' }));
     await waitFor(() => expect(order).toEqual(['request', 'clear', 'broadcast', 'load']));
     expect(switches).toEqual([{ agencyId: second.id }]);
-    expect(page.load).toHaveBeenCalledWith('/app/');
+    expect(page.load).toHaveBeenCalledWith('/app/start');
     expect(sessionEvents.announceAgencyChanged).toHaveBeenCalledWith(second.id);
   });
 
@@ -259,6 +261,20 @@ describe('the agency selector (D16)', () => {
     expect(screen.getByText('Save or discard what you have typed to switch.')).toBeInTheDocument();
 
     typing.rerender({ unsaved: false });
+    expect(agencySelect()).toBeEnabled();
+  });
+
+  it('is disabled, with the reason beside it, while a temporary password is on screen', async () => {
+    mountAt('/app/', userIn([first, second]));
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    const shown = render(<TemporaryPassword password="Harbor-Lantern-Quiet-42" forName="Dana Reyes" />);
+    expect(agencySelect()).toBeDisabled();
+    const reason = screen.getByText(
+      'This page shows something only once. Finish with it, or leave the page, to switch.',
+    );
+    expect(agencySelect().getAttribute('aria-describedby')).toContain(reason.id);
+
+    shown.unmount();
     expect(agencySelect()).toBeEnabled();
   });
 });

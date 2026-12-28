@@ -625,12 +625,12 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await SentHomeAsync(stillOpen);
     }
 
-    /// <summary>The site's root, a redirect since the classic home went (classic retirement A1b), to the React home.</summary>
+    /// <summary>The site's root, a redirect since the classic home went (classic retirement A1b), to the React app's start.</summary>
     private static async Task SentHomeAsync(ApiClient client)
     {
         var root = await client.GetAsync("/");
         Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
-        Assert.Equal("/app/", root.Headers.Location?.OriginalString);
+        Assert.Equal("/app/start", root.Headers.Location?.OriginalString);
     }
 
     /// <summary>The classic layout's banner for a session in no agency whose account has a home agency.</summary>

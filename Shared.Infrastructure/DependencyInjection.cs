@@ -32,6 +32,7 @@ using Shared.Infrastructure.Citations;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Persistence;
 using System;
+using Shared.Infrastructure.Interfaces;
 
 namespace Shared.Infrastructure;
 
@@ -46,6 +47,10 @@ public static class DependencyInjection
         // -------------------------------------------------------
 
         services.AddScoped<AuditInterceptor>();
+
+        // Roadmap 1G.0 (D1): the interface engine's connectors and their registry. The host switch for real traffic
+        // (Interfaces:LiveTraffic, D5) is bound by the UI host; unbound, it is off.
+        services.AddInterfaceConnectors();
 
         // Roadmap 1.4 PR 5: every audit row is MAC'd as it is saved, with the installation's key ring (kept in the
         // accounts database, protected by Data Protection), and a sealer chains the rows in the background.
@@ -64,6 +69,10 @@ public static class DependencyInjection
         // Roadmap 1.4 PR 5d: access entries older than their agency's retention are removed daily, behind a checkpoint.
         services.AddSingleton<Audit.Integrity.AuditRetention>();
         services.AddHostedService<Audit.Integrity.AuditRetentionService>();
+        // Roadmap 1.20 PR 9: the content of entries about a record that is gone, replaced by a backed tombstone.
+        services.AddSingleton<Modules.Records.Application.Abstractions.Audit.IAuditTombstones, Audit.Integrity.AuditTombstoner>();
+        // Roadmap 1.11, D21: the chain-of-custody print is checked against the audit trail with 1.4's keys and the custody key.
+        services.Replace(ServiceDescriptor.Singleton<Modules.Records.Application.Abstractions.Audit.IEvidenceChainVerification, Audit.Integrity.EvidenceChainVerifier>());
         // Roadmap 1.4 PR 5e: alerts (a failed write, the sealer behind, a break, a key that cannot be read, the verifier
         // overdue) in the accounts database, posted to Audit:AlertWebhookUrl when the host sets one; the status, on-demand
         // verification and acknowledgement the audit requests use.
@@ -71,11 +80,27 @@ public static class DependencyInjection
         services.AddSingleton<Audit.Integrity.AuditAlertWebhook>();
         services.AddSingleton<Audit.Integrity.AuditAlertMonitor>();
         services.AddHostedService<Audit.Integrity.AuditAlertService>();
+        // Roadmap 1.6 D13 (a), (c), built by 1G.0 PR 2 (D30): the field key ring (accounts database, keys wrapped by Data
+        // Protection, none configured by the host) and the protector that encrypts interface message content with it.
+        services.AddSingleton<Security.FieldKeyRing>();
+        services.AddSingleton<Modules.Records.Application.Abstractions.IFieldProtector, Security.FieldProtector>();
         services.AddHttpClient(Audit.Integrity.AuditAlertWebhook.ClientName, client => client.Timeout = TimeSpan.FromSeconds(5))
             .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false });
         services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditIntegrity, Audit.Integrity.AuditIntegrityService>());
         // Roadmap 1.3, D22 (#505): refused attempts at restricted records are decided and recorded after their answer.
         services.AddHostedService<Audit.RestrictedRefusalService>();
+        // Roadmap 1.20 PR 4b (D29, D31): the only code that deletes a record for good, its journal outside the records database,
+        // and what is left to do once the transaction is committed (the files, the journal's completion).
+        services.Configure<CourtOrderRegister.CourtOrderOptions>(configuration.GetSection(CourtOrderRegister.CourtOrderOptions.SectionName));
+        services.AddSingleton<CourtOrderRegister.ICourtOrderJournalStore, CourtOrderRegister.CourtOrderJournalFileStore>();
+        services.AddSingleton<CourtOrderRegister.CourtOrderAfterCommit>();
+        services.AddSingleton<ICourtOrderExecutor, CourtOrderRegister.CourtOrderExecutor>();
+        // Roadmap 1.17 PR 6b (D20): the only code that takes away what an expired field contact says, once its disposal is confirmed.
+        services.AddSingleton<IFieldContactRemoval, FieldContacts.FieldContactRemoval>();
+        // PR 4c: what a restored backup brought back is removed again or hidden, at start-up and in each maintenance window.
+        services.AddSingleton<CourtOrderRegister.CourtOrderRestoreStatus>();
+        services.AddSingleton<CourtOrderRegister.CourtOrderRestoreCheck>();
+        services.AddHostedService<CourtOrderRegister.CourtOrderAfterCommitService>();
 
         var dbProvider = DatabaseProviderResolver.Resolve(configuration);
 
@@ -89,6 +114,8 @@ public static class DependencyInjection
         // Roadmap 1.4, D14: every change saved to the accounts database is an Account audit row, whichever service
         // made it. The interceptor resolves what it needs when a save happens, so building it here asks for nothing.
         services.AddScoped<AccountAuditInterceptor>();
+        // Before it, so its interceptor comes first: a role taken away stops without waiting for the audit row to be written.
+        services.AddUserAgencyRoles();
         services.AddDbContext<AuthDbContext>((sp, options) =>
         {
             ConfigureProvider(options, dbProvider, isAuth: true, configuration);
@@ -165,10 +192,17 @@ public static class DependencyInjection
         services.AddTransient<Modules.Records.Application.Abstractions.IRecordRestrictionMaintenance, Persistence.RecordRestrictionMaintenance>();
 
         // -------------------------------------------------------
-        // Outbox Message Cleanup Service
+        // Outbox Message Cleanup (Background Service)
         // -------------------------------------------------------
-        services.Configure<OutboxCleanupOptions>(configuration.GetSection("OutboxCleanup"));
+        services.AddOptions<OutboxCleanupOptions>()
+            .Bind(configuration.GetSection("OutboxCleanup"))
+            .Validate(o => o.RetentionPeriod >= TimeSpan.FromDays(1) && o.RetentionPeriod <= TimeSpan.FromDays(365),
+                "OutboxCleanup:RetentionPeriod must be a time span from 1.00:00:00 to 365.00:00:00, such as 7.00:00:00 for 7 days.")
+            .Validate(o => o.ExecutionInterval >= TimeSpan.FromMinutes(1) && o.ExecutionInterval <= TimeSpan.FromDays(1),
+                "OutboxCleanup:ExecutionInterval must be a time span from 00:01:00 to 1.00:00:00, such as 06:00:00 for 6 hours.")
+            .ValidateOnStart();
         services.AddScoped<OutboxCleanupProcessor>();
+        services.AddHostedService<OutboxCleanupService>();
         services.AddScoped<DeadLetterQueueWriter>();
 
         // -------------------------------------------------------
@@ -284,7 +318,15 @@ public static class DependencyInjection
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
         services.AddScoped<IUserRecordAccess, UserRecordAccess>();
         services.AddScoped<IUserDirectory, UserDirectory>();
+        services.AddScoped<IRecordsCustodians, RecordsCustodians>();
         services.AddScoped<IUserRoleStore, UserRoleStore>();
+        services.AddScoped<IAccountLockouts, AccountLockouts>();
+        services.AddScoped<IRoleAssignments, RoleAssignments>();
+        services.AddScoped<IUserAffiliations, UserAffiliations>();
+        services.Replace(ServiceDescriptor.Scoped<IAccessChangeLock, AccessChangeLock>());
+        // Roadmap 1.6 (D32): the maintenance notice for every agency, in the accounts database.
+        services.AddScoped<IInstallationNoticeStore, InstallationNoticeStore>();
+        DemoVisits.DemoVisitRegistration.AddDemoVisitLog(services);
         services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();
@@ -308,6 +350,7 @@ public static class DependencyInjection
         services.AddSingleton<RecordFileStorePaths>();
         services.AddSingleton<IRecordFileStore, LocalRecordFileStore>();
         services.AddSingleton<IAttachmentUploadBuffer, LocalAttachmentUploadBuffer>();
+        services.AddSingleton<IOutputBuffer>(sp => new LocalOutputBuffer(sp.GetRequiredService<RecordFileStorePaths>()));
         services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
         services.AddHostedService<AttachmentIncomingCleanup>();
 
@@ -364,12 +407,30 @@ public static class DependencyInjection
     }
 
     /// <summary>
+    /// Roadmap 1.3R, R12 and R15: who holds a role in an agency, read once per account. The interceptor that drops what was read
+    /// goes on the accounts context here, beside the cache, so no host can have the one without the other. Interceptors run in the
+    /// order they are registered. A second call does nothing.
+    /// </summary>
+    private static void AddUserAgencyRoles(this IServiceCollection services)
+    {
+        if (services.Any(d => d.ServiceType == typeof(UserAgencyRoleCacheInterceptor)))
+            return;
+        services.AddSingleton<UserAgencyRoleCache>();
+        services.AddSingleton<UserAgencyRoleCacheInterceptor>();
+        services.ConfigureDbContext<AuthDbContext>((sp, options) =>
+            options.AddInterceptors(sp.GetRequiredService<UserAgencyRoleCacheInterceptor>()));
+        services.Replace(ServiceDescriptor.Scoped<IUserAgencyRoles, UserAgencyRoles>());
+    }
+
+    /// <summary>
     /// Registers ASP.NET Core Identity (users, roles, sign-in) and the application cookie.
     /// Requires <see cref="AuthDbContext"/> to be registered. Called by
     /// <see cref="AddInfrastructure"/>; public so integration tests can wire the same stack.
     /// </summary>
     public static IServiceCollection AddRecordsIdentity(this IServiceCollection services)
     {
+        services.AddUserAgencyRoles();
+
         services.AddIdentityCore<ApplicationUser>(options =>
             {
                 // Roadmap 1.5 PR 6a (D13; CJIS IA-5(1)(a)): no composition rules. RecordsPasswordValidator, which replaces
@@ -395,12 +456,18 @@ public static class DependencyInjection
             .AddSignInManager<AuditingSignInManager>()
             .AddUserManager<AuditingUserManager>()
             .AddDefaultTokenProviders()
+            // Roadmap 1.5 PR 5a (D12): an authenticator code works once. In place of Identity's own under the same name, so
+            // every check of a code (UserManager.VerifyTwoFactorTokenAsync) goes through it.
+            .AddTokenProvider<RecordsAuthenticatorTokenProvider>(TokenOptions.DefaultAuthenticatorProvider)
             .AddClaimsPrincipalFactory<RecordsUserClaimsPrincipalFactory>()
             .AddUserConfirmation<ActiveUserConfirmation>();
+
+        services.TryAddKeyedSingleton(RecordsAuthenticatorTokenProvider.ClockKey, TimeProvider.System);
 
         // Roadmap 1.5 PR 6a (D13): the password rules, the only password validator, so a refusal carries one reason per rule
         // with the length that applies. The account rules are the catalog's defaults here; a host with a records database
         // reads the agencies' settings instead (AddInfrastructure). The bundled list is read once per process.
+        services.Replace(ServiceDescriptor.Singleton<ILookupNormalizer, AccountNameNormalizer>());
         services.RemoveAll<IPasswordValidator<ApplicationUser>>();
         services.AddScoped<IPasswordValidator<ApplicationUser>, RecordsPasswordValidator>();
         services.TryAddSingleton<IAccountRules, DefaultAccountRules>();
@@ -429,6 +496,8 @@ public static class DependencyInjection
         // row (locked or ended is refused), and the one rule for unlocking and re-authenticating.
         services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.ISessionGate, SessionGate>());
         services.AddScoped<SessionReauthenticator>();
+        // Roadmap 1.5 (D14): a password that signs in, compared again with the banned list and with the agency's oldest age.
+        services.AddScoped<PasswordRecheck>();
         // Roadmap 1.5 (D15): a user's own password change, for /account/set-password.
         services.AddScoped<OwnPasswordChange>();
         // Classic B0 (D4 to D8): the agency each signed-in request works in, and the one way to change it.
@@ -445,11 +514,17 @@ public static class DependencyInjection
 
         services.AddOptions<SignInSecurityOptions>();
         services.AddOptions<IdentityOptions>()
-            .Configure<Microsoft.Extensions.Options.IOptions<SignInSecurityOptions>>((options, security) =>
+            .Configure<Microsoft.Extensions.Options.IOptions<SignInSecurityOptions>, IServiceProvider>((options, security, services) =>
             {
-                options.Lockout.MaxFailedAccessAttempts = security.Value.MaxFailedAccessAttempts;
-                options.Lockout.DefaultLockoutTimeSpan = security.Value.LockoutDuration;
+                // Values looser than CJIS AC-7 are ignored outside Development (roadmap 1.5 PR 7a, D18).
+                (options.Lockout.MaxFailedAccessAttempts, options.Lockout.DefaultLockoutTimeSpan) = SignInHostSettings.Lockout(
+                    security.Value, SignInHostSettings.HoldsLockout(services.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>()));
             });
+
+        // Roadmap 1.5 PR 7a (D17): the limits on wrong passwords and codes from one place, for the pages and endpoints that check them.
+        services.TryAddSingleton<SignInThrottle>();
+        // And the lockout's count kept whole when they come at the same moment (AC-7), whatever the address.
+        services.TryAddSingleton<AccountCheckGate>();
 
         // Re-check authenticated cookies against the user store so deactivation (which
         // rotates the security stamp) ends existing sessions within ValidationInterval.
@@ -503,6 +578,16 @@ public static class DependencyInjection
                 options.ExpireTimeSpan = TimeSpan.FromHours(ConfigurationKeys.MaxSessionAbsoluteLimitHours);
             }));
 
+        // Roadmap 1.5 (D14): the cookie that carries a sign-in to its second step also says whether its password was on the banned
+        // list, which the account is told only once the code was right. It lasts Identity's five minutes from the password, however
+        // often the page that asks for the code is loaded.
+        services.Configure<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme,
+            options =>
+            {
+                options.SlidingExpiration = false;
+                options.Events.OnSigningIn = context => PasswordRecheck.Carry(context.HttpContext, context.Principal);
+            });
+
         // Roadmap 1.5 (D3): __Host- cookies, Secure on every networked host (SessionCookies).
         services.AddHttpContextAccessor();
         foreach (var (scheme, name) in new[]
@@ -550,7 +635,7 @@ public static class DependencyInjection
 
         if (provider == DatabaseProvider.Postgres)
         {
-            options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
+            options.UseNpgsql(DatabaseProviderResolver.WithoutJit(connectionString), npgsql => npgsql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
             options.ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>();
         }
         else

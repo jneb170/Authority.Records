@@ -51,6 +51,12 @@ public sealed class ScopedContextHolderTests
         [typeof(AuditingUserManager)] =
             "Is the scope's UserManager<ApplicationUser> (roadmap 1.4, recording refused password changes): holding the "
             + "scope's user store is what UserManager does, and every service that holds a UserManager is checked here.",
+        [typeof(RecordsAuthenticatorTokenProvider)] =
+            "Checks an authenticator code for the UserManager that made it (roadmap 1.5 PR 5a), which reads the key through the "
+            + "same context: at sign-in, enrolment and an unlock, each inside one request; never from a circuit.",
+        [typeof(PasswordRecheck)] =
+            "Looks again at the password of a sign-in for the sign-in manager (roadmap 1.5 PR 6b, D14) and saves what it found "
+            + "on that account, inside the sign-in's one request; never from a circuit.",
         [typeof(RecordsUserClaimsPrincipalFactory)] =
             "Builds the principal at sign-in and on the cookie's revalidation, each inside one request.",
         [typeof(ActiveUserSecurityStampValidator)] =
@@ -62,7 +68,10 @@ public sealed class ScopedContextHolderTests
             "A user's own password change for the set-password page (roadmap 1.5 PR 6b-1, D15): reads the account and "
             + "changes it inside that page's one request, and issues its cookie again; never from a circuit.",
         [typeof(Modules.Records.UI.Demo.DemoVisitorAccounts)] =
-            "Creates a demo visitor's account for the sign-in page, in that one request.",
+            "Creates a demo visitor's account for the sign-in page or a change of role, in that one request.",
+        [typeof(Modules.Records.UI.Demo.DemoEntry)] =
+            "Signs a demo visitor in for the sign-in page, or in to their account for another role for the demo-role endpoint, each "
+            + "inside one request; never from a circuit.",
         [typeof(global::Shared.Infrastructure.Outbox.OutboxCleanupProcessor)] =
             "Resolved by OutboxCleanupService in a scope of its own for each pass, and called once in it.",
     };

@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles;
+using Modules.Records.Application.Tests.Roles;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -41,6 +42,12 @@ public sealed class RestrictedAccessScopeTests
         if (held.Contains(Permissions.RestrictedJuvenile)) categories |= RecordRestrictions.Juvenile;
         if (held.Contains(Permissions.RestrictedSensitive)) categories |= RecordRestrictions.Sensitive;
         if (held.Contains(Permissions.RestrictedInternal)) categories |= RecordRestrictions.Internal;
+        // A record a restored backup brought back against a court order (roadmap 1.20, D29): whoever carries orders out deals with it.
+        if (held.Contains(Permissions.CourtOrderCarryOut)) categories |= RecordRestrictions.HeldForCourtOrder;
+        // A record under an order of nondisclosure (3.3 D15), here in an agency whose setting is not known: only its permission.
+        if (held.Contains(Permissions.RestrictedNondisclosure)) categories |= RecordRestrictions.Nondisclosed;
+        // A record a court sealed (3.3 D18): the custodian of records alone.
+        if (held.Contains(Permissions.RestrictedSealed)) categories |= RecordRestrictions.Sealed;
         return categories;
     }
 
@@ -116,6 +123,31 @@ public sealed class RestrictedAccessScopeTests
         var access = Holding(grants);
         Assert.Equal(Categories(grants.Keys), access.Qualifies);
         Assert.NotEqual(RecordRestrictions.None, access.Qualifies);
+    }
+
+    /// <summary>
+    /// Records under an order of nondisclosure (3.3 D15): open to every reader while the agency's setting says so, closed whatever
+    /// part the reader had when it does not, and never asked of a holder of the permission. A setting nobody can read closes them.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, null, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, null, true)]
+    public void A_nondisclosed_record_is_open_by_the_agencys_setting_or_the_permission(bool holds, bool? byPermissionOnly, bool open)
+    {
+        var asked = 0;
+        var access = RecordAccess.For(Agency, User, p => p == Permissions.IncidentRead || (holds && p == Permissions.RestrictedNondisclosure),
+            nondisclosureByPermissionOnly: byPermissionOnly is { } only ? () => { asked++; return only; } : null);
+
+        Assert.Equal(open, access.Qualifies.HasFlag(RecordRestrictions.Nondisclosed));
+        Assert.Equal(open ? 0 : (int)RecordRestrictions.Nondisclosed, access.HiddenWhateverTheirPart & (int)RecordRestrictions.Nondisclosed);
+        Assert.Equal(open ? 0 : (int)RecordRestrictions.Nondisclosed, access.UnqualifiedOn((int)RecordRestrictions.Nondisclosed, null));
+        // Not the marks of the records held for a court order, which a name can carry.
+        Assert.True(access.HeldRecordsHidden);
+        Assert.Equal(!holds && byPermissionOnly is not null ? 1 : 0, asked);
     }
 
     [Theory]
@@ -208,14 +240,14 @@ public sealed class RestrictedAccessScopeTests
         // D27's Warn mode lets an administrator give a role whose restricted access they do not hold, and logs it. A grant
         // reaching further than the assigner's own, by scope alone, is given in the same sense (D37 with scopes).
         var roles = new SupervisorJuvenileAtUnit();
-        bool IsSupervisor(string role) => role == RoleNames.Supervisor;
+        var supervisor = new UserRoleAccount(Guid.NewGuid(), Guid.NewGuid(), Agency, IsActive: true, [RoleNames.Supervisor], [Agency]);
 
-        var given = UserRoleAssignmentRule.RestrictedAccessGiven(roles, IsSupervisor, [(RoleNames.Records, Agency)]);
+        var given = UserRoleAssignmentRule.RestrictedAccessGiven(roles, supervisor, [(RoleNames.Records, Agency)], RoleDays.ForGood(new AgencyDays()));
 
         Assert.Contains($"{Permissions.RestrictedJuvenile} at agency scope (you hold it at unit)", given);
         // As before for one the assigner does not hold at all, and nothing for an officer's role, which holds none.
         Assert.Contains(Permissions.WarrantConfidential, given);
-        Assert.Empty(UserRoleAssignmentRule.RestrictedAccessGiven(roles, IsSupervisor, [(RoleNames.Officer, Agency)]));
+        Assert.Empty(UserRoleAssignmentRule.RestrictedAccessGiven(roles, supervisor, [(RoleNames.Officer, Agency)], RoleDays.ForGood(new AgencyDays())));
     }
 
     /// <summary>The default roles, but the Supervisor holds <c>restricted.juvenile</c> at unit scope.</summary>

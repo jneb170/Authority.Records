@@ -24,7 +24,8 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { Tabs } from '../../components/Tabs';
 import { formatWallDate } from '../../time/wallClock';
-import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { formatInstant, formatInstantDate, utcInstant } from '../../time/zonedTime';
+import { recordsCheckMark } from '../incidents/review/recordsCheckApi';
 import {
   nibrsKeys,
   nibrsQueueQuery,
@@ -113,28 +114,45 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
   const when = (utc: string | null | undefined) =>
     !utc ? '—' : settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
 
+  const recordsMark = (i: NibrsQueueItem) =>
+    recordsCheckMark(
+      i.recordsCheckState,
+      i.recordsSentBackAtUtc && settings
+        ? formatInstantDate(utcInstant(i.recordsSentBackAtUtc), settings.timeZoneId)
+        : undefined,
+    );
+
   const columns: DataColumn<NibrsQueueItem>[] = [
     {
       id: 'record',
       header: 'Record',
+      width: 11,
+      wraps: true,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => (
-        <span className={styles.recordLink}>
-          {sourceLabels[i.sourceKind]} #{i.sourceRecordNumber}
-          <span className="sr-only">, opens its NIBRS section</span>
+        <span className={styles.stack}>
+          <span className={styles.recordLink}>
+            {sourceLabels[i.sourceKind]} #{i.sourceRecordNumber}
+            <span className="sr-only">, opens its NIBRS section</span>
+          </span>
+          {/* Records' check after approval (post-MVP item 14): a plain mark. Nothing here waits for the check. */}
+          {recordsMark(i) && <span className={styles.muted}>{recordsMark(i)}</span>}
         </span>
       ),
     },
     {
       id: 'status',
+      wraps: true,
       header: 'Status',
+      width: 8,
       phone: 'badge',
       cell: (i) => <QueueStatus status={i.status} />,
     },
     {
       id: 'report',
       header: 'Report',
+      width: 8,
       cell: (i) => (
         <span className={styles.stack}>
           <span>{reportTypeLabels[i.reportType]}</span>
@@ -147,13 +165,16 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     },
     {
       id: 'change',
+      wraps: true,
       header: 'What changed',
+      width: 12,
       cell: (i) => <span className={styles.summary}>{i.changeSummary ?? '—'}</span>,
     },
-    { id: 'accepted', header: 'Accepted on', cell: (i) => formatWallDate(i.acceptedOn) },
+    { id: 'accepted', header: 'Accepted on', width: 7, cell: (i) => formatWallDate(i.acceptedOn) },
     {
       id: 'changed',
       header: 'Found changed',
+      width: 11.5,
       cell: (i) => <span className={styles.when}>{when(i.changedAtUtc)}</span>,
     },
   ];
@@ -163,6 +184,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'record',
       header: 'Record',
+      width: 8.5,
       isRowHeader: true,
       phone: 'title',
       cell: ({ item }) => (
@@ -179,6 +201,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'outcome',
       header: 'Outcome',
+      width: 8,
       phone: 'badge',
       cell: ({ item }) => (
         <span className={styles.stack}>
@@ -190,6 +213,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'submission',
       header: 'Submission',
+      width: 10,
       cell: (i) => (
         <span className={styles.stack}>
           <span>{monthName(i.reportingYear, i.reportingMonth)}</span>
@@ -203,6 +227,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'state',
       header: 'What the state said',
+      width: 14,
       cell: ({ item }) =>
         item.results.length === 0 && item.resultsWithheld.length === 0 ? (
           <span className={styles.muted}>{item.outcome === 'Pending' ? 'Not answered yet' : '—'}</span>

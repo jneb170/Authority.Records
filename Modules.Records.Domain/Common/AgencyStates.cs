@@ -1,5 +1,7 @@
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
 
 namespace Modules.Records.Domain.Common;
@@ -79,6 +81,13 @@ public sealed record StateProfile(string Code)
     public bool HasDpsOffenseCodeList => IsTexas;
 
     /// <summary>
+    /// What the state supplies for finding a charge (post-MVP item 11): the shorthand its officers type, the charges that
+    /// come first for a new agency, readable names and the ladders by value. Only Texas has a list
+    /// (<see cref="TexasChargeSearch"/>); elsewhere none, so no Texas word or DPS code is offered there.
+    /// </summary>
+    public ChargeSearchProfile ChargeSearch => HasDpsOffenseCodeList ? TexasChargeSearch.Profile : ChargeSearchProfile.None;
+
+    /// <summary>
     /// The Texas DPS NIBRS addendum (roadmap 1.2): the Texas rules on NIBRS segments 1 to 7, the
     /// family violence indicator (Segment 8) and the sexual assault lines (Segment 9). Commands refuse
     /// them for other states, and the check and the report leave them out.
@@ -140,7 +149,7 @@ public sealed record StateProfile(string Code)
     /// Why a firearm or weapon in evidence was seized, where the state's disposal rules turn on it (roadmap 1.11, D2 and D18): in
     /// Texas an offense involving a weapon (CCP art. 18.19), an emergency detention (art. 18.191), or another basis (art. 18.17),
     /// read on the statute text on 2026-12-06. None where no state's rules are on file: such an agency records no seizure basis.
-    /// Intake and a reclassification take the basis only from this list; PR 5b hangs the Texas disposal rules on it.
+    /// Intake and a reclassification take the basis only from this list; <see cref="EvidenceDispositionLaw"/> hangs its rules on it.
     /// </summary>
     public IReadOnlyList<EvidenceSeizureBasis> EvidenceSeizureBases => IsTexas ? TexasEvidenceSeizureBases : [];
 
@@ -148,10 +157,42 @@ public sealed record StateProfile(string Code)
         [EvidenceSeizureBasis.WeaponOffense, EvidenceSeizureBasis.EmergencyDetention, EvidenceSeizureBasis.Other];
 
     /// <summary>
-    /// Whether an item the agency recorded as stolen records if it came from a pawnshop (roadmap 1.11, D2): in Texas a return of
-    /// such an item needs a court order (CCP art. 47.01(a), Finance Code ch. 371). False where no such rule is on file.
+    /// Whether an item the agency recorded as stolen or recovered records if it came from a pawnshop (roadmap 1.11, D2): in Texas a
+    /// return of such an item needs a court order (CCP art. 47.01(a), Finance Code ch. 371). False where no such rule is on file.
     /// </summary>
     public bool RecordsEvidencePawnshopFlag => IsTexas;
+
+    /// <summary>
+    /// The least the state's law has a class of evidence kept, each with its citation (roadmap 1.11, D18): no setting goes under one, and
+    /// each is applied whatever is stored and whatever the item is held for. Texas, Code of Criminal Procedure art. 38.43, read on the
+    /// statute text on 2026-12-06 and checked again on 2026-12-22: a sexual assault examination kit's contents not less than 40 years or
+    /// until the limitation period has run, whichever is longer ((c-1)), the second half being the prosecutor's to attest (<see cref="EvidenceDispositionLaw"/>); other
+    /// biological evidence until the limitation period or the sentence has run ((c)), which no count of days says. Art. 38.50, read on
+    /// 2026-12-22, has the blood or urine of an intoxication case (Penal Code ch. 49) kept by how the case ends: two years or the
+    /// limitation period, whichever is longer, with no charge, the sentence after a conviction, and until an acquittal or a dismissal with
+    /// prejudice otherwise ((c)); it controls over art. 38.43 ((f)). None where no such law is on file.
+    /// </summary>
+    public IReadOnlyList<EvidenceRetentionFloor> EvidenceRetentionFloors => IsTexas ? TexasEvidenceRetentionFloors : [];
+
+    private static readonly IReadOnlyList<EvidenceRetentionFloor> TexasEvidenceRetentionFloors =
+    [
+        new(EvidenceRetentionClasses.Biological, YearsFromIntake: null, "Code of Criminal Procedure art. 38.43(c), and art. 38.50(c) for the blood or urine of an intoxication case"),
+        new(EvidenceRetentionClasses.SexualAssaultKit, YearsFromIntake: 40, "Code of Criminal Procedure art. 38.43(c-1)"),
+    ];
+
+    /// <summary>
+    /// What the state's law asks before evidence leaves the agency, beside its floors (roadmap 1.11, D18): the ground and notices for biological
+    /// evidence, the court's order for contraband, drugs and weapons, the owner's notice for unclaimed property. Null where no such law is on
+    /// file: an agency there is asked for none of it, and sees none of it.
+    /// </summary>
+    public EvidenceDispositionLaw? EvidenceDispositionLaw => IsTexas ? Evidence.EvidenceDispositionLaw.Texas : null;
+
+    /// <summary>
+    /// Whether any rule of the state's own keeps evidence (its floors, its law on disposal, the seizure bases and the pawnshop flag it goes by):
+    /// what an agency that leaves the state goes on keeping for 30 days (owner, 9 December 2026).
+    /// </summary>
+    public bool HasEvidenceRules => EvidenceRetentionFloors.Count > 0 || EvidenceDispositionLaw is not null
+        || EvidenceSeizureBases.Count > 0 || RecordsEvidencePawnshopFlag;
 
     /// <summary>The law that sets <see cref="MinimumCitationDaysToAppearance"/>, as cited on screen; null where none is on file.</summary>
     public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;
@@ -161,6 +202,18 @@ public sealed record StateProfile(string Code)
     /// statute says; null where no statute is cited. Texas: Transportation Code 720.002 forbids traffic citation quotas.
     /// </summary>
     public string? TrafficCitationQuotaCaption => IsTexas ? "Texas law forbids traffic citation quotas (Transp. Code 720.002)." : null;
+
+    /// <summary>
+    /// The law that sets one combined list of race-or-ethnicity categories for the record of a traffic citation
+    /// (<see cref="RaceOrEthnicityCategory"/>), whose category the printed citation's RACE box carries, worked out from
+    /// the defendant's race and ethnicity (<see cref="CitationRaceOrEthnicity"/>). Texas: Transportation Code sec.
+    /// 543.202(a), read on 2026-12-21 (the five categories of Code of Criminal Procedure art. 2B.0051). Null where no such
+    /// list is on file: the form then prints the race as before.
+    /// </summary>
+    public string? CitationRaceOrEthnicityAuthority => IsTexas ? "Transportation Code sec. 543.202(a)" : null;
+
+    /// <summary>Whether <see cref="CitationRaceOrEthnicityAuthority"/> is on file for the state.</summary>
+    public bool HasCitationRaceOrEthnicityList => CitationRaceOrEthnicityAuthority is not null;
 
     /// <summary>
     /// The admonishment a citation must carry, word for word, in boldfaced or underlined type or in capital
@@ -224,8 +277,28 @@ public sealed record StateProfile(string Code)
     /// <summary>The law that sets <see cref="LegalAdultCriminalAge"/>, where it is on file.</summary>
     public string? LegalAdultCriminalAgeAuthority => IsTexas ? "Family Code 51.02(2)" : null;
 
+    /// <summary>
+    /// The least days the state's records schedule has a dispatch record kept, where it is on file: two years in Texas, counted
+    /// as 731 days so that a leap year never makes them fewer. Null elsewhere: the agency confirms its own state's schedule.
+    /// </summary>
+    public int? MinimumCallRetentionDays => IsTexas ? 731 : null;
+
+    /// <summary>The schedule that sets <see cref="MinimumCallRetentionDays"/>, where it is on file.</summary>
+    public string? CallRetentionAuthority => IsTexas
+        ? "Texas State Library, Local Schedule PS (Revised Fourth Edition), PS4100-05, dispatch reports: 2 years"
+        : null;
+
     /// <summary>The law that requires the notice of alternatives to paying the fine on a citation, where it is on file.</summary>
     public string? CitationFineAlternativesNoticeAuthority => IsTexas ? "Code of Criminal Procedure art. 14.06(b)(4)" : null;
+
+    /// <summary>
+    /// The law that has the agency give the telephone number, mailing address and e-mail address to make a compliment
+    /// or complaint about each ticket, citation or warning a peace officer issues (the racial profiling policy's public
+    /// education, Texas: Code of Criminal Procedure art. 2B.0053(b)(4), recodified by HB 4504, effective 1 January 2025).
+    /// The agency sets them (<see cref="ConfigurationKeys.CitationComplaintPhone"/> and the two beside it) and the Texas
+    /// citation prints those set. Null where no such duty is on file, so the settings are not offered there.
+    /// </summary>
+    public string? CitationComplaintContactAuthority => IsTexas ? "Code of Criminal Procedure art. 2B.0053(b)(4)" : null;
 
     /// <summary>
     /// Default for the law the prosecutor-filing statement cites as the disclosure duty, as it reads in
@@ -283,6 +356,104 @@ public sealed record StateProfile(string Code)
     public string? WarrantStateSystem => IsTexas ? "TCIC" : null;
 
     /// <summary>
+    /// What this state calls and how it forms the numbers that follow an arrest to court (post-MVP item 5): the TRN and TRS
+    /// of Texas DPS, or plain tracking numbers where no state's format is on file.
+    /// </summary>
+    public ArrestTrackingRules ArrestTracking => IsTexas ? ArrestTrackingRules.Texas : ArrestTrackingRules.General;
+
+    /// <summary>
+    /// What the state's law lets each kind of outside system receive (roadmap 1G.0, D19). Null where no table is written: such an
+    /// agency's connections are sent nothing restricted, sealed or protected (D20), and no other state's law is applied to it.
+    /// </summary>
+    public InterfaceReleaseTable? InterfaceReleaseTable => IsTexas ? Entities.Interfaces.InterfaceReleaseTable.Texas : null;
+
+    /// <summary>
+    /// The days after an arrest in which the arresting agency reports it to the state's criminal history file, where the state's law
+    /// is on file: "not later than the seventh day after the date of the arrest" in Texas. Null elsewhere. An agency may set fewer,
+    /// never more (<see cref="ConfigurationKeys.ArrestReportDays"/>).
+    /// </summary>
+    public int? ArrestReportDays => IsTexas ? 7 : null;
+
+    /// <summary>The law that sets <see cref="ArrestReportDays"/>, where it is on file.</summary>
+    public string? ArrestReportAuthority => IsTexas ? "Code of Criminal Procedure art. 66.252(b) and (e)" : null;
+
+    /// <summary>
+    /// Hours after an arrest by which the person is taken before a magistrate, where the state's law is on file (post-MVP item 5): "not
+    /// later than 48 hours after the person is arrested" in Texas. Null elsewhere. An agency may set fewer, never more
+    /// (<see cref="ConfigurationKeys.ArrestMagistrateHours"/>).
+    /// </summary>
+    public int? ArrestMagistrateHours => IsTexas ? 48 : null;
+
+    /// <summary>The law that sets <see cref="ArrestMagistrateHours"/>, where it is on file.</summary>
+    public string? ArrestMagistrateAuthority => IsTexas ? "Code of Criminal Procedure arts. 14.06(a) and 15.17(a)" : null;
+
+    /// <summary>
+    /// Hours after an arrest without a warrant by which a person held for a misdemeanor is released on bond when no magistrate has
+    /// determined that there is probable cause: "not later than the 24th hour after the person's arrest" in Texas. Null elsewhere.
+    /// </summary>
+    public int? ArrestMisdemeanorReleaseHours => IsTexas ? 24 : null;
+
+    /// <summary>As <see cref="ArrestMisdemeanorReleaseHours"/>, for a felony: "not later than the 48th hour" in Texas.</summary>
+    public int? ArrestFelonyReleaseHours => IsTexas ? 48 : null;
+
+    /// <summary>The law that sets <see cref="ArrestMisdemeanorReleaseHours"/>, where it is on file.</summary>
+    public string? ArrestMisdemeanorReleaseAuthority => IsTexas ? "Code of Criminal Procedure art. 17.033(a)" : null;
+
+    /// <summary>The law that sets <see cref="ArrestFelonyReleaseHours"/>, where it is on file.</summary>
+    public string? ArrestFelonyReleaseAuthority => IsTexas ? "Code of Criminal Procedure art. 17.033(b)" : null;
+
+    /// <summary>
+    /// Whether a release limit counts from the time a hospital releases the person, where they were taken to one before a magistrate saw
+    /// them: Texas, Code of Criminal Procedure art. 17.033(d). False where no such rule is on file, so the limit an agency there sets
+    /// counts from the arrest.
+    /// </summary>
+    public bool ReleaseCountsFromMedicalRelease => IsTexas;
+
+    /// <summary>
+    /// Most hours a child taken into custody is detained in a juvenile processing office, where the state's law is on file (post-MVP item
+    /// 6): "for longer than six hours" is not allowed in Texas. Null elsewhere. An agency may set fewer, never more
+    /// (<see cref="ConfigurationKeys.JuvenileProcessingHours"/>).
+    /// </summary>
+    public int? JuvenileProcessingHours => IsTexas ? 6 : null;
+
+    /// <summary>The law that sets <see cref="JuvenileProcessingHours"/>, where it is on file.</summary>
+    public string? JuvenileProcessingAuthority => IsTexas ? "Family Code 52.025(d)" : null;
+
+    /// <summary>
+    /// The law under which whoever takes a child into custody tells their parent, guardian or custodian, and the juvenile court's office,
+    /// "promptly", where it is on file. No state on file gives a number of hours.
+    /// </summary>
+    public string? JuvenileNoticeAuthority => IsTexas ? "Family Code 52.02(b)" : null;
+
+    /// <summary>
+    /// Days after the day a child is taken into custody by which the agency refers them to juvenile court, or destroys what it holds about
+    /// the custody unless it handled the case itself or gave it to a first offender program: "on or before the 10th day" in Texas. Null
+    /// elsewhere. An agency may set fewer, never more (<see cref="ConfigurationKeys.JuvenileReferralDays"/>).
+    /// </summary>
+    public int? JuvenileReferralDays => IsTexas ? 10 : null;
+
+    /// <summary>The law that sets <see cref="JuvenileReferralDays"/>, where it is on file.</summary>
+    public string? JuvenileReferralAuthority => IsTexas ? "Family Code 58.001(c)" : null;
+
+    /// <summary>
+    /// The law that keeps a child's electronic records "accessible only under controls that are separate and distinct" from those of
+    /// adults' records, where it is on file: why opening juvenile records in a role is confirmed (roadmap 1.3R, R7 and R10).
+    /// </summary>
+    public string? JuvenileRecordsAccessAuthority => IsTexas ? "Family Code 58.008(b)(2)" : null;
+
+    /// <summary>
+    /// What the state's law asks of an officer on a family violence call (post-MVP item 7), as it is numbered on <paramref name="day"/>.
+    /// Null where none is on file: an agency there sees no citation, and is not asked what only that law asks.
+    /// </summary>
+    public FamilyViolenceLaw? FamilyViolenceLawOn(DateOnly day) => IsTexas ? FamilyViolenceLaw.TexasOn(day) : null;
+
+    /// <summary>
+    /// Whether an agency's reports need the family violence section before they are opened and closed, unless it chooses otherwise
+    /// (<see cref="ConfigurationKeys.IncidentRequiredFields"/>): where the state's law has the officer write that report and give the notice.
+    /// </summary>
+    public bool RequiresFamilyViolenceSection => IsTexas;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>
@@ -335,6 +506,22 @@ public sealed record StateProfile(string Code)
 
     /// <summary>The articles <see cref="RequiresPseudonymOnInternalRecords"/> rests on, where it is true.</summary>
     public string? PseudonymOnInternalRecordsCitation => IsTexas ? "Code Crim. Proc. arts. 58.103(d)(1), 58.153(c)(1), 58.253(c)(1)" : null;
+
+    /// <summary>
+    /// What the state asks an officer to record about each motor vehicle stop, and the answers it takes (roadmap 1.17, amendments
+    /// A2 and A3); null where no state's set is on file, and stop data is then not offered at all (ruled 20 December 2026).
+    /// </summary>
+    public FieldContacts.StopDataCodes? StopDataCodes => FieldContacts.StopDataCodes.For(this);
+
+    /// <summary>The state's law has every motor vehicle stop's data recorded: true exactly where <see cref="StopDataCodes"/> is set.</summary>
+    public bool RequiresMotorVehicleStopData => StopDataCodes is not null;
+
+    /// <summary>
+    /// The law <see cref="RequiresMotorVehicleStopData"/> rests on, as cited on screen; null where none is. Texas: the officer's
+    /// report of each stop is art. 2B.0054(a), and "knew the race or ethnicity before" comes from the policy article, 2B.0053(b)(6)
+    /// (read 20 December 2026).
+    /// </summary>
+    public string? MotorVehicleStopDataAuthority => IsTexas ? "Code of Criminal Procedure arts. 2B.0053 and 2B.0054" : null;
 
     /// <summary>
     /// Business days after receiving a written request by which a body that wishes to withhold must ask the Attorney

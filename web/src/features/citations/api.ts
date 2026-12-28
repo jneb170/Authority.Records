@@ -23,6 +23,8 @@ export interface CitationListParams {
   from?: string | undefined;
   to?: string | undefined;
   issued?: IssuedFilter | undefined;
+  /** From a motor vehicle stop whose stop data is missing (1.17, A5). */
+  stopDataMissing?: boolean | undefined;
   sort: string;
   desc: boolean;
   page: number;
@@ -47,6 +49,7 @@ export const CitationPicklists = {
   state: 'State',
   sex: 'Sex',
   race: 'Race',
+  ethnicity: 'Ethnicity',
 } as const;
 
 export const citationKeys = {
@@ -105,6 +108,7 @@ export const citationListQuery = (params: CitationListParams, description: strin
         issuedFrom: params.from || undefined,
         issuedTo: params.to || undefined,
         ...issuedQuery(params.issued),
+        stopDataMissing: params.stopDataMissing || undefined,
         sort: params.sort,
         descending: params.desc,
         page: params.page,
@@ -123,6 +127,7 @@ export const citationListQuery = (params: CitationListParams, description: strin
               IssuedTo: filters.issuedTo,
               IsIssued: filters.isIssued,
               NeedsCorrection: filters.needsCorrection,
+              StopDataMissing: filters.stopDataMissing,
               Sort: filters.sort,
               Descending: filters.descending,
               Page: filters.page,
@@ -203,8 +208,10 @@ export const citationNarrativesQuery = (id: string) =>
   });
 
 /** Adds a narrative to the citation, saved at once (citation.write with records.write, while it is being edited). */
-export const addCitationNarrative = (id: string, title: string, content: string) =>
-  unwrap(() => api.POST('/api/v1/citations/{id}/narratives', { params: { path: { id } }, body: { title, content } }));
+export const addCitationNarrative = (id: string, title: string, content: string, kindId: string | null = null) =>
+  unwrap(() =>
+    api.POST('/api/v1/citations/{id}/narratives', { params: { path: { id } }, body: { title, content, kindId } }),
+  );
 
 const sortedIds = (ids: readonly (string | null | undefined)[]) =>
   [...new Set(ids.filter((x): x is string => Boolean(x)))].sort();
@@ -285,6 +292,7 @@ export const exportCitationList = (params: CitationListParams, description: stri
       issuedFrom: params.from || undefined,
       issuedTo: params.to || undefined,
       ...issuedQuery(params.issued),
+      stopDataMissing: params.stopDataMissing || undefined,
       sort: params.sort,
       descending: params.desc,
     },

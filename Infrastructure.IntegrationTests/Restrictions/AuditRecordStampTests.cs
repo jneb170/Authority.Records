@@ -238,6 +238,44 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
             r => r.AggregateId == taskId && !r.RecordRestricted && r.Message == "Not found: change to casetask (CancelCaseTask).");
     }
 
+    /// <summary>
+    /// Roadmap 1.20, D29 (PR 4c): a case can be held for a court order while its report stays, and what is in it is then as hidden as
+    /// the case.
+    /// </summary>
+    [Fact]
+    public async Task What_is_in_a_case_held_for_a_court_order_is_withheld_but_from_those_who_carry_orders_out()
+    {
+        var (incidentId, _) = await ReportWithNarrativeAsync("Canvass");
+        ActWith(null);
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        var taskId = await Send(new AssignCaseTaskCommand(caseId, "WitnessInterview", "Canvass the street.", UserA,
+            DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7)));
+        var activityId = await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", TestAgencyTime.Now.AddHours(-1), "Spoke to the caller."));
+        await using var uploads = new TestUploads();
+        var fileId = (await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, caseId, await uploads.BufferAsync(TestUploads.Jpeg()),
+            "ScenePhotograph", "Front door"))).Id;
+        Guid[] parts = [caseId, taskId, activityId, fileId];
+        async Task<List<AuditLogEntryDto>> RowsAsync(IReadOnlySet<string> permissions)
+        {
+            ActAs(Guid.NewGuid(), AgencyA);
+            ActWith(permissions);
+            return (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+                .Where(r => parts.Contains(r.AggregateId)).ToList();
+        }
+        var admin = RolePermissions.For(RoleNames.Admin);
+        var before = await RowsAsync(admin);
+        Assert.Equal(parts.Order(), before.Select(r => r.AggregateId).Distinct().Order());
+        Assert.All(before, r => Assert.False(r.RecordRestricted));
+
+        await HoldForCourtOrderAsync(CourtOrders.CaseRecord, caseId);
+
+        var withheld = await RowsAsync(admin);
+        Assert.Equal(before.Count, withheld.Count);
+        Assert.All(withheld, r => Assert.True(r.RecordRestricted && r.Payload.Length == 0, $"{r.RecordType} {r.ActionType}"));
+        Assert.All(await RowsAsync(new HashSet<string>(admin) { Permissions.CourtOrderCarryOut }), r => Assert.False(r.RecordRestricted));
+    }
+
     [Fact]
     public async Task A_refused_create_naming_a_restricted_report_by_number_is_withheld_as_a_refused_view_of_it_is()
     {
@@ -292,13 +330,34 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
             involvementId = await db.NameInvolvements.IgnoreQueryFilters().Where(i => i.OwnerId == incidentId).Select(i => i.Id).SingleAsync();
         }
 
+        // A field contact (roadmap 1.17), saved directly: no request writes one before 1.17 PR 4a.
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, await CreateLocationAsync("Main " + Guid.NewGuid().ToString("N")[..6]), UserA,
+            TestFieldContacts.Unidentified(30, 40));
+        await using (var db = CreateDb())
+        {
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+        }
+
         // Rows that name only the part, and rows whose payload names the report in either letter case, past an owner that
         // is not a report, or not at all.
         AuditLogReadModel Row(string recordType, Guid aggregateId, string payload) => AuditLogReadModel.Create(
             Guid.NewGuid(), Guid.NewGuid(), "Test", "Information", DateTime.UtcNow, JurisdictionId, aggregateId, 0, recordType, "Tested",
             UserA, "A row.", payload, agencyId: AgencyA);
+        AuditLogReadModel ByNumber(string recordType, long number, Guid agencyId) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = nameof(AuditKind.View), ActionType = nameof(AuditKind.View), EventType = "AuditRecordStampTests",
+            Outcome = AuditOutcomes.NotFound, Severity = "Information", OccurredOnUtc = DateTime.UtcNow,
+            JurisdictionId = JurisdictionId, AgencyId = agencyId, Source = AuditSources.Web, Message = "Looked one up.",
+            Payload = "{}", Subjects = [AuditSubject.ByNumber(recordType, number)],
+        }, userDisplayName: null);
         var rows = new Dictionary<string, (AuditLogReadModel Row, Guid? Expected)>
         {
+            ["contact row"] = (Row("FieldContact", contact.Id, "{}"), contact.Id),
+            ["fieldContactId"] = (Row("Name", nameId, $$"""{"OwnerType":"Name","OwnerId":"{{nameId}}","fieldContactId":"{{contact.Id}}"}"""), contact.Id),
+            ["contact number"] = (ByNumber("FieldContact", contact.RecordNumber, AgencyA), contact.Id),
+            ["contact number, another agency"] = (ByNumber("FieldContact", contact.RecordNumber, AgencyB), null),
+            ["contact number, another type"] = (ByNumber("Citation", contact.RecordNumber, AgencyA), null),
             ["case"] = (Row("Case", caseId, "{}"), incidentId),
             ["person"] = (Row("Involvement", involvementId, "{}"), incidentId),
             ["narrative"] = (Row("Narrative", narrativeId, "{}"), incidentId),

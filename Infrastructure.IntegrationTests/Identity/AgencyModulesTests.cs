@@ -11,12 +11,14 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.Release.Requests;
-using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 using Modules.Records.Application.Search;
+using Modules.Records.Application.WorkNotices;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -55,6 +57,7 @@ public sealed class AgencyModulesTests : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddSingleton<IUserRoleStore, NoAccountsRoleStore>(); // the role edit reads it (separation of duties)
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
 
         _provider = services.BuildServiceProvider();
 
@@ -174,12 +177,63 @@ public sealed class AgencyModulesTests : IDisposable
         // And with the read, when the agency edits the role (1.3R), on the next request: the citation permissions go
         // together, as a role holds a write only with its read.
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Citations, Enabled: true, ExpectedVersion: version));
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => !p.StartsWith("citation.", StringComparison.Ordinal))],
-            ExpectedVersion: 0));
+            expectedVersion: 0));
         var lost = await SearchAsOfficerAsync();
         Assert.Empty(lost.Groups);
         Assert.DoesNotContain(SearchKinds.Citation, lost.SearchedKinds);
+    }
+
+    [Fact]
+    public async Task Search_leaves_out_the_field_contacts_while_their_module_is_off()
+    {
+        long number;
+        await using (var db = CreateDb())
+        {
+            var location = new LocationFactory().Create(JurisdictionId, "Module St", "Plano", streetNumber: "5");
+            db.Locations.Add(location);
+            var contact = TestFieldContacts.New(JurisdictionId, AgencyA, location.Id, Guid.NewGuid(), TestFieldContacts.Unidentified(30, 40));
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+            number = contact.RecordNumber;
+        }
+        async Task<SearchAllResult> SearchAsOfficerAsync()
+        {
+            ActAs(RoleNames.Officer, AgencyA);
+            var result = await Send(new SearchAllQuery(number.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            ActAs(RoleNames.Admin, AgencyA);
+            return result;
+        }
+        // Roadmap 1.17, D22: a contact is found by its number, and goes with its module as the reports do.
+        Assert.Contains(SearchKinds.FieldContact, (await SearchAsOfficerAsync()).Groups.Select(g => g.Kind));
+
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, Enabled: false, ExpectedVersion: 0));
+        var off = await SearchAsOfficerAsync();
+        Assert.DoesNotContain(SearchKinds.FieldContact, off.Groups.Select(g => g.Kind));
+        Assert.DoesNotContain(SearchKinds.FieldContact, off.SearchedKinds);
+    }
+
+    [Fact]
+    public async Task Homes_notification_about_a_field_contact_goes_with_its_module()
+    {
+        ActAs(RoleNames.Officer, AgencyA);
+        await using (var db = CreateDb())
+        {
+            var location = new LocationFactory().Create(JurisdictionId, "Module St", "Plano", streetNumber: "5");
+            db.Locations.Add(location);
+            var contact = TestFieldContacts.New(JurisdictionId, AgencyA, location.Id, Guid.NewGuid(), TestFieldContacts.Unidentified(30, 40));
+            db.FieldContacts.Add(contact);
+            db.WorkNotices.Add(new WorkNotice(JurisdictionId, AgencyA, _actor.UserId, WorkNoticeKinds.Returned, RestrictableRecordTypes.FieldContact,
+                contact.Id, contact.Id, Guid.NewGuid(), DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(1, (await Send(new GetMyNoticesQuery())).TotalCount);
+
+        ActAs(RoleNames.Admin, AgencyA);
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.FieldContacts, Enabled: false, ExpectedVersion: 0));
+        ActAs(RoleNames.Officer, AgencyA);
+        Assert.Equal(0, (await Send(new GetMyNoticesQuery())).TotalCount);
     }
 
     [Fact]
@@ -200,9 +254,9 @@ public sealed class AgencyModulesTests : IDisposable
         }
         Assert.Contains(SearchKinds.Vehicle, (await SearchAsOfficerAsync()).Groups.Select(g => g.Kind));
 
-        await Send(new SetAgencyRolePermissionsCommand(
+        await Send(RoleSaves.Of(
             RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => !p.StartsWith("vehicle.", StringComparison.Ordinal))],
-            ExpectedVersion: 0));
+            expectedVersion: 0));
         var lost = await SearchAsOfficerAsync();
         Assert.Empty(lost.Groups);
         Assert.DoesNotContain(SearchKinds.Vehicle, lost.SearchedKinds);

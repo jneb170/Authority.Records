@@ -163,7 +163,7 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "NibrsLinkReportingChanged");
-        Assert.Contains("no longer reported", audit.Message);
+        Assert.Contains("not reported", audit.Message);
     }
 
     [Fact]
@@ -358,6 +358,30 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         ActWith(null);
     }
 
+    /// <summary>An incident the reader cannot open is a row without its number while the arrest is reported on it, and no row where it is linked for context only.</summary>
+    [Fact]
+    public async Task An_incident_the_reader_cannot_open_is_on_the_arrests_view_only_while_the_arrest_is_reported_on_it()
+    {
+        var incidentId = await RobberyAsync();
+        var arrestId = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-001", open: false, incidentId);
+        async Task<IReadOnlyList<NibrsLinkedIncidentDto>> ShownAsync()
+        {
+            ActAs(UserB, AgencyA);
+            ActWith(Holding(Permissions.ArrestRead, Permissions.IncidentRead), new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+            var shown = (await Send(new GetArrestNibrsQuery(arrestId))).Incidents;
+            ActAs(UserA, AgencyA);
+            ActWith(null);
+            return shown;
+        }
+
+        var row = Assert.Single(await ShownAsync());
+        Assert.Equal((false, null, null, null, true), (row.CanOpen, row.IncidentId, row.IncidentNum, row.IncidentRecordNumber, row.ReportAsArrestee));
+
+        await Send(new SetArrestLinkReportingCommand(arrestId, incidentId, false));
+        Assert.Empty(await ShownAsync());
+        Assert.True(Assert.Single((await Send(new GetArrestNibrsQuery(arrestId))).Incidents).CanOpen);
+    }
+
     [Fact]
     public async Task Changing_the_link_flag_or_unlinking_needs_the_incident_to_be_readable()
     {
@@ -521,7 +545,10 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyOri, "TX0000000"));
         var first = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-009", open: true);
-        var second = await ArrestAsync(await CreateNameAsync("Evans", "Tom", Dob), "ar-26-009", open: true);
+        var second = await ArrestAsync(await CreateNameAsync("Evans", "Tom", Dob), "AR-26-010", open: true);
+        // From before the list of numbers in use, which refuses it since (roadmap 3.10).
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == second).ExecuteUpdateAsync(s => s.SetProperty(a => a.ArrestNum, "ar-26-009"));
         foreach (var id in new[] { first, second })
         {
             await Send(new AcquireArrestLockCommand(id));

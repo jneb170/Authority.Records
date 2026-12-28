@@ -9,8 +9,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
 import { TextField } from '../../components/fields';
-import dialogStyles from '../../components/ConfirmDialog.module.css';
+import { evidenceKeys } from '../evidence/api';
+import dialogStyles from '../../components/dialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
 import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
@@ -22,6 +24,8 @@ export interface LifecycleBarProps {
   actions: LifecycleAction[];
   /** Unsaved edits on screen. */
   pending: boolean;
+  /** Input in a part of the report that is saved by itself ('the family violence section'): closing would strand it. */
+  heldBy?: string | undefined;
   /** The form's own save is in flight: no action until it is done (one that saves first would not start). */
   isSaving?: boolean;
   /** Saves the form; resolves true when saved. Its own errors are shown by the form. */
@@ -38,6 +42,7 @@ export function LifecycleBar({
   incident,
   actions,
   pending,
+  heldBy,
   isSaving = false,
   save,
   onEditingEnded,
@@ -49,6 +54,8 @@ export function LifecycleBar({
   const [problem, setProblem] = useState<{ action: LifecycleAction; error: unknown }>();
   const [busy, setBusy] = useState(false);
   const problemRef = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(false);
+  if (held && !heldBy) setHeld(false);
 
   if (actions.length === 0) return null;
 
@@ -88,6 +95,8 @@ export function LifecycleBar({
         queryKey: incidentKeys.all,
         predicate: (q) => !(action.id === 'delete' && (q.queryKey[3] === 'readiness' || q.queryKey[3] === 'review')),
       });
+      // Voiding, closing and reopening change what the report holds of its evidence, shown on this page.
+      await queryClient.invalidateQueries({ queryKey: evidenceKeys.all });
       setAsking(undefined);
       onDone(action);
     } catch (error) {
@@ -101,7 +110,11 @@ export function LifecycleBar({
   };
 
   const press = (action: LifecycleAction) => {
-    if (action.skipConfirm) void run(action);
+    if (action.id === 'close' && heldBy) {
+      setProblem(undefined);
+      setHeld(true);
+      focusAfterDialog(() => problemRef.current);
+    } else if (action.skipConfirm) void run(action);
     else setAsking(action);
   };
 
@@ -122,6 +135,13 @@ export function LifecycleBar({
           </Button>
         ))}
       </div>
+      {held && heldBy && (
+        <div ref={problemRef} tabIndex={-1} className={styles.anchorTarget}>
+          <StatusMessage kind="warning">
+            Save or cancel {heldBy} first: closing the report ends your edit.
+          </StatusMessage>
+        </div>
+      )}
       {problem && (
         <div ref={problemRef} tabIndex={-1} className={styles.anchorTarget}>
           <ProblemMessage

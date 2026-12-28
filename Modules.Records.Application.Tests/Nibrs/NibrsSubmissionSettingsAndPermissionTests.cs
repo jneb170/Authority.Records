@@ -51,7 +51,7 @@ public sealed class NibrsSubmissionSettingsAndPermissionTests
 
         Assert.Null(SettingsCatalog.Get(ConfigurationKeys.NibrsSubmissionStartMonth).Default(StateProfile.Texas));
         Assert.Equal(NibrsSettings.Yes, SettingsCatalog.Get(ConfigurationKeys.NibrsHoldReportsWithErrors).Default(StateProfile.Texas));
-        Assert.Equal("15", SettingsCatalog.Get(ConfigurationKeys.NibrsSubmissionDueDay).Default(new StateProfile("OK")));
+        Assert.Equal("10", SettingsCatalog.Get(ConfigurationKeys.NibrsSubmissionDueDay).Default(new StateProfile("OK")));
         Assert.All(keys, k => Assert.Equal(Permissions.AdminConfig, SettingsCatalog.Get(k).Permission));
         // The start month is the agency's own history: never exported, never imported.
         Assert.True(SettingsCatalog.Get(ConfigurationKeys.NibrsSubmissionStartMonth).IdentifiesAgency);

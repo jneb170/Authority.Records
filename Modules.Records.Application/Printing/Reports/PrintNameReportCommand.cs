@@ -72,6 +72,29 @@ public sealed class PrintNameReportHandler(
 
     public async Task<RecordReport> Handle(PrintNameReportCommand request, CancellationToken cancellationToken)
     {
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var body = await new NameReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(request, cancellationToken);
+        return await p.FinishAsync(body, request.Recipient, cancellationToken);
+    }
+
+    /// <summary>The last four digits only, as the classic page printed it.</summary>
+    internal static string? MaskedSsn(string? ssn)
+    {
+        if (string.IsNullOrWhiteSpace(ssn))
+            return null;
+        var digits = ssn.Replace("-", "", StringComparison.Ordinal).Trim();
+        return digits.Length < 4 ? "***-**-????" : $"***-**-{digits[^4..]}";
+    }
+}
+
+/// <summary>
+/// The name record's own words, read as the name's screen reads them, before anything is logged.
+/// </summary>
+internal sealed class NameReportBuilder(
+    ISender sender, IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ReportPrinter p)
+{
+    public async Task<RecordReportBody> BuildAsync(PrintNameReportCommand request, CancellationToken cancellationToken)
+    {
         if (!currentUser.HasPermission(Permissions.NameRead))
             throw new UnauthorizedAccessException("Printing a name record needs permission to read names.");
 
@@ -83,7 +106,6 @@ public sealed class PrintNameReportHandler(
         if (name is null)
             throw new InvalidOperationException("Name record not found.");
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
 
         // Victim pseudonyms (roadmap 1.27, the owner's ruling of 6 December 2026): like every other print, the name print
@@ -100,10 +122,10 @@ public sealed class PrintNameReportHandler(
 
         var person = name.NameType == NameTypes.Person;
         // Every section printed is logged, as the other record prints log theirs (the front page is always added).
-        IReadOnlyList<string> printed = person ? [Physical, Identification, License, RecordInfo] : [RecordInfo];
-        var reservation = await p.LogAsync(RecordOutputs.NamePrint, AuditSubjects.Name, name.Id, name.RecordNumber, printed,
-            request.Recipient, cancellationToken);
-        var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(reservation.AtUtc, DateTimeKind.Utc), p.Zone).Date;
+        IReadOnlyList<string> printed = person
+            ? [PrintNameReportHandler.Physical, PrintNameReportHandler.Identification, PrintNameReportHandler.License, PrintNameReportHandler.RecordInfo]
+            : [PrintNameReportHandler.RecordInfo];
+        var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, p.Zone).Date;
         // A deceased person's age is their age at death.
         var age = PersonAge.On(name.DateOfBirth, name.DeceasedDate ?? today);
         // Marked as the other prints mark a juvenile, whether or not the date of birth itself is withheld from this print.
@@ -133,11 +155,11 @@ public sealed class PrintNameReportHandler(
                 new("US citizen", name.IsCitizen ? "Yes" : "No"),
             ]
             : [new("Business name", printedName)]));
-        built.Add(new ReportSection(Identity, "Identity", identity));
+        built.Add(new ReportSection(PrintNameReportHandler.Identity, "Identity", identity));
 
         if (person)
         {
-            built.Add(new ReportSection(Physical, "Physical description", [
+            built.Add(new ReportSection(PrintNameReportHandler.Physical, "Physical description", [
                 new ReportFields([
                     new("Sex", Label(name.SexId)),
                     new("Race", Label(name.RaceId)),
@@ -149,14 +171,14 @@ public sealed class PrintNameReportHandler(
                     new("Eyes", Label(name.EyeColorId)),
                 ]),
             ]));
-            built.Add(new ReportSection(Identification, "Identification", [
+            built.Add(new ReportSection(PrintNameReportHandler.Identification, "Identification", [
                 new ReportFields([
-                    new("SSN", withheld ? PseudonymSubstitution.WithheldCell : MaskedSsn(name.SocialSecurityNumber)),
+                    new("SSN", withheld ? PseudonymSubstitution.WithheldCell : PrintNameReportHandler.MaskedSsn(name.SocialSecurityNumber)),
                     new("FBI number", Kept(name.FbiNumber)),
                     new("Local number", Kept(name.LocalNumber)),
                 ]),
             ]));
-            built.Add(new ReportSection(License, "Driver's license", [
+            built.Add(new ReportSection(PrintNameReportHandler.License, "Driver's license", [
                 new ReportFields([
                     new("Number", Kept(name.DriversLicenseNumber)),
                     new("State", Kept(Label(name.DriversLicenseStateId))),
@@ -164,17 +186,17 @@ public sealed class PrintNameReportHandler(
             ]));
         }
 
-        built.Add(new ReportSection(RecordInfo, "Record", [
+        built.Add(new ReportSection(PrintNameReportHandler.RecordInfo, "Record", [
             new ReportFields([
                 new("Created", p.Time(name.CreatedAtUtc)),
                 new("Last changed", name.ModifiedBy.HasValue ? p.Time(name.UpdatedAtUtc) : null),
             ]),
         ]));
 
-        var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);
         // The record number would lead back to the person: withheld with the name, in the label and the file name too.
         var label = withheld ? "Name record" : $"Name {name.RecordNumber.ToString(CultureInfo.InvariantCulture)}";
-        return new RecordReport(header, "Name record", label, null, built, []);
+        return new RecordReportBody(RecordOutputs.NamePrint, AuditSubjects.Name, name.Id, name.RecordNumber, "Name record", label,
+            null, built, printed, [], juvenile);
     }
 
     /// <summary>The picklist labels of the codes the name carries (the jurisdiction's own lists).</summary>
@@ -191,13 +213,4 @@ public sealed class PrintNameReportHandler(
     }
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
-    /// <summary>The last four digits only, as the classic page printed it.</summary>
-    internal static string? MaskedSsn(string? ssn)
-    {
-        if (string.IsNullOrWhiteSpace(ssn))
-            return null;
-        var digits = ssn.Replace("-", "", StringComparison.Ordinal).Trim();
-        return digits.Length < 4 ? "***-**-????" : $"***-**-{digits[^4..]}";
-    }
 }

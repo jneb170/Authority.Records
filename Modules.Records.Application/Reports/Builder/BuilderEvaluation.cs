@@ -415,16 +415,24 @@ internal sealed class BuilderLabels
 
     /// <summary>
     /// The exact addresses of <paramref name="locations"/> (D23: internal row-level output only, with <c>location.read</c>):
-    /// the street line, city and ZIP code, never the apartment or suite, the common place name or the coordinates.
+    /// the street line (an intersection's two streets), city and ZIP code, never the apartment or suite, a place's name or
+    /// description, or the coordinates: a place with no street shows its city and ZIP code alone.
     /// </summary>
     public async Task LoadAddressesAsync(ReportRunContext run, IReadOnlyCollection<Guid> locations, CancellationToken cancellationToken)
     {
         if (locations.Count == 0)
             return;
         var rows = await run.Db.Locations.AsNoTracking().Where(l => locations.Contains(l.Id))
-            .Select(l => new { l.Id, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId, l.City, l.Zip })
+            .Select(l => new
+            {
+                l.Id, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId,
+                l.CrossPreDirectionId, l.CrossStreetName, l.CrossStreetTypeId, l.CrossPostDirectionId, l.City, l.Zip,
+            })
             .ToListAsync(cancellationToken);
-        var picklistIds = rows.SelectMany(l => new[] { l.PreDirectionId, l.StreetTypeId, l.PostDirectionId }).OfType<Guid>().Distinct().ToList();
+        var picklistIds = rows.SelectMany(l => new[]
+            {
+                l.PreDirectionId, l.StreetTypeId, l.PostDirectionId, l.CrossPreDirectionId, l.CrossStreetTypeId, l.CrossPostDirectionId,
+            }).OfType<Guid>().Distinct().ToList();
         var picklist = picklistIds.Count == 0
             ? new Dictionary<Guid, string>()
             : await run.Db.PicklistItems.AsNoTracking().Where(p => p.JurisdictionId == run.JurisdictionId && picklistIds.Contains(p.Id))
@@ -432,7 +440,9 @@ internal sealed class BuilderLabels
         string? Of(Guid? id) => id is { } value && picklist.TryGetValue(value, out var label) ? label : null;
         foreach (var l in rows)
         {
-            var street = LocationAddressFormatter.StreetLine(l.StreetNumber, Of(l.PreDirectionId), l.StreetAddress, Of(l.StreetTypeId), Of(l.PostDirectionId));
+            var street = LocationAddressFormatter.Intersection(
+                LocationAddressFormatter.StreetLine(l.StreetNumber, Of(l.PreDirectionId), l.StreetAddress, Of(l.StreetTypeId), Of(l.PostDirectionId)),
+                LocationAddressFormatter.StreetLine(null, Of(l.CrossPreDirectionId), l.CrossStreetName, Of(l.CrossStreetTypeId), Of(l.CrossPostDirectionId)));
             var cityZip = string.Join(' ', new[] { l.City, l.Zip }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
             _labels[(C.Address, l.Id.ToString("D"))] = string.Join(", ", new[] { street, cityZip }.Where(p => p.Length > 0));
         }

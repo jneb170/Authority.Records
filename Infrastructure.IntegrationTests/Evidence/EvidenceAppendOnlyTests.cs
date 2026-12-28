@@ -83,9 +83,9 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
             Description = "Cash in an envelope",
         });
         db.PropertyItems.Add(property);
-        await db.SaveChangesAsync();
+        var report = await TestReports.SaveIncidentAsync(db, Jurisdiction, Agency);
 
-        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, report, 1,
             ReportPropertySnapshot.Of(property, Officer.UserId),
             new EvidenceClassification(EvidenceCustodyReason.Evidence, EvidenceCategories.Currency, EvidenceRetentionClasses.Currency, null, null),
             new EvidenceStateRules([], false, false),
@@ -426,8 +426,8 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         async Task AssertRefusedAsync(Guid propertyItemId, string tag, string index)
         {
             await using var db = CreateContext();
-            var second = EvidenceItem.TakeIn(new EvidenceIntake(Jurisdiction, Agency, tag, propertyItemId, InvolvementOwnerTypes.Arrest,
-                    Guid.NewGuid(), 1, read.IntakeCopy, read.Classification, new EvidenceStateRules([], false, false), read.Package, null),
+            var second = EvidenceItem.TakeIn(new EvidenceIntake(Jurisdiction, Agency, tag, propertyItemId, InvolvementOwnerTypes.Incident,
+                    await TestReports.SaveIncidentAsync(db, Jurisdiction, Agency), 1, read.IntakeCopy, read.Classification, new EvidenceStateRules([], false, false), read.Package, null),
                 EvidenceDropOff.IntoLocation(Place(locker)), null, new EvidenceAct(Officer, Start));
             db.EvidenceItems.Add(second.Item);
             db.EvidenceCustodyEvents.Add(second.Submitted);
@@ -468,13 +468,35 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         bare.ScrubPayload(payload => RemoveStamp(payload));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[1], read, bare));
 
-        // A version this build does not know (a newer image's row, after a rollback) could not be checked; none below 1 exists.
+        // A version this build does not know (a newer image's row, after a rollback) is said to be that; none below 1 exists.
         var newer = rows[chain[2].Id];
         var stamped = CustodyDigest.Read(newer.Payload)!;
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = CustodyDigest.CurrentVersion + 1 }));
-        Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+        Assert.Equal(CustodyDigestCheck.KeyOrFormUnknown, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
         newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamped with { Version = 0 }));
         Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+
+        // An event digested before the review day, the method of destruction, the attestations or a return's recipient were columns is
+        // checked under its own version, and one of them set on it since, which that version does not cover, is no less a change.
+        var (review, method, attested) = ((nameof(EvidenceCustodyEvent.ReviewOn), (object)new DateOnly(2027, 1, 4)), (nameof(EvidenceCustodyEvent.DestructionMethodCode), (object)"Shredding"),
+            (nameof(EvidenceCustodyEvent.Attestations), (object)nameof(EvidenceAttestation.SoldToLicensedDealer)));
+        var returned = new[]
+        {
+            (nameof(EvidenceCustodyEvent.RecipientName), (object)"Brooks, Hannah"), (nameof(EvidenceCustodyEvent.ReceivedByName), (object)"Theo Brooks"),
+            (nameof(EvidenceCustodyEvent.IdentificationSeen), (object)EvidenceIdentification.Passport),
+        };
+        foreach (var (version, uncovered) in new (int, (string, object)[])[] { (1, [review, method, attested, .. returned]), (2, [attested, .. returned]), (3, returned) })
+        {
+            newer.ScrubPayload(payload => CustodyDigest.WithStamp(payload, new CustodyDigestStamp(key.Mac(CustodyDigest.Canonical(chain[2], read, version)), key.Id, version)));
+            Assert.Equal(CustodyDigestCheck.Matches, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+            foreach (var (column, value) in uncovered)
+            {
+                var set = typeof(EvidenceCustodyEvent).GetProperty(column)!;
+                set.SetValue(chain[2], value);
+                Assert.Equal(CustodyDigestCheck.Differs, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, newer));
+                set.SetValue(chain[2], null);
+            }
+        }
     }
 
     public async Task A_weight_and_a_barrel_length_read_back_to_the_digests_made_from_them()
@@ -511,9 +533,9 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         await using var db = CreateContext();
         var property = new PropertyItem(Jurisdiction, Agency, details);
         db.PropertyItems.Add(property);
-        await db.SaveChangesAsync();
+        var report = await TestReports.SaveIncidentAsync(db, Jurisdiction, Agency);
 
-        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, Guid.NewGuid(), 1,
+        var intake = new EvidenceIntake(Jurisdiction, Agency, tag, property.Id, InvolvementOwnerTypes.Incident, report, 1,
             ReportPropertySnapshot.Of(property, Officer.UserId), classification, new EvidenceStateRules([], false, false), package, null);
         var (item, submitted) = EvidenceItem.TakeIn(intake, EvidenceDropOff.IntoLocation(Place(locker)), null, new EvidenceAct(Officer, Start));
         var accepted = item.Accept(Place(shelf), item.Package, sealIntact: true, new EvidenceAct(Custodian, Start.AddMinutes(3)));
@@ -628,11 +650,11 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
             checks.Add(await CustodyDigest.CheckAsync(Keys.Ring, e, read, rows[e.Id]));
         Assert.Equal([CustodyDigestCheck.CouldNotBeChecked, CustodyDigestCheck.CouldNotBeChecked, CustodyDigestCheck.Matches], checks);
 
-        // A key no key of the installation has: could not be checked, never verified.
+        // A key id no key of the installation has: said to be that, never verified.
         var row = rows[chain[2].Id];
         var stamp = CustodyDigest.Read(row.Payload)!;
         row.ScrubPayload(payload => CustodyDigest.WithStamp(payload, stamp with { KeyId = Guid.NewGuid() }));
-        Assert.Equal(CustodyDigestCheck.CouldNotBeChecked, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, row));
+        Assert.Equal(CustodyDigestCheck.KeyOrFormUnknown, await CustodyDigest.CheckAsync(Keys.Ring, chain[2], read, row));
     }
 
     public async Task A_context_without_the_custody_key_saves_no_custody_event()
@@ -678,9 +700,11 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
         [
             ("UPDATE \"EvidenceCustodyEvents\" SET \"Reason\" = 'Edited by hand'", "EvidenceCustodyEvents"),
             ("DELETE FROM \"EvidenceCustodyEvents\" WHERE \"Sequence\" = 2", "EvidenceCustodyEvents"),
-            ("TRUNCATE \"EvidenceCustodyEvents\"", "EvidenceCustodyEvents"),
+            // With the table that references it: PostgreSQL truncates it alone for nobody.
+            ("TRUNCATE \"EvidenceCustodyEvents\", \"EvidenceDispositionOutcomes\"", "Evidence"),
             ("DELETE FROM \"EvidenceItems\"", "EvidenceItems"),
-            ("TRUNCATE \"EvidenceItems\", \"EvidenceCustodyEvents\"", "Evidence"),
+            ("TRUNCATE \"EvidenceItems\", \"EvidenceCustodyEvents\", \"EvidenceInventoryLines\", \"EvidenceHolds\", \"EvidenceHoldReleases\", "
+             + "\"EvidenceDispositionItems\", \"EvidenceSignOffs\", \"EvidenceDispositionDecisions\", \"EvidenceDispositionOutcomes\"", "Evidence"),
             ("TRUNCATE \"EvidenceItems\" CASCADE", "Evidence"),
             // A table the items reference, truncated with everything that references it.
             ("TRUNCATE \"EvidenceStorageLocations\" CASCADE", "Evidence"),
@@ -874,9 +898,9 @@ public sealed class PostgresEvidenceAppendOnlyTests : IDisposable
         Assert.Equal(functions, Functions());
 
         string[] Triggers() => _database!.Query(
-            "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'Evidence%' ORDER BY tgname COLLATE \"C\"").Select(n => n!).ToArray();
+            "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'EvidenceCustodyEvents%' OR tgname LIKE 'EvidenceItems%') ORDER BY tgname COLLATE \"C\"").Select(n => n!).ToArray();
         string[] Functions() => _database!.Query(
-            "SELECT proname FROM pg_proc WHERE proname LIKE 'Evidence%' ORDER BY proname COLLATE \"C\"").Select(n => n!).ToArray();
+            "SELECT proname FROM pg_proc WHERE proname LIKE 'EvidenceCustodyEvents%' OR proname LIKE 'EvidenceItems%' ORDER BY proname COLLATE \"C\"").Select(n => n!).ToArray();
     }
 
     public void Dispose()

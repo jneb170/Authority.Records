@@ -12,7 +12,7 @@ public enum RecordRestrictions
     /// <summary>A subject was under the juvenile age on the conduct date. Computed, never set by hand (D12).</summary>
     Juvenile = 1,
 
-    /// <summary>Sealed by court order. Reserved for roadmap 1.20; nothing applies it yet.</summary>
+    /// <summary>Sealed by court order (roadmap 1.20; 3.3 D18): open to the custodian of records alone.</summary>
     Sealed = 2,
 
     /// <summary>Applied by a person with <c>record.restrict</c>, with a reason (PR 4c).</summary>
@@ -20,6 +20,22 @@ public enum RecordRestrictions
 
     /// <summary>Applied by a person, or the owning unit's default at creation (PR 4c).</summary>
     Internal = 8,
+
+    /// <summary>
+    /// Held for a court order (roadmap 1.20, D29): a restored backup brought back a record the order had taken away, and the
+    /// system could not take it away again by itself. Set and lifted by the restore check alone. Beside whatever else the record
+    /// carries, it hides the record from everyone but a holder of <c>court-order.carry-out</c>, its writer and those on its access
+    /// list included. The one mark a case or a name record can carry as well.
+    /// </summary>
+    HeldForCourtOrder = 16,
+
+    /// <summary>
+    /// Restricted from the public by an order of nondisclosure (roadmap 1.20; 3.3 D15). The record stays in use inside the agency,
+    /// and whoever could read it still can, unless the agency's <c>NondisclosureAccess</c> is <c>PermissionOnly</c>; every output
+    /// for the public is closed to it (<c>PublicOutputRestrictions</c>). Set and lifted by a carried out court order alone, never
+    /// by a person's mark. A case carries its incident's.
+    /// </summary>
+    Nondisclosed = 32,
 }
 
 /// <summary>Why a user qualifies to see a restricted record through their part in it (roadmap 1.3, D20, D21).</summary>
@@ -41,7 +57,7 @@ public enum RecordAccessReason
     AccessList = 5,
 
     /// <summary>
-    /// Named the record's officer of record who answers for it (post-MVP item 1): an incident's reporting officer, an arrest's arresting officer (PR 2). Counts as
+    /// Named the record's officer of record who answers for it (post-MVP item 1): an incident's or a field contact's reporting officer, an arrest's arresting officer (PR 2). Counts as
     /// <see cref="Author"/> does, at own scope and wider, so an officer can finish a report someone else started for them;
     /// ends when someone else is named in their place.
     /// </summary>
@@ -55,7 +71,19 @@ public static class RestrictableRecordTypes
     public const string Arrest = "Arrest";
     public const string Citation = "Citation";
 
-    public static readonly IReadOnlyList<string> All = [Incident, Arrest, Citation];
+    /// <summary>A field contact (roadmap 1.17, D18), called what its events, links and officers call it.</summary>
+    public const string FieldContact = Entities.FieldContact.RecordType;
+
+    public static readonly IReadOnlyList<string> All = [Incident, Arrest, Citation, FieldContact];
+
+    /// <summary>The type as a sentence starts with it: "Incident", "Arrest", "Citation", "Field contact"; any other name as it is.</summary>
+    public static string Title(string recordType) => recordType == FieldContact ? "Field contact" : recordType;
+
+    /// <summary>The type inside a sentence: "incident", "arrest", "citation", "field contact".</summary>
+    public static string Noun(string recordType) => Title(recordType).ToLowerInvariant();
+
+    /// <summary>What a request that names a record of no restrictable type is told.</summary>
+    public const string ChooseOne = "Choose an incident, an arrest, a citation or a field contact.";
 }
 
 /// <summary>
@@ -86,5 +114,21 @@ public static class JuvenileRule
             return births.Any(birth => conduct < birth || PersonAge.On(birth, conduct) is not { } age || age < juvenileAge);
 
         return ageHigh is { } high && high < juvenileAge;
+    }
+
+    /// <summary>The age from which a person is held as an adult whatever their age when they did it, where the state sets no later one.</summary>
+    public const int HeldAsAdultFrom = 18;
+
+    /// <summary>
+    /// Whether the person was taken into custody as a juvenile (post-MVP item 6, D2): a juvenile for the conduct, and not grown up since.
+    /// A person arrested at eighteen or older for what they did as a child is still a matter for the juvenile court, and their record is
+    /// still restricted, but no rule on a child in custody (a parent told, the processing office) is about them.
+    /// </summary>
+    public static bool IsInCustodyAsOne(IEnumerable<DateTime?> datesOfBirth, IEnumerable<DateTime?> conductDates, DateTime arrestedOn, int juvenileAge)
+    {
+        var births = datesOfBirth.OfType<DateTime>().ToList();
+        return IsJuvenile(births.Cast<DateTime?>(), null, [arrestedOn, .. conductDates], juvenileAge)
+            // The youngest they can be decides, as it does for the conduct; an arrest before the birth is bad data about a known juvenile.
+            && births.Any(birth => PersonAge.On(birth, arrestedOn) is not { } age || age < Math.Max(HeldAsAdultFrom, juvenileAge));
     }
 }

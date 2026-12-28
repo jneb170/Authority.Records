@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Application.ReadModels;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -32,6 +34,24 @@ internal sealed class LocationReadModelConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.Comments).HasMaxLength(500).IsRequired(false);
         builder.Property(x => x.Address).HasMaxLength(500).IsRequired(false);
 
+        // Roadmap 1.12, as on the record.
+        builder.Property(x => x.Kind).HasMaxLength(20).IsRequired().HasDefaultValue(LocationKinds.Address);
+        builder.Property(x => x.CrossStreetName).HasMaxLength(LocationRules.CrossStreetNameMaxLength);
+        builder.Property(x => x.UnitType).HasMaxLength(10);
+        builder.Property(x => x.County).HasMaxLength(LocationRules.CountyMaxLength);
+        builder.Property(x => x.PlaceDescription).HasMaxLength(LocationRules.PlaceDescriptionMaxLength);
+        builder.Property(x => x.PremiseTypeCode).HasMaxLength(2);
+        builder.Property(x => x.VerificationStatus).HasMaxLength(20).IsRequired().HasDefaultValue(LocationVerificationStatuses.Unverified);
+
+        // The point (D4): the numbers, and what they came from. The text beside them stays until PR 10.
+        builder.Property(x => x.CoordinateSource).HasMaxLength(20);
+        builder.Property(x => x.GeocodeQuality).HasMaxLength(20);
+        builder.Property(x => x.CoordinatesUnreadable).IsRequired().HasDefaultValue(false);
+
+        // The match keys (D31), as on the record.
+        builder.Property(x => x.StreetKey).HasMaxLength(LocationMatchKeys.MaxLength);
+        builder.Property(x => x.CrossStreetKey).HasMaxLength(LocationMatchKeys.MaxLength);
+
         // Indexes for common search/filter patterns
         builder.HasIndex(x => new { x.JurisdictionId, x.City });
         builder.HasIndex(x => new { x.JurisdictionId, x.StreetAddress });
@@ -45,5 +65,9 @@ internal sealed class LocationReadModelConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(x => new { x.JurisdictionId, x.RecordNumber });
         builder.HasIndex(x => x.Zip).HasOperators("text_pattern_ops");
         builder.HasIndex(x => x.StreetNumber).HasOperators("text_pattern_ops");
+
+        // Roadmap 1.12 PR 4: the search box finds an intersection by a word of its second street too, so that branch of the
+        // search has an index as the others do.
+        builder.HasIndex(x => x.CrossStreetKey).HasMethod("gin").HasOperators("gin_trgm_ops");
     }
 }

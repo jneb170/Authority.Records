@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Interfaces;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
@@ -15,6 +16,7 @@ public sealed class GetJurisdictionAuditLogsHandler : IRequestHandler<GetJurisdi
     private readonly ICurrentUserContext? _currentUser;
     private readonly IAuditIdentifierTokenLookup? _identifierLookup;
     private readonly AuditIdentifierLookupLimiter? _lookupLimiter;
+    private readonly IInterfaceConnectorRegistry? _connectors;
 
     public GetJurisdictionAuditLogsHandler(
         IApplicationDbContext db,
@@ -22,7 +24,8 @@ public sealed class GetJurisdictionAuditLogsHandler : IRequestHandler<GetJurisdi
         IUserLookupService userLookupService,
         ICurrentUserContext? currentUser = null,
         IAuditIdentifierTokenLookup? identifierLookup = null,
-        AuditIdentifierLookupLimiter? lookupLimiter = null)
+        AuditIdentifierLookupLimiter? lookupLimiter = null,
+        IInterfaceConnectorRegistry? connectors = null)
     {
         _db = db;
         _tenantProvider = tenantProvider;
@@ -30,6 +33,7 @@ public sealed class GetJurisdictionAuditLogsHandler : IRequestHandler<GetJurisdi
         _currentUser = currentUser;
         _identifierLookup = identifierLookup;
         _lookupLimiter = lookupLimiter;
+        _connectors = connectors;
     }
 
     public async Task<AuditLogQueryResult> Handle(
@@ -66,7 +70,7 @@ public sealed class GetJurisdictionAuditLogsHandler : IRequestHandler<GetJurisdi
 
         return await AuditLogQueryExecutor.ExecuteAsync(
             _db, query, scopedRequest, _userLookupService, managesAudit, cancellationToken, linkAccess: _db.Access,
-            currentUser: _currentUser, identifierTokens: identifierTokens);
+            currentUser: _currentUser, identifierTokens: identifierTokens, connectors: _connectors);
     }
 
     /// <summary>

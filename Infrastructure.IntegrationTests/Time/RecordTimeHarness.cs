@@ -53,6 +53,7 @@ public abstract class RecordTimeHarness : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<ArrestFactory>();
         services.AddScoped<IncidentFactory>();
+        services.AddScoped<IUserLookupService>(_ => new TestUserNames(new Dictionary<Guid, string>()));
         services.AddApplication();
 
         Provider = services.BuildServiceProvider();

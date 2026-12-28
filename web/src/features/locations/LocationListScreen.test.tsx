@@ -3,11 +3,14 @@
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import type { LocationListParams } from './api';
 
+const navigate = vi.fn();
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
   useMatch: () => undefined,
   useRouterState: ({ select }: { select: (s: { status: string; location: { state: object } }) => unknown }) =>
     select({ status: 'idle', location: { state: {} } }),
@@ -28,11 +31,11 @@ vi.mock('./api', async (original) => ({
 
 const { LocationListScreen } = await import('./LocationListScreen');
 
-function mount() {
+function mount(params: Partial<LocationListParams> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <LocationListScreen params={{ sort: 'num', desc: true, page: 1, size: 50 }} />
+      <LocationListScreen params={{ sort: 'num', desc: true, page: 1, size: 50, ...params }} />
     </QueryClientProvider>,
   );
 }
@@ -51,4 +54,11 @@ it('offers the CSV export only with records.export and location.read', async () 
   permissions = ['location.read', 'records.export'];
   mount();
   expect(await screen.findByRole('button', { name: 'Export to CSV' })).toBeInTheDocument();
+});
+
+it('a search near a point lists the nearest first again after a header has sorted it', async () => {
+  mount({ near: '33.0198, -96.6989', within: 305, sort: 'city', desc: false });
+  await userEvent.click(await screen.findByRole('button', { name: 'Search' }));
+  const { search } = navigate.mock.lastCall?.[0] as { search: (before: object) => object };
+  expect(search({ sort: 'city', desc: false })).toMatchObject({ sort: undefined, desc: undefined, page: 1 });
 });

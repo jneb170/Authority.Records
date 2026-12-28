@@ -11,6 +11,7 @@ import { ApiProblem } from '../../api/problems';
 import { lockEvents } from '../../locks/lockEvents';
 import type { Citation } from './api';
 import { dateTimeParts, setDateTime } from '../../test/dateTime';
+import { focusHasCome, recentForm, recentRecord } from '../../test/recentFields';
 
 const settings = {
   agencyId: 'a',
@@ -148,6 +149,9 @@ vi.mock('../arrests/api', async (original) => ({
           ],
         },
       }),
+    // As the real query: nothing is offered until the typing has settled. An option offered before then goes away when
+    // the search runs, and takes with it the highlight that Enter chooses by.
+    enabled: term.length > 0,
   }),
   picklistQuery: (type: string) => ({
     queryKey: ['picklists', type],
@@ -158,7 +162,12 @@ vi.mock('../arrests/api', async (original) => ({
               { id: 'court1', label: 'Municipal Court' },
               { id: 'court2', label: 'Justice Court' },
             ]
-          : [],
+          : type === 'Ethnicity'
+            ? [
+                { id: 'eth-h', label: 'Hispanic or Latino' },
+                { id: 'eth-n', label: 'Not Hispanic or Latino' },
+              ]
+            : [],
       ),
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
@@ -297,13 +306,11 @@ const { CitationScreen } = await import('./CitationScreen');
 const { courtDraftWarning } = await import('./citationForm');
 
 let client: QueryClient;
+let recent: ReturnType<typeof recentForm>;
 function mount() {
+  recent = recentForm();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <CitationScreen id={id} />
-    </QueryClientProvider>,
-  );
+  return render(<QueryClientProvider client={client}>{recent.around(<CitationScreen id={id} />)}</QueryClientProvider>);
 }
 
 const base = {
@@ -385,7 +392,7 @@ describe('the defendant and the snapshot', () => {
     const { container } = mount();
     // Read: the snapshot, apart from the name record, which is a link to the person as they are now.
     const card = await screen.findByRole('region', { name: 'Defendant at the time of the citation' });
-    expect(within(card).getByText(/Changes here do not change the name record/)).toBeInTheDocument();
+    expect(within(card).getByText(/Kept on this citation, apart from the name record/)).toBeInTheDocument();
     await modify();
     const section = screen.getByRole('region', { name: 'Defendant at the time of the citation' });
     expect(within(section).getByText(/the person as they are now/)).toBeInTheDocument();
@@ -409,6 +416,18 @@ describe('the defendant and the snapshot', () => {
         primaryAddress: { address: '1 Main St' },
       },
     });
+  });
+
+  it('records the defendant’s ethnicity beside the race, from the agency’s Ethnicity list', async () => {
+    mount();
+    await modify();
+    const section = screen.getByRole('region', { name: 'Defendant at the time of the citation' });
+    expect(within(section).getByRole('button', { name: /Race/ })).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('button', { name: /Ethnicity/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hispanic or Latino' }));
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ atTimeOfName: { ethnicityId: 'eth-h' } });
   });
 
   it('asks the on-screen keyboard for digits on the height, weight, year and speed fields', async () => {
@@ -492,6 +511,28 @@ describe('the defendant and the snapshot', () => {
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(screen.getByText(/You are editing/)).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Age (DE 47)' })).toHaveValue('30');
+  });
+
+  it.each([
+    ['Location', recentRecord('Location', 'loc-9', '100 Main St')],
+    ['Appearance location', recentRecord('Location', 'loc-9', '100 Main St')],
+    ['Officer', recentRecord('Name', 'name2', 'Diaz, Marco', { recordNumber: 20002 })],
+  ])('offers nothing to undo in %s once it is saved, though that keeps the edit open', async (field, given) => {
+    mount();
+    await modify();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit NIBRS fields' }));
+    // The form's own focus for a new edit comes first: what is typed here keeps the edit open.
+    await focusHasCome();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Age (DE 47)' }), '30');
+    expect(screen.getByRole('textbox', { name: 'Age (DE 47)' })).toHaveValue('30');
+    recent.use(given, field);
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(recent.undo()).toBe(false);
   });
 
   it('drops a staged defendant when the changes are discarded on Release', async () => {
@@ -623,6 +664,75 @@ describe('the defendant and the snapshot', () => {
     await waitFor(() => expect(saved).toHaveLength(2));
     // The edit is for the defendant just saved, not refused as if someone else had changed it.
     expect(saved[1]).toMatchObject({ defendantNameId: 'name2', atTimeOfName: { firstName: 'Marcox' } });
+  });
+
+  it('stages a person from the Recent panel, as the search does, with the field’s own Undo (roadmap 5.1)', async () => {
+    mount();
+    await screen.findByRole('button', { name: /^Modify/ });
+    expect(recent.offers('person')).toEqual([]);
+    await modify();
+    expect(recent.offers('person')).toEqual(['Defendant', 'Officer']);
+    recent.use(recentRecord('Name', 'name1', 'Reyes, Ana'), 'Defendant');
+    await waitFor(() => expect(screen.getAllByText('Reyes, Ana is already the defendant.')).toHaveLength(2));
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    expect(await screen.findByText(/copied from Diaz, Marco’s name record/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo the change of defendant' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name2', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('puts back what was staged for the defendant with a phone’s Undo, a removal too', async () => {
+    mount();
+    await modify();
+    const diaz = recentRecord('Name', 'name2', 'Diaz, Marco');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the defendant' }));
+    recent.use(diaz, 'Defendant');
+    expect(screen.queryByText(/Removed from the citation on save/)).toBeNull();
+    recent.undo();
+    expect(screen.getByText(/Removed from the citation on save/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep the defendant' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from the name record' }));
+    recent.use(diaz, 'Defendant');
+    recent.undo();
+    expect(screen.queryByText('Diaz, Marco')).toBeNull();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name1', refreshAtTimeOfName: true });
+  });
+
+  it('lets go of what was typed in the search when a person comes from the Recent panel, as a choice there does', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Di');
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    expect(screen.getByRole('combobox', { name: 'Change the defendant' })).toHaveValue('');
+  });
+
+  it('says that a person is the defendant already only until another is staged', async () => {
+    mount();
+    await modify();
+    recent.use(recentRecord('Name', 'name1', 'Reyes, Ana'), 'Defendant');
+    expect(recent.line()).toBe('Reyes, Ana is already the defendant.');
+    await focusHasCome();
+    expect(screen.getByRole('group', { name: 'Defendant' })).toHaveFocus();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    expect(recent.line()).toBe('Reyes, Ana is already the defendant.');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(recent.line()).toBeUndefined());
+  });
+
+  it('asks before a person from the Recent panel discards the snapshot edits', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'First name' }), 'x');
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    const dialog = await screen.findByRole('alertdialog', { name: /Discard your changes to the defendant/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Anax');
   });
 
   it('undoes a staged defendant, and the save keeps the one recorded', async () => {
@@ -845,6 +955,7 @@ describe('editing a citation', () => {
 
   it('modifies a pending citation at once and saves the change with every other part as read', async () => {
     const { container } = mount();
+    client.setQueryData(['restrictions', 'citations', id, 'marks'], { categories: [], canRestrict: false });
     await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
     await screen.findByText(/You are editing/);
     expect(acquired).toBe(1);
@@ -873,6 +984,8 @@ describe('editing a citation', () => {
     expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
     expect(record.isLocked).toBe(false);
     expect(screen.queryByText(/You are editing/)).not.toBeInTheDocument();
+    // Whom it cites decides whether it is marked Juvenile, which the line at its top says.
+    expect(client.getQueryState(['restrictions', 'citations', id, 'marks'])?.isInvalidated).toBe(true);
   });
 
   it('offers "Correct issued citation…" on an issued one, never Modify, and takes the lock only after the warning', async () => {
@@ -1260,6 +1373,52 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     });
   });
 
+  it('takes the officer from the Recent panel: the name is filled only where none is typed, and Undo takes both back', async () => {
+    user = { ...user, permissions: [...user.permissions, 'name.read'] };
+    mount();
+    await modify();
+    const name = screen.getByRole('textbox', { name: 'Officer name' });
+    const diaz = recentRecord('Name', 'name2', 'Diaz, Marco', { recordNumber: 20002, fullName: 'Diaz, Marco Luis' });
+    recent.use(diaz, 'Officer');
+    expect(await screen.findByText('Name record #20002')).toBeInTheDocument();
+    expect(name).toHaveValue('Ofc. Chen');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByText('Name record #20002')).toBeNull();
+    await focusHasCome();
+    await userEvent.clear(name);
+    recent.use(diaz, 'Officer');
+    // With the middle name, as the search fills it: it is saved.
+    expect(name).toHaveValue('Diaz, Marco Luis');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(name).toHaveValue('');
+    // A name typed after the drop is the user's own: Undo leaves it.
+    recent.use(diaz, 'Officer');
+    await focusHasCome();
+    expect(screen.getByRole('group', { name: 'Officer' })).toHaveFocus();
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Sgt. Alvarez');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(name).toHaveValue('Sgt. Alvarez');
+    expect(screen.queryByText('Name record #20002')).toBeNull();
+    await focusHasCome();
+    await userEvent.clear(name);
+    await userEvent.type(screen.getByRole('combobox', { name: /^Take the officer from/ }), 'Di');
+    recent.use(diaz, 'Officer');
+    // What was typed in the search goes, as after a choice there.
+    expect(screen.getByRole('combobox', { name: /^Take the officer from/ })).toHaveValue('');
+    // The same person again changes nothing: Undo still takes back what the first brought.
+    recent.use(diaz, 'Officer');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(name).toHaveValue('');
+    expect(screen.queryByText('Name record #20002')).toBeNull();
+    recent.use(diaz, 'Officer');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      officerProfile: { sourceNameId: 'name2', sourceNameRecordNumber: 20002, officerName: 'Diaz, Marco Luis' },
+    });
+  });
+
   it('offers no name record search, and shows no name record, without name.read', async () => {
     record = {
       ...base,
@@ -1322,24 +1481,31 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     record = { ...base, courtAppearanceZone: 'CST' } as Citation;
     const { unmount } = mount();
     await modify();
-    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      /^On the clock in America\/Chicago/,
-    );
+    // The agency's own zone needs no sentence: the field names it beside the time.
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^C[SD]T/);
+    expect(screen.queryByText(/Recorded in/)).toBeNull();
     unmount();
     record = { ...base, courtAppearanceZone: 'EST' } as Citation;
     mount();
     await modify();
     expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      'Recorded on the clock in EST. A changed time is entered on the clock in America/Chicago.',
+      'Recorded in EST. A changed time is entered on this agency’s clock.',
     );
+    // The name beside the time agrees with the note: 9:00 EST is never shown as 9:00 CST.
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^EST /);
+  });
+
+  it('shows the issue time under the zone it was recorded in', async () => {
+    record = { ...base, issuedAtZone: 'EST' } as Citation;
+    mount();
+    await modify();
+    expect(dateTimeParts('Issue date and time').time).toHaveAccessibleDescription(/^EST .*Recorded in EST\./);
   });
 
   it('enters a changed court appearance as typed, on the agency’s clock', async () => {
     mount();
     await modify();
-    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
-      /On the clock in America\/Chicago/,
-    );
+    expect(dateTimeParts('Court appearance date and time').time).toHaveAccessibleDescription(/^C[SD]T/);
     setDateTime('Court appearance date and time', '2027-01-05T0830');
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
@@ -1631,6 +1797,20 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     expect(screen.queryByText(/Could not save the citation/)).toBeNull();
   });
 
+  it('shows on the Incidents section that a victim hidden on a field contact keeps the citation on one', async () => {
+    const detail = 'Only a user who may see the victim’s name can take the citation off it.';
+    saveAnswer = new ApiProblem(422, { status: 422, code: 'citation.pseudonym', title: 'Refused', detail });
+    await modify();
+    await link222();
+    await save();
+    const incidents = screen.getByRole('region', { name: 'Incidents' });
+    expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
+    expect(within(incidents).getByText(/The incident links were not saved/)).toBeInTheDocument();
+    // Everything staged is kept.
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not save the citation/)).toBeNull();
+  });
+
   it('shows a charge not in effect on the issue date on the Charges section, in the server’s words', async () => {
     saveAnswer = new ApiProblem(422, {
       status: 422,
@@ -1675,7 +1855,8 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
 
   it('offers no staging in read mode', async () => {
     mount();
-    expect(await screen.findByText('Running a red light')).toBeInTheDocument();
+    const charges = await screen.findByRole('region', { name: /Charges/ });
+    expect(await within(charges).findByText('Running a red light')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: '26-000111' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Remove|^Unlink/ })).toBeNull();
     expect(screen.queryByRole('combobox', { name: /Add a charge|Link an incident/ })).toBeNull();

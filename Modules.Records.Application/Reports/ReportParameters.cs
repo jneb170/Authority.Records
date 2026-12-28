@@ -34,9 +34,12 @@ public sealed record ReportParameters
     /// <summary>Which date places a record in the period, where the measure allows a choice (D3); null for the measure's own.</summary>
     public ReportDateBasis? DateBasis { get; init; }
 
-    /// <summary>The areas to count (ZIP codes or cities until 1.12: D6); empty for the whole agency.</summary>
+    /// <summary>The areas to count: ZIP codes or cities (D6), or codes of <see cref="AreaLayerId"/>'s areas; empty for the whole agency.</summary>
     [AuditKeep]
     public IReadOnlyList<string> Areas { get; init; } = [];
+
+    /// <summary>The layer of the agency's whose areas <see cref="Areas"/> names, its beats or its districts (1.12, D24); null for ZIP codes and cities.</summary>
+    public Guid? AreaLayerId { get; init; }
 
     /// <summary>The owning units to count, each with the units beneath it; empty for every unit.</summary>
     public IReadOnlyList<Guid> OwningUnitIds { get; init; } = [];

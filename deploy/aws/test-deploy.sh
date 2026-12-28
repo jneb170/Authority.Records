@@ -170,7 +170,7 @@ run_step() {
     fail "$file, step '$name': uses an expression the test cannot evaluate"
   fi
   (cd "$src" && env PATH="$work/bin:$PATH" DEPLOY_DIR="$host" SSH_TARGET=ubuntu@test-host \
-     GHCR_USER=test GHCR_TOKEN=test-token SITE_ADDRESS=:80 ACME_EMAIL=deploy-test@example.invalid "$@" \
+     GHCR_USER=test GHCR_TOKEN=test-token SITE_ADDRESS=http://site.test ACME_EMAIL=deploy-test@example.invalid "$@" \
      bash --noprofile --norc -eo pipefail -c "$script") >>"$log_file" 2>&1
 }
 
@@ -201,6 +201,9 @@ revision_when() {
 }
 env_image() { sed -n 's/^APP_IMAGE=//p' "$host/.env" | tail -n 1; }
 volume_sh() { docker run --rm -v "${project}_app-uploads:/data/uploads" "$busybox_image" sh -c "$1"; }
+# The journal of what court orders removed (roadmap 1.20): what is in it, whatever was done to the databases since.
+journal_sh() { docker run --rm -v "${project}_app-court-orders:/data/court-order-journal" "$busybox_image" sh -c "$1"; }
+check_journal() { check "$(journal_sh 'cat /data/court-order-journal/one.intent.json')" removed "the court order journal is as it was after $1"; }
 # The volumes the app container mounts, and when it started (a command that stopped nothing leaves it).
 app_mounts() { docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' "$(dc ps -q app)"; }
 app_started() { docker inspect -f '{{.State.StartedAt}}' "$(dc ps -q app)"; }
@@ -209,6 +212,10 @@ databases() { psql_su "SELECT coalesce(string_agg(datname, ' ' ORDER BY datname)
 # The same without the deploy snapshot's <name>_predeploy copies, which a successful deploy keeps
 # for the workflow's rollback; for the checks that a reset or undo left nothing of its own.
 reset_leftovers() { psql_su "SELECT coalesce(string_agg(datname, ' ' ORDER BY datname), '') FROM pg_database WHERE datname LIKE 'authority%' AND datname NOT LIKE '%\\_predeploy'"; }
+# What Caddy answers a plain http:// call for a host that is not the site's own, as it answers one for a site it serves over https.
+plain_http() { dc exec -T caddy wget -S -T 5 -O /dev/null "http://localhost$1" 2>&1 || true; }
+# What Caddy answers with SITE_ADDRESS=:80, the first smoke test before there is DNS (Caddyfile): a second one beside it, on the same network.
+plain_site() { dc run -T --rm --no-deps -e SITE_ADDRESS=:80 caddy sh -c "caddy start --config /etc/caddy/Caddyfile >/dev/null 2>&1; wget -S -T 5 -O /dev/null http://localhost$1" 2>&1 || true; }
 notes() { psql_su "SELECT string_agg(text, '|' ORDER BY ctid) FROM note" "$1"; }
 owner() { psql_su "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$1'"; }
 stub_tables() { psql_su "SELECT coalesce(string_agg(tablename, ' ' ORDER BY tablename), '') FROM pg_tables WHERE tablename LIKE 'schema_%'" "$1"; }
@@ -253,6 +260,9 @@ check "$(databases)" "authority_app authority_auth" "the app created both databa
 check "$(owner authority_app) $(owner authority_auth)" "authority authority" "owned by the app's role"
 check "$(psql_su "SELECT datlocprovider::text || ' ' || daticulocale FROM pg_database WHERE datname = 'authority_app'")" "i en-US" "ICU en-US collation"
 check_lacks "$(app_mounts)" "_app-db" "the app does not mount app-db"
+check_has "$(app_mounts)" "${project}_app-court-orders" "the app mounts the court order journal's own volume"
+check "$(journal_sh 'stat -c "%a %u" /data/court-order-journal')" "700 1654" "the journal is the app user's alone"
+dc exec -T app sh -c 'echo removed > /data/court-order-journal/one.intent.json' || fail "the app's user cannot write the journal"
 check "$(stat -c %a "$host/postgres.env") $(stat -c %a "$host/postgres-init.env")" "600 600" "credential files are mode 600"
 check "$(psql_su "SELECT rolsuper::text || rolcreatedb::text || rolcanlogin::text || rolcreaterole::text FROM pg_roles WHERE rolname = 'authority'")" "falsetruetruefalse" "role authority: not a superuser, may create databases and sign in"
 check "$(psql_su "SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = 'postgres'")" t "the superuser has no password"
@@ -265,6 +275,10 @@ check "$(network_login postgres postgres "$init_pw")" "" "the superuser cannot s
 check "$(network_login authority postgres "$app_pw")" authority "the app's role signs in over the network"
 check_has "$(dc exec -T caddy nslookup db 2>&1 || true)" "can't find db" "Caddy cannot even resolve the database's name"
 check "$(docker network inspect -f '{{.Internal}}' "${project}_data")" true "the data network is internal"
+check_has "$(plain_http '/login?a=1')" "ocation: https://localhost/login?a=1" "plain http:// is sent to https://"
+check_lacks "$(plain_http /api/v1/systems/ping)" "ocation: https" "but not an outside system's call: following the redirect would send its key in the clear again"
+check_has "$(plain_http /api/v1/systems/ping)" "HTTP/1.1 404" "which the app answers"
+check_has "$(plain_site /health)" "HTTP/1.1 200" "with SITE_ADDRESS=:80 the app answers over plain http://, with no redirect"
 [ ! -e "$host/predeploy-for" ] || fail "no snapshot on a first deploy"
 pass "no snapshot on a first deploy"
 
@@ -298,6 +312,7 @@ auth_notes="$(notes authority_auth)"
 if deploy p3bad; then fail "the failing deploy reported success"; fi
 check "$(revision)" p2 "p2 answers again"
 check "$(notes authority_app)" "$app_notes" "authority_app as before the failed deploy"
+check_journal "a failed deploy"
 check "$(notes authority_auth)" "$auth_notes" "authority_auth as before"
 check "$(stub_tables authority_app)" "schema_p1 schema_p2" "the failed image's schema change is gone"
 check "$(owner authority_app) $(owner authority_auth)" "authority authority" "the restored databases belong to the app's role"
@@ -433,6 +448,7 @@ check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "attachments se
 check "$(volume_sh 'stat -c "%a %u" /data/uploads/attachments')" "700 1654" "the new attachments directory is the app user's alone"
 check "$(volume_sh 'cat /data/uploads/prereset/attachments/att/a/one')" pdf "the attachments are kept in the set-aside"
 check "$(volume_sh 'cat /data/uploads/incoming/upload-1')" part "the upload buffer is left alone"
+check_journal "a reset"
 check "$(sed -n 2p "$host/prereset-complete")" postgres "the reset recorded its kind"
 token="$(sed -n 3p "$host/prereset-complete")"
 [[ "$token" =~ ^[0-9a-f]{32}$ ]] || fail "the reset recorded a token: [$token]"
@@ -445,6 +461,7 @@ check "$(notes authority_app)" "$app_notes" "the records from before the reset a
 check "$(reset_leftovers)" "authority_app authority_auth" "nothing left over"
 check "$(volume_sh 'cat /data/uploads/mugshots/two.jpg')" jpeg "mugshots back"
 check "$(volume_sh 'cat /data/uploads/attachments/att/a/one')" pdf "attachments back"
+check_journal "an undo-reset"
 [ ! -e "$host/prereset-complete" ] || fail "the marker is removed after the undo"
 pass "the marker is removed after the undo"
 if workflow_undo_reset; then fail "a second undo did something"; fi
@@ -503,6 +520,7 @@ check "$(revision)" p1 "p1 answers"
 check "$(notes authority_auth)" "$auth_notes" "the accounts are restored from the snapshot"
 check "$(notes authority_app)" "created by p1" "the records database is new, seeded by p1, not the snapshot's"
 check "$(stub_tables authority_app)" "schema_p1" "with p1's schema"
+check_journal "a rollback"
 
 say "10. A reset whose app does not come back is undone by itself"
 deploy p4fresh || fail "deploy p4fresh"

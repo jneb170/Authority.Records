@@ -63,15 +63,65 @@ internal sealed partial class ScreenPseudonyms
         if (scope == PermissionScope.Agency || SystemAccess.IsActive)
             return new NameSearchScreen(db, user, null, protectedNames);
 
-        // The incidents the grant covers, read as RecordScopeCheck reads one (through the query filters, a deleted one only
-        // for a reader of deleted incidents): one the caller cannot see is not covered, and its victims stay left out.
-        var deleted = access.CanSeeDeletedIncidents;
-        var covered = db.Incidents.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(i => !i.IsDeleted || deleted)
-            .WhereInScope(access, scope, i => i.Id, i => i.OwningUnitId)
-            .Select(i => i.Id);
+        // One the caller cannot see is not covered, and its victims stay left out.
+        var covered = IncidentsCovered(db, access, scope);
         var uncovered = await VictimNamesAsync(db, InForce(db).Where(p => !covered.Contains(p.OwnerId)), cancellationToken);
         return new NameSearchScreen(db, user, uncovered, protectedNames);
+    }
+
+    /// <summary>
+    /// For each name among <paramref name="nameIds"/>, the agency's pseudonyms in force that make it a protected name, as
+    /// <see cref="ProtectedNamesAsync"/> takes them read backwards: those whose own name, or whose involvement's current name,
+    /// is the name or one merged into it (at any link of the chain). Each with the incident it is recorded on. Read to decide,
+    /// as ids only. Roadmap 1.8, D12 b: a protected name's files are withheld from a user whose <c>records.pseudonym</c> does not
+    /// cover those incidents.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<(Guid PseudonymId, Guid IncidentId)>>> PseudonymsProtectingAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        // Each name merged, at any link, into one of these: the requested records it stands for now. A set, since two requested
+        // names can be links of one chain (one merged into the other), and a pseudonym on the earlier protects both.
+        var rootsOf = nameIds.Distinct().ToDictionary(id => id, id => new HashSet<Guid> { id });
+        var frontier = rootsOf.Keys.ToList();
+        // A requested name found again below another is walked a second time, so its own chain takes the later root too.
+        for (var hops = 0; frontier.Count > 0 && hops < 2 * MaxMerges; hops++)
+        {
+            var batch = frontier;
+            var merged = await db.Names.AsNoTracking().ReadToDecide(access)
+                .Where(n => n.MergedIntoNameId != null && batch.Contains(n.MergedIntoNameId.Value))
+                .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
+                .ToListAsync(cancellationToken);
+            frontier = [];
+            foreach (var name in merged)
+            {
+                if (!rootsOf.TryGetValue(name.Id, out var roots))
+                    rootsOf[name.Id] = roots = [];
+                var before = roots.Count;
+                roots.UnionWith(rootsOf[name.Into]);
+                if (roots.Count > before)
+                    frontier.Add(name.Id);
+            }
+        }
+
+        var names = rootsOf.Keys.ToList();
+        var pseudonyms = InForce(db);
+        var involvements = db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident);
+        var found = await pseudonyms.Where(p => names.Contains(p.NameId))
+            .Select(p => new { p.Id, p.OwnerId, p.NameId })
+            .Concat(from p in pseudonyms
+                    join i in involvements on p.InvolvementId equals i.Id
+                    where names.Contains(i.NameId)
+                    select new { p.Id, p.OwnerId, i.NameId })
+            .ToListAsync(cancellationToken);
+
+        return found
+            .SelectMany(p => rootsOf[p.NameId].Select(root => (Root: root, p.Id, p.OwnerId)))
+            .GroupBy(p => p.Root)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<(Guid PseudonymId, Guid IncidentId)>)g.Select(p => (p.Id, p.OwnerId)).Distinct().ToList());
     }
 
     /// <summary>The agency's pseudonyms in force on incidents, read to decide.</summary>
@@ -181,6 +231,12 @@ internal sealed class NameSearchScreen
 
     /// <summary>True when no name may be listed (the caller works in no agency).</summary>
     public bool ListsNoName { get; }
+
+    /// <summary>The names left out for this caller; null when none is.</summary>
+    internal ProtectedNames? LeftOut => _leftOut;
+
+    /// <summary>For a holder of <see cref="Permissions.RecordsPseudonym"/>: every protected name; null for anyone else.</summary>
+    internal ProtectedNames? ShownToHolder => _shownToHolder;
 
     /// <summary><paramref name="names"/> as this caller may find them: by record id, whatever reading would match.</summary>
     public IQueryable<NameReadModel> Findable(IQueryable<NameReadModel> names)

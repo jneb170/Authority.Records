@@ -238,6 +238,31 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
+    public async Task TheArresteesEthnicity_SavesBesideTheRace_AndIsHeldToTheAgencysList()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var ethnicity = await host.AddPicklistItemAsync(ApiTestHost.AgencyA, PicklistTypes.Ethnicity, $"E{Guid.NewGuid():N}"[..6], "Not Hispanic or Latino");
+        var theirs = await host.AddPicklistItemAsync(ApiTestHost.AgencyB, PicklistTypes.Ethnicity, $"E{Guid.NewGuid():N}"[..6], "Their ethnicity");
+        var nameId = await CreatePersonAsync(officer);
+        var id = await CreateArrestAsync(officer, nameId);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        object Save(Guid? ethnicityId) => new
+        {
+            nameId,
+            arrestedAt = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", ethnicityId },
+        };
+
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save(ethnicity)));
+        Assert.Equal(ethnicity, saved.GetProperty("atTimeOfName").GetProperty("ethnicityId").GetGuid());
+
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save(theirs)), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ethnicity, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}")))
+            .GetProperty("atTimeOfName").GetProperty("ethnicityId").GetGuid());
+    }
+
+    [Fact]
     public async Task TheArresteeSnapshot_IsCheckedAsANameIs()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -738,6 +763,175 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     /// <summary>
+    /// Post-MVP item 5: the arrest's charges as an ordered list of lines, and the numbers that follow the arrest to court,
+    /// recorded after it is closed with no lock. The SID is a token in the audit trail, never the number.
+    /// </summary>
+    [Fact]
+    public async Task AnArrestsChargeLines_AndItsTrackingNumbers_AreSavedAndReadBack()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(account);
+        var nameId = await CreatePersonAsync(supervisor);
+        var id = await CreateArrestAsync(supervisor, nameId);
+        Guid theft = await host.AddChargeAsync(agency, "Theft"), assault = await host.AddChargeAsync(agency, "Assault");
+        var path = $"/api/v1/arrests/{id}";
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{path}/lock")).StatusCode);
+
+        await JsonAsync(await supervisor.SaveAsync(path, new
+        {
+            nameId,
+            arrestedAt = "2026-11-20T14:30:00",
+            charges = new object[] { new { chargeId = theft, counts = 2, offenseDate = "2026-11-02" }, new { chargeId = assault, familyViolence = true } },
+        }));
+        var lines = (await JsonAsync(await supervisor.GetAsync($"{path}/charges"))).EnumerateArray().Select(c => c.GetProperty("arrestLine")).ToList();
+        Assert.Equal([(1, 2), (2, 1)], lines.Select(l => (l.GetProperty("sequence").GetInt32(), l.GetProperty("counts").GetInt32())));
+        Assert.Equal("2026-11-02", lines[0].GetProperty("offenseDate").GetString());
+        Assert.True(lines[1].GetProperty("familyViolence").GetBoolean());
+
+        // A line's own problem is named on the line.
+        var bad = await Problem.ReadAsync(await supervisor.SaveAsync(path, new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00", charges = new object[] { new { chargeId = theft, offenseDate = "2026-11-21" } },
+        }), HttpStatusCode.BadRequest);
+        Assert.Contains("Charges[0].OffenseDate", bad.GetRawText());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"{path}/lock")).StatusCode);
+        var empty = await JsonAsync(await supervisor.GetAsync($"{path}/tracking"));
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("version").ValueKind);
+        Assert.Equal("TRN", empty.GetProperty("labels").GetProperty("shortStateTrackingNumber").GetString());
+        Assert.Equal(0, empty.GetProperty("saidByOthers").GetArrayLength());
+
+        var numbers = new
+        {
+            bookingNumber = "26-118", stateTrackingNumber = "123-456-789-X", stateIdNumber = "5123456",
+            chargeNumbers = new[] { new { lineId = lines[0].GetProperty("lineId").GetGuid(), numbers = new[] { "A001", "A002" } } },
+        };
+        var saved = await JsonAsync(await supervisor.PutAsync($"{path}/tracking", numbers));
+        Assert.Equal(("123456789X", "05123456"), (saved.GetProperty("stateTrackingNumber").GetString(), saved.GetProperty("stateIdNumber").GetString()));
+
+        // Sent again as if the arrest still had none: someone else's numbers are not written over.
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync($"{path}/tracking", numbers), HttpStatusCode.Conflict)));
+        Assert.Equal("arrest.tracking.number", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync($"{path}/tracking",
+            new { expectedVersion = saved.GetProperty("version").GetGuid(), stateTrackingNumber = "1234567890" }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/tracking")).StatusCode);
+
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        var change = Assert.Single(rows, r => r.ActionType == "TrackingUpdated");
+        Assert.Equal(("Arrest", "Arrest numbers changed: Booking number, State tracking number, State ID number, Charge tracking numbers.", (Guid?)id),
+            (change.RecordType, change.Message, change.RestrictedRecordId));
+        Assert.Contains(rows, r => r.RequestName == "SaveArrestTrackingCommand" && r.AggregateId == id);
+        foreach (var row in rows)
+            IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(row), "5123456");
+    }
+
+    /// <summary>
+    /// Post-MVP item 5: what became of the arrested person, recorded with no lock and read back with the clocks that run from the
+    /// arrest, and the list's two filters. The person's country is in no audit row.
+    /// </summary>
+    [Fact]
+    public async Task AnArrestsCustodyRecord_IsSavedAndReadBack_AndTheListFindsWhoIsHeldPastALimit()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(account);
+        var id = await CreateArrestAsync(supervisor);
+        var path = $"/api/v1/arrests/{id}/custody";
+
+        var empty = await JsonAsync(await supervisor.GetAsync(path));
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null, 5),
+            (empty.GetProperty("answer").ValueKind, empty.GetProperty("version").ValueKind, empty.GetProperty("answers").GetArrayLength()));
+
+        var record = new { answer = "Jail", bookedAt = new { at = "2026-11-20T15:10:00" }, foreignNational = false, affidavitWritten = true };
+        var saved = await JsonAsync(await supervisor.PutAsync(path, record));
+        Assert.Equal(("Jail", "2026-11-20T15:10:00", "CST"),
+            (saved.GetProperty("answer").GetString(), saved.GetProperty("bookedAt").GetProperty("at").GetString(), saved.GetProperty("bookedAt").GetProperty("zone").GetString()));
+        Assert.Equal(["magistrate", "release"], saved.GetProperty("clocks").EnumerateArray().Select(c => c.GetProperty("kind").GetString()));
+        Assert.All(saved.GetProperty("clocks").EnumerateArray(), c => Assert.Equal("past", c.GetProperty("state").GetString()));
+
+        // Sent again as if nobody had answered: someone else's record is not written over.
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync(path, record), HttpStatusCode.Conflict)));
+        var version = saved.GetProperty("version").GetGuid();
+        Assert.Equal("arrest.custody.booked-at", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync(path,
+            new { expectedVersion = version, answer = "Jail", bookedAt = new { at = "2026-11-19T15:10:00" } }), HttpStatusCode.UnprocessableEntity)));
+        // A time with an offset is not a time on the record's clock.
+        Assert.Equal(HttpStatusCode.BadRequest, (await supervisor.PutAsync(path,
+            new { expectedVersion = version, answer = "Jail", bookedAt = new { at = "2026-11-20T15:10:00Z" } })).StatusCode);
+        // 1:30 AM on 1 November 2026 came twice: which one is asked for, on its field.
+        var twice = await Problem.ReadAsync(await supervisor.PutAsync(path,
+            new { expectedVersion = version, answer = "Jail", bookedAt = new { at = "2026-11-01T01:30:00" } }), HttpStatusCode.BadRequest);
+        Assert.Contains("BookedAt", twice.GetRawText());
+        Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/custody")).StatusCode);
+
+        foreach (var filter in new[] { "magistrateDue", "pastCustodyLimit" })
+            Assert.Equal([id], (await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests?{filter}=true"))).GetProperty("items").EnumerateArray()
+                .Select(a => a.GetProperty("id").GetGuid()));
+
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        Assert.Equal("Where the arrested person went: \"Taken to jail\" (before: not recorded). Custody record changed: Booked at, Probable cause affidavit, Nationality and consulate.",
+            Assert.Single(rows, r => r.ActionType == "CustodyUpdated").Message);
+        var requests = rows.Where(r => r.RequestName == "SaveArrestCustodyCommand" && r.AggregateId == id).ToList();
+        Assert.NotEmpty(requests);
+        Assert.All(requests, r => Assert.DoesNotContain("foreignNational", r.Payload ?? "", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Post-MVP item 6, PR 1: a juvenile's custody has its own answers, parts and clocks; the list's filter finds the child whose
+    /// parent nobody has told, for those who may see a juvenile's records only; and no audit row holds a relative's name.
+    /// </summary>
+    [Fact]
+    public async Task AJuvenilesCustody_HasItsOwnAnswersAndClocks_AndOnlyThoseWhoMaySeeItFindIt()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(account);
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+        var person = await JsonAsync(await supervisor.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = "Fenwright", firstName = "Sam", dateOfBirth = "2012-03-01" }), HttpStatusCode.Created);
+        var id = await CreateArrestAsync(supervisor, person.GetProperty("name").GetProperty("id").GetGuid());
+        var path = $"/api/v1/arrests/{id}/custody";
+
+        var empty = await JsonAsync(await supervisor.GetAsync(path));
+        Assert.Equal((true, 0), (empty.GetProperty("juvenile").GetProperty("applies").GetBoolean(), empty.GetProperty("clocks").GetArrayLength()));
+        Assert.DoesNotContain("Jail", empty.GetProperty("answers").EnumerateArray().Select(a => a.GetProperty("code").GetString()));
+        Assert.Equal("arrest.custody.answer", Problem.Code(await Problem.ReadAsync(await supervisor.PutAsync(path, new { answer = "Jail" }),
+            HttpStatusCode.UnprocessableEntity)));
+
+        async Task<Guid[]> DueAsync(ApiClient client) => [.. (await JsonAsync(await client.GetAsync("/api/v1/arrests?juvenileDue=true"))).GetProperty("items").EnumerateArray()
+            .Select(a => a.GetProperty("id").GetGuid())];
+        var saved = await JsonAsync(await supervisor.PutAsync(path, new
+        {
+            answer = "ProcessingOffice",
+            juvenile = new { processingInAt = new { at = "2026-11-20T15:10:00" }, parentName = "Quillon Fenwright", parentNote = "Nobody answered at 555-0142." },
+        }));
+        var parts = saved.GetProperty("juvenile");
+        Assert.Equal(("2026-11-20T15:10:00", "Quillon Fenwright"),
+            (parts.GetProperty("processingInAt").GetProperty("at").GetString(), parts.GetProperty("parentName").GetString()));
+        Assert.Contains("parent-told", parts.GetProperty("clocks").EnumerateArray().Select(c => c.GetProperty("kind").GetString()));
+        Assert.Equal([id], await DueAsync(supervisor));
+        Assert.Empty(await DueAsync(analyst));
+
+        // A screen that does not know a juvenile's parts sends none: they stay.
+        var kept = await JsonAsync(await supervisor.PutAsync(path, new { expectedVersion = saved.GetProperty("version").GetGuid(), answer = "ProcessingOffice", affidavitWritten = true }));
+        Assert.Equal("Quillon Fenwright", kept.GetProperty("juvenile").GetProperty("parentName").GetString());
+        // And a time that came twice is asked for on its own field.
+        var twice = await Problem.ReadAsync(await supervisor.PutAsync(path, new
+        {
+            expectedVersion = kept.GetProperty("version").GetGuid(),
+            answer = "ProcessingOffice",
+            juvenile = new { parentToldAt = new { at = "2026-11-01T01:30:00" } },
+        }), HttpStatusCode.BadRequest);
+        Assert.Contains("Juvenile.ParentToldAt", twice.GetRawText());
+
+        Assert.All(await host.AuditRowsForAsync(account.UserId), r =>
+        {
+            var row = $"{r.Message} {r.Payload}";
+            Assert.False(r.AggregateId == id && row.Contains("Quillon", StringComparison.Ordinal), row);
+            Assert.DoesNotContain("555-0142", row, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
     /// The owner's rule of 26 Nov 2026 (the conductor, from the Arrests (web) review): only a draft arrest is deleted, as
     /// an incident is (<c>incident.delete.not-draft</c>), by any holder of <c>arrest.delete</c>. A
     /// refused delete leaves the arrest as it was; a restore is not restricted.
@@ -940,6 +1134,20 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("Archived", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/archive"))).GetProperty("status").GetString());
     }
 
+    /// <summary>1G.0 PR 14: where no rule sends arrests the answer is empty, and says that court orders are left out to who is not told of them.</summary>
+    [Fact]
+    public async Task WhereAnArrestIsSent_IsToldToWhoReadsIt_AndIsEmptyWhereNoRuleSendsOne()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateArrestAsync(officer);
+
+        var sending = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/sending"));
+
+        Assert.Empty(sending.GetProperty("destinations").EnumerateArray());
+        Assert.True(sending.GetProperty("courtOrdersLeftOut").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/sending")).StatusCode);
+    }
+
     [Fact]
     public async Task ADeletedArrest_IsGoneFromEveryRouteButRestore()
     {
@@ -947,7 +1155,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var id = await CreateArrestAsync(supervisor);
 
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
-        foreach (var route in new[] { $"/api/v1/arrests/{id}", $"/api/v1/arrests/{id}/charges", $"/api/v1/arrests/{id}/incidents", $"/api/v1/arrests/{id}/narratives" })
+        foreach (var route in new[] { $"/api/v1/arrests/{id}", $"/api/v1/arrests/{id}/charges", $"/api/v1/arrests/{id}/tracking", $"/api/v1/arrests/{id}/custody", $"/api/v1/arrests/{id}/sending", $"/api/v1/arrests/{id}/incidents", $"/api/v1/arrests/{id}/narratives" })
             Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync(route)).StatusCode);
 
         var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/restore"));
@@ -1171,6 +1379,10 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             await otherAgency.GetAsync($"/api/v1/arrests/{id}"),
             await otherAgency.GetAsync($"/api/v1/arrests/by-number/{recordNumber}"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/charges"),
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/tracking"),
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/custody"),
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/sending"),
+            await otherAgency.PutAsync($"/api/v1/arrests/{id}/custody", new { answer = "Jail" }),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/readiness"),
             await otherAgency.PostAsync($"/api/v1/arrests/{id}/lock"),
             await otherAgency.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }),
@@ -1282,7 +1494,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             "/api/v1/arrests", "/api/v1/arrests/{id}", "/api/v1/arrests/by-number/{recordNumber}", "/api/v1/arrests/{id}/restore",
             "/api/v1/arrests/{id}/open", "/api/v1/arrests/{id}/finalize", "/api/v1/arrests/{id}/close", "/api/v1/arrests/{id}/archive",
             "/api/v1/arrests/{id}/readiness", "/api/v1/arrests/{id}/lock", "/api/v1/arrests/{id}/lock/renew", "/api/v1/arrests/{id}/lock/take-over",
-            "/api/v1/arrests/{id}/charges", "/api/v1/arrests/{id}/incidents", "/api/v1/arrests/{id}/narratives", "/api/v1/incidents/{id}/arrests",
+            "/api/v1/arrests/{id}/charges", "/api/v1/arrests/{id}/tracking", "/api/v1/arrests/{id}/custody", "/api/v1/arrests/{id}/sending", "/api/v1/arrests/{id}/incidents", "/api/v1/arrests/{id}/narratives", "/api/v1/incidents/{id}/arrests",
         })
             Assert.True(paths.TryGetProperty(path, out _), path);
 

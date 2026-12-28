@@ -59,7 +59,28 @@ internal static class DailyActivityPseudonyms
         };
     }
 
-    public static async Task<DailyActivityDto> ApplyAsync(IApplicationDbContext db, DailyActivityDto report, CancellationToken cancellationToken)
+    /// <summary>The report as a file gives it: the pseudonyms of each row's own record, then the places as this caller is shown them (roadmap 1.12).</summary>
+    public static async Task<DailyActivityDto> ApplyAsync(
+        IApplicationDbContext db, ICurrentUserContext user, DailyActivityDto recorded, CancellationToken cancellationToken)
+    {
+        var report = await ApplyAsync(db, recorded, cancellationToken);
+        if (recorded.Incidents is not { Count: > 0 } incidents)
+            return report;
+        var incidentIds = incidents.Where(i => i.Address is not null).Select(i => i.IncidentId).ToList();
+        var placeOf = await db.Incidents.AsNoTracking().ReadToDecide(db.Access)
+            .Where(i => incidentIds.Contains(i.Id))
+            .Select(i => new { i.Id, i.LocationId })
+            .ToDictionaryAsync(i => i.Id, i => i.LocationId, cancellationToken);
+        var place = await ScreenPseudonyms.ForPlaceCellsAsync(db, user, placeOf.Values, cancellationToken);
+        return report with
+        {
+            Incidents = report.Incidents!.Zip(incidents, (i, asRecorded) => asRecorded.Address is { } text
+                ? i with { Address = place(placeOf.GetValueOrDefault(i.IncidentId), text, i.Address) }
+                : i).ToList(),
+        };
+    }
+
+    private static async Task<DailyActivityDto> ApplyAsync(IApplicationDbContext db, DailyActivityDto report, CancellationToken cancellationToken)
     {
         var arrests = report.Arrests ?? [];
         var citations = report.Citations ?? [];
@@ -85,13 +106,23 @@ internal static class DailyActivityPseudonyms
                 .Select(x => new { x.ArrestId, x.DateOfBirth })
                 .ToListAsync(cancellationToken))
             .GroupBy(x => x.ArrestId).ToDictionary(g => g.Key, g => g.First().DateOfBirth);
+        // A row holds its place as text alone, which is not enough to tell a victim's home that has a name or a description.
+        var incidentIds = incidents.Select(i => i.IncidentId).ToList();
+        var placeOf = await db.Incidents.AsNoTracking().ReadToDecide(db.Access)
+            .Where(i => incidentIds.Contains(i.Id))
+            .Select(i => new { i.Id, i.LocationId })
+            .ToDictionaryAsync(i => i.Id, i => i.LocationId, cancellationToken);
+        var printed = await PrintedPlace.ReaderAsync(db, placeOf.Values, cancellationToken);
         PseudonymSubstitution For(IReadOnlyDictionary<Guid, List<Guid>> incidentsOf, Guid recordId) =>
             pseudonyms.For(incidentsOf.GetValueOrDefault(recordId, []).Select(x => (Guid?)x));
 
         return report with
         {
-            Incidents = report.Incidents?.Select(i =>
-                pseudonyms.For(i.IncidentId).IsVictimAddress(null, i.Address) ? i with { Address = PseudonymSubstitution.WithheldCell } : i).ToList(),
+            Incidents = report.Incidents?.Select(i => i.Address is null ? i : i with
+            {
+                Address = pseudonyms.For(i.IncidentId).PlaceCell(placeOf.GetValueOrDefault(i.IncidentId),
+                    printed(placeOf.GetValueOrDefault(i.IncidentId), i.Address)),
+            }).ToList(),
             Arrests = report.Arrests?.Select(a =>
                 For(arrestIncidents, a.ArrestId).NameCell(nameOf.GetValueOrDefault(a.ArrestId), a.Arrestee, bornOf.GetValueOrDefault(a.ArrestId)) is { } name
                     ? a with { Arrestee = name }

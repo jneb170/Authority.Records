@@ -3,15 +3,16 @@
 // Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests,
 // citations, the supplements' reviews and the whole NIBRS section (its segments, arrestees, the Texas segments and the
 // report's status) are here; the classic page is gone (classic retirement B4), and its address opens this screen.
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
+import { usePartFolding } from '../../components/usePartFolding';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { MapPin, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { restrictionKeys } from '../../api/restrictions';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -20,20 +21,23 @@ import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFi
 import { PrintReportButton } from '../../components/DownloadButtons';
 import { PseudonymCorrection, textWithheldHint } from '../../components/PseudonymNote';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { EmptyParts, MissingPart, type EmptyPart } from '../../components/EmptyParts';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
+import { SectionNav } from '../../components/SectionNav';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { OfficersSection } from './OfficersSection';
 import { fromRecord, toOfficersRequest, type StagedOfficer } from './officers';
 import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
+import { withErrors } from '../../layout/screenSections';
 import { LockBanner } from '../../locks/LockBanner';
 import { isTransient, useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { unlessDeleted } from '../../api/deletedRecords';
-import { locationQuery } from '../../api/lookups';
 import {
   incidentChargesQuery,
   incidentKeys,
@@ -41,6 +45,7 @@ import {
   correctIncidentNumber,
   incidentLockRoutes,
   incidentQuery,
+  incidentReadinessQuery,
   incidentReviewQuery,
   printIncidentReport,
   saveIncident,
@@ -49,7 +54,16 @@ import {
 } from './api';
 import { CorrectNumberDialog } from './CorrectNumberDialog';
 import { DuplicateWarning } from './DuplicateWarning';
-import { firstEditableField, focusAfterDialog } from '../../components/focusAfterDialog';
+import { familyViolenceFormId, familyViolenceHeadingId } from './familyViolence';
+import { FamilyViolenceSection } from './FamilyViolenceSection';
+import {
+  afterDialog,
+  firstEditableField,
+  focusAfterDialog,
+  focusIfLost,
+  focusWhenPresent,
+  isTyping,
+} from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
@@ -58,21 +72,32 @@ import { NarrativesSection } from '../../components/NarrativesSection';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { incidentAttachmentOwner } from './incidentAttachments';
 import { incidentNarrativeOwner, incidentSupplementOwner } from './incidentNarratives';
+import { DigitalEvidenceCard, mayChangeDigitalEvidence } from '../evidence/DigitalEvidenceCard';
+import { ReportHolds } from '../evidence/HoldsPanel';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
+import { incidentPropertyRules } from '../property/incidentRules';
 import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
-import { IncidentCaseCard } from '../cases/IncidentCaseCard';
+import { vehicleReportRules } from '../vehicles/reportRules';
 import { showsSupplementReview, SupplementReviewPanel } from '../cases/SupplementReview';
-import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
+import type { RecentRecord } from '../recent/api';
+import { addLinkedRecord, IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
 import { NibrsSection } from './nibrs/NibrsSection';
 import { incidentNibrsQuery } from './nibrs/api';
 import { PeopleSection } from './PeopleSection';
 import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
+import { incidentSections } from './incidentSections';
+import { foldingParts, incidentPartStates, placeOf, type PartKey, type PartPlace } from './incidentParts';
+import { incidentSummary } from './incidentSummary';
+import { useIncidentSources } from './useIncidentSources';
+import { IncidentSideColumn, LocationText, NumberCorrection } from './IncidentSideColumn';
 import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
+import { isSettledReview } from './review/isSettledReview';
 import { ReviewSlot } from './review/ReviewSlot';
 import { ReopenRequestSlot } from './review/ReopenRequestSlot';
+import { RecordsCheck } from './review/RecordsCheck';
 import { StateBanners } from './StateBanners';
-import { LocationPicker, locationLine, locationSub } from '../../components/LocationPicker';
+import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
 import {
   hasStagedCharges,
@@ -100,11 +125,13 @@ const formId = 'incident';
 
 /** Where each required item is supplied: the readiness panel's links, and the reviewer's (ReviewChecks). */
 const readinessTargets: ReadinessTargets = {
-  OccurredOn: [fieldId(formId, 'occurredOn')],
+  // The last of each list is on the page while the report is read too: its field is not, then.
+  OccurredOn: [fieldId(formId, 'occurredOn'), 'sec-when'],
   Location: [fieldId(formId, 'locationId'), 'incident-location'],
-  Description: [fieldId(formId, 'description')],
+  Description: [fieldId(formId, 'description'), 'sec-desc'],
   Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
   Narrative: ['new-narrative-title', 'sec-narratives'],
+  FamilyViolence: [fieldId(familyViolenceFormId, 'answer'), familyViolenceHeadingId],
 };
 
 const labels: Record<keyof IncidentFormValues, string> = {
@@ -125,6 +152,56 @@ const serverFields: Record<string, keyof IncidentFormValues> = {
   ...whenServerFields,
   locationid: 'locationId',
 };
+
+/** The wide column's parts. `form` is there while the report is edited; `description` and `offenses` while it is read. */
+type ColumnPart =
+  | 'form'
+  | 'description'
+  | 'offenses'
+  | 'narratives'
+  | 'attachments'
+  | 'property'
+  | 'digitalEvidence'
+  | 'vehicles'
+  | 'people'
+  | 'familyViolence'
+  | 'arrests'
+  | 'citations'
+  | 'nibrs'
+  | 'notOnReport';
+
+/** While the report is edited: its form first, then the parts in the order they always had. */
+const editingOrder: readonly ColumnPart[] = [
+  'form',
+  'narratives',
+  'attachments',
+  'property',
+  'digitalEvidence',
+  'vehicles',
+  'people',
+  'familyViolence',
+  'arrests',
+  'citations',
+  'nibrs',
+  'notOnReport',
+];
+
+/** While it is read (roadmap 4.13, D4): what happened first, in the report's own words, then who and what. */
+const readingOrder: readonly ColumnPart[] = [
+  'narratives',
+  'description',
+  'people',
+  'property',
+  'vehicles',
+  'offenses',
+  'arrests',
+  'citations',
+  'attachments',
+  'digitalEvidence',
+  'familyViolence',
+  'nibrs',
+  'notOnReport',
+];
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -147,7 +224,8 @@ export function IncidentScreen({ id, startEditing = false }: { id: string; start
     );
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!incident || !settings) return <p aria-busy="true">Loading the incident…</p>;
-  return <IncidentEditor incident={incident} settings={settings} startEditing={startEditing} />;
+  // By report: going from one straight to another starts with nothing of the first (which parts were opened, say).
+  return <IncidentEditor key={incident.id} incident={incident} settings={settings} startEditing={startEditing} />;
 }
 
 function IncidentEditor({
@@ -193,6 +271,8 @@ function IncidentEditor({
   const [propertyDraft, setPropertyDraft] = useState(false);
   // A NIBRS offense, victim or offender editor holding input: it is saved by itself, so leaving asks and Submit waits.
   const [nibrsDraft, setNibrsDraft] = useState(false);
+  // The family violence section with input: it is saved by itself too, under the report's lock.
+  const [violenceDraft, setViolenceDraft] = useState(false);
   // A person's row being edited that holds changes (the Add form is personDraft).
   const [personEditDraft, setPersonEditDraft] = useState(false);
   // The kind of narrative the text in the narratives card's add form was typed as, while it holds some: entering or
@@ -201,6 +281,8 @@ function IncidentEditor({
   // The linked charges need charge.read (GetChargesByIncidentQuery); a role without it is told, not shown an error.
   const canReadCharges = hasPermission(user, Permissions.chargeRead);
   const charges = useQuery({ ...incidentChargesQuery(incident.id), enabled: canReadCharges });
+  // The header and the folding read what the parts below read (useIncidentSources.ts), nothing of their own.
+  const sources = useIncidentSources(incident, user);
 
   const defaults = useMemo(() => valuesOf(incident, zone), [incident, zone]);
   const form = useForm<IncidentFormValues>({
@@ -306,6 +388,8 @@ function IncidentEditor({
         expectedVersion: baseVersion.current,
       });
       if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
+      // The date it happened decides whether somebody on it was a juvenile, which marks the report (Juvenile).
+      void queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('incidents', incident.id) });
       await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
       reset(updated ? valuesOf(updated, zone) : values);
       setStaged(noStagedCharges);
@@ -359,6 +443,12 @@ function IncidentEditor({
     enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
     select: (view) => view.offenses.map((o) => o.offenseCode),
   });
+  // What the agency requires and the report lacks: the same read as the readiness panel's.
+  const { data: readiness } = useQuery({
+    ...incidentReadinessQuery(incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+    retry: false,
+  });
   const gates = reviewGates(review, incident);
   const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
   // Supplements (post-MVP item 3): written on the narratives card while the report's own narratives are not open for
@@ -391,8 +481,12 @@ function IncidentEditor({
   // through here.
   const [askAmendment, setAskAmendment] = useState(false);
   const askingModify = useRef(false);
-  const modify = async () => {
+  /** The part whose Add takes Modify first: shown, with its Add form, once the report is being edited. */
+  const addAfterModify = useRef<PartKey>(undefined);
+  const focusFormAfterModify = useRef(false);
+  const modify = async (thenAdd?: PartKey, onArrival = false) => {
     if (askingModify.current) return;
+    addAfterModify.current = thenAdd;
     askingModify.current = true;
     let needsReason: boolean;
     try {
@@ -410,6 +504,10 @@ function IncidentEditor({
       setAskAmendment(true);
       return;
     }
+    // While the report is read the form is not on the page: Modify puts it first, so the focus goes to its first field,
+    // which also brings it into view from wherever the reader was. A form that stayed (typed text after a lost lock)
+    // keeps the focus where it is, and an arrival leaves it on the page's heading, with the form right below.
+    focusFormAfterModify.current = !onArrival && document.getElementById(formId) === null;
     // The server may still say a reason is needed (the report was approved meanwhile, or the user's amendment lapsed
     // since the review was read): its refusal opens the dialog rather than leave the user to press Modify again.
     let amendmentRequired = false;
@@ -424,16 +522,31 @@ function IncidentEditor({
     if (!editingNow && amendmentRequired) {
       void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
       setAskAmendment(true);
-    }
+    } else if (!editingNow) addAfterModify.current = undefined;
+    if (!editingNow) focusFormAfterModify.current = false;
   };
   // The arrival with ?edit=1 (above) goes through Modify, from an effect.
-  const modifyOnArrival = useEffectEvent(() => void modify());
+  const modifyOnArrival = useEffectEvent(() => void modify(undefined, true));
+  // Somebody typing elsewhere by then keeps the focus: the part is on the page, and its Add waits for them.
+  const addOnceEditing = useEffectEvent((part: PartKey) => (isTyping() ? folding.keep(part) : startAdding(part)));
   const focusFormAfterAmendment = useRef(false);
   useEffect(() => {
-    if (!editing || !focusFormAfterAmendment.current) return;
+    if (!editing) return;
+    const part = addAfterModify.current;
+    const amended = focusFormAfterAmendment.current;
+    const formIsNew = focusFormAfterModify.current;
+    addAfterModify.current = undefined;
     focusFormAfterAmendment.current = false;
+    focusFormAfterModify.current = false;
+    if (part) {
+      // Once the amendment's dialog, if there was one, has closed and given the focus back.
+      afterDialog(() => addOnceEditing(part));
+      return;
+    }
     // The dialog closed and the Modify button that opened it is gone: focus goes to the form, as after a take-over.
-    focusAfterDialog(() => firstEditableField(formId));
+    if (amended) focusAfterDialog(() => firstEditableField(formId));
+    // The lock takes a moment: somebody who has gone back to a supplement or a hold's reason meanwhile keeps typing there.
+    else if (formIsNew && !isTyping()) focusWhenPresent(() => firstEditableField(formId));
   }, [editing]);
   const amend = async (reason: string) => {
     let refusal: unknown;
@@ -455,8 +568,108 @@ function IncidentEditor({
     const unanswered = refusal !== undefined && (!(refusal instanceof ApiProblem) || isTransient(refusal));
     if (!editingNow && (unanswered || (refusal instanceof ApiProblem && refusal.code === ProblemCodes.validation)))
       throw refusal;
+    if (!editingNow) addAfterModify.current = undefined;
     setAskAmendment(false);
   };
+
+  // Empty optional parts fold into one card at the end of the column (roadmap 4.13, D3; incidentParts.ts says which).
+  const partStates = incidentPartStates(incident, sources.parts);
+  const folding = usePartFolding(foldingParts, (key) => partStates[key] === 'filled');
+  const drafts = new Set<PartKey>();
+  if (formState.dirtyFields.description || formState.errors.description) drafts.add('description');
+  if (narrativeTypedAs !== undefined) drafts.add('narratives');
+  if (propertyDraft) drafts.add('property');
+  if (personDraft || personEditDraft) drafts.add('people');
+  const places = Object.fromEntries(
+    foldingParts.map(({ key }) => [
+      key,
+      placeOf(key, partStates[key], { editing, isDeleted: incident.isDeleted, readiness, kept: folding.kept, drafts }),
+    ]),
+  ) as Record<PartKey, PartPlace>;
+  // On an approved report, people, property and vehicles change under the user's amendment, which Modify opens.
+  const amendmentOpen = editing || hasOpenAmendment(review, user);
+  const offersModify = canEdit && !editing && !lock.takenOver;
+  const amending = { amendmentOpen: true, canModify: true };
+  const approvedChange = { amendmentOpen, canModify: canEdit };
+  // A person or a vehicle from the Recent panel (roadmap 5.1) that a folded part opens with.
+  const [startWith, setStartWith] = useState<RecentRecord>();
+  const startAdding = (key: PartKey, record?: RecentRecord) => {
+    folding.open(key, { adding: true });
+    setStartWith(record);
+    // The other parts' Add forms take the focus as they open.
+    if (key === 'description') focusWhenPresent(() => document.getElementById(fieldId(formId, 'description')));
+    if (key === 'narratives') focusWhenPresent(() => document.getElementById('new-narrative-title'));
+  };
+  const listed = <T,>(...actions: (T | undefined)[]) => actions.filter((action) => action !== undefined);
+  /** The buttons that add to a part that is not on the report, as the part itself would offer them; or none. */
+  const addTo = (key: PartKey): EmptyPart['add'] => {
+    /** `now` when it may be added as things stand; else through Modify, when it may be then. */
+    const button = (label: string, now: boolean, inModify: boolean) =>
+      now
+        ? { label, onPress: () => startAdding(key) }
+        : inModify && offersModify
+          ? { label, onPress: () => void modify(key) }
+          : undefined;
+    const writes = hasPermission(user, Permissions.incidentWrite) && hasPermission(user, Permissions.recordsWrite);
+    switch (key) {
+      case 'description':
+        return listed(button('Add a description', editing, true));
+      case 'narratives': {
+        const ofReport = writes && editability.sections.narratives;
+        // Both, where both may be written: a supplement needs no Modify, so not the lock somebody else may hold.
+        return listed(
+          button('Add a narrative', ofReport && editing, ofReport),
+          button('Write a supplement', offersSupplements && hasPermission(user, Permissions.recordsWrite), false),
+        );
+      }
+      case 'attachments': {
+        const ofReport = writes && editability.sections.attachments;
+        return listed(button('Add a file', ofReport && editing, ofReport));
+      }
+      case 'property':
+        return listed(
+          button(
+            'Add property',
+            incidentPropertyRules(incident, user, approvedChange).canLink,
+            incidentPropertyRules(incident, user, amending).canLink,
+          ),
+        );
+      case 'digitalEvidence':
+        return listed(button('Add a recording', mayChangeDigitalEvidence(incident, user), false));
+      case 'vehicles': {
+        const now = vehicleReportRules(incident, user, approvedChange);
+        const then = vehicleReportRules(incident, user, amending);
+        return listed(
+          button('Add a vehicle', now.canLink, then.canLink) ??
+            button('Add a stolen or recovered vehicle', now.canAddAsProperty, then.canAddAsProperty),
+        );
+      }
+      case 'people':
+        return listed(
+          button(
+            'Add person',
+            peopleRules(incident, user, approvedChange).canAdd,
+            peopleRules(incident, user, amending).canAdd,
+          ),
+        );
+      case 'arrests':
+      case 'citations':
+        return listed(addLinkedRecord(incident, user, key));
+    }
+  };
+  /** What a folded part takes from the Recent panel: what its open part takes, while the report is being edited. */
+  const takesFromRecent = (key: PartKey): EmptyPart['takes'] => {
+    const kind = key === 'people' ? 'person' : key === 'vehicles' ? 'vehicle' : undefined;
+    if (!kind || reading) return undefined;
+    const canAdd =
+      key === 'people'
+        ? peopleRules(incident, user, approvedChange).canAdd
+        : vehicleReportRules(incident, user, approvedChange).canLink;
+    return canAdd ? { kind, take: (record) => startAdding(key, record) } : undefined;
+  };
+  const missingNote = canEdit
+    ? `Needed before you ${readinessStep(incident, gates, editing)}.`
+    : 'Your agency requires this. It is not on the report yet.';
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -467,8 +680,9 @@ function IncidentEditor({
   // (roadmap 1.23, the owner's ruling on question 4): a NIBRS editor saves under the report's lock, which Save lets
   // go, and on an approved report Save ends the amendment, which closes a person's row being edited and stops the
   // Add form. The subform is saved or cancelled first.
-  const saveBlocked = nibrsDraft
-    ? 'Save or cancel the NIBRS entry first: saving the report ends your edit.'
+  const heldBy = nibrsDraft ? 'the NIBRS entry' : violenceDraft ? 'the family violence section' : undefined;
+  const saveBlocked = heldBy
+    ? `Save or cancel ${heldBy} first: saving the report ends your edit.`
     : incident.reviewStatus === 'Approved' && (personDraft || personEditDraft)
       ? 'Save or cancel the person first: saving the report ends the amendment.'
       : undefined;
@@ -491,355 +705,282 @@ function IncidentEditor({
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
   const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
-  const blocker = useUnsavedGuard(unsaved || nibrsDraft);
+  const blocker = useUnsavedGuard(unsaved || nibrsDraft || violenceDraft);
+  /** What is typed in the parts saved by themselves, for the question before leaving. */
+  const typing = [
+    nibrsDraft && "a NIBRS entry, clearance or state's answer you were writing",
+    violenceDraft && 'the family violence section you were filling in',
+  ]
+    .filter(Boolean)
+    .join(', and ');
+
+  // An approval with nothing left to do stands below the four cells (owner, 24 Dec 2026), so that a phone's first screen
+  // has more of them. Once it was used above them, it stays there for the visit: neither somebody else's approval nor the
+  // end of an amendment closes the question or the list open in it, and it says how a step went.
+  const [reviewUsedAbove, setReviewUsedAbove] = useState(false);
+  const reviewBelow = isSettledReview(review) && !editing && !reviewUsedAbove;
+  const reviewSlot = (
+    <ReviewSlot
+      incident={incident}
+      readinessTargets={readinessTargets}
+      // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
+      // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
+      // someone else holds it.
+      hold={
+        lock.mode === 'lapsed' || lock.mode === 'lost'
+          ? 'lapsed'
+          : lock.mode !== 'view' || unsaved
+            ? 'editing'
+            : personDraft || propertyDraft || nibrsDraft || violenceDraft
+              ? 'adding'
+              : heldByOther
+                ? 'heldByOther'
+                : undefined
+      }
+      zone={zone}
+      clock={clock}
+      onUse={() => !reviewBelow && setReviewUsedAbove(true)}
+    />
+  );
 
   const title = incident.details.incidentNum || `Incident ${incident.recordNumber}`;
   useEffect(() => {
     document.title = `${title} — Authority Records`;
   }, [title]);
 
-  return (
-    <>
-      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
-        <ol>
-          <li>
-            <Link to="/incidents" search={{}}>
-              Incidents
-            </Link>
-          </li>
-          <li aria-current="page">{title}</li>
-        </ol>
-      </nav>
-      <PageHeader
-        eyebrow={`Incident · ID ${incident.recordNumber}`}
-        pin={{ recordType: 'Incident', recordId: incident.id }}
-        title={<span className={styles.incidentNum}>{title}</span>}
-        meta={
-          <>
-            <StatusBadge status={incident.status} />
-            <span>Created {formatInstant(utcInstant(incident.createdAtUtc), zone, clock)}</span>
-          </>
-        }
-        actions={
-          <>
-            {/* A deleted report has no print (the route answers 404 for it). */}
-            {!incident.isDeleted && (
-              <PrintReportButton
-                user={user}
-                readPermission={Permissions.incidentRead}
-                print={printIncidentReport(incident.id)}
-                fallbackName={`incident-${incident.recordNumber}.pdf`}
-                hasUnsavedChanges={editing && pending}
-              />
-            )}
-          </>
-        }
-      />
+  // The reading layout (roadmap 4.13, D4): a report that is not being edited reads like a report. The form's fields are
+  // drawn only while there is something to edit or to keep: after a lapsed or lost lock, a refused save and a handover
+  // from "Create report" the values typed are still unsaved (`unsaved`), and while Modify takes the lock again after one
+  // of those the lock's mode is `acquiring`, where neither `editing` nor `unsaved` holds and the values are still there.
+  const showsForm = editing || unsaved || (lock.mode === 'acquiring' && pending);
+  const reading = !showsForm;
+  // The form leaves the page when editing ends (Save or Release by its shortcut, Enter in a field, a lapsed lock). Who was
+  // in one of its fields is taken to where the report now says that part, or to the page's heading.
+  const partLeft = useRef<string>(undefined);
+  useEffect(() => {
+    const headingId = partLeft.current;
+    partLeft.current = undefined;
+    if (!reading || headingId === undefined) return;
+    focusIfLost(() => document.getElementById(headingId) ?? document.querySelector<HTMLElement>('[data-page-heading]'));
+  }, [reading]);
 
-      {saved && !editing && (
-        <StatusMessage kind="success" dismissible>
-          Saved.
-        </StatusMessage>
+  const offensesCard = (
+    <section className={styles.card} aria-labelledby="sec-offenses">
+      <h2 id="sec-offenses" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+        Offenses
+      </h2>
+      {!canReadCharges && (
+        <p className={styles.muted}>Your role cannot read charges, so the offenses are not shown here.</p>
       )}
-      {saveError !== undefined && (
-        <ProblemMessage
-          error={saveError}
-          action="Could not save the incident"
-          onDismiss={() => setSaveError(undefined)}
-          actions={
-            // Someone saved a newer version: the edits stay on screen until the user chooses to start from theirs.
-            saveError instanceof ApiProblem && saveError.code === ProblemCodes.concurrency ? (
-              <Button onPress={() => void showNewest()}>Discard my changes and show the newest version</Button>
-            ) : undefined
-          }
+      {charges.error && <ProblemMessage error={charges.error} action="Could not load the offenses" />}
+      {/* Staged charges (from a handover too) stay visible when the linked ones could not be read: the save sends them. */}
+      {((canReadCharges && !charges.error) || hasStagedCharges(staged)) && (
+        <OffensesSection
+          linked={charges.error || !canReadCharges ? [] : charges.data}
+          staged={staged}
+          onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
+          onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId, charges.data ?? []))}
+          onUndoRemove={(chargeId) => stage((s) => unstageRemove(s, chargeId))}
+          isEditing={editing}
+          canSearch={hasPermission(user, Permissions.chargeRead)}
+          occurredOnDate={occurredOnDate(watch('occurredOn'))}
+          pickerId={fieldId(formId, 'charge')}
         />
       )}
-      {lifecycleDone && (
-        <div ref={doneRef} tabIndex={-1}>
-          <StatusMessage kind="success" dismissible onDismiss={() => setLifecycleDone(undefined)}>
-            {lifecycleDone}
-          </StatusMessage>
-        </div>
-      )}
-      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} />
-      {/* Deleted, voided, closed and archived reports already say so in StateBanners. */}
-      {!canEdit &&
-        !incident.isLocked &&
-        !incident.isDeleted &&
-        !incident.isVoided &&
-        incident.status !== 'Closed' &&
-        incident.status !== 'Archived' &&
-        editability.reason && <StatusMessage kind="info">{editability.reason}</StatusMessage>}
+    </section>
+  );
+  const descriptionMissing = places.description === 'missing' && (
+    <MissingPart headingId="sec-desc" label="Description" note={missingNote} add={addTo('description')} />
+  );
 
-      <ReviewSlot
-        incident={incident}
-        readinessTargets={readinessTargets}
-        // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
-        // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
-        // someone else holds it.
-        hold={
-          lock.mode === 'lapsed' || lock.mode === 'lost'
-            ? 'lapsed'
-            : lock.mode !== 'view' || unsaved
-              ? 'editing'
-              : personDraft || propertyDraft || nibrsDraft
-                ? 'adding'
-                : heldByOther
-                  ? 'heldByOther'
-                  : undefined
-        }
-        zone={zone}
-        clock={clock}
-      />
-      {/* Reopen on request (1.1 PR 8): on a closed report, for its writers and for those who may reopen reports. */}
-      <ReopenRequestSlot incident={incident} zone={zone} clock={clock} />
-
-      <LockBanner
-        form={formId}
-        lock={lock}
-        holder={holder}
-        canEdit={canEdit}
-        isSaving={formState.isSubmitting || sending}
-        onRelease={() => void release()}
-        onModify={() => void modify()}
-        saveBlocked={saveBlocked}
-        shortcuts={{
-          modify: showBinding(bindings?.modify),
-          save: showBinding(bindings?.save),
-          release: showBinding(bindings?.release),
+  // The wide column's parts by name. Each has one parent (the column) and one key in both layouts, and only the order
+  // differs: React moves a keyed part and keeps what is typed in it, where a part given another parent would start anew.
+  const parts: Record<ColumnPart, ReactNode> = {
+    form: showsForm && (
+      <Form
+        id={formId}
+        label="Incident details"
+        // Enter in a field submits too: held as the bar's Save is, with the reason beside it there.
+        onSubmit={(e) => {
+          if (saveBlocked) e.preventDefault();
+          else void submit(e);
         }}
-      />
-      {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}
-      <AmendmentReasonDialog isOpen={askAmendment} onCancel={() => setAskAmendment(false)} onConfirm={amend} />
-      <CorrectNumberDialog
-        isOpen={correctingNumber}
-        current={incident.details.incidentNum}
-        onCancel={() => setCorrectingNumber(false)}
-        onConfirm={correctNumber}
-      />
-
-      <LifecycleBar
-        incident={incident}
-        actions={actions}
-        pending={pending}
-        isSaving={sending}
-        save={saveForTransition}
-        onEditingEnded={async (a) => {
-          // Close leaves edit mode and lets the lock go; void and delete release it on the server.
-          // Void is offered in read mode only: there is no edit mode to leave, so nothing to announce.
-          if (a.id === 'close') await lock.stopEditing().catch(() => undefined);
-          else if (editing) lock.markReleased();
-          // The record as the action left it, not this render's: after "Save and close" `defaults` still holds the
-          // values from before the save, and resetting to them would show the pre-edit report.
-          const latest = queryClient.getQueryData<Incident>(incidentKeys.detail(incident.id)) ?? incident;
-          reset(valuesOf(latest, zone));
-          setStaged(noStagedCharges);
-          setStagedOfficers(null);
-        }}
-        onDone={(a) => {
-          setSaved(false);
-          setLifecycleDone(a.done);
-        }}
-        showReadiness={() => focusAfterDialog(() => readinessRef.current)}
-      />
-      {canEdit && (incident.status === 'Draft' || incident.status === 'Open') && (
-        <ReadinessPanel
-          ref={readinessRef}
-          incidentId={incident.id}
-          next={readinessStep(incident, gates, editing)}
-          targets={readinessTargets}
-        />
-      )}
-
-      <ErrorSummary
-        formId={formId}
-        errors={formState.errors}
-        labels={labels}
-        other={unplaced}
-        submitCount={failedSubmits}
-      />
-
-      <div className={styles.layout}>
-        <div className={styles.column}>
-          <Form
-            id={formId}
-            label="Incident details"
-            // Enter in a field submits too: held as the bar's Save is, with the reason beside it there.
-            onSubmit={(e) => {
-              if (saveBlocked) e.preventDefault();
-              else void submit(e);
-            }}
-            className={styles.column}
-          >
-            <section className={styles.card} aria-labelledby="sec-numbers">
-              <h2 id="sec-numbers" className={styles.cardTitle}>
-                Report numbers
-              </h2>
-              <div className={styles.grid3}>
-                <FormTextField
-                  formId={formId}
-                  control={control}
-                  name="incidentNum"
-                  label={labels.incidentNum}
-                  isRequired
-                  mono
-                  // Set when the report was created, and not changed after (owner, 14 Dec): see the rulings file.
-                  isReadOnly
-                  maxLength={incidentLimits.incidentNum}
-                />
-                <FormTextField
-                  formId={formId}
-                  control={control}
-                  name="cfsNum"
-                  label={labels.cfsNum}
-                  mono
-                  isReadOnly={!editing}
-                  maxLength={incidentLimits.number}
-                />
-                <FormTextField
-                  formId={formId}
-                  control={control}
-                  name="localNum"
-                  label={labels.localNum}
-                  mono
-                  isReadOnly={!editing}
-                  maxLength={incidentLimits.number}
-                />
-              </div>
-              {(mayCorrectNumber || incident.previousIncidentNum) && (
-                <div className={styles.numberCorrection}>
-                  {incident.previousIncidentNum && (
-                    <p className={styles.muted}>
-                      Number corrected from <span className={styles.mono}>{incident.previousIncidentNum}</span>
-                      {incident.numberCorrectedAtUtc
-                        ? ` on ${formatInstant(utcInstant(incident.numberCorrectedAtUtc), zone, clock)}`
-                        : ''}
-                      .{incident.numberCorrectionReason ? ` Reason: ${incident.numberCorrectionReason}` : ''}
-                    </p>
-                  )}
-                  {mayCorrectNumber && (
-                    <Button variant="secondary" onPress={() => setCorrectingNumber(true)}>
-                      Correct incident number
-                    </Button>
-                  )}
-                </div>
-              )}
-            </section>
-
-            <section className={styles.card} aria-labelledby="sec-when">
-              <h2 id="sec-when" className={styles.cardTitle}>
-                When and where
-              </h2>
-              <div className={styles.grid2}>
-                <div className={styles.times}>
-                  <WhenFields
-                    formId={formId}
-                    control={control}
-                    values={watch()}
-                    errors={formState.errors}
-                    setValue={form.setValue}
-                    zone={zone}
-                    ambiguousLocalTime={settings.ambiguousLocalTime}
-                    isReadOnly={!editing}
-                  />
-                </div>
-                {editing ? (
-                  <LocationPicker
-                    id={fieldId(formId, 'locationId')}
-                    value={location.value}
-                    onChange={location.onChange}
-                    canRead={hasPermission(user, Permissions.locationRead)}
-                    canCreate={
-                      hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
-                    }
-                    canReadPicklists={hasPermission(user, Permissions.picklistRead)}
-                    agencyState={settings.state}
-                    error={formState.errors.locationId?.message}
-                  />
-                ) : (
-                  <Location id={location.value} />
-                )}
-              </div>
-            </section>
-
-            <OfficersSection
-              officers={stagedOfficers ?? fromRecord(incident.officers)}
-              editing={editing}
-              me={{ userId: user.userId ?? '', name: user.displayName ?? 'You' }}
-              onChange={(next) => {
-                lock.noteActivity();
-                setStagedOfficers(next);
-              }}
+        className={styles.column}
+      >
+        <OnLeavingForm onLeave={(headingId) => (partLeft.current = headingId)} />
+        <section className={styles.card} aria-labelledby="sec-numbers">
+          <h2 id="sec-numbers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+            Report numbers
+          </h2>
+          <div className={styles.grid3}>
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="incidentNum"
+              label={labels.incidentNum}
+              isRequired
+              mono
+              // Set when the report was created, and not changed after (owner, 14 Dec): see the rulings file.
+              isReadOnly
+              maxLength={incidentLimits.incidentNum}
             />
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="cfsNum"
+              label={labels.cfsNum}
+              mono
+              isReadOnly={!editing}
+              maxLength={incidentLimits.number}
+            />
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="localNum"
+              label={labels.localNum}
+              mono
+              isReadOnly={!editing}
+              maxLength={incidentLimits.number}
+            />
+          </div>
+          <NumberCorrection
+            incident={incident}
+            zone={zone}
+            clock={clock}
+            onCorrect={mayCorrectNumber ? () => setCorrectingNumber(true) : undefined}
+          />
+        </section>
 
-            {editing && incident.status === 'Draft' && (
-              <DuplicateWarning
-                request={{
-                  cfsNumber: watch('cfsNum'),
-                  locationId: location.value,
-                  occurredOn: occurredOnIso(watch(), zone, settings),
-                  excludeIncidentId: incident.id,
-                }}
-                zone={zone}
-                clock={clock}
-              />
-            )}
-            <section className={styles.card} aria-labelledby="sec-offenses">
-              <h2 id="sec-offenses" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-                Offenses
-              </h2>
-              {!canReadCharges && (
-                <p className={styles.muted}>Your role cannot read charges, so the offenses are not shown here.</p>
-              )}
-              {charges.error && <ProblemMessage error={charges.error} action="Could not load the offenses" />}
-              {/* Staged charges (from a handover too) stay visible when the linked ones could not be read: the save sends them. */}
-              {((canReadCharges && !charges.error) || hasStagedCharges(staged)) && (
-                <OffensesSection
-                  linked={charges.error || !canReadCharges ? [] : charges.data}
-                  staged={staged}
-                  onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
-                  onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId))}
-                  onUndoRemove={(chargeId) => stage((s) => unstageRemove(s, chargeId))}
-                  isEditing={editing}
-                  canSearch={hasPermission(user, Permissions.chargeRead)}
-                  occurredOnDate={occurredOnDate(watch('occurredOn'))}
-                  pickerId={fieldId(formId, 'charge')}
-                />
-              )}
-            </section>
-
-            <section className={styles.card} aria-labelledby="sec-desc">
-              <h2 id="sec-desc" className={styles.cardTitle}>
-                Description
-              </h2>
-              <FormTextField
+        <section className={styles.card} aria-labelledby="sec-when">
+          <h2 id="sec-when" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+            When and where
+          </h2>
+          <div className={styles.grid2}>
+            <div className={styles.times}>
+              <WhenFields
                 formId={formId}
                 control={control}
-                name="description"
-                label={labels.description}
-                multiline
-                rows={4}
-                // Roadmap 1.27: shown with a victim's details replaced, it is kept as recorded; only a user who may see
-                // the victim's name can change it, so it is not offered here.
-                isReadOnly={!editing || incident.descriptionWithheld}
-                description={incident.descriptionWithheld ? textWithheldHint : undefined}
-                maxLength={incidentLimits.description}
+                values={watch()}
+                errors={formState.errors}
+                setValue={form.setValue}
+                zone={zone}
+                ambiguousLocalTime={settings.ambiguousLocalTime}
+                isReadOnly={!editing}
               />
-              <PseudonymCorrection
-                corrected={incident.descriptionWithPseudonym}
-                editing={editing}
-                changed={watch('description') !== (incident.details.description ?? '')}
-                onApply={() =>
-                  form.setValue('description', incident.descriptionWithPseudonym ?? '', {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  })
+            </div>
+            {editing ? (
+              <LocationPicker
+                id={fieldId(formId, 'locationId')}
+                value={location.value}
+                onChange={location.onChange}
+                canRead={hasPermission(user, Permissions.locationRead)}
+                canCreate={
+                  hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
                 }
+                canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+                agencyState={settings.state}
+                error={formState.errors.locationId?.message}
+                takesRecent
+                saved={formState.defaultValues?.locationId}
               />
-            </section>
-          </Form>
+            ) : (
+              <LocationText id={location.value} />
+            )}
+          </div>
+        </section>
 
-          {/* Outside the report's form: a narrative is saved by itself, under its own lock. */}
+        <OfficersSection
+          officers={stagedOfficers ?? fromRecord(incident.officers)}
+          editing={editing}
+          me={{ userId: user.userId ?? '', name: user.displayName ?? 'You' }}
+          onChange={(next) => {
+            lock.noteActivity();
+            setStagedOfficers(next);
+          }}
+        />
+
+        {editing && incident.status === 'Draft' && (
+          <DuplicateWarning
+            request={{
+              cfsNumber: watch('cfsNum'),
+              locationId: location.value,
+              occurredOn: occurredOnIso(watch(), zone, settings),
+              excludeIncidentId: incident.id,
+            }}
+            zone={zone}
+            clock={clock}
+          />
+        )}
+        {offensesCard}
+
+        {descriptionMissing}
+        {places.description === 'open' && (
+          <section className={styles.card} aria-labelledby="sec-desc">
+            <h2 id="sec-desc" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+              Description
+            </h2>
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="description"
+              label={labels.description}
+              multiline
+              rows={4}
+              // Roadmap 1.27: shown with a victim's details replaced, it is kept as recorded; only a user who may see
+              // the victim's name can change it, so it is not offered here.
+              isReadOnly={!editing || incident.descriptionWithheld}
+              description={incident.descriptionWithheld ? textWithheldHint : undefined}
+              maxLength={incidentLimits.description}
+            />
+            <PseudonymCorrection
+              corrected={incident.descriptionWithPseudonym}
+              editing={editing}
+              changed={watch('description') !== (incident.details.description ?? '')}
+              onApply={() =>
+                form.setValue('description', incident.descriptionWithPseudonym ?? '', {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            />
+          </section>
+        )}
+      </Form>
+    ),
+    // The report's own words as text, from the saved record: its field is in the form.
+    description: reading && (
+      <>
+        {descriptionMissing}
+        {places.description === 'open' && (
+          <section className={styles.card} aria-labelledby="sec-desc">
+            <h2 id="sec-desc" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+              Description
+            </h2>
+            {incident.details.description?.trim() ? (
+              <p className={styles.reportText}>{incident.details.description}</p>
+            ) : (
+              <p className={styles.muted}>No description on this report yet.</p>
+            )}
+            {/* Roadmap 1.27: shown with a victim's details replaced, as the form's field says of it. */}
+            {incident.descriptionWithheld && <p className={styles.muted}>{textWithheldHint}</p>}
+            <PseudonymCorrection
+              corrected={incident.descriptionWithPseudonym}
+              editing={false}
+              changed={false}
+              onApply={() => {}}
+            />
+          </section>
+        )}
+      </>
+    ),
+    offenses: reading && offensesCard,
+    narratives: (
+      <>
+        {/* Outside the report's form: a narrative is saved by itself, under its own lock. */}
+        {places.narratives === 'missing' && (
+          <MissingPart headingId="sec-narratives" label="Narratives" note={missingNote} add={addTo('narratives')} />
+        )}
+        {places.narratives === 'open' && (
           <section className={styles.card} aria-labelledby="sec-narratives">
             <h2 id="sec-narratives" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Narratives
@@ -894,152 +1035,413 @@ function IncidentEditor({
               settings={settings}
               addTitleId="new-narrative-title"
               headingId="sec-narratives"
+              // A supplement is written without the report's lock, so its form would always stand open: it waits behind its
+              // button until somebody asks for it, or while it holds text.
+              foldAddLabel={writesSupplements ? 'Write a supplement' : undefined}
+              startAdding={folding.adding === 'narratives'}
             />
           </section>
-
-          {/* Files (roadmap 1.8): withheld, not shown empty, without records.read. Changed only in Modify (A12). */}
-          {hasPermission(user, Permissions.recordsRead) && (
-            <section className={styles.card} aria-labelledby="sec-attachments">
-              <h2 id="sec-attachments" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-                Attachments
-              </h2>
-              <AttachmentsSection
-                owner={incidentAttachmentOwner(incident.id, user, {
-                  isEditing: editing && editability.sections.attachments,
-                  offersModify: canEdit && !editing && !lock.takenOver && editability.sections.attachments,
-                  onActivity: () => lock.noteActivity(),
-                  enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
-                })}
-                user={user}
-                settings={settings}
-                headingId="sec-attachments"
-              />
-            </section>
+        )}
+      </>
+    ),
+    attachments: (
+      <>
+        {/* Files (roadmap 1.8): withheld, not shown empty, without records.read. Changed only in Modify (A12). */}
+        {hasPermission(user, Permissions.recordsRead) && places.attachments === 'open' && (
+          <section className={styles.card} aria-labelledby="sec-attachments">
+            <h2 id="sec-attachments" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+              Attachments
+            </h2>
+            <AttachmentsSection
+              owner={incidentAttachmentOwner(incident.id, user, {
+                isEditing: editing && editability.sections.attachments,
+                offersModify: canEdit && !editing && !lock.takenOver && editability.sections.attachments,
+                onActivity: () => lock.noteActivity(),
+                enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+              })}
+              user={user}
+              settings={settings}
+              headingId="sec-attachments"
+              startAdding={folding.adding === 'attachments'}
+            />
+          </section>
+        )}
+      </>
+    ),
+    property: (
+      <>
+        {/* Property (roadmap 1.10): withheld, not shown empty, without property.read. It needs no lock on the report. */}
+        {hasPermission(user, Permissions.propertyRead) && places.property === 'open' && (
+          <section className={styles.card} aria-labelledby="sec-property">
+            <h2 id="sec-property" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+              Property
+            </h2>
+            <IncidentPropertySection
+              incident={incident}
+              settings={settings}
+              headingId="sec-property"
+              onDraft={setPropertyDraft}
+              approval={approvedChange}
+              startAdding={folding.adding === 'property'}
+              rows={reading}
+            />
+          </section>
+        )}
+      </>
+    ),
+    digitalEvidence: (
+      <>
+        {/* Digital evidence (roadmap 1.11, D22): the recordings other systems hold, part of the report whatever the evidence
+            module's switch; withheld, not shown empty, without records.read. It needs no lock on the report. */}
+        {hasPermission(user, Permissions.recordsRead) && !incident.isDeleted && places.digitalEvidence === 'open' && (
+          <DigitalEvidenceCard
+            incident={incident}
+            settings={settings}
+            user={user}
+            startAdding={folding.adding === 'digitalEvidence'}
+          />
+        )}
+      </>
+    ),
+    vehicles: (
+      <>
+        {/* Vehicles (roadmap 1.9): withheld, not shown empty, without vehicle.read. It needs no lock on the report. */}
+        {hasPermission(user, Permissions.vehicleRead) && places.vehicles === 'open' && (
+          <section className={styles.card} aria-labelledby="sec-vehicles">
+            <h2 id="sec-vehicles" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+              Vehicles
+            </h2>
+            <IncidentVehiclesSection
+              incident={incident}
+              settings={settings}
+              headingId="sec-vehicles"
+              approval={approvedChange}
+              startAdding={folding.adding === 'vehicles'}
+              startWith={folding.adding === 'vehicles' ? startWith : undefined}
+              rows={reading}
+            />
+          </section>
+        )}
+      </>
+    ),
+    people: (
+      <>
+        {/* The people on the report (spec web-incidents, PR 5b): read with records.read; a deleted report has none. A
+            person is added, changed and taken off at once, under no lock on the report, where the server takes it. */}
+        {hasPermission(user, Permissions.recordsRead) && !incident.isDeleted && places.people === 'open' && (
+          <section className={styles.card} aria-labelledby="sec-people">
+            <h2 id="sec-people" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+              People
+            </h2>
+            <PeopleSection
+              incident={incident}
+              user={user}
+              settings={settings}
+              headingId="sec-people"
+              rules={peopleRules(incident, user, {
+                // Editing an approved report is its amendment (a plain lock is refused): steadier than the review,
+                // which may still be loading; the review covers a lock that has lapsed.
+                ...approvedChange,
+              })}
+              onActivity={() => lock.noteActivity()}
+              onDraft={setPersonDraft}
+              onEditDraft={setPersonEditDraft}
+              startAdding={folding.adding === 'people'}
+              startWith={folding.adding === 'people' ? startWith : undefined}
+              rows={reading}
+            />
+          </section>
+        )}
+      </>
+    ),
+    familyViolence: (
+      <>
+        {/* Family violence (post-MVP item 7): part of what the report says, changed while it is edited and saved by itself
+            under the report's lock. After the people, whom it lists as victims. A deleted report has none. */}
+        {!incident.isDeleted && (
+          <section className={styles.card} aria-labelledby={familyViolenceHeadingId}>
+            <FamilyViolenceSection
+              incident={incident}
+              user={user}
+              settings={settings}
+              editing={editing}
+              canChange={canEdit && !lock.takenOver}
+              onActivity={() => lock.noteActivity()}
+              onDraft={setViolenceDraft}
+            />
+          </section>
+        )}
+      </>
+    ),
+    arrests: (
+      <>
+        {(hasPermission(user, Permissions.arrestRead) || hasPermission(user, Permissions.arrestWrite)) &&
+          !incident.isDeleted &&
+          places.arrests === 'open' && (
+            <IncidentArrestsSection incident={incident} user={user} settings={settings} headingId="sec-arrests" />
           )}
-
-          {/* Property (roadmap 1.10): withheld, not shown empty, without property.read. It needs no lock on the report. */}
-          {hasPermission(user, Permissions.propertyRead) && (
-            <section className={styles.card} aria-labelledby="sec-property">
-              <h2 id="sec-property" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-                Property
-              </h2>
-              <IncidentPropertySection
-                incident={incident}
-                settings={settings}
-                headingId="sec-property"
-                onDraft={setPropertyDraft}
-                approval={{ amendmentOpen: editing || hasOpenAmendment(review, user), canModify: canEdit }}
-              />
-            </section>
+      </>
+    ),
+    citations: (
+      <>
+        {(hasPermission(user, Permissions.citationRead) || hasPermission(user, Permissions.citationWrite)) &&
+          !incident.isDeleted &&
+          places.citations === 'open' && (
+            <IncidentCitationsSection incident={incident} user={user} settings={settings} headingId="sec-citations" />
           )}
+      </>
+    ),
+    nibrs: (
+      <>
+        {/* NIBRS (web-incidents PR 6): the segments change while the report is edited, each saved by itself under the
+            report's lock; the exceptional clearance takes none. While the report is read it is one line that opens
+            (roadmap 4.13, D5). A deleted report has no NIBRS view. */}
+        {!incident.isDeleted && (
+          <section className={styles.card} aria-labelledby="sec-nibrs">
+            <NibrsSection
+              incident={incident}
+              user={user}
+              settings={settings}
+              editing={editing}
+              reading={reading}
+              canChange={editability.sections.nibrs && !lock.takenOver}
+              headingId="sec-nibrs"
+              onActivity={() => lock.noteActivity()}
+              onDraft={setNibrsDraft}
+            />
+          </section>
+        )}
+      </>
+    ),
+    notOnReport: (
+      <EmptyParts
+        id="sec-not-on-report"
+        title="Not on this report"
+        parts={foldingParts
+          .filter(({ key }) => places[key] === 'folded')
+          .map(({ key, headingId, label }) => ({
+            headingId,
+            label,
+            add: addTo(key),
+            onOpen: () => folding.open(key),
+            takes: takesFromRecent(key),
+          }))}
+      />
+    ),
+  };
 
-          {/* Vehicles (roadmap 1.9): withheld, not shown empty, without vehicle.read. It needs no lock on the report. */}
-          {hasPermission(user, Permissions.vehicleRead) && (
-            <section className={styles.card} aria-labelledby="sec-vehicles">
-              <h2 id="sec-vehicles" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-                Vehicles
-              </h2>
-              <IncidentVehiclesSection
-                incident={incident}
-                settings={settings}
-                headingId="sec-vehicles"
-                approval={{ amendmentOpen: editing || hasOpenAmendment(review, user), canModify: canEdit }}
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <Link to="/incidents" search={{}}>
+              Incidents
+            </Link>
+          </li>
+          <li aria-current="page">{title}</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow="Incident"
+        pin={{ recordType: 'Incident', recordId: incident.id }}
+        title={title}
+        summary={incidentSummary(
+          incident,
+          sources.header,
+          {
+            readsNames: hasPermission(user, Permissions.nameRead),
+            readsArrests: hasPermission(user, Permissions.arrestRead),
+          },
+          { zone, clock, needsApproval: approval === 'unknown' ? undefined : approval === 'required' },
+        )}
+        meta={
+          <>
+            <StatusBadge status={incident.status} />
+            <span>ID {incident.recordNumber}</span>
+            <span>Created {formatInstant(utcInstant(incident.createdAtUtc), zone, clock)}</span>
+            {/* A deleted report has no restrictions to read (the route answers 404 for it). */}
+            {!incident.isDeleted && (
+              <RestrictionsPanel
+                type="incidents"
+                id={incident.id}
+                noun="incident"
+                recordKey={incidentKeys.detail(incident.id)}
               />
-            </section>
-          )}
-
-          {/* The people on the report (spec web-incidents, PR 5b): read with records.read; a deleted report has none. A
-              person is added, changed and taken off at once, under no lock on the report, where the server takes it. */}
-          {hasPermission(user, Permissions.recordsRead) && !incident.isDeleted && (
-            <section className={styles.card} aria-labelledby="sec-people">
-              <h2 id="sec-people" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-                People
-              </h2>
-              <PeopleSection
-                incident={incident}
-                user={user}
-                settings={settings}
-                headingId="sec-people"
-                rules={peopleRules(incident, user, {
-                  // Editing an approved report is its amendment (a plain lock is refused): steadier than the review,
-                  // which may still be loading; the review covers a lock that has lapsed.
-                  amendmentOpen: editing || hasOpenAmendment(review, user),
-                  canModify: canEdit,
-                })}
-                onActivity={() => lock.noteActivity()}
-                onDraft={setPersonDraft}
-                onEditDraft={setPersonEditDraft}
-              />
-            </section>
-          )}
-
-          {(hasPermission(user, Permissions.arrestRead) || hasPermission(user, Permissions.arrestWrite)) &&
-            !incident.isDeleted && (
-              <IncidentArrestsSection incident={incident} user={user} settings={settings} headingId="sec-arrests" />
             )}
-          {(hasPermission(user, Permissions.citationRead) || hasPermission(user, Permissions.citationWrite)) &&
-            !incident.isDeleted && (
-              <IncidentCitationsSection incident={incident} user={user} settings={settings} headingId="sec-citations" />
-            )}
-
-          {/* NIBRS (web-incidents PR 6): the segments change while the report is edited, each saved by itself under the
-              report's lock; the exceptional clearance takes none. A deleted report has no NIBRS view. */}
-          {!incident.isDeleted && (
-            <section className={styles.card} aria-labelledby="sec-nibrs">
-              <h2 id="sec-nibrs" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-                NIBRS
-              </h2>
-              <NibrsSection
-                incident={incident}
+          </>
+        }
+        actions={
+          <>
+            {/* A deleted report has no print (the route answers 404 for it). */}
+            {!incident.isDeleted && (
+              <PrintReportButton
                 user={user}
-                settings={settings}
-                editing={editing}
-                canChange={editability.sections.nibrs && !lock.takenOver}
-                headingId="sec-nibrs"
-                onActivity={() => lock.noteActivity()}
-                onDraft={setNibrsDraft}
+                readPermission={Permissions.incidentRead}
+                print={printIncidentReport(incident.id)}
+                fallbackName={`incident-${incident.recordNumber}.pdf`}
+                hasUnsavedChanges={editing && pending}
               />
-            </section>
-          )}
+            )}
+          </>
+        }
+        // Above the four cells, at full size: a lock, a void, a review is read before what the report says.
+        notices={
+          <>
+            {saved && !editing && (
+              <StatusMessage kind="success" dismissible>
+                Saved.
+              </StatusMessage>
+            )}
+            {saveError !== undefined && (
+              <ProblemMessage
+                error={saveError}
+                action="Could not save the incident"
+                onDismiss={() => setSaveError(undefined)}
+                actions={
+                  // Someone saved a newer version: the edits stay on screen until the user chooses to start from theirs.
+                  saveError instanceof ApiProblem && saveError.code === ProblemCodes.concurrency ? (
+                    <Button onPress={() => void showNewest()}>Discard my changes and show the newest version</Button>
+                  ) : undefined
+                }
+              />
+            )}
+            {lifecycleDone && (
+              <div ref={doneRef} tabIndex={-1}>
+                <StatusMessage kind="success" dismissible onDismiss={() => setLifecycleDone(undefined)}>
+                  {lifecycleDone}
+                </StatusMessage>
+              </div>
+            )}
+            <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} />
+            {/* Deleted, voided, closed and archived reports already say so in StateBanners. */}
+            {!canEdit &&
+              !incident.isLocked &&
+              !incident.isDeleted &&
+              !incident.isVoided &&
+              incident.status !== 'Closed' &&
+              incident.status !== 'Archived' &&
+              editability.reason && <StatusMessage kind="info">{editability.reason}</StatusMessage>}
+
+            {!reviewBelow && reviewSlot}
+            {/* Reopen on request (1.1 PR 8): on a closed report, for its writers and for those who may reopen reports. */}
+            <ReopenRequestSlot incident={incident} zone={zone} clock={clock} />
+            {/* Records' check after approval (post-MVP item 14), where the agency has it on: the plain mark and its steps. */}
+            <RecordsCheck incident={incident} zone={zone} clock={clock} editing={lock.mode !== 'view' || unsaved} />
+
+            <LockBanner
+              form={formId}
+              lock={lock}
+              holder={holder}
+              canEdit={canEdit}
+              isSaving={formState.isSubmitting || sending}
+              onRelease={() => void release()}
+              onModify={() => void modify()}
+              saveBlocked={saveBlocked}
+              shortcuts={{
+                modify: showBinding(bindings?.modify),
+                save: showBinding(bindings?.save),
+                release: showBinding(bindings?.release),
+              }}
+            />
+          </>
+        }
+      />
+
+      {reviewBelow && reviewSlot}
+
+      <SectionNav sections={withErrors(incidentSections, formState.errors)} />
+      {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}
+      <AmendmentReasonDialog
+        isOpen={askAmendment}
+        onCancel={() => {
+          addAfterModify.current = undefined;
+          setAskAmendment(false);
+        }}
+        onConfirm={amend}
+      />
+      <CorrectNumberDialog
+        isOpen={correctingNumber}
+        current={incident.details.incidentNum}
+        onCancel={() => setCorrectingNumber(false)}
+        onConfirm={correctNumber}
+      />
+
+      <LifecycleBar
+        incident={incident}
+        actions={actions}
+        pending={pending}
+        heldBy={heldBy}
+        isSaving={sending}
+        save={saveForTransition}
+        onEditingEnded={async (a) => {
+          // Close leaves edit mode and lets the lock go; void and delete release it on the server.
+          // Void is offered in read mode only: there is no edit mode to leave, so nothing to announce.
+          if (a.id === 'close') await lock.stopEditing().catch(() => undefined);
+          else if (editing) lock.markReleased();
+          // The record as the action left it, not this render's: after "Save and close" `defaults` still holds the
+          // values from before the save, and resetting to them would show the pre-edit report.
+          const latest = queryClient.getQueryData<Incident>(incidentKeys.detail(incident.id)) ?? incident;
+          reset(valuesOf(latest, zone));
+          setStaged(noStagedCharges);
+          setStagedOfficers(null);
+        }}
+        onDone={(a) => {
+          setSaved(false);
+          setLifecycleDone(a.done);
+        }}
+        showReadiness={() => focusAfterDialog(() => readinessRef.current)}
+      />
+      {canEdit && (incident.status === 'Draft' || incident.status === 'Open') && (
+        <ReadinessPanel
+          ref={readinessRef}
+          incidentId={incident.id}
+          next={readinessStep(incident, gates, editing)}
+          targets={readinessTargets}
+        />
+      )}
+
+      <ErrorSummary
+        formId={formId}
+        errors={formState.errors}
+        labels={labels}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
+
+      <div className={reading ? `${styles.layout} ${styles.reading}` : styles.layout}>
+        <div
+          className={styles.column}
+          // A part somebody is working in stays, though its list turns out empty.
+          onFocusCapture={(e) => {
+            for (const { key, headingId } of foldingParts)
+              if (places[key] === 'open' && e.target.closest(`[aria-labelledby~="${headingId}"]`)) folding.keep(key);
+          }}
+        >
+          {(reading ? readingOrder : editingOrder).map((key) => (
+            <Fragment key={key}>{parts[key]}</Fragment>
+          ))}
         </div>
 
-        <aside className={styles.card} aria-labelledby="facts-title">
-          <h2 id="facts-title" className={styles.cardTitle}>
-            Record
-          </h2>
-          <dl className={styles.facts}>
-            <dt>Status</dt>
-            <dd>{incident.status}</dd>
-            {/* A count of a record type the user cannot read is withheld, never shown as zero (rule of 2026-11-26). */}
-            {hasPermission(user, Permissions.arrestRead) && incident.arrestCount != null && (
-              <>
-                <dt>Arrests</dt>
-                <dd>{incident.arrestCount}</dd>
-              </>
-            )}
-            {hasPermission(user, Permissions.citationRead) && incident.citationCount != null && (
-              <>
-                <dt>Citations</dt>
-                <dd>{incident.citationCount}</dd>
-              </>
-            )}
-            <dt>Updated</dt>
-            <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
-          </dl>
-          <IncidentCaseCard incident={incident} />
-          {/* The related records (classic retirement B3); GetRecordRelationshipsQuery needs records.read, which a customised
-              role may leave out. */}
-          {hasPermission(user, Permissions.recordsRead) && (
-            <Link
-              className={styles.secondaryLink}
-              to="/incidents/by-number/$recordNumber/relationships"
-              params={{ recordNumber: String(incident.recordNumber) }}
-            >
-              <Network aria-hidden="true" />
-              Related records
-            </Link>
-          )}
-        </aside>
+        <IncidentSideColumn
+          incident={incident}
+          settings={settings}
+          user={user}
+          zone={zone}
+          clock={clock}
+          reading={reading}
+          numberLabels={labels}
+          onCorrectNumber={mayCorrectNumber ? () => setCorrectingNumber(true) : undefined}
+          holds={
+            <>
+              {/* What holds the report's evidence (roadmap 1.11, D11): for who reads evidence, while the module is on. It needs no lock on
+                  the report. */}
+              {hasPermission(user, Permissions.evidenceRead) && !incident.isDeleted && settings && (
+                <ReportHolds ownerType="Incident" ownerId={incident.id} settings={settings} />
+              )}
+            </>
+          }
+        />
       </div>
 
       <ConfirmDialog
@@ -1067,40 +1469,10 @@ function IncidentEditor({
         onConfirm={() => blocker.proceed?.()}
       >
         {unsaved
-          ? `You have unsaved changes to this incident${nibrsDraft ? ", and a NIBRS entry, clearance or state's answer you were writing" : ''}. Leaving discards them and releases the lock.`
-          : `A NIBRS entry, clearance or state's answer you were writing is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
+          ? `You have unsaved changes to this incident${typing ? `, and ${typing}` : ''}. Leaving discards them and releases the lock.`
+          : `${typing.charAt(0).toUpperCase()}${typing.slice(1)} is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
       </ConfirmDialog>
     </>
-  );
-}
-
-function Location({ id }: { id: string | null | undefined }) {
-  const user = useCurrentUser();
-  const canRead = hasPermission(user, Permissions.locationRead);
-  const { data } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) && canRead });
-  return (
-    <div>
-      <p className={styles.fakeLabel}>Location</p>
-      <div id="incident-location" tabIndex={-1} className={`${styles.locationValue} ${styles.anchorTarget}`}>
-        <MapPin aria-hidden="true" />
-        <div>
-          {id ? (
-            <>
-              <p className={styles.locationLine}>
-                {!canRead
-                  ? 'A location is recorded; your role cannot read locations.'
-                  : data
-                    ? locationLine(data)
-                    : 'Loading…'}
-              </p>
-              {data && <p className={styles.locationSub}>{locationSub(data)}</p>}
-            </>
-          ) : (
-            <p className={styles.locationSub}>No location yet.</p>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -1113,4 +1485,22 @@ function valuesOf(incident: Incident, zone: string): IncidentFormValues {
     description: incident.details.description ?? '',
     locationId: incident.locationId ?? null,
   };
+}
+
+/**
+ * Inside the form: says, as the form is taken off the page, which part had the focus, by the part's heading id. Read in
+ * the layout effect's cleanup, which runs while the focused field is still in the document.
+ */
+function OnLeavingForm({ onLeave }: { onLeave: (headingId: string) => void }) {
+  const marker = useRef<HTMLSpanElement>(null);
+  const leave = useEffectEvent(onLeave);
+  useLayoutEffect(() => {
+    const form = marker.current?.closest('form');
+    return () => {
+      const focused = document.activeElement;
+      if (focused && form?.contains(focused))
+        leave(focused.closest('section[aria-labelledby]')?.getAttribute('aria-labelledby') ?? '');
+    };
+  }, []);
+  return <span ref={marker} hidden />;
 }

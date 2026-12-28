@@ -1,4 +1,11 @@
+using Infrastructure.IntegrationTests.Attachments;
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
+using Shared.Infrastructure.Attachments;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
@@ -73,6 +80,12 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
     private static readonly Guid Holder = Guid.NewGuid();
 
     public enum Reader { Outsider, Author, Contributor, Holder }
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+    }
 
     private sealed record People(
         Guid IncidentId, Guid ArrestId, string JuvenileFirst,
@@ -241,6 +254,66 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         AssertEverywhere(await NameSurfacesAsync(people), sees, reader);
     }
 
+    [Theory]
+    [InlineData(Reader.Outsider)]
+    [InlineData(Reader.Author)]
+    [InlineData(Reader.Contributor)]
+    [InlineData(Reader.Holder)]
+    public async Task A_name_held_for_a_court_order_shows_in_the_index_only_to_those_who_carry_orders_out(Reader reader)
+    {
+        var people = await ReportAsync();
+        await HoldForCourtOrderAsync(CourtOrders.NameRecord, people.Juvenile);
+
+        ActAsReader(reader);
+        AssertEverywhere(await NameSurfacesAsync(people), false, reader);
+
+        // The same user, once they may carry orders out: what the juvenile rule alone would show them.
+        ActWith(new HashSet<string>(Acting.Permissions!) { Permissions.CourtOrderCarryOut });
+        AssertEverywhere(await NameSurfacesAsync(people), reader != Reader.Outsider, reader);
+    }
+
+    /// <summary>
+    /// Another court's warrant or protection order is not this order's to empty, and cannot be served or enforced without the name
+    /// on it: it keeps saying whom it is on, and leads to no name record.
+    /// </summary>
+    [Fact]
+    public async Task A_warrant_and_a_protection_order_still_name_whoever_they_are_on_while_the_name_is_held()
+    {
+        var people = await ReportAsync();
+        var (orderId, _) = await OrderRestrainingTheJuvenileAsync(people);
+        var warrantId = await WarrantOnAsync(people.Juvenile);
+        await HoldForCourtOrderAsync(CourtOrders.NameRecord, people.Juvenile);
+
+        ActAsReader(Reader.Outsider);
+        Assert.Equal("YOUNG, KID", (await Send(new GetWarrantByIdQuery(warrantId)))!.Subject.NameAsOnWarrant);
+        Assert.Equal("YOUNG, " + people.JuvenileFirst,
+            (await Send(new GetProtectionOrderByIdQuery(orderId)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained).DisplayName);
+        Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+    }
+
+    [Fact]
+    public async Task A_name_held_for_a_court_order_is_hidden_from_every_agency_that_shares_the_index()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var name = await CreateNameAsync("SHARED", "ADULT" + Suffix(), YearsAgo(40));
+        ActAs(UserB, AgencyB);
+        ActWith(Supervisor);
+        Assert.NotNull(await Send(new GetNameByIdQuery(name)));
+
+        await HoldForCourtOrderAsync(CourtOrders.NameRecord, name);
+
+        Assert.Null(await Send(new GetNameByIdQuery(name)));
+        Assert.DoesNotContain((await Send(new GetNamesPageQuery(PageSize: 100))).Items, n => n.Id == name);
+        Assert.Empty(await Send(new SearchNamesQuery(NameContains: "SHARED")));
+        Assert.False(await InSearchBoxAsync("SHARED", name));
+        await using (var db = CreateDb())
+            Assert.False(await db.Names.AnyAsync(n => n.Id == name));
+
+        ActWith(new HashSet<string>(Supervisor) { Permissions.CourtOrderCarryOut });
+        Assert.NotNull(await Send(new GetNameByIdQuery(name)));
+    }
+
     [Fact]
     public async Task A_juvenile_only_name_shows_only_through_a_record_within_the_readers_scope()
     {
@@ -290,6 +363,64 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
             Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, r.Message);
             Assert.Equal(string.Empty, r.Payload);
         });
+    }
+
+    /// <summary>
+    /// A Super user reads every jurisdiction's rows and has none of their own to ask an agency's field contact holds by: the page that names
+    /// a hidden name is read all the same, that name's rows withheld and the others' not.
+    /// </summary>
+    [Fact]
+    public async Task The_super_users_viewer_reads_a_page_that_names_a_hidden_name_and_withholds_its_rows()
+    {
+        var people = await ReportAsync();
+
+        ActAs(Holder, Guid.Empty);
+        ActInRole(RoleNames.Super);
+        var rows = (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(RecordType: "Name", PageSize: 200)))).Items;
+
+        var hidden = rows.Where(r => r.AggregateId == people.Juvenile).ToList();
+        Assert.NotEmpty(hidden);
+        Assert.All(hidden, r => Assert.Equal(
+            (true, AuditLogQueryExecutor.RestrictedMessage, string.Empty, null), (r.RecordRestricted, r.Message, r.Payload, r.NavigationUrl)));
+        var open = rows.Where(r => r.AggregateId == people.Witness).ToList();
+        Assert.NotEmpty(open);
+        Assert.All(open, r => Assert.False(r.RecordRestricted));
+    }
+
+    [Fact]
+    public async Task The_audit_viewer_withholds_the_rows_of_a_file_on_a_hidden_name_as_the_names_own()
+    {
+        // Roadmap 1.8 PR 4c, D34: a name's file is about the name.
+        var people = await ReportAsync();
+        await using var uploads = new TestUploads();
+        var file = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Name, people.Juvenile,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Tattoo, left forearm"));
+
+        async Task<List<AuditLogEntryDto>> RowsAsync(Reader reader)
+        {
+            ActAsReader(reader);
+            return (await WithAsync(Permissions.AuditRead, () => Send(new GetJurisdictionAuditLogsQuery(
+                new AuditLogSearchRequest(RecordType: AuditSubjects.Attachment, PageSize: 200))))).Items
+                .Where(r => r.AggregateId == file.Id).ToList();
+        }
+
+        var hidden = await RowsAsync(Reader.Outsider);
+        Assert.NotEmpty(hidden);
+        Assert.All(hidden, r =>
+        {
+            Assert.True(r.RecordRestricted);
+            Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, r.Message);
+        });
+        var shown = await RowsAsync(Reader.Holder);
+        Assert.NotEmpty(shown);
+        Assert.All(shown, r => Assert.False(r.RecordRestricted));
+
+        // To the outsider the name and its files are not there.
+        ActAsReader(Reader.Outsider);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, people.Juvenile)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentQuery(file.Id)));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Name,
+            people.Juvenile, await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Another")));
     }
 
     [Theory]
@@ -417,8 +548,10 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         Assert.Single(await Send(new GetNameMergesQuery(people.Juvenile)));
     }
 
-    [Fact]
-    public async Task An_administrators_duplicate_scan_keeps_a_hidden_names_pair_which_only_reviewers_who_may_see_it_are_shown()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_duplicate_scan_keeps_a_hidden_names_pair_which_only_reviewers_who_may_see_it_are_shown(bool scheduled)
     {
         var people = await ReportAsync();
 
@@ -427,9 +560,12 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         ActWith(RolePermissions.For(RoleNames.Admin));
         // Before any scan there are no counts to withhold: the queue says nothing that a hidden name exists.
         Assert.False((await Send(new GetNameDuplicateCandidatesQuery())).LastScanCountsWithheld);
-        var scan = await Send(new ScanNameDuplicatesCommand(FullScan: true));
-        // The counts the administrator is told leave the hidden pair out, so "scan now" is no probe for a hidden name.
-        Assert.Equal(0, scan.PairsFound);
+        // The counts the administrator is told leave the hidden pair out, so "scan now" is no probe for a hidden name. The host's own scan,
+        // with nobody signed in, tells nobody its counts.
+        if (scheduled)
+            await RunNameDuplicateScanAsync();
+        else
+            Assert.Equal(0, (await Send(new ScanNameDuplicatesCommand(FullScan: true))).PairsFound);
         var adminQueue = await Send(new GetNameDuplicateCandidatesQuery());
         Assert.Equal(0, adminQueue.LastPairsFound);
         // And says so, so the queue shows when the scan ran, never "0 pairs added" (classic retirement B9).
@@ -588,6 +724,47 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
             Parties = read.Parties.Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId)).ToList(),
         }, read.Version));
         Assert.Equal("County Court at Law No. 2", (await Send(new GetProtectionOrderByIdQuery(orderId)))!.IssuingCourtName);
+    }
+
+    /// <summary>
+    /// A Super user, to whom the juvenile's rows say only who read what and when, is not told by an order's number that the order is about them. The
+    /// order's own rows are found.
+    /// </summary>
+    [Fact]
+    public async Task An_orders_number_finds_for_a_super_user_no_row_of_the_hidden_name_that_lists_it()
+    {
+        var people = await ReportAsync();
+        // Two, so that a list of the juvenile's orders, filed under the first it found, lists another.
+        Guid[] orders = [(await OrderRestrainingTheJuvenileAsync(people)).OrderId, (await OrderRestrainingTheJuvenileAsync(people)).OrderId];
+        ActAsReader(Reader.Holder);
+        Assert.Equal(2, (await Send(new GetProtectionOrdersForNameQuery(people.Juvenile)))!.Count);
+        var first = (await Send(new GetProtectionOrdersPageQuery(NameId: people.Juvenile))).Items[0].Id;
+        var orderId = orders.Single(o => o != first);
+        long number;
+        await using (var db = CreateDb())
+            number = await db.ProtectionOrders.Where(o => o.Id == orderId).Select(o => o.RecordNumber).SingleAsync();
+
+        async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(AuditLogSearchRequest asked)
+        {
+            ActAs(Holder, Guid.Empty);
+            ActInRole(RoleNames.Super);
+            return (await Send(new GetSuperAuditLogsQuery(asked))).Items;
+        }
+        Assert.Contains(await RowsAsync(new(RecordType: "Name", PageSize: 200)),
+            r => r.AggregateId == people.Juvenile && r.EventType == nameof(GetProtectionOrdersForNameQuery) && r.RecordRestricted);
+        foreach (var type in new[] { "ProtectionOrder", null })
+        {
+            var found = await RowsAsync(new(RecordNumber: number, SubjectRecordType: type, PageSize: 200));
+            Assert.NotEmpty(found);
+            Assert.All(found, r => Assert.Equal(("ProtectionOrder", orderId, false), (r.RecordType, r.AggregateId, r.RecordRestricted)));
+        }
+
+        // A deleted order's number is no record's (D30): its rows are still found by type.
+        ActAs(UserA, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Admin));
+        await Send(new SoftDeleteProtectionOrderCommand(orderId, "Entered twice"));
+        Assert.Contains(await RowsAsync(new(RecordType: "ProtectionOrder", PageSize: 200)), r => r.AggregateId == orderId && r.ActionType == "Created");
+        Assert.DoesNotContain(await RowsAsync(new(RecordNumber: number, PageSize: 200)), r => r.AggregateId == orderId);
     }
 
     /// <summary>An active warrant on <paramref name="subject"/>, entered by records staff who qualify for Juvenile.</summary>

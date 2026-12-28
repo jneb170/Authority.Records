@@ -40,8 +40,7 @@ public sealed class RecordsAuthorizationPoliciesTests
     public async Task Agency_setup_is_refused_to_an_admin_with_an_agency_of_their_own()
     {
         var home = Home;
-        var agencyAdmin = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, RoleNames.Admin), new Claim("agency", home.ToString())], "test"));
+        var agencyAdmin = User(RoleNames.Admin, home);
 
         Assert.False(await Authorize(agencyAdmin, Permissions.AgencySetUp, agencyId: home));
         Assert.True(await Authorize(User(RoleNames.Admin), Permissions.AgencySetUp));
@@ -144,11 +143,29 @@ public sealed class RecordsAuthorizationPoliciesTests
         Assert.False(await Authorize(User(RoleNames.Dispatcher), Permissions.NameWrite));
     }
 
-    private static ClaimsPrincipal User(string role) =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
+    private static ClaimsPrincipal User(string role) => TestAuthorization.Users.SignIn(home: null, role);
 
-    private static ClaimsPrincipal User(string role, Guid home) =>
-        new(new ClaimsIdentity([new Claim(ClaimTypes.Role, role), new Claim("agency", home.ToString())], "test"));
+    private static ClaimsPrincipal User(string role, Guid home) => TestAuthorization.Users.SignIn(home, role);
+
+    [Fact]
+    public async Task A_page_policy_asks_the_roles_held_now_and_the_sign_in_only_for_a_jurisdiction_level_power()
+    {
+        // Roadmap 1.3R, R12: the cookie says Officer; the account has been made a supervisor since, or holds nothing any more.
+        var promoted = User(RoleNames.Officer, Home);
+        TestAuthorization.Users.Give(IdOf(promoted), RoleNames.Supervisor);
+        Assert.True(await Authorize(promoted, Permissions.IncidentApprove, agencyId: Home));
+        var stripped = User(RoleNames.Officer, Home);
+        TestAuthorization.Users.Give(IdOf(stripped));
+        Assert.False(await Authorize(stripped, Permissions.IncidentRead, agencyId: Home));
+
+        // A jurisdiction administrator's own power stays with the sign-in, which ends with the security stamp.
+        var administrator = User(RoleNames.Admin);
+        TestAuthorization.Users.Give(IdOf(administrator));
+        Assert.True(await Authorize(administrator, Permissions.AgencySetUp));
+        Assert.False(await Authorize(administrator, Permissions.AdminUsers));
+
+        static Guid IdOf(ClaimsPrincipal user) => Guid.Parse(user.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+    }
 
     [Fact]
     public async Task A_page_policy_asks_the_active_agencys_roles_not_the_defaults()

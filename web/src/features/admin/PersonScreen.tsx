@@ -36,6 +36,7 @@ import {
   type Personnel,
   type UnitAssignment,
 } from './api';
+import { notConfirmed, useConfirmedChange } from './ConfirmRestrictedAccessDialog';
 import {
   AssignmentKind,
   AssignmentPosition,
@@ -267,7 +268,7 @@ function AssignmentHistory({
     setProblem(undefined);
     setNotice(undefined);
     try {
-      await cancelAssignment(a.id);
+      await cancelAssignment(a.id, a.version);
       await changed(`The assignment to ${a.unitName} from ${formatDate(a.startsOn)} is cancelled.`);
     } catch (e) {
       setProblem({ error: e, action: `Could not cancel the assignment to ${a.unitName}` });
@@ -372,7 +373,8 @@ function AssignmentHistory({
       )}
       {pending?.kind === 'end' && (
         <EndDialog
-          assignment={pending.assignment}
+          // As read last: after a refusal because somebody else changed it, the dialog shows it as it is now and sends that version.
+          assignment={assignments.data?.find((a) => a.id === pending.assignment.id) ?? pending.assignment}
           today={today}
           onCancel={() => setPending(undefined)}
           onRefused={() => void refresh()}
@@ -433,6 +435,7 @@ function AssignDialog({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
   const set = (field: keyof AssignmentValues) => (value: string) => setValues((v) => ({ ...v, [field]: value }));
+  const confirmed = useConfirmedChange();
   const server = serverErrors(problem, assignmentServerFields);
   const fieldError = (field: keyof AssignmentValues) => errors[field] ?? server?.fields[field];
 
@@ -457,7 +460,11 @@ function AssignDialog({
     setBusy(true);
     setProblem(undefined);
     try {
-      await assignUser(person.userId, toAssignUser(values));
+      // A unit a module is limited to, or one beneath it, opens that module to the person (R10).
+      const saved = await confirmed.run((confirmRestrictedAccess) =>
+        assignUser(person.userId, { ...toAssignUser(values), confirmRestrictedAccess }),
+      );
+      if (saved === notConfirmed) return;
       const unit = unitOptions.find((u) => u.id === values.unit)?.label ?? 'the unit';
       await onSaved(`${person.displayName} is assigned to ${unit} from ${formatDate(values.startsOn)}.`);
     } catch (err) {
@@ -525,7 +532,6 @@ function AssignDialog({
           label="Starts on"
           type="date"
           isRequired
-          description="A date in the agency's time zone."
           value={values.startsOn}
           onChange={set('startsOn')}
           error={fieldError('startsOn')}
@@ -553,6 +559,7 @@ function AssignDialog({
           </Button>
         </div>
       </form>
+      {confirmed.dialog}
     </FormDialog>
   );
 }
@@ -579,6 +586,7 @@ function EndDialog({
   const [errors, setErrors] = useState<FieldErrors<keyof EndValues>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const confirmed = useConfirmedChange();
   const server = serverErrors(problem, endServerFields);
 
   const submit = async (e: FormEvent) => {
@@ -593,7 +601,11 @@ function EndDialog({
     setBusy(true);
     setProblem(undefined);
     try {
-      await endAssignment(assignment.id, toEndAssignment(values));
+      // A later last day gives the days between, as a new assignment would (R10).
+      const saved = await confirmed.run((confirmRestrictedAccess) =>
+        endAssignment(assignment.id, { ...toEndAssignment(values, assignment), confirmRestrictedAccess }),
+      );
+      if (saved === notConfirmed) return;
       await onSaved(`The assignment to ${assignment.unitName} ends on ${formatDate(values.endsOn)}, its last day.`);
     } catch (err) {
       setProblem(err);
@@ -610,8 +622,7 @@ function EndDialog({
     <FormDialog isOpen title={`End the assignment to ${assignment.unitName}`} onCancel={onCancel}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <p className={styles.note}>
-          {assignmentDates(assignment)}. The assignment holds through its last day, in the agency's time zone: a day
-          before today ends it at once.
+          {assignmentDates(assignment)}. The assignment holds through its last day: a day before today ends it at once.
         </p>
         <TextField
           label="Last day"
@@ -639,6 +650,7 @@ function EndDialog({
           </Button>
         </div>
       </form>
+      {confirmed.dialog}
     </FormDialog>
   );
 }

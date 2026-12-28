@@ -418,7 +418,9 @@ public sealed partial class Incident
         NameLinkRules.EnsureMove(victim.NameId, fromNameId, toNameId, "victim");
         EnsureNotVoidedForRelink();
         if (_victims.Any(v => v.NameId == toNameId))
-            throw new DomainException("name.link.duplicate", "That person is already a victim on this incident.");
+            throw new DomainException("name.link.duplicate", NibrsCodes.OrganizationVictimTypes.Contains(victim.VictimType)
+                ? "That organization is already a victim on this incident."
+                : "That person is already a victim on this incident.");
         EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Incident {IncidentNum}");
 
         var before = victim.Details;
@@ -616,8 +618,10 @@ public sealed partial class Incident
 
         if (details.NameId is { } nameId && _victims.Any(v => v.NameId == nameId && v.Id != exceptVictimId))
         {
+            // An organization victim (roadmap 1.13, D17) is said as one.
             throw new DomainException("nibrs.victim.duplicate-name",
-                "This person is already a victim on this incident. Connect that victim to more offenses instead.");
+                $"This {(NibrsCodes.OrganizationVictimTypes.Contains(details.VictimType) ? "organization" : "person")} is already a victim "
+                + "on this incident. Connect that victim to more offenses instead.");
         }
     }
 

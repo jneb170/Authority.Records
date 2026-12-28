@@ -64,6 +64,22 @@ public sealed class UserRoleStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Several_accounts_are_read_together_each_as_one_is_read_alone()
+    {
+        var pat = await CreateUserAsync("pat@example.com", North, [RoleNames.Records, RoleNames.Admin], memberOf: [South]);
+        var ja = await CreateUserAsync("ja@example.com", Guid.Empty, [RoleNames.Admin], memberOf: [North], jurisdiction: OtherJurisdiction);
+        var left = await CreateUserAsync("left@example.com", South, [], active: false);
+        await CreateUserAsync("other@example.com", North, [RoleNames.Admin]);
+
+        var accounts = (await Store().FindManyAsync([pat, ja, left, pat, Guid.NewGuid(), Guid.Empty])).ToDictionary(a => a.UserId);
+
+        Assert.Equal(new[] { pat, ja, left }.Order(), accounts.Keys.Order());
+        foreach (var (id, together) in accounts)
+            Assert.Equivalent(await Store().FindAsync(id), together, strict: true);
+        Assert.Empty(await Store().FindManyAsync([]));
+    }
+
+    [Fact]
     public async Task An_agencys_accounts_are_its_home_users_and_members_of_its_jurisdiction_with_the_shared_demo_account_but_no_visitor()
     {
         var home = await CreateUserAsync("home@example.com", North, [RoleNames.Admin]);
@@ -97,6 +113,8 @@ public sealed class UserRoleStoreTests : IDisposable
         Assert.Equal("UserNotFound", Assert.Single(await Store().SetRolesAsync(Guid.NewGuid(), [], [RoleNames.Officer])).Code);
     }
 
+    private static readonly DateOnly Today = new(2026, 12, 14);
+
     private IUserRoleStore Store() => _provider.GetRequiredService<IUserRoleStore>();
 
     [Fact]
@@ -111,12 +129,40 @@ public sealed class UserRoleStoreTests : IDisposable
         await CreateUserAsync("south@example.com", South, [RoleNames.Records]);
         await CreateUserAsync("foreign@example.com", North, [RoleNames.Records], jurisdiction: OtherJurisdiction);
 
-        var holders = await Store().GetRoleHoldersAsync(North, RoleNames.Records);
+        var holders = await Store().GetRoleHoldersAsync(North, RoleNames.Records, Today);
 
         Assert.Equal(new[] { home, member, inactive, visitor }.Order(), holders.Select(h => h.UserId).Order());
         Assert.All(holders, h => Assert.Equal("First Last", h.Name));
-        Assert.Empty(await Store().GetRoleHoldersAsync(North, RoleNames.Dispatcher));
-        Assert.Empty(await Store().GetRoleHoldersAsync(Guid.NewGuid(), RoleNames.Records));
+        Assert.Empty(await Store().GetRoleHoldersAsync(North, RoleNames.Dispatcher, Today));
+        Assert.Empty(await Store().GetRoleHoldersAsync(Guid.NewGuid(), RoleNames.Records, Today));
+    }
+
+    [Fact]
+    public async Task The_accounts_without_a_home_agency_are_read_in_every_jurisdiction_with_their_memberships_and_nobody_with_one()
+    {
+        // Roadmap 3.11 PR 13c: only a Super user manages these (1.3, D37).
+        var region = Shared.Infrastructure.Identity.Jurisdiction.Create("Travis County", "TX", "TRV");
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.Jurisdictions.Add(region);
+            await db.SaveChangesAsync();
+        }
+        var administrator = await CreateUserAsync("ja@example.com", Guid.Empty, [RoleNames.Admin], memberOf: [North], jurisdiction: region.Id);
+        var former = await CreateUserAsync("former@example.com", Guid.Empty, [], active: false, jurisdiction: OtherJurisdiction);
+        await CreateUserAsync("officer@example.com", North, [RoleNames.Officer], memberOf: [South]);
+
+        var accounts = (await Store().GetAccountsWithoutHomeAgencyAsync()).ToDictionary(a => a.Account.UserId);
+
+        Assert.Equal(new[] { administrator, former }.Order(), accounts.Keys.Order());
+        var (theirs, name, email, jurisdiction) = accounts[administrator];
+        Assert.Equal(("First Last", "ja@example.com", "Travis County"), (name, email, jurisdiction));
+        Assert.Equal((region.Id, Guid.Empty, true), (theirs.JurisdictionId!.Value, theirs.HomeAgencyId, theirs.IsActive));
+        Assert.Equal([RoleNames.Admin], theirs.Roles);
+        Assert.Equal([North], theirs.Agencies);
+        Assert.Null(accounts[former].Jurisdiction); // its jurisdiction is not there
+        Assert.False(accounts[former].Account.IsActive);
+        Assert.Empty(accounts[former].Account.Roles);
     }
 
     private async Task<string?> StampOfAsync(Guid id)

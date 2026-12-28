@@ -5,6 +5,8 @@
 // identity is never carried by colour. The line is SVG drawn in a box of 100 by 100 units, stretched to its width with
 // a stroke that does not scale; the markers, labels and tooltip are HTML placed by percentage, so text keeps the text
 // tokens and wraps, and each marker is a link to the records its figure counted (D19) where it has any.
+// The home page's trend adds one thing: the same figures a period earlier (`earlier`), drawn behind the series as a
+// line in the muted ink with no markers, so the two differ by more than colour, each named in a legend and in the tooltip.
 import { useState, type ReactNode } from 'react';
 import styles from './builder.module.css';
 
@@ -28,6 +30,17 @@ export interface LineChartProps {
   small?: boolean;
   /** How the scale's top reads, as the points do ("25.0%" for a rate); a plain number when left out. */
   formatValue?: (value: number) => string;
+  /** Names the series in the legend and the tooltip, when `earlier` is drawn beside it ("Last 12 months"). */
+  name?: string;
+  /** The same figures a period earlier, point for point, drawn behind the series for comparison. */
+  earlier?: EarlierSeries;
+}
+
+export interface EarlierSeries {
+  /** Names it in the legend and the tooltip ("The year before"). */
+  name: string;
+  /** One per point of the series, in its order; null where there is no figure. */
+  points: { value: number | null; text: string }[];
 }
 
 /**
@@ -36,22 +49,37 @@ export interface LineChartProps {
  */
 const maxControls = 40;
 
-export function LineChart({ title, subtitle, points, max, small, formatValue }: LineChartProps) {
+/** The runs of points a line joins: a figure there is none of (n/a) breaks the line rather than reading as zero. */
+function segmentsOf(values: (number | null)[], x: (i: number) => number, y: (v: number) => number): string[] {
+  const segments: string[] = [];
+  let current: string[] = [];
+  values.forEach((v, i) => {
+    if (v === null) {
+      if (current.length) segments.push(current.join(' '));
+      current = [];
+    } else current.push(`${x(i)},${y(v)}`);
+  });
+  if (current.length) segments.push(current.join(' '));
+  return segments;
+}
+
+export function LineChart({ title, subtitle, points, max, small, formatValue, name, earlier }: LineChartProps) {
   const [active, setActive] = useState<number | null>(null);
-  const top = Math.max(max ?? 0, ...points.map((p) => p.value ?? 0));
+  const before = earlier?.points.slice(0, points.length) ?? [];
+  const top = Math.max(max ?? 0, ...points.map((p) => p.value ?? 0), ...before.map((p) => p.value ?? 0));
   const scale = top > 0 ? top : 1;
   const x = (i: number) => (points.length > 1 ? (i / (points.length - 1)) * 100 : 50);
   const y = (v: number) => 100 - (v / scale) * 100;
-  // A figure there is none of (n/a) breaks the line rather than reading as zero.
-  const segments: string[] = [];
-  let current: string[] = [];
-  points.forEach((p, i) => {
-    if (p.value === null) {
-      if (current.length) segments.push(current.join(' '));
-      current = [];
-    } else current.push(`${x(i)},${y(p.value)}`);
-  });
-  if (current.length) segments.push(current.join(' '));
+  const segments = segmentsOf(
+    points.map((p) => p.value),
+    x,
+    y,
+  );
+  const earlierSegments = segmentsOf(
+    before.map((p) => p.value),
+    x,
+    y,
+  );
   const shown = active !== null ? points[active] : undefined;
   const at = active ?? 0;
   const controls = points.length <= maxControls;
@@ -62,6 +90,19 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
         <span className={small ? styles.lineTitleSmall : styles.lineTitle}>{title}</span>
         {subtitle && <span className={styles.lineSubtitle}>{subtitle}</span>}
       </figcaption>
+      {earlier && (
+        // Two series: each is named beside a sample of its mark, so neither is told by colour alone.
+        <ul className={styles.lineLegend}>
+          <li>
+            <span className={`${styles.lineSample} ${styles.lineSampleSeries}`} aria-hidden="true" />
+            {name ?? title}
+          </li>
+          <li>
+            <span className={`${styles.lineSample} ${styles.lineSampleEarlier}`} aria-hidden="true" />
+            {earlier.name}
+          </li>
+        </ul>
+      )}
       <div className={styles.linePlotArea}>
         <div className={styles.lineAxis} aria-hidden="true">
           <span>{formatValue ? formatValue(top) : top.toLocaleString()}</span>
@@ -71,6 +112,9 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
           <svg className={styles.lineSvg} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <line className={styles.lineBaseline} x1="0" y1="100" x2="100" y2="100" />
             {shown && <line className={styles.lineCrosshair} x1={x(at)} y1="0" x2={x(at)} y2="100" />}
+            {earlierSegments.map((s) => (
+              <polyline key={`earlier ${s}`} className={styles.linePathEarlier} points={s} />
+            ))}
             {segments.map((s) => (
               <polyline key={s} className={styles.linePath} points={s} />
             ))}
@@ -78,7 +122,8 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
           <ol className={styles.lineMarkers} aria-hidden={controls ? undefined : true}>
             {points.map((p, i) => {
               if (p.value === null) return null;
-              const name = `${p.label}: ${p.text}`;
+              const was = before[i];
+              const pointName = `${p.label}: ${p.text}${earlier && was ? `, ${earlier.name.toLowerCase()} ${was.text}` : ''}`;
               const place = { left: `${x(i)}%`, top: `${y(p.value)}%` };
               const events = {
                 onPointerEnter: () => setActive(i),
@@ -91,13 +136,13 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
                   {controls && p.link ? (
                     p.link({
                       className: styles.lineMarker ?? '',
-                      label: `${name}, list the records counted`,
+                      label: `${pointName}, list the records counted`,
                       children: <span className={styles.lineDot} />,
                     })
                   ) : (
                     <span className={styles.lineMarker}>
                       <span className={styles.lineDot} />
-                      {controls && <span className="sr-only">{name}</span>}
+                      {controls && <span className="sr-only">{pointName}</span>}
                     </span>
                   )}
                 </li>
@@ -112,6 +157,11 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
             >
               <span>{shown.label}</span>
               <strong>{shown.text}</strong>
+              {earlier && before[at] && (
+                <span>
+                  {earlier.name}: {before[at].text}
+                </span>
+              )}
             </div>
           )}
         </div>

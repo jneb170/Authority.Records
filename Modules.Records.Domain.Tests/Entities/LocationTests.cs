@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Modules.Records.Domain.Tests.Entities;
 
@@ -20,7 +21,7 @@ public sealed class LocationTests
     public void Constructor_WithRequiredFields_SetsProperties()
     {
         // Act
-        var location = new Location(TestJurisdictionId, "Main St", "Springfield");
+        var location = new LocationFactory().Create(TestJurisdictionId, "Main St", "Springfield");
 
         // Assert
         Assert.NotEqual(Guid.Empty, location.Id);
@@ -40,7 +41,7 @@ public sealed class LocationTests
         var countryId       = Guid.NewGuid();
 
         // Act
-        var location = new Location(
+        var location = new LocationFactory().Create(
             TestJurisdictionId,
             "Oak Ave",
             "Shelbyville",
@@ -77,7 +78,7 @@ public sealed class LocationTests
         var stateId = Guid.NewGuid();
 
         // Act
-        var location = new Location(
+        var location = new LocationFactory().Create(
             TestJurisdictionId, "Elm St", "Capital City",
             commonPlaceName: "Police HQ", stateId: stateId);
 
@@ -95,7 +96,7 @@ public sealed class LocationTests
     public void Constructor_NewLocation_IsNotDeleted_AndNotLocked()
     {
         // Act
-        var location = new Location(TestJurisdictionId, "Oak Ave", "Springfield");
+        var location = new LocationFactory().Create(TestJurisdictionId, "Oak Ave", "Springfield");
 
         // Assert
         Assert.False(location.IsDeleted);
@@ -108,7 +109,7 @@ public sealed class LocationTests
     public void Location_ImplementsIMultiTenant()
     {
         // Act
-        var location = new Location(TestJurisdictionId, "Main St", "Springfield");
+        var location = new LocationFactory().Create(TestJurisdictionId, "Main St", "Springfield");
 
         // Assert
         Assert.IsAssignableFrom<IMultiTenant>(location);
@@ -172,7 +173,7 @@ public sealed class LocationTests
     {
         // Arrange
         var stateId = Guid.NewGuid();
-        var location = new Location(
+        var location = new LocationFactory().Create(
             TestJurisdictionId, "Park Ave", "Metro",
             streetNumber: "100", stateId: stateId, zip: "99999");
         var context = CreateContext();
@@ -384,7 +385,7 @@ public sealed class LocationTests
     #region Helper Methods
 
     private static Location CreateTestLocation() =>
-        new Location(TestJurisdictionId, "Main St", "Springfield");
+        new LocationFactory().Create(TestJurisdictionId, "Main St", "Springfield");
 
     #endregion
 

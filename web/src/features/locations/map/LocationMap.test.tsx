@@ -4,7 +4,7 @@ import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { LocationMapSection, type LocationMapProps } from './LocationMap';
-import { formatCoordinates, type PickedPlace } from './placeFields';
+import type { PickedPlace } from './placeFields';
 
 // A stub of the parts of google.maps the map uses; the demo and CI have no Maps key, so no real map loads in tests.
 const calls: { maps: unknown[]; geocodes: unknown[]; positions: unknown[]; pans: unknown[] } = {
@@ -65,7 +65,7 @@ const stub = {
               { types: ['street_number'], long_name: '909', short_name: '909' },
               { types: ['route'], long_name: 'East 14th Street', short_name: 'E 14th St' },
             ],
-            geometry: { location: latLng(33.0191, -96.6983) },
+            geometry: { location: latLng(33.0191, -96.6983), location_type: 'RANGE_INTERPOLATED' },
             formatted_address: '909 E 14th St, Plano, TX 75074, USA',
           },
         ],
@@ -94,7 +94,7 @@ function renderMap(props: Partial<LocationMapProps>, key: string | null = 'brows
   });
   const ui = (p: Partial<LocationMapProps>) => (
     <QueryClientProvider client={client}>
-      <LocationMapSection formId="loc" isReadOnly coordinates="" title="909 E 14th St" {...p} />
+      <LocationMapSection formId="loc" isReadOnly point={undefined} fillsAddress title="909 E 14th St" {...p} />
     </QueryClientProvider>
   );
   const result = render(ui(props));
@@ -114,14 +114,14 @@ beforeEach(() => {
 
 describe('the location map', () => {
   it('is not there when the jurisdiction has no Maps key, or when a record without coordinates is read', () => {
-    renderMap({ coordinates: '33.0191, -96.6983' }, null);
+    renderMap({ point: { lat: 33.0191, lng: -96.6983 } }, null);
     expect(screen.queryByRole('heading', { name: 'Map' })).not.toBeInTheDocument();
-    renderMap({ coordinates: '' });
+    renderMap({ point: undefined });
     expect(screen.queryByRole('heading', { name: 'Map' })).not.toBeInTheDocument();
   });
 
   it('loads only when asked, then shows the coordinates in a labelled region', async () => {
-    const { container } = renderMap({ coordinates: '33.0191, -96.6983' });
+    const { container } = renderMap({ point: { lat: 33.0191, lng: -96.6983 } });
     // Nothing is fetched from Google (the key, the user's address) until the map is opened.
     expect(load).not.toHaveBeenCalled();
     expect(calls.maps).toHaveLength(0);
@@ -149,9 +149,19 @@ describe('the location map', () => {
     expect(picked[0]).toMatchObject({
       lat: 33.0191,
       lng: -96.6983,
+      source: 'Geocoder',
+      quality: 'Interpolated',
       formattedAddress: '909 E 14th St, Plano, TX 75074, USA',
     });
     expect(screen.getByText(/Address filled from the map: 909 E 14th St/)).toBeInTheDocument();
+  });
+
+  it('says that only the coordinates were filled for a kind that has no address', async () => {
+    renderMap({ isReadOnly: false, fillsAddress: false, onPlace: () => undefined });
+    await userEvent.click(screen.getByRole('button', { name: 'Pick from map' }));
+    await waitFor(() => expect(calls.maps).toHaveLength(1));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search for an address' }), '909 e 14th{Enter}');
+    expect(await screen.findByText(/^Coordinates filled from the map/)).toBeInTheDocument();
   });
 
   it('keeps Escape in its search box, away from the record shortcuts on window', async () => {
@@ -183,12 +193,12 @@ describe('the location map', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pick from map' }));
     await waitFor(() => expect(calls.maps).toHaveLength(1));
     // Each keystroke that parses is a new point; only the last is sent to the map.
-    rerenderWith({ coordinates: '33.0191, -9' });
-    rerenderWith({ coordinates: '33.0191, -96' });
-    rerenderWith({ coordinates: '33.0191, -96.6983' });
+    rerenderWith({ point: { lat: 33.0191, lng: -9 } });
+    rerenderWith({ point: { lat: 33.0191, lng: -96 } });
+    rerenderWith({ point: { lat: 33.0191, lng: -96.6983 } });
     await waitFor(() => expect(calls.pans).toHaveLength(1));
     expect(calls.pans).toEqual([{ lat: 33.0191, lng: -96.6983 }]);
-    rerenderWith({ coordinates: '' });
+    rerenderWith({ point: undefined });
     await waitFor(() => expect(calls.positions.at(-1)).toBeNull());
   });
 
@@ -197,7 +207,7 @@ describe('the location map', () => {
     loadResult = () => new Promise((resolve) => (arrive = resolve));
     const { rerenderWith } = renderMap({ isReadOnly: false, onPlace: () => undefined });
     await userEvent.click(screen.getByRole('button', { name: 'Pick from map' }));
-    rerenderWith({ coordinates: '33.0191, -96.6983' });
+    rerenderWith({ point: { lat: 33.0191, lng: -96.6983 } });
     await act(async () => arrive(stub));
     await waitFor(() =>
       expect(calls.maps).toEqual([expect.objectContaining({ center: { lat: 33.0191, lng: -96.6983 }, zoom: 17 })]),
@@ -209,16 +219,18 @@ describe('the location map', () => {
     const picked: PickedPlace[] = [];
     function Host() {
       // The form writes the picked point back rounded to six decimals, as LocationFields does.
-      const [coordinates, setCoordinates] = useState('');
+      const [point, setPoint] = useState<{ lat: number; lng: number }>();
       return (
         <LocationMapSection
           formId="loc"
           isReadOnly={false}
-          coordinates={coordinates}
+          point={point}
+          fillsAddress
           title="the new location"
           onPlace={(p) => {
             picked.push(p);
-            if (p.lat !== undefined && p.lng !== undefined) setCoordinates(formatCoordinates(p.lat, p.lng));
+            if (p.lat !== undefined && p.lng !== undefined)
+              setPoint({ lat: Number(p.lat.toFixed(6)), lng: Number(p.lng.toFixed(6)) });
           }}
         />
       );
@@ -234,7 +246,8 @@ describe('the location map', () => {
     await waitFor(() => expect(listeners['map:click']).toBeDefined());
     act(() => listeners['map:click']?.({ latLng: latLng(33.01914567, -96.69831234) }));
     await waitFor(() => expect(picked).toHaveLength(1));
-    expect(picked[0]).toMatchObject({ lat: 33.01914567, lng: -96.69831234 });
+    // Where somebody pointed, not what the geocoder made of it.
+    expect(picked[0]).toMatchObject({ lat: 33.01914567, lng: -96.69831234, source: 'MapPin', quality: undefined });
     // The rounded coordinates coming back must not pan the map away from where the user clicked.
     await waitFor(() => expect(screen.getByText(/Address filled from the map/)).toBeInTheDocument());
     expect(calls.pans).toEqual([]);
@@ -242,7 +255,7 @@ describe('the location map', () => {
 
   it('says why the map failed under its button, which keeps focus, and Try again loads it afresh', async () => {
     loadResult = () => Promise.reject(new Error('blocked'));
-    renderMap({ coordinates: '33.0191, -96.6983' });
+    renderMap({ point: { lat: 33.0191, lng: -96.6983 } });
     const toggle = screen.getByRole('button', { name: 'Show map' });
     await userEvent.click(toggle);
     expect(await screen.findByRole('alert')).toHaveTextContent('The map could not be loaded');
@@ -263,7 +276,14 @@ describe('the location map', () => {
     render(
       <QueryClientProvider client={client}>
         <form onSubmit={submitted}>
-          <LocationMapSection formId="loc" isReadOnly={false} coordinates="" title="x" onPlace={() => undefined} />
+          <LocationMapSection
+            formId="loc"
+            isReadOnly={false}
+            point={undefined}
+            fillsAddress
+            title="x"
+            onPlace={() => undefined}
+          />
           <button type="submit">Save</button>
         </form>
       </QueryClientProvider>,
@@ -280,7 +300,7 @@ describe('the location map', () => {
 
   it('closing the map after a failure and opening it again tries afresh', async () => {
     loadResult = () => Promise.reject(new Error('blocked'));
-    renderMap({ coordinates: '33.0191, -96.6983' });
+    renderMap({ point: { lat: 33.0191, lng: -96.6983 } });
     await userEvent.click(screen.getByRole('button', { name: 'Show map' }));
     await screen.findByRole('alert');
     loadResult = () => Promise.resolve(stub);
@@ -291,7 +311,7 @@ describe('the location map', () => {
   });
 
   it("says so when Google refuses the jurisdiction's key after loading", async () => {
-    renderMap({ coordinates: '33.0191, -96.6983' });
+    renderMap({ point: { lat: 33.0191, lng: -96.6983 } });
     await userEvent.click(screen.getByRole('button', { name: 'Show map' }));
     await waitFor(() => expect(authFailure).toBeDefined());
     act(() => authFailure?.());

@@ -1,7 +1,9 @@
+using System.Text;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -12,6 +14,7 @@ using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Organization;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -21,8 +24,11 @@ using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
@@ -58,11 +64,20 @@ public abstract class MasterIndexHarness : IDisposable
     /// </summary>
     protected readonly Dictionary<Guid, string> UserRoles = new();
 
+    /// <summary>
+    /// The instant by which field contacts expire and their holds end (roadmap 1.17, D19): the harness's own, so that a contact with a
+    /// fixed date does not expire with the calendar. A test of the expiry moves it.
+    /// </summary>
+    protected DateTime ContactsJudgedAtUtc { get; set; } = new(2026, 12, 1, 18, 0, 0, DateTimeKind.Utc);
+
     /// <summary>Replaces services before the provider is built; a derived class's field initializers have run by then.</summary>
     protected virtual void ConfigureServices(IServiceCollection services) { }
 
     /// <summary>Files the mugshot storage holds (photos, the print logo), by storage key.</summary>
     protected readonly MemoryFileStorage StoredFiles = new();
+
+    /// <summary>How many custodians of records the agency has: none until a test says so.</summary>
+    protected readonly TestRecordsCustodians Custodians = new();
 
     private readonly SqliteConnection _connection;
     private readonly Actor _actor = new();
@@ -76,23 +91,31 @@ public abstract class MasterIndexHarness : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         // With the audit interceptor, as AddInfrastructure registers it, so CreatedAt and
-        // ModifiedAt are stamped as in production (the duplicate scan reads them).
+        // ModifiedAt are stamped as in production (the duplicate scan reads them). With the one that MACs audit rows only where a
+        // class registers it: it needs an accounts database for its key.
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>((sp, o) => o
             .UseSqlite(_connection, sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
-            .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())));
+            .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>()]));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
-        services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>() is { Permissions: { } held } actor
-            ? new PermissionSetUser(held, actor.Roles, actor.Scopes)
-            : new TestCurrentUser());
+        services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>() switch
+        {
+            { IsNobody: true } => new NobodySignedIn(),
+            { Permissions: { } held } actor => new PermissionSetUser(held, actor.Roles, actor.Scopes, actor.IsDemoUser),
+            _ => new TestCurrentUser(),
+        });
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames, UserAgencies));
+        services.AddSingleton<IRecordsCustodians>(Custodians);
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
+        // Everybody here belongs to an agency as their home one (UserAgencies): nobody is a member of a second.
+        services.AddSingleton<IUserDirectory>(new Infrastructure.IntegrationTests.TestInfrastructure.EmptyUserDirectory());
         services.AddScoped<IUserRecordAccess>(sp => new RoleMapRecordAccess(UserRoles, sp.GetService<IUserOrganization>()));
+        services.AddSingleton<IAgencyDirectory>(new Configurations.FixedAgencies(JurisdictionId, (AgencyA, "Alder Police"), (AgencyB, "Birch Police")));
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
         // Closing an incident checks its linked arrests and citations (RestrictedRecordPartTests closes one).
         services.AddScoped<Modules.Records.Domain.Abstractions.ILifecyclePolicy<Incident>>(
@@ -110,6 +133,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
         services.AddSingleton<IOptions<ApplicationMaintenanceOptions>>(Options.Create(new ApplicationMaintenanceOptions()));
         services.AddScoped<DeadLetterQueueWriter>();
+        services.AddScoped<IUserOrganization>(sp => new ContactsExpireAsOf(ActivatorUtilities.CreateInstance<UserOrganizationResolver>(sp), () => ContactsJudgedAtUtc));
         ConfigureServices(services);
 
         Provider = services.BuildServiceProvider();
@@ -117,6 +141,7 @@ public abstract class MasterIndexHarness : IDisposable
         using var scope = Provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.Database.EnsureCreated();
+        TestAuditTombstones.CreateFunction(db);
         // Reports here open directly, as before report review (roadmap 1.1).
         TestReportApproval.OpenReportsWithoutReview(db, JurisdictionId, AgencyA, AgencyB);
     }
@@ -124,6 +149,10 @@ public abstract class MasterIndexHarness : IDisposable
     /// <summary>Who the harness acts as now, to put back after acting as someone else.</summary>
     protected (Guid UserId, Guid AgencyId, IReadOnlySet<string>? Permissions) Acting => (_actor.UserId, _actor.AgencyId, _actor.Permissions);
 
+    /// <summary>
+    /// Acts as <paramref name="userId"/> in <paramref name="agencyId"/>. With <see cref="Guid.Empty"/> for both, as the host's own
+    /// background work, where nobody is signed in and asking who is reading, or for the user or their agency, fails (<see cref="NobodySignedIn"/>).
+    /// </summary>
     protected void ActAs(Guid userId, Guid agencyId)
     {
         _actor.UserId = userId;
@@ -144,6 +173,29 @@ public abstract class MasterIndexHarness : IDisposable
         using var scope = Provider.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
     }
+
+    /// <summary>
+    /// Does <paramref name="act"/> as a jurisdiction administrator (roadmap 3.11, D15): an Admin's permissions and the
+    /// region's settings, which no agency role holds. The actor is then as before.
+    /// </summary>
+    protected async Task AsRegionAdminAsync(Func<Task> act)
+    {
+        var (permissions, roles, scopes) = (_actor.Permissions, _actor.Roles, _actor.Scopes);
+        ActWith(RolePermissions.For(RoleNames.Admin).Append(Permissions.JurisdictionSettings).ToHashSet(StringComparer.Ordinal));
+        try
+        {
+            await act();
+        }
+        finally
+        {
+            (_actor.Permissions, _actor.Roles, _actor.Scopes) = (permissions, roles, scopes);
+        }
+    }
+
+    /// <summary>The region's name linking setting (roadmap 3.11), as its administrator sets it.</summary>
+    protected Task SetNameLinkingAsync(bool on) =>
+        AsRegionAdminAsync(() => Send(new Modules.Records.Application.Configurations.Region.SetRegionSettingCommand(
+            ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, on ? "On" : "Off", Locked: false)));
 
     protected async Task Publish(INotification notification)
     {
@@ -198,6 +250,28 @@ public abstract class MasterIndexHarness : IDisposable
         }
     }
 
+    /// <summary>
+    /// The background duplicate scan's next pass, as the host runs it, with no signed-in user. It must finish: a jurisdiction's scan that
+    /// fails is only logged, and is tried again at the next pass. The acting user is the same afterwards.
+    /// </summary>
+    protected async Task RunNameDuplicateScanAsync()
+    {
+        var (userId, agencyId) = (_actor.UserId, _actor.AgencyId);
+        var log = new CourtOrderRegister.CourtOrderExecutorServices.RecordingLogger<Shared.Infrastructure.Names.NameDuplicateScanService>([]);
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            using var service = new Shared.Infrastructure.Names.NameDuplicateScanService(
+                Provider, Options.Create(new Shared.Infrastructure.Names.NameDuplicateScanOptions()), log);
+            await service.RunOnceAsync(CancellationToken.None);
+        }
+        finally
+        {
+            ActAs(userId, agencyId);
+        }
+        Assert.DoesNotContain(log.Lines, l => l.Level >= Microsoft.Extensions.Logging.LogLevel.Warning);
+    }
+
     /// <summary>A host that has started, for a background worker run once by a test.</summary>
     private sealed class StartedLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime
     {
@@ -225,6 +299,73 @@ public abstract class MasterIndexHarness : IDisposable
         {
             ActAs(userId, agencyId);
         }
+    }
+
+    /// <summary>The records database as it is now, as a backup holds it. The caller disposes it.</summary>
+    protected SqliteConnection BackUpSqlite()
+    {
+        var backup = new SqliteConnection("DataSource=:memory:");
+        backup.Open();
+        _connection.BackupDatabase(backup);
+        return backup;
+    }
+
+    /// <summary>Puts a backup in the place of the records database.</summary>
+    protected void RestoreSqlite(SqliteConnection backup) => backup.BackupDatabase(_connection);
+
+    /// <summary>
+    /// Marks a record as held for a court order, as the check after a restore does (roadmap 1.20, D29): the mark is added to what the
+    /// record already carries.
+    /// </summary>
+    protected async Task HoldForCourtOrderAsync(string recordType, Guid recordId)
+    {
+        await using var db = CreateDb();
+        if (await db.Set<RestrictedRecord>().IgnoreQueryFilters().SingleOrDefaultAsync(r => r.RecordId == recordId) is { } mark)
+            mark.Set(mark.Flags | RecordRestrictions.HeldForCourtOrder, DateTime.UtcNow);
+        else
+            db.Set<RestrictedRecord>().Add(RestrictedRecord.HeldForCourtOrder(recordId, JurisdictionId, AgencyA, recordType, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Seals a record as a court order's line will (roadmap 1.20 PR 7b; 3.3 D18), or with <paramref name="sealedNow"/> false lifts the
+    /// seal: the mark beside what the record already carries, in a save of its own.
+    /// </summary>
+    protected async Task SealAsync(string recordType, Guid recordId, bool sealedNow = true)
+    {
+        await using var db = CreateDb();
+        var mark = await db.Set<RestrictedRecord>().SingleOrDefaultAsync(r => r.RecordId == recordId);
+        if (mark is null)
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(recordId, JurisdictionId, AgencyA, recordType, RecordRestrictions.Sealed, DateTime.UtcNow));
+        else if (sealedNow || mark.Flags != RecordRestrictions.Sealed)
+            mark.Set(sealedNow ? mark.Flags | RecordRestrictions.Sealed : mark.Flags & ~RecordRestrictions.Sealed, DateTime.UtcNow);
+        else
+            db.Set<RestrictedRecord>().Remove(mark);
+        await db.SaveChangesAsync();
+    }
+
+    private int _restrictingOrders;
+
+    /// <summary>
+    /// Puts a record under a carried-out order of nondisclosure (roadmap 1.20; 3.3 D15) without the search, the scope's two people and the journal
+    /// (<c>CourtOrderRestrictTests</c> carries one out for real): the executor's own code marks it, and the order's line names <paramref name="personNameId"/> where the record stays for others
+    /// (an incident, a case): somebody on no record of the test's when it does not say who.
+    /// </summary>
+    protected async Task RestrictFromPublicAsync(string recordType, Guid recordId, Guid? personNameId = null, string kind = CourtOrderKinds.TexasNondisclosure)
+    {
+        await using var db = CreateDb();
+        var order = CourtOrder.Log(JurisdictionId, AgencyA, 2026, 900 + ++_restrictingOrders, CourtOrderKinds.FindAny(kind)!,
+            new CourtOrderDetails("County Court", $"ND-{_restrictingOrders}", "Example", null, null, "A Petitioner", null,
+                CourtOrderKinds.FindAny(kind)!.NeedsAuthority ? "Example Code 12" : null, false),
+            new CourtOrderReceipt(new DateOnly(2026, 12, 10), CourtOrders.FromCourt, CourtOrders.SecureEmail), null,
+            [new CourtOrderMatterDetails("Theft", new DateOnly(2025, 3, 9), null, null, null, null)], 30, new DateOnly(2026, 12, 12), UserA, DateTime.UtcNow);
+        if (recordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord)
+            personNameId ??= Guid.NewGuid();
+        order.AddScopeLine(recordType, recordId, null, CourtOrders.Restrict, personNameId, null, null, UserA, DateTime.UtcNow);
+        db.Add(order);
+        db.Entry(order.ScopeLines.Single()).Property(nameof(CourtOrderScopeLine.DoneAtUtc)).CurrentValue = DateTime.UtcNow;
+        await CourtOrderMarking.PutOnAsync(db, [(recordType, recordId)], JurisdictionId, AgencyA, CancellationToken.None);
+        await db.SaveChangesAsync();
     }
 
     /// <summary>A context as the acting user. Dispose it.</summary>
@@ -270,7 +411,7 @@ public abstract class MasterIndexHarness : IDisposable
 
     protected async Task<Guid> CreateLocationAsync(string street = "Main St", string city = "Austin")
     {
-        var location = new Location(JurisdictionId, street, city, streetNumber: "100");
+        var location = new LocationFactory().Create(JurisdictionId, street, city, streetNumber: "100");
         await using var db = CreateDb();
         db.Locations.Add(location);
         await db.SaveChangesAsync();
@@ -323,7 +464,7 @@ public abstract class MasterIndexHarness : IDisposable
             () => SendAny(command),
             (ids, reason) => SendAny(reviewed(command, ids, reason)));
 
-    private async Task SendAny(IBaseRequest request)
+    protected async Task SendAny(IBaseRequest request)
     {
         using var scope = Provider.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ISender>().Send((object)request);
@@ -387,7 +528,114 @@ public abstract class MasterIndexHarness : IDisposable
             await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen), null, new ReportPropertyFactsInput { Value = value }));
     }
 
-    public void Dispose()
+    /// <summary>
+    /// Every column of the records database that holds one of these values, as a value of its own or within a longer text, as
+    /// "Table.Column". It reads whatever tables there are, so it knows nothing of the catalog a court order or a disposal works from.
+    /// </summary>
+    protected async Task<List<string>> TracesAsync(IEnumerable<object> values, params string[] except)
+    {
+        var wanted = values.SelectMany(v => v is Guid id ? new[] { id.ToString("D"), id.ToString("N") } : [v.ToString()!]).ToList();
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        await ReadEveryRowAsync((table, column, text) =>
+        {
+            if (!except.Contains(table) && wanted.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                found.Add($"{table}.{column}");
+        });
+        return [.. found];
+    }
+
+    /// <summary>
+    /// Every value of every table but the audit trail (which records a refusal) and the tables given, to compare before and after. Leave a table out
+    /// here, never by the lines of the text: a row's version is 16 random bytes, and one of them can be a line break.
+    /// </summary>
+    protected async Task<string> ContentAsync(params string[] except)
+    {
+        var rows = new List<string>();
+        await ReadEveryRowAsync((table, column, text) =>
+        {
+            if (table is not ("AuditTrailEntries" or "AuditEntrySubjects") && !except.Contains(table))
+                rows.Add($"{table}.{column}={text}");
+        });
+        rows.Sort(StringComparer.Ordinal);
+        return string.Join('\n', rows);
+    }
+
+    private async Task ReadEveryRowAsync(Action<string, string, string> read)
+    {
+        await using var db = CreateDb();
+        var connection = db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync();
+        foreach (var table in db.Model.GetEntityTypes().Select(t => t.GetTableName()).OfType<string>().Distinct().Order(StringComparer.Ordinal))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT * FROM \"{table}\"";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+                for (var i = 0; i < reader.FieldCount; i++)
+                    if (!await reader.IsDBNullAsync(i))
+                        read(table, reader.GetName(i), reader.GetValue(i) switch
+                        {
+                            byte[] bytes => Encoding.UTF8.GetString(bytes),
+                            var value => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!,
+                        });
+        }
+    }
+
+    /// <summary>
+    /// Writes a row straight into a table: these columns as given, the rest empty where they can be and otherwise the least
+    /// their type allows, and of this agency. For a kind of row that takes a whole feature to make, where only what it names matters. Answers its id.
+    /// </summary>
+    protected async Task<Guid> PlantAsync(string table, params (string Column, object? Value)[] set)
+    {
+        await using var db = CreateDb();
+        var id = Guid.NewGuid();
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var property in db.Model.GetEntityTypes().Where(t => t.GetTableName() == table).SelectMany(t => t.GetProperties()))
+        {
+            var column = property.GetColumnName(StoreObjectIdentifier.Table(table, property.DeclaringType.GetSchema()))!;
+            var given = set.FirstOrDefault(s => s.Column == property.Name || s.Column == column);
+            var value = given.Column is not null ? given.Value : property.IsPrimaryKey() && property.ClrType == typeof(Guid) ? id
+                : property.Name switch
+                {
+                    "JurisdictionId" => JurisdictionId,
+                    "AgencyId" or "RecordedByAgencyId" or "ProposedByAgencyId" => AgencyA,
+                    _ => Least(property.ClrType),
+                };
+            if (given.Column is null && property.IsColumnNullable())
+                continue;
+            values[column] = property.GetRelationalTypeMapping().GenerateSqlLiteral(value);
+        }
+        // The other rows and columns it would need are not the point: neither is checked while this row is written. (PostgreSQL checks the columns.)
+        await db.Database.OpenConnectionAsync();
+        var (off, on) = db.Database.IsSqlite()
+            ? ("PRAGMA foreign_keys=OFF; PRAGMA ignore_check_constraints=ON", "PRAGMA foreign_keys=ON; PRAGMA ignore_check_constraints=OFF")
+            : ("SET session_replication_role = replica", "RESET session_replication_role");
+        await db.Database.ExecuteSqlRawAsync(off);
+        var sql = $"INSERT INTO \"{table}\" ({string.Join(", ", values.Keys.Select(c => $"\"{c}\""))}) VALUES ({string.Join(", ", values.Values)})"
+            .Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(sql);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync(on);
+        }
+        return id;
+    }
+
+    protected static object Least(Type type) => (Nullable.GetUnderlyingType(type) ?? type) switch
+    {
+        var t when t == typeof(string) => string.Empty,
+        var t when t == typeof(Guid) => Guid.NewGuid(),
+        var t when t == typeof(byte[]) => Array.Empty<byte>(),
+        var t when t == typeof(DateTime) => new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc),
+        var t when t == typeof(DateOnly) => new DateOnly(2026, 11, 1),
+        var t when t.IsEnum => Enum.GetValues(t).GetValue(0)!,
+        var t => Activator.CreateInstance(t)!,
+    };
+
+    public virtual void Dispose()
     {
         Provider.Dispose();
         _connection.Dispose();
@@ -399,6 +647,12 @@ public abstract class MasterIndexHarness : IDisposable
         public Guid UserId { get; set; } = UserA;
         public Guid AgencyId { get; set; } = AgencyA;
 
+        /// <summary>No user and no agency: a background service of the host at work.</summary>
+        public bool IsNobody => UserId == Guid.Empty && AgencyId == Guid.Empty;
+
+        /// <summary>A Super user (<c>ActInRole(RoleNames.Super)</c>, in no agency), whose sign-in names no jurisdiction.</summary>
+        public bool IsSuper => AgencyId == Guid.Empty && Roles?.Contains(RoleNames.Super) == true;
+
         /// <summary>When set, the actor holds exactly these permissions instead of an Admin's.</summary>
         public IReadOnlySet<string>? Permissions { get; set; }
 
@@ -407,7 +661,13 @@ public abstract class MasterIndexHarness : IDisposable
 
         /// <summary>The scope of each permission held narrower than agency (roadmap 1.3, PR 5); every other is agency-wide.</summary>
         public IReadOnlyDictionary<string, PermissionScope>? Scopes { get; set; }
+
+        /// <summary>A visitor's account of the public demo.</summary>
+        public bool IsDemoUser { get; set; }
     }
+
+    /// <summary>Whether the user acted as is a visitor of the public demo, with whatever they are given by <c>ActWith</c>.</summary>
+    protected void ActAsDemoVisitor(bool demo = true) => _actor.IsDemoUser = demo;
 
     /// <summary>Acts with exactly <paramref name="permissions"/>: <c>null</c> restores the default Admin.</summary>
     protected void ActWith(IReadOnlySet<string>? permissions)
@@ -433,13 +693,41 @@ public abstract class MasterIndexHarness : IDisposable
         _actor.Scopes = null;
     }
 
+    /// <summary>Acts in several roles at once, holding exactly <paramref name="permissions"/>, each agency-wide.</summary>
+    protected void ActInRoles(IReadOnlySet<string> permissions, params string[] roles)
+    {
+        _actor.Roles = roles.ToHashSet(StringComparer.Ordinal);
+        _actor.Permissions = permissions;
+        _actor.Scopes = null;
+    }
+
+    /// <summary>The agency's structure as the application reads it, with field contacts judged at the harness's instant.</summary>
+    private sealed class ContactsExpireAsOf(IUserOrganization inner, Func<DateTime> nowUtc) : IUserOrganization
+    {
+        public UserOrganization For(Guid agencyId, Guid userId) => inner.For(agencyId, userId);
+        public UserOrganization For(Guid agencyId, Guid userId, DateOnly on) => inner.For(agencyId, userId, on);
+        public DateOnly TodayIn(Guid agencyId) => inner.TodayIn(agencyId);
+        public bool ScopesByUnit(Guid agencyId) => inner.ScopesByUnit(agencyId);
+        public bool NondisclosureByPermissionOnly(Guid agencyId) => inner.NondisclosureByPermissionOnly(agencyId);
+        public FieldContactRetention? FieldContactRetention(Guid agencyId) => inner.FieldContactRetention(agencyId);
+        public FieldContactCutoffs FieldContactCutoffs(Guid agencyId) =>
+            inner.FieldContactRetention(agencyId)?.At(nowUtc()) ?? Modules.Records.Domain.FieldContacts.FieldContactCutoffs.Unknown;
+        public void Invalidate(Guid agencyId) => inner.Invalidate(agencyId);
+    }
+
     /// <summary>Another user's access from <see cref="UserRoles"/>, with their units from the harness's organisation, if any.</summary>
     private sealed class RoleMapRecordAccess(Dictionary<Guid, string> roles, IUserOrganization? organization) : IUserRecordAccess
     {
         public Task<RecordAccess> ForAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult(roles.TryGetValue(userId, out var role)
                 ? RecordAccess.For(agencyId, userId, RolePermissions.For(role).Contains,
-                    organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors)
+                    organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors,
+                    permission => RolePermissions.For(role).Contains(permission) ? RolePermissions.ScopeFor(role, permission) : null,
+                    () => organization?.ScopesByUnit(agencyId) == true
+                        ? new ScopeUnits(true, [.. organization.For(agencyId, userId).UnitSubtree], [.. organization.For(agencyId, userId).DivisionSubtree])
+                        : new ScopeUnits(false, [], []),
+                    nondisclosureByPermissionOnly: organization is null ? null : () => organization.NondisclosureByPermissionOnly(agencyId),
+                    fieldContactCutoffs: organization is null ? null : () => organization.FieldContactCutoffs(agencyId))
                 : RecordAccess.For(agencyId, userId, static _ => false));
     }
 
@@ -473,21 +761,41 @@ public abstract class MasterIndexHarness : IDisposable
         }
     }
 
+    /// <summary>
+    /// The host's user context in a background service's scope (<c>BlazorCurrentUserContext</c>): it does not answer "no", it throws.
+    /// Work done for the system must not ask who is reading, not even beside a check for system mode.
+    /// </summary>
+    private sealed class NobodySignedIn : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => throw Asked();
+        public bool HasPermission(string permission) => throw Asked();
+        public PermissionScope? ScopeOf(string permission) => throw Asked();
+        public bool IsDemoUser => throw Asked();
+
+        public static InvalidOperationException Asked() => new("Nobody is signed in: background work asked who it is working for.");
+    }
+
     private sealed class PermissionSetUser(
-        IReadOnlySet<string> held, IReadOnlySet<string>? roles = null, IReadOnlyDictionary<string, PermissionScope>? scopes = null) : ICurrentUserContext
+        IReadOnlySet<string> held, IReadOnlySet<string>? roles = null, IReadOnlyDictionary<string, PermissionScope>? scopes = null,
+        bool isDemoUser = false) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roles?.Contains(roleName) == true;
         public bool HasPermission(string permission) => held.Contains(permission);
         public PermissionScope? ScopeOf(string permission)
             => !held.Contains(permission) ? null : scopes?.TryGetValue(permission, out var scope) == true ? scope : PermissionScope.Agency;
-        public bool IsDemoUser => false;
+        public bool IsDemoUser => isDemoUser;
     }
 
+    /// <summary>
+    /// One jurisdiction's, whatever a worker sets. With nobody signed in it fails when asked for the user or the agency, as the host's does;
+    /// for a Super user it fails when asked for the jurisdiction, as an API request's does (<c>HttpTenantProvider</c>), so a query that still
+    /// applies a jurisdiction filter fails here too.
+    /// </summary>
     private sealed class ActorTenant(Actor actor, Guid jurisdictionId) : ITenantProvider
     {
-        public Guid GetJurisdictionId() => jurisdictionId;
-        public Guid GetAgencyId() => actor.AgencyId;
-        public Guid GetUserId() => actor.UserId;
+        public Guid GetJurisdictionId() => actor.IsSuper ? throw new InvalidOperationException("Missing required claim: jurisdiction") : jurisdictionId;
+        public Guid GetAgencyId() => actor.IsNobody ? throw NobodySignedIn.Asked() : actor.AgencyId;
+        public Guid GetUserId() => actor.IsNobody ? throw NobodySignedIn.Asked() : actor.UserId;
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 }

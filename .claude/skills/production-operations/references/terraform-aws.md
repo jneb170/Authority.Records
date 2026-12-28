@@ -438,7 +438,7 @@ before owner step A.
 - **Forwarded headers are trusted from anyone.** The image runs with `ASPNETCORE_FORWARDEDHEADERS_ENABLED`
   **[repo: `deploy/aws/docker-compose.yml`]**, which in ASP.NET Core clears the known-proxy list **[unverified]**. The
   task's security group admitting only the load balancer is therefore what makes the client address, and the
-  sign-in rate limit keyed on it **[repo: `Modules.Records.UI/Api/RecordsApi.cs`]**, trustworthy.
+  limits on wrong sign-in tries keyed on it **[repo: `Shared.Infrastructure/Identity/SignInThrottle.cs`]**, trustworthy.
 - **The load balancer's stickiness cookie** (`AWSALB`) is the balancer's, not the application's; it carries no
   identity. List it wherever cookies are listed.
 - **Data Protection warns at start that keys are not encrypted by the application.** In S3 they are encrypted by

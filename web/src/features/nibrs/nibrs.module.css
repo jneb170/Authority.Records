@@ -4,6 +4,7 @@
   margin: 0 0 var(--space-4);
   font-size: var(--font-size-200);
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .listCard {
@@ -24,6 +25,7 @@
 }
 
 .stack {
+  text-align: start;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -32,6 +34,7 @@
 
 .muted {
   color: var(--color-text-muted);
+  font-weight: 400;
   font-size: var(--font-size-200);
 }
 
@@ -179,7 +182,6 @@
 
 .fact dd {
   margin: 0;
-  font-weight: 600;
 }
 
 .actions,

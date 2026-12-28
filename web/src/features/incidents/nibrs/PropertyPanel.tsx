@@ -6,11 +6,12 @@
 // Without property.read the part is withheld and the panel says so, never that there is no property (D15). The
 // property findings stay with the others, under "NIBRS check". Also here: an offense's answer editor (D8 to D10), which
 // the offense's entry shows while the report is edited.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { SelectField } from '../../../components/fields';
 import { formatCalendarDate } from '../people';
 import type { NibrsCodeLists, NibrsOffense, NibrsProperty } from './api';
+import { useHold, type HoldReporter } from './NibrsPart';
 import {
   drugChoiceOptions,
   drugLabel,
@@ -21,6 +22,7 @@ import {
   valueText,
 } from './property';
 import styles from './nibrs.module.css';
+import { Dd } from '../../../components/Value';
 
 export interface PropertyPanelProps {
   property: NibrsProperty | null | undefined;
@@ -34,18 +36,7 @@ export interface PropertyPanelProps {
   /** Saves the drug types reported first, in order; empty follows the agency's order. Resolves false when refused, undefined when not sent. */
   setDrugPriority: (drugTypes: string[]) => Promise<boolean | undefined>;
   /** Whether a choice holds picks not saved, by a key per control: leaving asks first. Stable across renders. */
-  onDraft?: DraftReporter;
-}
-
-/** Reports whether the control `key` holds picks not saved yet. */
-export type DraftReporter = (key: string, hasInput: boolean) => void;
-
-/** Tells `onDraft` whether the picks differ from what is stored, and that they are gone when the control goes. */
-function useDraft(onDraft: DraftReporter | undefined, key: string, dirty: boolean) {
-  useEffect(() => {
-    onDraft?.(key, dirty);
-    return () => onDraft?.(key, false);
-  }, [onDraft, key, dirty]);
+  onDraft?: HoldReporter;
 }
 
 /**
@@ -109,19 +100,19 @@ export function PropertyPanel({
                   {s.stolenVehicles != null && (
                     <div className={styles.fact}>
                       <dt>Stolen vehicles (DE 18)</dt>
-                      <dd>{s.stolenVehicles}</dd>
+                      <Dd>{s.stolenVehicles}</Dd>
                     </div>
                   )}
                   {s.recoveredVehicles != null && (
                     <div className={styles.fact}>
                       <dt>Recovered vehicles (DE 19)</dt>
-                      <dd>{s.recoveredVehicles}</dd>
+                      <Dd>{s.recoveredVehicles}</Dd>
                     </div>
                   )}
                   {s.drugs.length > 0 && (
                     <div className={styles.fact}>
                       <dt>{s.lossType === '1' ? 'Drug types not seized' : 'Drugs (DE 20 to 22)'}</dt>
-                      <dd>{s.drugs.map(drugText).join('; ')}</dd>
+                      <Dd>{s.drugs.map(drugText).join('; ')}</Dd>
                     </div>
                   )}
                 </dl>
@@ -190,10 +181,10 @@ function DrugChoice({
   max: number;
   busy: boolean;
   save: (drugTypes: string[]) => Promise<boolean | undefined>;
-  onDraft?: DraftReporter | undefined;
+  onDraft?: HoldReporter | undefined;
 }) {
   const [choice, setChoice] = useState<string[]>(stored);
-  useDraft(onDraft, 'drug-priority', choice.join(',') !== stored.join(','));
+  useHold(onDraft, 'drug-priority', choice.join(',') !== stored.join(','));
   const pick = (index: number, code: string) =>
     setChoice((c) => {
       const next = c.slice(0, index);
@@ -254,7 +245,7 @@ export function OffensePropertyEditor({
   /** Sends the answer with the drug types not seized; resolves false when refused. */
   setAnswer: (propertyLoss: string | null, drugTypesNotSeized: string[] | null) => Promise<boolean | undefined>;
   /** Whether the drug types not seized hold picks not saved; leaving asks first. Stable across renders. */
-  onDraft?: DraftReporter | undefined;
+  onDraft?: HoldReporter | undefined;
 }) {
   const options = propertyAnswerOptions(offense, lists);
   const stored = offense.drugTypesNotSeized ?? [];
@@ -304,10 +295,10 @@ function DrugsNotSeized({
   lists: NibrsCodeLists;
   busy: boolean;
   save: (drugs: string[]) => Promise<boolean | undefined>;
-  onDraft?: DraftReporter | undefined;
+  onDraft?: HoldReporter | undefined;
 }) {
   const [slots, setSlots] = useState<string[]>(stored);
-  useDraft(onDraft, `not-seized-${offenseId}`, slots.filter(Boolean).join(',') !== stored.join(','));
+  useHold(onDraft, `not-seized-${offenseId}`, slots.filter(Boolean).join(',') !== stored.join(','));
   const property = lists.property;
   if (!property) return null;
   const max = property.maxDrugTypesNotSeized;

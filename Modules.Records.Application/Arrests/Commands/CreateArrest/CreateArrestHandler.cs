@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Names.Merging;
@@ -8,9 +9,9 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 
@@ -25,6 +26,7 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
     private readonly Officers.OfficersOfRecordWriter? _officers;
+    private readonly TimeProvider _time;
 
     public CreateArrestHandler(
         IApplicationDbContext dbContext,
@@ -33,8 +35,10 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
         ILocalTimeEntryPolicyProvider? entryPolicies = null,
-        Officers.OfficersOfRecordWriter? officers = null)
+        Officers.OfficersOfRecordWriter? officers = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         // Post-MVP item 1, PR 2: the creator is the new arrest's arresting officer. Hosts register it; a test that builds
         // the handler by hand without it creates an arrest with no officer named, as arrests from before were.
         _officers = officers;
@@ -109,9 +113,9 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             await NameProfileRules.EnsurePicklistItemAsync(
                 _dbContext, _tenantProvider, PicklistTypes.ArrestType, arrestTypeId, null, "arrest type", cancellationToken);
 
-        var chargeIds = request.ChargeIds?.Distinct().ToList() ?? [];
-        await ChargeAvailability.EnsureLinkableToNewRecordAsync(
-            _dbContext, jurisdictionId, agencyId, chargeIds, DateOnly.FromDateTime(arrestedAtLocal), "arrest", cancellationToken);
+        var chargeLines = request.Charges ?? request.ChargeIds?.Distinct().Select(id => new ArrestChargeInput(id)).ToList() ?? [];
+        await ArrestChargeLines.EnsureLinkableToNewArrestAsync(
+            _dbContext, jurisdictionId, agencyId, chargeLines, DateOnly.FromDateTime(arrestedAtLocal), cancellationToken);
 
         var incidentRecordNumbers = request.IncidentRecordNumbers
             .Distinct()
@@ -137,8 +141,15 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         // Not to a voided or archived incident (1.25 PR 8), checked before the number is taken.
         await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linkedIncidentIds, cancellationToken);
 
+        // Refused before a number is taken.
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
+            InvolvementOwnerTypes.Arrest, recordId: null, cancellationToken);
+
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, agencyId, InvolvementOwnerTypes.Arrest,
+            request.ArrestNum, stored: null, recordId: null, nameof(request.ArrestNum), cancellationToken);
         var arrestNum = string.IsNullOrWhiteSpace(request.ArrestNum)
-            ? await TryGenerateArrestNumAsync(cancellationToken)
+            ? await RecordNumbers.TakeNextAsync(
+                _dbContext, jurisdictionId, agencyId, InvolvementOwnerTypes.Arrest, _time.GetUtcNow().UtcDateTime, cancellationToken)
             : request.ArrestNum;
 
         var arrest = entered is { } arrestedAt
@@ -146,6 +157,9 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             : _factory.Create(jurisdictionId, agencyId, name.Id, arrestedAtLocal, arrestNum, request.PrimaryIncidentId, arrestTypeId: request.ArrestTypeId);
 
         arrest.SetLocation(request.LocationId, _modificationContext);
+
+        if (request.FromMotorVehicleStop is { } fromStop)
+            arrest.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
 
         _dbContext.Arrests.Add(arrest);
 
@@ -163,71 +177,12 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             _dbContext.IncidentArrestLinks.Add(new IncidentArrestLink(jurisdictionId, incidentId, arrest.Id, userId));
         }
 
-        foreach (var chargeId in chargeIds)
-            _dbContext.ArrestChargeLinks.Add(new ArrestChargeLink(jurisdictionId, arrest.Id, chargeId, userId));
+        ArrestChargeLines.AddToNew(_dbContext, arrest, chargeLines, userId);
 
         if (_officers is not null)
             await _officers.NameCreatorAsync(_dbContext, arrest, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return arrest.RecordNumber;
-    }
-
-    private async Task<string> TryGenerateArrestNumAsync(CancellationToken cancellationToken)
-    {
-        var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var agencyId = _tenantProvider.GetAgencyId();
-        var now = DateTime.UtcNow;
-        var year = now.Year;
-
-        var config = await _dbContext.AgencyConfigurations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.ArrestFormat, cancellationToken);
-
-        var formatTemplate = config?.Value ?? ConfigurationKeys.DefaultArrestFormat;
-
-        AgencySequenceCounter? counter = null;
-
-        const int maxRetries = 5;
-        for (int attempt = 0; attempt < maxRetries; attempt++)
-        {
-            bool isNew = false;
-
-            if (counter is null)
-            {
-                counter = await _dbContext.AgencySequenceCounters
-                    .FirstOrDefaultAsync(c =>
-                        c.JurisdictionId == jurisdictionId &&
-                        c.AgencyId == agencyId &&
-                        c.CounterKey == ConfigurationKeys.ArrestFormat &&
-                        c.Year == year, cancellationToken);
-            }
-
-            if (counter is null)
-            {
-                counter = new AgencySequenceCounter(jurisdictionId, agencyId, ConfigurationKeys.ArrestFormat, year);
-                _dbContext.AgencySequenceCounters.Add(counter);
-                isNew = true;
-            }
-
-            var seq = counter.Increment();
-
-            try
-            {
-                await _dbContext.SaveChangesAsync(cancellationToken);
-                return IncidentNumFormatter.Format(formatTemplate, year, now.Month, now.Day, seq);
-            }
-            catch (DbUpdateConcurrencyException ex) when (!isNew)
-            {
-                await ex.Entries.Single().ReloadAsync(cancellationToken);
-            }
-            catch (DbUpdateException) when (isNew)
-            {
-                _dbContext.Detach(counter);
-                counter = null;
-            }
-        }
-
-        throw new InvalidOperationException("Could not generate a unique arrest number after multiple attempts. Please try again.");
     }
 }

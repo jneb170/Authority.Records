@@ -1,5 +1,7 @@
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Profile;
@@ -8,9 +10,11 @@ using Modules.Records.Application.DTOs;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Numbering;
 using Modules.Records.Application.Charges;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -21,9 +25,11 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly EvidenceLinkHolds? _linkHolds;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
     private readonly Officers.OfficersOfRecordWriter? _officers;
+    private readonly ICurrentUserContext? _currentUser;
 
     public SaveArrestPageHandler(
         IApplicationDbContext dbContext,
@@ -31,12 +37,16 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
         ILocalTimeEntryPolicyProvider? entryPolicies = null,
-        Officers.OfficersOfRecordWriter? officers = null)
+        Officers.OfficersOfRecordWriter? officers = null,
+        EvidenceLinkHolds? linkHolds = null,
+        ICurrentUserContext? currentUser = null)
     {
+        _currentUser = currentUser;
         _officers = officers;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _linkHolds = linkHolds;
         // #134: the agency zone, read on every save (no cache), for the UTC and zone columns.
         _agencyTimeZones = agencyTimeZones;
         _entryPolicies = entryPolicies;
@@ -46,6 +56,10 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _tenantProvider.GetUserId();
+
+        // The whole list of charges takes away what it does not name, so it is only for a user who can read what is there.
+        if (request.Charges is not null && _currentUser?.HasPermission(Permissions.ChargeRead) == false)
+            throw new UnauthorizedAccessException("Changing the arrest's list of charges needs permission to look up charges.");
 
         var incidentIdsToAdd = NormalizeAdds(request.IncidentIdsToAdd, request.IncidentIdsToRemove);
         var incidentIdsToRemove = NormalizeRemoves(request.IncidentIdsToAdd, request.IncidentIdsToRemove);
@@ -57,6 +71,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             ?? throw new InvalidOperationException("Arrest not found.");
         var storedArrestTypeId = arrest.ArrestTypeId;
         var storedLocationId = arrest.LocationId;
+        var storedPrimaryIncidentId = arrest.PrimaryIncidentId;
 
         // A reader who cannot read incidents (roadmap 1.3) is shown none on the arrest, so the arrest keeps the primary
         // incident and the links it has, whatever the page sends, and asking to change the links is refused.
@@ -66,7 +81,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         // Which primary incident the arrest has after this save: kept for a reader who cannot see the one it has and
         // sends none, as the page shows them (ArrestPrimaryIncident).
-        var (primaryIncidentId, primaryChosen) =
+        var (primaryIncidentId, primaryChosen, storedPrimaryHidden) =
             await ArrestPrimaryIncident.ResolveAsync(_dbContext, arrest, request.PrimaryIncidentId, cancellationToken);
         // Unlinking touches the incident, so each must be one the user can see (roadmap 1.3), as for linking and as
         // UnlinkArrestFromIncident asks: an incident hidden by a restriction or deleted is not found, linked or not.
@@ -124,6 +139,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var entered = !RecordTimeZone.IsSameWallClock(arrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || choice is not null
             ? EnteredRecordTime.Read(arrestedAt, entryZone, choice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
             : null;
+        var numberBefore = arrest.ArrestNum;
         arrest.UpdateDetails(
             name.Id,
             arrestedAt,
@@ -135,8 +151,16 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             entered,
             timeUnknown);
 
+        var snapshot = await _dbContext.ArrestNameSnapshots
+            .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
+        // The page sends the arrestee's addresses back as it showed them, which can be without a protected person's name (roadmap 1.12).
+        var addresses = await CopiedAddressWords.SaveOfAsync(
+            _dbContext, _currentUser, snapshot is null ? null : ArrestNameSnapshotBuilder.ToDto(snapshot), cancellationToken);
+
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
-        arrest.EnsureVersion(request.ExpectedVersion, "arrest");
+        arrest.EnsureVersion(addresses.Version(arrest.ContentVersion, request.ExpectedVersion), "arrest");
+        await RecordNumbers.EnsureFreeAsync(_dbContext, jurisdictionId, arrest.AgencyId, InvolvementOwnerTypes.Arrest,
+            arrest.ArrestNum, numberBefore, arrest.Id, nameof(request.ArrestNum), cancellationToken);
 
         // What the page's pickers limit, checked once the lock is (a user who lost it is told that first). A value
         // left as it was is kept even if its choice has since been deactivated.
@@ -145,8 +169,6 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         if (request.LocationId is { } locationId && locationId != storedLocationId)
             await EnsureLocationAsync(locationId, null, jurisdictionId, "Linked location not found.", cancellationToken);
 
-        var snapshot = await _dbContext.ArrestNameSnapshots
-            .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
         var birthBefore = snapshot?.DateOfBirth;
         ArrestNameSnapshot? createdSnapshot = null;
         var linksChanged = false;
@@ -154,11 +176,13 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         // What the save keeps beside the arrest, in other tables: a change to any of it is a change to the arrest.
         var besideChanged = false;
 
-        if (request.AtTimeOfName is not null)
+        if (request.AtTimeOfName is { } sent)
         {
+            var atTimeOfName = addresses.Kept(sent);
+            addresses.EnsureNoneRefused();
             // The linked name's own values are kept only for a user who could read them: otherwise sending one would
             // tell them what the name holds (found by the access review).
-            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, canReadNames ? name : null, jurisdictionId, cancellationToken);
+            await EnsureSnapshotChoicesAsync(atTimeOfName, snapshot, canReadNames ? name : null, jurisdictionId, cancellationToken);
 
             if (snapshot is null)
             {
@@ -167,14 +191,14 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                         arrest,
                         name.Id,
                         name.RecordNumber,
-                        request.AtTimeOfName,
+                        atTimeOfName,
                         userId));
                 besideChanged = true;
             }
             else
             {
                 var before = Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot));
-                ArrestNameSnapshotBuilder.UpdateFromInput(snapshot, name.Id, name.RecordNumber, request.AtTimeOfName, userId);
+                ArrestNameSnapshotBuilder.UpdateFromInput(snapshot, name.Id, name.RecordNumber, atTimeOfName, userId);
                 besideChanged |= Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
@@ -210,6 +234,25 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             besideChanged |= snapshot is null || Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
         }
 
+        // The incidents the arrest is no longer on after this save. The primary one counts without a link too, which unlinking it leaves behind.
+        var incidentsLeft = new List<Guid>();
+        if (storedPrimaryIncidentId is { } was && was != primaryIncidentId && !incidentIdsToAdd.Contains(was)
+            && !await _dbContext.IncidentArrestLinks.AnyAsync(l => l.ArrestId == arrest.Id && l.IncidentId == was, cancellationToken))
+        {
+            if (storedPrimaryHidden)
+            {
+                // One hidden from the user is not theirs to take the arrest off, and a refusal would tell them of it, and here that it
+                // protects a victim (roadmap 1.27). So the arrest stays on it by a link, whatever the incident is, as when it has one already.
+                _dbContext.IncidentArrestLinks.Add(IncidentArrestLink.KeptOnHiddenIncident(jurisdictionId, was, arrest.Id, userId));
+                besideChanged = true;
+                linksChanged = true;
+            }
+            else
+            {
+                incidentsLeft.Add(was);
+            }
+        }
+
         if (incidentIdsToRemove.Count > 0)
         {
             var linksToRemove = await _dbContext.IncidentArrestLinks
@@ -217,7 +260,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 .ToListAsync(cancellationToken);
 
             // Not from a voided or archived incident (1.25 PR 8).
-            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+            await IncidentLinkRules.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Arrest, arrest.Id,
+                linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+            incidentsLeft.AddRange(linksToRemove.Select(l => l.IncidentId));
 
             foreach (var link in linksToRemove)
             {
@@ -228,6 +273,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             besideChanged |= linksToRemove.Count > 0;
             linksChanged |= linksToRemove.Count > 0;
         }
+
+        await ArrestPseudonyms.LeaveIncidentsAsync(_dbContext, _currentUser, arrest, incidentsLeft, cancellationToken);
 
         if (incidentIdsToAdd.Count > 0)
         {
@@ -260,60 +307,27 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             }
         }
 
-        if (chargeIdsToRemove.Count > 0)
+        // Post-MVP item 5: the whole ordered list, or the charges to add and remove. The charge picker offers the agency's
+        // own active charges in effect on the offense's date; a charge already on the arrest is kept, even one since retired.
+        var charges = ArrestChargeLines.Change.None;
+        var arrestDayMoved = arrestDayBefore != arrest.ArrestedAt.Date;
+        if (request.Charges is not null || chargeIdsToAdd.Count > 0 || chargeIdsToRemove.Count > 0 || arrestDayMoved)
         {
-            var linksToRemove = await _dbContext.ArrestChargeLinks
-                .Where(l => l.ArrestId == request.ArrestId && chargeIdsToRemove.Contains(l.ChargeId))
-                .ToListAsync(cancellationToken);
-
-            foreach (var link in linksToRemove)
+            var lines = await ArrestChargeLines.LoadAsync(_dbContext, arrest, _tenantProvider.GetAgencyId(), userId, cancellationToken);
+            if (request.Charges is not null)
             {
-                link.Unlink(userId);
+                charges = await lines.SetAsync(request.Charges, cancellationToken);
             }
-
-            _dbContext.ArrestChargeLinks.RemoveRange(linksToRemove);
-            besideChanged |= linksToRemove.Count > 0;
+            else
+            {
+                charges = await lines.AddAndRemoveAsync(chargeIdsToAdd, chargeIdsToRemove, cancellationToken);
+                if (arrestDayMoved)
+                    lines.EnsureOffensesNotAfterArrest();
+            }
+            besideChanged |= charges.Any;
         }
 
-        if (chargeIdsToAdd.Count > 0)
-        {
-            // The agency's own catalog only (roadmap 1.3, D32): another agency's charge counts as not found.
-            var chargeAgencyId = _tenantProvider.GetAgencyId();
-            var charges = await _dbContext.Charges
-                .Where(c => chargeIdsToAdd.Contains(c.Id) && c.AgencyId == chargeAgencyId)
-                .ToListAsync(cancellationToken);
-
-            if (charges.Count != chargeIdsToAdd.Count)
-                throw new InvalidOperationException("One or more charges were not found.");
-
-            var existingChargeIds = await _dbContext.ArrestChargeLinks
-                .Where(l => l.ArrestId == request.ArrestId && chargeIdsToAdd.Contains(l.ChargeId))
-                .Select(l => l.ChargeId)
-                .ToListAsync(cancellationToken);
-
-            // Re-sending a charge that is already linked is a no-op, even one since retired; only a new link must be
-            // to an active charge that follows the agency's state, from the agency's own catalog (the one the page's
-            // charge search offers, D32).
-            var newCharges = charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList();
-            if (newCharges.Any(c => c.AgencyId != _tenantProvider.GetAgencyId()))
-                throw new InvalidOperationException("One or more charges were not found.");
-            if (newCharges.Any(c => !c.IsActive))
-                throw new InvalidOperationException("Only active charges can be linked.");
-
-            await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
-            // In effect on the arrest's date, as the page's charge picker offers them (and as the create checks).
-            await ChargeAvailability.EnsureInEffectAsync(
-                _dbContext, _tenantProvider.GetAgencyId(), newCharges, DateOnly.FromDateTime(arrest.ArrestedAt), "arrest", cancellationToken);
-
-            foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
-            {
-                _dbContext.ArrestChargeLinks.Add(
-                    new ArrestChargeLink(jurisdictionId, request.ArrestId, chargeId, userId));
-                besideChanged = true;
-            }
-        }
-
-        await nibrsRefill.ApplyAsync(_dbContext, arrest, _modificationContext, cancellationToken, chargeIdsToAdd, chargeIdsToRemove);
+        await nibrsRefill.ApplyAsync(_dbContext, arrest, _modificationContext, cancellationToken, charges.Added, charges.Removed);
 
         // Post-MVP item 1, PR 2: the officers of record, under the same lock and version as the rest of the page.
         if (request.Officers is { } officers)
@@ -321,17 +335,24 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             if (_officers is null)
                 throw new InvalidOperationException("Naming officers of record needs the officers service.");
             // What the juvenile rule reads (the arrest's day, its arrestee, the copy's date of birth, the linked reports'
-            // occurrences) can make the arrest Juvenile once saved, so the officers are checked as if it might be. A copy
+            // occurrences, the charges' offense dates) can make the arrest Juvenile once saved, so the officers are checked as if it might be. A copy
             // made now of the same arrestee adds a date of birth only when it differs from the name's, which the rule reads
             // already (an arrest with no copy yet, saved with officers alone, is not refused for it: round 2 review). Asked
             // only for a user who may read the name, so the answer tells no one else what the name's date of birth is.
             var copiedBirthChanged = createdSnapshot is { DateOfBirth: { } copied }
                 ? !canReadNames || copied != name.DateOfBirth
                 : birthBefore != snapshot?.DateOfBirth;
-            var juvenileFactsChanged = arrestDayBefore != arrest.ArrestedAt.Date || nameChanged || linksChanged
-                                       || copiedBirthChanged;
+            // Another primary incident counts though its link is there already: this save may keep the arrest on a hidden one by a new link,
+            // and a refusal for that alone would tell of it.
+            var juvenileFactsChanged = arrestDayMoved || nameChanged || linksChanged || primaryChosen
+                                       || charges.EarliestOffenseMoved || copiedBirthChanged;
             await _officers.SetAsync(_dbContext, arrest, officers, cancellationToken, mayBecomeJuvenile: juvenileFactsChanged);
         }
+
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, arrest.AgencyId, request.FromMotorVehicleStop, arrest.FromMotorVehicleStop,
+            InvolvementOwnerTypes.Arrest, arrest.Id, cancellationToken);
+        if (request.FromMotorVehicleStop is { } fromStop)
+            arrest.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
 
         // The snapshot and the incident and charge links are saved with the arrest, in their own tables: a change to
         // them is a change to the arrest (a link-only save changes no column of the arrest's row). A save that
@@ -358,6 +379,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         {
             (PicklistTypes.Sex, input.SexId, Kept(input.SexId, stored?.SexId, name?.SexId), "sex"),
             (PicklistTypes.Race, input.RaceId, Kept(input.RaceId, stored?.RaceId, name?.RaceId), "race"),
+            (PicklistTypes.Ethnicity, input.EthnicityId, Kept(input.EthnicityId, stored?.EthnicityId, name?.EthnicityId), "ethnicity"),
             (PicklistTypes.HairColor, input.HairColorId, Kept(input.HairColorId, stored?.HairColorId, name?.HairColorId), "hair color"),
             (PicklistTypes.EyeColor, input.EyeColorId, Kept(input.EyeColorId, stored?.EyeColorId, name?.EyeColorId), "eye color"),
             (PicklistTypes.Suffix, input.SuffixId, Kept(input.SuffixId, stored?.SuffixId, name?.SuffixId), "suffix"),

@@ -9,11 +9,16 @@ type Described = {
   model?: string | null;
 };
 
+/** NCIC's note to whoever looks a make up, "FORD (ALSO SEE ENGLISH FRENCH GERMAN AND ITALIAN FORD)", is not part of its name. */
+const makeName = (label: string) => label.replace(/\s*\((?:also )?see [^)]*\)$/i, '');
+
 /** "2019 Toyota Camry", "Toyota", or "Vehicle" when nothing describes it. */
 export function vehicleTitle(v: Described): string {
-  const parts = [v.modelYear ? String(v.modelYear) : '', v.makeLabel || v.makeCode || '', v.model || ''].filter(
-    Boolean,
-  );
+  const parts = [
+    v.modelYear ? String(v.modelYear) : '',
+    makeName(v.makeLabel || v.makeCode || ''),
+    v.model || '',
+  ].filter(Boolean);
   return parts.length > 0 ? parts.join(' ') : 'Vehicle';
 }
 
@@ -86,6 +91,14 @@ export function calendarDate(value: string | null | undefined): string {
   return value ? value.slice(0, 10) : '';
 }
 
+/** Current first, then ended (latest first), then removed. */
+export function byHistory<T extends { isRemoved: boolean; isCurrent: boolean; fromDate?: string | null }>(
+  items: readonly T[],
+) {
+  const rank = (i: T) => (i.isRemoved ? 2 : i.isCurrent ? 0 : 1);
+  return [...items].sort((a, b) => rank(a) - rank(b) || (b.fromDate ?? '').localeCompare(a.fromDate ?? ''));
+}
+
 /** Today in a time zone, as YYYY-MM-DD: the agency's date, which the server checks dates against. */
 export function todayIn(timeZone: string, now: number = Date.now()): string {
   // en-CA formats as YYYY-MM-DD.
@@ -100,40 +113,6 @@ export function dateRange(from?: string | null, to?: string | null): string | un
   if (f) return `From ${f}`;
   if (t) return `Until ${t}`;
   return undefined;
-}
-
-/** An entry's owner record on a report, as the vehicle's reports list says it: "Incident 26-004583", "Arrest 1042". */
-export function reportLabel(r: { ownerType: string; ownerNumber?: string | null; ownerRecordNumber?: number | null }) {
-  const number = r.ownerNumber || (r.ownerRecordNumber != null ? String(r.ownerRecordNumber) : '');
-  return number ? `${r.ownerType} ${number}` : r.ownerType;
-}
-
-const reportTypePlurals: Record<string, string> = { Incident: 'incidents', Arrest: 'arrests', Citation: 'citations' };
-/** Each report type's module (`ModuleCatalog` key), which the agency may switch off. */
-const reportTypeModules: Record<string, string> = { Incident: 'incidents', Arrest: 'arrests', Citation: 'citations' };
-
-function typeList(types: readonly string[]): string {
-  const names = types.map((t) => reportTypePlurals[t] ?? t.toLowerCase());
-  const last = names.pop() ?? '';
-  const list = names.length === 0 ? last : `${names.join(', ')} and ${last}`;
-  return `${list.charAt(0).toUpperCase()}${list.slice(1)}`;
-}
-
-/**
- * The report types the server withheld from a vehicle's reports, said as their cause: the agency switched the module
- * off, or the user's roles do not read them (#515). Undefined when nothing is withheld.
- */
-export function withheldReportsText(
-  types: readonly string[],
-  switchedOffModules: readonly string[] = [],
-): string | undefined {
-  const off = types.filter((t) => switchedOffModules.includes(reportTypeModules[t] ?? ''));
-  const roles = types.filter((t) => !off.includes(t));
-  const sentences = [
-    roles.length > 0 ? `${typeList(roles)} are withheld: your roles cannot read them.` : '',
-    off.length > 0 ? `${typeList(off)} are switched off for this agency.` : '',
-  ].filter(Boolean);
-  return sentences.length > 0 ? sentences.join(' ') : undefined;
 }
 
 /** "Stolen, Arlington PD; Towed, Fort Worth PD" (D7): only the status and the agency, never a date or a report. */

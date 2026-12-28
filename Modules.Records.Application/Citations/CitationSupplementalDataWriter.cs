@@ -13,6 +13,16 @@ namespace Modules.Records.Application.Citations;
 /// </summary>
 internal static class CitationSupplementalDataWriter
 {
+    /// <summary>
+    /// The officer's name record number to save. A reader who cannot read names is not shown it (<c>CitationDtoMapper</c>;
+    /// roadmap 1.3, D41), so none sent with the name record the citation already has keeps the number stored.
+    /// </summary>
+    public static long? OfficerRecordNumber(
+        IApplicationDbContext dbContext, CitationOfficerProfileInput sent, Guid? storedNameId, long? storedNumber) =>
+        sent is { SourceNameRecordNumber: null, SourceNameId: { } nameId } && nameId == storedNameId && !dbContext.Access.CanReadNames
+            ? storedNumber
+            : sent.SourceNameRecordNumber;
+
     public static async Task<bool> ApplyOfficerProfileAsync(
         IApplicationDbContext dbContext,
         Citation citation,
@@ -49,7 +59,7 @@ internal static class CitationSupplementalDataWriter
         var before = (existing.SourceNameId, existing.SourceNameRecordNumber, existing.OfficerName, existing.Title, existing.BadgeOrIdentifier, existing.UnitNumber);
         existing.UpdateDetails(
             input.SourceNameId,
-            input.SourceNameRecordNumber,
+            OfficerRecordNumber(dbContext, input, existing.SourceNameId, existing.SourceNameRecordNumber),
             input.OfficerName,
             input.Title,
             input.BadgeOrIdentifier,

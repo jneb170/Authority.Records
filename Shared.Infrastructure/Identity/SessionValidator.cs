@@ -30,6 +30,17 @@ public sealed record SessionCheck(SessionStatus Status, SessionState? Session = 
     public static readonly SessionCheck Anonymous = new(SessionStatus.Anonymous);
     public static readonly SessionCheck Refused = new(SessionStatus.Refused);
 
+    /// <summary>
+    /// Refused, and the browser that sent the cookie has the cookie of the session that took its place by now: a demo visitor changed
+    /// role (<see cref="SessionEndReasons.DemoRoleChanged"/>) while the request was on its way. An answer that deletes the cookie
+    /// would delete that one, and sign the visitor out.
+    /// </summary>
+    public bool CookieIsAnothers { get; private init; }
+
+    /// <summary>The refusal of <paramref name="session"/>, which has ended.</summary>
+    internal static SessionCheck RefusedEnded(SessionState session) =>
+        session.EndReason == SessionEndReasons.DemoRoleChanged ? Refused with { CookieIsAnothers = true } : Refused;
+
     /// <summary>When the session locks, or locked, by its last activity (D5).</summary>
     public DateTime? LockAtUtc => Session is { } session ? session.LastActivityUtc + IdleLock : null;
 }
@@ -95,9 +106,9 @@ public sealed class SessionValidator(
         }
 
         if (session.Ended)
-            return SessionCheck.Refused;
+            return SessionCheck.RefusedEnded(session);
 
-        var limit = await limits.AbsoluteLimitAsync(session.AgencyIds, cancellationToken);
+        var limit = await limits.AbsoluteLimitAsync(session.LimitedBy, cancellationToken);
         if (time.GetUtcNow().UtcDateTime >= session.SignedInUtc + limit)
         {
             // Not the request's token: a client that goes away does not leave the session ended without its row.
@@ -109,7 +120,7 @@ public sealed class SessionValidator(
             return SessionCheck.Refused;
         }
 
-        var idle = await limits.IdleLockAsync(session.AgencyIds, cancellationToken);
+        var idle = await limits.IdleLockAsync(session.LimitedBy, cancellationToken);
         return await DecideLockAsync(session, idle, step);
     }
 
@@ -149,7 +160,7 @@ public sealed class SessionValidator(
                 // (locked by another call, unlocked, or ended). The row as it is now decides.
                 var latest = await sessions.ReadAsync(current.Id, CancellationToken.None);
                 if (latest is null || latest.Ended)
-                    return SessionCheck.Refused;
+                    return latest is null ? SessionCheck.Refused : SessionCheck.RefusedEnded(latest);
                 return latest.LockedUtc is null && now < latest.LastActivityUtc + idle
                     ? new SessionCheck(SessionStatus.Open, latest, idle)
                     : new SessionCheck(SessionStatus.Locked, latest, idle);
@@ -157,7 +168,7 @@ public sealed class SessionValidator(
 
             var reread = await sessions.ReadAsync(current.Id, CancellationToken.None);
             if (reread is null || reread.Ended)
-                return SessionCheck.Refused;
+                return reread is null ? SessionCheck.Refused : SessionCheck.RefusedEnded(reread);
             current = reread;
         }
     }

@@ -2,9 +2,11 @@
 @attribute [Authorize(Policy = Permissions.AdminConfig)]
 @inject ISender Mediator
 @inject IGoogleMapsConfigService GoogleMapsConfig
+@inject ICurrentUserContext CurrentUser
 @using MediatR
 @using Microsoft.AspNetCore.Authorization
 @using Modules.Records.Application.Configurations.Commands.UpdateJurisdictionGoogleMapsApiKey
+@using Modules.Records.Domain.Abstractions
 @using Modules.Records.UI.Services
 
 <AppPageTitle Title="Location Settings" />
@@ -12,7 +14,7 @@
 <div class="page-header">
     <div>
         <h2 class="page-header-title"><i class="bi bi-geo-alt-fill"></i> Location Settings</h2>
-        <div class="page-header-sub">Configure Google Maps integration for this jurisdiction. The API key is shared across all agencies.</div>
+        <div class="page-header-sub">Google Maps for the whole region: every agency's maps use the same API key.</div>
     </div>
 </div>
 
@@ -31,6 +33,20 @@
 @if (_loading)
 {
     <LoadingSpinner />
+}
+else if (!_mayChange)
+{
+    <div class="card mb-4">
+        <div class="card-header"><strong>Google Maps API Key</strong></div>
+        <div class="card-body">
+            <p class="mb-2">
+                @(string.IsNullOrWhiteSpace(_savedKey)
+                    ? "No key is configured, so the Google Maps features are off."
+                    : "A key is configured, so the Google Maps features are on.")
+            </p>
+            <p class="small mb-0"><i class="bi bi-info-circle me-1" aria-hidden="true"></i>Every agency of the region uses this key, so only a region administrator can change it. If yours has none, whoever set up the system adds one under Jurisdiction Admins.</p>
+        </div>
+    </div>
 }
 else
 {
@@ -112,7 +128,10 @@ else
             </button>
         </div>
     </div>
+}
 
+@if (!_loading)
+{
     <div class="card">
         <div class="card-header"><strong><i class="bi bi-info-circle me-1"></i>Map Starting Point</strong></div>
         <div class="card-body small text-muted">
@@ -130,6 +149,7 @@ else
 
 @code {
     private bool _loading = true;
+    private bool _mayChange;
     private bool _saving;
     private bool _success;
     private string? _error;
@@ -149,6 +169,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _mayChange = CurrentUser.HasPermission(Permissions.JurisdictionSettings);
         await LoadAsync();
     }
 
@@ -199,7 +220,7 @@ else
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = UiErrors.Describe(ex);
         }
         finally
         {

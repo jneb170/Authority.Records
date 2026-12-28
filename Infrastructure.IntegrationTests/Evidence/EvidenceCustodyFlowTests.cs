@@ -28,7 +28,7 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// reclassification with its values, missing and found, corrections, notes. What each scope and restriction sees is
 /// <see cref="EvidenceVisibilityTests"/>'s. Each test has a database of its own.
 /// </summary>
-public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
+public sealed partial class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
 {
     private readonly TestCustodyKeys _keys = new();
     private readonly Dictionary<Guid, AgencyUserDto> _users = new();
@@ -67,7 +67,7 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
 
     protected override void ConfigureServices(IServiceCollection services)
     {
-        services.AddSingleton(_keys.Ring);
+        _keys.AddTo(services);
         services.AddSingleton<IUserDirectory>(new Directory(_users));
     }
 
@@ -589,6 +589,11 @@ public sealed class EvidenceCustodyFlowTests : MasterIndexHarness, IDisposable
         var stolen = Intake(recoveredOn, recovered, locations["MAIN-DROP"]);
         Assert.Equal("evidence.pawnshop", (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(stolen, Investigator))).Code);
         Assert.True((await ItemOfAsync((await TakeInAsync(stolen with { IsFromPawnshop = true }, Investigator)).Id)).IsFromPawnshop);
+        // So does one it only recovered: it was stolen too, from a victim whose report another agency has.
+        var (onlyRecoveredOn, onlyRecovered) = await IncidentItemAsync(roleValue: NibrsCodes.LossRecovered);
+        var theirs = Intake(onlyRecoveredOn, onlyRecovered, locations["MAIN-DROP"]);
+        Assert.Equal("evidence.pawnshop", (await Assert.ThrowsAsync<DomainException>(() => TakeInAsync(theirs, Investigator))).Code);
+        Assert.False((await ItemOfAsync((await TakeInAsync(theirs with { IsFromPawnshop = false }, Investigator)).Id)).IsFromPawnshop);
 
         // Another state records neither: both are refused, and a firearm goes in without a basis.
         await SetAsync(ConfigurationKeys.AgencyState, "OK");

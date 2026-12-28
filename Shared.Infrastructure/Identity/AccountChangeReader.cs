@@ -20,12 +20,17 @@ public static class AccountActions
     public const string PasswordChangeFailed = "PasswordChangeFailed";
     public const string RoleGranted = "RoleGranted";
     public const string RoleRevoked = "RoleRevoked";
+    /// <summary>A dated role's last day set nearer (roadmap 1.3R, R11); one given is a <see cref="RoleGranted"/>, one stopped a <see cref="RoleRevoked"/>.</summary>
+    public const string RoleEnded = "RoleEnded";
     public const string RoleChanged = "RoleChanged";
     public const string ClaimChanged = "ClaimChanged";
     public const string AuthenticatorChanged = "AuthenticatorChanged";
     public const string AgencyMembershipChanged = "AgencyMembershipChanged";
+    /// <summary>Somebody marked an agency's own personnel or not, or no longer (roadmap 1.3R, R27).</summary>
+    public const string AffiliationChanged = "AffiliationChanged";
     public const string AgencyChanged = "AgencyChanged";
     public const string JurisdictionChanged = "JurisdictionChanged";
+    public const string InstallationNoticeChanged = "InstallationNoticeChanged";
 }
 
 /// <summary>
@@ -56,7 +61,8 @@ public static class AccountActions
 /// after the change, so a membership removed in the same save still tells the agency it left. An account that is Super
 /// before and after belongs to no agency and is written once with neither, as its sign-ins are. A row about an agency
 /// goes to that agency, a row about a jurisdiction to each of its agencies, and a row about a role definition, or about
-/// anything with no agency, once with neither.
+/// anything with no agency, once with neither. A role given for dates (roadmap 1.3R PR 5b) goes to the agency it is given in alone, as
+/// does what an agency says of a person (PR 5c).
 /// </para>
 /// </remarks>
 internal sealed class AccountChangeReader(
@@ -70,12 +76,25 @@ internal sealed class AccountChangeReader(
     internal const string AuthenticatorKeyToken = "AuthenticatorKey";
     internal const string RecoveryCodesToken = "RecoveryCodes";
 
-    /// <summary>Columns that every save moves, or that repeat another column: never a change of their own.</summary>
-    private static readonly HashSet<string> Noise = ["ConcurrencyStamp", "NormalizedUserName", "NormalizedEmail", "NormalizedName"];
+    /// <summary>
+    /// Columns that every save moves, that repeat another column, or that no save writes (roadmap 1.5: the last authenticator
+    /// code used, which the sign-in rows describe, and when the password was last compared with the banned list): never a
+    /// change of their own, and in no row.
+    /// </summary>
+    private static readonly HashSet<string> Noise =
+    [
+        "ConcurrencyStamp", "NormalizedUserName", "NormalizedEmail", "NormalizedName", nameof(ApplicationUser.LastAuthenticatorStep),
+        nameof(ApplicationUser.PasswordListCheckedUtc), nameof(ApplicationUser.PasswordListVersion),
+    ];
 
-    /// <summary>What a sign-in writes to the account itself, which its sign-in rows already record.</summary>
-    internal static readonly IReadOnlySet<string> SignInColumns =
-        new HashSet<string> { "AccessFailedCount", "LockoutEnd", "SecurityStamp", "ConcurrencyStamp", "PasswordHash" };
+    /// <summary>
+    /// What a sign-in writes to the account itself, which its sign-in rows already record. <c>PasswordChangedUtc</c> among them: a
+    /// sign-in sets it only where it was empty, to its own time, for the password's age to count from.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> SignInColumns = new HashSet<string>
+    {
+        "AccessFailedCount", "LockoutEnd", "SecurityStamp", "ConcurrencyStamp", "PasswordHash", nameof(ApplicationUser.PasswordChangedUtc),
+    };
 
     /// <summary>Named, never written.</summary>
     private static readonly HashSet<string> Secrets = ["PasswordHash", "SecurityStamp"];
@@ -109,8 +128,15 @@ internal sealed class AccountChangeReader(
             // The audit trail's own keys and chain heads (roadmap 1.4 PR 5) are not accounts: the integrity services
             // record what they do as Integrity rows, and a row for each head they move would never stop.
             .Where(e => e.Entity is not Audit.Integrity.IAuditIntegrityRecord)
+            // Nor is the field key ring (roadmap 1.6 D13 (c), 1G.0 PR 2): its keys are made by the server, never by a person,
+            // and each is named in the application log when it is made, rotated or replaced.
+            .Where(e => e.Entity is not Security.FieldKey)
             // A signed-in session (roadmap 1.5) is not an account change: the sign-in rows describe it.
             .Where(e => e.Entity is not UserSession)
+            // Nor is a court order's journal (roadmap 1.20, D29): an audit row would keep, beside it, that rows went and when (D25).
+            .Where(e => e.Entity is not CourtOrderRegister.CourtOrderJournalEntry)
+            // Nor is a visit to the demo (roadmap 0.1): its visitor's address must reach nobody who reads the demo agency's log.
+            .Where(e => e.Entity is not DemoVisits.RecordedDemoVisit)
             .ToList());
         if (entries.Count == 0)
             return [];
@@ -124,6 +150,8 @@ internal sealed class AccountChangeReader(
         var agencies = await AgenciesAsync(entries.Select(e => e.Entity switch
         {
             ApplicationUserAgency m => (Guid?)m.AgencyId,
+            RoleAssignment a => a.AgencyId,
+            UserAgencyAttributes a => a.AgencyId,
             _ => null,
         }).OfType<Guid>(), cancellationToken);
 
@@ -133,7 +161,10 @@ internal sealed class AccountChangeReader(
                 changes.Add(change);
         }
 
-        var usersWithOtherChanges = changes.Where(c => c.Target == TargetKind.User).Select(c => c.TargetId!).ToHashSet(StringComparer.Ordinal);
+        // A role assigned for dates says who by its subjects, not its target: it goes to one agency only.
+        var usersWithOtherChanges = changes.Where(c => c.Target == TargetKind.User).Select(c => c.TargetId!)
+            .Concat(entries.Select(e => e.Entity).OfType<RoleAssignment>().Select(a => a.UserId))
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var entry in entries.Where(e => e.Entity is ApplicationUser))
             changes.AddRange(await DescribeUserAsync(entry, signingIn, usersWithOtherChanges, cancellationToken));
 
@@ -291,11 +322,14 @@ internal sealed class AccountChangeReader(
             && names.All(n => n is nameof(ApplicationUser.PasswordChangeRequired) or nameof(ApplicationUser.TemporaryPasswordExpiresUtc)
                 or nameof(ApplicationUser.PasswordChangedUtc)))
         {
-            return forced.To is string reason && reason.Length > 0
-                ? $"A new password is required at the next sign-in ({reason})."
-                : withNewPassword
-                    ? "The required password change is done."
-                    : "The required password change was cleared without a new password.";
+            return forced.To switch
+            {
+                PasswordChangeReasons.Listed => "A new password is required: a sign-in found the password on the list of common or leaked ones (Listed).",
+                PasswordChangeReasons.Expired => "A new password is required: a sign-in found the password older than the agency allows (Expired).",
+                string { Length: > 0 } reason => $"A new password is required at the next sign-in ({reason}).",
+                _ when withNewPassword => "The required password change is done.",
+                _ => "The required password change was cleared without a new password.",
+            };
         }
 
         if (names is [nameof(ApplicationUser.TemporaryPasswordExpiresUtc)])
@@ -373,6 +407,12 @@ internal sealed class AccountChangeReader(
                     AlsoTell: [membership.AgencyId]);
             }
 
+            case RoleAssignment assignment:
+                return Describe(entry, assignment, agencies);
+
+            case UserAgencyAttributes attributes:
+                return Describe(entry, attributes, agencies);
+
             case Agency agency:
                 return await DescribeRecordAsync(entry, AccountActions.AgencyChanged, $"Agency {Text(agency.Code)}",
                     AuditSubject.ById(AuditSubjects.Agency, agency.Id), TargetKind.Agency, agency.Id.ToString(), cancellationToken);
@@ -380,6 +420,11 @@ internal sealed class AccountChangeReader(
             case Jurisdiction jurisdiction:
                 return await DescribeRecordAsync(entry, AccountActions.JurisdictionChanged, $"Jurisdiction {Text(jurisdiction.Code)}",
                     AuditSubject.ById(AuditSubjects.Jurisdiction, jurisdiction.Id), TargetKind.Jurisdiction, jurisdiction.Id.ToString(), cancellationToken);
+
+            // For every agency, so its row is no one agency's: Super's log holds it.
+            case InstallationNotice:
+                return await DescribeRecordAsync(entry, AccountActions.InstallationNoticeChanged, "Installation notice", subject: null,
+                    TargetKind.None, null, cancellationToken);
 
             case IdentityRole role:
                 return await DescribeRecordAsync(entry, AccountActions.RoleChanged, $"Role {role.Name}", subject: null,
@@ -394,6 +439,70 @@ internal sealed class AccountChangeReader(
                 // Fails closed: a table added to the accounts model later is recorded by name until it is described.
                 return new Change(AccountActions.AccountChanged, $"{entry.Metadata.ClrType.Name} {verb}.", [], TargetKind.None, null, "{}");
         }
+    }
+
+    /// <summary>
+    /// A role given for dates, its last day set nearer, or stopped (roadmap 1.3R, R24): the role by its key and the agency's name
+    /// for it, the dates, and the restricted access the request confirmed. For the assignment's own agency only: what somebody
+    /// holds in one agency is not another's to read.
+    /// </summary>
+    private Change Describe(EntityEntry entry, RoleAssignment assignment, IReadOnlyDictionary<Guid, (string Code, Guid JurisdictionId)> agencies)
+    {
+        var role = assignment.Note?.RoleName is { Length: > 0 } name && name != assignment.RoleKey
+            ? $"{assignment.RoleKey} (\"{Text(name)}\")"
+            : assignment.RoleKey;
+        var days = assignment.EndsOn is { } last
+            ? $"from {assignment.StartsOn:yyyy-MM-dd} to {last:yyyy-MM-dd}"
+            : $"from {assignment.StartsOn:yyyy-MM-dd}, with no last day";
+        var confirmed = assignment.Note?.Confirmed is { Count: > 0 } access ? $" Confirmed: {string.Join(", ", access)}." : "";
+        var code = agencies.TryGetValue(assignment.AgencyId, out var agency) ? Text(agency.Code) : assignment.AgencyId.ToString();
+        bool Set(string column) => entry.Property(column) is { IsModified: true, CurrentValue: not null };
+        var (action, message) = entry.State switch
+        {
+            EntityState.Added => (AccountActions.RoleGranted, $"Role {role} given in agency {code} {days}.{confirmed}"),
+            // Nothing deletes one: should anything, the row says so.
+            EntityState.Deleted => (AccountActions.RoleRevoked, $"Role {role} in agency {code}: its assignment {days} was deleted."),
+            _ when Set(nameof(RoleAssignment.CancelledAtUtc)) =>
+                (AccountActions.RoleRevoked, $"Role {role} in agency {code}, {days}, cancelled."),
+            _ when Set(nameof(RoleAssignment.RevokedAtUtc)) =>
+                (AccountActions.RoleRevoked, $"Role {role} in agency {code} revoked, from {assignment.StartsOn:yyyy-MM-dd}."),
+            _ => (AccountActions.RoleEnded, $"Role {role} in agency {code} now ends {assignment.EndsOn:yyyy-MM-dd}."),
+        };
+        return new Change(action, message, [UserSubject(assignment.UserId), AuditSubject.ById(AuditSubjects.Agency, assignment.AgencyId)],
+            TargetKind.None, null,
+            Serialize([
+                ("AssignmentId", assignment.Id), ("AgencyId", assignment.AgencyId), ("Role", assignment.RoleKey),
+                ("StartsOn", assignment.StartsOn), ("EndsOn", assignment.EndsOn),
+                ("EndedBefore", entry.State == EntityState.Modified ? entry.Property(nameof(RoleAssignment.EndsOn)).OriginalValue : null),
+                ("Confirmed", assignment.Note?.Confirmed),
+            ]),
+            AlsoTell: [assignment.AgencyId]);
+    }
+
+    /// <summary>
+    /// Somebody marked agency or non-agency personnel, or no longer marked (roadmap 1.3R, R27), with what they were marked before. For
+    /// that agency only: what it says of its people is not another's to read.
+    /// </summary>
+    private Change? Describe(EntityEntry entry, UserAgencyAttributes attributes, IReadOnlyDictionary<Guid, (string Code, Guid JurisdictionId)> agencies)
+    {
+        static string Words(UserAffiliation affiliation) => affiliation == UserAffiliation.Agency ? "agency personnel" : "non-agency personnel";
+
+        var code = agencies.TryGetValue(attributes.AgencyId, out var agency) ? Text(agency.Code) : attributes.AgencyId.ToString();
+        UserAffiliation? from = entry.State == EntityState.Added
+            ? null
+            : (UserAffiliation)entry.Property(nameof(UserAgencyAttributes.Affiliation)).OriginalValue!;
+        UserAffiliation? to = entry.State == EntityState.Deleted ? null : attributes.Affiliation;
+        if (from == to)
+            return null;
+        var was = from is { } before ? $" (was {Words(before)})" : "";
+        return new Change(AccountActions.AffiliationChanged,
+            to is { } now
+                ? $"Marked as {Words(now)} in agency {code}{was}."
+                : $"No longer marked as agency or non-agency personnel in agency {code}{was}.",
+            [UserSubject(attributes.UserId), AuditSubject.ById(AuditSubjects.Agency, attributes.AgencyId)],
+            TargetKind.None, null,
+            Serialize([("AgencyId", attributes.AgencyId), ("From", from), ("To", to)]),
+            AlsoTell: [attributes.AgencyId]);
     }
 
     /// <summary>An agency, a jurisdiction or a role definition: created, deleted, or which of its columns changed.</summary>

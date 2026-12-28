@@ -126,8 +126,13 @@ public sealed class GetWarrantHandlers :
     IRequestHandler<GetWarrantByRecordNumberQuery, WarrantDto?>
 {
     private readonly IApplicationDbContext _db;
+    private readonly ICurrentUserContext _user;
 
-    public GetWarrantHandlers(IApplicationDbContext db) => _db = db;
+    public GetWarrantHandlers(IApplicationDbContext db, ICurrentUserContext user)
+    {
+        _db = db;
+        _user = user;
+    }
 
     public Task<WarrantDto?> Handle(GetWarrantByIdQuery request, CancellationToken cancellationToken) =>
         ReadAsync(w => w.Id == request.WarrantId, cancellationToken);
@@ -144,7 +149,7 @@ public sealed class GetWarrantHandlers :
             return null;
 
         var agency = await WarrantAgency.ReadAsync(_db, warrant.AgencyId, cancellationToken);
-        var presenter = await WarrantPresenter.LoadAsync(_db, agency, [warrant], DateTime.UtcNow, cancellationToken);
+        var presenter = await WarrantPresenter.LoadAsync(_db, agency, [warrant], DateTime.UtcNow, _user, cancellationToken);
         return presenter.ToDto(warrant, await WarrantRules.AdvisoriesAsync(_db, warrant, cancellationToken));
     }
 }
@@ -258,7 +263,7 @@ public sealed class GetWarrantsPageHandler : IRequestHandler<GetWarrantsPageQuer
         };
 
         var (rows, totalCount, page) = await ordered.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
-        var presenter = await WarrantPresenter.LoadAsync(_db, agency, rows, DateTime.UtcNow, cancellationToken, withLinks: false);
+        var presenter = await WarrantPresenter.LoadAsync(_db, agency, rows, DateTime.UtcNow, reader: null, cancellationToken, withLinks: false);
         return new PagedResult<WarrantListItemDto>(rows.Select(presenter.ToListItem).ToList(), totalCount, page, request.PageSize);
     }
 }
@@ -303,7 +308,7 @@ public sealed class GetWarrantsServedByArrestHandler : IRequestHandler<GetWarran
         if (warrants.Count == 0)
             return [];
         var agency = await WarrantAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
-        var presenter = await WarrantPresenter.LoadAsync(_db, agency, warrants, DateTime.UtcNow, cancellationToken, withLinks: false);
+        var presenter = await WarrantPresenter.LoadAsync(_db, agency, warrants, DateTime.UtcNow, reader: null, cancellationToken, withLinks: false);
         return warrants.Select(presenter.ToListItem).ToList();
     }
 }
@@ -349,7 +354,7 @@ public sealed class GetWarrantsForNameHandlers :
         if (warrants.Count == 0 && restricted.Count == 0 && pastD15.Count == 0)
             return await NameExistsAsync(request.NameId, cancellationToken) ? [] : null;
 
-        var presenter = await WarrantPresenter.LoadAsync(_db, agency, warrants, DateTime.UtcNow, cancellationToken, withLinks: false);
+        var presenter = await WarrantPresenter.LoadAsync(_db, agency, warrants, DateTime.UtcNow, _user, cancellationToken, withLinks: false);
         // D21: one restricted item stands for every sealed warrant behind it, so the answer gives no count of them.
         var sealedIds = restricted.Select(r => r.Id).Concat(pastD15.Select(w => w.Id)).Distinct().Order().ToList();
         WarrantOnNameDto[] notice = sealedIds.Count == 0 ? [] : [WarrantPresenter.Restricted(sealedIds[0])];

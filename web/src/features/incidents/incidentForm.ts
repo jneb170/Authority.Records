@@ -152,7 +152,7 @@ export function occurredOnIso(values: IncidentFormValues, zone: string, modes: T
  * The form's value for a stored instant: the wall time in the zone and, for a time in a repeated hour, which of the two
  * it is, so opening and saving a record never moves it.
  */
-function localValue(stored: string | null | undefined, zone: string): { local: string; choice: Choice } {
+export function localValue(stored: string | null | undefined, zone: string): { local: string; choice: Choice } {
   if (!stored) return { local: '', choice: undefined };
   const instant = utcInstant(stored);
   const local = toLocalInput(instant, zone);

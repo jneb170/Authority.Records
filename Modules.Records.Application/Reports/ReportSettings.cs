@@ -41,6 +41,13 @@ public sealed record ReportSettings(
     /// <summary>The agency's time zone: the calendar a run's dates and "today" are read in (D3).</summary>
     public TimeZoneInfo TimeZone { get; init; } = AgencyTimeZone.FromConfigValue(null);
 
+    /// <summary>The agency's date at <paramref name="nowUtc"/>.</summary>
+    public DateOnly Today(DateTime nowUtc) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc), TimeZone));
+
+    /// <summary>What public outputs give as a place's area (1.12, D24): <see cref="ReportSettingValues.ZipArea"/> or one of <see cref="AreaLayerKinds"/>.</summary>
+    public string PublicAreaLayer { get; init; } = ReportSettingValues.ZipArea;
+
     /// <summary>The Cases setting a case's "no recent activity" is measured against when a report runs (D9).</summary>
     public int CaseStalledAfterDays { get; init; } = ConfigurationKeys.DefaultCaseStalledAfterDays;
 
@@ -88,6 +95,7 @@ public sealed record ReportSettings(
             settings.Effective(ConfigurationKeys.BlotterMarking) ?? ConfigurationKeys.DefaultBlotterMarking)
         {
             TimeZone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
+            PublicAreaLayer = settings.Effective(ConfigurationKeys.PublicAreaLayer) ?? ReportSettingValues.ZipArea,
             CaseStalledAfterDays = int.TryParse(settings.Effective(ConfigurationKeys.CaseStalledAfterDays), out var stalled) && stalled is >= 1 and <= 365
                 ? stalled
                 : ConfigurationKeys.DefaultCaseStalledAfterDays,
@@ -123,6 +131,10 @@ public static class ReportSettingValues
     public const string HundredBlock = "HundredBlock";
     public const string Area = "Area";
     public static readonly IReadOnlyList<string> LocationPrecisions = [HundredBlock, Area];
+
+    // PublicAreaLayer (1.12, D24).
+    public const string ZipArea = "Zip";
+    public static readonly IReadOnlyList<string> PublicAreaChoices = [ZipArea, .. AreaLayerKinds.All];
 
     // BlotterTimePrecision (D38).
     public const string ToTheHour = "Hour";
@@ -225,22 +237,20 @@ public static class ReportSettingValues
 /// The roles whose members may prepare the media blotter and public statistics (the owner's ruling on the spec's question 2,
 /// <see cref="ConfigurationKeys.PublicOutputPreparerRoles"/>): the agency's choice, Command by default. A role it names must
 /// hold <c>reports.public</c>, <c>restricted.juvenile</c> and <c>restricted.sensitive</c> in the agency (D27, D37), or the
-/// setting refuses it; the prepare commands check the preparer's own permissions again whatever the roles hold.
+/// setting refuses it; the prepare commands check the preparer's own permissions again whatever the roles hold. It may name any
+/// active role of the agency, its own roles included, by key (roadmap 1.3R, R16; <see cref="Roles.NamedRoles"/>).
 /// </summary>
 public static class PublicOutputPreparerRoles
 {
     /// <summary>The setting value that names no role: nobody may prepare a public output.</summary>
     public const string None = "None";
 
-    /// <summary>The roles the setting may name: the agency's roles.</summary>
-    public static readonly IReadOnlyList<string> Eligible = RoleNames.Agency;
-
     /// <summary>What a role must hold in the agency to be named (D27, D37).</summary>
     public static readonly IReadOnlyList<string> Needs = [Permissions.ReportsPublic, Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive];
 
     /// <summary>
-    /// Canonical role names in <see cref="Eligible"/>'s order, or null when one is not a role. "None" is the empty list; a blank
-    /// value is not accepted.
+    /// The keys of the roles named, the default roles in the order the code lists them and then the agency's own by key, or null
+    /// when one is not a role's key. "None" is the empty list; a blank value is not accepted.
     /// </summary>
     public static IReadOnlyList<string>? TryParse(string? value)
     {
@@ -249,16 +259,18 @@ public static class PublicOutputPreparerRoles
             return null;
         if (string.Equals(trimmed, None, StringComparison.OrdinalIgnoreCase))
             return [];
-        var asked = trimmed.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var roles = asked.Select(a => Eligible.FirstOrDefault(r => string.Equals(r, a, StringComparison.OrdinalIgnoreCase))).ToList();
-        return roles.Count == 0 || roles.Any(r => r is null) ? null : Eligible.Where(roles.Contains).ToList();
+        var roles = trimmed.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(Roles.NamedRoles.KeyOf).ToList();
+        return roles.Count == 0 || roles.Any(r => r is null)
+            ? null
+            : [.. RoleNames.Agency.Where(roles.Contains), .. roles.OfType<string>().Where(Roles.AgencyRoleNames.IsCustomKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>The roles a stored value names; the default (Command) when it names none that parse.</summary>
     public static IReadOnlyList<string> Parse(string? value) =>
         TryParse(value) ?? TryParse(ConfigurationKeys.DefaultPublicOutputPreparerRoles)!;
 
-    /// <summary>The stored form: the roles in catalog order, or "None".</summary>
+    /// <summary>The stored form: the roles in <see cref="TryParse"/>'s order, or "None".</summary>
     public static string Canonical(string value) =>
         TryParse(value) is { } roles ? (roles.Count == 0 ? None : string.Join(",", roles)) : value.Trim();
 

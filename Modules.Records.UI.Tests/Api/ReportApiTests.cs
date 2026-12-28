@@ -208,6 +208,48 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(nullAreas, HttpStatusCode.BadRequest)));
     }
 
+    /// <summary>Roadmap 1.12, D24: the agency's layers are choices of the catalog, and a run takes one for its rows and to filter by.</summary>
+    [Fact]
+    public async Task A_report_runs_by_a_layer_of_the_agencys_and_refuses_one_that_is_not()
+    {
+        var agency = await NewAgencyAsync();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var layer = (await JsonAsync(await admin.PostAsync("/api/v1/area-layers", new { kind = "Beat", name = "Patrol beats" }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        const string lines = "StreetName,FromNumber,ToNumber,Side,Zip,AreaCode\nMain,1,99,Both,75074,11\n";
+        var file = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(Encoding.UTF8.GetBytes(lines)), "file", "beats.csv" },
+            { new StringContent("AddressRanges"), "format" }, { new StringContent("2026-01-01"), "effectiveOn" },
+        };
+        var versions = $"/api/v1/area-layers/{layer}/versions";
+        var draft = (await JsonAsync(await admin.PostAsync(versions, file))).GetProperty("version").GetProperty("id").GetGuid();
+        Assert.True((await admin.PostAsync($"{versions}/{draft}/activate")).IsSuccessStatusCode);
+        await host.BuildReportFactsAsync();
+
+        const string run = "/api/v1/reports/standard/offenses-by-period-and-area/run";
+        var offered = (await JsonAsync(await supervisor.GetAsync("/api/v1/reports/catalog"))).GetProperty("standard").EnumerateArray()
+            .Single(r => r.GetProperty("key").GetString() == "offenses-by-period-and-area");
+        Assert.Equal(layer, Assert.Single(offered.GetProperty("areaLayers").EnumerateArray()).GetProperty("id").GetGuid());
+        var rows = offered.GetProperty("columns").EnumerateArray().Single(c => c.GetProperty("label").GetString() == "Patrol beats").GetProperty("key").GetString();
+
+        await JsonAsync(await supervisor.PostAsync(run, new { relative = "YearToDate", columns = rows }));
+        await JsonAsync(await supervisor.PostAsync(run, new { relative = "YearToDate", areaLayerId = layer, areas = new[] { "11" } }));
+        foreach (var (body, field) in new (object, string)[]
+                 {
+                     (new { relative = "YearToDate", areaLayerId = layer, areas = new[] { "12" } }, "Parameters.Areas"),
+                     (new { relative = "YearToDate", areaLayerId = layer }, "Parameters.Areas"),
+                     (new { relative = "YearToDate", areaLayerId = Guid.NewGuid(), areas = new[] { "11" } }, "Parameters.AreaLayerId"),
+                     (new { relative = "YearToDate", columns = $"layer:{Guid.NewGuid():N}" }, "Parameters.Columns"),
+                 })
+        {
+            var problem = await Problem.ReadAsync(await supervisor.PostAsync(run, body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), $"{field}: {problem}");
+        }
+    }
+
     [Fact]
     public async Task A_report_prints_and_exports_through_the_output_log_and_each_file_is_audited_as_an_export()
     {

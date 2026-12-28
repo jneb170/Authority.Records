@@ -3,12 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModuleUnits;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.Organization.Commands;
-using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
+using Infrastructure.IntegrationTests.Identity;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -43,14 +44,14 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
     {
         AsAdminA();
         var version = (await Send(new GetAgencyModulesQuery())).Single(m => m.Key == module).Version;
-        return await Send(new SetAgencyModuleUnitsCommand(module, Limited: true, units, version));
+        return await Send(new SetAgencyModuleUnitsCommand(module, Limited: true, units, version, ConfirmRestrictedAccess: true));
     }
 
     private async Task LiftAsync(string module)
     {
         AsAdminA();
         var version = (await Send(new GetAgencyModulesQuery())).Single(m => m.Key == module).Version;
-        await Send(new SetAgencyModuleUnitsCommand(module, Limited: false, [], version));
+        await Send(new SetAgencyModuleUnitsCommand(module, Limited: false, [], version, ConfirmRestrictedAccess: true));
     }
 
     private bool Holds(Guid user, string role, string permission)
@@ -135,7 +136,7 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         ActAs(OfficerA, AgencyA, RoleNames.Admin);
         var renamed = await Send(new UpdateOrgUnitCommand(_squad, "Squad A1", squad.Code, squad.Kind, squad.TypeLabel, _patrol, squad.Version));
         AsAdminA();
-        await Send(new UpdateOrgUnitCommand(_squad, "Squad A1", squad.Code, squad.Kind, squad.TypeLabel, internalAffairs, renamed));
+        await Send(new UpdateOrgUnitCommand(_squad, "Squad A1", squad.Code, squad.Kind, squad.TypeLabel, internalAffairs, renamed, ConfirmRestrictedAccess: true));
         Assert.True(Holds(OfficerA, RoleNames.Officer, Permissions.ArrestRead));
     }
 
@@ -195,7 +196,7 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
 
         AsAdminA();
         var assignment = (await Send(new Modules.Records.Application.Organization.Queries.GetUserAssignmentsQuery(OfficerA2))).Single().Id;
-        await Send(new EndAssignmentCommand(assignment, Today.AddDays(-1)));
+        await EndAssignmentAsync(assignment, Today.AddDays(-1));
 
         Assert.False(Holds(OfficerA2, RoleNames.Officer, Permissions.ArrestRead));
     }
@@ -299,6 +300,36 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task An_import_that_gives_a_role_a_permission_of_a_limited_module_says_so_and_confirms_it()
+    {
+        // Roadmap 1.3R, R10 and R17: citations are no restricted access by themselves. The importer is in the unit that has them.
+        await ArrangeAsync();
+        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Admin);
+        await Send(new AssignUserCommand(AdminA, _squad, AssignmentPosition.Member, AssignmentKind.Primary, null, Today.AddDays(-1), null));
+        AsAdminA();
+        var file = new AgencyConfigurationDocument(AgencyConfigurationDocument.FormatName, AgencyConfigurationDocument.CurrentVersion,
+            new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc), new ConfigurationSource("Source PD", "TX"), [ConfigurationSections.Roles], null,
+            Roles: [new ExportedRole("custom-abcdef123456", [Permissions.CitationRead], "Traffic desk")]);
+        var open = await Send(new PreviewAgencyConfigurationImportQuery(file));
+        Assert.Equal("A new role of your agency. Nobody holds it until somebody is given it.", open.Rows.Single(r => r.Title == "Traffic desk").Reason);
+
+        await LimitAsync(ModuleCatalog.Citations, _squad);
+
+        // The module was limited after that preview, which said nothing of it, so it no longer stands for what the import does.
+        AsAdminA();
+        var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new ImportAgencyConfigurationCommand(file, file.Sections, open.BaseFingerprint)));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
+        var preview = await Send(new PreviewAgencyConfigurationImportQuery(file));
+        Assert.StartsWith($"Importing it confirms restricted access, or access to a module limited to some units, that this role is given: {PermissionCatalog.Describe(Permissions.CitationRead).Description}.",
+            preview.Rows.Single(r => r.Title == "Traffic desk").Reason);
+        await Send(new ImportAgencyConfigurationCommand(file, file.Sections, preview.BaseFingerprint));
+
+        await using var db = CreateDb();
+        Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "Role").Select(a => a.Message).ToListAsync(),
+            m => m.Contains("Traffic desk") && m.Contains($"confirmed as restricted access or limited to units: {Permissions.CitationRead}"));
+    }
+
+    [Fact]
     public async Task A_change_is_audited_and_a_stale_version_is_refused()
     {
         await ArrangeAsync();
@@ -312,14 +343,15 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
 
         // The limit and the on/off switch share the module's version.
         var off = await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: false, ExpectedVersion: version));
-        await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: true, ExpectedVersion: off));
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: true, ExpectedVersion: off, ConfirmRestrictedAccess: true));
         await LiftAsync(ModuleCatalog.Arrests);
 
         await using var db = CreateDb();
         var messages = await db.AuditLogReadModels.AsNoTracking()
             .Where(a => a.RecordType == "Module" && a.ActionType == "UnitsChanged")
             .OrderBy(a => a.OccurredOnUtc).Select(a => a.Message).ToListAsync();
-        Assert.Equal(["Module Arrests limited to 2 unit(s).", "Module Arrests no longer limited to units."], messages);
+        Assert.Equal(["Module Arrests limited to 2 unit(s).",
+            "Module Arrests no longer limited to units (confirmed as restricted access or limited to units: arrest.approve, arrest.delete, arrest.read, arrest.write)."], messages);
     }
 
     [Fact]
@@ -349,19 +381,19 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         AsAdminA();
         var investigator = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
         var withoutCaseWork = investigator.Permissions.Where(p => p != Permissions.CaseWork).ToList();
-        var version = await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, withoutCaseWork, investigator.Version));
+        var version = await Send(RoleSaves.Of(RoleNames.Investigator, withoutCaseWork, investigator.Version));
 
         await LimitAsync(ModuleCatalog.Cases, _investigations);
         Assert.False(Holds(AdminA, RoleNames.Admin, Permissions.CaseWork));
 
         AsAdminA();
-        await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, [.. withoutCaseWork, Permissions.CaseWork], version));
+        await Send(RoleSaves.Of(RoleNames.Investigator, [.. withoutCaseWork, Permissions.CaseWork], version));
         Assert.Contains(Permissions.CaseWork, (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator).Permissions);
 
         // A permission no role of theirs grants is still refused.
         var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
         await SetRolePermissionsAsync(AgencyA, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AuditRead).ToList());
-        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(RoleSaves.Of(
             RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.AuditRead], dispatcher.Version)));
         Assert.Contains("You don't hold: audit.read.", refused.Message);
     }
@@ -373,14 +405,14 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         // investigators' role to its default, which adds it back, is not a grant of something they do not hold.
         AsAdminA();
         var investigator = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
-        var version = await Send(new SetAgencyRolePermissionsCommand(
+        var version = await Send(RoleSaves.Of(
             RoleNames.Investigator, investigator.Permissions.Where(p => p != Permissions.CaseWork).ToList(), investigator.Version));
 
         var modules = (await Send(new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Cases).Version;
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Cases, Enabled: false, ExpectedVersion: modules));
         Assert.False(CurrentUserHas(Permissions.CaseWork));
 
-        await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, RolePermissions.For(RoleNames.Investigator).ToList(), version));
+        await Send(RoleSaves.Of(RoleNames.Investigator, RolePermissions.For(RoleNames.Investigator).ToList(), version));
         var reset = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
         Assert.Contains(Permissions.CaseWork, reset.Permissions);
     }

@@ -116,7 +116,16 @@ describe('a new filing from the likely defendant’s arrest', () => {
         {
           arrestId: 'a1',
           nameId: 'n1',
-          charges: [{ chargeId: 'c1', offenseName: 'Assault', statute: 'PC 22.01', level: null, dpsOffenseCode: null }],
+          charges: [
+            {
+              chargeId: 'c1',
+              offenseName: 'Assault',
+              statute: 'PC 22.01',
+              level: null,
+              dpsOffenseCode: null,
+              counts: 3,
+            },
+          ],
         },
       ],
       offices: [{ id: 'o1', label: 'County Attorney' }],
@@ -126,7 +135,7 @@ describe('a new filing from the likely defendant’s arrest', () => {
       arrest: 'a1',
       custody: 'InCustody',
       office: 'o1',
-      charges: [{ chargeId: 'c1', label: 'Assault · PC 22.01', counts: '1' }],
+      charges: [{ chargeId: 'c1', label: 'Assault · PC 22.01', counts: '3' }],
     });
   });
 });

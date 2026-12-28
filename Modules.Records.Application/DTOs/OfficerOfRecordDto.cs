@@ -33,6 +33,11 @@ public static class OfficersOfRecordReader
         IApplicationDbContext db, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
         => ForAsync(db, RestrictableRecordTypes.Arrest, arrestIds, cancellationToken);
 
+    /// <summary>A field contact's officers (roadmap 1.17, A6): the reporting officer, then the others present.</summary>
+    public static Task<Dictionary<Guid, IReadOnlyList<OfficerOfRecordDto>>> ForFieldContactsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> contactIds, CancellationToken cancellationToken)
+        => ForAsync(db, RestrictableRecordTypes.FieldContact, contactIds, cancellationToken);
+
     private static async Task<Dictionary<Guid, IReadOnlyList<OfficerOfRecordDto>>> ForAsync(
         IApplicationDbContext db, string ownerType, IReadOnlyCollection<Guid> ownerIds, CancellationToken cancellationToken)
     {

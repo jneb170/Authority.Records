@@ -33,6 +33,9 @@ export default defineConfig(({ mode }) => {
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
+      // A guard against a test that hangs, not a limit on a slow machine: one that renders a long list takes two seconds
+      // on a fast CI runner and over five, the default limit, on a slow one.
+      testTimeout: 20_000,
       // fields.module.css is applied for real, so a test can read a field's computed style (fields.test.tsx).
       css: { include: [/fields\.module\.css$/], modules: { classNameStrategy: 'non-scoped' } },
     },

@@ -2,7 +2,10 @@ using FluentValidation.TestHelper;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Tests.Configurations;
 
@@ -81,6 +84,80 @@ public sealed class ConfigurationImportPlanTests
         Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.AuditRecordReferenceReads);
         Assert.DoesNotContain(preview.Rows, r => r.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault
             && r.Key.StartsWith("Audit", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_regions_value_is_never_imported_nor_reset_by_an_import()
+    {
+        // Roadmap 3.11 (D15, D17): name linking is the region's, and nobody may set the citation close rule yet. An export
+        // never holds one, so a file that does was edited or is from a newer version: the row says why it was left alone,
+        // and the rest of the file is still imported.
+        var preview = Plan(
+            Document((ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On"), (ConfigurationKeys.CaseStalledAfterDays, "21")),
+            Stored((ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "Off"), (ConfigurationKeys.MustCloseAllCitations, "On")));
+
+        var row = Row(preview, ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier);
+        Assert.Equal((ImportRowKind.Skipped, null), (row.Kind, row.CurrentValue));
+        Assert.Contains("is set for the whole region", row.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.MustCloseAllCitations);
+        Assert.Equal(ImportRowKind.Add, Row(preview, ConfigurationKeys.CaseStalledAfterDays).Kind);
+        Assert.True(preview.CanImport);
+    }
+
+    /// <summary>Roadmap 3.11 PR 8 (D26): a theme is each person's own, so a file that holds one was edited: left out, with why.</summary>
+    [Fact]
+    public void A_persons_own_setting_is_never_imported()
+    {
+        var preview = Plan(Document((ConfigurationKeys.Theme, "dark"), (ConfigurationKeys.CaseStalledAfterDays, "21")), Stored());
+
+        var row = Row(preview, ConfigurationKeys.Theme);
+        Assert.Equal(ImportRowKind.Skipped, row.Kind);
+        Assert.Equal("Screen theme is each person's own choice, not the agency's. It is never imported.", row.Reason);
+        Assert.Equal(ImportRowKind.Add, Row(preview, ConfigurationKeys.CaseStalledAfterDays).Kind);
+    }
+
+    /// <summary>Two actions never share their keys after an import: judged on the whole file, so two may still change places.</summary>
+    [Fact]
+    public void An_import_leaves_out_a_shortcut_whose_keys_another_action_would_have()
+    {
+        // Modify is on F2 by default, so New cannot have it; the rest of the file is still imported.
+        var taken = Plan(Document((ConfigurationKeys.HotkeyNew, "F2"), (ConfigurationKeys.CaseStalledAfterDays, "21")), Stored());
+        var left = Row(taken, ConfigurationKeys.HotkeyNew);
+        Assert.Equal(ImportRowKind.Skipped, left.Kind);
+        Assert.Contains("F2 is already used for Modify", left.Reason, StringComparison.Ordinal);
+        Assert.Contains("left as it is", left.Reason, StringComparison.Ordinal);
+        Assert.Equal(ImportRowKind.Add, Row(taken, ConfigurationKeys.CaseStalledAfterDays).Kind);
+        Assert.True(taken.CanImport);
+
+        // Two in the file that would share, and a reset onto keys the agency gave to another action.
+        var both = Plan(Document((ConfigurationKeys.HotkeyNew, "Alt+J"), (ConfigurationKeys.HotkeySave, "Alt+J")), Stored());
+        Assert.Equal([ImportRowKind.Add, ImportRowKind.Skipped], both.Rows.Select(r => r.Kind).Order());
+        var reset = Plan(Document((ConfigurationKeys.HotkeyNew, "Alt+S")), Stored((ConfigurationKeys.HotkeyNew, "Alt+S"), (ConfigurationKeys.HotkeySave, "Alt+J")));
+        Assert.Equal(ImportRowKind.Skipped, Row(reset, ConfigurationKeys.HotkeySave).Kind);
+
+        // Changing places is no clash.
+        var swapped = Plan(Document((ConfigurationKeys.HotkeyModify, "Alt+S"), (ConfigurationKeys.HotkeySave, "F2")), Stored());
+        Assert.All(swapped.Rows, r => Assert.Equal(ImportRowKind.Add, r.Kind));
+    }
+
+    [Fact]
+    public void An_agencys_own_shortcuts_and_close_rule_are_imported_and_reset_as_its_other_settings_are()
+    {
+        // Roadmap 3.11 PR 5 (D15): an agency may hold these now, so its file does. A shortcut the browser keeps for itself is
+        // refused in a file as it is on the page.
+        var preview = Plan(
+            Document((ConfigurationKeys.MustCloseAllArrests, "On"), (ConfigurationKeys.HotkeySave, "alt+q")),
+            Stored((ConfigurationKeys.MustCloseAllArrests, "Off"), (ConfigurationKeys.HotkeyNew, "Alt+J")));
+
+        Assert.Equal((ImportRowKind.Change, "Off", "On"), Kinds(ConfigurationKeys.MustCloseAllArrests));
+        Assert.Equal((ImportRowKind.Add, null, "Alt+Q"), Kinds(ConfigurationKeys.HotkeySave));
+        Assert.Equal((ImportRowKind.ResetToDefault, "Alt+J", null), Kinds(ConfigurationKeys.HotkeyNew));
+        Assert.True(preview.CanImport);
+
+        var refused = Plan(Document((ConfigurationKeys.HotkeySave, "Ctrl+S")), Stored());
+        Assert.Equal(ImportRowKind.Refused, Row(refused, ConfigurationKeys.HotkeySave).Kind);
+
+        (ImportRowKind, string?, string?) Kinds(string key) => Row(preview, key) is var row ? (row.Kind, row.CurrentValue, row.IncomingValue) : default;
     }
 
     [Fact]
@@ -259,6 +336,10 @@ public sealed class ConfigurationImportPlanTests
         var document = Document((ConfigurationKeys.CaseStalledAfterDays, "22"));
         Assert.NotEqual(Fingerprint(stored, document), Fingerprint(stored, document, changeStateAndTimeZone: true));
         Assert.NotEqual(Fingerprint(stored, document), Fingerprint(stored, Document((ConfigurationKeys.CaseStalledAfterDays, "23"))));
+        // So are the region's shortcuts, which decide what is left out of an import (roadmap 3.11 PR 5): the keys and the lock.
+        var region = new[] { ("Alt+G", false), ("Alt+G", true), ("Alt+J", false) }.Select(r => Fingerprint(
+            stored.WithRegion(ConfigurationKeys.HotkeySave, new RegionSetting(ConfigurationKeys.HotkeySave, r.Item1, r.Item2)), document));
+        Assert.Equal(4, region.Append(Fingerprint(stored, document)).Distinct().Count());
         // Key and value boundaries count: "ab"="c" is not "a"="bc".
         Assert.NotEqual(Fingerprint(Stored(("ab", "c"))), Fingerprint(Stored(("a", "bc"))));
     }
@@ -471,6 +552,61 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void Takeover_roles_the_file_narrows_still_edit_records()
+    {
+        // The takeover rule asks whether the role edits records, not how widely, as the settings page does.
+        var grants = Perms(RoleNames.Supervisor, "-records.write").Append("records.write@unit").ToList();
+        var preview = Plan(WithSections(roles: [new ExportedRole("Supervisor", grants)]), Target(Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin"))));
+
+        Assert.Equal(ImportRowKind.Change, Row(preview, "Supervisor").Kind);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.LockTakeoverRoles);
+        Assert.True(preview.CanImport);
+    }
+
+    [Fact]
+    public void Who_may_prepare_public_outputs_is_checked_by_what_the_file_gives_each_role_and_how_widely()
+    {
+        string[] prepares = [Permissions.IncidentRead, Permissions.ReportsPublic, Permissions.RestrictedSensitive];
+        ImportRow Preparers(string juvenile) => Row(
+            ConfigurationImportPlan.Build(
+                WithSections(roles: [new ExportedRole(FileKey, [.. prepares, juvenile], "Press officer")]) with
+                {
+                    Sections = [ConfigurationSections.Settings, ConfigurationSections.Roles],
+                    Settings = [new ExportedSetting(ConfigurationKeys.PublicOutputPreparerRoles, $"Command,{FileKey}")],
+                },
+                null, false, Target(Stored()), AgencyId, new DefaultRoles(),
+                new Holding([.. prepares, Permissions.RestrictedJuvenile, Permissions.AdminConfig, Permissions.AdminRoles])),
+            ConfigurationKeys.PublicOutputPreparerRoles);
+
+        var agencyWide = Preparers(Permissions.RestrictedJuvenile);
+        Assert.Equal((ImportRowKind.Add, "Command staff, Press officer"), (agencyWide.Kind, agencyWide.IncomingNames));
+        // A preparer reads all of what leaves the agency, so one the file holds to a unit is refused, by its name.
+        var narrower = Preparers($"{Permissions.RestrictedJuvenile}@unit");
+        Assert.Equal(ImportRowKind.Refused, narrower.Kind);
+        Assert.Contains($"Press officer does not hold {Permissions.RestrictedJuvenile} at agency scope", narrower.Reason);
+    }
+
+    [Fact]
+    public void Takeover_roles_the_agency_keeps_are_checked_too_when_none_of_the_files_is_a_role_here()
+    {
+        // The file's value names only a role this agency will not have, so the agency keeps its own, which names the Supervisor.
+        var document = WithSections(roles: [new ExportedRole("Supervisor", [.. Perms(RoleNames.Supervisor, "-records.write")])]) with
+        {
+            Sections = [ConfigurationSections.Settings, ConfigurationSections.Roles],
+            Settings = [new ExportedSetting(ConfigurationKeys.LockTakeoverRoles, FileKey)],
+        };
+        var target = Target(Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin")));
+        var row = Row(Plan(document, target), ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal((ImportRowKind.Refused, "Supervisor,Admin"), (row.Kind, row.IncomingValue));
+        Assert.Contains("Patrol supervisor cannot edit records", row.Reason);
+
+        // While the roles it names still edit records, the value of the file is only left aside.
+        var kept = Plan(document with { Roles = [] }, target);
+        Assert.True(kept.CanImport);
+        Assert.Equal(ImportRowKind.Skipped, Row(kept, ConfigurationKeys.LockTakeoverRoles).Kind);
+    }
+
+    [Fact]
     public void Takeover_roles_left_at_their_default_are_checked_too_when_the_settings_are_imported()
     {
         // The file names no takeover roles (so the default, Supervisor and Admin, applies) and takes records.write from the Supervisor.
@@ -506,6 +642,336 @@ public sealed class ConfigurationImportPlanTests
             Target(Stored(), required: new Dictionary<string, bool> { [PicklistTypes.ArrestType] = true }));
         Assert.Equal(ImportRowKind.Add, Row(preview, "ArrestType: required").Kind);
         Assert.Equal(ImportRowKind.Unchanged, Row(preview, PicklistTypes.ArrestType).Kind);
+    }
+
+    // ---- What waits (roadmap 1.11, D27) ----
+
+    [Fact]
+    public void What_an_import_loosens_of_the_evidence_settings_waits_and_the_row_says_so()
+    {
+        var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);
+        var target = Stored((ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency"), (ConfigurationKeys.EvidenceRetentionRules, "General=ReportClosed:400"));
+
+        var looser = Plan(Document((ConfigurationKeys.EvidenceIntakeWitness, "Drugs")), target, user: evidence);
+        var row = Row(looser, ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal((ImportRowKind.Change, "Drugs,Currency", "Drugs"), (row.Kind, row.CurrentValue, row.IncomingValue));
+        Assert.Contains("takes effect 30 days after the import", row.Reason);
+        // The file leaves the rules out, so they go back to their default, which is looser.
+        var reset = Row(looser, ConfigurationKeys.EvidenceRetentionRules);
+        Assert.Equal(ImportRowKind.ResetToDefault, reset.Kind);
+        Assert.Contains("takes effect 30 days after the import", reset.Reason);
+
+        var stricter = Row(Plan(Document((ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency,Firearm")), target, user: evidence), ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal((ImportRowKind.Change, null), (stricter.Kind, stricter.Reason));
+    }
+
+    [Fact]
+    public void An_import_leaves_the_change_that_waits_alone_when_it_is_the_files_and_withdraws_it_when_it_is_not()
+    {
+        var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);
+        var waiting = new WaitingChange("Drugs", DateTime.UtcNow.AddDays(10));
+        var target = Stored((ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency"), (ConfigurationKeys.EvidenceIntakeWitnessPending, waiting.ToString()));
+
+        var same = Row(Plan(Document((ConfigurationKeys.EvidenceIntakeWitness, "Drugs")), target, user: evidence), ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal(ImportRowKind.Unchanged, same.Kind);
+        Assert.Contains($"takes effect on {waiting.TakesEffectAtUtc:yyyy-MM-dd}", same.Reason);
+
+        var own = Row(Plan(Document((ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency")), target, user: evidence), ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal((ImportRowKind.Change, "It also withdraws the change that waits."), (own.Kind, own.Reason));
+
+        // At its default with only the change stored: a file without the setting means the default, and withdraws the change.
+        var onlyWaiting = Stored((ConfigurationKeys.EvidenceIntakeWitnessPending, waiting.ToString()));
+        var absent = Row(Plan(Document((ConfigurationKeys.CaseStalledAfterDays, "21")), onlyWaiting, user: evidence), ConfigurationKeys.EvidenceIntakeWitness);
+        Assert.Equal((ImportRowKind.ResetToDefault, null, "It also withdraws the change that waits."), (absent.Kind, absent.CurrentValue, absent.Reason));
+
+        // The companion itself is the application's: a file that names one is an edited one.
+        Assert.Equal(ImportRowKind.Skipped, Row(Plan(Document((ConfigurationKeys.EvidenceIntakeWitnessPending, "2020-01-01T00:00:00Z None")), onlyWaiting, user: evidence),
+            ConfigurationKeys.EvidenceIntakeWitnessPending).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(Plan(Document((ConfigurationKeys.EvidenceFormerStates, "OK 2020-01-01T00:00:00Z")), onlyWaiting, user: evidence),
+            ConfigurationKeys.EvidenceFormerStates).Kind);
+    }
+
+    [Fact]
+    public void Without_evidence_manage_an_import_leaves_the_evidence_settings_and_what_waits_alone()
+    {
+        var waiting = new WaitingChange("Drugs", DateTime.UtcNow.AddDays(10));
+        var preview = Plan(Document((ConfigurationKeys.EvidenceRetentionRules, "General=Intake:1")),
+            Stored((ConfigurationKeys.EvidenceIntakeWitnessPending, waiting.ToString())), user: new Holding(Permissions.AdminConfig));
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.EvidenceRetentionRules).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.EvidenceIntakeWitness).Kind);
+    }
+
+    [Fact]
+    public void An_import_that_changes_the_state_needs_evidence_manage_only_while_the_agency_holds_evidence()
+    {
+        var document = Document((ConfigurationKeys.AgencyState, "OK"));
+        ImportRow State(bool holdsEvidence, bool change, params string[] permissions) => Row(
+            ConfigurationImportPlan.Build(document, null, change, Target(Stored()) with { HoldsEvidence = holdsEvidence }, AgencyId, new DefaultRoles(), new Holding(permissions)),
+            ConfigurationKeys.AgencyState);
+
+        var refused = State(holdsEvidence: true, change: true, Permissions.AdminConfig);
+        Assert.Equal((ImportRowKind.Refused, Modules.Records.Application.Evidence.EvidenceStateChange.Refusal), (refused.Kind, refused.Reason));
+        Assert.Equal(ImportRowKind.Add, State(holdsEvidence: true, change: true, Permissions.AdminConfig, Permissions.EvidenceManage).Kind);
+        Assert.Equal(ImportRowKind.Add, State(holdsEvidence: false, change: true, Permissions.AdminConfig).Kind);
+        // The agency keeps its own state, so nothing is asked.
+        Assert.Equal(ImportRowKind.Skipped, State(holdsEvidence: true, change: false, Permissions.AdminConfig).Kind);
+    }
+
+    [Fact]
+    public void Rules_under_the_floor_of_the_state_the_agency_moves_to_are_refused()
+    {
+        var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);
+        const string rules = "Biological=ReportClosed:90,General=ReportClosed:90";
+        var toTexas = Plan(Document((ConfigurationKeys.AgencyState, "TX"), (ConfigurationKeys.EvidenceRetentionRules, rules)),
+            Stored((ConfigurationKeys.AgencyState, "OK")), changeStateAndTimeZone: true, evidence);
+        var row = Row(toTexas, ConfigurationKeys.EvidenceRetentionRules);
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains("38.43(c)", row.Reason);
+
+        var stays = Plan(Document((ConfigurationKeys.EvidenceRetentionRules, rules)), Stored((ConfigurationKeys.AgencyState, "OK")), user: evidence);
+        Assert.Equal(ImportRowKind.Add, Row(stays, ConfigurationKeys.EvidenceRetentionRules).Kind);
+
+        // Kept because the importer may not change it, and under the new state's floor: no bar to the move, as the floor counts in its place.
+        var kept = ConfigurationImportPlan.Build(Document((ConfigurationKeys.AgencyState, "TX")), null, true,
+            Target(Stored((ConfigurationKeys.AgencyState, "OK"), (ConfigurationKeys.EvidenceRetentionRules, rules))), AgencyId, new DefaultRoles(), new Holding(Permissions.AdminConfig));
+        Assert.Equal(ImportRowKind.Skipped, Row(kept, ConfigurationKeys.EvidenceRetentionRules).Kind);
+    }
+
+    [Fact]
+    public void A_category_is_judged_by_the_rules_and_the_witness_that_the_same_file_brings()
+    {
+        var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);
+        ImportRow Category(params (string Key, string Value)[] beside) =>
+            Row(Plan(Document([(ConfigurationKeys.EvidenceCategoryClasses, $"{EvidenceCategoryClasses.DefaultValue},Photo=DigitalMedia"), .. beside]), Stored(), user: evidence),
+                ConfigurationKeys.EvidenceCategoryClasses);
+
+        Assert.Equal((ImportRowKind.Add, null), (Category().Kind, Category().Reason));
+        Assert.Contains("takes effect 30 days after the import", Category((ConfigurationKeys.EvidenceRetentionRules, "DigitalMedia=ReportClosed:30")).Reason);
+        Assert.Contains("takes effect 30 days after the import", Category((ConfigurationKeys.EvidenceIntakeWitness, "General")).Reason);
+        Assert.Null(Category((ConfigurationKeys.EvidenceRetentionRules, "DigitalMedia=ReportClosed:120")).Reason);
+    }
+
+    [Fact]
+    public void A_change_that_waits_is_part_of_the_fingerprint()
+    {
+        (string, string) own = (ConfigurationKeys.EvidenceIntakeWitness, "Drugs,Currency");
+        var none = Fingerprint(Stored(own));
+        var one = Fingerprint(Stored(own, (ConfigurationKeys.EvidenceIntakeWitnessPending, new WaitingChange("Drugs", DateTime.UtcNow.AddDays(10)).ToString())));
+        Assert.NotEqual(none, one);
+    }
+
+    // ---- Roles an agency made for itself (roadmap 1.3R, R17); the round trip is in CustomRoleTransferTests ----
+
+    private const string FileKey = "custom-abcdef123456";
+
+    private static AgencyRole Own(string key, string name, params string[] grants) =>
+        AgencyRole.CreateCustom(Guid.NewGuid(), AgencyId, key, name, null, null, grants, null);
+
+    private static ConfigurationTarget With(params AgencyRole[] roles) =>
+        new(Stored(), [], new Dictionary<string, bool>(), new Dictionary<string, IReadOnlySet<string>>(), StoredRoles: roles);
+
+    private static ImportRow OnlyRow(ExportedRole role, ConfigurationTarget? target = null, ICurrentUserContext? user = null) =>
+        Assert.Single(Plan(WithSections(roles: [role]), target ?? Target(Stored()), user).Rows);
+
+    [Fact]
+    public void A_role_of_the_files_own_is_new_here_under_the_same_key_each_time_it_is_previewed()
+    {
+        var role = new ExportedRole(FileKey, [Permissions.IncidentRead, Permissions.IncidentWrite], "Night sergeant", "Nights", RoleNames.Officer);
+        var row = OnlyRow(role);
+
+        Assert.Equal((ImportRowKind.Add, "Night sergeant"), (row.Kind, row.Title));
+        Assert.Contains(Permissions.IncidentWrite, row.IncomingValue);
+        Assert.Equal(row.Key, OnlyRow(role).Key);
+        // Never a key the agency has used, a deleted role's included (R1), nor the file's.
+        Assert.NotEqual(FileKey, row.Key);
+        Assert.NotEqual(row.Key, OnlyRow(role, Target(Stored()) with { UsedRoleKeys = new HashSet<string> { row.Key } }).Key);
+    }
+
+    [Theory]
+    [InlineData(null, "doesn't name this role")]
+    [InlineData("N", "2 to 60 characters")]
+    [InlineData("Supervisor", "is the name of one of the code's roles")]
+    [InlineData("patrol OFFICER", "is the name of one of the code's roles")]
+    [InlineData("Super", "is the name of one of the code's roles")]
+    [InlineData("Night \"sergeant\"", "cannot hold")]
+    public void A_role_of_the_files_own_cannot_pass_for_a_default_one(string? name, string because)
+    {
+        var row = OnlyRow(new ExportedRole(FileKey, [Permissions.IncidentRead], name));
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains(because, row.Reason);
+    }
+
+    [Fact]
+    public void A_role_of_the_files_own_cannot_take_the_name_the_agency_gave_a_default_role()
+    {
+        var officer = AgencyRole.Create(Guid.NewGuid(), AgencyId, RoleNames.Officer);
+        officer.Rename("Deputy", null);
+        var row = OnlyRow(new ExportedRole(FileKey, [Permissions.IncidentRead], "deputy"), With(officer));
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains("Another role of the agency is called \"Deputy\"", row.Reason);
+    }
+
+    [Theory]
+    [InlineData("incident.teleport", "is not a permission")]
+    [InlineData("incident.read@nearby", "names no scope")]
+    [InlineData("incident.write", "incident.read")] // needs it (D34)
+    [InlineData("restricted.sealed", "Custodian of records")] // one role alone holds it (3.3 D18)
+    [InlineData("incident.read incident.read@unit", "granted twice")]
+    public void A_role_of_the_files_own_is_held_to_what_the_roles_page_refuses_any_role(string grants, string because)
+    {
+        var made = OnlyRow(new ExportedRole(FileKey, grants.Split(' '), "Night sergeant"), user: new Holding([.. Permissions.Agency]));
+        Assert.Equal(ImportRowKind.Refused, made.Kind);
+        Assert.Contains(because, made.Reason);
+        var matched = OnlyRow(new ExportedRole(FileKey, grants.Split(' '), "Night sergeant"), With(Own("custom-000000000001", "Night sergeant")),
+            new Holding([.. Permissions.Agency]));
+        Assert.Equal((ImportRowKind.Refused, made.Reason), (matched.Kind, matched.Reason));
+    }
+
+    [Fact]
+    public void A_role_made_from_an_import_says_what_it_is_based_on_only_by_a_default_role()
+    {
+        var row = OnlyRow(new ExportedRole(FileKey, [Permissions.IncidentRead], "Night sergeant", BasedOn: "custom-000000000001"));
+        Assert.Equal(ImportRowKind.Refused, row.Kind);
+        Assert.Contains("based on custom-000000000001", row.Reason);
+    }
+
+    [Fact]
+    public void The_roles_an_import_makes_count_towards_the_most_an_agency_may_make()
+    {
+        // R18: 49 here, one of them retired, so the file's first is the last one there is room for.
+        var here = Enumerable.Range(0, AgencyRoleNames.MaxCustomRoles - 1).Select(i => Own($"custom-{i:D12}", $"Role {i}")).ToArray();
+        here[0].Retire(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+        var preview = Plan(WithSections(roles:
+            [
+                new ExportedRole(FileKey, [Permissions.IncidentRead], "Night sergeant"),
+                new ExportedRole("custom-abcdef123457", [Permissions.IncidentRead], "Day sergeant"),
+                new ExportedRole("custom-abcdef123458", [Permissions.IncidentRead], "Role 7"),
+            ]), With(here));
+
+        Assert.Equal(ImportRowKind.Add, preview.Rows.Single(r => r.Title == "Night sergeant").Kind);
+        var refused = preview.Rows.Single(r => r.Title == "Day sergeant");
+        Assert.Equal((ImportRowKind.Refused, AgencyRoleNames.NoMoreRoles), (refused.Kind, refused.Reason));
+        // One that is there already needs no room.
+        Assert.Equal(ImportRowKind.Change, preview.Rows.Single(r => r.Title == "Role 7").Kind);
+        Assert.Equal(3, preview.Rows.Count);
+    }
+
+    [Fact]
+    public void A_default_role_keeps_the_agencys_name_whatever_the_file_calls_it()
+    {
+        var officer = AgencyRole.Create(Guid.NewGuid(), AgencyId, RoleNames.Officer);
+        officer.Rename("Deputy", null);
+        var row = OnlyRow(new ExportedRole(RoleNames.Officer, [.. Perms(RoleNames.Officer, "-incident.write")], "Trooper", Retired: true), With(officer));
+
+        Assert.Equal((ImportRowKind.Change, "Deputy"), (row.Kind, row.Title));
+        Assert.Contains("The file's agency calls it \"Trooper\"; your agency's name for it stays.", row.Reason);
+        Assert.Contains("an import never retires a role", row.Reason);
+    }
+
+    [Theory]
+    [InlineData("Deputy\". Nothing restricted is given.")]
+    [InlineData("Deputy \u202Eelor")]
+    [InlineData("Supervisor")] // another default role's
+    public void What_no_role_could_be_called_is_not_repeated_from_the_file(string called)
+    {
+        var row = OnlyRow(new ExportedRole(RoleNames.Officer, [.. Perms(RoleNames.Officer, "-incident.write")], called));
+
+        Assert.Equal("The file gives it a name no role can have, which is not used; your agency's name for it stays.", row.Reason);
+    }
+
+    [Fact]
+    public void A_setting_names_the_files_roles_by_their_keys_here_and_leaves_out_one_this_agency_will_not_have()
+    {
+        var file = WithSections(roles:
+            [
+                new ExportedRole(FileKey, [Permissions.RecordsRead, Permissions.RecordsWrite], "Night sergeant"),
+                new ExportedRole("custom-abcdef123457", [Permissions.RecordsRead, Permissions.RecordsWrite], "Old sergeant", Retired: true),
+            ]) with
+        {
+            Sections = [ConfigurationSections.Settings, ConfigurationSections.Roles],
+            Settings = [new ExportedSetting(ConfigurationKeys.LockTakeoverRoles, $"Supervisor,{FileKey},custom-abcdef123457")],
+        };
+        var preview = Plan(file, Target(Stored()));
+        var made = preview.Rows.Single(r => r.Title == "Night sergeant");
+        var setting = Row(preview, ConfigurationKeys.LockTakeoverRoles);
+
+        Assert.True(preview.CanImport);
+        Assert.Equal((ImportRowKind.Add, $"Supervisor,{made.Key}", "Patrol supervisor, Night sergeant"), (setting.Kind, setting.IncomingValue, setting.IncomingNames));
+        // Which one, by what the file calls it, since the other role of its own is not left out.
+        Assert.Equal("Left out, as your agency has made no such role: Old sergeant.", setting.Reason);
+
+        // Without the roles, none of the file's own is a role here; what is left still applies.
+        var settingsOnly = Row(ConfigurationImportPlan.Build(file, [ConfigurationSections.Settings], false, Target(Stored()), AgencyId, new DefaultRoles(),
+            new User(RoleNames.Admin)), ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal("Supervisor", settingsOnly.IncomingValue);
+        Assert.Equal("Left out, as your agency has made no such role: Night sergeant, Old sergeant.", settingsOnly.Reason);
+        // A name no role could have is not repeated: the key is.
+        var crafted = Row(Plan(file with { Roles = [new ExportedRole(FileKey, [], "Supervisor\u200B", Retired: true)] }, Target(Stored())), ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal($"Left out, as your agency has made no such role: {FileKey}, custom-abcdef123457.", crafted.Reason);
+        // And one that edits no records is refused by the setting's rule, by its name.
+        var reader = Row(Plan(file with { Roles = [new ExportedRole(FileKey, [Permissions.RecordsRead], "Night sergeant")] }, Target(Stored())),
+            ConfigurationKeys.LockTakeoverRoles);
+        Assert.Equal(ImportRowKind.Refused, reader.Kind);
+        Assert.Contains("Night sergeant cannot edit records", reader.Reason);
+    }
+
+    [Fact]
+    public void A_role_the_files_agency_retired_is_left_out_whatever_it_is_called()
+    {
+        // This agency calls its officers deputies, a name a new role could not have; nothing is made here, so nothing is refused.
+        var officer = AgencyRole.Create(Guid.NewGuid(), AgencyId, RoleNames.Officer);
+        officer.Rename("Deputy", null);
+        ImportRow RetiredThere(string name)
+        {
+            var preview = Plan(WithSections(roles: [new ExportedRole(FileKey, [Permissions.IncidentRead], name, Retired: true)]), With(officer));
+            Assert.True(preview.CanImport);
+            return Assert.Single(preview.Rows);
+        }
+
+        var row = RetiredThere("Deputy");
+        Assert.Equal((ImportRowKind.Skipped, FileKey, "Deputy", "Retired in the file's agency, so it is not made here."), (row.Kind, row.Key, row.Title, row.Reason));
+        Assert.Equal(FileKey, RetiredThere("Patrol officer\u200B").Title);
+    }
+
+    [Theory]
+    [InlineData("Night sergeant", "Night sergeant")]
+    [InlineData("Jail (nights) - K-9 & traffic/DWI", "Jail (nights) - K-9 & traffic/DWI")]
+    [InlineData("Récords clerk 2", "Récords clerk 2")]
+    [InlineData("Supervisor, Admin", "the role \"Supervisor, Admin\"")]
+    [InlineData("Supervisor; Admin", "the role \"Supervisor; Admin\"")]
+    [InlineData("Supervisor\u201A Admin", "the role \"Supervisor\u201A Admin\"")] // a low quotation mark, drawn as a comma
+    [InlineData("Supervisor\uFF0CAdmin", "the role \"Supervisor\uFF0CAdmin\"")] // a full-width comma
+    [InlineData("Supervisor\u02CF Admin", "the role \"Supervisor\u02CF Admin\"")] // a modifier letter
+    [InlineData("none", "the role \"none\"")]
+    public void A_name_is_quoted_in_a_list_unless_it_is_plainly_one_name(string name, string shown) =>
+        Assert.Equal(shown, NamedRoles.InAList(name));
+
+    [Fact]
+    public void The_fingerprint_follows_the_agencys_own_roles_and_the_names_of_all_of_them()
+    {
+        string Of(params AgencyRole[] roles) => With(roles).Fingerprint(null, [], false);
+        var one = Own(FileKey, "Night sergeant", Permissions.IncidentRead);
+        var renamed = Own(FileKey, "Day sergeant", Permissions.IncidentRead);
+        var retired = Own(FileKey, "Night sergeant", Permissions.IncidentRead);
+        retired.Retire(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+        var officer = AgencyRole.Create(Guid.NewGuid(), AgencyId, RoleNames.Officer);
+        officer.Rename("Deputy", null);
+
+        string[] all = [Of(), Of(one), Of(renamed), Of(retired), Of(Own(FileKey, "Night sergeant", Permissions.NameRead)), Of(officer)];
+        Assert.Equal(all.Length, all.Distinct().Count());
+        Assert.Equal(Of(one), Of(Own(FileKey, "Night sergeant", Permissions.IncidentRead)));
+    }
+
+    [Fact]
+    public void A_file_with_two_roles_of_one_name_is_refused()
+    {
+        var file = WithSections(roles:
+            [
+                new ExportedRole(FileKey, [Permissions.IncidentRead], "Night sergeant"),
+                new ExportedRole("custom-abcdef123457", [Permissions.IncidentRead], " night Sergeant "),
+            ]);
+        Assert.Contains(new AgencyConfigurationDocumentValidator().TestValidate(file).Errors, e => e.ErrorMessage.Contains("the same name"));
+        new AgencyConfigurationDocumentValidator().TestValidate(file with { Roles = [file.Roles![0]] }).ShouldNotHaveAnyValidationErrors();
     }
 
     private sealed class Holding(params string[] permissions) : ICurrentUserContext

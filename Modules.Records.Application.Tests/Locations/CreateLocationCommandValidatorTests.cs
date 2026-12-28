@@ -145,6 +145,14 @@ public sealed class CreateLocationCommandValidatorTests
     }
 
     [Fact]
+    public void Validate_LocationsConfirmedWithoutTheCheck_IsInvalid()
+    {
+        var command = new CreateLocationCommand("Main St", "Springfield", ConfirmedDifferentFrom: [Guid.NewGuid()]);
+        Assert.Contains(_validator.Validate(command).Errors, e => e.PropertyName == nameof(command.ConfirmedDifferentFrom));
+        Assert.True(_validator.Validate(command with { CheckMatches = true }).IsValid);
+    }
+
+    [Fact]
     public void Validate_NullOptionalFields_IsValid()
     {
         var command = new CreateLocationCommand("Main St", "Springfield",

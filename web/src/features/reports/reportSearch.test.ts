@@ -36,6 +36,7 @@ describe('reportSearch', () => {
       split: 'attempted-completed',
       dateBasis: 'Entered',
       grouping: 'Week',
+      areaLayerId: null,
       areas: ['75074', 'Plano'],
       owningUnitIds: ['11111111-1111-1111-1111-111111111111'],
       codes: ['13A'],
@@ -141,5 +142,21 @@ describe('a drill-down of a figure', () => {
     expect(toParameters({}, 'offenses-by-period-and-area').comparison).toBe('SamePeriodLastYear');
     expect(toParameters({ compare: 'None' }, 'offenses-by-period-and-area').comparison).toBe('None');
     expect(toParameters({}, 'arrests-by-charge').comparison).toBe('None');
+  });
+
+  it('sends a layer with codes of it and keeps it in a figure’s link; without codes too, so that the server refuses it and the whole agency is not counted (1.12, D24)', () => {
+    const layer = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const search = reportSearch.parse({ layer, areas: ['11'] });
+    expect(toParameters(search, 'clearance')).toMatchObject({ areaLayerId: layer, areas: ['11'] });
+    expect(toParameters({ layer }, 'clearance')).toMatchObject({ areaLayerId: layer, areas: [] });
+    const tooMany = reportSearch.parse({ layer, areas: Array.from({ length: 31 }, (_, i) => String(i)) });
+    expect(toParameters(tooMany, 'clearance')).toMatchObject({ areaLayerId: layer, areas: [] });
+    const link = cellLink(
+      search,
+      { measure: 'offenses', row: null, column: null },
+      { from: '2026-01-01', to: '2026-12-01' },
+    );
+    expect(toCellParameters(cellSearch.parse(link), 'clearance')).toMatchObject({ areaLayerId: layer, areas: ['11'] });
+    expect(reportSearch.parse({ layer: 'Patrol beats' }).layer).toBeUndefined();
   });
 });

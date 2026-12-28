@@ -47,7 +47,8 @@ public static class IncidentOfficers
 }
 
 /// <summary>
-/// The rules for a record's officers of record (post-MVP item 1), an incident's or an arrest's (PR 2). The role that answers
+/// The rules for a record's officers of record (post-MVP item 1), an incident's, an arrest's (PR 2) or a field contact's (roadmap
+/// 1.17, A6: as an incident's). The role that answers
 /// for the record (<see cref="OfficerOfRecordRoles.Answering"/>: the incident's reporting officer, the arrest's arresting
 /// officer) is one agency user; once named, the record always has one (it can be replaced, not removed). An arrest has at
 /// most one transporting officer, an agency user or an officer of another agency, who may also be its arresting officer.
@@ -152,7 +153,7 @@ public static class RecordOfficers
         if (keyed.GroupBy(k => k, KeyComparer).Any(g => g.Count() > 1) || assisting.Any(others.Contains))
             throw new DomainException("officers.repeated", ownerType == RestrictableRecordTypes.Arrest
                 ? "Each officer is named once in each part of an arrest, and an assisting officer is not also its arresting or transporting officer."
-                : "Each officer is named once on a report.");
+                : $"Each officer is named once on {Article(ownerType).ToLowerInvariant()}.");
         return choices;
     }
 
@@ -164,8 +165,13 @@ public static class RecordOfficers
         : string.Join('\u001f', Collapsed(c.Name), Collapsed(c.OtherAgency),
             string.IsNullOrWhiteSpace(c.BadgeNumber) ? string.Empty : Personnel.NormalizeBadgeNumber(c.BadgeNumber)).ToUpperInvariant();
 
-    /// <summary>"A report" or "An arrest", to start a refusal.</summary>
-    private static string Article(string ownerType) => ownerType == RestrictableRecordTypes.Arrest ? "An arrest" : "A report";
+    /// <summary>"A report", "An arrest" or "A field contact", to start a refusal.</summary>
+    private static string Article(string ownerType) => ownerType switch
+    {
+        RestrictableRecordTypes.Arrest => "An arrest",
+        RestrictableRecordTypes.FieldContact => "A field contact",
+        _ => "A report",
+    };
 
     private static string Collapsed(string? text) => string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 

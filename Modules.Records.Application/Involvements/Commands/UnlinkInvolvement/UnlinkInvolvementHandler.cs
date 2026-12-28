@@ -2,6 +2,7 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Involvements.ReportPersons;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -40,6 +41,7 @@ public sealed class UnlinkInvolvementHandler : IRequestHandler<UnlinkInvolvement
             VehicleReportRules.EnsureCanReadVehicles(_currentUser);
             await VehicleReportRules.EnsureReportMayChangeAsync(
                 _dbContext, vehicle.OwnerType, vehicle.OwnerId, replacingCopy: false, cancellationToken);
+            await ScreenPseudonyms.EnsureMayTakeRoleAwayAsync(_dbContext, _currentUser, vehicle, cancellationToken);
         }
         else if (involvement is NameInvolvement)
         {

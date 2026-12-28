@@ -47,7 +47,10 @@ public sealed record SaveCitationPageCommand(
     // Required by the validator while the agency's CitationCorrectionReason setting says so; for a citation not yet issued,
     // which is edited, not corrected, it is not required and not kept (only its length is checked). Typed by the user: a
     // refused request's audit entry keeps it with SSN- and phone-shaped runs tokenized, as an amendment's reason.
-    [property: AuditRedact(AuditMask.FreeText)] string? CorrectionReason = null) : IRequest, ITargetsRecords
+    [property: AuditRedact(AuditMask.FreeText)] string? CorrectionReason = null,
+    // Whether the record came from a motor vehicle stop (roadmap 1.17, A4), where the agency's state asks. Null leaves the answer as
+    // it is, so a client that does not ask it never takes one away.
+    bool? FromMotorVehicleStop = null) : IRequest, ITargetsRecords
 {
     /// <summary>The citation, which its permission's scope must cover, and the incidents, which the user must be able to read (roadmap 1.3).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Citation(CitationId), .. RecordTarget.LinkedIncidents(IncidentIdsToAdd), .. RecordTarget.LinkedIncidents(IncidentIdsToRemove)];

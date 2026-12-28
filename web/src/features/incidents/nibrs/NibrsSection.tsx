@@ -18,6 +18,7 @@ import { AlertTriangle, Pencil, Plus, Trash2, XCircle } from 'lucide-react';
 import type { AgencySettings } from '../../../api/agency';
 import { unlessDeleted } from '../../../api/deletedRecords';
 import { ApiProblem } from '../../../api/problems';
+import { restrictionKeys } from '../../../api/restrictions';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
@@ -28,7 +29,7 @@ import { StatusMessage } from '../../../components/StatusMessage';
 import { todayIn } from '../../names/nameDisplay';
 import { incidentKeys, type Incident } from '../api';
 import { incidentPersonsQuery } from '../people';
-import { AdministrativePanel } from './AdministrativePanel';
+import { AdministrativePanel, clearanceRefusal } from './AdministrativePanel';
 import {
   addOffender,
   addOffense,
@@ -57,16 +58,18 @@ import {
   updateTexasSexOffense,
   updateVictim,
   type IncidentNibrs,
+  type NibrsArrestee,
   type NibrsCodeLists,
   type NibrsFinding,
+  type NibrsReportStatus,
 } from './api';
 import { nibrsKeys } from '../../nibrs/api';
-import { ArresteesPanel } from './ArresteesPanel';
-import { checkFindings } from './arrestees';
+import { ArresteesPanel, WithRecordLinks } from './ArresteesPanel';
+import { arresteeOf, checkFindings } from './arrestees';
 import { DrugSeizurePanel } from './DrugSeizurePanel';
 import { FamilyViolencePanel } from './FamilyViolencePanel';
-import { LastSubmissionBlock } from './LastSubmissionBlock';
-import { ReportStatusPanel } from './ReportStatusPanel';
+import { LastSubmissionBlock, saysMoreThanAccepted } from './LastSubmissionBlock';
+import { needsItsSentence, ReportStatusPanel, reportStatusLine } from './ReportStatusPanel';
 import { SexualAssaultPanel } from './SexualAssaultPanel';
 import {
   isEmptySeizure,
@@ -79,7 +82,8 @@ import {
 } from './texas';
 import { OffenderEditor, OffenseEditor, VictimEditor } from './NibrsEditors';
 import { ChangedMeanwhile, RemovedMeanwhile } from './NibrsFields';
-import { OffensePropertyEditor, PropertyPanel, showsPropertyPanel, type DraftReporter } from './PropertyPanel';
+import { NibrsPart, usePartOpening, type HoldReporter } from './NibrsPart';
+import { OffensePropertyEditor, PropertyPanel, showsPropertyPanel } from './PropertyPanel';
 import {
   drugLabel,
   expectsProperty,
@@ -90,6 +94,8 @@ import {
 } from './property';
 import {
   checkSummary,
+  foundSummary,
+  isChecked,
   meaningOf,
   newOffenderForm,
   newOffenseForm,
@@ -108,6 +114,7 @@ import {
 } from './forms';
 import styles from './nibrs.module.css';
 import incidentStyles from '../incidents.module.css';
+import { Dd } from '../../../components/Value';
 
 export interface NibrsSectionProps {
   incident: Incident;
@@ -115,9 +122,11 @@ export interface NibrsSectionProps {
   settings: AgencySettings;
   /** Whether this user is editing the report under its lock. */
   editing: boolean;
+  /** The report is laid out for reading, with no form on the page: the section is one line that opens (roadmap 4.13, D5). */
+  reading: boolean;
   /** Whether the NIBRS segments may change while editing (incidentEditability's `sections.nibrs`). */
   canChange: boolean;
-  /** The card's heading: focus goes there when an entry is removed. */
+  /** The id of the section's heading, which it draws and which names the card. */
   headingId: string;
   onActivity: () => void;
   /** Whether an editor holds unsaved input: leaving asks first, and Submit waits for it. */
@@ -157,6 +166,7 @@ export function NibrsSection({
   user,
   settings,
   editing,
+  reading,
   canChange,
   headingId,
   onActivity,
@@ -185,8 +195,13 @@ export function NibrsSection({
   // the Texas editors and the report status's forms, each by its key.
   const [panelDrafts, setPanelDrafts] = useState<readonly string[]>([]);
   const onPropertyDraft = useCallback(
-    (key: string, hasInput: boolean) =>
-      setPanelDrafts((d) => (hasInput === d.includes(key) ? d : hasInput ? [...d, key] : d.filter((k) => k !== key))),
+    (key: string, hasInput: boolean) => setPanelDrafts((d) => listedWhile(d, key, hasInput)),
+    [],
+  );
+  // The panels that hold a form with nothing typed yet, an answer being sent, or a refusal: no draft, but nothing to close.
+  const [panelHolds, setPanelHolds] = useState<readonly string[]>([]);
+  const onPanelHold = useCallback(
+    (key: string, holds: boolean) => setPanelHolds((h) => listedWhile(h, key, holds)),
     [],
   );
   // The Texas editor open, if any (one editor of the section at a time, as the segments' `open`).
@@ -219,11 +234,22 @@ export function NibrsSection({
     onDraft?.(dirty || clearanceDraft || panelDrafts.length > 0);
     return () => onDraft?.(false);
   }, [dirty, clearanceDraft, panelDrafts, onDraft]);
-  // The incident's route has no loader, so a link to #sec-nibrs (a submission's item) finds no section when the router
-  // scrolls to it: once this section is here, scroll to it.
-  useEffect(() => {
-    if (window.location.hash === '#sec-nibrs') document.getElementById('sec-nibrs')?.scrollIntoView?.();
-  }, []);
+  // What is in the blocks and would go with them: the section stays open for it. Another reason goes in this list.
+  const held =
+    open !== undefined ||
+    panelEditor !== undefined ||
+    removal !== undefined ||
+    busy ||
+    clearanceDraft ||
+    panelDrafts.length > 0 ||
+    panelHolds.length > 0;
+  const opening = usePartOpening({
+    headingId,
+    reading,
+    held,
+    settled: (view.data !== undefined && lists.data !== undefined) || Boolean(view.error ?? lists.error),
+  });
+  const { shown } = opening;
   useEffect(() => {
     if (done) focusWhenPresent(() => doneRef.current);
   }, [done]);
@@ -239,6 +265,8 @@ export function NibrsSection({
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: nibrsKey(id) }),
+      // An offender's age marks the report (Juvenile), which the line at its top says.
+      queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('incidents', id) }),
       queryClient.invalidateQueries({ queryKey: incidentKeys.readiness(id) }),
       queryClient.invalidateQueries({ queryKey: incidentKeys.review(id) }),
       // An amendment's first change (the segments are under the review freeze) moves the report itself: its review
@@ -256,7 +284,7 @@ export function NibrsSection({
     await refresh().catch(() => undefined);
   };
   /** A refusal while editing that concerns the lock is the lock banner's to show. */
-  const shown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
+  const isShown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
 
   /**
    * Sends a change and reads the view again; answers whether it was saved: false when refused, undefined when another
@@ -278,7 +306,7 @@ export function NibrsSection({
       await refresh();
       say(message(result));
     } catch (e) {
-      if (shown(e)) fail(e);
+      if (isShown(e)) fail(e);
       await refresh().catch(() => undefined);
     } finally {
       setBusy(false);
@@ -346,10 +374,24 @@ export function NibrsSection({
   };
 
   // A failed refetch keeps the data on screen, and with it an open editor and what was typed in it.
-  if (view.error && !view.data) return <ProblemMessage error={view.error} action="Could not load the NIBRS report" />;
-  if (lists.error && !lists.data)
-    return <ProblemMessage error={lists.error} action="Could not load the NIBRS code lists" />;
-  if (!view.data || !lists.data) return <p aria-busy="true">Loading the NIBRS report…</p>;
+  if (!view.data || !lists.data) {
+    const failed =
+      view.error && !view.data ? (
+        <ProblemMessage error={view.error} action="Could not load the NIBRS report" />
+      ) : lists.error && !lists.data ? (
+        <ProblemMessage error={lists.error} action="Could not load the NIBRS code lists" />
+      ) : undefined;
+    return (
+      <NibrsPart
+        headingId={headingId}
+        opening={opening}
+        canOpen={false}
+        marks={!failed && <p aria-busy="true">Loading the NIBRS report…</p>}
+      >
+        {failed}
+      </NibrsPart>
+    );
+  }
   const nibrs = view.data;
   const codes = lists.data;
   const hasUnknown = nibrs.offenders.some((o) => o.isUnknown);
@@ -390,17 +432,36 @@ export function NibrsSection({
     focusId: `nibrs-${kind}s`,
   });
   const texasLists = codes.texas;
+  const canClear =
+    hasPermission(user, Permissions.incidentClear) &&
+    !incident.isVoided &&
+    !incident.isDeleted &&
+    incident.status !== 'Archived';
+  const caseNote = canClear ? clearanceRefusal(nibrs.administrative) : null;
+  // The arrestees' findings stand in their rows, which a closed section does not draw: the check then lists every finding.
+  const listedByCheck = shown ? checkFindings(nibrs) : nibrs.findings;
+  const { reportStatus } = nibrs;
+  const last = reportStatus?.lastSubmission;
 
   return (
-    <div className={styles.stack}>
-      <p className={styles.chosen}>
-        <span className={[styles.tag, statusTone(nibrs)].join(' ')}>{checkSummary(nibrs)}</span>
-        <span className={styles.muted}>
+    <NibrsPart
+      headingId={headingId}
+      opening={opening}
+      canOpen
+      marks={
+        <>
+          <CheckTags nibrs={nibrs} />
+          {!shown && reportStatus && <StatusOnLine status={reportStatus} />}
+        </>
+      }
+    >
+      {shown && (
+        <p className={styles.muted}>
           What the FBI receives for this incident: each Group A offense, who it happened to and who did it. Missing
           fields are listed under "NIBRS check" and don't stop you saving.
-        </span>
-        {canChange && !editing && <span className={styles.muted}> Press Modify to add or change them.</span>}
-      </p>
+          {canChange && !editing && ' Press Modify to add or change them.'}
+        </p>
+      )}
       {done && (
         <div ref={doneRef} tabIndex={-1}>
           <StatusMessage kind="success" dismissible onDismiss={() => setDone(undefined)}>
@@ -452,305 +513,323 @@ export function NibrsSection({
         </p>
       )}
 
-      <OffensesBlock
-        nibrs={nibrs}
-        codes={codes}
-        canWrite={free}
-        busy={busy}
-        open={open}
-        onPropertyDraft={onPropertyDraft}
-        setPropertyAnswer={(o, loss, drugs) => {
-          const label = offenseLabel(codes, o.offenseCode);
-          return run(
-            () => setPropertyLoss(id, o.id, loss, drugs),
-            () =>
-              drugs !== null && loss === '1' && o.propertyLoss === '1'
-                ? `Drug types not seized saved for ${label}.`
-                : `Property involved in ${label}: ${loss ? lossMeaning(codes, loss) : 'not answered'}.`,
-          );
-        }}
-        editor={(o, moved) => (
-          <OffenseEditor
-            key={o.key}
-            {...editorProps}
-            focusOnOpen={!moved}
-            initial={o.typed ?? o.form}
-            onSave={async (form) => {
-              const details = toOffenseDetails(form, codes);
-              if (form.id) await ensureUnchanged('offense', form.id, o.base);
-              if (form.id) await updateOffense(id, form.id, form.code, details);
-              else await addOffense(id, form.code, details);
-              await saved(`Offense ${offenseLabel(codes, form.code)} saved.`);
-            }}
-          />
-        )}
-        onAdd={() => openEditor({ kind: 'offense', key: 'new', base: '', form: newOffenseForm(nibrs, codes) })}
-        onEdit={(o) => openEditor({ kind: 'offense', key: o.id, base: entrySnapshot(o), form: offenseFormFrom(o) })}
-        onRemove={(o) =>
-          setRemoval(
-            segmentRemoval(
-              'offense',
-              o.id,
-              offenseLabel(codes, o.offenseCode),
-              'Its victims are disconnected from it.',
-            ),
-          )
-        }
-      />
-
-      <VictimsBlock
-        nibrs={nibrs}
-        codes={codes}
-        canWrite={free}
-        busy={busy}
-        open={open}
-        editor={(o, moved) => (
-          <VictimEditor
-            key={o.key}
-            {...editorProps}
-            focusOnOpen={!moved}
-            initial={o.typed ?? o.form}
-            onSave={async (form) => {
-              const details = toVictimDetails(form, nibrs, codes);
-              if (form.id) {
-                const now = await ensureUnchanged('victim', form.id, o.base);
-                await updateVictim(id, form.id, details, form.openedNameId, now.incidentVersion ?? null);
-              } else await addVictim(id, details);
-              await saved('Victim saved.');
-            }}
-          />
-        )}
-        onAdd={() => openEditor({ kind: 'victim', key: 'new', base: '', form: newVictimForm(nibrs, codes) })}
-        onEdit={(v) => openEditor({ kind: 'victim', key: v.id, base: entrySnapshot(v), form: victimFormFrom(v) })}
-        onRemove={(v) => setRemoval(segmentRemoval('victim', v.id, `victim ${v.sequenceLabel}`, ''))}
-      />
-
-      <OffendersBlock
-        nibrs={nibrs}
-        codes={codes}
-        canWrite={free}
-        busy={busy}
-        hasUnknown={hasUnknown}
-        open={open}
-        editor={(o, moved) => (
-          <OffenderEditor
-            key={o.key}
-            {...editorProps}
-            focusOnOpen={!moved}
-            initial={o.typed ?? o.form}
-            onSave={async (form) => {
-              const details = toOffenderDetails(form);
-              if (form.id) {
-                const now = await ensureUnchanged('offender', form.id, o.base);
-                await updateOffender(id, form.id, details, form.openedNameId, now.incidentVersion ?? null);
-              } else await addOffender(id, details);
-              await saved('Offender saved.');
-            }}
-          />
-        )}
-        onAdd={() => openEditor({ kind: 'offender', key: 'new', base: '', form: newOffenderForm() })}
-        onUnknown={() =>
-          void run(
-            () => addUnknownOffender(id),
-            () => 'Recorded that nothing is known about the offenders (00).',
-          )
-        }
-        onEdit={(o) => openEditor({ kind: 'offender', key: o.id, base: entrySnapshot(o), form: offenderFormFrom(o) })}
-        onRemove={(o) =>
-          setRemoval(
-            segmentRemoval(
-              'offender',
-              o.id,
-              o.isUnknown ? 'offender 00 (nothing known)' : `offender ${o.sequenceLabel}`,
-              o.isUnknown ? '' : "Every victim's relationship to them is removed too.",
-            ),
-          )
-        }
-      />
-
-      <section className={styles.block} aria-label="NIBRS administrative segment">
-        <h3
-          id="nibrs-administrative"
-          tabIndex={-1}
-          className={[styles.blockTitle, incidentStyles.anchorTarget].join(' ')}
-        >
-          Administrative
-        </h3>
-        <AdministrativePanel
-          admin={nibrs.administrative}
-          lists={codes}
-          canWrite={canWrite}
-          canClear={
-            hasPermission(user, Permissions.incidentClear) &&
-            !incident.isVoided &&
-            !incident.isDeleted &&
-            incident.status !== 'Archived'
-          }
-          canConfigure={hasPermission(user, Permissions.adminConfig)}
-          editing={editing}
-          today={todayIn(settings.timeZoneId)}
-          setCargoTheft={async (value) => {
-            try {
-              await setCargoTheft(id, value);
-            } finally {
-              // A refused answer shows the stored one again, not the choice.
-              await refresh();
-            }
-          }}
-          setClearance={async (code, date, conditionsConfirmed, reason) => {
-            try {
-              await setClearance(id, { code, date, conditionsConfirmed, reason });
-              say('Exceptional clearance saved.');
-            } finally {
-              // A refusal often means the incident or its case changed: the buttons should say what is allowed now.
-              await refresh();
-            }
-          }}
-          removeClearance={async (reason) => {
-            try {
-              await removeClearance(id, reason);
-              say('Exceptional clearance removed.');
-            } finally {
-              await refresh();
-            }
-          }}
-          onActivity={onActivity}
-          hotkeys={settings.hotkeys}
-          onDraft={setClearanceDraft}
-        />
-      </section>
-
-      {showsPropertyPanel(nibrs.property, expectsProperty(nibrs, codes)) && (
-        <section className={styles.block} aria-labelledby="nibrs-property">
-          <h3 id="nibrs-property" tabIndex={-1} className={[styles.blockTitle, incidentStyles.anchorTarget].join(' ')}>
-            Property (Segment 3)
-          </h3>
-          <PropertyPanel
-            property={nibrs.property}
-            lists={codes}
-            expected={expectsProperty(nibrs, codes)}
+      {shown && (
+        <>
+          <OffensesBlock
+            nibrs={nibrs}
+            codes={codes}
             canWrite={free}
             busy={busy}
-            onDraft={onPropertyDraft}
-            setDrugPriority={(drugTypes) =>
-              run(
-                () => setDrugPriority(id, drugTypes),
+            open={open}
+            onPropertyDraft={onPropertyDraft}
+            setPropertyAnswer={(o, loss, drugs) => {
+              const label = offenseLabel(codes, o.offenseCode);
+              return run(
+                () => setPropertyLoss(id, o.id, loss, drugs),
                 () =>
-                  drugTypes.length > 0
-                    ? `Reported first: ${drugTypes.map((c) => drugLabel(codes, c)).join(', then ')}.`
-                    : "The drug types reported first follow the agency's order.",
+                  drugs !== null && loss === '1' && o.propertyLoss === '1'
+                    ? `Drug types not seized saved for ${label}.`
+                    : `Property involved in ${label}: ${loss ? lossMeaning(codes, loss) : 'not answered'}.`,
+              );
+            }}
+            editor={(o, moved) => (
+              <OffenseEditor
+                key={o.key}
+                {...editorProps}
+                focusOnOpen={!moved}
+                initial={o.typed ?? o.form}
+                onSave={async (form) => {
+                  const details = toOffenseDetails(form, codes);
+                  if (form.id) await ensureUnchanged('offense', form.id, o.base);
+                  if (form.id) await updateOffense(id, form.id, form.code, details);
+                  else await addOffense(id, form.code, details);
+                  await saved(`Offense ${offenseLabel(codes, form.code)} saved.`);
+                }}
+              />
+            )}
+            onAdd={() => openEditor({ kind: 'offense', key: 'new', base: '', form: newOffenseForm(nibrs, codes) })}
+            onEdit={(o) => openEditor({ kind: 'offense', key: o.id, base: entrySnapshot(o), form: offenseFormFrom(o) })}
+            onRemove={(o) =>
+              setRemoval(
+                segmentRemoval(
+                  'offense',
+                  o.id,
+                  offenseLabel(codes, o.offenseCode),
+                  'Its victims are disconnected from it.',
+                ),
               )
             }
           />
-        </section>
-      )}
 
-      <ArresteesPanel nibrs={nibrs} />
+          <VictimsBlock
+            nibrs={nibrs}
+            codes={codes}
+            canWrite={free}
+            busy={busy}
+            open={open}
+            editor={(o, moved) => (
+              <VictimEditor
+                key={o.key}
+                {...editorProps}
+                focusOnOpen={!moved}
+                initial={o.typed ?? o.form}
+                onSave={async (form) => {
+                  const details = toVictimDetails(form, nibrs, codes);
+                  if (form.id) {
+                    const now = await ensureUnchanged('victim', form.id, o.base);
+                    await updateVictim(id, form.id, details, form.openedNameId, now.incidentVersion ?? null);
+                  } else await addVictim(id, details);
+                  await saved('Victim saved.');
+                }}
+              />
+            )}
+            onAdd={() => openEditor({ kind: 'victim', key: 'new', base: '', form: newVictimForm(nibrs, codes) })}
+            onEdit={(v) =>
+              openEditor({ kind: 'victim', key: v.id, base: entrySnapshot(v), form: victimFormFrom(v, codes) })
+            }
+            onRemove={(v) => setRemoval(segmentRemoval('victim', v.id, `victim ${v.sequenceLabel}`, ''))}
+          />
 
-      {nibrs.texas && texasLists && (
-        <>
-          <FamilyViolencePanel
-            indicator={nibrs.texas.familyViolence}
-            canWrite={canWrite}
-            isDisabled={!free || busy}
-            setOverride={async (value) => {
-              // As `run`, with the refusal shown at the select rather than above the section.
-              if (busy) return;
-              setBusy(true);
-              setProblem(undefined);
-              setDone(undefined);
-              let sent = false;
-              try {
-                await setTexasFamilyViolence(id, value);
-                sent = true;
-                await refresh();
-                say(
-                  value === null
-                    ? 'Family violence follows the relationships again.'
-                    : `Family violence set by hand: ${value ? 'Y = Yes' : 'N = No'}.`,
-                );
-              } catch (e) {
-                if (sent) {
-                  if (shown(e)) fail(e);
-                } else {
-                  // A refused choice shows the stored one again.
-                  await refresh().catch(() => undefined);
-                  if (shown(e)) throw e;
+          <OffendersBlock
+            nibrs={nibrs}
+            codes={codes}
+            canWrite={free}
+            busy={busy}
+            hasUnknown={hasUnknown}
+            open={open}
+            editor={(o, moved) => (
+              <OffenderEditor
+                key={o.key}
+                {...editorProps}
+                focusOnOpen={!moved}
+                initial={o.typed ?? o.form}
+                onSave={async (form) => {
+                  const details = toOffenderDetails(form);
+                  if (form.id) {
+                    const now = await ensureUnchanged('offender', form.id, o.base);
+                    await updateOffender(id, form.id, details, form.openedNameId, now.incidentVersion ?? null);
+                  } else await addOffender(id, details);
+                  await saved('Offender saved.');
+                }}
+              />
+            )}
+            onAdd={() => openEditor({ kind: 'offender', key: 'new', base: '', form: newOffenderForm() })}
+            onUnknown={() =>
+              void run(
+                () => addUnknownOffender(id),
+                () => 'Recorded that nothing is known about the offenders (00).',
+              )
+            }
+            onEdit={(o) =>
+              openEditor({ kind: 'offender', key: o.id, base: entrySnapshot(o), form: offenderFormFrom(o) })
+            }
+            onRemove={(o) =>
+              setRemoval(
+                segmentRemoval(
+                  'offender',
+                  o.id,
+                  o.isUnknown ? 'offender 00 (nothing known)' : `offender ${o.sequenceLabel}`,
+                  o.isUnknown ? '' : "Every victim's relationship to them is removed too.",
+                ),
+              )
+            }
+          />
+
+          <section className={styles.block} aria-label="NIBRS administrative segment">
+            <h3
+              id="nibrs-administrative"
+              tabIndex={-1}
+              className={[styles.blockTitle, incidentStyles.anchorTarget].join(' ')}
+            >
+              Administrative
+            </h3>
+            <AdministrativePanel
+              admin={nibrs.administrative}
+              lists={codes}
+              canWrite={canWrite}
+              canClear={canClear}
+              canConfigure={hasPermission(user, Permissions.adminConfig)}
+              editing={editing}
+              today={todayIn(settings.timeZoneId)}
+              setCargoTheft={async (value) => {
+                try {
+                  await setCargoTheft(id, value);
+                } finally {
+                  // A refused answer shows the stored one again, not the choice.
+                  await refresh();
                 }
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
-          <SexualAssaultPanel
-            nibrs={nibrs}
-            lists={codes}
-            texas={texasLists}
-            canWrite={canWrite}
-            free={free && !busy}
-            hotkeys={settings.hotkeys}
-            onActivity={onActivity}
-            onEditor={onLineEditor}
-            saveLine={async (form: SexOffenseLineForm, base: string) => {
-              const line = toSexOffenseLine(form, codes, texasLists);
-              if (form.lineId) {
-                await ensureLineUnchanged(form.lineId, base);
-                await updateTexasSexOffense(id, form.lineId, line);
-              } else await addTexasSexOffense(id, line);
-              await panelSaved('Sexual assault line saved.');
-            }}
-            removeLine={(line) =>
-              setRemoval({
-                title: `Remove ${line.label}?`,
-                note: '',
-                confirm: 'Remove',
-                send: () => removeTexasSexOffense(id, line.id),
-                done: `Removed ${line.label}.`,
-                focusId: 'nibrs-texas-sexual-assault',
-              })
-            }
-          />
-          <DrugSeizurePanel
-            nibrs={nibrs}
-            texas={texasLists}
-            canWrite={canWrite}
-            free={free && !busy}
-            hotkeys={settings.hotkeys}
-            onActivity={onActivity}
-            onEditor={onSeizureEditor}
-            saveSeizure={async (form: SeizureForm, base: string) => {
-              const seizure = toSeizure(form, texasLists);
-              await ensureSeizureUnchanged(base);
-              await setTexasDrugSeizure(id, seizure);
-              await panelSaved(isEmptySeizure(seizure) ? 'Drug seizure cleared.' : 'Drug seizure saved.');
-            }}
-            clearSeizure={() =>
-              setRemoval({
-                title: 'Clear the drug seizure?',
-                note: 'The fields and gardens, labs and precursor chemicals entered are removed.',
-                confirm: 'Clear',
-                send: () => setTexasDrugSeizure(id, { precursors: [] }),
-                done: 'Drug seizure cleared.',
-                focusId: 'nibrs-texas-drug-seizure',
-              })
-            }
-          />
+              }}
+              setClearance={async (code, date, conditionsConfirmed, reason) => {
+                try {
+                  await setClearance(id, { code, date, conditionsConfirmed, reason });
+                  say('Exceptional clearance saved.');
+                } finally {
+                  // A refusal often means the incident or its case changed: the buttons should say what is allowed now.
+                  await refresh();
+                }
+              }}
+              removeClearance={async (reason) => {
+                try {
+                  await removeClearance(id, reason);
+                  say('Exceptional clearance removed.');
+                } finally {
+                  await refresh();
+                }
+              }}
+              onActivity={onActivity}
+              hotkeys={settings.hotkeys}
+              onDraft={setClearanceDraft}
+              onHold={onPanelHold}
+            />
+          </section>
+
+          {showsPropertyPanel(nibrs.property, expectsProperty(nibrs, codes)) && (
+            <section className={styles.block} aria-labelledby="nibrs-property">
+              <h3
+                id="nibrs-property"
+                tabIndex={-1}
+                className={[styles.blockTitle, incidentStyles.anchorTarget].join(' ')}
+              >
+                Property (Segment 3)
+              </h3>
+              <PropertyPanel
+                property={nibrs.property}
+                lists={codes}
+                expected={expectsProperty(nibrs, codes)}
+                canWrite={free}
+                busy={busy}
+                onDraft={onPropertyDraft}
+                setDrugPriority={(drugTypes) =>
+                  run(
+                    () => setDrugPriority(id, drugTypes),
+                    () =>
+                      drugTypes.length > 0
+                        ? `Reported first: ${drugTypes.map((c) => drugLabel(codes, c)).join(', then ')}.`
+                        : "The drug types reported first follow the agency's order.",
+                  )
+                }
+              />
+            </section>
+          )}
+
+          <ArresteesPanel nibrs={nibrs} />
+
+          {nibrs.texas && texasLists && (
+            <>
+              <FamilyViolencePanel
+                indicator={nibrs.texas.familyViolence}
+                canWrite={canWrite}
+                isDisabled={!free || busy}
+                onHold={onPanelHold}
+                setOverride={async (value) => {
+                  // As `run`, with the refusal shown at the select rather than above the section.
+                  if (busy) return;
+                  setBusy(true);
+                  setProblem(undefined);
+                  setDone(undefined);
+                  let sent = false;
+                  try {
+                    await setTexasFamilyViolence(id, value);
+                    sent = true;
+                    await refresh();
+                    say(
+                      value === null
+                        ? 'Family violence follows the relationships again.'
+                        : `Family violence set by hand: ${value ? 'Y = Yes' : 'N = No'}.`,
+                    );
+                  } catch (e) {
+                    if (sent) {
+                      if (isShown(e)) fail(e);
+                    } else {
+                      // A refused choice shows the stored one again.
+                      await refresh().catch(() => undefined);
+                      if (isShown(e)) throw e;
+                    }
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+              <SexualAssaultPanel
+                nibrs={nibrs}
+                lists={codes}
+                texas={texasLists}
+                canWrite={canWrite}
+                free={free && !busy}
+                hotkeys={settings.hotkeys}
+                onActivity={onActivity}
+                onEditor={onLineEditor}
+                saveLine={async (form: SexOffenseLineForm, base: string) => {
+                  const line = toSexOffenseLine(form, codes, texasLists);
+                  if (form.lineId) {
+                    await ensureLineUnchanged(form.lineId, base);
+                    await updateTexasSexOffense(id, form.lineId, line);
+                  } else await addTexasSexOffense(id, line);
+                  await panelSaved('Sexual assault line saved.');
+                }}
+                removeLine={(line) =>
+                  setRemoval({
+                    title: `Remove ${line.label}?`,
+                    note: '',
+                    confirm: 'Remove',
+                    send: () => removeTexasSexOffense(id, line.id),
+                    done: `Removed ${line.label}.`,
+                    focusId: 'nibrs-texas-sexual-assault',
+                  })
+                }
+              />
+              <DrugSeizurePanel
+                nibrs={nibrs}
+                texas={texasLists}
+                canWrite={canWrite}
+                free={free && !busy}
+                hotkeys={settings.hotkeys}
+                onActivity={onActivity}
+                onEditor={onSeizureEditor}
+                saveSeizure={async (form: SeizureForm, base: string) => {
+                  const seizure = toSeizure(form, texasLists);
+                  await ensureSeizureUnchanged(base);
+                  await setTexasDrugSeizure(id, seizure);
+                  await panelSaved(isEmptySeizure(seizure) ? 'Drug seizure cleared.' : 'Drug seizure saved.');
+                }}
+                clearSeizure={() =>
+                  setRemoval({
+                    title: 'Clear the drug seizure?',
+                    note: 'The fields and gardens, labs and precursor chemicals entered are removed.',
+                    confirm: 'Clear',
+                    send: () => setTexasDrugSeizure(id, { precursors: [] }),
+                    done: 'Drug seizure cleared.',
+                    focusId: 'nibrs-texas-drug-seizure',
+                  })
+                }
+              />
+            </>
+          )}
         </>
       )}
 
-      <FindingsBlock
-        findings={checkFindings(nibrs)}
-        listedAbove={nibrs.findings.length - checkFindings(nibrs).length}
-        hasOffenses={nibrs.offenses.length > 0}
-      />
+      {/* What the closed line never hides (roadmap 4.13, D5): what the report's status asks for, every finding, that the
+          report waits at the state or what the state answered, and why the case sets the clearance. */}
+      {!shown && reportStatus && needsItsSentence(reportStatus) && (
+        <p className={styles.partNote}>{reportStatusLine(reportStatus).text}</p>
+      )}
+      {(shown || listedByCheck.length > 0) && (
+        <FindingsBlock
+          findings={listedByCheck}
+          arrestees={nibrs.arrestees}
+          listedAbove={nibrs.findings.length - listedByCheck.length}
+          checked={isChecked(nibrs)}
+        />
+      )}
 
-      {nibrs.reportStatus && (
+      {shown && nibrs.reportStatus && (
         <ReportStatusPanel
           status={nibrs.reportStatus}
           canRecord={hasPermission(user, Permissions.nibrsReport)}
           today={todayIn(settings.timeZoneId)}
           hotkeys={settings.hotkeys}
           onDraft={onStatusDraft}
+          onHold={onPanelHold}
           recordAcceptance={async (expectedFingerprint, acceptedOn, reference) => {
             await recordNibrsAcceptance(id, {
               // The report shown when the form opened: one changed since is refused, and the panel reads it again.
@@ -770,7 +849,8 @@ export function NibrsSection({
         />
       )}
 
-      {nibrs.reportStatus?.lastSubmission && <LastSubmissionBlock last={nibrs.reportStatus.lastSubmission} />}
+      {last && (shown || saysMoreThanAccepted(last)) && <LastSubmissionBlock last={last} />}
+      {!shown && caseNote && <p className={styles.partNote}>{caseNote}</p>}
 
       <ConfirmDialog
         isOpen={removal !== undefined}
@@ -790,18 +870,46 @@ export function NibrsSection({
       >
         {removal?.note ? `${removal.note} ` : ''}This is saved at once.
       </ConfirmDialog>
-    </div>
+    </NibrsPart>
   );
 }
 
-const statusTone = (nibrs: IncidentNibrs) =>
-  nibrs.offenses.length === 0
-    ? ''
-    : (nibrs.errorCount ?? 0) > 0
-      ? styles.tagDanger
-      : (nibrs.warningCount ?? 0) > 0
-        ? styles.tagWarning
-        : styles.tagSuccess;
+const listedWhile = (keys: readonly string[], key: string, listed: boolean) =>
+  listed === keys.includes(key) ? keys : listed ? [...keys, key] : keys.filter((k) => k !== key);
+
+const foundTone = (nibrs: IncidentNibrs) =>
+  (nibrs.errorCount ?? 0) > 0
+    ? styles.tagDanger
+    : (nibrs.warningCount ?? 0) > 0
+      ? styles.tagWarning
+      : styles.tagSuccess;
+
+/** What the check says, beside the heading. With no Group A offense a Texas line is still checked, which is said too. */
+function CheckTags({ nibrs }: { nibrs: IncidentNibrs }) {
+  const reported = nibrs.offenses.length > 0;
+  const found = foundSummary(nibrs) ?? (isChecked(nibrs) ? 'Passes the NIBRS check' : undefined);
+  return (
+    <>
+      <span className={[styles.tag, reported ? foundTone(nibrs) : ''].join(' ')}>{checkSummary(nibrs)}</span>
+      {!reported && found && <span className={[styles.tag, foundTone(nibrs)].join(' ')}>{found}</span>}
+    </>
+  );
+}
+
+/** The report's status on the closed line, in the words of the panel that opens (ReportStatusPanel). */
+function StatusOnLine({ status }: { status: NibrsReportStatus }) {
+  const line = reportStatusLine(status);
+  return (
+    <p className={styles.partStatus}>
+      <span className={styles.muted}>Report status:</span>
+      {line.badge ? (
+        <span className={[styles.tag, line.tone ?? ''].join(' ')}>{line.badge}</span>
+      ) : (
+        <span>{line.brief ?? line.text}</span>
+      )}
+    </p>
+  );
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -881,7 +989,7 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className={styles.fact}>
       <dt>{term}</dt>
-      <dd>{children}</dd>
+      <Dd>{children}</Dd>
     </div>
   );
 }
@@ -903,8 +1011,8 @@ function OffensesBlock({
   setPropertyAnswer,
   onPropertyDraft,
 }: BlockProps<NibrsOffenseItem, OffenseForm> & {
-  /** Whether a property control holds picks not saved (PropertyPanel's DraftReporter). */
-  onPropertyDraft: DraftReporter;
+  /** Whether a property control holds picks not saved (PropertyPanel). */
+  onPropertyDraft: HoldReporter;
   /** Sends an offense's property answer by its own request (D16); resolves false when refused. */
   setPropertyAnswer: (
     offense: NibrsOffenseItem,
@@ -1022,7 +1130,7 @@ function NameOf({
   const beside = pseudonym && nameId ? ` (pseudonym on file: use ${pseudonym} on anything that leaves)` : '';
   return nameId ? (
     <>
-      <Link to="/names/$nameId" params={{ nameId }}>
+      <Link className="standaloneLink" to="/names/$nameId" params={{ nameId }}>
         {name}
       </Link>
       {beside}
@@ -1196,13 +1304,17 @@ function OffendersBlock({
 
 function FindingsBlock({
   findings,
+  arrestees,
   listedAbove,
-  hasOffenses,
+  checked,
 }: {
   findings: NibrsFinding[];
+  /** Whose findings link the arrest or citation they are fixed on. */
+  arrestees: NibrsArrestee[];
   /** The findings listed under their arrestees instead, so "nothing to fix" is not said over them. */
   listedAbove: number;
-  hasOffenses: boolean;
+  /** There was something to check (isChecked). */
+  checked: boolean;
 }) {
   return (
     <section className={styles.block} aria-labelledby="nibrs-findings">
@@ -1213,7 +1325,7 @@ function FindingsBlock({
         <p className={styles.muted}>
           {listedAbove > 0
             ? 'The NIBRS check finds nothing else to fix: what it finds about the arrestees is listed under Arrestees.'
-            : hasOffenses
+            : checked
               ? 'The NIBRS check finds nothing to fix.'
               : 'Nothing to check yet.'}
         </p>
@@ -1221,6 +1333,7 @@ function FindingsBlock({
         <ul className={styles.findings}>
           {findings.map((f, i) => {
             const error = f.severity === 'Error';
+            const records = arresteeOf(f, arrestees)?.records ?? [];
             return (
               <li key={`${f.errorNumber}-${f.itemId ?? ''}-${i}`} className={styles.finding}>
                 {error ? <XCircle aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
@@ -1229,7 +1342,10 @@ function FindingsBlock({
                     <span className={[styles.tag, error ? styles.tagDanger : styles.tagWarning].join(' ')}>
                       {error ? 'Error' : 'Warning'}
                     </span>{' '}
-                    <strong>{f.itemLabel}</strong>: {f.message}
+                    <strong>
+                      <WithRecordLinks text={f.itemLabel} records={records} />
+                    </strong>
+                    : <WithRecordLinks text={f.message} records={records} />
                   </p>
                   <p className={styles.source}>{f.sourceLabel ?? f.errorNumber}</p>
                 </div>

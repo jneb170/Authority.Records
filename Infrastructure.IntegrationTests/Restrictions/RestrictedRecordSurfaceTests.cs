@@ -21,6 +21,7 @@ using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEnt
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
+using Modules.Records.Application.Names.Queries.GetNameLastReport;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
@@ -168,6 +169,8 @@ public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
             ["involvements of the report"] = (await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).Count > 0,
             ["the juvenile's involvements"] = (await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, report.JuvenileNameId)))
                 .Any(i => i.OwnerId == report.IncidentId),
+            // The newest report naming the juvenile, on their page's header: the incident, entered the day after the arrest.
+            ["the juvenile's last report"] = (await Send(new GetNameLastReportQuery(report.JuvenileNameId)))?.LastReport?.ReportId == report.IncidentId,
             ["narratives"] = (await Send(new GetNarrativesByOwnerQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).Count > 0,
             ["case by id"] = await Send(new GetCaseByIdQuery(report.CaseId)) is not null,
             ["case by incident"] = await Send(new GetCaseByIncidentQuery(report.IncidentNumber)) is not null,

@@ -176,6 +176,11 @@ public sealed class AuditCriteriaTests
         // Only the hyphenated form: 32 bare hex characters are text like any other.
         Assert.Equal("aaaa[SSN]aaaaaaaaaaaaaaaaaaa", JsonDocument.Parse(AuditCriteria.SerializeArguments(
             [("remark", "aaaa123456789aaaaaaaaaaaaaaaaaaa")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Remark").GetString());
+        // And a report's choice of an agency's layer (roadmap 1.12), which holds such an id; nothing typed beside one.
+        Assert.Equal("layer:aaaa123456789aaaaaaaaaaaaaaaaaaa", JsonDocument.Parse(AuditCriteria.SerializeArguments(
+            [("rows", "layer:aaaa123456789aaaaaaaaaaaaaaaaaaa")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Rows").GetString());
+        Assert.Equal("layer:aaaa[SSN]aaaaaaaaaaaaaaaaaaa x", JsonDocument.Parse(AuditCriteria.SerializeArguments(
+            [("rows", "layer:aaaa123456789aaaaaaaaaaaaaaaaaaa x")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Rows").GetString());
     }
 
     [Fact]

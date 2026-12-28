@@ -4,7 +4,7 @@
 // IncidentScreen.pseudonym.test.tsx.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
@@ -46,6 +46,10 @@ vi.mock('../../locks/useRecordLock', () => ({
     markReleased: vi.fn(),
   }),
 }));
+// The restrictions line is the shared panel's, tested on its own (components/RestrictionsPanel.test.tsx).
+vi.mock('../../components/RestrictionsPanel', () => ({
+  RestrictionsPanel: (props: object) => <span data-testid="restrictions">{JSON.stringify(props)}</span>,
+}));
 vi.mock('../../locks/LockBanner', () => ({ LockBanner: () => null }));
 vi.mock('../../locks/AmendmentReasonDialog', () => ({ AmendmentReasonDialog: () => null }));
 vi.mock('./api', async (original) => ({
@@ -68,6 +72,8 @@ for (const [path, name] of [
   ['./OffensesSection', 'OffensesSection'],
   ['./LinkedRecordsSections', 'IncidentArrestsSection'],
   ['../property/IncidentPropertySection', 'IncidentPropertySection'],
+  ['../evidence/DigitalEvidenceCard', 'DigitalEvidenceCard'],
+  ['../evidence/HoldsPanel', 'ReportHolds'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../../components/NarrativesSection', 'NarrativesSection'],
   ['../../components/LocationPicker', 'LocationPicker'],
@@ -159,5 +165,22 @@ describe('Correct incident number on the incident screen', () => {
       'Number corrected from 26-00I07 on Dec 14, 2026, 17:05 CST. Reason: Letter I for the digit 1.',
     );
     expect(action()).not.toBeInTheDocument();
+  });
+});
+
+describe('the restrictions line on the incident screen', () => {
+  it('is the incident’s, and is not asked for once the report is deleted', async () => {
+    await mount();
+    expect(JSON.parse(screen.getByTestId('restrictions').textContent)).toEqual({
+      type: 'incidents',
+      id,
+      noun: 'incident',
+      recordKey: ['incidents', 'detail', id],
+    });
+    cleanup();
+
+    state.incident = incident({ isDeleted: true });
+    await mount();
+    expect(screen.queryByTestId('restrictions')).toBeNull();
   });
 });

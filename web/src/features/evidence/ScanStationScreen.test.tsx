@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { aListItem, locations, people, settings } from './testEvidence';
+import { aListItem, aTagOnlyItem, locations, people, settings } from './testEvidence';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -31,6 +31,15 @@ const reply = (method: string) => (path: string, init: { body?: unknown }) => {
 vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof import('../../api/client')>()),
   api: { GET: reply('GET'), POST: reply('POST'), PUT: reply('PUT'), DELETE: reply('DELETE') },
+}));
+/** Each file asked for, by the name it would be saved under. */
+const saved: string[] = [];
+vi.mock('../../api/download', () => ({
+  fetchFile: async (send: () => Promise<unknown>, fileName: string) => {
+    await send();
+    return { blob: new Blob(), fileName };
+  },
+  saveFile: (file: { fileName: string }) => saved.push(file.fileName),
 }));
 
 const { ScanStationScreen } = await import('./ScanStationScreen');
@@ -68,6 +77,7 @@ beforeEach(() => {
     const tag = (init as { params: { path: { tag: string } } }).params.path.tag;
     if (tag === 'E26-1001') return inLocker(tag, 'id-1');
     if (tag === 'E26-1002') return inLocker(tag, 'id-2');
+    if (tag === 'E26-1077') return aTagOnlyItem({ tagNumber: tag });
     return new ApiProblem(404, { code: 'not-found', status: 404, detail: 'Not found' });
   });
 });
@@ -87,6 +97,19 @@ describe('ScanStationScreen', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Tag NOPE-9 scanned; 3 in the list, 1 not found.');
     expect(tagField()).toHaveValue('');
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says of a tag under a legal hold that, and its shelf', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.keyboard('E26-1077{Enter}');
+    expect(await screen.findByText('Legal hold')).toBeInTheDocument();
+    expect(scanned()[0]).toHaveTextContent('Main property room / General shelving');
+    // The server takes no time for it, so the act's time says to leave it blank, while the list has such a tag.
+    const note = /Leave it blank with a tag under a legal hold on the list\./;
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Remove tag E26-1077' }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
   it('reads a pasted list of tags, one a line', async () => {
@@ -281,6 +304,31 @@ describe('ScanStationScreen', () => {
       const body = await posted();
       expect(body).toMatchObject({ kind: 'CheckoutExtended', tags: ['E26-1001'], dueOn: '2030-02-01' });
       for (const key of ['userId', 'party', 'purposeCode', 'locationId']) expect(body).not.toHaveProperty(key);
+    });
+  });
+
+  it('prints the labels of the tags scanned, and the receipt of a hand-over just recorded', async () => {
+    const u = userEvent.setup();
+    session.permissions = [...session.permissions, 'records.print'];
+    answers.set('POST /api/v1/evidence/custody-events', {
+      items: [{ itemId: 'id-1', tagNumber: 'E26-1001', eventId: 'e7', kind: 'HandedOver', sequence: 5, version: 5 }],
+    });
+    show();
+    await u.keyboard('E26-1001{Enter}');
+    await u.click(await screen.findByRole('button', { name: 'Print its label' }));
+    await waitFor(() => expect(saved).toEqual(['evidence-labels.pdf']));
+    const choose = async (label: RegExp, option: string) => {
+      await u.click(screen.getByRole('button', { name: label }));
+      await u.click(await screen.findByRole('option', { name: option }));
+    };
+    await choose(/\bAct\b/, 'Hand over');
+    await choose(/Goes to/, 'Another user of the agency');
+    await choose(/Person it goes to/, 'Ivy Investigator');
+    await u.click(screen.getByRole('button', { name: 'Hand over' }));
+    await u.click(await screen.findByRole('button', { name: 'Print the receipt' }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(sent.find((s) => s.path === '/api/v1/evidence/receipts')?.init.body).toEqual({
+      handOffs: [{ itemId: 'id-1', eventId: 'e7' }],
     });
   });
 

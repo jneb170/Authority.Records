@@ -7,7 +7,11 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
+using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Arrests.Tracking;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
@@ -61,6 +65,20 @@ public sealed class PrintArrestReportHandler(
     IUserLookupService users,
     IMugshotStorageService storage) : IRequestHandler<PrintArrestReportCommand, RecordReport>
 {
+    public async Task<RecordReport> Handle(PrintArrestReportCommand request, CancellationToken cancellationToken)
+    {
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var body = await new ArrestReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(request, cancellationToken);
+        return await p.FinishAsync(body, request.Recipient, cancellationToken);
+    }
+}
+
+/// <summary>
+/// The arrest report's own words, read as the arrest page reads them, before anything is logged.
+/// </summary>
+internal sealed class ArrestReportBuilder(
+    ISender sender, IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ReportPrinter p)
+{
     /// <summary>The largest photo drawn: the upload limit, so any stored photo prints.</summary>
     private const int MaxPhotoBytes = 5 * 1024 * 1024;
 
@@ -70,9 +88,11 @@ public sealed class PrintArrestReportHandler(
         [PrintSections.Charges] = [Permissions.ChargeRead],
         [PrintSections.Incidents] = [Permissions.IncidentRead],
         [PrintSections.Narratives] = [Permissions.RecordsRead],
+        // Roadmap 1.8, D25: the files' index, read through the list the arrest page reads, which needs records.read.
+        [PrintSections.Attachments] = [Permissions.RecordsRead],
     };
 
-    public async Task<RecordReport> Handle(PrintArrestReportCommand request, CancellationToken cancellationToken)
+    public async Task<RecordReportBody> BuildAsync(PrintArrestReportCommand request, CancellationToken cancellationToken)
     {
         if (!currentUser.HasPermission(Permissions.ArrestRead))
             throw new UnauthorizedAccessException("Printing an arrest needs permission to read arrests.");
@@ -83,7 +103,6 @@ public sealed class PrintArrestReportHandler(
         if (arrest is null)
             throw new InvalidOperationException("Arrest record not found.");
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.ArrestSections, PrintSections.Arrest, Needs, notIncluded);
@@ -98,16 +117,14 @@ public sealed class PrintArrestReportHandler(
         var person = arrest.AtTimeOfName;
         var age = PersonAge.On(person?.DateOfBirth, arrest.ArrestedAt.Date);
         // Marked juvenile by the export's fail-safe rule: either known date of birth (the snapshot, else the linked
-        // name's), at the arrest or at the primary incident's occurred date.
+        // name's), at the arrest, the primary incident's occurred date or a charge's offense date; or restricted as a juvenile's,
+        // which counts every linked incident.
         var facts = new Export.LinkedRecordFacts(db);
         await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
-        var juvenile = Export.ExportContext.WasJuvenile(
-            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOnOfArrest(arrest.Id, p.Zone)],
+        var juvenile = facts.IsRestrictedAsJuvenile(arrest.Id) || Export.ExportContext.WasJuvenile(
+            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.ConductOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
-        string? location = null;
-        if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
-            && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
-            location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
+        var location = await p.PlaceCellAsync(sender, arrest.LocationId, pseudonyms, cancellationToken);
         var names = await p.NamesAsync([arrest.CreatedBy], cancellationToken);
         // The person as at the arrest: the name the arrest copied, not the name record as it reads today.
         var personName = personPseudonym ?? ReportPrinter.PersonName(person, arrest.SuspectName);
@@ -118,6 +135,17 @@ public sealed class PrintArrestReportHandler(
         var transporting = Officers(OfficerOfRecordRoles.Transporting);
         var assisting = Officers(OfficerOfRecordRoles.Assisting);
 
+        // Post-MVP item 5: the booking and tracking numbers, by the state's names; one that is not recorded has no line. They lead
+        // to the person, so a pseudonym in force withholds them. The SID identifies the person in the state's criminal history
+        // file: as the other identifiers, it is not on this report, but in the filing packet and a court order's return package.
+        var tracking = await sender.Send(new GetArrestTrackingQuery(arrest.Id), cancellationToken);
+        var custody = await sender.Send(new GetArrestCustodyQuery(arrest.Id) { AsRecorded = true }, cancellationToken);
+        var custodyLabel = await ReportParts.LabelsAsync(db, tenant,
+            [custody?.FacilityId, custody?.ReleaseMethodId, custody?.CountryId, custody?.Juvenile?.ProcessingOfficeId, custody?.Juvenile?.FacilityId],
+            cancellationToken);
+        ReportField[] Number(string label, string? value) =>
+            value is null ? [] : [new ReportField(label, personPseudonym is null ? value : PseudonymSubstitution.WithheldCell)];
+
         var built = new List<ReportSection>
         {
             new(PrintSections.Front, "Arrest", [
@@ -126,14 +154,19 @@ public sealed class PrintArrestReportHandler(
                     new("Record", arrest.RecordNumber.ToString(CultureInfo.InvariantCulture)),
                     new("Status", arrest.Status),
                     new("Arrested", p.WallClock(arrest.ArrestedAt, arrest.ArrestedAtZone, arrest.ArrestedAtTimeUnknown)),
-                    new("Location", pseudonyms.IsVictimAddress(arrest.LocationId, location) ? PseudonymSubstitution.WithheldCell
-                        : location ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
+                    new("Location", location ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
                     new("Arresting officer", Officers(OfficerOfRecordRoles.Arresting) ?? "Not named"),
                     .. transporting is not null ? [new ReportField("Transporting officer", transporting)] : Array.Empty<ReportField>(),
                     .. assisting is not null ? [new ReportField("Assisting officers", assisting)] : Array.Empty<ReportField>(),
                     new("Entered by", names.GetValueOrDefault(arrest.CreatedBy, "Unknown")),
                     new("Primary incident", arrest.PrimaryIncidentNum),
+                    .. Number("Booking number", tracking?.BookingNumber),
+                    .. Number(tracking?.Labels.StateTrackingNumber ?? "", tracking?.StateTrackingNumber),
                 ]),
+                .. custody?.Answer is null ? [] : new ReportBlock[]
+                {
+                    new ReportFields(CustodyLines.Of(custody, (at, zone) => p.WallClock(at, zone), custodyLabel, pseudonyms.Text, personPseudonym is not null)),
+                },
                 new ReportFields([
                     new("Person", personName + (juvenile ? " (JUVENILE)" : "")),
                     new("Date of birth", personPseudonym is null ? ReportPrinter.Date(person?.DateOfBirth) : PseudonymSubstitution.WithheldCell),
@@ -146,10 +179,14 @@ public sealed class PrintArrestReportHandler(
             ]),
         };
 
+        var photosNotPrinted = 0;
+        var attachedFiles = 0;
+        var filesWithheld = false;
         if (sections.Contains(PrintSections.Photo))
         {
             var mugshots = await sender.Send(new GetMugshotsByOwnerQuery(MugshotOwnerTypes.Arrest, arrest.Id), cancellationToken);
             var primary = mugshots.FirstOrDefault(m => m.IsPrimary) ?? mugshots.FirstOrDefault();
+            photosNotPrinted = mugshots.Count;
             ReportBlock block = new ReportNote(primary is null ? "No photo." : "The photo could not be printed.");
             // A photo would show who the pseudonym stands for.
             if (personPseudonym is not null && primary is not null)
@@ -161,6 +198,7 @@ public sealed class PrintArrestReportHandler(
                 using var buffer = new MemoryStream();
                 await stream.CopyToAsync(buffer, cancellationToken);
                 block = new ReportImage(buffer.ToArray(), $"Photo taken {p.AgencyDate(primary.CapturedAtUtc)}");
+                photosNotPrinted--;
             }
             built.Add(new ReportSection(PrintSections.Photo, "Photo", [block]));
         }
@@ -169,11 +207,27 @@ public sealed class PrintArrestReportHandler(
         {
             var charges = await sender.Send(new GetChargesByArrestQuery(arrest.Id), cancellationToken);
             var dps = p.State.HasDpsOffenseCodeList;
-            IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
+            var numbers = (tracking?.ChargeNumbers ?? []).ToDictionary(n => n.LineId, n => n.Numbers);
+            string? Tracked(RecordChargeDto c) => c.ArrestLine is not { } line || !numbers.TryGetValue(line.LineId, out var suffixes) ? null
+                : personPseudonym is null ? string.Join(", ", suffixes) : PseudonymSubstitution.WithheldCell;
+            // The offense date and tracking columns only where a charge has one, so a print without them reads as it did.
+            var dated = charges.Any(c => c.ArrestLine?.OffenseDate is not null);
+            var tracked = charges.Any(c => Tracked(c) is not null);
+            IReadOnlyList<string> headers =
+            [
+                "Charge", "Statute", "Level", .. dps ? ["DPS code"] : Array.Empty<string>(), "Counts",
+                .. dated ? ["Offense date"] : Array.Empty<string>(),
+                .. tracked ? [tracking!.Labels.ShortChargeNumber] : Array.Empty<string>(),
+            ];
             built.Add(new ReportSection(PrintSections.Charges, "Charges", [
-                new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
-                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode]
-                    : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."),
+                new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)
+                [
+                    c.ArrestLine?.FamilyViolence is true ? $"{c.OffenseName} (family violence)" : c.OffenseName, c.StatuteLabel, c.LevelLabel,
+                    .. dps ? [string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode] : Array.Empty<string?>(),
+                    (c.ArrestLine?.Counts ?? 1).ToString(CultureInfo.InvariantCulture),
+                    .. dated ? [c.ArrestLine?.OffenseDate is { } on ? on.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture) : ""] : Array.Empty<string?>(),
+                    .. tracked ? [Tracked(c) ?? ""] : Array.Empty<string?>(),
+                ]).ToList(), "No charges linked."),
             ]));
         }
 
@@ -193,18 +247,26 @@ public sealed class PrintArrestReportHandler(
             var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             // In the narratives' display order, as on the arrest page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
-                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
+                $"{Narratives.NarrativeKindChoice.Heading(n.IsSupplement, n.Kind)}: {pseudonyms.Text(n.Title)}",
                 $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
+        }
+
+        if (sections.Contains(PrintSections.Attachments))
+        {
+            // Roadmap 1.8, D25: the arrest's own files as an index, each withheld from a printer the pseudonym rule withholds it
+            // from (D12: a pseudonym in force on any incident the arrest is linked to), removed ones left out.
+            var files = await AttachmentIndex.ReadAsync(sender, db, tenant.GetAgencyId(), AttachmentOwnerTypes.Arrest, arrest.Id, cancellationToken);
+            built.Add(AttachmentPrintSection.Build(files, p, pseudonyms));
+            attachedFiles = files.Count;
+            filesWithheld = files.Any(f => f.Withheld);
         }
 
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
             built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
         var printed = built.Select(s => s.Code).Where(c => c != PrintSections.Front).ToList();
-        var reservation = await p.LogAsync(RecordOutputs.ArrestReport, "Arrest", arrest.Id, arrest.RecordNumber,
-            printed, request.Recipient, cancellationToken);
-        var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);
-        return new RecordReport(header, "Arrest report", $"Arrest {number}",
-            arrest.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null, built, notIncluded);
+        return new RecordReportBody(RecordOutputs.ArrestReport, "Arrest", arrest.Id, arrest.RecordNumber, "Arrest report", $"Arrest {number}",
+            arrest.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null, built, printed, notIncluded, juvenile,
+            attachedFiles, photosNotPrinted, filesWithheld, NamesWithheld: custody?.Juvenile?.NamesWithheld ?? false);
     }
 }

@@ -19,6 +19,8 @@
     <div class="alert alert-danger">@_error</div>
 }
 
+<PasswordNeeded @ref="_password" />
+
 @if (_showForm)
 {
     <div class="card mb-3">
@@ -39,7 +41,7 @@
                 </div>
             </div>
             <div class="mt-3">
-                <button class="btn btn-success btn-sm me-2" @onclick="SaveAsync"><i class="bi bi-floppy-fill me-1"></i>Save</button>
+                <button class="btn btn-success btn-sm me-2" @onclick="() => _password.RunAsync(SaveAsync)"><i class="bi bi-floppy-fill me-1"></i>Save</button>
                 <button class="btn btn-secondary btn-sm" @onclick="CancelForm">Cancel</button>
             </div>
         </div>
@@ -95,13 +97,14 @@ else
     <ConfirmDialog Visible="_showDeleteConfirm"
                    Title="Delete Jurisdiction"
                    Message="@($"Are you sure you want to delete \"{_deleteTarget.Name}\"? This cannot be undone.")"
-                   OnConfirm="ExecuteDeleteAsync"
+                   OnConfirm="() => _password.RunAsync(ExecuteDeleteAsync)"
                    OnCancel="() => _showDeleteConfirm = false" />
 }
 
 @code {
     private List<Jurisdiction>? _jurisdictions;
     private string? _error;
+    private PasswordNeeded _password = null!;
     private bool _showForm;
     private Guid? _editId;
     private string _formName = string.Empty;
@@ -139,6 +142,7 @@ else
     {
         _showForm = false;
         _editId = null;
+        _password.Clear();
     }
 
     private async Task SaveAsync()

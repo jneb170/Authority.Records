@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -64,9 +65,9 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>Gives the incident a location (the incident query reads its projection, so the read models are rebuilt).</summary>
-    private async Task SetIncidentLocationAsync(Guid incidentId)
+    private async Task SetIncidentLocationAsync(Guid incidentId, Guid? location = null)
     {
-        var locationId = await CreateLocationAsync("Marigold Ct", "Austin");
+        var locationId = location ?? await CreateLocationAsync("Marigold Ct", "Austin");
         await using (var db = CreateDb())
         {
             var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
@@ -148,6 +149,50 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_arrest_that_another_linked_report_makes_a_juveniles_refuses_the_copy_of_this_one()
+    {
+        // Eighteen at the arrest and on this report; fifteen on an earlier one that the arrest is linked to as well.
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, YearsAgo(18), "AR-26-REL10");
+        var earlierId = await CreateIncidentAsync(number: "26-RELEARLIER");
+        await CopyAsync(report);
+        await using (var db = CreateDb())
+        {
+            await db.Incidents.Where(i => i.Id == earlierId).ExecuteUpdateAsync(s => s.SetProperty(i => i.OccurredOn, DateTime.SpecifyKind(YearsAgo(3), DateTimeKind.Utc)));
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, earlierId, arrestId, UserA));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal("release.juvenile", (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+    }
+
+    [Fact]
+    public async Task A_linked_arrests_charges_are_named_once_with_their_counts_and_refuse_the_copy_when_dated_in_childhood()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, YearsAgo(19), "AR-26-REL9");
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF BUILDING", "Burglary", "A", "Property", "220",
+                OffenseLevel.StateJailFelony, false, "PC", "30.02(c)(1)", "22990004");
+            var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-20));
+            db.AddRange(charge, new ArrestChargeLink(JurisdictionId, arrestId, charge.Id, UserA, 1, 2, day),
+                new ArrestChargeLink(JurisdictionId, arrestId, charge.Id, UserA, 2, 1, day.AddDays(1)));
+            await db.SaveChangesAsync();
+        }
+        var arrests = (await WorkbenchAsync(await CopyAsync(report))).Sections.Single(s => s.Title == IncidentReleaseBuilder.Arrests).Elements;
+        Assert.Matches(@"^BURGLARY OF BUILDING \([^;]+\), 3 counts$", arrests.Single(e => e.Label == "Arrest 1, charges").Value!);
+
+        // Nineteen now, and fifteen at the offense: the copy is refused, whoever recorded no other date that says so.
+        await using (var db = CreateDb())
+        {
+            (await db.ArrestChargeLinks.FirstAsync(l => l.ArrestId == arrestId)).Change(2, DateOnly.FromDateTime(YearsAgo(4)), null, UserA);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("release.juvenile", (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+    }
+
+    [Fact]
     public async Task A_linked_arrest_gives_its_elements_unless_the_preparer_cannot_read_arrests_or_the_module_is_off()
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
@@ -166,6 +211,71 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         ActWith(Clerk);
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: false, ExpectedVersion: 0));
         Assert.DoesNotContain((await WorkbenchAsync(copyId)).Sections, s => s.Title == IncidentReleaseBuilder.Arrests);
+    }
+
+    /// <summary>Roadmap 1.20, D29 (PR 4c): the clerk here may carry court orders out, and so still sees the arrest itself.</summary>
+    [Theory]
+    [InlineData(16)]
+    [InlineData(40)]
+    [InlineData(null)]
+    public async Task An_arrest_held_for_a_court_order_is_no_part_of_a_copy_and_who_it_was_about_is_taken_out_of_the_text(int? age)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Original", "Lee Arrestedson was seen running."));
+        var arrestId = await ArrestAsync(report, age is { } years ? YearsAgo(years) : null, "AR-26-REL9");
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, arrestId);
+        Assert.Contains(Permissions.CourtOrderCarryOut, Clerk);
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        // Neither the arrest, nor a question about it, nor a refusal that would say that there is one.
+        Assert.DoesNotContain(copy.Sections.SelectMany(s => s.Elements), e => e.Key.StartsWith("arrest", StringComparison.Ordinal));
+        Assert.Empty(copy.RequiredConfirmations);
+        Assert.Null(copy.Refusal);
+        var narrative = copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+        Assert.Contains("Lee Arrestedson", narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)));
+    }
+
+    /// <summary>The report and the arrest stay, and what they say of the person goes to nobody outside.</summary>
+    [Theory]
+    [InlineData(ReleaseCopies.Report)]
+    [InlineData(ReleaseCopies.BasicInformation)]
+    public async Task A_person_whose_name_is_held_for_a_court_order_is_named_in_no_copy(string kind)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Suspectson", "Dale", Adult, "Suspect"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Original", "Dale Suspectson ran, then Lee Arrestedson hid."));
+        await ArrestAsync(report, Adult, "AR-26-REL8");
+        await using (var db = CreateDb())
+            foreach (var nameId in await db.Names.Where(n => n.LastOrBusinessName == "Suspectson" || n.LastOrBusinessName == "Arrestedson").Select(n => n.Id).ToListAsync())
+                await HoldForCourtOrderAsync(CourtOrders.NameRecord, nameId);
+        Assert.Contains(Permissions.CourtOrderCarryOut, Clerk);
+
+        var copy = await WorkbenchAsync(await CopyAsync(report, kind));
+
+        var elements = copy.Sections.SelectMany(s => s.Elements).ToList();
+        var arrested = elements.Where(e => e.Key.StartsWith("arrest.", StringComparison.Ordinal) && (e.Key.EndsWith(".person", StringComparison.Ordinal) || e.Key.EndsWith(".details", StringComparison.Ordinal))).ToList();
+        Assert.Equal(2, arrested.Count);
+        var suspect = elements.Where(e => e.Key.StartsWith($"person.{report.People[1]}", StringComparison.Ordinal) && !e.Key.EndsWith(".role", StringComparison.Ordinal)).ToList();
+        Assert.Equal(kind == ReleaseCopies.Report ? 4 : 0, suspect.Count);
+        Assert.All([.. arrested, .. suspect], e => Assert.Equal((nameof(ReleaseProtection.Withheld), (string?)null), (e.Protection, e.Value)));
+        Assert.NotEqual(nameof(ReleaseProtection.Withheld), Element(copy, $"person.{report.People[0]}.name").Protection);
+        foreach (var narrative in elements.Where(e => e.Key.StartsWith("narrative.", StringComparison.Ordinal)))
+        {
+            var withheld = narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)).ToList();
+            Assert.Contains("Dale Suspectson", withheld);
+            Assert.Contains("Lee Arrestedson", withheld);
+        }
+    }
+
+    [Fact]
+    public async Task A_report_held_for_a_court_order_is_released_to_nobody()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var draft = await CopyAsync(report);
+        await HoldForCourtOrderAsync(RestrictableRecordTypes.Incident, report.IncidentId);
+
+        Assert.Equal("release.held", (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+        Assert.Equal("release.held", (await Assert.ThrowsAsync<DomainException>(() => WorkbenchAsync(draft))).Code);
     }
 
     [Fact]
@@ -583,6 +693,581 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.Null(Element(await WorkbenchAsync(copyId), "incident.location").Decision);
     }
 
+    private async Task<Guid> PlaceAsync(LocationContent content)
+    {
+        var location = new Modules.Records.Domain.Factories.LocationFactory().Create(JurisdictionId, content);
+        await using var db = CreateDb();
+        db.Locations.Add(location);
+        await db.SaveChangesAsync();
+        return location.Id;
+    }
+
+    /// <summary>
+    /// Roadmap 1.12, D24: a place's name or description is text somebody typed, so where it is all that says where the incident was,
+    /// the clerk reads and decides it, on a basic copy too; where there is a street, only the street and city are offered.
+    /// </summary>
+    [Fact]
+    public async Task A_place_with_no_street_is_decided_as_typed_text_and_a_name_beside_a_street_is_left_out()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Haggard Park"], City = "Austin",
+        }));
+        var basic = await CopyAsync(report, ReleaseCopies.BasicInformation);
+        var place = Element(await WorkbenchAsync(basic), "incident.location");
+        Assert.Equal(("Haggard Park, Austin", null, true), (place.Value, place.Decision, place.IsFreeText));
+        Assert.Equal("release.review", (await Assert.ThrowsAsync<DomainException>(() => DecideAsync(basic, [Include("incident.location")]))).Code);
+
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], StreetNumber = "901", StreetAddress = "Larkspur Ln", City = "Austin",
+        }));
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+        Assert.Equal("901 Larkspur Ln, Austin", Element(copy, "incident.location").Value);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Harbor House"]);
+
+        // With coordinates, a place needs no city.
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], StreetNumber = "901", StreetAddress = "Larkspur Ln", Coordinates = "30.2672, -97.7431",
+        }));
+        Assert.Equal("901 Larkspur Ln", Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location").Value);
+    }
+
+    /// <summary>A protected person may be recorded as living at a place known only by a name; it is withheld as their address would be.</summary>
+    [Fact]
+    public async Task An_incident_at_the_place_a_protected_person_lives_is_withheld()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var content = new LocationContent { Kind = LocationKinds.NamedPlace, PlaceNames = ["Shady Pines trailer park", "Lot by the creek"], City = "Austin" };
+        var home = await PlaceAsync(content);
+        await using (var db = CreateDb())
+        {
+            var child = await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren");
+            db.Entry(child).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+
+        // The same place, recorded a second time.
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(content));
+
+        var location = Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location");
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: a protected person's home known by words no text is searched for ("Trailer", "Home") is still their home when the
+    /// incident is at that same record.
+    /// </summary>
+    [Theory]
+    [InlineData(LocationKinds.DescribedPlace, "Trailer behind the barn")]
+    [InlineData(LocationKinds.NamedPlace, "Home")]
+    public async Task An_incident_at_a_protected_persons_home_known_only_by_common_words_is_withheld(string kind, string words)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent
+        {
+            Kind = kind, Coordinates = "30.2672, -97.7431",
+            PlaceNames = kind == LocationKinds.NamedPlace ? [words] : [], PlaceDescription = kind == LocationKinds.DescribedPlace ? words : null,
+        });
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+        await SetIncidentLocationAsync(report.IncidentId, home);
+
+        var location = Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location");
+
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12 PR 3: a home known only by its point is found however the point is written, in the form copied from its record
+    /// before the numbers too.
+    /// </summary>
+    [Fact]
+    public async Task A_protected_persons_home_known_by_its_point_is_withheld_however_the_point_is_written()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2671531, -97.7430608" });
+        await using (var db = CreateDb())
+        {
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[0])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "Tent by the creek at 30.2671531, -97.7430608 with the family, Austin";
+            await db.SaveChangesAsync();
+        }
+        // The same place, recorded a second time, whose text the fill has not reached.
+        const string old = "30.26715300, -97.74306100";
+        var again = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = old });
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, old)
+                .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+            await db.LocationReadModels.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, old)
+                .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+        }
+        await SetIncidentLocationAsync(report.IncidentId, again);
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        var location = Element(copy, "incident.location");
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null), (location.Protection, location.Value));
+        var words = Element(copy, $"person.{report.People[0]}.contact");
+        var span = Assert.Single(words.MandatorySpans);
+        Assert.Equal("30.2671531, -97.7430608", words.Value!.Substring(span.Start, span.Length));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12 PR 3: a home with no street is found by its point whatever else says where it is, and by both places where a version of
+    /// the program from before the numbers left its text and its numbers saying two.
+    /// </summary>
+    [Theory]
+    [InlineData(LocationKinds.CoordinatesOnly, "30.2672, -97.7431")]
+    [InlineData(LocationKinds.CoordinatesOnly, "30.5012, -97.8123")]
+    [InlineData(LocationKinds.DescribedPlace, "30.2672, -97.7431")]
+    [InlineData(LocationKinds.DescribedPlace, "30.5012, -97.8123")]
+    [InlineData(LocationKinds.NamedPlace, "30.2672, -97.7431")]
+    [InlineData(LocationKinds.NamedPlace, "30.5012, -97.8123")]
+    public async Task A_protected_persons_home_with_no_street_is_found_by_its_text_and_by_its_numbers(string kind, string written)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent
+        {
+            Kind = kind, Coordinates = "30.5012, -97.8123",
+            PlaceNames = kind == LocationKinds.NamedPlace ? ["Home"] : [], PlaceDescription = kind == LocationKinds.DescribedPlace ? "Trailer behind the barn" : null,
+        });
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "30.2672, -97.7431"));
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[0])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = $"Tent by the creek at {written} with the family, Austin";
+            await db.SaveChangesAsync();
+        }
+
+        var words = Element(await WorkbenchAsync(await CopyAsync(report)), $"person.{report.People[0]}.contact");
+
+        var span = Assert.Single(words.MandatorySpans);
+        Assert.Equal(written, words.Value!.Substring(span.Start, span.Length));
+    }
+
+    /// <summary>
+    /// A home with a street, or where two streets cross, is found by its point too, in a text and as the incident's location. Text in its
+    /// place that nobody could read as a point is not looked for.
+    /// </summary>
+    [Theory]
+    [InlineData(LocationKinds.Address, "30.2672, -97.7431", "30.2672, -97.7431", true)]
+    [InlineData(LocationKinds.Address, "30.2672, -97.7431", "30.26720 -97.74310", true)]
+    [InlineData(LocationKinds.Intersection, "30.2672, -97.7431", "30.2672, -97.7431", true)]
+    [InlineData(LocationKinds.Address, "Old mill past the bend", "the old mill past the bend", false)]
+    [InlineData(LocationKinds.Intersection, "Old mill past the bend", "the old mill past the bend", false)]
+    public async Task A_protected_persons_home_with_a_street_is_found_by_its_point(string kind, string recorded, string written, bool found)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(kind == LocationKinds.Address
+            ? new LocationContent { StreetNumber = "901", StreetAddress = "Larkspur Ln", City = "Austin", Coordinates = "30.2672, -97.7431" }
+            : new LocationContent { Kind = kind, StreetAddress = "Larkspur", CrossStreetName = "Marigold", City = "Austin", Coordinates = "30.2672, -97.7431" });
+        await using (var db = CreateDb())
+        {
+            if (!found)
+                await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, recorded)
+                    .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
+            db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            await db.SaveChangesAsync();
+        }
+        await SetIncidentLocationAsync(report.IncidentId,
+            await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431" }));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", $"The drone hovered at {written} for an hour."));
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        Assert.Equal(found ? [written] : [], WithheldIn(Assert.Single(Of(copy, "narrative."))));
+        Assert.Equal((found ? ReleaseProtection.Withheld : ReleaseProtection.NeedsLocationConfirmation).ToString(), Element(copy, "incident.location").Protection);
+    }
+
+    private static IReadOnlyList<string> WithheldIn(ReleaseCopyElementDto element) =>
+        element.MandatorySpans.Select(s => element.Value!.Substring(s.Start, s.Length)).ToList();
+
+    /// <summary>
+    /// A word of a protected person's compound name says who they are by itself ("Ms. Garcia" of Garcia Lopez), so it is withheld as the
+    /// internal prints replace it: in any case, also where it is an ordinary word, as a name of one word is. A particle ("de la", "Santa"),
+    /// a word of three letters and what stands in the place of a name ("Baby Girl") are not.
+    /// </summary>
+    [Theory]
+    [InlineData("Garcia Lopez", "Juniper", "Ms. Garcia called. LOPEZ's bike, or lopez-garcia's, was gone.", "Garcia|LOPEZ|lopez|garcia")]
+    [InlineData("Garcia Lopez-Quill", "Juniper", "Quill left with the Lopez family for Garciaville.", "Quill|Lopez")]
+    [InlineData("De La Cruz", "Juniper", "Cruz met him at the Plaza de la Raza.", "Cruz")]
+    [InlineData("Santa Cruz", "Juniper", "He drove her to Santa Fe.", "")]
+    [InlineData("Littlewren", "Mary Ann", "Mary said that Ann saw it.", "Mary")]
+    [InlineData("White Eagle", "Juniper", "A white Ford left.", "white")]
+    [InlineData("Littlewren", "Baby Girl", "The baby slept beside a girl of six. Baby Girl Littlewren was well.", "Baby Girl Littlewren")]
+    [InlineData("Littlewren", "Unknown Black Woman", "A black truck passed a woman and a man unknown to her.", "")]
+    [InlineData("Person-Williams", "Juniper", "Ms. Person called from the Williams store.", "Person|Williams")]
+    [InlineData("Garcia Lopez", "Unknown Person", "A person nobody knew stood by.", "")]
+    [InlineData("Garcia - Missing Person", "Juniper", "Garcia is the missing person.", "Garcia")]
+    [InlineData("Garcia Lopez", "Unknown White Female", "A white male told a female clerk about Garcia today. Nobody unknown to her came.", "Garcia")]
+    public async Task A_word_of_a_protected_persons_compound_name_is_withheld_from_free_text(string last, string first, string text, string withheld)
+    {
+        var report = await ReportAsync((last, first, YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", text));
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
+
+        Assert.Equal(withheld.Split('|', StringSplitOptions.RemoveEmptyEntries), WithheldIn(narrative));
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal((ReleaseReasons.TexasProtected, null), (s.ReasonCode, s.Replacement)));
+    }
+
+    /// <summary>
+    /// A word of the name that somebody else on the report has too is the clerk's to mark: "John [A.B.]" beside John Garcia's arrest would tell
+    /// that A.B. is a Garcia. The same victim listed again, with no pseudonym on that entry, is not somebody else. An address with the word in
+    /// it is still text the clerk reads.
+    /// </summary>
+    [Theory]
+    [InlineData("Garcia", "John", "Maria Garcia Lopez|Lopez")]
+    [InlineData("Garcia Lopez", "Maria", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    public async Task A_word_of_a_compound_name_that_somebody_else_on_the_report_has_is_left_to_the_clerk(string last, string first, string withheld)
+    {
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Victim"), (last, first, Adult, "Witness"),
+            ("Complainanta", "Rhea", Adult, "Witness"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "John Garcia struck Maria Garcia Lopez twice. Ms. Garcia left, and Ms. Lopez called."));
+        await using (var db = CreateDb())
+        {
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[2])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "4521 Garcia St, Dallas, TX 75201";
+            await db.SaveChangesAsync();
+        }
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        Assert.Equal(withheld.Split('|'), WithheldIn(Assert.Single(Of(copy, "narrative."))));
+        Assert.True(Element(copy, $"person.{report.People[2]}.contact").IsFreeText);
+    }
+
+    /// <summary>
+    /// Whoever wrote the report, and its officers, are somebody else too: the copy names them, so "Officer [A.B.]" for John Garcia would tell
+    /// who A.B. is. The officers of an arrest count while it is on the report.
+    /// </summary>
+    [Theory]
+    [InlineData("writer", "Maria Garcia Lopez|Lopez")]
+    [InlineData("assisting officer", "Maria Garcia Lopez|Lopez")]
+    [InlineData("arresting officer", "Maria Garcia Lopez|Lopez")]
+    [InlineData("arresting officer, arrest deleted", "Garcia|Maria Garcia Lopez|Lopez")]
+    [InlineData("nobody", "Garcia|Maria Garcia Lopez|Lopez")]
+    public async Task A_word_of_a_compound_name_that_an_officer_on_the_report_has_is_left_to_the_clerk(string who, string withheld)
+    {
+        UserNames[UserA] = who == "writer" ? "John Garcia" : "Preparer Pat";
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "Officer Garcia met Maria Garcia Lopez there. Ms. Lopez was calm."));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL20");
+        await using (var db = CreateDb())
+        {
+            if (who == "assisting officer")
+                db.OfficersOfRecord.Add(OfficerOfRecord.FromOtherAgency(await db.Incidents.SingleAsync(i => i.Id == report.IncidentId),
+                    "John Garcia", "Travis County Sheriff", null, 0, UserA, DateTime.UtcNow));
+            if (who.StartsWith("arresting officer", StringComparison.Ordinal))
+            {
+                db.OfficersOfRecord.RemoveRange(await db.OfficersOfRecord.Where(o => o.OwnerId == arrestId).ToListAsync());
+                db.OfficersOfRecord.Add(OfficerOfRecord.ForUser(OfficerOwner.Of(await db.Arrests.SingleAsync(a => a.Id == arrestId)),
+                    OfficerOfRecordRoles.Arresting, UserB, "John Garcia", null, 0, UserA, DateTime.UtcNow));
+            }
+            await db.SaveChangesAsync();
+            if (who.EndsWith("deleted", StringComparison.Ordinal))
+                await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDeleted, true));
+        }
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
+
+        Assert.Equal(withheld.Split('|'), WithheldIn(narrative));
+        // The officer of a deleted arrest is not on the copy, but the text can name him: his word is not put down as the victim's.
+        Assert.Equal(who == "nobody" ? "A.B." : null, narrative.MandatorySpans.FirstOrDefault(s => s.Length == "Garcia".Length)?.Replacement);
+        Assert.Equal("A.B.", narrative.MandatorySpans[^1].Replacement);
+        Assert.StartsWith($"Report\n{UserNames[UserA]}, ", narrative.Value, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Somebody who is on the report only by a record that was deleted, is held for a court order or was made on it and taken off has no part on
+    /// the copy: a word of a protected person's name that they have too is withheld. The text can still name them, so it is not replaced by
+    /// the pseudonym.
+    /// </summary>
+    [Theory]
+    [InlineData("arrest", "", "Maria Garcia Lopez|Lopez")]
+    [InlineData("arrest", "with no name record", "Maria Garcia Lopez|Lopez")]
+    [InlineData("arrest", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    [InlineData("arrest", "taken off", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    [InlineData("citation", "", "Maria Garcia Lopez|Lopez")]
+    [InlineData("citation", "with no name record", "Maria Garcia Lopez|Lopez")]
+    [InlineData("citation", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    [InlineData("witness on an arrest", "", "Maria Garcia Lopez|Lopez")]
+    [InlineData("witness on an arrest", "deleted", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    [InlineData("witness on an arrest", "held", "Garcia|Maria Garcia Lopez|Garcia|Lopez")]
+    public async Task Somebody_whose_record_is_not_on_the_report_any_more_shares_no_word_of_a_compound_name(string on, string since, string withheld)
+    {
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "John Garcia struck Maria Garcia Lopez twice. Ms. Garcia left, and Ms. Lopez called."));
+        Guid recordId;
+        if (on == "citation")
+        {
+            await using var db = CreateDb();
+            var number = await Send(new CreateCitationCommand("Speeding", DateTime.UtcNow.Date.AddDays(-3),
+                [await db.Incidents.Where(i => i.Id == report.IncidentId).Select(i => i.RecordNumber).SingleAsync()], "CT-26-REL20",
+                DefendantNameId: await CreateNameAsync("Garcia", "John", Adult)));
+            recordId = await db.Citations.Where(c => c.RecordNumber == number).Select(c => c.Id).SingleAsync();
+        }
+        else if (on == "arrest")
+            recordId = await ArrestAsync(report, Adult, "AR-26-REL21", "Garcia", "John");
+        else
+        {
+            recordId = await ArrestAsync(report, Adult, "AR-26-REL22");
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, recordId, await CreateNameAsync("Garcia", "John", Adult),
+                await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        }
+        if (since == "held")
+            await HoldForCourtOrderAsync(AuditSubjects.Arrest, recordId);
+        await using (var db = CreateDb())
+        {
+            if (since == "taken off")
+            {
+                await db.Arrests.Where(a => a.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(a => a.PrimaryIncidentId, report.IncidentId));
+                await db.IncidentArrestLinks.Where(l => l.ArrestId == recordId).ExecuteDeleteAsync();
+            }
+            if (since == "with no name record")
+            {
+                await db.Arrests.Where(a => a.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(a => a.NameId, (Guid?)null));
+                await db.Citations.Where(c => c.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(c => c.DefendantNameId, (Guid?)null));
+            }
+            if (since == "deleted" && on == "citation")
+                await db.Citations.Where(c => c.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, true));
+            else if (since == "deleted")
+                await db.Arrests.Where(a => a.Id == recordId).ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDeleted, true));
+        }
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
+
+        Assert.Equal(withheld.Split('|'), WithheldIn(narrative));
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal(s.Length == "Garcia".Length ? null : "A.B.", s.Replacement));
+    }
+
+    /// <summary>
+    /// Beside the rest of the name a word is the protected person's own, whoever else has it: "[A.B.] Garcia" would print the surname beside
+    /// the pseudonym. The word by itself, and John Garcia's name, stay.
+    /// </summary>
+    [Theory]
+    [InlineData("Maria Garcia ran.", "Maria Garcia")]
+    [InlineData("Garcia, Maria ran.", "Garcia, Maria")]
+    [InlineData("Maria Elena Garcia ran, and Maria E. Garcia fell.", "Maria Elena Garcia|Maria E. Garcia")]
+    [InlineData("Elena Garcia ran, and Garcia, Elena fell.", "Elena Garcia|Garcia, Elena")]
+    [InlineData("Maria Garcia-Lopez ran from the Garcia-Lopez home.", "Maria Garcia-Lopez|Garcia-Lopez")]
+    [InlineData("John Garcia ran. Ms. Garcia fell.", "")]
+    public async Task A_word_that_somebody_else_has_is_withheld_beside_the_rest_of_the_protected_persons_name(string text, string withheld)
+    {
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Victim"), ("Garcia", "John", Adult, "Suspect"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.LastOrBusinessName == "Garcia Lopez").ExecuteUpdateAsync(s => s.SetProperty(n => n.MiddleName, "Elena"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", text));
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."));
+
+        Assert.Equal(withheld.Split('|', StringSplitOptions.RemoveEmptyEntries), WithheldIn(narrative));
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal("A.B.", s.Replacement));
+    }
+
+    /// <summary>The words of whoever is named on a held record are withheld, though they are on the report as well and nothing protects them there.</summary>
+    [Fact]
+    public async Task The_words_of_the_name_on_a_held_arrest_are_withheld_though_the_person_is_on_the_report_too()
+    {
+        var report = await ReportAsync(("Garcia Lopez", "Maria", Adult, "Witness"));
+        var held = await ArrestAsync(report, Adult, "AR-26-REL23", "Garcia Lopez", "Maria");
+        await using (var db = CreateDb())
+        {
+            var witness = await db.NameInvolvements.Where(x => x.Id == report.People[0]).Select(x => x.NameId).SingleAsync();
+            await db.Arrests.Where(a => a.Id == held).ExecuteUpdateAsync(s => s.SetProperty(a => a.NameId, witness));
+        }
+        await HoldForCourtOrderAsync(AuditSubjects.Arrest, held);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", "Ms. Garcia left."));
+
+        Assert.Equal(["Garcia"], WithheldIn(Assert.Single(Of(await WorkbenchAsync(await CopyAsync(report)), "narrative."))));
+    }
+
+    /// <summary>
+    /// The screens mask a victim's name for a preparer without <c>records.pseudonym</c>, and refuse them a text with a masked word that the copy
+    /// would print: a word of a compound name is one the copy withholds by itself.
+    /// </summary>
+    [Fact]
+    public async Task What_the_workbench_masks_of_a_compound_name_the_copy_withholds()
+    {
+        var report = await ReportAsync(("Pseudovictim Garcia", "Alma", Adult, "Victim"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "Alma Pseudovictim Garcia called. Ms. Garcia said the man left on foot."));
+        var copyId = await CopyAsync(report);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
+
+        var narrative = Assert.Single(Of(await WorkbenchAsync(copyId), "narrative."));
+
+        var masked = Enumerable.Range(0, narrative.Value!.Length).Where(i => narrative.Value[i] == PseudonymText.MaskCharacter).ToList();
+        Assert.Equal("Alma Pseudovictim Garcia".Length + "Garcia".Length, masked.Count);
+        Assert.All(masked, i => Assert.Contains(narrative.MandatorySpans, s => s.Start <= i && i < s.Start + s.Length));
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal("A.B.", s.Replacement));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: another person's address can be words somebody typed that name the child. It is then text on the copy: the name is
+    /// withheld in it, and the clerk reads the rest. A street address stays a value to include or not.
+    /// </summary>
+    [Fact]
+    public async Task An_address_in_words_is_text_whose_names_the_copy_withholds()
+    {
+        var report = await ReportAsync(("Littlewren", "Juniper", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"), ("Bystandersen", "Odd", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            async Task AddressAsync(int person, string address) =>
+                db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[person])).Snapshot!)
+                    .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await AddressAsync(0, "Shed by the creek, Austin");
+            await AddressAsync(1, "2 miles south, behind Juniper Littlewren's house, Austin");
+            await AddressAsync(2, "4521 Marigold Ct #4, Austin, TX 78701, USA");
+            await db.SaveChangesAsync();
+        }
+        var copyId = await CopyAsync(report);
+        var copy = await WorkbenchAsync(copyId);
+
+        var words = Element(copy, $"person.{report.People[1]}.contact");
+        Assert.True(words.IsFreeText);
+        var span = Assert.Single(words.MandatorySpans);
+        Assert.StartsWith("Juniper Littlewren", words.Value![span.Start..]);
+        Assert.InRange(span.Length, "Juniper Littlewren".Length, "Juniper Littlewren's".Length);
+        Assert.Equal("release.review", (await Assert.ThrowsAsync<DomainException>(() => DecideAsync(copyId, [Include(words.Key)]))).Code);
+        Assert.False(Element(copy, $"person.{report.People[2]}.contact").IsFreeText);
+        var theirs = Element(copy, $"person.{report.People[0]}.contact");
+        Assert.Equal((nameof(ReleaseProtection.Withheld), null, false), (theirs.Protection, theirs.Value, theirs.IsFreeText));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: a street or a city in another person's address, or behind a place's name, that only shares a word with a protected
+    /// person's name stays: withheld, or a pseudonym in its place, it would tell the requester the word. Their whole name, their name in
+    /// the words around it and their own street are withheld all the same.
+    /// </summary>
+    [Fact]
+    public async Task A_street_or_city_in_an_address_in_words_keeps_a_word_that_is_also_a_protected_persons_name()
+    {
+        var report = await ReportAsync(("Littlewren", "Austin", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"),
+            ("Bystandersen", "Odd", Adult, "Witness"), ("Neighborsen", "Bea", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            async Task AddressAsync(int person, string address) =>
+                db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[person])).Snapshot!)
+                    .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await AddressAsync(0, "901 Larkspur Ln, Austin, TX 78701");
+            await AddressAsync(1, "Behind Austin's shop, 12 Littlewren Ln, Austin, TX 78701");
+            await AddressAsync(2, "4521 Ranch Road 620 N, Austin, TX 78732");
+            await AddressAsync(3, "Barn behind 901 Larkspur Ln, 14 Austin Littlewren Ln, Austin, TX 78701");
+            await db.SaveChangesAsync();
+        }
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Littlewren Park"], City = "Austin",
+        }));
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        string[] WithheldIn(string key)
+        {
+            var element = Element(copy, key);
+            Assert.True(element.IsFreeText);
+            return element.MandatorySpans.Select(s => element.Value!.Substring(s.Start, s.Length)).ToArray();
+        }
+        Assert.StartsWith("Austin", Assert.Single(WithheldIn($"person.{report.People[1]}.contact")));
+        // Text only because its city is a word of the name: the clerk reads it, and nothing in it is withheld.
+        Assert.Empty(WithheldIn($"person.{report.People[2]}.contact"));
+        Assert.Equal(["901 Larkspur Ln", "Austin Littlewren"], WithheldIn($"person.{report.People[3]}.contact"));
+        Assert.Equal(["Littlewren"], WithheldIn("incident.location"));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: words that read as a street or a city can name a protected person all the same, so any address with a word of the name
+    /// in it is text the clerk reads. A whole name is withheld wherever it is; a street and a city that together make one are not.
+    /// </summary>
+    [Theory]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur Littlewren Austin, Austin, TX 78701", "Littlewren Austin")]
+    [InlineData("Littlewren", "Austin", "Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("Littlewren", "Austin", "901 Larkspur Ln and Austin Littlewren, Austin, TX 78701", "Austin Littlewren")]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur (c/o Littlewren), Austin, TX 78701", "Littlewren")]
+    [InlineData("Littlewren", "Austin", "901 Larkspur Ln, Austin Littlewren", "Austin Littlewren")]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur Austin. Littlewren, Dallas, TX 75201", "Austin. Littlewren")]
+    [InlineData("Littlewren", "Austin J.", "4521 Austin J Littlewren, Dallas, TX 75201", "Austin J Littlewren")]
+    [InlineData("Littlewren Jr.", "Austin", "4521 Austin Littlewren Jr, Dallas, TX 75201", "Austin Littlewren Jr")]
+    [InlineData("Littlewren", "Austin", "4521 Larkspur Austin E Littlewren, Dallas, TX 75201", null)]
+    [InlineData("Littlewren", "Austin", "4521 Austin, Littlewren, TX 78701", null)]
+    [InlineData("Littlewren", "Austin", "12 Littlewren Ln, Dallas, TX 75201", null)]
+    [InlineData("Littlewren", "Austin", "901 Larkspur Ln, S. Littlewren, TX 75201", null)]
+    [InlineData("Littlewren", "Sam", "901 S Littlewren, Austin, TX 78701", null)]
+    [InlineData("Garcia Littlewren", "Austin", "4521 Larkspur Littlewren, Dallas, TX 75201", null)]
+    [InlineData("Garcia Littlewren", "Austin", "4521 Larkspur (c/o Littlewren), Dallas, TX 75201", "Littlewren")]
+    public async Task An_address_that_reads_as_a_street_is_text_when_it_has_a_protected_persons_name_in_it(string last, string first, string address, string? withheld)
+    {
+        var report = await ReportAsync((last, first, YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[1])).Snapshot!)
+                .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await db.SaveChangesAsync();
+        }
+
+        var element = Element(await WorkbenchAsync(await CopyAsync(report)), $"person.{report.People[1]}.contact");
+
+        Assert.True(element.IsFreeText);
+        Assert.Equal(withheld is null ? [] : [(withheld, address.IndexOf(withheld, StringComparison.Ordinal))],
+            element.MandatorySpans.Select(s => (element.Value!.Substring(s.Start, s.Length), s.Start)));
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: the street of a child's home is withheld from the text of a copy though their address leads with the place's
+    /// name, in the copy the report took (they have moved since) and where the record gives the street in its one-line address alone.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_street_behind_a_childs_named_home_is_withheld_from_free_text(bool moved)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await PlaceAsync(new LocationContent
+        {
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], City = "Austin", Address = "901 Larkspur Ln, Austin, TX 78701",
+        });
+        await using (var db = CreateDb())
+        {
+            var child = await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren");
+            if (moved)
+            {
+                var involvement = await db.NameInvolvements.SingleAsync(x => x.NameId == child.Id);
+                db.Entry(involvement.Snapshot!).Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "Harbor House, 901 Larkspur Ln, Austin, TX 78701";
+            }
+            else
+            {
+                db.Entry(child).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
+            }
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Second", "Officers went to 901 Larkspur Ln in Austin."));
+
+        var workbench = await WorkbenchAsync(await CopyAsync(report));
+
+        var narrative = workbench.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements
+            .Single(e => e.Value?.Contains("Officers went", StringComparison.Ordinal) == true);
+        var span = Assert.Single(narrative.MandatorySpans);
+        Assert.Equal("901 Larkspur Ln", narrative.Value!.Substring(span.Start, span.Length));
+    }
+
     [Fact]
     public async Task A_recorded_social_security_number_is_withheld_from_free_text_under_its_own_section()
     {
@@ -601,6 +1286,55 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         var span = Assert.Single(narrative.MandatorySpans);
         Assert.Equal("123 45 6789", narrative.Value!.Substring(span.Start, span.Length));
         Assert.Equal(ReleaseReasons.TexasSocialSecurity, span.ReasonCode);
+    }
+
+    [Theory]
+    [InlineData("SID 05123456")]
+    [InlineData("SID 5123456")]
+    [InlineData("SID TX05123456")]
+    [InlineData("SID TX-5123456")]
+    public async Task A_state_ID_number_recorded_only_on_a_linked_arrest_is_withheld_from_free_text(string written)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL9");
+        await using (var db = CreateDb())
+        {
+            var numbers = new ArrestTracking(JurisdictionId, AgencyA, arrestId);
+            numbers.Set(null, null, "5123456", [], null, StateProfile.FromConfigValue("TX").ArrestTracking, UserA);
+            db.Add(numbers);
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", $"The return showed {written} for him."));
+
+        var narrative = (await WorkbenchAsync(await CopyAsync(report))).Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+
+        var span = Assert.Single(narrative.MandatorySpans);
+        Assert.Equal(written[4..], narrative.Value!.Substring(span.Start, span.Length));
+    }
+
+    [Fact]
+    public async Task What_became_of_an_arrested_person_and_their_nationality_are_no_part_of_a_copy()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL10");
+        var before = JsonSerializer.Serialize((await WorkbenchAsync(await CopyAsync(report))).Sections.Select(s => (s.Title, s.Elements.Count)).ToList());
+        await using (var db = CreateDb())
+        {
+            var country = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.Country, "MX", "Countrylabel", 0, isSystemDefault: false);
+            var custody = new ArrestCustody(JurisdictionId, AgencyA, arrestId);
+            var arrestedAt = DateTime.UtcNow.AddDays(-3);
+            custody.Set(new ArrestCustodyEntry(ArrestCustodyAnswers.Hospital, PlaceName: "Hospitalname", MagistrateAtUtc: arrestedAt.AddHours(1),
+                MagistrateName: "Magistratename", ForeignNational: true, CountryId: country.Id), arrestedAt, DateTime.UtcNow, UserA);
+            // And what a juvenile's record alone has (post-MVP item 6).
+            custody.Set(custody.Entry with { Juvenile = new(ParentName: "Parentname", ParentNote: "Parentnote") }, arrestedAt, DateTime.UtcNow, UserA, juvenile: true);
+            db.AddRange(country, custody);
+            await db.SaveChangesAsync();
+        }
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Countrylabel", "Hospitalname", "Magistratename", "oreign national", "onsulate", "Parentname", "Parentnote"]);
+        Assert.Equal(before, JsonSerializer.Serialize(copy.Sections.Select(s => (s.Title, s.Elements.Count)).ToList()));
     }
 
     [Fact]

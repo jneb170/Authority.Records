@@ -124,7 +124,7 @@ public sealed class RefusedRecordPageTests(ApiTestHost host) : IClassFixture<Api
 
     private static async Task SwitchAsync(ApiClient admin, string module, bool enabled)
     {
-        var response = await admin.PutAsync($"/api/v1/modules/{module}", new { enabled, expectedVersion = 0 });
+        var response = await admin.PutAsync($"/api/v1/modules/{module}", new { enabled, expectedVersion = 0, confirmRestrictedAccess = enabled });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 

@@ -82,11 +82,38 @@ public static partial class RolePermissions
     /// </summary>
     private static readonly string[] EvidenceOversight = [Permissions.EvidenceRead, Permissions.EvidenceHold, Permissions.EvidenceApproveDisposition];
 
+    /// <summary>
+    /// The interface engine's connections, monitor and ledger as those who oversee them read them (roadmap 1G.0, D35): no
+    /// set-up, no keys, no content.
+    /// </summary>
+    private static readonly string[] InterfaceOversight = [Permissions.InterfaceRead, Permissions.InterfaceAudit];
+
+    /// <summary>
+    /// Everything of the interface engine but a call's remarks (roadmap 1G.0, D35), which are restricted access: the agency
+    /// administrator's.
+    /// </summary>
+    private static readonly string[] InterfaceAdministration =
+    [
+        Permissions.InterfaceRead, Permissions.InterfaceConfigure, Permissions.InterfaceActivate, Permissions.InterfaceKeys,
+        Permissions.InterfaceReview, Permissions.InterfaceReplay, Permissions.InterfaceContent, Permissions.InterfaceAudit,
+        Permissions.CallRead,
+    ];
+
+    /// <summary>
+    /// Recording field contacts (roadmap 1.17, D16). <c>fieldcontact.read</c> is given role by role and is not one of
+    /// <see cref="Reads"/>: a dispatcher, an evidence technician, internal affairs and an auditor have no investigative use
+    /// for who officers spoke to (need to know).
+    /// </summary>
+    private static readonly string[] FieldContactWork = [Permissions.FieldContactRead, Permissions.FieldContactWrite];
+
+    /// <summary>Reviewing field contacts, and deleting those entered in error (roadmap 1.17, D10, D11).</summary>
+    private static readonly string[] FieldContactOversight = [Permissions.FieldContactReview, Permissions.FieldContactDelete];
+
     private static readonly string[] Administration =
     [
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
         Permissions.AdminMaintenance, Permissions.AdminUsers, Permissions.AdminAgencies, Permissions.AdminRoles,
-        Permissions.AdminOrg, Permissions.AuditRead,
+        Permissions.AdminOrg, Permissions.AdminGeofile, Permissions.AuditRead,
         // Managing the audit log (roadmap 1.4, D20): the agency administrator only, not Command, who reads the log.
         Permissions.AuditManage,
     ];
@@ -99,6 +126,9 @@ public static partial class RolePermissions
         // Correcting a report's incident number (the owner's ruling of 14 December 2026): the records unit fixes the numbers
         // the state rejects. Admin holds it too; no other role by default.
         Permissions.IncidentCorrectNumber,
+        // Records' own check of approved reports (post-MVP item 14): the records unit's alone, restricted access, so Admin
+        // does not hold it by default. It does nothing until the agency switches the check on.
+        Permissions.IncidentRecordsCheck,
         // The monthly NIBRS submission (roadmap 1.15, D23; the owner's decision 1 of 6 December 2026): the records unit's
         // alone, restricted access, kept apart from administration as release.issue is.
         Permissions.NibrsSubmit,
@@ -106,13 +136,19 @@ public static partial class RolePermissions
         Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
         .. WarrantDesk, Permissions.WarrantConfidential,
         Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,
-        Permissions.RestrictedJuvenile,
+        // The records unit answers for what a court keeps from the public (3.3 D15), and prepares the copies that must leave it out.
+        Permissions.RestrictedJuvenile, Permissions.RestrictedNondisclosure,
         // Court orders are the records unit's work (roadmap 1.20); nobody else holds them by default.
         Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut,
         .. ReportBuilding,
         // Records staff take evidence in as officers do; the custodian is the evidence technician (roadmap 1.11; the owner's
         // decision 8 of 6 December 2026 made Records the custodian only until 1.3 PR 6 added that role).
         .. EvidenceIntake,
+        // The interface engine (roadmap 1G.0, D35): the records unit works the review queue of what other systems sent, and
+        // reads the calls for service with their remarks and callers.
+        Permissions.InterfaceReview, Permissions.CallRead, Permissions.CallRemarks,
+        // Field contacts (roadmap 1.17, D16): recorded for officers, and their holds and disposal, a records duty.
+        .. FieldContactWork, Permissions.FieldContactManage,
     ];
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ByRole =
@@ -131,7 +167,11 @@ public static partial class RolePermissions
                 // Evidence (roadmap 1.11, D23): the locations and settings, and what other roles hold that is not restricted
                 // access; custody, approval and holds are restricted access, so an administrator who can create accounts
                 // never holds the powers the separation rules split (D15).
-                .. EvidenceIntake, Permissions.EvidenceAudit, Permissions.EvidenceManage]),
+                .. EvidenceIntake, Permissions.EvidenceAudit, Permissions.EvidenceManage,
+                // The interface engine (roadmap 1G.0, D35): set-up, activation, keys, replay and content are the
+                // administrator's; a call's remarks are restricted access.
+                .. InterfaceAdministration,
+                .. FieldContactWork, .. FieldContactOversight, Permissions.FieldContactManage]),
             // Command prepares and issues the outputs that leave the agency (1.21, D27 and the owner's ruling on open
             // question 2), since it already holds both restricted-record permissions they need.
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
@@ -142,7 +182,9 @@ public static partial class RolePermissions
                 Permissions.RestrictedInternal,
                 .. ReportBuilding, Permissions.ReportsOfficer, Permissions.ReportsPublic,
                 // Oversight of the property room (roadmap 1.11, D23): holds, approving dispositions, and audits.
-                .. EvidenceOversight, Permissions.EvidenceAudit]),
+                .. EvidenceOversight, Permissions.EvidenceAudit,
+                // The interface engine (roadmap 1G.0, D35): connections, the monitor and what left the agency, and the calls.
+                .. InterfaceOversight, Permissions.CallRead, Permissions.FieldContactRead]),
             // Cases are screened, assigned and supervised by the investigations supervisor (PR 6): a patrol supervisor works
             // the cases they are assigned to.
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
@@ -153,13 +195,18 @@ public static partial class RolePermissions
                 .. ReportBuilding, Permissions.ReportsOfficer,
                 // Evidence (roadmap 1.11, D23): an officer's intake, and the second person who places holds and approves a
                 // disposition.
-                .. EvidenceIntake, .. EvidenceOversight]),
-            [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning, .. EvidenceIntake]),
-            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning, .. EvidenceIntake]),
-            // Evidence as the investigators it supervises hold it (roadmap 1.11: its table names the investigator's grants, and a
+                .. EvidenceIntake, .. EvidenceOversight,
+                // The interface engine (roadmap 1G.0, D35): the review queue, and the calls with their remarks.
+                Permissions.InterfaceReview, Permissions.CallRead, Permissions.CallRemarks,
+                .. FieldContactWork, .. FieldContactOversight]),
+            // The calls for service (roadmap 1G.0, D35): an officer starts a report from one; an investigator reads its remarks.
+            [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning, .. EvidenceIntake, Permissions.CallRead, .. FieldContactWork]),
+            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning, .. EvidenceIntake,
+                Permissions.CallRead, Permissions.CallRemarks, .. FieldContactWork]),
+            // Evidence and field contacts as the investigators it supervises hold them (roadmap 1.11: its table names the investigator's grants, and a
             // role 1.3 PR 6 added gets what its kind of work implies).
             [RoleNames.InvestigationsSupervisor] = Set([.. Reads, .. IndexWrites, Permissions.CaseWork, Permissions.CaseSupervise,
-                Permissions.RecordsPseudonym, Permissions.RestrictedJuvenile, .. ReportRunning, .. EvidenceIntake]),
+                Permissions.RecordsPseudonym, Permissions.RestrictedJuvenile, .. ReportRunning, .. EvidenceIntake, .. FieldContactWork]),
             [RoleNames.Records] = Set(RecordsWork),
             // The records clerk's work, plus deleting and restoring incidents, arrests and citations, and the restricted records a
             // court order can reach: a court order's candidates that are sensitive or internal records of another person must
@@ -168,7 +215,10 @@ public static partial class RolePermissions
             // Holds and the approval of a disposition too (roadmap 1.11, D23): the second person over evidence the records unit
             // takes in.
             [RoleNames.RecordsSupervisor] = Set([.. RecordsWork, Permissions.RestrictedSensitive, Permissions.RestrictedInternal,
-                Permissions.IncidentDelete, Permissions.ArrestDelete, Permissions.CitationDelete, .. EvidenceOversight]),
+                Permissions.IncidentDelete, Permissions.ArrestDelete, Permissions.CitationDelete, .. EvidenceOversight,
+                // The interface engine (roadmap 1G.0, D35): the records supervisor also reads connections, the monitor and
+                // what left the agency.
+                .. InterfaceOversight]),
             // The property room's custodian (roadmap 1.11, D23; its spec's "Permissions, scopes and visibility"): intake,
             // custody and the storage locations and settings. No approval or holds: the separation rules keep those apart
             // from custody (D15).
@@ -180,12 +230,18 @@ public static partial class RolePermissions
             [RoleNames.InternalAffairs] = Set([.. Reads, Permissions.RecordsWrite, Permissions.IncidentWrite,
                 Permissions.RestrictedSensitive, Permissions.RestrictedInternal, Permissions.RecordRestrict, .. ReportRunning]),
             // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
-            [RoleNames.Dispatcher] = Set([.. IndexReads, Permissions.WarrantRecall]),
-            [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport, .. ReportBuilding]),
+            [RoleNames.Dispatcher] = Set([.. IndexReads, Permissions.WarrantRecall, Permissions.CallRead]),
+            [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport, .. ReportBuilding, Permissions.CallRead, Permissions.FieldContactRead]),
             // The audit log, and what it needs to read its codes and settings; no record (1.3 PR 6). Evidence audits (roadmap
             // 1.11, D19 and D23), whose conductor must have moved none of the items counted.
-            [RoleNames.Auditor] = Set(Permissions.AuditRead, Permissions.PicklistRead, Permissions.ConfigRead,
-                Permissions.EvidenceRead, Permissions.EvidenceAudit),
+            [RoleNames.Auditor] = Set([Permissions.AuditRead, Permissions.PicklistRead, Permissions.ConfigRead,
+                Permissions.EvidenceRead, Permissions.EvidenceAudit,
+                // What left the agency through its interfaces, and what was held back (roadmap 1G.0, D35).
+                .. InterfaceOversight]),
+            // The custodian of records (roadmap 1.20; 3.3 D18): opens what a court sealed, and works the orders that seal it. No
+            // record type's read: a custodian holds a role that reads records as well, normally Records.
+            [RoleNames.CustodianOfRecords] = Set(Permissions.RestrictedSealed,
+                Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut),
         };
 
     /// <summary>
@@ -223,13 +279,38 @@ public static partial class RolePermissions
 
     /// <summary>
     /// Permissions a role keeps whatever the agency chooses, so the agency can always manage its users and roles:
-    /// the agency administrator always holds <see cref="Permissions.AdminUsers"/> and <see cref="Permissions.AdminRoles"/>.
+    /// the agency administrator always holds <see cref="Permissions.AdminUsers"/> and <see cref="Permissions.AdminRoles"/>, with
+    /// <see cref="Permissions.ConfigRead"/>, which the second needs (<see cref="PermissionCatalog.Requires"/>), and the
+    /// custodian of records always <see cref="Permissions.RestrictedSealed"/>: without it nobody could open a sealed record or lift
+    /// its seal (3.3 D18).
     /// </summary>
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> LockedByRole =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            [RoleNames.Admin] = Set(Permissions.AdminUsers, Permissions.AdminRoles),
+            [RoleNames.Admin] = Set(Permissions.AdminUsers, Permissions.AdminRoles, Permissions.ConfigRead),
+            [RoleNames.CustodianOfRecords] = Set(Permissions.RestrictedSealed),
         };
+
+    /// <summary>
+    /// The permissions one role alone can hold, each with that role (3.3 D18): the law leaves a sealed record to the custodian of
+    /// records, so an agency that gave the permission to another role would go below it. Refused in every write of a role's grants
+    /// (<c>AgencyRoleWriter</c>, the configuration import), whatever the editor holds, and dropped from a stored role that has it
+    /// all the same (<c>RoleGrants.Held</c>).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> HeldOnlyBy = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Permissions.RestrictedSealed] = RoleNames.CustodianOfRecords,
+    };
+
+    /// <summary>True when <paramref name="role"/> (a role's key) can hold <paramref name="permission"/> (<see cref="HeldOnlyBy"/>).</summary>
+    public static bool CanHold(string role, string permission)
+        => !HeldOnlyBy.TryGetValue(permission, out var only) || string.Equals(role, only, StringComparison.Ordinal);
+
+    /// <summary>Why <paramref name="role"/> cannot be given <paramref name="permissions"/> (<see cref="HeldOnlyBy"/>); null when it can.</summary>
+    public static string? CannotHold(string role, IEnumerable<string> permissions)
+        => permissions.Where(p => !CanHold(role, p)).Order(StringComparer.Ordinal).FirstOrDefault() is { } refused
+            ? $"Only the {RoleNames.DisplayName(HeldOnlyBy[refused])} role can hold {refused}. Give that role to the person instead."
+            : null;
 
     /// <summary>
     /// The restricted-access permissions (roadmap 1.3, D27): those that open records or details the rest of the agency may
@@ -246,6 +327,10 @@ public static partial class RolePermissions
         Permissions.RestrictedJuvenile,
         Permissions.RestrictedSensitive,
         Permissions.RestrictedInternal,
+        // Records a court ordered restricted from the public (roadmap 1.20; 3.3 D15), where the agency keeps them to its holders.
+        Permissions.RestrictedNondisclosure,
+        // Records a court sealed (roadmap 1.20; 3.3 D18): the custodian of records alone (HeldOnlyBy).
+        Permissions.RestrictedSealed,
         // Who sees a record is decided by those who may see it (1.3 PR 4c, D37): marking records and their access lists
         // is kept apart from administration.
         Permissions.RecordRestrict,
@@ -253,6 +338,9 @@ public static partial class RolePermissions
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.
         Permissions.ReleaseIssue,
+        // A duty kept apart from administration (post-MVP item 14): Records' own check of an approved report is the records
+        // unit's, so whoever creates accounts does not also sign reports off for Records.
+        Permissions.IncidentRecordsCheck,
         // Court orders (roadmap 1.20 and 3.3): the register names people a court has ordered the agency to forget or to
         // shield, so seeing it is restricted in itself, and working it is the records unit's duty, kept apart from
         // administration.
@@ -273,7 +361,11 @@ public static partial class RolePermissions
         // The monthly NIBRS submission (roadmap 1.15, D23): its file holds the reportable data of every record of the month,
         // juvenile, sensitive and internal ones included, so the permission that reaches it is kept apart from
         // administration, as release.issue is.
-        Permissions.NibrsSubmit);
+        Permissions.NibrsSubmit,
+        // A call's remarks and its caller (roadmap 1G.0, D11, D35): dispatch remarks often hold query results from the state
+        // and federal files, and a 9-1-1 caller's identity is confidential, so the permission is kept apart from
+        // administration and held by the records unit, supervisors and investigators.
+        Permissions.CallRemarks);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)
@@ -291,6 +383,11 @@ public static partial class RolePermissions
     public static IReadOnlySet<string> LockedFor(string role)
         => LockedByRole.TryGetValue(role, out var permissions) ? permissions : EmptySet;
 
+    /// <summary>Why <paramref name="role"/> keeps its locked permissions, for the refusal that says so.</summary>
+    public static string WhyLocked(string role) => role == RoleNames.CustodianOfRecords
+        ? "so someone in the agency can always open a sealed record and lift its seal"
+        : "so someone in the agency can always manage users and roles";
+
     /// <summary>True when any role the user is in (asked through <paramref name="isInRole"/>) holds <paramref name="permission"/> by default.</summary>
     public static bool IsGranted(string permission, Func<string, bool> isInRole)
         => ByRole.Any(r => r.Value.Contains(permission) && isInRole(r.Key));
@@ -304,14 +401,14 @@ public static partial class RolePermissions
             || (JurisdictionByRole.TryGetValue(r, out var held) && held.Contains(permission))).ToArray();
 
     /// <summary>
-    /// The jurisdiction admin's powers (roadmap 1.26): held by the Admin role of a user with no agency of their own. Only
+    /// The jurisdiction admin's powers (roadmap 1.26 and 3.11): held by the Admin role of a user with no agency of their own. Only
     /// a Super user can make such a user (<c>Pages/Super/JurisdictionAdmins.razor</c>; the Users page refuses an agency
     /// admin a user without one of their agencies), so an agency's own Admin never holds them, and no agency can give them.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> JurisdictionByRole =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            [RoleNames.Admin] = Set(Permissions.AgencySetUp),
+            [RoleNames.Admin] = Set(Permissions.AgencySetUp, Permissions.JurisdictionSettings),
         };
 
     /// <summary>

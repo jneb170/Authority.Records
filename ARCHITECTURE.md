@@ -20,6 +20,7 @@ relevant area map (`Documents/area-maps/`), not here. Read files by range: `grep
 | A command, query, validator, read model, projection or pipeline behavior | `Documents/architecture/application.md` |
 | An agency setting | `Documents/architecture/agency-settings.md` |
 | Search across indices (`Modules.Records.Application/Search/`, roadmap 1.14) | `Documents/specs/1.14-search-across-indices.md`, its "As built" sections |
+| The interface engine: connections to outside systems, connectors (`Interfaces/`, roadmap 1G.0) | `Documents/specs/1G.0-interface-engine.md`, its "As built" section (and `Documents/area-maps/interfaces.md`) |
 | EF Core, migrations, the outbox, domain event dispatching, jurisdiction services, dependency injection | `Documents/architecture/infrastructure.md` |
 | Audit of requests, access audit, the output log | `Documents/architecture/audit.md` (and `Documents/area-maps/audit-access.md`) |
 | Sign-in, sessions, roles, accounts, authorization | `Documents/architecture/identity-and-access.md` (and `Documents/area-maps/roles-assignments.md`) |
@@ -439,7 +440,7 @@ Moved to `Documents/architecture/identity-and-access.md#authorization-authorizat
 
 ### Multi-Tenancy
 
-Every `AggregateRoot` that implements `IMultiTenant` has a `JurisdictionId` property. EF Core global query filters automatically scope all queries to `WHERE JurisdictionId = @CurrentTenantId`. The current tenant is resolved from the `jurisdiction` cookie claim: by `BlazorTenantProvider` for pages and circuits, by `HttpTenantProvider` for `/api` requests. The agency filters ask `ITenantProvider.GetAgencyId()`: for `/api` the session's active agency (classic B0), for pages and circuits the classic header's choice.
+Every `AggregateRoot` that implements `IMultiTenant` has a `JurisdictionId` property. EF Core global query filters automatically scope all queries to `WHERE JurisdictionId = @CurrentTenantId`. The current tenant is resolved from the `jurisdiction` cookie claim: by `BlazorTenantProvider` for pages and circuits, by `HttpTenantProvider` for `/api` requests; an outside system's request (`/api/v1/systems`, roadmap 1G.0) has its key's, by `SystemsTenantProvider`. The agency filters ask `ITenantProvider.GetAgencyId()`: for `/api` the session's active agency (classic B0), for pages and circuits the classic header's choice.
 
 ### Pessimistic Record Locking
 
@@ -468,6 +469,10 @@ Who may see a deleted record (roadmap 1.3, D30): only a holder of its type's del
 ### Record restrictions (roadmap 1.3, PR 4b and 4c)
 
 Moved to `Documents/architecture/record-restrictions.md#record-restrictions-roadmap-13-pr-4b-and-4c`.
+
+### Field protection (roadmap 1.6 D13; built by 1G.0 PR 2)
+
+A value that must not be readable in the database is encrypted through `IFieldProtector` (`Shared.Infrastructure/Security/`): AES-256-GCM under the current field key, the key id and a fresh nonce stored with the value, bound to its place by a context string, so a value copied to another row does not open. Keys are generated, kept in the accounts database (`FieldKeys`) wrapped by Data Protection, kept by id after rotation, and never configured by the host; a read that cannot be done fails closed and names the key only. Keyed digests (`DigestAsync`) come from a separate key that does not rotate. Used by the interface engine's message content (`Documents/specs/1G.0-interface-engine.md`, "As built: PR 2"); 1.6 PR 3a uses the same ring for Social Security numbers.
 
 ### Optimistic Concurrency (`RowVersion`)
 

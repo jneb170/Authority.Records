@@ -4,7 +4,7 @@
 // own, so no other test meets it, and a seeded approved report is never sent back for approval by this one.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { pressModify, signInAsVisitor, watchForErrors } from './helpers';
+import { pressModify, signInAsVisitor, watchForErrors, openPart } from './helpers';
 
 async function send(page: Page, method: 'post' | 'put' | 'delete', url: string, data?: object) {
   const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
@@ -68,7 +68,7 @@ test('a person is added from the name index in a role, their row saved and read 
   await signInAsVisitor(page);
   const id = await createIncident(page);
   await page.goto(`/app/incidents/${id}`);
-  const people = page.getByRole('region', { name: 'People' });
+  const people = await openPart(page, 'People');
   await expect(people.getByText('No people are recorded on this report.')).toBeVisible();
 
   // Add: the name index search, then a role. No lock on the report is needed.
@@ -104,6 +104,8 @@ test('a person is added from the name index in a role, their row saved and read 
   await page.reload();
   // Each person is a list item named by its heading.
   const card = page.getByRole('listitem', { name: `${roleLabel} 1: ${chosen}` });
+  // While the report is read a person is a short row (roadmap 4.13): opened, it holds the rest and what may be done.
+  await card.getByRole('button', { name: `Open ${roleLabel} 1: ${chosen}` }).click();
   await expect(card.getByText(description)).toBeVisible();
   await expect(card).toContainText('Statement takenYes');
 
@@ -124,8 +126,9 @@ test('someone not identified is added from Add person with how they looked, an e
   await signInAsVisitor(page);
   const id = await createIncident(page);
   await page.goto(`/app/incidents/${id}`);
+  // From the card of what is not on the report, which opens the part at its Add form.
+  await page.getByRole('region', { name: 'Not on this report' }).getByRole('button', { name: 'Add person' }).click();
   const people = page.getByRole('region', { name: 'People' });
-  await people.getByRole('button', { name: 'Add person' }).click();
   // A React Aria checkbox: Space on the box, as from the keyboard.
   const notIdentified = people.getByRole('checkbox', { name: 'Not identified (an unknown person)' });
   await notIdentified.focus();
@@ -156,6 +159,8 @@ test('someone not identified is added from Add person with how they looked, an e
   await expect(card.getByText('Unidentified', { exact: true })).toBeVisible();
   await expect(card).toContainText('About 20 to 30');
   await expect(card).toContainText('Male');
+  // The closed row says who; the description is in the opened row.
+  await card.getByRole('button', { name: `Open ${roleLabel} 1: Unknown` }).click();
   await expect(card).toContainText(description);
   noErrors();
 });
@@ -167,7 +172,7 @@ test('on an approved report a person is added only in an amendment, which Modify
   await signInAsVisitor(page);
   const id = await createApprovedReport(page);
   await page.goto(`/app/incidents/${id}`);
-  const people = page.getByRole('region', { name: 'People' });
+  const people = await openPart(page, 'People');
   await expect(
     people.getByText(/This report is approved\. To change its people, press Modify and say why/),
   ).toBeVisible();

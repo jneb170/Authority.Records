@@ -110,7 +110,7 @@ internal static class ReportOutputLayout
         if (Compared(result) is var compared and not ReportComparison.None)
             about.Add(new("Compared with", ComparisonLabel(compared, m.From, m.To)));
         if (parameters.Areas.Count > 0)
-            about.Add(new("Areas", string.Join(", ", parameters.Areas.Select(a => a.Trim()))));
+            about.Add(new(AreasOf(report, parameters) ?? "Areas", string.Join(", ", parameters.Areas.Select(a => a.Trim()))));
         if (unitNames.Count > 0)
             about.Add(new("Units", string.Join(", ", unitNames) + " (each with the units beneath it)"));
         if (parameters.Codes.Count > 0)
@@ -152,9 +152,12 @@ internal static class ReportOutputLayout
             parts.Add($"compared with {ComparisonLabel(m.Comparison, null, null)}");
         static string Counted(int n, string one, string many) => $"{n.ToString(Invariant)} {(n == 1 ? one : many)}";
         if (parameters.Areas.Count > 0)
-            parts.Add(countLists
+        {
+            var areas = countLists
                 ? Counted(parameters.Areas.Count, "area", "areas")
-                : $"areas {string.Join(", ", parameters.Areas.Select(a => a.Trim()))}");
+                : $"areas {string.Join(", ", parameters.Areas.Select(a => a.Trim()))}";
+            parts.Add(AreasOf(report, parameters) is { } layer ? $"{areas} of {layer}" : areas);
+        }
         if (parameters.OwningUnitIds.Count > 0)
             parts.Add($"{parameters.OwningUnitIds.Distinct().Count()} {(parameters.OwningUnitIds.Distinct().Count() == 1 ? "unit" : "units")} and those beneath");
         if (parameters.Codes.Count > 0)
@@ -163,6 +166,10 @@ internal static class ReportOutputLayout
                 : $"codes {string.Join(", ", parameters.Codes.Select(c => c.Trim().ToUpperInvariant()))}");
         return string.Join("; ", parts);
     }
+
+    /// <summary>The name of the layer whose areas the run is filtered on; null where they are ZIP codes and cities.</summary>
+    private static string? AreasOf(StandardReportDefinition report, ReportParameters parameters) =>
+        report.AreaLayers.FirstOrDefault(l => l.Id == parameters.AreaLayerId)?.Name;
 
     public static string Describe(DailyActivityDto report) =>
         report.Date is { } date

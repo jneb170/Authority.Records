@@ -5,6 +5,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common;
 
 using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.Release.Pseudonyms;
 
 namespace Modules.Records.Application.Narratives;
 
@@ -178,17 +179,18 @@ public static class IncidentNarrativeGuard
     /// Before an incident is closed: no narrative of the report itself may be open for editing,
     /// or its author's save would be refused once the report is closed and their text lost.
     /// Supplements stay editable after the close, so they don't block it. A lock past the
-    /// narrative lock timeout of the agency that took it counts as free, as everywhere else.
+    /// narrative lock timeout of the agency that took it counts as free, as everywhere else. The
+    /// refusal gives the title as <paramref name="currentUser"/> is shown it (roadmap 1.27).
     /// </summary>
     public static async Task EnsureNoReportNarrativeBeingEditedAsync(
-        IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid incidentId, CancellationToken cancellationToken)
     {
         var locked = await (
                 from link in db.NarrativeLinks.AsNoTracking()
                 where link.OwnerType == NarrativeOwnerTypes.Incident && link.OwnerId == incidentId && !link.IsSupplement
                 join narrative in db.Narratives.AsNoTracking() on link.NarrativeId equals narrative.Id
                 where narrative.LockedByUserId != null && narrative.LockedAtUtc != null
-                select new { narrative.Title, narrative.LockedAtUtc, narrative.LockedByAgencyId })
+                select new { narrative.Id, narrative.Title, narrative.LockedAtUtc, narrative.LockedByAgencyId })
             .ToListAsync(cancellationToken);
 
         foreach (var n in locked)
@@ -203,9 +205,10 @@ public static class IncidentNarrativeGuard
 
             if (n.LockedAtUtc!.Value + timeout > DateTime.UtcNow)
             {
+                var title = await ScreenPseudonyms.TitleAsync(db, currentUser, n.Id, n.Title, cancellationToken);
                 throw new DomainException(
                     "incident.close.narrative-being-edited",
-                    $"The narrative \"{n.Title}\" is being edited. Save or cancel it, then close the report.");
+                    $"The narrative \"{title}\" is being edited. Save or cancel it, then close the report.");
             }
         }
     }

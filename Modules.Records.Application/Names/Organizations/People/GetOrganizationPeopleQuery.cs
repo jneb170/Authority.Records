@@ -69,12 +69,15 @@ public sealed class GetOrganizationPeopleHandler : IRequestHandler<GetOrganizati
             .Where(n => n.Id == organization.Id && n.JurisdictionId == jurisdictionId)
             .SelectMany(n => n.OrganizationContacts)
             .Where(c => c.RemovedAtUtc == null)
+            // Not a row learned from a report closed to the reader (3.3 D18), here or on the person's own page.
+            .WhereSourceAllows(_db.Access, c => c.SourceOwnerId)
             .ToListAsync(cancellationToken);
         var employees = OrganizationContactRoles.ListsEmployees(organization.OrganizationTypeCode)
             ? await _db.Names.AsNoTracking()
                 .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null)
                 .SelectMany(n => n.Employers)
                 .Where(e => e.EmployerNameId == organization.Id && e.RemovedAtUtc == null)
+                .WhereSourceAllows(_db.Access, e => e.SourceOwnerId)
                 .ToListAsync(cancellationToken)
             : [];
 
@@ -135,7 +138,8 @@ public sealed class GetOrganizationPeopleHandler : IRequestHandler<GetOrganizati
 
         // Only the page's sources are screened.
         var sources = await OrganizationPeopleRules.SourceScreen.LoadAsync(_db, _currentUser,
-            shown.Select(r => (r.Item.SourceOwnerType, r.Item.SourceOwnerId)), cancellationToken);
+            shown.Select(r => (r.Item.SourceOwnerType, r.Item.SourceOwnerId)),
+            shown.SelectMany(r => new Guid?[] { r.Item is NameOrganizationContact contact ? contact.ContactNameId : r.Item.NameId, r.Name.Id }), cancellationToken);
         var items = shown.Select(r =>
         {
             var name = r.Name;

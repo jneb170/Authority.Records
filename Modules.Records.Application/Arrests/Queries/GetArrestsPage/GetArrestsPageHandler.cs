@@ -1,6 +1,9 @@
 using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Arrests.Tracking;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
@@ -14,13 +17,18 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IAgencyTimeZoneProvider? _timeZones;
+    private readonly TimeProvider _clock;
 
-    public GetArrestsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
+    public GetArrestsPageHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyTimeZoneProvider? timeZones = null, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<PagedResult<ArrestDto>> Handle(GetArrestsPageQuery request, CancellationToken cancellationToken)
@@ -30,6 +38,38 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
             .AsNoTracking()
             .WhereVisibleTo(_dbContext.Access)
             .Where(a => a.JurisdictionId == jurisdictionId);
+
+        if (request.StopDataMissing)
+        {
+            var missing = await StopRecords.MissingDataAsync(_dbContext, InvolvementOwnerTypes.Arrest, cancellationToken);
+            arrests = arrests.Where(a => missing.Contains(a.Id));
+        }
+
+        if (request.TrackingMissing)
+        {
+            var lacking = await ArrestsLackingNumber.QueryAsync(_dbContext, cancellationToken);
+            arrests = arrests.Where(a => lacking.Contains(a.Id));
+        }
+
+        if (request.MagistrateDue)
+        {
+            var due = await ArrestsHeld.MagistrateDueAsync(_dbContext, _clock.GetUtcNow().UtcDateTime, cancellationToken);
+            arrests = arrests.Where(a => due.Contains(a.Id));
+        }
+
+        if (request.PastCustodyLimit)
+        {
+            var now = _clock.GetUtcNow().UtcDateTime;
+            var past = await ArrestsHeld.PastALimitAsync(_dbContext, now, cancellationToken);
+            var juveniles = await JuvenileCustody.PastProcessingAsync(_dbContext, now, cancellationToken);
+            arrests = arrests.Where(a => past.Contains(a.Id) || juveniles.Contains(a.Id));
+        }
+
+        if (request.JuvenileDue)
+        {
+            var due = await JuvenileCustody.NeedingSomeoneAsync(_dbContext, _clock.GetUtcNow().UtcDateTime, cancellationToken);
+            arrests = arrests.Where(a => due.Contains(a.Id));
+        }
 
         // The date range is on each arrest's own calendar: the wall-clock column holds the same local time as the
         // #134 instant plus its stored offset, so "arrests on 3 March" means 3 March where each was made.
@@ -89,7 +129,7 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
             .Select(r => r.Arrest)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        var dtos = await ArrestDtoMapper.ToDtosAsync(page, _dbContext, cancellationToken);
+        var dtos = await ArrestDtoMapper.ToDtosAsync(page, _dbContext, _currentUser, cancellationToken);
         // Post-MVP item 1, PR 2: the list's Officer column (the arresting officer).
         var officers = await OfficersOfRecordReader.ForArrestsAsync(_dbContext, dtos.Select(a => a.Id).ToList(), cancellationToken);
         dtos = [.. dtos.Select(a => officers.TryGetValue(a.Id, out var named) ? a with { Officers = named } : a)];

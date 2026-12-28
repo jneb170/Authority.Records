@@ -1,13 +1,15 @@
 // The report's location: search the location index as you type, choose with Enter, or create one from what was
-// typed (search before create). As LocationSearchModal on the Blazor page, without the map: the map key comes with
-// 1.25 slice F (Documents/specs/web-incidents.md, "Location picker").
+// typed (search before create; Documents/specs/web-incidents.md, "Location picker"), in the location form's own window.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MapPin, X } from 'lucide-react';
 import { Button } from './Button';
+import { RequiredMarker } from './fields';
 import { SearchComboBox } from './SearchComboBox';
 import { locationQuery, locationSearchQuery, type Location } from '../api/lookups';
-import { NewLocationDialog } from './NewLocationDialog';
+import { NewLocationDialog } from '../features/locations/NewLocationDialog';
+import { recentLabel } from '../features/recent/recentList';
+import { useNoteUsed, useRecordField } from '../features/recent/recordFields';
 import { useDebounced } from './useDebounced';
 import styles from './pickers.module.css';
 
@@ -32,13 +34,27 @@ export interface LocationPickerProps {
   error?: string | undefined;
   /** What the location is, when a screen has two ("Appearance location"); "Location" by default. */
   label?: string | undefined;
+  /** What the box starts with, such as the address another system sent: searched for at once, chosen by nobody yet. */
+  initialText?: string | undefined;
+  /** Marked required (the box, while none is chosen), as the other fields mark it; the form still checks it. */
+  isRequired?: boolean | undefined;
+  /**
+   * Whether a place can be dragged here from the Recent panel, or put here with its "Use" (roadmap 5.1), while the picker
+   * is on the page: on a form that is being edited, not in a dialog, which the panel stands behind.
+   */
+  takesRecent?: boolean | undefined;
+  /** The location the record has as saved, where this one is staged until then: Undo of a place from the panel goes with the save. */
+  saved?: string | null | undefined;
 }
 
 export function LocationPicker(props: LocationPickerProps) {
   if (!props.canRead)
     return (
       <div>
-        <p className={styles.fakeLabel}>{props.label ?? 'Location'}</p>
+        <p className={styles.fakeLabel}>
+          {props.label ?? 'Location'}
+          <RequiredMarker isRequired={props.isRequired} />
+        </p>
         <p className={styles.locationSub}>Your role cannot search or read locations, so one cannot be chosen here.</p>
       </div>
     );
@@ -54,8 +70,12 @@ function LocationSearch({
   agencyState,
   error,
   label = 'Location',
+  initialText = '',
+  isRequired,
+  takesRecent = false,
+  saved,
 }: LocationPickerProps) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const [creating, setCreating] = useState(false);
   const term = useDebounced(text.trim());
   const search = useQuery({ ...locationSearchQuery(term), enabled: term.length >= 2 });
@@ -63,12 +83,37 @@ function LocationSearch({
   const results =
     term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data?.items ?? []) : [];
 
+  const noteUsed = useNoteUsed();
+  /** Chosen in the search, or just created. */
+  const choose = (locationId: string) => {
+    if (takesRecent) noteUsed('Location', locationId);
+    onChange(locationId);
+    setText('');
+  };
+  const recent = useRecordField({
+    kind: 'place',
+    label,
+    hint: `Drop here to make this the ${label.toLowerCase()}.`,
+    enabled: takesRecent,
+    value,
+    saved,
+    take: (record) => {
+      setText('');
+      const place = recentLabel(record);
+      if (value === record.recordId) return { text: `${label} is already ${place}.` };
+      onChange(record.recordId);
+      return { text: `${label} set to ${place}.`, undo: () => onChange(value) };
+    },
+  });
+
   return (
-    <div className={styles.picker}>
+    <div {...recent.fieldProps} className={`${styles.picker} ${recent.fieldProps.className}`}>
       <ChosenLocation id={value} onClear={() => onChange(null)} label={label} />
+      {recent.taken}
       <SearchComboBox<Location>
         id={id}
         label={value ? `Change the ${label.toLowerCase()}` : label}
+        isRequired={Boolean(isRequired) && !value}
         placeholder="Part of the address or the place's name"
         description={search.isError ? 'Could not search the locations. Try again.' : undefined}
         error={error}
@@ -87,10 +132,7 @@ function LocationSearch({
             </span>
           </span>
         )}
-        onChoose={(l) => {
-          onChange(l.id);
-          setText('');
-        }}
+        onChoose={(l) => choose(l.id)}
         action={
           canCreate && term.length >= 2
             ? { label: `New location from “${text.trim()}”…`, onAction: () => setCreating(true) }
@@ -103,13 +145,13 @@ function LocationSearch({
           agencyState={agencyState}
           canReadPicklists={canReadPicklists}
           onCancel={() => setCreating(false)}
-          onChosen={(location) => {
+          onChosen={(locationId) => {
             setCreating(false);
-            setText('');
-            onChange(location.id);
+            choose(locationId);
           }}
         />
       )}
+      {recent.note}
     </div>
   );
 }

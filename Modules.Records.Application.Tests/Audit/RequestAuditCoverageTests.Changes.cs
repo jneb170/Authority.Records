@@ -21,8 +21,6 @@ public sealed partial class RequestAuditCoverageTests
     /// </summary>
     internal static readonly IReadOnlyDictionary<Type, string> ChangesNamingNoRecord = new Dictionary<Type, string>
     {
-        [typeof(Modules.Records.Application.Incidents.Commands.CreateIncident.CreateIncidentCommand)] =
-            "a new incident: nothing exists yet to name",
         [typeof(Modules.Records.Application.Names.Commands.CreateName.CreateNameCommand)] =
             "a new name in the index; a refusal that showed possible duplicates names them (PossibleDuplicateNameException)",
         [typeof(Modules.Records.Application.Locations.Commands.CreateLocation.CreateLocationCommand)] =
@@ -34,16 +32,32 @@ public sealed partial class RequestAuditCoverageTests
             "apart); its row names the candidates it showed, which naming that report first would push from the row's own record",
         [typeof(Modules.Records.Application.Warrants.Commands.CreateWarrantCommand)] =
             "a new warrant, attached to no report; its subject is a person in the index, as an arrest's is",
+        [typeof(Modules.Records.Application.FieldContacts.Commands.CreateFieldContactCommand)] =
+            "a new field contact, attached to no report; the people, vehicles and place it names are records in the indexes",
         [typeof(Modules.Records.Application.ProtectionOrders.Commands.CreateProtectionOrderCommand)] =
             "a new protection order, attached to no report; its parties are people in the index, protected persons among them",
         [typeof(Modules.Records.Application.CourtOrderRegister.LogCourtOrderCommand)] =
             "a new court order in the register; its subject is typed text, matched to records only later",
         [typeof(Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates.ScanNameDuplicatesCommand)] =
             "a scan of the whole name index, about no one record",
-        [typeof(Modules.Records.Application.Hotkeys.SetMyHotkeysCommand)] =
-            "the user's own keyboard shortcuts, not a record",
+        [typeof(Modules.Records.Application.Configurations.Mine.SetMySettingsCommand)] =
+            "the user's own theme, density, keyboard shortcuts, starting screen and lists, not a record",
+        [typeof(Modules.Records.Application.RecentRecords.ClearMyRecentRecordsCommand)] =
+            "the user's own list of recently opened records, emptied whole; it may hold records they can no longer see, which its row must not name",
+        [typeof(Modules.Records.Application.WorkNotices.ClearMyNoticesCommand)] =
+            "the user's own notifications, taken off their home page; they may be about records the user can no longer see, which its row must not name",
+        [typeof(Modules.Records.Application.Narratives.Templates.SaveMyNarrativeTemplateCommand)] =
+            "the user's own narrative template, which is a choice of theirs and not a record",
+        [typeof(Modules.Records.Application.Narratives.Templates.DeleteMyNarrativeTemplateCommand)] =
+            "the user's own narrative template, which is a choice of theirs and not a record",
+        [typeof(Modules.Records.Application.Narratives.Templates.HideNarrativeTemplateFromMeCommand)] =
+            "which narrative templates the user is offered, not a record",
         [typeof(Modules.Records.Application.Nibrs.Reports.RecheckNibrsReportsCommand)] =
             "a re-check of the accepted NIBRS reports the caller's work queue reaches, about no one record; each status it changes is its report's own change row",
+        [typeof(Modules.Records.Application.Evidence.Inventories.OpenEvidenceInventoryCommand)] =
+            "a new count of a storage location, which is the agency's set-up and not a record; the count's own change row names the location",
+        [typeof(Modules.Records.Application.Interfaces.Systems.ReceiveInterfaceMessageCommand)] =
+            "a new message of an outside system; its answer names it (IAuditSubjects), and a refused one stored nothing",
     };
 
     [Theory]

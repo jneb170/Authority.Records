@@ -73,12 +73,13 @@ public sealed class AuditLogReadModel
     public int? SubjectCount { get; private set; }
 
     /// <summary>
-    /// The restrictable record (an incident, arrest or citation) the row is about, stamped when the row is written (roadmap
+    /// The restrictable record (an incident, arrest, citation or field contact) the row is about, stamped when the row is written (roadmap
     /// 1.3, PR 4c): the row's subject, the owner its payload names, or the record a part it is about (a case, a filing, a
     /// narrative, a person or item on a report, a photo) was on then. One record: a search or export that names several
     /// is stamped with its first, as the row itself names it. Null for a row about no such record. The audit viewers
     /// withhold the row's text from a reader who may not see that record, whatever its restrictions are when it is read, so
-    /// the row is withheld even after the part that led to it is unlinked or moved. Never changed once written.
+    /// the row is withheld even after the part that led to it is unlinked or moved. Never changed once written,
+    /// but emptied when the record itself is gone (roadmap 1.20 PR 9).
     /// </summary>
     public Guid? RestrictedRecordId { get; private set; }
 
@@ -87,6 +88,29 @@ public sealed class AuditLogReadModel
     {
         if (RestrictedRecordId is null && recordId != Guid.Empty)
             RestrictedRecordId = recordId;
+    }
+
+    /// <summary>
+    /// Marks the row of a list or an export with each record of <paramref name="sealedRecords"/> that a court had sealed when it was read
+    /// (roadmap 1.20; 3.3 D25), as a line after the records it lists (<see cref="AuditSubjects.SealedRecord"/>). The audit viewer shows it as a
+    /// sealed record's row for as long as one of them is sealed. A row from before the seal has no such line and stays as it was: what it says
+    /// was on everybody's list then. Only before the save: the lines are part of the content the row's MAC covers.
+    /// </summary>
+    /// <returns>The lines that are saved with the row. None where the writer inserts the list itself (<see cref="ListedSubjects"/>).</returns>
+    public IReadOnlyList<AuditEntrySubjectReadModel> MarkSealed(IEnumerable<Guid> sealedRecords)
+    {
+        var listed = ListedSubjects;
+        // From 1 on a row of one record, which has no list and is the first of one.
+        var next = listed.Count == 0 ? 1 : listed[^1].Ordinal + 1;
+        var marks = sealedRecords.Distinct()
+            .Select((id, i) => AuditEntrySubjectReadModel.Create(Id, next + i, AuditSubject.ById(AuditSubjects.SealedRecord, id))).ToList();
+        if (_insertedSeparately.Count > 0)
+        {
+            _insertedSeparately = [.. _insertedSeparately, .. marks];
+            return [];
+        }
+        _subjects.AddRange(marks);
+        return marks;
     }
 
     // Roadmap 1.4 PR 5 (Documents/specs/1.4-complete-audit.md, "Integrity"): tamper evidence. Every column below is
@@ -156,7 +180,24 @@ public sealed class AuditLogReadModel
         (ContentDigest, RowMac, RowMacKeyId) = mac(this);
     }
 
-    /// <summary>An access row's first subject when it is an incident, arrest or citation named by id; null otherwise.</summary>
+    /// <summary>
+    /// Puts the tombstone in place of <paramref name="parts"/> of the content (roadmap 1.20 PR 9). <see cref="ContentDigest"/> and
+    /// <see cref="RowMac"/> stay those of what was written, which is what an integrity row that backs the replacement leads back to. Only
+    /// what the digest is to be made of: the row in the database is changed by <see cref="IAuditTombstones"/> and nothing else.
+    /// </summary>
+    public void Empty(AuditContentParts parts)
+    {
+        if (parts.HasFlag(AuditContentParts.Message))
+            Message = AuditTombstone.Message;
+        if (parts.HasFlag(AuditContentParts.Payload))
+            Payload = AuditTombstone.Payload;
+        if (parts.HasFlag(AuditContentParts.Record))
+            (AggregateId, RecordNumber) = (Guid.Empty, null);
+        if (parts.HasFlag(AuditContentParts.RestrictedRecord))
+            RestrictedRecordId = null;
+    }
+
+    /// <summary>An access row's first subject when it is an incident, arrest, citation or field contact named by id; null otherwise.</summary>
     private static Guid? RestrictableSubject(string recordType, Guid aggregateId) =>
         aggregateId != Guid.Empty && RestrictableRecordTypes.All.Contains(recordType) ? aggregateId : null;
 

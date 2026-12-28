@@ -6,7 +6,7 @@
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { AttachmentOwner } from '../../components/AttachmentsSection';
-import type { CaseDetail } from './api';
+import { caseKeys, type CaseDetail } from './api';
 import { caseRoles } from './caseActions';
 
 /** Whether this session may change the case's files now (A9): a supervisor, or its primary investigator on an open case. */
@@ -26,5 +26,7 @@ export function caseAttachmentOwner(detail: CaseDetail, user: CurrentUser): Atta
     isEditing: may,
     // The case page has no Modify: the empty list never says to press it.
     offersModify: false,
+    // What the prosecutor has not received yet, its files among them (roadmap 1.8, D26).
+    alsoInvalidates: [caseKeys.filings(detail.summary.id)],
   };
 }

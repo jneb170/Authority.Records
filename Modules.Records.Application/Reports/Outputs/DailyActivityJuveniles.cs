@@ -9,8 +9,8 @@ namespace Modules.Records.Application.Reports.Outputs;
 /// exporter holds, and marked <c>JUVENILE</c> on its PDF. A row is a juvenile's when its record carries 1.3's Juvenile
 /// restriction (an incident; an arrest; a citation; a case through its incident), or, for an arrest or a citation, when
 /// its person was under the agency's adult criminal age at the event: by 1.7's test, every known date of birth (the
-/// record's own copy of the person, and the name record's) at the arrest date and the primary incident's occurred date,
-/// or at the issue date; or by the age entered on its NIBRS arrestee segment.
+/// record's own copy of the person, and the name record's) at the arrest date, the primary incident's occurred date
+/// and its charges' earliest offense date, or at the issue date; or by the age entered on its NIBRS arrestee segment.
 /// </summary>
 /// <remarks>
 /// The tests are <see cref="ExportJuveniles"/>'s, which a builder report's row-level file shares: read to decide, whatever

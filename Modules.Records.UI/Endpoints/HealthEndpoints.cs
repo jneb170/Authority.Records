@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Persistence;
@@ -25,7 +26,8 @@ namespace Modules.Records.UI.Endpoints;
 /// (issue #129).</item>
 /// <item><c>GET /health/ready</c>: the process can serve users: both databases answer, neither has
 /// migrations waiting, and the outbox is keeping up (issue #129). See
-/// <see cref="ReadinessOptions"/>.</item>
+/// <see cref="ReadinessOptions"/>. It is <c>Degraded</c>, which still answers 200, while something a restored backup brought
+/// back waits for a person (roadmap 1.20, D29).</item>
 /// </list>
 /// </summary>
 public static class HealthEndpoints
@@ -38,6 +40,7 @@ public static class HealthEndpoints
     internal const string DatabasesCheck = "databases";
     internal const string MigrationsCheck = "migrations";
     internal const string OutboxCheck = "outbox";
+    internal const string RestoreCheck = "restore";
     private const string ReadyTag = "ready";
 
     public static IServiceCollection AddRecordsHealthChecks(this IServiceCollection services)
@@ -51,7 +54,8 @@ public static class HealthEndpoints
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(DatabasesCheck, tags: [ReadyTag], timeout: TimeSpan.FromSeconds(10))
             .AddCheck<PendingMigrationsHealthCheck>(MigrationsCheck, tags: [ReadyTag], timeout: TimeSpan.FromSeconds(10))
-            .AddCheck<OutboxLagHealthCheck>(OutboxCheck, tags: [ReadyTag], timeout: TimeSpan.FromSeconds(10));
+            .AddCheck<OutboxLagHealthCheck>(OutboxCheck, tags: [ReadyTag], timeout: TimeSpan.FromSeconds(10))
+            .AddCheck<RestoreHealthCheck>(RestoreCheck, tags: [ReadyTag]);
         return services;
     }
 
@@ -219,4 +223,16 @@ public sealed class OutboxLagHealthCheck(
             return HealthCheckResult.Unhealthy("The outbox could not be read.", ex);
         }
     }
+}
+
+/// <summary>
+/// Whether a restored backup left something that somebody has to look at (roadmap 1.20, D29): what the last check after a restore
+/// found, asked of nothing now. Never unhealthy: a deploy waits for readiness, and what waits for a person must not undo it.
+/// </summary>
+public sealed class RestoreHealthCheck(CourtOrderRestoreStatus status) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
+        Task.FromResult(status.Failed || status.Last is { NeedsAttention: true }
+            ? HealthCheckResult.Degraded("The check after a restore did not end, or found something it could not put right.")
+            : HealthCheckResult.Healthy());
 }

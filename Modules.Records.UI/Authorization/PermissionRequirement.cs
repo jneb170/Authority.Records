@@ -10,7 +10,7 @@ namespace Modules.Records.UI.Authorization;
 public sealed record PermissionRequirement(IReadOnlyList<string> AnyOf) : IAuthorizationRequirement;
 
 /// <summary>
-/// Decides <see cref="PermissionRequirement"/> with <see cref="IAgencyRolePermissions"/> for the active agency by
+/// Decides <see cref="PermissionRequirement"/> with <see cref="IAgencyRolePermissions"/> and <see cref="IUserAgencyRoles"/> for the active agency by
 /// <see cref="ActiveAgencyPermissions"/>, the same answer the request guard gets from
 /// <c>ICurrentUserContext.HasPermission</c> and the API gives, so a page or link is offered exactly when the server will
 /// serve it (roadmap 1.3; classic B0, D10). Scoped: in a circuit it sees the circuit's active agency.
@@ -24,6 +24,7 @@ public sealed record PermissionRequirement(IReadOnlyList<string> AnyOf) : IAutho
 /// </remarks>
 public sealed class PermissionAuthorizationHandler(
     IAgencyRolePermissions rolePermissions,
+    IUserAgencyRoles userRoles,
     ITenantProvider tenant,
     IActiveAgencyContext? activeAgency = null)
     : AuthorizationHandler<PermissionRequirement>
@@ -35,9 +36,7 @@ public sealed class PermissionAuthorizationHandler(
 
         await EnsureActiveAgencyLoadedAsync();
         var agencyId = AgencyId();
-        var userId = Guid.TryParse(context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) ? id : Guid.Empty;
-        var homeAgencyId = BlazorCurrentUserContext.HomeAgencyOf(context.User);
-        if (requirement.AnyOf.Any(p => ActiveAgencyPermissions.IsGranted(rolePermissions, agencyId, homeAgencyId, userId, p, context.User.IsInRole)))
+        if (requirement.AnyOf.Any(p => ActiveAgencyPermissions.IsGranted(rolePermissions, userRoles, context.User, agencyId, p)))
             context.Succeed(requirement);
     }
 

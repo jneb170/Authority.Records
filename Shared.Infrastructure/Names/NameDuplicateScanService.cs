@@ -33,6 +33,8 @@ public sealed class NameDuplicateScanOptions
 public sealed class NameDuplicateScanService : BackgroundService
 {
     private readonly IServiceProvider _services;
+    private readonly TimeSpan _initialDelay;
+    private readonly TimeSpan _interval;
     private readonly NameDuplicateScanOptions _options;
     private readonly ILogger<NameDuplicateScanService> _logger;
 
@@ -44,7 +46,15 @@ public sealed class NameDuplicateScanService : BackgroundService
         _services = services;
         _options = options.Value;
         _logger = logger;
+
+        var defaults = new NameDuplicateScanOptions();
+        _initialDelay = HostedJobTime.InitialDelay(
+            _options.InitialDelay, defaults.InitialDelay, $"{NameDuplicateScanOptions.SectionName}:InitialDelay", logger);
+        _interval = HostedJobTime.Interval(_options.Interval, defaults.Interval, $"{NameDuplicateScanOptions.SectionName}:Interval", logger);
     }
+
+    /// <summary>The times in use: the settings', or the default for one out of its range (<see cref="HostedJobTime"/>).</summary>
+    internal (TimeSpan InitialDelay, TimeSpan Interval) Times => (_initialDelay, _interval);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -53,11 +63,11 @@ public sealed class NameDuplicateScanService : BackgroundService
 
         try
         {
-            await Task.Delay(_options.InitialDelay, stoppingToken);
+            await Task.Delay(_initialDelay, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 await RunOnceAsync(stoppingToken);
-                await Task.Delay(_options.Interval, stoppingToken);
+                await Task.Delay(_interval, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

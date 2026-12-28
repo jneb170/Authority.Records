@@ -8,7 +8,8 @@ namespace Modules.Records.Application.Abstractions;
 /// agency boundary of #118 within the agencies where the caller holds <c>admin.users</c> (Q1 of 13 December), the D37 grant of
 /// an agency added to a user who holds roles, Super-only users, account takeover, the Warn-mode row written before a change,
 /// the demo account's password). A user's roles are written through the role writer instead (<see cref="IUserRoleStore"/>,
-/// roadmap 1.3 PR 7b). The caller is the signed-in user of the API request. A refusal comes back as a code
+/// roadmap 1.3 PR 7b). The caller is the signed-in user of the API request, or of the
+/// circuit, for a Super page. A refusal comes back as a code
 /// and a text (<see cref="UserAccountRefusal"/>), never an Identity type, which this layer does not reference; the requests
 /// throw it (<see cref="UserAccountRefusals"/>), so the pipeline records it as refused.
 /// </summary>
@@ -36,6 +37,13 @@ public interface IUserAccountAdministration
     /// they hold <c>admin.users</c>, #118 and Q1).
     /// </summary>
     Task<IReadOnlyList<UserAgencyOptionDto>> GetAgencyOptionsAsync(Guid jurisdictionId);
+
+    /// <summary>
+    /// Why an account with this name and e-mail address could not be made, for what it says of itself: an address already taken, or
+    /// one that is no user name. Empty when nothing does. Makes nothing, and says nothing of the agencies or roles it would have;
+    /// <see cref="CreateAsync"/> checks it all again. For an act that must know before it does something else (roadmap 1.5 PR 9).
+    /// </summary>
+    Task<IReadOnlyList<UserAccountRefusal>> GetNewAccountRefusalsAsync(string firstName, string lastName, string email);
 
     /// <summary>
     /// Creates the account, with no role, and a temporary password the application generates (roadmap 1.5, D14), returned once.

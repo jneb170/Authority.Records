@@ -31,6 +31,7 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
     public async Task<Guid> Handle(SaveNameIdentifierCommand request, CancellationToken cancellationToken)
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Identifier, cancellationToken);
+        request = request with { ItemId = await NameProfileRules.OpenItemAsync(_dbContext, name, NameProfileItemKinds.Identifier, request.ItemId, cancellationToken) };
         var existing = name.Identifiers.FirstOrDefault(i => i.Id == request.ItemId);
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.NameIdentifierType,
             request.IdentifierTypeId, existing?.IdentifierTypeId, "identifier type", cancellationToken);

@@ -20,7 +20,8 @@ Entity
 #### `Name`, `Location` and `Narrative`
 
 - Master-index aggregates shared across an agency's reports. Each inherits `LockableAggregateRoot<T>`, so each is edited under the same pessimistic lock as an incident. `Narrative` is attached to a record through `NarrativeLink`.
-- `NarrativeTemplate` (roadmap 2.4) is not one of them: it is agency-owned (`IAgencyOwned`, so the agency query filter applies), with a name, an optional list of NIBRS offense codes and plain text, switched off rather than deleted. Requests are in `Narratives/Templates/NarrativeTemplateRequests.cs` (managed with `admin.picklists`; the writer's `for-report` read needs `picklist.read`), the routes under `/api/v1/narrative-templates`. Its text never reaches an audit row (`AuditMask.Omit`; the event carries the name only, scrubbed as typed text). The React picker (`NarrativeTemplatePicker`) inserts a template into a new narrative at the cursor and never replaces text; the incident passes its NIBRS offense codes.
+- `Location` has a kind (street address, intersection, named place, described place, coordinates only), which decides the fields it needs (`LocationRules`). It is created by `LocationFactory` only and holds its other names as child rows (`LocationPlaceName`). Its point is two numbers with a source; the coordinate text beside them is written from them (`GeoCoordinates`). Roadmap 1.12's specification, "As built".
+- `NarrativeTemplate` (roadmap 2.4) is not one of them: it is agency-owned (`IAgencyOwned`, so the agency query filter applies), with a name, an optional list of NIBRS offense codes and plain text, switched off rather than deleted. Requests are in `Narratives/Templates/NarrativeTemplateRequests.cs` (managed with `admin.picklists`; the writer's `for-report` read needs `picklist.read`), the routes under `/api/v1/narrative-templates`. Its text never reaches an audit row (`AuditMask.Omit`; the event carries the name only, scrubbed as typed text). The React picker (`NarrativeTemplatePicker`) inserts a template into a new narrative at the cursor and never replaces text; the incident passes its NIBRS offense codes. The region's, roles' and people's own templates: 3.11's specification, "As built: PR 13a".
 
 #### `Charge`
 
@@ -77,9 +78,9 @@ Policies are pure domain objects injected into aggregates (no infrastructure dep
 | `ILockExpirationStrategy<T>` | `IsLockActive` — determines if a lock is still valid given a timeout |
 
 Concrete close policies:
-- `IncidentClosePolicy` — delegates to `IJurisdictionRulesService` to check if arrests/citations must be closed/finalized first
-- `ArrestClosePolicy` — checks `IsFinalized` if required by jurisdiction rules
-- `CitationClosePolicy` — checks `IsIssued` if required by jurisdiction rules
+- `IncidentClosePolicy` — asks `IJurisdictionRulesService`, for the incident's own jurisdiction and agency, whether its arrests must be closed first
+- `ArrestClosePolicy` — checks `IsFinalized` if that rule is on
+- `CitationClosePolicy` — refuses every close if the citation rule is on; nothing can switch it on (roadmap 3.11, "The citation close rule waits for closing citations")
 - `CompositeClosePolicy<T>` — chains multiple policies with AND semantics
 
 ### Specifications (`Common/Specifications/`)

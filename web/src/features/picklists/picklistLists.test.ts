@@ -12,6 +12,9 @@ const list = (type: string, over: Partial<PicklistList> = {}): PicklistList => (
   groupDescription: 'Person descriptors',
   groupTag: 'MNI',
   ncicTable: null,
+  fromRegion: false,
+  regionLocked: false,
+  missingDefaults: [],
   ...over,
 });
 

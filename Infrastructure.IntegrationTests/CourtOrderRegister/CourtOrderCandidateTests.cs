@@ -326,7 +326,7 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_sealed_record_is_neither_proposed_nor_counted_for_anyone()
+    public async Task A_sealed_record_is_neither_proposed_nor_counted_for_anyone_but_a_custodian()
     {
         var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
         var incident = await CreateIncidentAsync();
@@ -335,13 +335,17 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         await RestrictAsync(incident, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
         var logged = await LogAsync();
 
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed])));
         var found = await CandidatesAsync(logged.Id);
         Assert.Empty(found.Candidates);
         Assert.Equal(0, found.HiddenCount);
         Assert.Equal(0, found.UndecidedCount);
-        // Nothing is left to decide, so the order can be closed as having no records: the custodian's own search comes
-        // with sealing (PR 7).
+        // Nothing is left for this clerk to decide, so they can propose to close the order as having no records. A custodian of records, who is
+        // shown both, confirms it (CourtOrderSealRegisterTests).
         await Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.NoRecords, "Searched."));
+        ActWith(Clerk);
+        Assert.Equal([arrest, incident], (await CandidatesAsync(logged.Id)).Candidates.Where(c => c.IsSealed).Select(c => c.RecordId)
+            .OrderBy(id => id == incident));
     }
 
     [Fact]
@@ -437,6 +441,28 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         Assert.Null(genericFound.JuvenileNote);
         Assert.False(Assert.Single(genericFound.Candidates, c => c.RecordId == arrest).Juvenile);
         await Send(new AddCourtOrderScopeLineCommand(generic.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove));
+    }
+
+    [Fact]
+    public async Task An_adults_arrest_for_what_they_did_as_a_child_needs_the_advisers_instruction()
+    {
+        // Post-MVP item 5: nineteen at the arrest, fifteen on a charge's offense date, which nothing else says.
+        var birth = DateTime.UtcNow.Date.AddYears(-19);
+        var arrest = await ArrestOfAsync(await CreateNameAsync("Quillfeather", "Marlowe", birth), DaysAgo(30));
+        var logged = await LogAsync(birth: DateOnly.FromDateTime(birth), matterDay: DateOnly.FromDateTime(DaysAgo(30)));
+        Assert.False(Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == arrest).Juvenile);
+
+        await using (var db = CreateDb())
+        {
+            var charge = Charge.FromDpsList(JurisdictionId, AgencyA, "99990001", "THEFT", "PC", "31.03", OffenseLevel.ClassAMisdemeanor, 1, new DateOnly(2010, 1, 1));
+            db.AddRange(charge, new ArrestChargeLink(JurisdictionId, arrest, charge.Id, UserA, 1, 1, DateOnly.FromDateTime(birth.AddYears(15))));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True(Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == arrest).Juvenile);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove)));
+        Assert.Equal("court-order.instruction", refused.Code);
     }
 
     [Fact]
@@ -689,10 +715,12 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         var sealedArrest = await ArrestOfAsync(person, DaysAgo(30), incident);
         await RestrictAsync(sealedArrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
         var logged = await LogAsync();
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed])));
         var found = await CandidatesAsync(logged.Id);
         // The incident is on the list only through the sealed arrest, so it is not on it, and nothing is counted.
         Assert.DoesNotContain(found.Candidates, c => c.RecordId == incident || c.RecordId == sealedArrest);
         Assert.Equal(0, found.HiddenCount);
+        ActWith(Clerk);
 
         // Three strangers' arrests on the matter's day, set aside together; one is sensitive.
         var day = DaysAgo(50);

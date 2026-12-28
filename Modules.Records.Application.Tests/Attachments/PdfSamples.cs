@@ -93,11 +93,13 @@ internal sealed class PdfSamples
     }
 
     /// <summary>Bare deflate (no zlib header or checksum) of the text.</summary>
-    public static byte[] Deflate(string text)
+    public static byte[] Deflate(string text) => Deflate(Encoding.Latin1.GetBytes(text));
+
+    public static byte[] Deflate(byte[] data)
     {
         using var output = new MemoryStream();
         using (var deflate = new DeflateStream(output, CompressionLevel.Optimal, leaveOpen: true))
-            deflate.Write(Encoding.Latin1.GetBytes(text));
+            deflate.Write(data);
         return output.ToArray();
     }
 

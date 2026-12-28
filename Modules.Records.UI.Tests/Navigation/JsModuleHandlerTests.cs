@@ -153,8 +153,6 @@ public sealed class KeyboardShortcutHandlerTests
             return HotkeyBindings.Default;
         }
 
-        public Task<HotkeyBindings> GetAgencyBindingsAsync() => Task.FromResult(HotkeyBindings.Default);
-
         public void InvalidateCache() { }
     }
 

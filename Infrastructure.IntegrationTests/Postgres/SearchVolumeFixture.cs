@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.FieldContacts;
 using Npgsql;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -406,6 +407,20 @@ public sealed class SearchVolumeFixture : IDisposable
             ["UpdatedAtUtc"] = created,
         });
 
+        // The field contacts, read model only, as the cases: the search finds one by its record number (roadmap 1.17, PR 9).
+        await InsertAsync(connection, "FieldContactReadModels", Series(Rows), new()
+        {
+            ["Id"] = Id("contact"),
+            ["AgencyId"] = reportAgency,
+            ["RecordNumber"] = "10000 + g",
+            ["Kind"] = $"'{FieldContactKind.Consensual}'",
+            ["ContactStatus"] = $"'{FieldContactStatus.Submitted}'",
+            ["ContactedAtUtc"] = occurred,
+            ["TimeZoneId"] = "'America/Chicago'",
+            ["CreatedAtUtc"] = created,
+            ["UpdatedAtUtc"] = created,
+        });
+
         // A case on every incident, read model only (cases gain no index here; the search reads their read model).
         await InsertAsync(connection, "CaseReadModels", Series(Rows), new()
         {
@@ -430,6 +445,8 @@ public sealed class SearchVolumeFixture : IDisposable
             ["City"] = $"(ARRAY[{Array(Cities)}])[1 + g % {Cities.Length}]",
             ["Zip"] = "'75' || lpad((g * 13 % 1000)::text, 3, '0')",
             ["CommonPlaceName"] = $"CASE WHEN g % 20 = 7 THEN {Invented("'place:' || g")} || ' Park' END",
+            // Row 4589's kind is an intersection: its second street's match key (roadmap 1.12, D31).
+            ["CrossStreetKey"] = $"CASE WHEN g % 20 = 9 THEN upper({Invented("'cross:' || g")}) || ' ST' END",
             ["CreatedAtUtc"] = created,
             ["UpdatedAtUtc"] = created,
         });
@@ -526,6 +543,10 @@ public sealed class SearchVolumeFixture : IDisposable
         await MoveRecordNumbersPastTheRowsAsync(connection);
         // VACUUM as well as ANALYZE: rows added after a GIN index was built wait in its pending list, which the planner
         // prices as unindexed, until a VACUUM (or autovacuum's analyze, in production) moves them into the index.
+        // The statistics target is raised so ANALYZE reads every row (300 rows a unit of target, more than the largest
+        // table holds). At the default it samples 30,000 at random, and now and then one matching plate lands in the
+        // histogram, the planner expects 1 row in 99 to match a five-character pattern, not a handful, and scans.
+        await ExecuteAsync(connection, "SET default_statistics_target = 1000");
         await ExecuteAsync(connection, "VACUUM ANALYZE");
     }
 

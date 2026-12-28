@@ -267,16 +267,18 @@ public sealed class CitationTexasPdfDocument : IDocument
         col.Item().Element(c => Field(c, "CITY - STATE", _model.CityState));
 
         // AGE / BIRTH DATE / RACE / SEX / HT. / WT. on ONE line, matching the master. BIRTH DATE uses a
-        // two-line stacked label (BIRTH over DATE) sitting left of its fill.
+        // two-line stacked label (BIRTH over DATE) sitting left of its fill. RACE is wider than the master's so its
+        // longest printed category ("Am Ind/AK", CitationRaceOrEthnicity.PrintedForm) fits; AGE, HT. and WT. hold at
+        // most three digits and gave it the room.
         col.Item().Row(row =>
         {
             row.Spacing(4);
-            row.RelativeItem(1.0f).Element(c => Field(c, "AGE", _model.Age));
+            row.RelativeItem(0.85f).Element(c => Field(c, "AGE", _model.Age));
             row.RelativeItem(1.7f).Element(c => StackedLabelField(c, "BIRTH", "DATE", _model.BirthDate));
-            row.RelativeItem(1.2f).Element(c => Field(c, "RACE", _model.Race));
+            row.RelativeItem(1.6f).Element(c => Field(c, "RACE", _model.Race));
             row.RelativeItem(1.2f).Element(c => Field(c, "SEX", _model.Sex));
-            row.RelativeItem(0.9f).Element(c => Field(c, "HT.", _model.Height));
-            row.RelativeItem(0.9f).Element(c => Field(c, "WT.", _model.Weight));
+            row.RelativeItem(0.7f).Element(c => Field(c, "HT.", _model.Height));
+            row.RelativeItem(0.85f).Element(c => Field(c, "WT.", _model.Weight));
         });
 
         // DRIV. / LIC. No. stacked label; STATE and KIND are sub-labels under the same continuing line,
@@ -624,7 +626,8 @@ public sealed class CitationTexasPdfDocument : IDocument
     /// The notices a Texas citation must carry under CCP art. 14.06(b): (4) alternatives to full payment of
     /// the fine and costs for a person unable to pay, and (5) the firearm admonishment, which the article
     /// requires in boldfaced or underlined type or in capital letters (printed in bold, word for word).
-    /// The text comes from the agency's state (<c>StateProfile</c>), so it is empty outside Texas.
+    /// The text comes from the agency's state (<c>StateProfile</c>), so it is empty outside Texas. Last, where to make a
+    /// compliment or complaint (art. 2B.0053(b)(4)), when the agency has set any of its contacts.
     /// </summary>
     private void ComposeNotices(IContainer container)
     {
@@ -648,6 +651,17 @@ public sealed class CitationTexasPdfDocument : IDocument
                 // Bold, in the statute's own case: capitals would turn "46.04(b)" into "46.04(B)".
                 col.Item().Text(_model.FirearmAdmonishment)
                     .FontSize(BodySize + 0.4f).Bold().LineHeight(1.1f);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_model.ComplaintContacts))
+            {
+                // CCP art. 2B.0053(b)(4): where to make a compliment or complaint about this citation.
+                col.Item().Text(t =>
+                {
+                    t.DefaultTextStyle(x => x.FontSize(BodySize + 0.4f).LineHeight(1.1f));
+                    t.Span("Compliments or complaints: ").Bold();
+                    t.Span(_model.ComplaintContacts);
+                });
             }
         });
     }

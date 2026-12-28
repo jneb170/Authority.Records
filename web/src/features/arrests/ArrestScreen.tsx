@@ -6,7 +6,7 @@
 // sent with Save), the photos (RecordPhotos, changed at once under the lock) and the NIBRS section
 // (ArresteeNibrsSection, as the citation's).
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { useController, useForm, useWatch, type Control } from 'react-hook-form';
+import { useController, useForm, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -14,6 +14,7 @@ import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { restrictionKeys } from '../../api/restrictions';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -33,6 +34,7 @@ import { PrintReportButton } from '../../components/DownloadButtons';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
@@ -41,7 +43,7 @@ import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
 import { LockBanner } from '../../locks/LockBanner';
 import { isTransient, useRecordLock } from '../../locks/useRecordLock';
 import { firstEditableField, focusAfterDialog } from '../../components/focusAfterDialog';
-import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
+import { formatInstant, otherZoneLabel, recordedInAnotherZone, resolveLocal, utcInstant } from '../../time/zonedTime';
 import {
   ArrestPicklists,
   arrestByNumberQuery,
@@ -52,6 +54,7 @@ import {
   arrestLockRoutes,
   arrestQuery,
   arrestReviewQuery,
+  arrestTrackingQuery,
   unlessDeleted,
   clearArrestDeleted,
   displayNamesQuery,
@@ -78,15 +81,29 @@ import { PicklistField } from './PicklistField';
 import { ArresteePicker, arresteeSearchId } from './ArresteePicker';
 import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
-import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
+import { hasLinkChanges, noLinks, reconcileLinks, stageCharges, type StagedLinks } from './links';
 import { ArrestActions } from './ArrestActions';
+import { ArrestHeader } from './ArrestHeader';
 import { ArrestReadiness } from './ArrestReadiness';
 import { ArrestReviewPanel } from './ArrestReview';
+import { ArrestSending } from './ArrestSending';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { OfficersSection } from '../incidents/OfficersSection';
-import { arrestOfficerParts, fromRecord, toOfficersRequest, type StagedOfficer } from '../incidents/officers';
-import { ArrestCharges } from './ArrestCharges';
+import { isSettledReview } from '../incidents/review/isSettledReview';
+import {
+  answeringOf,
+  arrestOfficerParts,
+  fromRecord,
+  toOfficersRequest,
+  type StagedOfficer,
+} from '../incidents/officers';
+import { ArrestChargeLines } from './ArrestChargeLines';
+import { fromRead, sameLines } from './chargeLines';
+import { useChargeLineErrors } from './useChargeLineErrors';
 import { ArrestLocation } from './ArrestLocation';
+import { ArrestCustody } from './ArrestCustody';
+import { ArrestTracking } from './ArrestTracking';
+import { arrestTypeHelp } from './arrestTypes';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { arrestAttachmentOwner } from './arrestAttachments';
@@ -98,17 +115,28 @@ import { photosQuery } from '../photos/photosApi';
 import { ArresteeNibrsSection, type NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
 import { arrestNibrsOwner } from './arrestNibrs';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
+import { StopOnRecord } from '../field-contacts/StopOnRecord';
+import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd, StandIn } from '../../components/Value';
 
 /**
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
  * incident waiting for review (#250), or a link added or removed to a voided or archived incident (the API track's
- * arrests-to-parity rule; a link already there stays). The last two have codes of their own, with the incident in the
- * problem's `incidentId`, so `record.voided` and `record.archived` are only ever about the arrest itself.
+ * arrests-to-parity rule; a link already there stays). Those two have codes of their own, with the incident in the
+ * problem's `incidentId`, so `record.voided` and `record.archived` are only ever about the arrest itself. The last two are
+ * the arrest taken off an incident whose pseudonym hides a name in its custody record (post-MVP item 6), or in a narrative,
+ * a file or the review of the arrest's (roadmap 1.27).
  */
-const linkOnlyCodes = ['incident.review.pending', 'incident.link.voided', 'incident.link.archived'];
+const linkOnlyCodes = [
+  'incident.review.pending',
+  'incident.link.voided',
+  'incident.link.archived',
+  'arrest.custody.pseudonym',
+  'arrest.pseudonym',
+];
 
 const formId = 'arrest';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -187,6 +215,15 @@ export function ArrestByNumberScreen({ recordNumber, modify = false }: { recordN
   return <p aria-busy="true">Loading the arrest…</p>;
 }
 
+/** Goes there without a navigation, which the custody form's own unsaved typing would hold up. */
+function focusCustody(event: React.MouseEvent<HTMLAnchorElement>) {
+  const target = document.getElementById(event.currentTarget.hash.slice(1));
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+  target.scrollIntoView?.({ block: 'start' });
+}
+
 function ArrestEditor({
   arrest,
   settings,
@@ -207,6 +244,7 @@ function ArrestEditor({
     if (handover) dropHandover(queryClient, arrest.id);
   }, [handover, queryClient, arrest.id]);
   const [createdNotice, setCreatedNotice] = useState(handover !== undefined);
+  const [custodyUnsaved, setCustodyUnsaved] = useState(handover?.unsavedCustody !== undefined);
   const zone = settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
   const modes = settings;
@@ -267,11 +305,22 @@ function ArrestEditor({
     ...arrestIncidentsQuery(arrest.id),
     enabled: hasPermission(user, Permissions.incidentRead) ? unlessDeleted(queryClient, arrest.id) : false,
   });
-  // The linked charges as last read, so a staged change someone else already made no longer counts as unsaved.
+  // The charges as last read, which the lines on screen start from.
   const linkedCharges = useQuery({
     ...arrestChargesQuery(arrest.id),
     enabled: hasPermission(user, Permissions.chargeRead) ? unlessDeleted(queryClient, arrest.id) : false,
   });
+  const savedLines = useMemo(() => fromRead(linkedCharges.data ?? []), [linkedCharges.data]);
+  const chargeLines = links.charges?.lines ?? savedLines;
+  // Each charge's own number, which goes with it when it is taken off (the numbers' section reads the same query).
+  const { data: tracking } = useQuery({
+    ...arrestTrackingQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
+  const chargeNumbers = tracking?.chargeNumbers && {
+    label: tracking.labels.shortChargeNumber,
+    byLine: new Map(tracking.chargeNumbers.map((n) => [n.lineId, n.numbers])),
+  };
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [blocked, setBlocked] = useState<'arrestee-changed' | 'version-conflict' | undefined>();
@@ -318,6 +367,11 @@ function ArrestEditor({
   const { control, handleSubmit, reset: resetForm, formState, watch } = form;
   const { field: location } = useController({ name: 'locationId', control });
   const typedType = useWatch({ control, name: 'arrestTypeId' });
+  const typed = useWatch({ control, name: 'arrestedAt' });
+  // The arrest date on screen, for what is in force on it; the saved one while a new one is being typed.
+  const arrestedOn = wallClockParts(typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt)?.date;
+  const lineCheck = useChargeLineErrors(chargeLines, arrestedOn);
+  const refuseLines = lineCheck.refuse;
   // A fresh read (after a save, on focus, after Modify) replaces every value the user has not edited and keeps the
   // edits (formRefresh.ts). Only a new read resets; a change in what is staged does not, so a 204's cleared snapshot
   // is not replaced by the read before the save.
@@ -381,10 +435,11 @@ function ArrestEditor({
     if (!unsaved || restaged.current || !editing) return;
     restaged.current = true;
     if (unsaved.arrestTypeId) form.setValue('arrestTypeId', unsaved.arrestTypeId, { shouldDirty: true });
-    if (unsaved.charges.length > 0) setLinks((l) => ({ ...l, addCharges: [...l.addCharges, ...unsaved.charges] }));
-    // A 400 names its fields: they go on the form now, not only on the next Save.
+    // The arrest was created without charges: the ones entered are staged over none.
+    if (unsaved.charges.length > 0) setLinks((l) => stageCharges(l, [], unsaved.charges));
+    // A 400 names its fields and charge lines: they go on the form now, not only on the next Save.
     const { handled, unplaced: rest } = applyServerErrors(
-      unsaved.problem,
+      refuseLines(unsaved.problem, unsaved.charges).rest,
       form,
       (name) => arrestServerFields[serverFieldKey(name)],
     );
@@ -392,7 +447,7 @@ function ArrestEditor({
       setUnplaced(rest);
       setFailedSubmits((n) => n + 1);
     }
-  }, [handover, editing, form]);
+  }, [handover, editing, form, refuseLines]);
 
   // Mirrors [RequiresPermission(arrest.write)] on the lock and save commands, and the server's refusal to lock or save
   // a closed or archived arrest. An arrest with no linked name can be saved only once one is chosen (NameId is
@@ -440,6 +495,15 @@ function ArrestEditor({
       setSaving(false);
     }
   };
+  const endOnConflict = () => {
+    setBlocked('version-conflict');
+    // The edit is over, as when the lock is lost: the lock goes (others may edit), Save and Modify go, the values
+    // stay read only, and focus moves to the message, since the control that saved may be gone with edit mode.
+    // Releasing reads the record again, so "Show the newest version" shows the newest.
+    void lock.stopEditing();
+    void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
+    focusWhenPresent(() => document.getElementById('arrest-version-conflict'));
+  };
   const saveOnce = async (values: ArrestFormValues) => {
     // After a version conflict nothing is sent again from these values: only the newest version can be saved over.
     if (blocked === 'version-conflict') return;
@@ -454,16 +518,24 @@ function ArrestEditor({
     // failed). Another user's change meanwhile (a new primary, another arrestee) is then kept, not undone.
     let latest: Arrest;
     let linkedIds: string[] = [];
+    let chargesMoved = false;
     try {
       const readLinks = hasPermission(user, Permissions.incidentRead) && hasLinkChanges(links);
-      const [fresh, linked] = await Promise.all([
+      const [fresh, linked, charges] = await Promise.all([
         queryClient.fetchQuery({ ...arrestQuery(arrest.id), staleTime: 0 }),
         readLinks ? queryClient.fetchQuery({ ...arrestIncidentsQuery(arrest.id), staleTime: 0 }) : Promise.resolve([]),
+        links.charges ? queryClient.fetchQuery({ ...arrestChargesQuery(arrest.id), staleTime: 0 }) : undefined,
       ]);
       latest = fresh;
+      // The whole list is sent, so it must have been changed from the charges the arrest has now.
+      chargesMoved = Boolean(links.charges && charges && !sameLines(links.charges.base, fromRead(charges)));
       linkedIds = linked.map((l) => l.incidentId);
     } catch (e) {
       setSaveError(e);
+      return;
+    }
+    if (chargesMoved) {
+      endOnConflict();
       return;
     }
     const reconciled = reconcileLinks(links, latest, linkedIds);
@@ -490,6 +562,8 @@ function ArrestEditor({
         officers: stagedOfficers ? toOfficersRequest(stagedOfficers) : null,
       });
       if (updated) queryClient.setQueryData(arrestKeys.detail(arrest.id), updated);
+      // Another arrestee may be a juvenile, which marks the arrest (Juvenile): the line at its top says so.
+      void queryClient.invalidateQueries({ queryKey: restrictionKeys.marks('arrests', arrest.id) });
       await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
       // The version this save made, for the next save under the same lock: from the answer, or a 204's read after it.
       // Unknown (the read failed), the next save sends none, rather than a version this user's own save has already
@@ -516,6 +590,7 @@ function ArrestEditor({
       // The arrestee just saved (a 204 has no arrest to read it from, and `arrest` is the read before the save).
       setStartedNameId(updated?.nameId ?? built.body.nameId);
       setLinks(noLinks);
+      lineCheck.clear();
       setStagedOfficers(null);
       // Only now: a save that failed or stopped sent nothing, so no unlink was "not sent".
       setLinkConflicts(reconciled.primaryConflicts);
@@ -523,13 +598,7 @@ function ArrestEditor({
     } catch (e) {
       // Someone else saved since this edit began (their save came while this user's lock had lapsed).
       if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
-        setBlocked('version-conflict');
-        // The edit is over, as when the lock is lost: the lock goes (others may edit), Save and Modify go, the values
-        // stay read only, and focus moves to the message, since the control that saved may be gone with edit mode.
-        // Releasing reads the record again, so "Show the newest version" shows the newest.
-        void lock.stopEditing();
-        void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
-        focusWhenPresent(() => document.getElementById('arrest-version-conflict'));
+        endOnConflict();
         return;
       }
       // An incident waiting for supervisor review refuses link changes (#250), and so may a voided or archived one:
@@ -545,7 +614,7 @@ function ArrestEditor({
         return;
       }
       const { handled, unplaced: rest } = applyServerErrors(
-        e,
+        refuseLines(e, chargeLines).rest,
         form,
         (name) => arrestServerFields[serverFieldKey(name)],
       );
@@ -561,6 +630,11 @@ function ArrestEditor({
 
   const submit = handleSubmit(
     async (values) => {
+      // The charges are held beside the form: checked with it, so every field that needs attention is said at once.
+      if (!lineCheck.check()) {
+        setFailedSubmits((n) => n + 1);
+        return;
+      }
       // A saved number cleared is not generated again: the server generates one on create only.
       if (arrest.arrestNum && !values.arrestNum.trim() && formState.dirtyFields.arrestNum) {
         setConfirmBlankNumber(true);
@@ -568,7 +642,10 @@ function ArrestEditor({
       }
       await save(values);
     },
-    () => setFailedSubmits((n) => n + 1),
+    () => {
+      lineCheck.check();
+      setFailedSubmits((n) => n + 1);
+    },
   );
 
   const stagedPrimaryLabel = (() => {
@@ -591,7 +668,6 @@ function ArrestEditor({
       links,
       linkedIncidents.data?.map((l) => l.incidentId),
       arrest,
-      linkedCharges.data?.map((c) => c.chargeId),
     );
   const release = async () => {
     if (dirty || nibrsDraft.fields) {
@@ -603,6 +679,7 @@ function ArrestEditor({
     setLinks(noLinks);
     setLinkConflicts([]);
     setLinkRefusal(undefined);
+    lineCheck.clear();
     setStagedOfficers(null);
     await lock.stopEditing();
   };
@@ -613,6 +690,7 @@ function ArrestEditor({
     setLinks(noLinks);
     setLinkConflicts([]);
     setLinkRefusal(undefined);
+    lineCheck.clear();
     setStagedOfficers(null);
   };
 
@@ -762,7 +840,10 @@ function ArrestEditor({
 
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
   const arrestedAtText = formatWallClock(arrest.arrestedAt, arrest.arrestedAtZone, clock, arrest.arrestedAtTimeUnknown);
-  const typed = form.watch('arrestedAt');
+  // The time was recorded in another zone than the agency's now: the field says which, until it is changed.
+  const otherZone = arrest.arrestedAtTimeUnknown
+    ? undefined
+    : otherZoneLabel(arrest.arrestedAtZone, zone, arrest.arrestedAtTimeZoneId);
   const repeated = typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
   // An untouched time is kept as stored, so the choice is asked only for a typed time or one stored with its choice.
   const askChoice =
@@ -785,6 +866,21 @@ function ArrestEditor({
     ? `${when(snapshot.lastCopiedAtUtc)}${who(snapshot.lastCopiedByUserId) ? ` by ${who(snapshot.lastCopiedByUserId)}` : ''}`
     : undefined;
 
+  // Supervisor review (roadmap 1.1 PR 7): shown only where the agency reviews arrest reports, or it was reviewed. An
+  // approval with nothing left to do stays in its place below who, what, when and where; any other stands above them
+  // (owner, 24 December 2026). Once used up there it stays for the visit, so nothing open in it closes.
+  const [reviewUsedAbove, setReviewUsedAbove] = useState(false);
+  const reviewBelow = isSettledReview(review) && !editing && !reviewUsedAbove;
+  const reviewPanel = (
+    <ArrestReviewPanel
+      arrest={arrest}
+      held={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined || heldByOther}
+      zone={zone}
+      clock={clock}
+      onUse={() => !reviewBelow && setReviewUsedAbove(true)}
+    />
+  );
+
   return (
     <>
       <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
@@ -797,20 +893,19 @@ function ArrestEditor({
           <li aria-current="page">Arrest #{arrest.recordNumber}</li>
         </ol>
       </nav>
-      <PageHeader
-        eyebrow={`Arrest · #${arrest.recordNumber}`}
-        pin={{ recordType: 'Arrest', recordId: arrest.id }}
-        title={title}
+      <ArrestHeader
+        arrest={arrest}
+        user={user}
+        settings={settings}
+        name={arresteeName || undefined}
+        arrestedAt={arrestedAtText}
         meta={
           <>
-            {arrest.primaryMugshotUrl && (
-              <img className={styles.mugshot} src={arrest.primaryMugshotUrl} alt={`Mugshot of ${title}`} />
-            )}
-            <span>{arrest.arrestNum ? `Arrest # ${arrest.arrestNum}` : 'No arrest number'}</span>
-            <span>Arrested {arrestedAtText}</span>
+            <span>{arrest.arrestNum ? `Arrest number ${arrest.arrestNum}` : 'No arrest number'}</span>
             <StatusBadge status={arrest.status} />
             {arrest.isFinalized && <span className={styles.final}>Final</span>}
             {arrest.isLocked && <LockBadge isYou={arrest.lockedByUserId === user.userId} holder={holderName} />}
+            <RestrictionsPanel type="arrests" id={arrest.id} noun="arrest" recordKey={arrestKeys.detail(arrest.id)} />
           </>
         }
         actions={
@@ -838,119 +933,133 @@ function ArrestEditor({
             )}
           </>
         }
-      />
+        // Above the four cells, at full size, as on an incident: a lock or a review is read before what the arrest says.
+        notices={
+          <>
+            {refreshError !== null && refreshError !== undefined && (
+              <ProblemMessage
+                error={refreshError}
+                action={
+                  refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound
+                    ? 'This arrest is no longer there (deleted, or out of your agency). What is on screen is the last copy read'
+                    : 'Could not refresh the arrest. What is on screen is the last copy read'
+                }
+              />
+            )}
+            {createdNotice && handover && (
+              <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNotice(false)}>
+                Arrest #{handover.recordNumber} created.
+                {handover.from && (
+                  <>
+                    {' '}
+                    <Link to="/incidents/$incidentId" params={{ incidentId: handover.from.id }}>
+                      Back to incident {handover.from.label}
+                    </Link>
+                  </>
+                )}
+                {handover.dropped.length > 0 &&
+                  ` Not linked, because they were not found in your agency: ${handover.dropped
+                    .map((i) => i.incidentNum || `Incident ${i.recordNumber}`)
+                    .join(', ')}.`}
+              </StatusMessage>
+            )}
+            {handover?.unsaved && unsavedShown && (
+              <ProblemMessage
+                error={handover.unsaved.problem}
+                action={`Arrest #${handover.recordNumber} was created, but its arrest type and charges are not saved yet. Save to add them`}
+                onDismiss={() => setUnsavedShown(false)}
+              />
+            )}
+            {custodyUnsaved && (
+              <StatusMessage kind="warning" dismissible onDismiss={() => setCustodyUnsaved(false)}>
+                Where the person went is not saved yet.{' '}
+                <a href="#arrest-sec-custody" onClick={focusCustody}>
+                  Save it under Custody
+                </a>
+                .
+              </StatusMessage>
+            )}
+            {saved && linkConflicts.length === 0 && (
+              <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
+                Saved.
+              </StatusMessage>
+            )}
+            {saved && linkConflicts.length > 0 && (
+              <StatusMessage kind="warning" dismissible onDismiss={() => setSaved(false)}>
+                Saved, except one change: an incident you were unlinking is now the primary incident, so it stays
+                linked. The Incidents section marks it.
+              </StatusMessage>
+            )}
+            {saveError !== undefined && (
+              <ProblemMessage
+                error={saveError}
+                action="Could not save the arrest"
+                onDismiss={() => setSaveError(undefined)}
+              />
+            )}
+            {blocked === 'arrestee-changed' && (
+              <StatusMessage kind="error" title="The arrestee changed while you were editing">
+                Another user linked this arrest to {arrest.suspectName ?? 'another person'}. Your changes to the
+                arrestee details were made for the person you started with, so they were not saved.{' '}
+                <Button variant="quiet" onPress={showNewestHere}>
+                  Show the newest version
+                </Button>
+              </StatusMessage>
+            )}
+            {blocked === 'version-conflict' && (
+              <div id="arrest-version-conflict" tabIndex={-1}>
+                {/* Not "by another user": the same user may have saved it in another tab. */}
+                <StatusMessage kind="error" title="This arrest changed since you began editing">
+                  It was saved again after you began editing, so your changes were not saved. They stay below, read
+                  only, so you can copy them.{' '}
+                  {/* Discarding what was typed asks first, as Show the newest version does after a lost lock. */}
+                  <Button variant="quiet" onPress={() => (dirty ? setConfirmNewest(true) : showNewestHere())}>
+                    Show the newest version
+                  </Button>
+                </StatusMessage>
+              </div>
+            )}
+            {!mayWrite && <StatusMessage kind="info">You can read this arrest but not edit it.</StatusMessage>}
+            {mayWrite && !editableStatuses.includes(arrest.status) && (
+              <StatusMessage kind="info">
+                This arrest is {arrest.status.toLowerCase()}, so it can no longer be edited.
+              </StatusMessage>
+            )}
+            {mayWrite && editableStatuses.includes(arrest.status) && awaitingReview && (
+              <StatusMessage kind="info">
+                This arrest report is waiting for review, so it can&rsquo;t be edited until it is approved, returned or
+                withdrawn.
+              </StatusMessage>
+            )}
+            {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && !links.arrestee && (
+              <StatusMessage kind="warning">
+                This arrest has no linked name, so it cannot be saved until one is chosen.{' '}
+                {canChooseArrestee
+                  ? 'Choose the arrestee in Modify.'
+                  : 'Your role cannot search names, so someone who can must choose the arrestee.'}
+              </StatusMessage>
+            )}
 
-      {refreshError !== null && refreshError !== undefined && (
-        <ProblemMessage
-          error={refreshError}
-          action={
-            refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound
-              ? 'This arrest is no longer there (deleted, or out of your agency). What is on screen is the last copy read'
-              : 'Could not refresh the arrest. What is on screen is the last copy read'
-          }
-        />
-      )}
-      {createdNotice && handover && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNotice(false)}>
-          Arrest #{handover.recordNumber} created.
-          {handover.from && (
-            <>
-              {' '}
-              <Link to="/incidents/$incidentId" params={{ incidentId: handover.from.id }}>
-                Back to incident {handover.from.label}
-              </Link>
-            </>
-          )}
-          {handover.dropped.length > 0 &&
-            ` Not linked, because they were not found in your agency: ${handover.dropped
-              .map((i) => i.incidentNum || `Incident ${i.recordNumber}`)
-              .join(', ')}.`}
-        </StatusMessage>
-      )}
-      {handover?.unsaved && unsavedShown && (
-        <ProblemMessage
-          error={handover.unsaved.problem}
-          action={`Arrest #${handover.recordNumber} was created, but its arrest type and charges are not saved yet. Save to add them`}
-          onDismiss={() => setUnsavedShown(false)}
-        />
-      )}
-      {saved && linkConflicts.length === 0 && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
-          Saved.
-        </StatusMessage>
-      )}
-      {saved && linkConflicts.length > 0 && (
-        <StatusMessage kind="warning" dismissible onDismiss={() => setSaved(false)}>
-          Saved, except one change: an incident you were unlinking is now the primary incident, so it stays linked. The
-          Incidents section marks it.
-        </StatusMessage>
-      )}
-      {saveError !== undefined && (
-        <ProblemMessage
-          error={saveError}
-          action="Could not save the arrest"
-          onDismiss={() => setSaveError(undefined)}
-        />
-      )}
-      {blocked === 'arrestee-changed' && (
-        <StatusMessage kind="error" title="The arrestee changed while you were editing">
-          Another user linked this arrest to {arrest.suspectName ?? 'another person'}. Your changes to the arrestee
-          details were made for the person you started with, so they were not saved.{' '}
-          <Button variant="quiet" onPress={showNewestHere}>
-            Show the newest version
-          </Button>
-        </StatusMessage>
-      )}
-      {blocked === 'version-conflict' && (
-        <div id="arrest-version-conflict" tabIndex={-1}>
-          {/* Not "by another user": the same user may have saved it in another tab. */}
-          <StatusMessage kind="error" title="This arrest changed since you began editing">
-            It was saved again after you began editing, so your changes were not saved. They stay below, read only, so
-            you can copy them.{' '}
-            {/* Discarding what was typed asks first, as Show the newest version does after a lost lock. */}
-            <Button variant="quiet" onPress={() => (dirty ? setConfirmNewest(true) : showNewestHere())}>
-              Show the newest version
-            </Button>
-          </StatusMessage>
-        </div>
-      )}
-      {!mayWrite && <StatusMessage kind="info">You can read this arrest but not edit it.</StatusMessage>}
-      {mayWrite && !editableStatuses.includes(arrest.status) && (
-        <StatusMessage kind="info">
-          This arrest is {arrest.status.toLowerCase()}, so it can no longer be edited.
-        </StatusMessage>
-      )}
-      {mayWrite && editableStatuses.includes(arrest.status) && awaitingReview && (
-        <StatusMessage kind="info">
-          This arrest report is waiting for review, so it can&rsquo;t be edited until it is approved, returned or
-          withdrawn.
-        </StatusMessage>
-      )}
-      {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && !links.arrestee && (
-        <StatusMessage kind="warning">
-          This arrest has no linked name, so it cannot be saved until one is chosen.{' '}
-          {canChooseArrestee
-            ? 'Choose the arrestee in Modify.'
-            : 'Your role cannot search names, so someone who can must choose the arrestee.'}
-        </StatusMessage>
-      )}
+            {!reviewBelow && reviewPanel}
+            <LockBanner
+              form={formId}
+              lock={lock}
+              holder={holder}
+              canEdit={mayModify}
+              isSaving={formState.isSubmitting || saving}
+              onModify={() => void modify()}
+              onRelease={() => void release()}
+              shortcuts={{
+                modify: showBinding(bindings?.modify),
+                save: showBinding(bindings?.save),
+                release: showBinding(bindings?.release),
+              }}
+            />
+          </>
+        }
+      />
 
       <AmendmentReasonDialog isOpen={askAmendment} onCancel={() => setAskAmendment(false)} onConfirm={amend} />
-      <LockBanner
-        form={formId}
-        lock={lock}
-        holder={holder}
-        canEdit={mayModify}
-        isSaving={formState.isSubmitting || saving}
-        onModify={() => void modify()}
-        onRelease={() => void release()}
-        shortcuts={{
-          modify: showBinding(bindings?.modify),
-          save: showBinding(bindings?.save),
-          release: showBinding(bindings?.release),
-        }}
-      />
-
       {mayWrite && editableStatuses.includes(arrest.status) && (
         <ArrestReadiness
           arrestId={arrest.id}
@@ -966,8 +1075,8 @@ function ArrestEditor({
 
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
-        labels={arrestLabels}
+        errors={{ ...formState.errors, ...lineCheck.summary.errors } as FieldErrors<ArrestFormValues>}
+        labels={{ ...arrestLabels, ...lineCheck.summary.labels }}
         other={unplaced}
         submitCount={failedSubmits}
       />
@@ -1012,10 +1121,11 @@ function ArrestEditor({
                     label="Arrested at"
                     timeZone={zone}
                     isRequired={!arrest.arrestedAtTimeUnknown}
+                    recordedIn={otherZone ? { value: baseline.arrestedAt, zone: otherZone } : undefined}
                     description={
                       arrest.arrestedAtTimeUnknown
-                        ? `Recorded as ${formatWallDate(arrest.arrestedAt)}, time of day unknown. Leave it empty to keep that; a new date needs a time, which is then recorded as the time of arrest. In ${zone}.`
-                        : `On the clock in ${zone}. Recorded as ${arrestedAtText}.`
+                        ? `Recorded as ${formatWallDate(arrest.arrestedAt)}, time of day unknown. Leave it empty to keep that; a new date needs a time.`
+                        : otherZone && recordedInAnotherZone(otherZone)
                     }
                   />
                 ) : (
@@ -1036,11 +1146,19 @@ function ArrestEditor({
                   isReadOnly={!changeable}
                   loadedId={baseline.arrestTypeId}
                   isRequired={typeNeededToSave}
+                  help={arrestTypeHelp}
                   description={
                     changeable && arrestTypeRequired && !arrest.isFinalized && !typedType
                       ? arrestTypeDraftWarning
                       : undefined
                   }
+                />
+                <StopQuestion
+                  formId={formId}
+                  control={control}
+                  name="fromMotorVehicleStop"
+                  isReadOnly={!changeable}
+                  className={styles.wide}
                 />
               </div>
               {/* A record type the user cannot read is not shown at all, not as "None": that would be a false
@@ -1049,7 +1167,7 @@ function ArrestEditor({
                 {can.names && (
                   <>
                     <dt>Arrestee</dt>
-                    <dd>
+                    <Dd>
                       <ArresteePicker
                         current={{
                           id: arrest.nameId,
@@ -1060,15 +1178,19 @@ function ArrestEditor({
                         editing={changeable}
                         onChoose={chooseArrestee}
                         onUndo={() => stageLinks((l) => ({ ...l, arrestee: undefined }))}
+                        keepStaged={() => {
+                          const { arrestee, refreshSnapshot } = links;
+                          return () => stageLinks((l) => ({ ...l, arrestee, refreshSnapshot }));
+                        }}
                         onActivity={lock.noteActivity}
                       />
-                    </dd>
+                    </Dd>
                   </>
                 )}
                 {can.incidents && (
                   <>
                     <dt>Primary incident</dt>
-                    <dd>
+                    <Dd>
                       {links.primaryIncidentId ? (
                         // Another primary staged in the Incidents section: said here too, until the save.
                         <span>
@@ -1080,17 +1202,17 @@ function ArrestEditor({
                           {arrest.primaryIncidentNum || `Incident ${arrest.primaryIncidentRecordNumber ?? ''}`}
                         </Link>
                       ) : (
-                        'None'
+                        <StandIn>None</StandIn>
                       )}
-                    </dd>
+                    </Dd>
                   </>
                 )}
                 {can.locations && !changeable && (
                   <>
                     <dt>Location</dt>
-                    <dd>
+                    <Dd>
                       <ArrestLocation id={location.value || null} />
-                    </dd>
+                    </Dd>
                   </>
                 )}
               </dl>
@@ -1106,14 +1228,12 @@ function ArrestEditor({
                     canReadPicklists={hasPermission(user, Permissions.picklistRead)}
                     agencyState={settings.state}
                     error={formState.errors.locationId?.message}
+                    takesRecent
+                    saved={formState.defaultValues?.locationId}
                   />
                 </div>
               )}
-              {changeable && (
-                <p className={styles.asideNote}>
-                  The arrestee, the location, the incidents and the charges are changed here, and saved with the arrest.
-                </p>
-              )}
+              {changeable && <p className={styles.asideNote}>Saved with the arrest.</p>}
             </section>
 
             <OfficersSection
@@ -1158,22 +1278,68 @@ function ArrestEditor({
             editing={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined}
             heldByOther={heldByOther}
           />
-          {/* Supervisor review (roadmap 1.1 PR 7): shown only where the agency reviews arrest reports, or it was reviewed. */}
-          <ArrestReviewPanel
-            arrest={arrest}
-            held={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined || heldByOther}
-            zone={zone}
-            clock={clock}
-          />
+          {reviewBelow && reviewPanel}
           {can.charges && (
-            <ArrestCharges
-              arrest={arrest}
-              time={time}
+            <ArrestChargeLines
+              formId={formId}
+              lines={chargeLines}
+              base={links.charges?.base ?? savedLines}
               editing={changeable}
-              staged={links}
-              onStage={stageLinks}
-              arrestedOn={wallClockParts(typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt)?.date}
+              onChange={(lines) => stageLinks((l) => stageCharges(l, l.charges?.base ?? savedLines, lines))}
+              arrestedOn={arrestedOn}
+              errors={lineCheck.errors}
+              time={time}
+              numbers={chargeNumbers}
+              isPending={linkedCharges.isPending}
+              error={linkedCharges.error}
               onActivity={lock.noteActivity}
+            />
+          )}
+          {/* The booking and tracking numbers (post-MVP item 5): saved by themselves, without the lock, also once the
+              arrest is closed or approved (D4). */}
+          {unlessDeleted(queryClient, arrest.id)() && (
+            <ArrestTracking
+              arrestId={arrest.id}
+              lines={linkedCharges.data ? savedLines : undefined}
+              mayChange={mayWrite && arrest.status !== 'Archived'}
+              settings={settings}
+            />
+          )}
+          {/* What became of the person (arrest to court PR 4): as the numbers are, saved by itself (D12). */}
+          {unlessDeleted(queryClient, arrest.id)() && (
+            <ArrestCustody
+              arrestId={arrest.id}
+              mayChange={mayWrite && arrest.status !== 'Archived'}
+              settings={settings}
+              unsaved={handover?.unsavedCustody}
+              onSaved={() => setCustodyUnsaved(false)}
+            />
+          )}
+          {/* Where the agency's rules send it (roadmap 1G.0 PR 14): nothing where none is for it. */}
+          {unlessDeleted(queryClient, arrest.id)() && <ArrestSending arrestId={arrest.id} />}
+          {/* The motor vehicle stop it came from (roadmap 1.17, A5), where the agency's state asks for a stop's data. */}
+          {unlessDeleted(queryClient, arrest.id)() && (
+            <StopOnRecord
+              record={{
+                type: 'Arrest',
+                id: arrest.id,
+                fromMotorVehicleStop: arrest.fromMotorVehicleStop ?? null,
+                stopDataMissing: arrest.stopDataMissing ?? false,
+                // An arrest holds no vehicle.
+                needs: { time: arrest.arrestedAtTimeUnknown, place: !arrest.locationId, vehicle: true },
+                day: wallClockParts(arrest.arrestedAt)?.date,
+                hasCharges: (linkedCharges.data?.length ?? 0) > 0,
+                officer: answeringOf(fromRecord(arrest.officers))?.name,
+                // As RecordStopContact asks (StopDataCommands.DriverAsync).
+                blocked:
+                  arrest.atTimeOfName?.nameType === 'Business'
+                    ? 'The arrest names a business, which cannot be the driver of a stop.'
+                    : !arrest.atTimeOfName && !arrest.nameId
+                      ? 'Choose the arrestee first: they are the stop’s driver.'
+                      : undefined,
+              }}
+              settings={settings}
+              isEditing={editing}
             />
           )}
           {can.incidents && (
@@ -1284,24 +1450,24 @@ function ArrestEditor({
           </h2>
           <dl className={styles.facts}>
             <dt>Record #</dt>
-            <dd className={styles.mono}>{arrest.recordNumber}</dd>
+            <Dd className={styles.mono}>{arrest.recordNumber}</Dd>
             <dt>Status</dt>
-            <dd>
+            <Dd>
               {arrest.status}
               {arrest.isFinalized ? ', final' : ''}
-            </dd>
+            </Dd>
             <dt>Created</dt>
-            <dd>
+            <Dd>
               {when(arrest.createdAtUtc)}
               {who(arrest.createdBy) && <span className={styles.by}> by {who(arrest.createdBy)}</span>}
-            </dd>
+            </Dd>
             {modifiedBy && (
               <>
                 <dt>Updated</dt>
-                <dd>
+                <Dd>
                   {when(arrest.updatedAtUtc)}
                   <span className={styles.by}> by {modifiedBy}</span>
-                </dd>
+                </Dd>
               </>
             )}
           </dl>

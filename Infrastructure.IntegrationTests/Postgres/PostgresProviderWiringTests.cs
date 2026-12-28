@@ -7,7 +7,7 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
-/// How the PostgreSQL provider is selected and wired (roadmap 1.6D). No server needed.
+/// How the PostgreSQL provider is selected and wired (roadmap 1.6D). No server needed, but to ask a session of its settings.
 /// </summary>
 public sealed class PostgresProviderWiringTests
 {
@@ -83,6 +83,31 @@ public sealed class PostgresProviderWiringTests
         var error = new Npgsql.PostgresException("message", "ERROR", "ERROR", sqlState);
 
         Assert.Equal(busy, Shared.Infrastructure.Audit.AppDbContextAuditWriter.IsBusy(new DbUpdateException("save", error)));
+    }
+
+    [Theory]
+    [InlineData("Host=db;Database=a", "-c jit=off")]
+    [InlineData("Host=db;Database=a;Options=-c statement_timeout=90000", "-c statement_timeout=90000 -c jit=off")]
+    [InlineData("Host=db;Database=a;Options=-c jit=on", "-c jit=on")]
+    public void TheConnection_TurnsJitOff_UnlessItSaysOtherwise(string configured, string options)
+    {
+        var made = new Npgsql.NpgsqlConnectionStringBuilder(DatabaseProviderResolver.WithoutJit(configured));
+        Assert.Equal(("db", "a", options), (made.Host, made.Database, made.Options));
+    }
+
+    [PostgresFact]
+    public async Task ThePostgresSessions_CompileNoQuery()
+    {
+        var server = PostgresTestServer.ConnectionString + ";Database=postgres";
+        foreach (var isAuth in new[] { false, true })
+        {
+            var options = new DbContextOptionsBuilder();
+            DependencyInjection.ConfigureProvider(options, DatabaseProvider.Postgres, isAuth,
+                Configuration(("ConnectionStrings:PostgresAppConnection", server), ("ConnectionStrings:PostgresAuthConnection", server)));
+            await using var context = new DbContext(options.Options);
+
+            Assert.Equal("off", (await context.Database.SqlQueryRaw<string>("SELECT current_setting('jit') AS \"Value\"").ToListAsync()).Single());
+        }
     }
 
     [Theory]

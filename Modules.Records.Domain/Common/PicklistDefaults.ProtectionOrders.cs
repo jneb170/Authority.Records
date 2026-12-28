@@ -26,6 +26,24 @@ public static partial class PicklistDefaults
     public static IReadOnlyList<(string Value, string Label)> For(string picklistType, StateProfile state) =>
         StateDependent.Contains(picklistType) ? ProtectionOrderDefaults(picklistType, state) : For(picklistType);
 
+    /// <summary>
+    /// Whether <paramref name="value"/> may be in the list of an agency of <paramref name="state"/> that did not write it
+    /// itself. Another state's is not: one marked for it (<see cref="StateMarkedValues"/>), or, in a list that follows the
+    /// state, a default that only other states start with, as the generic warrant types are beside Texas's own.
+    /// </summary>
+    public static bool IsForState(string picklistType, string value, StateProfile state) =>
+        StateMarkedValues.IsAvailableFor(value, state.Code)
+        && (!StateDependent.Contains(picklistType)
+            || !DefaultsOfAnyState.Value[picklistType].Contains(value)
+            || For(picklistType, state).Any(d => string.Equals(d.Value, value, StringComparison.OrdinalIgnoreCase)));
+
+    private static readonly Lazy<IReadOnlyDictionary<string, HashSet<string>>> DefaultsOfAnyState = new(() =>
+        StateDependent.ToDictionary(
+            type => type,
+            type => UsStates.All.SelectMany(s => For(type, StateProfile.FromConfigValue(s.Code))).Select(d => d.Value)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
+            StringComparer.Ordinal));
+
     private static IReadOnlyList<(string Value, string Label)> ProtectionOrderDefaults(string picklistType, StateProfile? state) =>
         picklistType switch
         {

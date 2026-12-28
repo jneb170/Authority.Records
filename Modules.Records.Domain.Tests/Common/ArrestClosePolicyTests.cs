@@ -95,11 +95,30 @@ public sealed class ArrestClosePolicyTests
         Assert.Null(Record.Exception(() => sut.ValidateCanClose(present, isForced: false)));
     }
 
+    [Fact]
+    public void ValidateCanClose_AsksForTheArrestsOwnJurisdictionAndAgency()
+    {
+        // Roadmap 3.11, D12: the rule is the record's region's and agency's, so the two must not be passed the wrong way round.
+        var arrest = new Arrest(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateTime(2026, 11, 24, 11, 0, 0), string.Empty, null);
+        var rules = new RulesOnFor(arrest.JurisdictionId, arrest.AgencyId);
+        var sut = new ArrestClosePolicy(rules, new CentralTimeZones(), new FixedClock(NowUtc));
+
+        Assert.Throws<AggregateDomainException>(() => sut.ValidateCanClose(arrest, isForced: false)); // not final
+        Assert.Null(Record.Exception(() => sut.ValidateCanClose(arrest, isForced: true)));
+    }
+
     private sealed class StubJurisdictionRules : IJurisdictionRulesService
     {
-        public bool MustCloseAllArrests(Guid jurisdictionId) => false;
-        public bool MustCloseAllCitations(Guid jurisdictionId) => false;
+        public bool MustCloseAllArrests(Guid jurisdictionId, Guid agencyId) => false;
+        public bool MustCloseAllCitations(Guid jurisdictionId, Guid agencyId) => false;
     }
+}
+
+/// <summary>Both close rules on for one agency of one jurisdiction, and off for any other pair.</summary>
+internal sealed class RulesOnFor(Guid jurisdiction, Guid agency) : IJurisdictionRulesService
+{
+    public bool MustCloseAllArrests(Guid jurisdictionId, Guid agencyId) => (jurisdictionId, agencyId) == (jurisdiction, agency);
+    public bool MustCloseAllCitations(Guid jurisdictionId, Guid agencyId) => (jurisdictionId, agencyId) == (jurisdiction, agency);
 }
 
 internal sealed class CentralTimeZones : IAgencyTimeZoneProvider

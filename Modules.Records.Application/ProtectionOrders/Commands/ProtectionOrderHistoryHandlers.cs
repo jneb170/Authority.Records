@@ -163,7 +163,7 @@ public sealed class UnlinkRelatedProtectionOrderHandler(IApplicationDbContext db
     }
 }
 
-public sealed class LinkProtectionOrderRecordsHandler(IApplicationDbContext db, IModificationContext modification)
+public sealed class LinkProtectionOrderRecordsHandler(IApplicationDbContext db, IModificationContext modification, ICurrentUserContext user)
     : IRequestHandler<LinkProtectionOrderRecordsCommand>
 {
     public async Task Handle(LinkProtectionOrderRecordsCommand request, CancellationToken cancellationToken)
@@ -180,7 +180,10 @@ public sealed class LinkProtectionOrderRecordsHandler(IApplicationDbContext db, 
         // not show it: a type they may not read, or a record restricted from them or deleted, which the order's read shows
         // as null. Judged as the read judges it (LinkedRecords), so what a screen sends back never erases what it was not
         // shown, as a warrant's links are (#449).
-        var (incidents, arrests) = await LinkedRecords.LoadRecordLinksAsync(db, [order], cancellationToken);
+        var shown = await LinkedRecords.LoadRecordLinksAsync(db, [order], cancellationToken);
+        // So is one that a victim's pseudonym hides (roadmap 1.27).
+        var (incidents, arrests) = await ProtectionOrderPseudonyms.LinksToChangeAsync(
+            db, user, order, shown, request.IncidentId, request.ArrestId, cancellationToken);
         const string incidentNotFound = "The incident to link was not found.";
         const string arrestNotFound = "The arrest to link was not found.";
         var incidentId = Kept(order.IncidentId, incidents, request.IncidentId, incidentNotFound);

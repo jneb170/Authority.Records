@@ -3,6 +3,7 @@
 // the screen asks the server what is missing (the rules are the server's) and says where each item is supplied.
 import { forwardRef } from 'react';
 import { CheckCircle2, ListTodo } from 'lucide-react';
+import { openFolded } from '../layout/screenSections';
 import styles from './ReadinessChecklist.module.css';
 
 export interface ReadinessItem {
@@ -44,7 +45,9 @@ export const ReadinessChecklist = forwardRef<
         <ul>
           {items.map((item) => (
             <li key={item.code}>
-              <FieldLink targets={item.targets}>{item.label}</FieldLink>
+              <FieldLink targets={item.targets} standsAlone>
+                {item.label}
+              </FieldLink>
             </li>
           ))}
         </ul>
@@ -54,11 +57,24 @@ export const ReadinessChecklist = forwardRef<
 });
 
 /** A link that moves the focus to the field that supplies what is missing: the first of `targets` on the page. */
-export function FieldLink({ targets, children }: { targets: string[]; children: React.ReactNode }) {
+export function FieldLink({
+  targets,
+  children,
+  standsAlone = false,
+}: {
+  targets: string[];
+  children: React.ReactNode;
+  /** The link is a line of its own, not part of a sentence: it gets the target size (roadmap 1.23, R2). */
+  standsAlone?: boolean;
+}) {
   // An item the screen has no field for (a code the server added) is text, never a link that goes nowhere.
   if (targets.length === 0) return <>{children}</>;
   return (
-    <a href={`#${firstExisting(targets)}`} onClick={focusTarget(targets)}>
+    <a
+      href={`#${firstExisting(targets)}`}
+      onClick={focusTarget(targets)}
+      {...(standsAlone ? { className: 'standaloneLink' } : {})}
+    >
       {children}
     </a>
   );
@@ -69,6 +85,8 @@ function firstExisting(ids: string[]): string {
 }
 
 const focusTarget = (ids: string[]) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+  // A part folded away opens first; what it then shows may hold an earlier target than its heading.
+  openFolded(firstExisting(ids));
   const target = document.getElementById(firstExisting(ids));
   if (!target) return;
   event.preventDefault();

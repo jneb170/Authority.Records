@@ -29,6 +29,12 @@ public sealed record SaveIncidentPageCommand(
     // replaced.
     IncidentWhen? When = null) : IRequest, ITargetsRecords
 {
+    /// <summary>
+    /// The suggestion this save accepts or undoes (roadmap 1G.0, D15, D16), which is answered, and the report's source kept, in
+    /// the same save. Set by the suggestion's own handlers alone.
+    /// </summary>
+    internal Interfaces.Suggestions.SuggestionStep? Suggestion { get; init; }
+
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
 }

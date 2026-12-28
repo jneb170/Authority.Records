@@ -4,6 +4,8 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
@@ -56,9 +58,30 @@ public sealed class PrintCaseReportHandler(
     IUserLookupService users,
     IMugshotStorageService storage) : IRequestHandler<PrintCaseReportCommand, RecordReport>
 {
-    private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>();
+    /// <summary>Named on the front page when the printer may read the case but not its incident (roadmap 1.8, D25).</summary>
+    internal const string IncidentFilesNotIncluded = "The incident's attachments (not available)";
 
     public async Task<RecordReport> Handle(PrintCaseReportCommand request, CancellationToken cancellationToken)
+    {
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var body = await new CaseReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(request, cancellationToken);
+        return await p.FinishAsync(body, request.Recipient, cancellationToken);
+    }
+}
+
+/// <summary>
+/// The case report's own words, read as the case page reads them, before anything is logged.
+/// </summary>
+internal sealed class CaseReportBuilder(
+    ISender sender, IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ReportPrinter p)
+{
+    private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>
+    {
+        // Roadmap 1.8, D25: the files' index, read through the list the case page reads, which needs records.read.
+        [PrintSections.Attachments] = [Permissions.RecordsRead],
+    };
+
+    public async Task<RecordReportBody> BuildAsync(PrintCaseReportCommand request, CancellationToken cancellationToken)
     {
         if (!currentUser.HasPermission(Permissions.CaseRead))
             throw new UnauthorizedAccessException("Printing a case needs permission to read cases.");
@@ -89,7 +112,6 @@ public sealed class PrintCaseReportHandler(
             ?? throw new InvalidOperationException("Case record not found.");
         var s = detail.Summary;
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.CaseSections, PrintSections.CaseReport, Needs, notIncluded);
@@ -162,34 +184,72 @@ public sealed class PrintCaseReportHandler(
         var juvenile = false;
         if (sections.Contains(PrintSections.Filings))
         {
-            var filings = await sender.Send(new GetCaseFilingsQuery(s.Id), cancellationToken);
-            // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening).
+            var filings = await sender.Send(new GetCaseFilingsQuery(s.Id) { AsRecorded = true }, cancellationToken);
+            // A filing keeps no copy of its defendant: they are asked about by their record, as the case page asks (CaseFilingPseudonyms.Shown).
+            var defendants = pseudonyms.IsNothing ? pseudonyms
+                : await p.PseudonymsAsync([s.IncidentId], cancellationToken, asking: (filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId));
+            // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
+            // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's. It is read
+            // to decide: the list leaves out one the printer may not see.
+            var arrestOf = await db.CaseFilings.AsNoTracking().Where(f => f.CaseId == s.Id && f.ArrestId != null)
+                .ToDictionaryAsync(f => f.Id, f => f.ArrestId!.Value, cancellationToken);
             var facts = new Export.LinkedRecordFacts(db);
-            await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken);
+            await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken, arrestOf.Values);
             var conduct = facts.OccurredOn(s.IncidentId, p.Zone)
                 ?? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(s.OpenedAtUtc, DateTimeKind.Utc), p.Zone).Date;
-            bool IsJuvenile(Guid nameId) => Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)], [conduct], p.AdultCriminalAge);
-            juvenile = (filings?.Filings ?? []).Any(f => IsJuvenile(f.DefendantNameId));
+            bool IsJuvenile(Guid filingId, Guid nameId)
+            {
+                Guid? arrestId = arrestOf.TryGetValue(filingId, out var named) ? named : null;
+                return (arrestId is { } of && facts.IsRestrictedAsJuvenile(of)) || Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)],
+                    [conduct, arrestId is { } arrest ? facts.ConductOfArrest(arrest, p.Zone) : null], p.AdultCriminalAge);
+            }
+            juvenile = (filings?.Filings ?? []).Any(f => IsJuvenile(f.Id, f.DefendantNameId));
             built.Add(new ReportSection(PrintSections.Filings, "Prosecutor filings", [
                 new ReportTable(["Filing", "Defendant", "Office", "Status", "Filed", "Decision"],
                     (filings?.Filings ?? []).OrderBy(f => f.Number).Select(f => (IReadOnlyList<string?>)[
                         f.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         // A defendant name withheld from a reader who cannot read names is "Not shown", as other
                         // prints say of a withheld value; the juvenile marking stays (1.7's rule).
-                        (pseudonyms.NameCell(f.DefendantNameId, f.DefendantName, facts.BirthOf(f.DefendantNameId)) ?? f.DefendantName ?? "Not shown")
-                            + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
+                        (defendants.VictimOf(f.DefendantNameId, f.DefendantName, facts.BirthOf(f.DefendantNameId))?.NameCell ?? f.DefendantName ?? "Not shown")
+                            + (IsJuvenile(f.Id, f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
                         f.StatusLabel, f.FiledAtUtc is { } filed ? p.Time(filed) : null,
                         f.DecidedAtUtc is { } decided ? Join(p.Time(decided), f.DeclineReasonLabel) : null]).ToList(), "No filings."),
             ]));
         }
 
+        var incidentFilesLeftOut = false;
+        var attachedFiles = 0;
+        var incidentFiles = 0;
+        var filesWithheld = false;
+        if (sections.Contains(PrintSections.Attachments))
+        {
+            // Roadmap 1.8, D25: the case's own files, then its incident's ("CASE-A1" and "INC-A1" apart), as indexes. The case's
+            // assigned unit covers the case, not its incident (the owner's ruling of 7 December 2026): a reader who may not see
+            // the incident gets the case's own files only, and the print names the incident's as left out.
+            var agencyId = tenant.GetAgencyId();
+            var files = (await AttachmentIndex.ReadAsync(sender, db, agencyId, AttachmentOwnerTypes.Case, s.Id, cancellationToken)).ToList();
+            var ownFiles = files.Count;
+            if (await AgencyRecordAccess.CanAccessOwnerAsync(db, AttachmentOwnerTypes.Incident, s.IncidentId, cancellationToken))
+                files.AddRange(await AttachmentIndex.ReadAsync(sender, db, agencyId, AttachmentOwnerTypes.Incident, s.IncidentId, cancellationToken));
+            else
+            {
+                incidentFilesLeftOut = true;
+                notIncluded.Add(PrintCaseReportHandler.IncidentFilesNotIncluded);
+            }
+            built.Add(AttachmentPrintSection.Build(files, p, pseudonyms, caseFilesOnly: incidentFilesLeftOut));
+            attachedFiles = files.Count;
+            incidentFiles = files.Count - ownFiles;
+            filesWithheld = files.Any(f => f.Withheld);
+        }
+
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
             built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
-        var printed = built.Select(x => x.Code).Where(c => c != PrintSections.Front).ToList();
-        var reservation = await p.LogAsync(RecordOutputs.CaseReport, "Case", s.Id, s.IncidentRecordNumber,
-            printed, request.Recipient, cancellationToken);
-        var header = await p.HeaderAsync(reservation, request.Recipient, containsJuvenile: juvenile, cancellationToken);
-        return new RecordReport(header, "Case report", $"Case on incident {number}", null, built, notIncluded);
+        // Logged as it was printed: without the incident's files the index held the case's only.
+        var printed = built.Select(x => x.Code).Where(c => c != PrintSections.Front)
+            .Select(c => c == PrintSections.Attachments && incidentFilesLeftOut ? PrintSections.Attachments + ":case" : c)
+            .ToList();
+        return new RecordReportBody(RecordOutputs.CaseReport, "Case", s.Id, s.IncidentRecordNumber, "Case report", $"Case on incident {number}",
+            null, built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld, IncidentFiles: incidentFiles);
     }
 
     private static string? Join(string? a, string? b) =>

@@ -15,6 +15,7 @@ using Modules.Records.Domain.DomainEvents;
 using Modules.Records.UI.Endpoints;
 using Modules.Records.UI.Tests.Postgres;
 using Npgsql;
+using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
@@ -53,6 +54,7 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
     private readonly MovableTime _time = new(DateTimeOffset.UtcNow);
     private readonly ApplicationActivityTracker _activity = new();
     private readonly OutboxProcessorStatus _processor = new();
+    private readonly CourtOrderRestoreStatus _restore = new();
     private WebApplication? _app;
     private readonly List<string> _postgresDatabases = new();
 
@@ -152,6 +154,31 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
         _activity.RecordActivity(_time.GetUtcNow().UtcDateTime);
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(HealthEndpoints.ReadyPath)).StatusCode);
+    }
+
+    /// <summary>
+    /// Roadmap 1.20, D29: a deploy waits for readiness and rolls back without it, so what a restored backup left for a person to look at
+    /// is said and is never a reason to answer 503.
+    /// </summary>
+    [Theory]
+    [InlineData("everything in order", "Healthy")]
+    [InlineData("removed again", "Healthy")]
+    [InlineData("a record could not be removed", "Degraded")]
+    [InlineData("an entry cannot be read", "Degraded")]
+    [InlineData("the check failed", "Degraded")]
+    public async Task Ready_WhatARestoredBackupLeftForAPerson_IsSaid_AndNeverKeepsTheAppFromServing(string found, string expected)
+    {
+        var client = await StartAsync(Databases.Migrated);
+        Assert.Equal("Healthy", (await ChecksAsync(await client.GetAsync(HealthEndpoints.ReadyPath)))[HealthEndpoints.RestoreCheck]); // before any
+
+        _restore.Set(new CourtOrderRestoreReport(Entries: 3, RemovedAgain: found == "removed again" ? 2 : 0,
+            Unresolved: found == "a record could not be removed" ? 1 : 0, Held: 0, Damaged: found == "an entry cannot be read" ? 1 : 0));
+        if (found == "the check failed")
+            _restore.SetFailed();
+        var response = await client.GetAsync(HealthEndpoints.ReadyPath);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected, (await ChecksAsync(response))[HealthEndpoints.RestoreCheck]);
     }
 
     [Fact]
@@ -270,6 +297,7 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
         services.AddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
         services.AddSingleton<IApplicationActivityTracker>(_activity);
         services.AddSingleton(_processor);
+        services.AddSingleton(_restore);
         services.AddSingleton<TimeProvider>(_time);
         services.AddAuthentication();
         services.AddAuthorization(o => o.FallbackPolicy =

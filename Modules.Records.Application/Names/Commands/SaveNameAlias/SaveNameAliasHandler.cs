@@ -25,6 +25,7 @@ public sealed class SaveNameAliasHandler : IRequestHandler<SaveNameAliasCommand,
     public async Task<Guid> Handle(SaveNameAliasCommand request, CancellationToken cancellationToken)
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Alias, cancellationToken);
+        request = request with { ItemId = await NameProfileRules.OpenItemAsync(_dbContext, name, NameProfileItemKinds.Alias, request.ItemId, cancellationToken) };
         var existing = name.Aliases.FirstOrDefault(a => a.Id == request.ItemId);
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.AliasType,
             request.AliasTypeId, existing?.AliasTypeId, "alias type", cancellationToken);

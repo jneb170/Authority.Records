@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 import type { AgencySettings } from '../../api/agency';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
+import { recentForm, recentRecord } from '../../test/recentFields';
 import type { Incident } from './api';
 import type { PeopleRules, ReportPerson, ReportPersonSnapshot, ReportPersons } from './people';
 import { PeopleSection } from './PeopleSection';
@@ -64,22 +65,32 @@ vi.mock('../../api/names', async (original) => ({
   ...(await original<typeof import('../../api/names')>()),
   createName: (...args: unknown[]) => createName(...args),
 }));
+const noted = vi.fn();
+vi.mock('../recent/api', async (original) => ({
+  ...(await original<typeof import('../recent/api')>()),
+  noteRecent: (_: unknown, ...what: unknown[]) => Promise.resolve(noted(...what)),
+}));
 // The name index search is the Arrests track's (tested there): here a choice is one button.
 vi.mock('../arrests/ArresteePicker', () => ({
   NameSearch: ({
     id,
     label,
     onChoose,
+    onTyped,
     fieldError,
   }: {
     id: string;
     label: string;
     onChoose: (n: unknown) => void;
+    onTyped?: (term: string) => void;
     fieldError?: string;
   }) => (
     <div>
       <button id={id} type="button" onClick={() => onChoose({ id: 'name-9', label: 'Doe, John' })}>
         {label}
+      </button>
+      <button type="button" onClick={() => onTyped?.('Do')}>
+        Type the start of a name
       </button>
       {fieldError && <p>{fieldError}</p>}
     </div>
@@ -158,10 +169,13 @@ function show(
   rules: PeopleRules,
   permissions = ['records.read', 'records.write', 'name.read', 'picklist.read'],
   onDraft?: (hasInput: boolean) => void,
+  rows = false,
+  { startWith }: { startWith?: ReturnType<typeof recentRecord> } = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onActivity = vi.fn();
-  const ui = (r: PeopleRules) => (
+  const recent = recentForm();
+  const ui = (r: PeopleRules, asRows = rows) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-people" tabIndex={-1}>
         People
@@ -174,11 +188,22 @@ function show(
         rules={r}
         onActivity={onActivity}
         onDraft={onDraft}
+        rows={asRows}
+        startAdding={startWith !== undefined}
+        startWith={startWith}
       />
     </QueryClientProvider>
   );
-  const { rerender } = render(ui(rules));
-  return { client, onActivity, withRules: (r: PeopleRules) => rerender(ui(r)) };
+  const { rerender, unmount } = render(ui(rules), { wrapper: ({ children }) => recent.around(children) });
+  return {
+    client,
+    onActivity,
+    recent,
+    unmount,
+    withRules: (r: PeopleRules) => rerender(ui(r)),
+    /** The layout changes under the same people: rows while the report is read, cards while it is edited. */
+    withRows: (asRows: boolean, r = rules) => rerender(ui(r, asRows)),
+  };
 }
 
 beforeEach(() => {
@@ -188,7 +213,7 @@ beforeEach(() => {
       { id: 'role-victim', label: 'Victim', value: 'V' },
       { id: 'role-witness', label: 'Witness', value: 'W' },
     ]);
-  for (const f of [linkPerson, updatePerson, refreshPerson, removePerson, createName]) f.mockReset();
+  for (const f of [linkPerson, updatePerson, refreshPerson, removePerson, createName, noted]) f.mockReset();
 });
 
 describe('a half-filled Add form when the rules stop offering Add (Save released the lock)', () => {
@@ -641,13 +666,16 @@ describe('changing the people', () => {
     removePerson.mockImplementation(async () => {
       persons = { people: [], arrestees: [] };
     });
-    show(all);
+    const { client } = show(all);
+    client.setQueryData(['restrictions', 'incidents', 'inc-1', 'marks'], { categories: [], canRestrict: false });
     await userEvent.click(await screen.findByRole('button', { name: /^Remove Victim 1/ }));
     const dialog = screen.getByRole('alertdialog', { name: 'Remove Lee, Ann (Victim 1) from the report?' });
     expect(dialog).toHaveTextContent('the number 1 is not reused');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(removePerson).toHaveBeenCalledWith('inc-1', 'inv-1');
     expect(await screen.findByText('Victim 1 removed from the report.')).toBeInTheDocument();
+    // Who is on it decides whether it is marked Juvenile, which the line at the report's top says.
+    expect(client.getQueryState(['restrictions', 'incidents', 'inc-1', 'marks'])?.isInvalidated).toBe(true);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'People' })).toHaveFocus());
   });
 
@@ -930,5 +958,339 @@ describe('someone not identified (usability item 5)', () => {
         'Unidentified person added to the report as Witness 1, but the estimated age and description were not saved. The report changed meanwhile. Edit the person to give them again (about 20 to 30; “Red hoodie”).',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('the people as short rows while the report is read (roadmap 4.13, D4)', () => {
+  const victim = () =>
+    person({
+      nameId: '00000000-0000-0000-0000-000000000000',
+      nameRecordNumber: null,
+      pseudonym: 'A.B.',
+      nameWithheld: true,
+      snapshot: {
+        ...(person().snapshot as ReportPersonSnapshot),
+        displayName: 'A.B. (pseudonym)',
+        dateOfBirth: null,
+        address: null,
+      },
+    });
+
+  it('shows a closed row with the name, role, age, sex and race, and one button', async () => {
+    persons = { people: [person()], arrestees: [] };
+    show(all, undefined, undefined, true);
+    const row = (await screen.findByRole('heading', { level: 3, name: 'Victim 1: Lee, Ann' })).closest(
+      'li',
+    ) as HTMLElement;
+    expect(row).toHaveTextContent('Female / Asian');
+    expect(row).toHaveTextContent('(36)');
+    // What the card holds is behind the one button: no term, no action, no link to the name record yet.
+    expect(within(row).getAllByRole('button')).toHaveLength(1);
+    expect(within(row).queryByText('Statement taken')).not.toBeInTheDocument();
+    expect(within(row).queryByRole('link', { name: /Open name/ })).not.toBeInTheDocument();
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Open Victim 1: Lee, Ann' }));
+    expect(within(row).getByText('Statement taken')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Open name No. 1042' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Edit Victim 1: Lee, Ann' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Close Victim 1: Lee, Ann' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('keeps a protected victim’s pseudonym, its note and its tag on the closed row, and never the name', async () => {
+    persons = { people: [victim()], arrestees: [] };
+    show(none, undefined, undefined, true);
+    const row = (await screen.findByRole('heading', { name: 'Victim 1: A.B. (pseudonym)' })).closest(
+      'li',
+    ) as HTMLElement;
+    expect(row).toHaveTextContent('Pseudonym on file: the victim is shown as A.B.');
+    expect(within(row).getByText('Pseudonym')).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Lee');
+    await userEvent.click(within(row).getByRole('button', { name: /^Open Victim 1/ }));
+    // Opened, the row holds what the card holds: still no name record to open.
+    expect(row).toHaveTextContent('Pseudonym on file: the victim is shown as A.B.');
+    expect(within(row).queryByRole('link', { name: /Open name/ })).not.toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Lee');
+  });
+
+  it('says on the closed row that the name record changed, and that the copy can be refreshed', async () => {
+    persons = {
+      people: [
+        person({ nameRecordDiffers: true }),
+        person({ involvementId: 'inv-2', sequenceNumber: 2, nameRecordDeleted: true }),
+      ],
+      arrestees: [],
+    };
+    show(all, undefined, undefined, true);
+    const changed = (await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' })).closest('li') as HTMLElement;
+    expect(changed).toHaveTextContent('The name record has changed since this report copied it.');
+    expect(changed).toHaveTextContent('Refresh the copy to take the record as it is now.');
+    expect(within(changed).getByText('Name record changed')).toBeInTheDocument();
+    const deleted = screen.getByRole('heading', { name: 'Victim 2: Lee, Ann' }).closest('li') as HTMLElement;
+    expect(deleted).toHaveTextContent('The name record was deleted.');
+  });
+
+  it('holds a row being edited open, and keeps what was typed when the layout becomes cards and rows again', async () => {
+    persons = { people: [person()], arrestees: [] };
+    const { withRows } = show(all, undefined, undefined, true);
+    const row = (await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' })).closest('li') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: 'Open Victim 1: Lee, Ann' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Edit Victim 1: Lee, Ann' }));
+    const typed = await within(row).findByRole('textbox', { name: /Description and clothing at the time/ });
+    await userEvent.clear(typed);
+    await userEvent.type(typed, 'Half typed');
+    // A row with input offers no button to close it.
+    expect(within(row).queryByRole('button', { name: /^Close Victim 1/ })).not.toBeInTheDocument();
+
+    // Modify: the report is edited, and its people are cards.
+    withRows(false);
+    expect(screen.getByRole('textbox', { name: /Description and clothing at the time/ })).toHaveValue('Half typed');
+    expect(screen.queryByRole('button', { name: /^(Open|Close) Victim 1/ })).not.toBeInTheDocument();
+    // Save or Release: rows again, the one being edited still open.
+    withRows(true);
+    expect(screen.getByRole('textbox', { name: /Description and clothing at the time/ })).toHaveValue('Half typed');
+  });
+
+  it('keeps the Add form and what was typed in it through both layouts', async () => {
+    persons = { people: [person()], arrestees: [] };
+    const { withRows } = show(all, undefined, undefined, true);
+    await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' });
+    await userEvent.click(screen.getByRole('button', { name: 'Add person' }));
+    // The test's name picker chooses Doe, John when pressed.
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    expect(screen.getByText('Doe, John')).toBeInTheDocument();
+    withRows(false);
+    expect(screen.getByText('Doe, John')).toBeInTheDocument();
+    withRows(true);
+    expect(screen.getByText('Doe, John')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to the report' })).toBeInTheDocument();
+  });
+
+  it('opens the row of a person just added, where the focus goes, and leaves the others closed', async () => {
+    persons = { people: [person()], arrestees: [] };
+    linkPerson.mockImplementation(() => {
+      persons = {
+        people: [
+          person(),
+          person({
+            involvementId: 'inv-9',
+            roleId: 'role-witness',
+            roleLabel: 'Witness',
+            sequenceNumber: 2,
+            snapshot: { ...(person().snapshot as ReportPersonSnapshot), displayName: 'Doe, John' },
+          }),
+        ],
+        arrestees: [],
+      };
+      return Promise.resolve({ involvementId: 'inv-9', linkedToExisting: false });
+    });
+    show(all, undefined, undefined, true);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+
+    const added = await screen.findByRole('heading', { name: 'Witness 2: Doe, John' });
+    await waitFor(() => expect(added).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Edit Witness 2: Doe, John' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close Witness 2: Doe, John' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Victim 1: Lee, Ann' })).toBeInTheDocument();
+  });
+
+  it('lists the linked arrests’ people as rows too, with their pseudonym note', async () => {
+    persons = {
+      people: [],
+      arrestees: [
+        {
+          recordType: 'Arrest',
+          recordId: 'arr-1',
+          recordNumber: 7,
+          recordNum: 'AR-2026-000007',
+          displayName: 'Carter, Marcus',
+          nameId: 'name-9',
+          nameRecordNumber: 1099,
+          dateOfBirth: '1994-03-12T00:00:00',
+          ageAtTime: 32,
+          sex: 'Male',
+          race: 'Black',
+          date: '2026-12-24T00:00:00',
+        } as unknown as ReportPersons['arrestees'][number],
+      ],
+    };
+    show(none, undefined, undefined, true);
+    expect(await screen.findByRole('link', { name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Arrest AR-2026-000007' })).toBeInTheDocument();
+  });
+});
+
+describe('a person from the Recent panel (roadmap 5.1)', () => {
+  const carter = recentRecord('Name', 'name-9', 'Doe, John');
+  const add = async () => {
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+  };
+  const bySearch = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+  };
+  const fromRecent = async (recent: ReturnType<typeof recentForm>) => {
+    recent.use(carter, 'People');
+    // The focus is sent to the role: opened before that, its list would shut again.
+    await waitFor(() => expect(screen.getByRole('button', { name: /Role/ })).toHaveFocus());
+  };
+
+  it('opens the Add form with them chosen, at the role, and saves nothing until they are added', async () => {
+    const { recent, onActivity } = show(all);
+    await screen.findByText('No people are recorded on this report.');
+    recent.use(carter, 'People');
+    const form = screen.getByRole('form', { name: 'Add a person' });
+    expect(form).toHaveTextContent('Person: Doe, John');
+    await waitFor(() => expect(within(form).getByRole('button', { name: /Role/ })).toHaveFocus());
+    expect(linkPerson).not.toHaveBeenCalled();
+    expect(onActivity).toHaveBeenCalled();
+    expect(noted).toHaveBeenCalledExactlyOnceWith('Name', 'name-9', 'Used');
+  });
+
+  it('is added by the same request as one found by the search, and refused in the same words', async () => {
+    const refusals: (string | null)[] = [];
+    for (const from of ['search', 'recent']) {
+      linkPerson.mockRejectedValueOnce(
+        new ApiProblem(422, { status: 422, code: 'refused', title: 'Refused', detail: 'That person cannot be added.' }),
+      );
+      const { recent, unmount } = show(all);
+      await screen.findByText('No people are recorded on this report.');
+      if (from === 'search') await bySearch();
+      else await fromRecent(recent);
+      await add();
+      refusals.push((await screen.findByRole('alert')).textContent);
+      unmount();
+    }
+    expect(linkPerson.mock.calls).toEqual([
+      ['inc-1', 'name-9', 'role-witness'],
+      ['inc-1', 'name-9', 'role-witness'],
+    ]);
+    expect(refusals[1]).toEqual(refusals[0]);
+    expect(refusals[0]).toContain('That person cannot be added.');
+    // The search's choice goes on the list of recent records as well.
+    expect(noted.mock.calls).toEqual([
+      ['Name', 'name-9', 'Used'],
+      ['Name', 'name-9', 'Used'],
+    ]);
+  });
+
+  it('is taken whoever is on the report already: only the server says that they are', async () => {
+    persons = { people: [person({ nameId: 'name-9' })], arrestees: [] };
+    linkPerson.mockResolvedValue({ involvementId: 'inv-1', linkedToExisting: true });
+    const { recent } = show(all);
+    await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' });
+    expect(recent.offers('person')).toEqual(['People']);
+    await fromRecent(recent);
+    await add();
+    expect(await screen.findByText(/Doe, John is already on this report as Victim 1/)).toBeInTheDocument();
+  });
+
+  it('goes with Undo, which shuts the form it opened, or puts back who was chosen in one that was open', async () => {
+    const { recent } = show(all);
+    await screen.findByText('No people are recorded on this report.');
+    await fromRecent(recent);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByRole('form', { name: 'Add a person' })).not.toBeInTheDocument();
+
+    await bySearch();
+    recent.use(recentRecord('Name', 'name-7', 'Lee, Ann'), 'People');
+    expect(screen.getByRole('form')).toHaveTextContent('Person: Lee, Ann');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Role/ })).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('form')).toHaveTextContent('Person: Doe, John');
+  });
+
+  it('lets go of what was typed to search for somebody, so that Undo leaves nothing unsaved', async () => {
+    const onDraft = vi.fn();
+    const { recent } = show(all, undefined, onDraft);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Type the start of a name' }));
+    expect(onDraft).toHaveBeenLastCalledWith(true);
+    await fromRecent(recent);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onDraft).toHaveBeenLastCalledWith(false);
+  });
+
+  it('leaves the form open after Undo where a role was chosen meanwhile', async () => {
+    const { recent } = show(all);
+    await screen.findByText('No people are recorded on this report.');
+    await fromRecent(recent);
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    const form = screen.getByRole('form', { name: 'Add a person' });
+    expect(form).not.toHaveTextContent('Person: Doe, John');
+    expect(within(form).getByRole('button', { name: /Role/ })).toHaveTextContent('Witness');
+  });
+
+  it('is no longer undone once somebody not identified is described instead', async () => {
+    const { recent } = show(all, ['records.read', 'records.write', 'name.read', 'name.write', 'picklist.read']);
+    await screen.findByText('No people are recorded on this report.');
+    await fromRecent(recent);
+    expect(recent.line()).toContain('Doe, John chosen.');
+    await userEvent.click(screen.getByRole('checkbox', { name: /Not identified/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Description and clothing/ }), 'Red hat');
+    expect(recent.undo()).toBe(false);
+    expect(screen.getByRole('textbox', { name: /Description and clothing/ })).toHaveValue('Red hat');
+  });
+
+  it('takes the place of somebody not identified who was being described, and Undo brings the description back', async () => {
+    const { recent } = show(all, ['records.read', 'records.write', 'name.read', 'name.write', 'picklist.read']);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Not identified/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Description and clothing/ }), 'Red hat');
+    recent.use(carter, 'People');
+    expect(screen.getByRole('checkbox', { name: /Not identified/ })).not.toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('textbox', { name: /Description and clothing/ })).toHaveValue('Red hat');
+  });
+
+  it('is not taken in the place of a person whose name record was just created, nor of one being added', async () => {
+    createName.mockResolvedValue({ recordNumber: 77, name: { id: 'name-77' } });
+    let refuse: (e: unknown) => void = () => {};
+    linkPerson.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const { recent } = show(all, ['records.read', 'records.write', 'name.read', 'name.write', 'picklist.read']);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Not identified/ }));
+    expect(recent.offers('person')).toEqual(['People']);
+    await userEvent.type(screen.getByRole('textbox', { name: /Description and clothing/ }), 'Red hat');
+    await add();
+    await waitFor(() => expect(linkPerson).toHaveBeenCalled());
+    expect(recent.offers('person')).toEqual([]);
+    refuse(new ApiProblem(422, { status: 422, code: 'refused', title: 'Refused', detail: 'No.' }));
+    await screen.findByRole('alert');
+    expect(recent.offers('person')).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(recent.offers('person')).toEqual(['People']);
+  });
+
+  it('is taken only while the report is edited, or the Add form is open, by a user who may add', async () => {
+    const { recent, withRows, withRules } = show(all, undefined, undefined, true);
+    await screen.findByText('No people are recorded on this report.');
+    expect(recent.offers('person')).toEqual([]);
+    withRows(false);
+    expect(recent.offers('person')).toEqual(['People']);
+    withRules(none);
+    expect(recent.offers('person')).toEqual([]);
+    withRows(true, all);
+    await userEvent.click(screen.getByRole('button', { name: /Add person/ }));
+    expect(recent.offers('person')).toEqual(['People']);
+  });
+
+  it('is in the form of a part that was folded and opens with them, and Undo shuts it', async () => {
+    show(all, undefined, undefined, false, { startWith: carter });
+    const form = await screen.findByRole('form', { name: 'Add a person' });
+    expect(form).toHaveTextContent('Person: Doe, John');
+    await waitFor(() => expect(within(form).getByRole('button', { name: /Role/ })).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByRole('form', { name: 'Add a person' })).toBeNull();
   });
 });

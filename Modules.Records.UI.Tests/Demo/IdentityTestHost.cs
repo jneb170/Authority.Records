@@ -4,7 +4,9 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Tests.Roles;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
@@ -48,6 +50,8 @@ internal sealed class IdentityTestHost : IDisposable
         services.AddRecordsIdentity();
         // Sign-ins are audit rows (roadmap 1.4); the sign-in manager needs a writer. SignInPageAuditTests checks the rows.
         services.AddSingleton<IAuditWriter>(new CapturedAuditRows());
+        // Who holds a role depends on the agency's day (roadmap 1.3R PR 5b), which it has no settings to tell.
+        services.AddSingleton<IUserOrganization>(new AgencyDays());
         configure?.Invoke(services);
 
         Provider = services.BuildServiceProvider();

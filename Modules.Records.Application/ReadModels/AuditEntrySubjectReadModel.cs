@@ -20,8 +20,11 @@ public sealed class AuditEntrySubjectReadModel
 
     private AuditEntrySubjectReadModel() { }
 
+    /// <summary>Takes the record off the list (roadmap 1.20 PR 9), as <see cref="AuditLogReadModel.Empty"/> does with the row's own. Its place and its kind stay.</summary>
+    public void Empty() => (RecordId, RecordNumber) = (null, null);
+
     /// <summary>The record type as its column holds it (64 characters).</summary>
-    public static string BoundRecordType(string recordType) => recordType.Length <= 64 ? recordType : recordType[..64];
+    private static string BoundRecordType(string recordType) => recordType.Length <= 64 ? recordType : recordType[..64];
 
     internal static AuditEntrySubjectReadModel Create(Guid auditEntryId, int ordinal, AuditSubject subject) => new()
     {

@@ -1,22 +1,22 @@
 /* The take-over dialog looks like every other dialog (ConfirmDialog), with a field in its body. */
 .overlay {
-  composes: overlay from '../components/ConfirmDialog.module.css';
+  composes: overlay from '../components/dialog.module.css';
 }
 
 .modal {
-  composes: modal from '../components/ConfirmDialog.module.css';
+  composes: modal from '../components/dialog.module.css';
 }
 
 .dialog {
-  composes: dialog from '../components/ConfirmDialog.module.css';
+  composes: dialog from '../components/dialog.module.css';
 }
 
 .title {
-  composes: title from '../components/ConfirmDialog.module.css';
+  composes: title from '../components/dialog.module.css';
 }
 
 .body {
-  composes: body from '../components/ConfirmDialog.module.css';
+  composes: body from '../components/dialog.module.css';
   display: grid;
   gap: var(--space-4);
 }
@@ -26,5 +26,5 @@
 }
 
 .actions {
-  composes: actions from '../components/ConfirmDialog.module.css';
+  composes: actions from '../components/dialog.module.css';
 }

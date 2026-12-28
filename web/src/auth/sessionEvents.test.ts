@@ -21,6 +21,41 @@ describe('sessionEvents.setUser', () => {
   });
 });
 
+describe('a page that signed in as another user and is loading afresh (a demo visitor changing role)', () => {
+  it('is not disturbed by what the last user’s requests are answered, until it starts again', () => {
+    const handlers = { onSignedOut: vi.fn(), onUserChanged: vi.fn(), onAgencyChanged: vi.fn() };
+    sessionEvents.connect(handlers);
+    sessionEvents.setUser(undefined);
+    sessionEvents.setUser('user-a');
+
+    sessionEvents.announceChangedUser('user-b');
+    sessionEvents.reportProblem(new ApiProblem(401, { status: 401 }), '/api/v1/incidents');
+    expect(sessionEvents.setUser('user-b')).toBe(false);
+    expect(handlers.onSignedOut).not.toHaveBeenCalled();
+    expect(handlers.onUserChanged).not.toHaveBeenCalled();
+    // It still states the user it loaded for.
+    expect(sessionEvents.currentUserId).toBe('user-a');
+
+    // Brought back by the browser instead of loaded: it finds another user, and starts afresh.
+    sessionEvents.pageRestored();
+    expect(sessionEvents.setUser('user-b')).toBe(false);
+    expect(handlers.onUserChanged).toHaveBeenCalledTimes(1);
+    sessionEvents.setUser(undefined);
+  });
+
+  it('tells the other tabs that another user is signed in', () => {
+    sessionEvents.connect({ onSignedOut: () => {}, onUserChanged: () => {}, onAgencyChanged: () => {} });
+    TestChannel.queue = [];
+    const other = new TestChannel('authority-records-session');
+    const heard: unknown[] = [];
+    other.onmessage = (event) => heard.push(event.data);
+    sessionEvents.announceChangedUser('user-b');
+    TestChannel.deliverAll();
+    other.close();
+    expect(heard).toEqual([{ type: 'signed-in', userId: 'user-b' }]);
+  });
+});
+
 describe('the agency the page loaded for (classic B0, D17)', () => {
   it('restarts the page when /me names another agency for the same user, and keeps stating the first', () => {
     const onUserChanged = vi.fn();
@@ -162,6 +197,13 @@ describe('a session that must set a new password (roadmap 1.5, D14)', () => {
       expect(assign).toHaveBeenCalledWith(
         `/account/set-password?returnUrl=${encodeURIComponent('/app/incidents?q=1')}`,
       );
+
+      // Whoever stays, to copy what they were typing, is not asked again at every request; the page shown again does ask.
+      sessionEvents.reportProblem(refusal, '/api/v1/incidents/search');
+      expect(assign).toHaveBeenCalledTimes(1);
+      sessionEvents.pageRestored();
+      sessionEvents.reportProblem(refusal, '/api/v1/incidents/search');
+      expect(assign).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllGlobals();
       vi.stubGlobal('BroadcastChannel', TestChannel);

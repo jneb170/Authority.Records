@@ -17,6 +17,8 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   deletedIncidentListQuery,
@@ -34,6 +36,7 @@ const statuses = ['Draft', 'Open', 'Closed', 'Archived', 'Voided'];
 
 export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const navigate = useNavigate({ from: '/incidents' });
+  const { hidden, everything } = useRecordList('incidents');
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
   const canCreate = hasPermission(user, Permissions.incidentWrite);
@@ -59,7 +62,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     applied.current = null;
   }, [filtersJson]);
 
-  const update = (change: Partial<IncidentListParams>) =>
+  const update = (change: Partial<IncidentListParams> & Everything) =>
     void navigate({ search: (prev: IncidentListSearch) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
@@ -82,35 +85,34 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       sortKey: IncidentSort.incidentNum,
       isRowHeader: true,
       phone: 'title',
+      width: 7.5,
       cell: (i) => <span className={styles.incidentNum}>{i.details.incidentNum || `ID ${i.recordNumber}`}</span>,
     },
     {
       id: 'recordNumber',
       header: 'ID',
       sortKey: IncidentSort.recordNumber,
+      width: 4.5,
       cell: (i) => <span className={styles.mono}>{i.recordNumber}</span>,
     },
     {
       id: 'description',
       header: 'Description',
       sortKey: IncidentSort.description,
-      // The outer box lets the column give up room to the others (the inner line ends in an ellipsis), so the list
-      // fits its wrapper rather than having its last columns cut off.
+      // In the table a long description is cut with an ellipsis inside its column (1.23 D16).
+      width: 10,
       cell: (i) =>
         i.details.description?.trim() ? (
-          <span className={styles.description}>
-            <span>{i.details.description}</span>
-          </span>
+          i.details.description
         ) : (
           // A draft made by pressing Create on an empty form: kept, but not a blank cell.
-          <span className={styles.description}>
-            <em>No description yet</em>
-          </span>
+          <em>No description yet</em>
         ),
     },
     {
       id: 'status',
       header: 'Status',
+      width: 5.5,
       sortKey: IncidentSort.status,
       phone: 'badge',
       cell: (i) => <StatusBadge status={i.status} />,
@@ -121,6 +123,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           {
             id: 'arrests',
             header: 'Arrests',
+            width: 5.5,
             sortKey: IncidentSort.arrests,
             align: 'end',
             cell: (i) => i.arrestCount ?? '—',
@@ -130,6 +133,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     {
       id: 'lock',
       header: 'Lock',
+      width: 5.5,
       cell: (i) =>
         i.isLocked ? (
           <LockBadge isYou={i.lockedByUserId === user.userId} />
@@ -145,6 +149,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       // list still fits a tablet; the phone card has room for the whole name.
       id: 'reportingOfficer',
       header: 'Officer',
+      width: 10,
       phoneLabel: 'Reporting officer',
       cell: (i) => {
         const reporting = reportingOf(fromRecord(i.officers));
@@ -154,6 +159,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     {
       id: 'created',
       header: 'Created',
+      width: 11.5,
       sortKey: IncidentSort.created,
       cell: (i) => <span className={styles.when}>{when(i.createdAtUtc)}</span>,
     },
@@ -201,7 +207,11 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
               </Link>
             </>
           ) : (
-            <Link to="/incidents" search={(prev: IncidentListSearch) => ({ ...prev, deleted: true, page: 1 })}>
+            // Without the status: only drafts are deleted, so one of the current list, a starting filter above all, would hide them.
+            <Link
+              to="/incidents"
+              search={(prev: IncidentListSearch) => ({ ...prev, status: undefined, deleted: true, page: 1 })}
+            >
               Show deleted reports
             </Link>
           )}
@@ -212,9 +222,10 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
         params={params}
         onApply={(f) => {
           applied.current = filterKey(f);
-          update({ ...f, page: 1 });
+          update({ ...f, everything: everything(hasFilters(f)), page: 1 });
         }}
       />
+      <StartingFilterNote list="incidents" params={params} />
       {hiddenArchived > 0 && (
         <p className={styles.listMode} data-testid="archived-hidden">
           {hiddenArchived.toLocaleString()} archived {hiddenArchived === 1 ? 'report is' : 'reports are'} hidden.{' '}
@@ -230,6 +241,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           <DataTable
             label="Incidents"
             columns={columns}
+            hidden={hidden}
             rows={page?.items ?? []}
             rowKey={(i) => i.id}
             rowHref={(i) => `/app/incidents/${i.id}`}
@@ -267,7 +279,7 @@ function filterKey(p: Pick<IncidentListParams, 'q' | 'status' | 'from' | 'to'>) 
   return JSON.stringify([p.q || null, p.status || null, p.from || null, p.to || null]);
 }
 
-function hasFilters(p: IncidentListParams) {
+function hasFilters(p: FilterValues) {
   return Boolean(p.q || p.status || p.from || p.to);
 }
 

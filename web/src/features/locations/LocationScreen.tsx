@@ -14,10 +14,12 @@ import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -25,6 +27,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
+import { FieldContactsOnLocation } from '../field-contacts/ContactsOnIndex';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   LocationPicklists,
@@ -35,29 +38,40 @@ import {
   locationLockRoutes,
   locationQuery,
   picklistQuery,
+  refreshLocations,
   saveLocation,
   unlessDeleted,
+  type FindLocationMatchesRequest,
   type Location,
+  type LocationMatch,
   type LocationsPage,
 } from './api';
-import { cityLine, streetLine } from './address';
+import { cityLine, streetLine, unitText } from './address';
 import { setDeletedNotice, takeCreatedNotice } from './notices';
+import { HazardNotes } from './HazardNotes';
 import { LocationFields } from './LocationFields';
+import { LocationDuplicateReview, LocationMatches, locationDuplicates } from './LocationMatches';
+import { OrganizationsHere } from './OrganizationsHere';
+import { PlaceFacts, VerifiedMark, isVerified } from './PlaceFacts';
 import {
-  locationFormSchema,
+  locationFormSchemaFor,
   locationLabels,
   locationServerFields,
   locationValues,
+  needsNoName,
   toUpdateLocationRequest,
   type LocationFormValues,
 } from './locationForm';
+import { kindLabel } from './sections/kind';
+import { asksTheSame, useMatchRequest } from './useMatchRequest';
 import styles from './locations.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 const formId = 'location';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function LocationScreen({ id }: { id: string }) {
+export function LocationScreen({ id, showPastNotes = false }: { id: string; showPastNotes?: boolean }) {
   const { data: location, error } = useQuery({
     ...locationQuery(id),
     refetchOnWindowFocus: true,
@@ -67,9 +81,23 @@ export function LocationScreen({ id }: { id: string }) {
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
   const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  /** The locations whose Verify has not ended. Kept here: the editor goes while another location loads, and takes its own state with it. */
+  const [verifyingIds, setVerifyingIds] = useState<readonly string[]>([]);
   // Once the location is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and
   // lose unsaved edits on a weak connection: it is shown above the form instead (LocationEditor).
-  if (location && settings) return <LocationEditor location={location} settings={settings} refreshError={error} />;
+  if (location && settings)
+    return (
+      <LocationEditor
+        location={location}
+        settings={settings}
+        refreshError={error}
+        showPastNotes={showPastNotes}
+        verifying={verifyingIds.includes(location.id)}
+        onVerifying={(isVerifying) =>
+          setVerifyingIds((ids) => (isVerifying ? [...ids, location.id] : ids.filter((id) => id !== location.id)))
+        }
+      />
+    );
   // A location in another jurisdiction, deleted, or never there is a 404 (GetLocationByIdQuery answers null).
   if (!uuid.test(id) || notFound) return <LocationNotFound />;
   if (error) return <ProblemMessage error={error} action="Could not load the location" />;
@@ -81,10 +109,17 @@ function LocationEditor({
   location,
   settings,
   refreshError,
+  showPastNotes,
+  verifying,
+  onVerifying,
 }: {
   location: Location;
   settings: AgencySettings;
   refreshError: unknown;
+  showPastNotes: boolean;
+  /** Verify takes the lock and lets it go at its end: an edit begun meanwhile would lose it. */
+  verifying: boolean;
+  onVerifying: (isVerifying: boolean) => void;
 }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -95,7 +130,7 @@ function LocationEditor({
     settings.lockTimeoutSeconds,
     locationLockRoutes(location.id),
     // Returned, so that after a lock take-over editing starts from the newest read.
-    () => queryClient.invalidateQueries({ queryKey: locationKeys.all }),
+    () => refreshLocations(queryClient),
   );
 
   const editing = lock.mode === 'editing';
@@ -108,13 +143,22 @@ function LocationEditor({
   const [failedSubmits, setFailedSubmits] = useState(0);
 
   const defaults = useMemo(() => locationValues(location), [location]);
+  const isNameOptional = needsNoName(location);
+  const schema = useMemo(() => locationFormSchemaFor({ needsNoName: isNameOptional }), [isNameOptional]);
   const form = useForm<LocationFormValues>({
-    resolver: zodResolver(locationFormSchema),
+    resolver: zodResolver(schema),
     // Focus goes to the error summary, which links to each field (ErrorSummary), not straight to the first field.
     shouldFocusError: false,
     defaultValues: defaults,
   });
-  const { control, handleSubmit, reset, formState, watch } = form;
+  const { control, handleSubmit, reset, formState, watch, getValues } = form;
+  const wasSubmitted = formState.isSubmitted;
+  // An address being changed is looked for in the index, and the save asks when it may be there already (roadmap 1.12, D12).
+  const { request, fields, look, clear } = useMatchRequest(getValues, defaults, location.id);
+  const [duplicates, setDuplicates] = useState<{
+    matches: LocationMatch[];
+    of: FindLocationMatchesRequest | undefined;
+  }>();
 
   // Whether a save is under way, from the PUT until the lock is let go: Save, Release, Delete and Alt+S wait for it, and
   // a second submit (Enter in a field) is dropped. The refresh is paused meanwhile: the save puts its answer in the
@@ -159,61 +203,77 @@ function LocationEditor({
     ? { isYou: location.lockedByUserId === user.userId, name: holderName, userId: location.lockedByUserId }
     : undefined;
 
-  const submit = handleSubmit(
-    async (values) => {
-      if (savingNow.current) return;
-      savingNow.current = true;
-      setSaving(true);
-      setSaveError(undefined);
-      setUnplaced([]);
-      setSaved(false);
-      try {
-        const updated = await saveLocation(
-          location.id,
-          toUpdateLocationRequest(
-            values,
-            location,
-            (f) => Boolean(formState.dirtyFields[f]),
-            baseVersion.current ?? null,
-          ),
-        );
-        if (updated) queryClient.setQueryData(locationKeys.detail(location.id), updated);
-        await queryClient.invalidateQueries({ queryKey: locationKeys.all });
-        reset(updated ? locationValues(updated) : values);
-        setSaved(true);
-        // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
-        await lock.stopEditing().catch(() => undefined);
-      } catch (e) {
-        const { handled, unplaced: rest } = applyServerErrors(
-          e,
-          form,
-          (name) => locationServerFields[serverFieldKey(name)],
-        );
-        if (handled) {
-          setUnplaced(rest);
-          setFailedSubmits((n) => n + 1);
-        } else if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
-          // As a lost lock: the edit ends (the lock is let go for whoever saved), and the values stay to copy.
-          setOutdated(true);
+  const save = (confirmedDifferentFrom: string[] = []) =>
+    handleSubmit(
+      async (values) => {
+        if (savingNow.current) return;
+        savingNow.current = true;
+        setSaving(true);
+        setSaveError(undefined);
+        setUnplaced([]);
+        setSaved(false);
+        try {
+          const updated = await saveLocation(location.id, {
+            ...toUpdateLocationRequest(
+              values,
+              location,
+              (f) => Boolean(formState.dirtyFields[f]),
+              baseVersion.current ?? null,
+            ),
+            checkMatches: true,
+            confirmedDifferentFrom,
+          });
+          setDuplicates(undefined);
+          clear();
+          if (updated) queryClient.setQueryData(locationKeys.detail(location.id), updated);
+          await refreshLocations(queryClient);
+          reset(updated ? locationValues(updated) : values);
+          setSaved(true);
+          // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
           await lock.stopEditing().catch(() => undefined);
-        } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
-          // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
-          setSaveError(e);
+        } catch (e) {
+          const matches = locationDuplicates(e);
+          setDuplicates(matches && { matches, of: look() });
+          if (matches) return;
+          const { handled, unplaced: rest } = applyServerErrors(
+            e,
+            form,
+            (name) => locationServerFields[serverFieldKey(name)],
+          );
+          if (handled) {
+            setUnplaced(rest);
+            setFailedSubmits((n) => n + 1);
+          } else if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
+            // As a lost lock: the edit ends (the lock is let go for whoever saved), and the values stay to copy.
+            setOutdated(true);
+            await lock.stopEditing().catch(() => undefined);
+          } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+            // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
+            setSaveError(e);
+          }
+        } finally {
+          savingNow.current = false;
+          setSaving(false);
         }
-      } finally {
-        savingNow.current = false;
-        setSaving(false);
-      }
-    },
-    () => setFailedSubmits((n) => n + 1),
-  );
+      },
+      () => setFailedSubmits((n) => n + 1),
+    )();
 
+  // The matches found for edits that are discarded go with them: the next edit must not open on their review.
+  const forgetMatches = () => {
+    setDuplicates(undefined);
+    clear();
+  };
   const showNewest = async () => {
     await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
     const newest = queryClient.getQueryData<Location>(locationKeys.detail(location.id));
     reset(newest ? locationValues(newest) : defaults);
+    forgetMatches();
     setOutdated(false);
   };
+  // The review is of one place: another one typed ends it, and typing the first again must not bring it back over what is being typed.
+  if (duplicates && !asksTheSame(duplicates.of, request)) setDuplicates(undefined);
+  const reviewing = editing ? duplicates : undefined;
   const canModify = canEdit && !outdated;
 
   const [confirmRelease, setConfirmRelease] = useState(false);
@@ -262,7 +322,7 @@ function LocationEditor({
       queryClient.removeQueries({ queryKey: locationKeys.detail(location.id) });
       // The screen has left and its query is gone: a later visit (or Undo) reads the location afresh.
       locationDeletion.end(location.id);
-      await queryClient.invalidateQueries({ queryKey: locationKeys.all });
+      await refreshLocations(queryClient);
     } catch (e) {
       // Refused (another user took the lock in the meantime, a changed role, already deleted, no connection): say so
       // as a failed delete, put the record back as the server has it (the user chose to discard the edits, and the
@@ -270,6 +330,7 @@ function LocationEditor({
       locationDeletion.end(location.id);
       setDeleteError(e);
       reset(defaults);
+      forgetMatches();
       await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
     } finally {
       locationDeletion.end(location.id);
@@ -294,8 +355,8 @@ function LocationEditor({
   const bindings = useShortcuts({
     new: canEdit && !editing ? () => void navigate({ to: '/locations/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
-    modify: canModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !saving ? () => void submit() : undefined,
+    modify: canModify && !editing && !verifying && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    save: editing && !saving ? () => void save() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -334,8 +395,10 @@ function LocationEditor({
         title={title}
         meta={
           <>
-            <span>{[location.aptSuite, cityLine(location, stateCode)].filter(Boolean).join(' · ')}</span>
-            {location.commonPlaceName && <span>{location.commonPlaceName}</span>}
+            {location.kind !== 'Address' && <span>{kindLabel(location.kind)}</span>}
+            <span>{[unitText(location), cityLine(location, stateCode)].filter(Boolean).join(' · ')}</span>
+            {location.commonPlaceName && location.commonPlaceName !== title && <span>{location.commonPlaceName}</span>}
+            {isVerified(location) && <VerifiedMark />}
             {location.isLocked && <LockBadge isYou={location.lockedByUserId === user.userId} holder={holderName} />}
           </>
         }
@@ -403,11 +466,31 @@ function LocationEditor({
         </StatusMessage>
       )}
 
+      {/* Keyed: this editor is not remounted for another location, and neither an open note nor what Verify said may follow to it. */}
+      <HazardNotes
+        key={location.id}
+        locationId={location.id}
+        settings={settings}
+        canWrite={canEdit}
+        startsWithPast={showPastNotes}
+      />
+      <PlaceFacts
+        key={`facts-${location.id}`}
+        location={location}
+        settings={settings}
+        userId={user.userId}
+        // Not beside an edit: what is confirmed is the record as it was read, and a save that moves the place takes it back.
+        canVerify={canModify && !editing && lock.mode !== 'acquiring' && !heldByOther && !unsaved}
+        isVerifying={verifying}
+        onVerifying={onVerifying}
+      />
+
       <LockBanner
         form={formId}
         lock={lock}
         holder={holder}
         canEdit={canModify}
+        isBusy={verifying}
         isSaving={saving}
         // Take-over is the banner's own (POST /locations/{id}/lock/take-over): it offers it after a refused Modify,
         // when the server says this user's roles may.
@@ -419,6 +502,15 @@ function LocationEditor({
         }}
       />
 
+      {reviewing && (
+        <LocationDuplicateReview
+          matches={reviewing.matches}
+          mode="save"
+          isSending={saving}
+          onConfirm={(ids) => void save(ids)}
+        />
+      )}
+
       <ErrorSummary
         formId={formId}
         errors={formState.errors}
@@ -428,18 +520,37 @@ function LocationEditor({
       />
 
       <div className={styles.layout}>
-        <Form id={formId} label="Location details" onSubmit={(e) => void submit(e)} className={styles.column}>
-          <LocationFields
-            formId={formId}
-            control={control}
-            isReadOnly={!editing}
-            loaded={defaults}
-            mapTitle={title}
-            onPlace={(fields) => {
-              for (const [key, value] of Object.entries(fields))
-                form.setValue(key as keyof LocationFormValues, value, { shouldDirty: true, shouldValidate: true });
-            }}
-          />
+        <Form
+          id={formId}
+          label="Location details"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+          className={styles.column}
+        >
+          <div ref={fields} className={styles.column}>
+            <LocationFields
+              formId={formId}
+              control={control}
+              isReadOnly={!editing}
+              loaded={defaults}
+              location={location}
+              isNameOptional={isNameOptional}
+              afterAddress={editing && !reviewing && <LocationMatches request={request} />}
+              mapTitle={title}
+              // React Hook Form checks again only the field that changed; another kind asks for other fields, so all of them are checked.
+              onKindChange={() => {
+                if (wasSubmitted) void form.trigger();
+                look();
+              }}
+              onFill={(filled) => {
+                for (const [key, value] of Object.entries(filled))
+                  form.setValue(key as keyof LocationFormValues, value, { shouldDirty: true, shouldValidate: true });
+                look();
+              }}
+            />
+          </div>
         </Form>
 
         <aside className={styles.card} aria-labelledby="facts-title">
@@ -448,19 +559,19 @@ function LocationEditor({
           </h2>
           <dl className={styles.facts}>
             <dt>Record #</dt>
-            <dd className={styles.mono}>{location.recordNumber}</dd>
+            <Dd className={styles.mono}>{location.recordNumber}</Dd>
             <dt>Created</dt>
-            <dd>
+            <Dd>
               {formatInstant(utcInstant(location.createdAtUtc), zone, clock)}
               {who(location.createdBy) && <span className={styles.by}> by {who(location.createdBy)}</span>}
-            </dd>
+            </Dd>
             {modifiedBy && (
               <>
                 <dt>Updated</dt>
-                <dd>
+                <Dd>
                   {formatInstant(utcInstant(location.updatedAtUtc), zone, clock)}
                   <span className={styles.by}> by {modifiedBy}</span>
-                </dd>
+                </Dd>
               </>
             )}
           </dl>
@@ -469,7 +580,7 @@ function LocationEditor({
             <Button
               variant="danger"
               className={styles.asideAction}
-              isDisabled={deleting || saving}
+              isDisabled={deleting || saving || verifying}
               onPress={() => setConfirmDelete(true)}
             >
               <Trash2 aria-hidden="true" />
@@ -478,6 +589,32 @@ function LocationEditor({
           )}
         </aside>
       </div>
+
+      {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. */}
+      {canReadNames && (
+        <section className={styles.card} aria-labelledby="location-attachments">
+          <h2 id="location-attachments" tabIndex={-1} className={styles.cardTitle}>
+            Attachments
+          </h2>
+          {/* Keyed: this editor is not remounted for another location, and an open upload must not follow to it. */}
+          <AttachmentsSection
+            key={location.id}
+            owner={indexAttachmentOwner('locations', location.id, user, {
+              heldByOther,
+              onActivity: () => lock.noteActivity(),
+              enabled: unlessDeleted(location.id),
+            })}
+            user={user}
+            settings={settings}
+            headingId="location-attachments"
+          />
+        </section>
+      )}
+
+      <FieldContactsOnLocation locationId={location.id} />
+
+      {/* Roadmap 1.13 PR 5b (D16): whose place this is and who has the keys; the list needs name.read too. */}
+      {hasPermission(user, Permissions.nameRead) && <OrganizationsHere locationId={location.id} />}
 
       <ConfirmDialog
         isOpen={confirmDelete}
@@ -497,6 +634,7 @@ function LocationEditor({
         onConfirm={() => {
           setConfirmRelease(false);
           reset(defaults);
+          forgetMatches();
           void lock.stopEditing();
         }}
       >

@@ -120,10 +120,26 @@ public static class AgencyTimeZone
             zone = TimeZoneInfo.FindSystemTimeZoneById(id);
             return true;
         }
-        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+        // On Linux an id naming a folder of the zone database ("America", "Etc") is refused as a SecurityException, and one
+        // the system cannot open as another I/O error: each is a zone this server does not know, never an error of ours.
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException or System.Security.SecurityException
+                                       or UnauthorizedAccessException or IOException or ArgumentException)
         {
             zone = TimeZoneInfo.Utc;
             return false;
         }
+    }
+
+    /// <summary>The agency's day <paramref name="day"/> begins at this UTC instant; a midnight the clocks skip reads as the hour after.</summary>
+    public static DateTime DayStartUtc(DateOnly day, TimeZoneInfo zone)
+    {
+        var local = DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
+        for (var hour = 0; hour < 3; hour++)
+        {
+            var candidate = local.AddHours(hour);
+            if (!zone.IsInvalidTime(candidate))
+                return TimeZoneInfo.ConvertTimeToUtc(candidate, zone);
+        }
+        return DateTime.SpecifyKind(local, DateTimeKind.Utc);
     }
 }

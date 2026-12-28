@@ -26,7 +26,8 @@ public sealed class DemoAttachmentsTests(DemoDatasetSeedTests.SeededHost host) :
     {
         foreach (var script in DemoAttachments.Scripts)
         {
-            var check = await RecordFileTypes.CheckAsync(new MemoryStream(DemoAttachments.ReadResource(script.FileName)), CancellationToken.None);
+            var check = await RecordFileTypes.CheckAsync(new MemoryStream(DemoAttachments.ReadResource(script.FileName)),
+                AttachmentSettingValues.DefaultFileKinds, CancellationToken.None);
             Assert.True(check.IsAccepted, $"{script.FileName}: {check.Refusal}");
             Assert.Equal(script.FileName.EndsWith(".pdf", StringComparison.Ordinal) ? RecordFileKinds.Pdf : RecordFileKinds.Image, check.Kind);
         }

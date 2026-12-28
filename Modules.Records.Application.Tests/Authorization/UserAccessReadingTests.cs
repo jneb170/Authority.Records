@@ -29,16 +29,20 @@ public sealed class UserAccessReadingTests
         return new UserAccessReading(new Roles(roles, modules), modules, organization);
     }
 
-    private static HashSet<string> RolesOf(params string[] roles) => new(roles, StringComparer.Ordinal);
+    private static AgencyUserDto Holding(params string[] roles) => new(User, "Reviewed Person", null, true, roles);
+
+    /// <summary>Somebody who holds these roles for these days: their <c>Roles</c> are those of <see cref="On"/>.</summary>
+    private static AgencyUserDto Holding(params HeldRole[] holdings) =>
+        new(User, "Reviewed Person", null, true, holdings.Where(h => h.Covers(On)).Select(h => h.Role).Distinct().ToList(), Holdings: holdings);
 
     [Fact]
     public void A_permission_none_of_the_users_roles_holds_is_not_read()
     {
         var reading = Reading(new() { [RoleNames.Officer] = Grants((Permissions.IncidentRead, PermissionScope.Agency)) });
 
-        Assert.Null(reading.Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.ArrestRead));
+        Assert.Null(reading.Read(Agency, Holding(RoleNames.Officer), Permissions.ArrestRead));
         // A role the user is not in gives them nothing.
-        Assert.Null(reading.Read(Agency, User, RolesOf(RoleNames.Records), Permissions.IncidentRead));
+        Assert.Null(reading.Read(Agency, Holding(RoleNames.Records), Permissions.IncidentRead));
     }
 
     [Fact]
@@ -50,7 +54,7 @@ public sealed class UserAccessReadingTests
             [RoleNames.Supervisor] = Grants((Permissions.IncidentRead, PermissionScope.Agency)),
         });
 
-        var held = reading.Read(Agency, User, RolesOf(RoleNames.Supervisor, RoleNames.Officer), Permissions.IncidentRead)!;
+        var held = reading.Read(Agency, Holding(RoleNames.Supervisor, RoleNames.Officer), Permissions.IncidentRead)!;
 
         // In RoleNames.All order, whatever order the user's roles come in.
         var expectedOrder = RoleNames.All.Where(r => r is RoleNames.Officer or RoleNames.Supervisor).ToList();
@@ -77,7 +81,7 @@ public sealed class UserAccessReadingTests
     {
         var reading = Reading(new() { [RoleNames.Officer] = Grants((Permissions.IncidentRead, held)) }, scopesByUnit: scopesByUnit);
 
-        var read = reading.Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.IncidentRead)!;
+        var read = reading.Read(Agency, Holding(RoleNames.Officer), Permissions.IncidentRead)!;
 
         Assert.Equal(held, read.Scope);
         Assert.Equal(effective, read.EffectiveScope);
@@ -89,7 +93,7 @@ public sealed class UserAccessReadingTests
     {
         var reading = Reading(new() { [RoleNames.Officer] = Grants((Permissions.IncidentWrite, PermissionScope.Agency)) });
 
-        var read = reading.Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.IncidentWrite)!;
+        var read = reading.Read(Agency, Holding(RoleNames.Officer), Permissions.IncidentWrite)!;
 
         Assert.False(read.InEffect);
         Assert.Null(read.EffectiveScope);
@@ -106,7 +110,7 @@ public sealed class UserAccessReadingTests
             [RoleNames.Records] = Grants((Permissions.IncidentRead, PermissionScope.Agency)),
         });
 
-        Assert.True(reading.Read(Agency, User, RolesOf(RoleNames.Officer, RoleNames.Records), Permissions.IncidentWrite)!.InEffect);
+        Assert.True(reading.Read(Agency, Holding(RoleNames.Officer, RoleNames.Records), Permissions.IncidentWrite)!.InEffect);
     }
 
     [Fact]
@@ -121,7 +125,7 @@ public sealed class UserAccessReadingTests
 
         foreach (var permission in new[] { Permissions.CaseRead, Permissions.CaseWork })
         {
-            var read = reading.Read(Agency, User, RolesOf(RoleNames.Officer), permission)!;
+            var read = reading.Read(Agency, Holding(RoleNames.Officer), permission)!;
             Assert.False(read.InEffect);
             Assert.Null(read.EffectiveScope);
             Assert.Equal(NotInEffectReasons.RequirementMissing, read.NotInEffect);
@@ -129,7 +133,7 @@ public sealed class UserAccessReadingTests
         }
 
         roles[RoleNames.Records] = Grants((Permissions.IncidentRead, PermissionScope.Own));
-        var withIncidents = Reading(roles).Read(Agency, User, RolesOf(RoleNames.Officer, RoleNames.Records), Permissions.CaseRead)!;
+        var withIncidents = Reading(roles).Read(Agency, Holding(RoleNames.Officer, RoleNames.Records), Permissions.CaseRead)!;
         Assert.True(withIncidents.InEffect);
         Assert.Equal(PermissionScope.Agency, withIncidents.EffectiveScope);
     }
@@ -143,12 +147,12 @@ public sealed class UserAccessReadingTests
         };
         var reading = Reading(roles, new ModuleState { Off = [ModuleCatalog.Incidents] });
 
-        var incidents = reading.Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.IncidentRead)!;
+        var incidents = reading.Read(Agency, Holding(RoleNames.Officer), Permissions.IncidentRead)!;
         Assert.False(incidents.InEffect);
         Assert.Equal(NotInEffectReasons.ModuleSwitchedOff, incidents.NotInEffect);
         Assert.Equal("Incidents is switched off for this agency.", incidents.Note);
 
-        var cases = reading.Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CaseRead)!;
+        var cases = reading.Read(Agency, Holding(RoleNames.Officer), Permissions.CaseRead)!;
         Assert.False(cases.InEffect);
         Assert.Equal(NotInEffectReasons.ModuleSwitchedOff, cases.NotInEffect);
         Assert.Equal("Cases needs Incidents, which is switched off for this agency.", cases.Note);
@@ -163,11 +167,11 @@ public sealed class UserAccessReadingTests
         };
         var limited = new ModuleState { Limited = { [ModuleCatalog.Citations] = [Squad] } };
 
-        var inSquad = Reading(roles, limited, units: new HashSet<Guid> { Squad }).Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CitationRead)!;
+        var inSquad = Reading(roles, limited, units: new HashSet<Guid> { Squad }).Read(Agency, Holding(RoleNames.Officer), Permissions.CitationRead)!;
         Assert.True(inSquad.InEffect);
         Assert.Equal([Squad], inSquad.ThroughUnits);
 
-        var outside = Reading(roles, limited).Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CitationRead)!;
+        var outside = Reading(roles, limited).Read(Agency, Holding(RoleNames.Officer), Permissions.CitationRead)!;
         Assert.False(outside.InEffect);
         Assert.Equal(NotInEffectReasons.ModuleLimitedToUnits, outside.NotInEffect);
         Assert.Empty(outside.ThroughUnits);
@@ -184,13 +188,13 @@ public sealed class UserAccessReadingTests
         };
         var limited = new ModuleState { Limited = { [ModuleCatalog.Incidents] = [Squad] } };
 
-        var outside = Reading(roles, limited).Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CaseRead)!;
+        var outside = Reading(roles, limited).Read(Agency, Holding(RoleNames.Officer), Permissions.CaseRead)!;
         Assert.False(outside.InEffect);
         Assert.Equal(NotInEffectReasons.ModuleLimitedToUnits, outside.NotInEffect);
         Assert.Equal("Cases needs Incidents, which is limited to units the user is not assigned to today.", outside.Note);
 
         var reading = Reading(roles, limited, units: new HashSet<Guid> { Squad });
-        var inSquad = reading.Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CaseRead)!;
+        var inSquad = reading.Read(Agency, Holding(RoleNames.Officer), Permissions.CaseRead)!;
         Assert.True(inSquad.InEffect);
         Assert.Equal([Squad], inSquad.ThroughUnits);
         var limit = Assert.Single(reading.LimitsOf(Agency, ModuleCatalog.Find(ModuleCatalog.Cases)!));
@@ -208,11 +212,59 @@ public sealed class UserAccessReadingTests
         };
         var limited = new ModuleState { Limited = { [ModuleCatalog.Cases] = [Squad], [ModuleCatalog.Incidents] = [other] } };
 
-        var read = Reading(roles, limited, units: new HashSet<Guid> { Squad }).Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CaseRead)!;
+        var read = Reading(roles, limited, units: new HashSet<Guid> { Squad }).Read(Agency, Holding(RoleNames.Officer), Permissions.CaseRead)!;
 
         Assert.False(read.InEffect);
         Assert.Equal("Cases needs Incidents, which is limited to units the user is not assigned to today.", read.Note);
         Assert.Empty(read.ThroughUnits);
+    }
+
+    [Fact]
+    public void A_role_assigned_for_dates_is_a_source_with_its_days_beside_the_standing_one()
+    {
+        var reading = Reading(new()
+        {
+            [RoleNames.Officer] = Grants((Permissions.IncidentRead, PermissionScope.Own)),
+            [RoleNames.Supervisor] = Grants((Permissions.IncidentRead, PermissionScope.Agency)),
+        });
+        var last = On.AddDays(9);
+        var person = Holding(HeldRole.Standing(RoleNames.Officer), new HeldRole(RoleNames.Officer, On.AddDays(-2), last),
+            new HeldRole(RoleNames.Supervisor, On.AddDays(1), last));
+
+        var held = reading.Read(Agency, person, Permissions.IncidentRead)!;
+
+        Assert.Equal([(RoleNames.Officer, (DateOnly?)null, (DateOnly?)null), (RoleNames.Officer, On.AddDays(-2), last)],
+            held.FromRoles.Select(r => (r.Role, r.StartsOn, r.EndsOn)));
+        var later = Assert.Single(held.LaterRoles);
+        Assert.Equal((RoleNames.Supervisor, "agency", On.AddDays(1), last), (later.Role, later.Scope, later.StartsOn, later.EndsOn));
+        // What starts tomorrow widens nothing today.
+        Assert.Equal((PermissionScope.Own, true, PermissionScope.Own), (held.Scope, held.InEffect, held.EffectiveScope));
+    }
+
+    [Fact]
+    public void A_permission_only_a_role_still_to_start_holds_is_listed_as_not_started_from_the_first_day_it_comes()
+    {
+        var reading = Reading(new()
+        {
+            [RoleNames.Officer] = Grants((Permissions.CitationRead, PermissionScope.Agency)),
+            [RoleNames.Supervisor] = Grants((Permissions.IncidentRead, PermissionScope.Unit)),
+            [RoleNames.Records] = Grants((Permissions.IncidentRead, PermissionScope.Agency)),
+        });
+        var person = Holding(HeldRole.Standing(RoleNames.Officer), new HeldRole(RoleNames.Supervisor, On.AddDays(3), null),
+            new HeldRole(RoleNames.Records, On.AddDays(20), On.AddDays(30)));
+
+        var held = reading.Read(Agency, person, Permissions.IncidentRead)!;
+
+        Assert.Empty(held.FromRoles);
+        Assert.Equal(2, held.LaterRoles.Count);
+        Assert.Equal(PermissionScope.Agency, held.Scope);
+        Assert.False(held.InEffect);
+        Assert.Null(held.EffectiveScope);
+        Assert.Equal(NotInEffectReasons.NotStarted, held.NotInEffect);
+        Assert.Equal($"It comes with a role assigned from {On.AddDays(3):yyyy-MM-dd}.", held.Note);
+
+        // One that is over is no source of anything.
+        Assert.Null(reading.Read(Agency, Holding(new HeldRole(RoleNames.Records, On.AddDays(-9), On.AddDays(-1))), Permissions.IncidentRead));
     }
 
     [Fact]
@@ -223,7 +275,7 @@ public sealed class UserAccessReadingTests
         var reading = Reading(new() { [RoleNames.Officer] = Grants((Permissions.IncidentRead, PermissionScope.Agency)) },
             new ModuleState { RefuseAll = true });
 
-        var read = reading.Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.IncidentRead)!;
+        var read = reading.Read(Agency, Holding(RoleNames.Officer), Permissions.IncidentRead)!;
 
         Assert.False(read.InEffect);
         Assert.Equal(NotInEffectReasons.Refused, read.NotInEffect);

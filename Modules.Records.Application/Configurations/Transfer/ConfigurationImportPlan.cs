@@ -3,6 +3,9 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Configurations.Validators;
+using Modules.Records.Application.Evidence;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
 
@@ -18,16 +21,22 @@ public enum ImportRowKind
     /// <summary>Stored with another value; replaced by the file's.</summary>
     Change,
 
-    /// <summary>The agency already has the file's value.</summary>
+    /// <summary>The agency already has the file's value, or of its own what the file's agency had from its region or by default.</summary>
     Unchanged,
 
-    /// <summary>Stored in the agency but absent from the file, which means the default: the stored value is removed.</summary>
+    /// <summary>
+    /// Stored in the agency but absent from the file, which means none of its own: the stored value is removed, and the agency
+    /// has its region's value or the default.
+    /// </summary>
     ResetToDefault,
 
     /// <summary>A picklist item the agency has but the file leaves out: switched off, never deleted, because records use it.</summary>
     Deactivate,
 
-    /// <summary>Left as it is, with the reason: kept by the application, not a setting the agency stored, not used in the state, or needing a permission the importer lacks.</summary>
+    /// <summary>
+    /// Left as it is, with the reason: kept by the application, not a setting the agency stored, not used in the state, kept out
+    /// of use by the region's lock, the region's to set, or needing a permission the importer lacks.
+    /// </summary>
     Skipped,
 
     /// <summary>The file's value is refused, with the reason. Any refused row stops the whole import.</summary>
@@ -36,6 +45,17 @@ public enum ImportRowKind
 
 /// <summary>One row of an import preview.</summary>
 /// <param name="Title">The setting's title, or null for a key that is not a setting.</param>
+/// <param name="CurrentValue">What the agency stores of its own; null when nothing.</param>
+/// <param name="Reason">Why the row is what it is, or what to know before importing it; null when there is nothing to say.</param>
+/// <param name="RegionValue">
+/// The value the agency's region gives it (roadmap 3.11), in use where the agency stores none of its own or a lock keeps its
+/// own out; null where the region gives it none.
+/// </param>
+/// <param name="Locked">
+/// Whether the import locks the value against the agency's roles and people (roadmap 3.11, D20); null where it leaves the lock as it is.
+/// </param>
+/// <param name="CurrentNames">For a setting that names roles by key (roadmap 1.3R, R16): <paramref name="CurrentValue"/> by the roles' names. Null for any other row.</param>
+/// <param name="IncomingNames">As <paramref name="CurrentNames"/>, for <paramref name="IncomingValue"/>.</param>
 public sealed record ImportRow(
     string Section,
     string Key,
@@ -43,7 +63,11 @@ public sealed record ImportRow(
     ImportRowKind Kind,
     string? CurrentValue,
     string? IncomingValue,
-    string? Reason);
+    string? Reason,
+    string? RegionValue = null,
+    bool? Locked = null,
+    string? CurrentNames = null,
+    string? IncomingNames = null);
 
 /// <summary>
 /// What importing a file would change in the caller's agency, without changing it (roadmap 1.26). Pass
@@ -101,14 +125,20 @@ internal static partial class ConfigurationImportPlan
         var rows = new List<ImportRow>();
 
         // Roles first: the settings are checked against the roles the agency will have (LockTakeoverRoles may name only
-        // roles that edit records).
-        var plannedRoles = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+        // roles that edit records), and name the file's own roles by the keys they have here (roadmap 1.3R, R17).
+        var plannedRoles = new Dictionary<string, RoleChange>(StringComparer.Ordinal);
+        var roleKeys = KeysHere(document.Roles, configuration);
+        var namesInFile = NamesInFile(document.Roles);
         if (chosen.Contains(ConfigurationSections.Roles))
             rows.AddRange(MaySection(ConfigurationSections.Roles, currentUser)
-                ?? PlanRoles(document.Roles ?? [], configuration, currentUser, plannedRoles));
+                ?? PlanRoles(document.Roles ?? [], configuration, agencyId, currentUser, plannedRoles, roleKeys));
         var rolesAfter = plannedRoles.Count == 0 ? roles : new ProjectedRoles(roles, plannedRoles);
 
-        var fileSettings = Upgraded(document.Settings, out var convertedFrom);
+        var fileSettings = Upgraded(document.Settings, out var convertedFrom)?
+            .Select(s => SettingsCatalog.Find(s.Key)?.NamesRoles == true
+                ? s with { Value = Roles.NamedRoles.Keyed(Roles.NamedRoles.Mapped(s.Value, roleKeys), rolesAfter, agencyId) }
+                : s)
+            .ToList();
         var incoming = (fileSettings ?? []).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
         string? Incoming(string key) => incoming.TryGetValue(key, out var v) ? v : null;
 
@@ -122,27 +152,41 @@ internal static partial class ConfigurationImportPlan
 
         if (fileSettings is not null && chosen.Contains(ConfigurationSections.Settings))
         {
+            var layers = new AgencyLayers(target, context);
+            // The settings whose loosening waits (roadmap 1.11, D27), one the file leaves out going back to its default.
+            var delayed = SettingWaits.PlanTogether(
+                target, SettingWaits.Delayed.ToDictionary(d => d.Key, d => Incoming(d.Key) is { } v ? d.Canonical(v) : null, StringComparer.Ordinal), state);
             foreach (var setting in fileSettings)
-                rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser, convertedFrom.GetValueOrDefault(setting.Key)));
+                rows.Add(PlanIncoming(setting, target, layers, context, changeStateAndTimeZone, currentUser, delayed, namesInFile,
+                    convertedFrom.GetValueOrDefault(setting.Key), configuration.HoldsEvidence));
 
-            // Stored but absent from the file: the file means the default.
-            foreach (var stored in target.Stored.OrderBy(s => s.Key, StringComparer.Ordinal))
+            // Stored but absent from the file: the file means none of the agency's own.
+            foreach (var stored in target.StoredRows.OrderBy(s => s.Key, StringComparer.Ordinal))
             {
                 if (incoming.ContainsKey(stored.Key))
                     continue;
-                if (PlanAbsent(stored, target, context, currentUser) is { } row)
-                    rows.Add(row);
+                if (PlanAbsent(stored, target, context, currentUser, delayed) is { } row)
+                    rows.Add(KeptWhereTheRegionsDiffer(row, document, layers));
             }
+            // At its default with a change waiting (roadmap 1.11, D27): the file means the default, so the change is withdrawn.
+            foreach (var definition in SettingWaits.Delayed.Where(d =>
+                         !incoming.ContainsKey(d.Key) && target.StoredValue(d.Key) is null && target.Waiting(d.Key) is not null))
+                rows.Add(PlanAbsent(definition, null, target, context, currentUser, delayed)!);
+            LeaveOutSharedShortcuts(rows, target);
+            CompareLayers(rows, document, incoming, layers, context.State, currentUser);
         }
 
         // The takeover roles after the import must still edit records once the roles change: the file's value was checked
         // against the new roles above, but a value the file leaves out (the default, after a reset) or the agency keeps
-        // (settings not imported) is checked here.
+        // (settings not imported, or a value of the file's that is) is checked here.
         var takeover = SettingsCatalog.Get(ConfigurationKeys.LockTakeoverRoles);
         var settingsChosen = fileSettings is not null && chosen.Contains(ConfigurationSections.Settings);
-        if (plannedRoles.Count > 0 && !(settingsChosen && incoming.ContainsKey(takeover.Key)))
+        var takeoverFromFile = settingsChosen && incoming.ContainsKey(takeover.Key);
+        var takeoverKept = !settingsChosen
+            || rows.Exists(r => r.Section == ConfigurationSections.Settings && r.Key == takeover.Key && r.Kind == ImportRowKind.Skipped);
+        if (plannedRoles.Count > 0 && (takeoverKept || !takeoverFromFile))
         {
-            var after = settingsChosen ? takeover.Default(state) : target.Effective(takeover.Key);
+            var after = takeoverKept ? target.Effective(takeover.Key) : takeover.Default(state);
             if (takeover.CheckForAgency?.Invoke(after ?? string.Empty, context) is { } kept)
             {
                 rows.RemoveAll(r => r.Section == ConfigurationSections.Settings && r.Key == takeover.Key);
@@ -150,6 +194,12 @@ internal static partial class ConfigurationImportPlan
                     target.StoredValue(takeover.Key), after, $"{kept} Name the takeover roles in the file's settings, or keep records.write on those roles."));
             }
         }
+
+        // Roles are stored by key and read by name: those the agency has now by their names now, the file's by theirs after it.
+        var contextNow = context with { Roles = roles };
+        for (var i = 0; i < rows.Count; i++)
+            if (rows[i].Section == ConfigurationSections.Settings && SettingsCatalog.Find(rows[i].Key) is { NamesRoles: true } naming)
+                rows[i] = rows[i] with { CurrentNames = naming.Shown(rows[i].CurrentValue, contextNow), IncomingNames = naming.Shown(rows[i].IncomingValue, context, namesInFile) };
 
         var picklistChanges = (Items: new List<PicklistChange>(), Required: new List<PicklistRequiredChange>());
         if (chosen.Contains(ConfigurationSections.Picklists))
@@ -164,6 +214,20 @@ internal static partial class ConfigurationImportPlan
             }
         }
 
+        // The shorthand and the charges moved up, by the rules of the state the agency will be in.
+        ChargeSearchChanges? chargeSearch = null;
+        if (chosen.Contains(ConfigurationSections.ChargeSearch) && document.ChargeSearch is { } fileChargeSearch)
+        {
+            if (MaySection(ConfigurationSections.ChargeSearch, currentUser) is { } skipped)
+                rows.AddRange(skipped);
+            else
+            {
+                var planned = PlanChargeSearch(fileChargeSearch, configuration, state);
+                rows.AddRange(planned.Rows);
+                chargeSearch = planned.Changes;
+            }
+        }
+
         var currentTimeZone = target.Effective(ConfigurationKeys.TimeZoneId);
         var incomingTimeZone = chosen.Contains(ConfigurationSections.Settings) ? Incoming(ConfigurationKeys.TimeZoneId) : null;
         if (!chosen.Contains(ConfigurationSections.Settings))
@@ -173,9 +237,10 @@ internal static partial class ConfigurationImportPlan
 
         var preview = new ConfigurationImportPreview(
             configuration.Fingerprint(document, chosen, changeStateAndTimeZone,
-                // With the scope each is held at (PR 5): a narrower one changes which grants the importer may make.
+                // With the scope each is held at for good (PR 5; 1.3R PR 5b): a narrower one changes which grants the importer may
+                // make, and so does one held only until a date.
                 currentUser is null ? null : string.Join(' ', Permissions.Agency.Where(currentUser.HasPermission)
-                    .Select(p => PermissionScopes.Grant(p, currentUser.ScopeOf(p) ?? PermissionScope.Agency)))),
+                    .Select(p => currentUser.ScopeForGood(p) is { } scope ? PermissionScopes.Grant(p, scope) : $"{p}@dated"))),
             document.Source,
             chosen,
             target.State.Code,
@@ -188,9 +253,11 @@ internal static partial class ConfigurationImportPlan
             rows.All(r => r.Kind != ImportRowKind.Refused));
         return new ConfigurationPlan(
             preview,
-            plannedRoles.Select(r => new RoleChange(r.Key, r.Value)).ToList(),
+            rolesAfter,
+            plannedRoles.Values.ToList(),
             picklistChanges.Items,
-            picklistChanges.Required);
+            picklistChanges.Required,
+            chargeSearch);
     }
 
     /// <summary>
@@ -224,20 +291,40 @@ internal static partial class ConfigurationImportPlan
         return upgraded;
     }
 
+    /// <summary>
+    /// Two actions never end up with the same keys (roadmap 3.11, D15): judged on all the rows together, because each is allowed
+    /// by itself and two may change places. The one left out is said with why, and the rest of the file is still imported.
+    /// </summary>
+    private static void LeaveOutSharedShortcuts(List<ImportRow> rows, AgencySettings target)
+    {
+        var changes = rows
+            .Where(r => r.Section == ConfigurationSections.Settings && SettingsCatalog.Find(r.Key)?.Kind == SettingKind.KeyCombination
+                        && r.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault)
+            .ToDictionary(r => r.Key, r => r.Kind == ImportRowKind.ResetToDefault ? null : r.IncomingValue, StringComparer.Ordinal);
+        if (changes.Count == 0)
+            return;
+        foreach (var (key, why) in AgencyShortcuts.Clashes(target, changes))
+        {
+            var at = rows.FindIndex(r => r.Section == ConfigurationSections.Settings && r.Key == key);
+            rows[at] = rows[at] with { Kind = ImportRowKind.Skipped, Reason = $"{why} This one is left as it is.", Locked = null };
+        }
+    }
+
     /// <summary>One Skipped row for a section the caller may not change, or null when they may.</summary>
     private static ImportRow[]? MaySection(string section, ICurrentUserContext? currentUser) =>
         ConfigurationSections.PermissionFor(section) is { } permission && currentUser?.HasPermission(permission) != true
             ? [new ImportRow(section, section, null, ImportRowKind.Skipped, null, null,
-                $"Importing the {section} needs the {permission} permission, so they are left as they are.")]
+                $"Importing the {ConfigurationSections.Words(section)} needs the {permission} permission, so they are left as they are.")]
             : null;
 
     /// <param name="convertedFrom">The file's own setting this one was converted from (<see cref="Upgraded"/>), or null.</param>
     private static ImportRow PlanIncoming(
-        ExportedSetting setting, AgencySettings target, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser,
-        ExportedSetting? convertedFrom = null)
+        ExportedSetting setting, AgencySettings target, AgencyLayers layers, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser,
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed, IReadOnlyDictionary<string, string> namesInFile,
+        ExportedSetting? convertedFrom = null, bool holdsEvidence = false)
     {
         var definition = SettingsCatalog.Find(setting.Key);
-        var current = target.Stored.FirstOrDefault(s => s.Key == setting.Key)?.Value;
+        var current = target.StoredRows.FirstOrDefault(s => s.Key == setting.Key)?.Value;
         // A converted row says what the file holds, as its value is not the file's.
         var from = convertedFrom is null
             ? null
@@ -256,14 +343,34 @@ internal static partial class ConfigurationImportPlan
         if (definition.Scope == SettingScope.Audit)
             return new(ConfigurationSections.Settings, setting.Key, definition.Title, ImportRowKind.Skipped, CurrentValue: null, setting.Value,
                 "An audit setting, changed only by an audit manager; never imported.");
+        // An export never holds one either (roadmap 3.11, D4), and an import never writes a region's row (D17).
+        if (!SettingLayerRules.HeldByAgency(definition))
+            return new(ConfigurationSections.Settings, setting.Key, definition.Title, ImportRowKind.Skipped, CurrentValue: null, setting.Value,
+                $"{SettingWrites.NotTheAgencysRefusal(definition.Key)} It is never imported.");
         if (definition.IdentifiesAgency)
             return Row(ImportRowKind.Skipped, setting.Value, "It identifies one agency, so it is never imported; your agency keeps its own.");
         if (!MayChange(definition, currentUser))
-            return KeptWithoutPermission(definition, current, target, context) is { } refusal
-                ? Row(ImportRowKind.Refused, setting.Value, refusal)
-                : Row(ImportRowKind.Skipped, setting.Value, $"Changing it needs the {definition.Permission} permission.");
+        {
+            if (KeptWithoutPermission(definition, current, target, context) is { } refusal)
+                return Row(ImportRowKind.Refused, setting.Value, refusal);
+            // Somebody who has the permission would meet the region's lock next, so both are said.
+            var lockedOut = definition.Validate(setting.Value, context) is null ? layers.LockRefusal(definition, definition.Canonical(setting.Value)) : null;
+            return Row(ImportRowKind.Skipped, setting.Value, $"Changing it needs the {definition.Permission} permission.{(lockedOut is null ? "" : $" {lockedOut}")}");
+        }
 
         var value = definition.Canonical(setting.Value);
+        // What of the value means something here: another agency's own roles do not (roadmap 3.11, D21).
+        string? leftOut = null;
+        if (definition.Validate(setting.Value) is null)
+        {
+            var missing = definition.NamesRoles
+                ? string.Join(", ", Roles.NamedRoles.NotHere(value, context.Roles, context.AgencyId).Select(k => namesInFile.GetValueOrDefault(k, k)))
+                : "";
+            if (definition.PartUsableHere(value, context) is not { } part)
+                return Row(ImportRowKind.Skipped, value, $"It names only roles your agency has not made: {missing}.");
+            leftOut = part == value ? null : $"Left out, as your agency has made no such role: {missing}.";
+            value = part;
+        }
         // The set command measures the stored form against the column; so does the import.
         if (value.Length > ConfigurationKeys.MaxValueLength)
             return Row(ImportRowKind.Refused, value, $"{setting.Key} is longer than {ConfigurationKeys.MaxValueLength} characters.");
@@ -277,35 +384,84 @@ internal static partial class ConfigurationImportPlan
                 ? Row(ImportRowKind.Unchanged, value)
                 : Row(ImportRowKind.Skipped, value, "The agency keeps its own. Choose to change the state and time zone to import it.");
         }
+        // As the set command asks (roadmap 1.11, D27): a change of state takes the state's evidence floors with it.
+        if (definition.Key == ConfigurationKeys.AgencyState && holdsEvidence && context.State.Code != target.State.Code
+            && currentUser?.HasPermission(Permissions.EvidenceManage) != true)
+            return Row(ImportRowKind.Refused, value, EvidenceStateChange.Refusal);
         if (definition.NotApplicable(context.State) is not null)
             return Row(ImportRowKind.Skipped, value, $"Not used by an agency in {context.State.Name}.");
-        if (definition.Validate(setting.Value, context) is { } error)
+        if (definition.Validate(value, context) is { } error)
             return Row(ImportRowKind.Refused, value, error);
 
         // A move that needs a permission besides the setting's own (OrganizationScope back to AgencyWide needs admin.roles).
-        if (MissingToMove(definition, target.Effective(definition.Key), definition.Resolve(value, target.State), currentUser) is { } needed)
+        if (MissingToMove(definition, target, value, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, value, $"Changing it to this value needs the {needed} permission as well.");
 
+        // The agency's lock over its roles and people (roadmap 3.11, D20), where the file says and the setting can have one.
+        var fileLock = SettingLayerRules.AgencyMayLock(definition) ? setting.Locked : null;
+        var wasLocked = current is not null && target.Row(definition)?.Locked == true;
+
+        // A value the region's lock would keep out of use is not written (roadmap 3.11, D17); one stricter than its limit is (D8).
+        if (layers.LockRefusal(definition, value) is { } locked)
+            return current is not null && SameStored(definition, current, value)
+                ? Row(ImportRowKind.Unchanged, value, $"{locked} Your agency has this value already; it is kept and not used."
+                    + (fileLock is null || fileLock == wasLocked ? "" : wasLocked ? " Your agency's lock on it is kept too." : " The file's lock on it is not imported."))
+                : Row(ImportRowKind.Skipped, value, current is null ? $"{locked} It is not imported."
+                    : layers.OwnIsLockedOut(definition) ? $"{locked} It is not imported; the value your agency has is kept and not used, as now."
+                    : $"{locked} It is not imported; your agency keeps the value it has.");
+
+        // What the import loosens of these waits, as it does when it is saved by hand (roadmap 1.11, D27).
+        if (delayed.TryGetValue(definition.Key, out var move))
+            return SettingWaits.Refusal(definition, move) is { } tooLong
+                ? Row(ImportRowKind.Refused, value, tooLong)
+                : Row(!move.ChangesAnything ? ImportRowKind.Unchanged : current is null ? ImportRowKind.Add : ImportRowKind.Change, value, WaitReason(move));
+
+        var note = string.Join(' ', new[]
+        {
+            leftOut,
+            fileLock is null || fileLock == wasLocked ? null
+            : fileLock == true ? "It is locked too, so a role or a person can't have their own."
+            : "Its lock is lifted, so a role or a person may have their own.",
+        }.OfType<string>()) is { Length: > 0 } said ? said : null;
         if (current is null)
-            return Row(ImportRowKind.Add, value);
-        return SameStored(definition, current, value)
-            ? Row(ImportRowKind.Unchanged, value)
-            : Row(ImportRowKind.Change, value);
+            return Row(ImportRowKind.Add, value, note) with { Locked = fileLock };
+        return SameStored(definition, current, value) && (fileLock is null || fileLock == wasLocked)
+            ? Row(ImportRowKind.Unchanged, value, note)
+            : Row(ImportRowKind.Change, value, note) with { Locked = fileLock };
     }
 
-    private static ImportRow? PlanAbsent(StoredSetting stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser)
-    {
-        var definition = SettingsCatalog.Find(stored.Key);
-        ImportRow Row(ImportRowKind kind, string? reason = null) =>
-            new(ConfigurationSections.Settings, stored.Key, definition?.Title, kind, stored.Value, null, reason);
+    /// <summary>What a change does to a setting whose loosening waits (roadmap 1.11, D27), or null when it takes effect at once.</summary>
+    private static string? WaitReason(SettingWaits.Move move) =>
+        move.Waiting is { } waiting
+            ? move.StartsAWait
+                ? $"What it loosens takes effect {SettingWaits.Wait.Days} days after the import; what it tightens, at once."
+                : $"A change to this value waits already and takes effect on {waiting.TakesEffectAtUtc:yyyy-MM-dd} (UTC)."
+            : move.WithdrawsAWait ? "It also withdraws the change that waits." : null;
 
-        if (definition is null)
-            return Row(ImportRowKind.Skipped, "Not a setting; left as it is. Delete it on the settings page.");
+    private static ImportRow? PlanAbsent(
+        StoredSetting stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser,
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed) =>
+        SettingsCatalog.Find(stored.Key) is { } definition
+            ? PlanAbsent(definition, stored.Value, target, context, currentUser, delayed)
+            : new ImportRow(ConfigurationSections.Settings, stored.Key, null, ImportRowKind.Skipped, stored.Value, null,
+                "Not a setting; left as it is. Delete it on the settings page.");
+
+    /// <param name="stored">The agency's own value; null for one at its default whose change waits.</param>
+    private static ImportRow? PlanAbsent(
+        SettingDefinition definition, string? stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser,
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed)
+    {
+        ImportRow Row(ImportRowKind kind, string? reason = null) =>
+            new(ConfigurationSections.Settings, definition.Key, definition.Title, kind, stored, null, reason);
+
         // Written by the application; an export never holds it, so its absence means nothing.
         if (definition.Scope == SettingScope.System)
             return null;
         // An audit setting is never exported either (roadmap 1.4, D20), and never reset by an import.
         if (definition.Scope == SettingScope.Audit)
+            return null;
+        // Nor is one the agency may not hold (roadmap 3.11, D4); its row, if there is one, is not read either.
+        if (!SettingLayerRules.HeldByAgency(definition))
             return null;
         // Never in an export, so its absence means nothing: kept, and not worth a row.
         if (definition.IdentifiesAgency)
@@ -314,19 +470,27 @@ internal static partial class ConfigurationImportPlan
             return Row(ImportRowKind.Skipped, "A required setting the file does not hold; kept.");
 
         if (!MayChange(definition, currentUser))
-            return KeptWithoutPermission(definition, stored.Value, target, context) is { } refusal
+            return KeptWithoutPermission(definition, stored, target, context) is { } refusal
                 ? Row(ImportRowKind.Refused, refusal)
                 : Row(ImportRowKind.Skipped, $"Changing it needs the {definition.Permission} permission.");
 
-        if (MissingToMove(definition, target.Effective(definition.Key), definition.Resolve(null, target.State), currentUser) is { } needed)
+        if (MissingToMove(definition, target, null, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, $"Resetting it to its default needs the {needed} permission as well.");
 
-        return Row(ImportRowKind.ResetToDefault);
+        return delayed.TryGetValue(definition.Key, out var move)
+            ? Row(move.ChangesAnything ? ImportRowKind.ResetToDefault : ImportRowKind.Unchanged, WaitReason(move))
+            : Row(ImportRowKind.ResetToDefault, stored is not null && SettingLayerRules.AgencyMayLock(definition) && target.Row(definition)?.Locked == true
+                ? "Its lock is removed with it." : null);
     }
 
-    /// <summary>The permission besides the setting's own a move of its value needs and the importer lacks; null when none.</summary>
-    private static string? MissingToMove(SettingDefinition definition, string? from, string? to, ICurrentUserContext? currentUser) =>
-        definition.PermissionToMove(from, to) is { } permission && currentUser?.HasPermission(permission) != true ? permission : null;
+    /// <summary>
+    /// The permission besides the setting's own that storing <paramref name="value"/> (null: none) needs and the importer
+    /// lacks; null when none. The value in use is asked for only where it decides: this reader answers no shortcut.
+    /// </summary>
+    private static string? MissingToMove(SettingDefinition definition, AgencySettings target, string? value, ICurrentUserContext? currentUser) =>
+        definition.AlsoNeedsToChange is not null
+        && definition.PermissionToMove(target.Effective(definition.Key), definition.Resolve(value, target.State)) is { } permission
+        && currentUser?.HasPermission(permission) != true ? permission : null;
 
     /// <summary>
     /// A value the importer may not change is kept, so when the import changes the state it must still meet the new
@@ -338,12 +502,12 @@ internal static partial class ConfigurationImportPlan
             ? $"{error} It is kept, because changing it needs the {definition.Permission} permission; change or reset it first."
             : null;
 
-    /// <summary>The stored value already is the incoming one: the same text, or for a list the same codes in any order.</summary>
+    /// <summary>The stored value already is the incoming one: the same text, or for a list whose order is not the point the same codes in any order.</summary>
     private static bool SameStored(SettingDefinition definition, string current, string value)
     {
         if (string.Equals(current, value, StringComparison.Ordinal))
             return true;
-        if (definition.Kind != SettingKind.ChoiceList)
+        if (definition.Kind != SettingKind.ChoiceList || definition.Ordered)
             return false;
         static HashSet<string> Codes(string v) => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
         return Codes(definition.Canonical(current)).SetEquals(Codes(value));

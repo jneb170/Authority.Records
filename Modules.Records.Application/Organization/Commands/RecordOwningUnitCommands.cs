@@ -12,11 +12,12 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Organization.Commands;
 
 /// <summary>
-/// Moves an incident, arrest or citation of the active agency to another of its active units (roadmap 1.3).
-/// <paramref name="RecordType"/> is an <see cref="InvolvementOwnerTypes"/> value. The request needs <c>records.route</c>
+/// Moves an incident, arrest, citation or field contact (roadmap 1.17, A13) of the active agency to another of its active units
+/// (roadmap 1.3). <paramref name="RecordType"/> is a <see cref="RestrictableRecordTypes"/> value. The request needs <c>records.route</c>
 /// (D38: a move changes who sees and supervises the record under unit and division scope), held at a scope that covers both
 /// the record and the new unit; the handler also needs the record type's own write permission (<c>incident.write</c>,
-/// <c>arrest.write</c> or <c>citation.write</c>) at a scope that covers the record, as one attribute cannot name three.
+/// <c>arrest.write</c>, <c>citation.write</c> or <c>fieldcontact.write</c>) at a scope that covers the record, as one attribute
+/// cannot name four.
 /// Refused while another user has the record open. Audited.
 /// </summary>
 [RequiresPermission(Permissions.RecordsRoute)]
@@ -34,8 +35,7 @@ public sealed class SetRecordOwningUnitValidator : AbstractValidator<SetRecordOw
 {
     public SetRecordOwningUnitValidator()
     {
-        RuleFor(c => c.RecordType).Must(InvolvementOwnerTypes.IsSupported)
-            .WithMessage("Choose an incident, an arrest or a citation.");
+        RuleFor(c => c.RecordType).Must(t => RestrictableRecordTypes.All.Contains(t)).WithMessage(RestrictableRecordTypes.ChooseOne);
         RuleFor(c => c.RecordId).NotEmpty();
         RuleFor(c => c.UnitId).NotEmpty().WithMessage("Choose a unit.");
     }
@@ -53,9 +53,11 @@ public sealed class SetRecordOwningUnitHandler(
         var agencyId = OrgUnitRules.RequireAgency(tenant);
         var write = request.RecordType switch
         {
-            InvolvementOwnerTypes.Incident => Permissions.IncidentWrite,
-            InvolvementOwnerTypes.Arrest => Permissions.ArrestWrite,
-            _ => Permissions.CitationWrite,
+            RestrictableRecordTypes.Incident => Permissions.IncidentWrite,
+            RestrictableRecordTypes.Arrest => Permissions.ArrestWrite,
+            RestrictableRecordTypes.Citation => Permissions.CitationWrite,
+            RestrictableRecordTypes.FieldContact => Permissions.FieldContactWrite,
+            _ => throw new InvalidOperationException($"No write permission for {request.RecordType}."),
         };
         if (!currentUser.HasPermission(write))
             throw PermissionRefusal.For(modules, agencyId, write, $"You need {write} to move this record to another unit.");
@@ -70,15 +72,17 @@ public sealed class SetRecordOwningUnitHandler(
         var access = db.Access;
         IUnitOwned? record = request.RecordType switch
         {
-            InvolvementOwnerTypes.Incident => await db.Incidents.WhereVisibleTo(access)
+            RestrictableRecordTypes.Incident => await db.Incidents.WhereVisibleTo(access)
                 .FirstOrDefaultAsync(r => r.Id == request.RecordId, cancellationToken),
-            InvolvementOwnerTypes.Arrest => await db.Arrests.WhereVisibleTo(access)
+            RestrictableRecordTypes.Arrest => await db.Arrests.WhereVisibleTo(access)
                 .FirstOrDefaultAsync(r => r.Id == request.RecordId, cancellationToken),
-            _ => await db.Citations.WhereVisibleTo(access)
+            RestrictableRecordTypes.Citation => await db.Citations.WhereVisibleTo(access)
+                .FirstOrDefaultAsync(r => r.Id == request.RecordId, cancellationToken),
+            _ => await db.FieldContacts.WhereVisibleTo(access)
                 .FirstOrDefaultAsync(r => r.Id == request.RecordId, cancellationToken),
         };
         if (record is null)
-            throw new InvalidOperationException($"{request.RecordType} record not found.");
+            throw new InvalidOperationException($"{RestrictableRecordTypes.Title(request.RecordType)} record not found.");
 
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, agencyId, cancellationToken);
         var previousUnit = record.OwningUnitId is { } previousId && previousId != unit.Id

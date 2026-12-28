@@ -48,9 +48,9 @@ public sealed class SaveCitationPageHandlerTests
         var userId = Guid.NewGuid();
         var defendantNameId = Guid.NewGuid();
         // What the page's pickers offer (1.25 slice C): the agency's picklist items and the jurisdiction's records.
-        var location = new Location(jurisdictionId, "Main St", "Springfield", "100");
+        var location = new LocationFactory().Create(jurisdictionId, "Main St", "Springfield", "100");
         var locationId = location.Id;
-        var courtLocation = new Location(jurisdictionId, "Court St", "Springfield", "1");
+        var courtLocation = new LocationFactory().Create(jurisdictionId, "Court St", "Springfield", "1");
         var court = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.Court, "MC", "Municipal Court", sortOrder: 1);
         var plateState = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.State, "TX", "Texas", sortOrder: 1);
         var violationSource = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.ViolationSourceType, "ST", "State Statute", sortOrder: 1);

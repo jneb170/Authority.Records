@@ -14,6 +14,7 @@ export interface ReadinessTargets {
   Description: string[];
   Narrative: string[];
   Charge: string[];
+  FamilyViolence: string[];
 }
 
 /** What each requirement code (IncidentReportRequirements) is called, as a phrase after "add". */
@@ -23,6 +24,7 @@ export const readinessLabels: Record<string, string> = {
   Description: 'a description',
   Narrative: 'a narrative',
   Charge: 'an offense',
+  FamilyViolence: 'the family violence section',
 };
 
 export const ReadinessPanel = forwardRef<

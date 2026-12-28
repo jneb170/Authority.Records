@@ -4,9 +4,11 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -82,6 +84,10 @@ public sealed record ReleaseClerkSpanDto(int Start, int Length, string ReasonCod
 /// or a confirmation not made): it counts as undecided and is undecided again on the next save.
 /// </param>
 /// <param name="PrintedCitation">For a withheld element, the citation the copy prints, as stored with the decision.</param>
+/// <param name="ProtectionPending">
+/// The law withholds the element and the copy's decision does not say so yet (undecided, or withheld under another reason): the next
+/// save of it records that, and the issue refuses until then.
+/// </param>
 public sealed record ReleaseCopyElementDto(
     string Key,
     string Label,
@@ -100,7 +106,8 @@ public sealed record ReleaseCopyElementDto(
     IReadOnlyList<ReleaseClerkSpanDto> ClerkSpans,
     IReadOnlyList<ReleaseMandatorySpanDto> MandatorySpans,
     bool ChangedSinceDecided,
-    string? PrintedCitation = null);
+    string? PrintedCitation = null,
+    bool ProtectionPending = false);
 
 public sealed record ReleaseCopySectionDto(string Title, IReadOnlyList<ReleaseCopyElementDto> Elements);
 
@@ -111,12 +118,13 @@ public sealed record ReleaseRequiredConfirmationDto(string Key, string Label, bo
 /// <summary>A law a victim's pseudonym may rest on in the agency's state (D13), for the workbench's "Record a pseudonym".</summary>
 public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 
-/// <param name="Refusal">Why no copy of this incident can be issued (<c>release.juvenile</c>), or null.</param>
+/// <param name="Refusal">Why no copy of this incident can be issued (one of <see cref="ReleaseRefusals"/>), or null.</param>
 /// <param name="Undecided">How many elements still wait for a decision; issue needs none.</param>
 /// <param name="Warnings">Notes for the clerk, such as Texas's 552.108(c-1) where a person on the report is deceased.</param>
 /// <param name="ProtectedReasonCode">
 /// The code everything withheld for a protected person carries in the agency's state: the copy does not list those items,
-/// it prints <paramref name="ProtectedLine"/> once instead (D17).
+/// it prints <paramref name="ProtectedLine"/> once instead (D17). While the agency prints an order of nondisclosure's items on
+/// that line too (3.3 D26), they carry it here as well.
 /// </param>
 /// <param name="ProtectedLine">The one line the copy prints when anything was withheld for a protected person.</param>
 /// <param name="PseudonymBases">The laws a pseudonym may rest on in the agency's state (Texas: CCP ch. 58's subchapters).</param>
@@ -124,6 +132,24 @@ public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 /// The agency's state has a ruling step (Texas: an Attorney General decision, Gov't Code 552.301): only then does
 /// withholding under a reason that <c>needsRuling</c> call for one (D8).
 /// </param>
+/// <param name="AttachmentCount">
+/// How many files the incident holds that the preparer may see listed (roadmap 1.8, D28): a withheld one counts, a removed one
+/// does not. None of them is ever in a copy; when there are any, <paramref name="Warnings"/> says so (unless the copy is
+/// refused, <paramref name="Refusal"/>, which already says to answer without it). Null when the preparer
+/// may not list the incident's files (no <c>records.read</c>, or an incident they may not access), so nothing is said of
+/// how many it holds.
+/// </param>
+/// <param name="RefusalText">What <paramref name="Refusal"/> means, for the preparer.</param>
+/// <param name="WithholdsUnseen">
+/// The law withholds something that the preparer cannot open, so no element is of it: the copy prints
+/// <paramref name="ProtectedLine"/> all the same, and <paramref name="Warnings"/> says so.
+/// </param>
+/// <param name="RecordsCheckState">
+/// For a report Records has not checked as it stands, while the agency has Records check approved reports (post-MVP item
+/// 14): <c>Due</c> ("Not yet checked by Records") or <c>WithOfficer</c> (sent back for a correction). Null otherwise. It is
+/// for the page that prepares the copy only: nothing waits for the check, and the copy itself never carries it.
+/// </param>
+/// <param name="RecordsSentBackAtUtc">When Records sent the report back, for one that is with the officer.</param>
 public sealed record ReleaseCopyDto(
     Guid Id,
     Guid RequestId,
@@ -148,7 +174,12 @@ public sealed record ReleaseCopyDto(
     string ProtectedReasonCode = "",
     string ProtectedLine = "",
     IReadOnlyList<ReleasePseudonymBasisDto>? PseudonymBases = null,
-    bool HasRulingStep = false) : IAuditSubjects
+    bool HasRulingStep = false,
+    int? AttachmentCount = null,
+    string? RefusalText = null,
+    bool WithholdsUnseen = false,
+    string? RecordsCheckState = null,
+    DateTime? RecordsSentBackAtUtc = null) : IAuditSubjects
 {
     /// <summary>The workbench shows the incident's content: the audit names it beside the copy.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, IncidentId)];
@@ -218,6 +249,20 @@ internal static class CopyRules
 {
     public const string NotFound = "Copy record not found.";
 
+    /// <summary>
+    /// The workbench's notice of the incident's files (roadmap 1.8, D28), from how many the preparer may see listed: none when
+    /// it has none, and a notice that they may not see them when they may not list them at all, so the files a request covers
+    /// are never forgotten because the copy cannot carry them.
+    /// </summary>
+    public static string? AttachmentNotice(int? count) => count switch
+    {
+        null => "Files attached to this incident are never in a release copy, and you may not see whether it has any. Ask someone " +
+                "who can: a request that covers them is answered outside this copy.",
+        0 => null,
+        1 => "This incident has 1 attachment; it is not in the copy. A request that covers it is answered outside this copy.",
+        _ => $"This incident has {count} attachments; they are not in the copy. A request that covers them is answered outside this copy.",
+    };
+
     /// <summary>A copy is the incident's content: every read and write of one needs <c>incident.read</c> (D23).</summary>
     public static void RequireIncidentRead(ICurrentUserContext currentUser)
     {
@@ -233,8 +278,51 @@ internal static class CopyRules
         return db.ReleaseCopies.WhereVisibleTo(access).Where(c => incidents.Contains(c.RecordId));
     }
 
+    /// <summary>One of them, but not an issued one that tells of a sealed arrest (<see cref="ClosedBySealsAsync"/>).</summary>
     public static async Task<ReleaseCopy> FindAsync(IApplicationDbContext db, Guid id, CancellationToken cancellationToken) =>
-        await Visible(db).FirstOrDefaultAsync(c => c.Id == id, cancellationToken) ?? throw new InvalidOperationException(NotFound);
+        await Visible(db).FirstOrDefaultAsync(c => c.Id == id, cancellationToken) is { } copy && !await IsClosedBySealAsync(db, id, cancellationToken)
+            ? copy
+            : throw new InvalidOperationException(NotFound);
+
+    /// <summary>
+    /// Of <paramref name="copies"/>, the issued ones that tell of a report or an arrest whose seal is closed to the caller (roadmap 1.20; 3.3
+    /// D25): whoever issued it decided on the arrest, printed or withheld, and it was sealed since. To them such a copy is one that does not
+    /// exist; the custodian of records still has it. An arrest that the issuer could not open left no decision and is not named on the copy, which
+    /// says only that something was withheld: such a copy stays. A draft is not among them either: it shows the report as the caller sees it now,
+    /// with no word of a sealed arrest, and none can be issued of a report that has one (D26).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> ClosedBySealsAsync(
+        IApplicationDbContext db, IQueryable<ReleaseCopy> copies, CancellationToken cancellationToken)
+    {
+        var issued = copies.AsNoTracking().Where(c => c.Status == ReleaseCopies.Issued);
+        var reports = await issued.Select(c => new { c.Id, c.RecordId }).ToListAsync(cancellationToken);
+        if (reports.Count == 0)
+            return new HashSet<Guid>();
+        // The keys are read and taken apart here: how a database writes an id as text is its own.
+        var arrests = await issued
+            .SelectMany(c => c.Decisions.Where(d => d.ElementKey.StartsWith(ArrestKeyPrefix)), (c, d) => new { c.Id, d.ElementKey })
+            .ToListAsync(cancellationToken);
+        var told = arrests.Select(d => (CopyId: d.Id, RecordId: ArrestOf(d.ElementKey)))
+            .Concat(reports.Select(r => (CopyId: r.Id, RecordId: (Guid?)r.RecordId)))
+            .Distinct().ToList();
+        var records = told.Select(t => t.RecordId).OfType<Guid>().Distinct().ToList();
+        var closed = await db.RestrictedRecords.SealsClosedTo(db.Access).Where(id => records.Contains(id)).ToHashSetAsync(cancellationToken);
+        return told.Where(t => t.RecordId is { } id && closed.Contains(id)).Select(t => t.CopyId).ToHashSet();
+    }
+
+    /// <summary><see cref="ClosedBySealsAsync"/>, of one copy.</summary>
+    public static async Task<bool> IsClosedBySealAsync(IApplicationDbContext db, Guid id, CancellationToken cancellationToken) =>
+        (await ClosedBySealsAsync(db, Visible(db).Where(c => c.Id == id), cancellationToken)).Count > 0;
+
+    private const string ArrestKeyPrefix = "arrest.";
+
+    /// <summary>The arrest an arrest's element is about: its key is <c>arrest.{id}</c> and what of the arrest it is.</summary>
+    private static Guid? ArrestOf(string key)
+    {
+        var id = key.AsSpan(ArrestKeyPrefix.Length);
+        var end = id.IndexOf('.');
+        return Guid.TryParse(end < 0 ? id : id[..end], out var arrest) ? arrest : null;
+    }
 
     /// <summary>A closed request's copies are not changed until it is reopened with a reason (D7).</summary>
     public static async Task EnsureRequestOpenAsync(IApplicationDbContext db, ReleaseCopy copy, CancellationToken cancellationToken)
@@ -249,11 +337,12 @@ internal static class CopyRules
     /// <summary>
     /// The age confirmations the caller sees and may make: a person on the report's only with <c>records.read</c>, a
     /// linked arrest's or citation's only with that record type's read permission and while its module is on, so nobody
-    /// attests to the age of a person they cannot see (D22). Without it the copy still needs the confirmation (issue
+    /// attests to the age of a person they cannot see (D22); one on a linked record that is sealed or under an order of nondisclosure only
+    /// when the caller may see such records (3.3 D25). Without it the copy still needs the confirmation (issue
     /// checks it), but the caller is told only that a person they cannot read needs one, never which.
     /// </summary>
     public static IReadOnlyList<ReleaseAgeConfirmation> ConfirmationsShown(ReleaseBuild build, ICurrentUserContext currentUser) =>
-        build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is null
+        build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is null && !c.IsHidden
                 && (!c.Key.StartsWith("person.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
                 // A person listed on a linked arrest or citation: that record's reader who can also read people.
                 && (!c.Key.Contains(".involvement.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
@@ -291,9 +380,7 @@ internal static class CopyRules
     public static void EnsureReleasable(ReleaseBuild build)
     {
         if (build.Refusal is { } code)
-            throw new DomainException(code,
-                "This report concerns a juvenile in an offender role, arrested or cited (a deleted arrest or citation counts), " +
-                "and cannot be released to the public.");
+            throw new DomainException(code, ReleaseRefusals.Message(code));
     }
 }
 
@@ -323,6 +410,8 @@ public sealed class CreateReleaseCopyHandler(
             var from = await CopyRules.Visible(db).AsNoTracking()
                 .FirstOrDefaultAsync(c => c.Id == fromId && c.RecordId == request.IncidentId && c.Status == ReleaseCopies.Issued, cancellationToken)
                 ?? throw new InvalidOperationException(CopyRules.NotFound);
+            if (await CopyRules.IsClosedBySealAsync(db, from.Id, cancellationToken))
+                throw new InvalidOperationException(CopyRules.NotFound);
             initial = from.Decisions
                 .Select(d => (d.ElementKey, ReleaseReasons.Find(state, d.ReasonCode), d.Fingerprint, d.IsIncluded))
                 .ToList();
@@ -417,18 +506,23 @@ public sealed class DiscardReleaseCopyHandler(IApplicationDbContext db, ITenantP
 }
 
 public sealed class GetReleaseCopyHandler(
-    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users, IncidentReleaseBuilder builder)
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users, IncidentReleaseBuilder builder,
+    TimeProvider? clock = null)
     : IRequestHandler<GetReleaseCopyQuery, ReleaseCopyDto?>
 {
     private static readonly string[] SectionOrder =
         [IncidentReleaseBuilder.OffenseReport, IncidentReleaseBuilder.Persons, IncidentReleaseBuilder.Arrests, IncidentReleaseBuilder.Narratives];
+
+    /// <summary>For a preparer who cannot open an arrest that an order withholds: what the copy will say, and nothing of what it is (3.3 D25).</summary>
+    public const string UnseenNotice =
+        "The law protects something on this report that you cannot open. It is withheld, and the copy says that information confidential by law was withheld.";
 
     public async Task<ReleaseCopyDto?> Handle(GetReleaseCopyQuery request, CancellationToken cancellationToken)
     {
         var agencyId = RequestRules.RequireAgency(tenant);
         CopyRules.RequireIncidentRead(currentUser);
         var copy = await CopyRules.Visible(db).AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.Id, cancellationToken);
-        if (copy is null)
+        if (copy is null || await CopyRules.IsClosedBySealAsync(db, copy.Id, cancellationToken))
             return null;
         var number = await db.ReleaseRequests.AsNoTracking().WhereVisibleTo(db.Access)
             .Where(r => r.Id == copy.RequestId).Select(r => new { r.Year, r.Number }).FirstOrDefaultAsync(cancellationToken);
@@ -436,9 +530,19 @@ public sealed class GetReleaseCopyHandler(
             return null;
 
         var build = await builder.BuildAsync(copy.RecordId, cancellationToken);
-        var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
-        var decisions = copy.Decisions.ToDictionary(d => d.ElementKey);
-        var elements = build.For(copy.Kind);
+        var settings = await ReleaseSettings.ReadAsync(db, agencyId, cancellationToken);
+        var state = settings.State;
+        // An order of nondisclosure's reason is shown as the one the copy prints (3.3 D26), and named only to a preparer who can open
+        // the records under such an order (D25); to anybody else it is a protected person's.
+        var orderCode = ReleaseReasons.NondisclosureFor(state).Code;
+        var namesOrders = build.NamesOrders;
+        ReleaseReason Printed(string code) =>
+            ReleaseCopyReport.PrintedReason(state, code, namesOrders ? settings.NondisclosureCitation : NondisclosureReleaseCitations.Shared);
+        string? LabelOf(string? code, string? label) => code == orderCode && !namesOrders ? Printed(code).Label : label;
+        var elements = build.For(copy);
+        var factsOf = elements.ToDictionary(e => e.Key, e => e.Facts);
+        var decisions = copy.Decisions.Where(d => !factsOf.TryGetValue(d.ElementKey, out var f) || !ReleaseCopy.WithholdingLapsed(d, f, state))
+            .ToDictionary(d => d.ElementKey);
 
         // Victim pseudonyms (roadmap 1.27): what a preparer who may not see a victim's details is shown (WorkbenchScreen).
         var workbench = await WorkbenchScreen.LoadAsync(db, currentUser, build, elements, cancellationToken);
@@ -451,12 +555,16 @@ public sealed class GetReleaseCopyHandler(
                 e.Key, e.Label,
                 e.Protection is ReleaseProtection.Withheld or ReleaseProtection.Unreadable ? null : workbench.Shown(e),
                 e.IsFreeText, e.IsBasic, e.Protection.ToString(), e.ProtectionNote, e.ConfirmationKey, copy.IsConfirmed(facts),
-                decision?.Decision, decision?.ReasonCode, decision?.ReasonLabel, decision?.Note, decision?.Reviewed ?? false,
+                decision?.Decision, decision?.ReasonCode == orderCode ? Printed(orderCode).Code : decision?.ReasonCode,
+                LabelOf(decision?.ReasonCode, decision?.ReasonLabel), decision?.Note, decision?.Reviewed ?? false,
                 decision?.ClerkSpans().Select(s => new ReleaseClerkSpanDto(s.Start, s.Length, s.ReasonCode)).ToList() ?? [],
-                e.MandatorySpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, s.ReasonCode, s.Replacement,
-                    ReleaseCopyReport.Cite(state, s.ReasonCode), ReleaseReasons.Find(state, s.ReasonCode)?.Label)).ToList(),
+                e.MandatorySpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, Printed(s.ReasonCode).Code, s.Replacement,
+                    Printed(s.ReasonCode).PrintedCitation, LabelOf(s.ReasonCode, ReleaseReasons.Find(state, s.ReasonCode)?.Label))).ToList(),
                 decision is not null && copy.InclusionLapsed(decision, facts),
-                decision is { IsIncluded: false } ? decision.PrintedCitation : null);
+                decision is not { IsIncluded: false } ? null
+                    : decision.ReasonCode == orderCode ? Printed(orderCode).PrintedCitation : decision.PrintedCitation,
+                e.Protection == ReleaseProtection.Withheld
+                    && decision?.ReasonCode != ReleaseReasons.SystemFor(state, e.WithheldUnder).Code);
         }
 
         var sections = elements.GroupBy(e => e.Section)
@@ -469,10 +577,20 @@ public sealed class GetReleaseCopyHandler(
             warnings.Add("A person on this report is deceased: the exception in Gov't Code 552.108(a)(2) does not apply to information " +
                          "that describes or depicts a deceased or incapacitated person other than a peace officer (552.108(c-1)).");
 
+        if (build.WithholdsUnseen)
+            warnings.Add(UnseenNotice);
+
+        // Roadmap 1.8, D28: a copy never carries an attachment (images need face, plate and screen redaction that 1.19 does not
+        // have), yet a request may cover the files, so the preparer is told how many there are of those they may see.
+        // A report that cannot be released at all (a juvenile offender, say) already tells the preparer to answer without a copy.
+        var attachmentCount = await AttachmentIndex.CountVisibleAsync(db, currentUser, AttachmentOwnerTypes.Incident, build.IncidentId, cancellationToken);
+        if (build.Refusal is null && CopyRules.AttachmentNotice(attachmentCount) is { } attachmentNotice)
+            warnings.Add(attachmentNotice);
+
         var shown = CopyRules.ConfirmationsShown(build, currentUser);
         var confirmations = shown.Select(c => new ReleaseRequiredConfirmationDto(
             c.Key, c.Label, copy.Confirmations.Any(x => x.Kind == ReleaseCopies.AgeConfirmation && x.Key == c.Key))).ToList();
-        var switchedOff = build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is not null).ToList();
+        var switchedOff = build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is not null && !c.IsHidden).ToList();
         if (shown.Count + switchedOff.Count < build.RequiredAgeConfirmations.Count)
             confirmations.Add(new ReleaseRequiredConfirmationDto("unreadable", "A person you cannot read about", false));
         foreach (var module in switchedOff.Select(c => c.SwitchedOffModule!).DistinctBy(m => m.Key))
@@ -481,6 +599,13 @@ public sealed class GetReleaseCopyHandler(
                 "which can be done once it is switched on again.", false));
         // Names only, never the e-mail address a user with no name set would fall back to.
         var preparers = await users.GetNamesInJurisdictionAsync(copy.Preparers.Select(p => p.UserId), tenant.GetJurisdictionId(), cancellationToken);
+
+        // Records' check after approval (post-MVP item 14): a plain mark for the preparer, never part of the copy, and
+        // only while the copy is a draft: an issued or discarded copy tells nothing of where the report stands now.
+        var recordsCheck = copy.Status == ReleaseCopies.Draft
+            ? (await RecordsCheckMarks.ForAsync(db, agencyId, [copy.RecordId], clock ?? TimeProvider.System, cancellationToken))
+                .GetValueOrDefault(copy.RecordId)
+            : default;
 
         return new ReleaseCopyDto(
             copy.Id, copy.RequestId, ReleaseRequests.FormatNumber(number.Year, number.Number), copy.Sequence, copy.Kind, copy.Status,
@@ -493,7 +618,12 @@ public sealed class GetReleaseCopyHandler(
             copy.CreatedAtUtc, copy.IssuedAtUtc, copy.DiscardedAtUtc, copy.ContentVersion.ToString(),
             ReleaseReasons.ProtectedFor(state).Code, ReleaseCopyReport.ProtectedLine(state),
             VictimPseudonyms.For(state).Select(b => new ReleasePseudonymBasisDto(b, VictimPseudonyms.Label(b))).ToList(),
-            state.HasPublicInformationAct);
+            state.HasPublicInformationAct,
+            attachmentCount,
+            build.Refusal is { } refusal ? ReleaseRefusals.Message(refusal) : null,
+            build.WithholdsUnseen,
+            recordsCheck?.State,
+            recordsCheck?.SentBackAtUtc);
     }
 
 }
@@ -503,9 +633,10 @@ public sealed class GetReleaseCopyHandler(
 /// victim's details with them masked character for character (<see cref="ScreenSubstitution.Masked"/>), so every span in
 /// free text stays an offset into the record's text, and another person's copy of the victim's address or phone is masked
 /// as their row on the report is withheld; the incident's own location is kept, as on every screen (the owner's ruling of
-/// 7 December 2026). A narrative is masked under every record it is on, as its own screen is. The copy itself is built,
-/// fingerprinted and issued from the record, whoever prepares it, so a preparer may not include what they were shown
-/// masked unless the copy withholds it (<see cref="IncludesMasked"/>).
+/// 7 December 2026), unless it is words somebody typed about a place with no street (roadmap 1.12), which can name the
+/// victim. A narrative is masked under every record it is on, as its own screen is. The copy itself is built, fingerprinted
+/// and issued from the record, whoever prepares it, so a preparer may not include what they were shown masked unless the
+/// copy withholds it (<see cref="IncludesMasked"/>).
 /// </summary>
 internal sealed class WorkbenchScreen
 {
@@ -532,7 +663,9 @@ internal sealed class WorkbenchScreen
 
     /// <summary>The element's value as this preparer is shown it (a holder's view of a victim's details is audited).</summary>
     public string? Shown(ReleaseElement e) =>
-        _screens.IsEmpty || e.Key == "incident.location" ? e.Value : ScreenFor(e).Masked(e.Value);
+        _screens.IsEmpty || IsStreetOfIncident(e) ? e.Value : ScreenFor(e).Masked(e.Value);
+
+    private static bool IsStreetOfIncident(ReleaseElement e) => e is { Key: "incident.location", IsFreeText: false } or { IsIncidentStreet: true };
 
     /// <summary>
     /// Including the element, withholding <paramref name="clerkSpans"/> as well, would put on the copy something this
@@ -541,7 +674,7 @@ internal sealed class WorkbenchScreen
     /// </summary>
     public bool IncludesMasked(ReleaseElement e, IReadOnlyCollection<(int Start, int Length)> clerkSpans)
     {
-        if (_screens.IsEmpty || e.Key == "incident.location" || e.Value is null)
+        if (_screens.IsEmpty || IsStreetOfIncident(e) || e.Value is null)
             return false;
         var screen = ScreenFor(e);
         if (screen.SeesTrueName)
@@ -551,7 +684,8 @@ internal sealed class WorkbenchScreen
             return false;
         if (!e.IsFreeText)
             return true;
-        var withheld = e.MandatorySpans.Select(s => (s.Start, s.Length)).Concat(clerkSpans).ToList();
+        // Somebody else's name counts as printed: whether the copy gives it can still change, by an arrest this preparer cannot read too.
+        var withheld = e.AlwaysWithheld.Select(s => (s.Start, s.Length)).Concat(clerkSpans).ToList();
         for (var i = 0; i < masked.Length; i++)
             if (masked[i] == PseudonymText.MaskCharacter && e.Value[i] != PseudonymText.MaskCharacter
                 && !withheld.Any(s => i >= s.Start && i < s.Start + s.Length))

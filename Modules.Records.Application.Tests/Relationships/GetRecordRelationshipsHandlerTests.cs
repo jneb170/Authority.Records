@@ -544,6 +544,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<Charge> Charges => throw new NotImplementedException();
         public DbSet<Name> Names => throw new NotImplementedException();
         public DbSet<Location> Locations => throw new NotImplementedException();
+        public DbSet<LocationPlaceName> LocationPlaceNames => throw new NotImplementedException();
+        public DbSet<PremiseNote> PremiseNotes => throw new NotImplementedException();
         public DbSet<Mugshot> Mugshots => throw new NotImplementedException();
         public DbSet<MugshotLink> MugshotLinks => throw new NotImplementedException();
         public DbSet<Attachment> Attachments => throw new NotImplementedException();
@@ -554,6 +556,9 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<IncidentArrestLink> IncidentArrestLinks => throw new NotImplementedException();
         public DbSet<IncidentCitationLink> IncidentCitationLinks => throw new NotImplementedException();
         public DbSet<ArrestChargeLink> ArrestChargeLinks => throw new NotImplementedException();
+        public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
+        public DbSet<ArrestCustody> ArrestCustodies => throw new NotImplementedException();
+        public DbSet<IncidentFamilyViolence> IncidentFamilyViolences => throw new NotImplementedException();
         public DbSet<CitationChargeLink> CitationChargeLinks => throw new NotImplementedException();
         public DbSet<IncidentChargeLink> IncidentChargeLinks => throw new NotImplementedException();
         public DbSet<Case> Cases => throw new NotImplementedException();
@@ -604,6 +609,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceItem> EvidenceItems => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventory> EvidenceInventories => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
@@ -612,10 +619,14 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<ArrestContributor> ArrestContributors => throw new NotImplementedException();
         public IQueryable<UserRecordChange> UserRecordChanges => Enumerable.Empty<UserRecordChange>().AsQueryable();
         public DbSet<PinnedRecord> PinnedRecords { get; set; } = null!;
-        public DbSet<UserHotkeyOverride> UserHotkeyOverrides { get; set; } = null!;
+        public DbSet<RecentRecord> RecentRecords { get; set; } = null!;
+        public DbSet<WorkNotice> WorkNotices { get; set; } = null!;
+        public DbSet<UserSetting> UserSettings { get; set; } = null!;
         public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
         public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklist> JurisdictionPicklists => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => throw new NotImplementedException();
         public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
         public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
@@ -625,6 +636,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
         public DbSet<NameProposedUpdate> NameProposedUpdates => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Common.JurisdictionConfiguration> JurisdictionConfigurations => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.JurisdictionSetting> JurisdictionSettings => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.AgencyRoleSetting> AgencyRoleSettings => throw new NotImplementedException();
         public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
         public DbSet<NameMerge> NameMerges => throw new NotImplementedException();
 
@@ -638,10 +651,13 @@ public sealed class GetRecordRelationshipsHandlerTests
             modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
             modelBuilder.Entity<VehicleInvolvement>().OwnsOne(x => x.Snapshot);
             modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceItem>().OwnsOne(x => x.IntakeCopy);
+            modelBuilder.Entity<CourtOrder>().OwnsOne(x => x.Lift);
 
             // Unused here, and its JSON-converted values need the production mapping.
 
             modelBuilder.Ignore<NameProposedUpdate>();
+            modelBuilder.Ignore<CourtOrderLineInvolvement>();
+            modelBuilder.Ignore<CourtOrderLineRowDecision>();
             // Victim pseudonyms (roadmap 1.27): read by the incident's screens; mapped as in AppDbContext.
             modelBuilder.Entity<VictimPseudonym>(b =>
             {

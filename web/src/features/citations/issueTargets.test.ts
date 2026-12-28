@@ -18,6 +18,7 @@ const optional = [
   'OfficerIdentifier',
   'OfficerUnit',
   'DefendantDateOfBirth',
+  'DefendantRaceOrEthnicity',
   'DriversLicense',
   'VehiclePlate',
   'DefendantSignature',

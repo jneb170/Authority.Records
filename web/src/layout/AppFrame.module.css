@@ -65,6 +65,10 @@
   margin-top: var(--space-5);
 }
 
+.navGroup + .navGroup {
+  margin-top: var(--space-2);
+}
+
 .navTitle {
   padding: 0 var(--space-2) var(--space-2);
   font-family: var(--font-label);
@@ -74,6 +78,58 @@
   text-transform: var(--label-transform);
   color: var(--color-nav-text);
   opacity: 0.85;
+}
+
+/* A group's heading folds it (NavGroupList): the whole row is the button. */
+.navGroup > .navTitle {
+  margin: 0;
+  padding: 0;
+  opacity: 1;
+}
+
+.navFold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0;
+  border-radius: var(--nav-item-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.navFold:hover {
+  background: var(--color-nav-active-bg);
+  color: var(--color-nav-active-text);
+}
+
+.navFold > svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.navFold > span:first-child {
+  flex: 1;
+}
+
+.navFold[aria-expanded='false'] > svg {
+  transform: rotate(-90deg);
+}
+
+.navPart {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  color: var(--color-nav-text);
 }
 
 .navList {
@@ -120,6 +176,23 @@
   min-width: 0;
 }
 
+/* Under the header: the page, and what stands beside it. */
+.body {
+  display: flex;
+  flex: 1;
+}
+
+/* The page's own room, which the menu and the Recent panel beside it (roadmap 5.1) take from: a screen's layout for less
+   room asks `@container page (max-width: 52rem)`, which is what a window of 64 rem leaves beside the menu, and a little
+   more, so that a page beside the open panel is laid out as in a window that narrow. */
+.page {
+  container: page / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .header {
   position: sticky;
   top: 0;
@@ -133,15 +206,71 @@
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
-.menuButton {
+.menuButton,
+.iconButton {
   display: none;
   place-items: center;
+  flex: none;
   width: var(--touch-target);
   height: var(--touch-target);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
+  color: inherit;
   cursor: pointer;
+}
+
+.iconButton {
+  display: grid;
+}
+
+/* The drawer (roadmap 1.23 D12), at 52 rem and below while open: a modal over the whole viewport, header included,
+   the navigation in a panel at the start edge, the scrim beside it. AppFrame renders it only then. */
+.drawerOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgb(0 0 0 / 0.5);
+}
+
+.drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(20rem, 100%);
+}
+
+.drawerDialog {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-top: var(--space-2);
+  background: var(--color-nav-bg);
+  color: var(--color-nav-text);
+  border-right: var(--border-width) solid var(--color-border);
+  box-shadow: var(--shadow-popover);
+  outline: none;
+}
+
+.drawerHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+/* The links scroll under the head, which keeps Close in view. */
+.drawerNav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+}
+
+.drawerHead .brand {
+  padding-bottom: 0;
 }
 
 .agency {
@@ -243,23 +372,51 @@
   outline: none;
 }
 
-/* The action slot (roadmap 1.23 D14): stuck to the bottom of the viewport, after the form in the document. Empty, it
-   takes no height. Its tenants (the lock's bar, its notices) bring their own surfaces; the slot's canvas hides what
-   scrolls beneath the gaps between them. */
-.actions {
+/* The bar (roadmap 1.23 D14): stuck to the bottom of the viewport, after the form in the document. Empty, it takes no
+   height. Its tenants (the Sections button, the lock's bar, its notices) bring their own surfaces; the bar's canvas
+   hides what scrolls beneath the gaps between them. */
+.bar {
   position: sticky;
   bottom: 0;
   z-index: 1;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-4);
   padding-block: var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
   background: var(--color-canvas);
 }
 
-.actions:empty {
+.bar:not(:has(> * > *)) {
   display: none;
+}
+
+.notice:empty,
+.sections:empty,
+.actions:empty,
+.guide:empty {
+  display: none;
+}
+
+/* At the bar's start, on the line of the lock's buttons: the same distance from the edge as their row's padding
+   (LockBanner.module.css). */
+.sections {
+  flex: none;
+  padding-bottom: calc(var(--space-3) + var(--border-width));
+}
+
+.notice,
+.guide {
+  flex-basis: 100%;
+}
+
+.actions {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 /* Over a tenant's own margin, whatever order the stylesheets load in. */
@@ -271,18 +428,6 @@
 @media (max-width: 52rem) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sidebar {
-    display: none;
-  }
-
-  .sidebarOpen {
-    display: block;
-    position: fixed;
-    inset: var(--header-height) 0 0 0;
-    z-index: 3;
-    overflow-y: auto;
   }
 
   .menuButton {
@@ -310,7 +455,28 @@
     padding: var(--space-4) var(--space-3);
   }
 
-  .actions {
+  .bar {
     padding-block: var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 40rem) {
+  /* Menu, Go to, Recent and Sign out as icons, and the agency's name in what they leave, on the narrowest phone too. */
+  .header {
+    gap: calc(var(--space-1) / 2);
+    padding-inline: var(--space-2);
+  }
+
+  .agency {
+    min-width: 0;
+  }
+
+  .agencyName {
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+
+  .sections {
+    padding-bottom: calc(var(--space-2) + var(--border-width));
   }
 }

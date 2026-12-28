@@ -17,6 +17,7 @@ export type NameAddress = Schemas['NameAddressDto'];
 export type NameEmail = Schemas['NameEmailDto'];
 export type NameEmployer = Schemas['NameEmployerDto'];
 export type NameDescriptorEntry = Schemas['NameDescriptorEntryDto'];
+export type NameOrganizationRole = Schemas['NameOrganizationRoleDto'];
 
 export type AliasRequest = Schemas['NameAliasRequest'];
 export type DateOfBirthRequest = Schemas['NameDateOfBirthRequest'];

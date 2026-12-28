@@ -8,6 +8,7 @@ import { Permissions } from '../../auth/permissions';
 import { dropTypedFromAddress, urlSearchWithout } from '../../components/typedSearch';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { openList } from '../../lists/listSettings';
 import { ValidationWorklistScreen } from './ValidationWorklistScreen';
 import { WarrantCreateScreen } from './WarrantCreateScreen';
 import { WarrantListScreen } from './WarrantListScreen';
@@ -27,6 +28,7 @@ const list = createRoute({
     // First: a page this user may not open still loses the typed number from its address.
     dropTypedFromAddress(ctx.location, warrantTypedKeys);
     readable(ctx);
+    return openList(ctx.context.queryClient, ctx.location, 'warrants');
   },
   validateSearch: urlSearchWithout(warrantListSearch, warrantTypedKeys),
   component: function WarrantListRoute() {

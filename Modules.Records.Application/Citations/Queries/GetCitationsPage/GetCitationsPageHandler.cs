@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
@@ -14,13 +15,15 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly IAgencyTimeZoneProvider? _timeZones;
 
-    public GetCitationsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyTimeZoneProvider? timeZones = null)
+    public GetCitationsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyTimeZoneProvider? timeZones = null)
     {
         _timeZones = timeZones;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<PagedResult<CitationDto>> Handle(GetCitationsPageQuery request, CancellationToken cancellationToken)
@@ -61,6 +64,12 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
         if (request.IsIssued.HasValue)
             query = query.Where(c => c.IsIssued == request.IsIssued.Value);
 
+        if (request.StopDataMissing)
+        {
+            var missing = await StopRecords.MissingDataAsync(_dbContext, InvolvementOwnerTypes.Citation, cancellationToken);
+            query = query.Where(c => missing.Contains(c.Id));
+        }
+
         if (request.NeedsCorrection)
         {
             var needingCorrection = CitationIssueReadiness.IssuedNeedingCorrection(_dbContext);
@@ -70,7 +79,7 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
         var (page, totalCount, pageNumber) = await Sort(query, request.SortField, request.SortDescending, LegacyUtcShiftMinutes(_tenantProvider.GetAgencyId()), numberTerm)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        var dtos = await CitationDtoMapper.ToDtosAsync(page, _dbContext, cancellationToken);
+        var dtos = await CitationDtoMapper.ToDtosAsync(page, _dbContext, _currentUser, cancellationToken);
         return new PagedResult<CitationDto>(dtos, totalCount, pageNumber, request.PageSize);
     }
 

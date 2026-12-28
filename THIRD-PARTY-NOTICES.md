@@ -42,6 +42,19 @@ licence.
   vehicle colour `MUL/COL`), and writes the gun type published under `--` as `PA` (pistol,
   automatic). Its header documents each change.
 
+## DB-IP's IP to City Lite
+
+- **What:** a file that says roughly where an IP address is. The public demo's server fetches it, each month and after each deploy, to
+  name the places its visits come from (`Shared.Infrastructure/DemoVisits/IpPlaces.cs`). It is not in this repository or the container image, and an
+  agency's own installation never fetches it.
+- **Source:** `https://download.db-ip.com/free/dbip-city-lite-<year>-<month>.mmdb.gz`, from <https://db-ip.com/db/download/ip-to-city-lite>.
+- **Authors:** DB-IP (<https://db-ip.com>).
+- **Licence:** Creative Commons Attribution 4.0 International (<https://creativecommons.org/licenses/by/4.0/>). DB-IP asks for a link on
+  every page that shows its results: the Demo visits screen has it.
+- **Changes:** none.
+
+It is read with the NuGet package `MaxMind.Db` 5.3.0 (MaxMind, Inc., <https://github.com/maxmind/MaxMind-DB-Reader-dotnet>), Apache License 2.0.
+
 ## Bootstrap and Bootstrap Icons
 
 - **What:** `Modules.Records.UI/wwwroot/lib/bootstrap/css/bootstrap.min.css` (Bootstrap 5.3.0),
@@ -79,6 +92,10 @@ licence.
   | `@fontsource-variable/source-serif-4` (Source Serif 4) | SIL Open Font License 1.1 |
   | `@fontsource/atkinson-hyperlegible-next` (Atkinson Hyperlegible Next) | SIL Open Font License 1.1 |
 
+  Two of them are also copied for the pages the host serves outside `/app/`, so those pages show the
+  same menu and type: six files of `@fontsource/ibm-plex-sans@5.3.0` and `@fontsource/ibm-plex-mono@5.3.0`
+  in `Modules.Records.UI/wwwroot/lib/ibm-plex/` (with their `LICENSE`), and the menu's `lucide-react`
+  icons in `Modules.Records.UI/Shared/menu.json`.
 - **Source:** the npm registry, installed with `npm ci` from the lockfile.
 - **Licence:** as listed. Each package's full licence text is in its `LICENSE` file in the
   package (`web/node_modules/<package>/LICENSE` after `npm ci`). The fonts are served unmodified,

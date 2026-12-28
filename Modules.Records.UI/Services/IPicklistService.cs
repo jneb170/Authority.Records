@@ -13,6 +13,8 @@ public interface IPicklistService
 
     /// <summary>Returns an Id → Label dictionary for a set of known IDs (for bulk list label resolution).</summary>
     Task<Dictionary<Guid, string>> GetItemsByIdsAsync(IReadOnlyList<Guid> ids);
+    /// <summary>The items' codes (not their labels), by id.</summary>
+    Task<Dictionary<Guid, string>> GetItemCodesByIdsAsync(IReadOnlyList<Guid> ids);
 
     Task<Guid> CreateItemAsync(string picklistType, string value, string label, int sortOrder);
 }

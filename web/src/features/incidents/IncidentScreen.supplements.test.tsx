@@ -122,6 +122,8 @@ for (const [path, name] of [
   ['./OffensesSection', 'OffensesSection'],
   ['./LinkedRecordsSections', 'IncidentArrestsSection'],
   ['../property/IncidentPropertySection', 'IncidentPropertySection'],
+  ['../evidence/DigitalEvidenceCard', 'DigitalEvidenceCard'],
+  ['../evidence/HoldsPanel', 'ReportHolds'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../../components/LocationPicker', 'LocationPicker'],
 ] as const) {
@@ -177,8 +179,8 @@ describe('supplements written on the incident (post-MVP item 3)', () => {
     expect(given.offersModify).toBe(false);
     expect(given.defaultTitle).toBe('Supplement');
 
-    await given.add('Supplement', 'Canvassed the block.');
-    expect(state.posted).toEqual([['11111111-1111-4111-8111-111111111111', 'Supplement', 'Canvassed the block.']]);
+    await given.add('Supplement', 'Canvassed the block.', null);
+    expect(state.posted).toEqual([['11111111-1111-4111-8111-111111111111', 'Supplement', 'Canvassed the block.', null]]);
   });
 
   it('lets the writer edit only the supplements they wrote, never the report\u2019s narratives', async () => {

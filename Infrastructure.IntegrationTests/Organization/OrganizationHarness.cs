@@ -47,6 +47,25 @@ public abstract class OrganizationHarness : IDisposable
     private readonly Actor _actor = new();
     protected readonly FakeUserDirectory Directory = new();
 
+    /// <summary>
+    /// Surnames whose Soundex codes all differ, so the duplicate check never takes two people a test creates for one. It
+    /// reads letters only, so a number or a random suffix after one surname does not tell two people apart.
+    /// </summary>
+    private static readonly string[] Surnames =
+    [
+        "Abbott", "Barnes", "Castillo", "Delgado", "Ellison", "Fletcher", "Garza", "Holloway", "Ibarra", "Jennings",
+        "Kowalski", "Lindqvist", "Mercado", "Novak", "Okafor", "Pruitt", "Quintero", "Ramsey", "Salazar", "Thornton",
+        "Underwood", "Villarreal", "Whitaker", "Xiong", "Yarbrough", "Zamora"
+    ];
+
+    private int _surnamesUsed;
+
+    /// <summary>A surname no other person in this test was given by this method.</summary>
+    protected string NextSurname() => Surnames[_surnamesUsed++];
+
+    /// <summary>How many custodians of records the agency has: none until a test says so.</summary>
+    protected readonly TestRecordsCustodians Custodians = new();
+
     protected OrganizationHarness()
     {
         _connection = new SqliteConnection("DataSource=:memory:");
@@ -57,10 +76,12 @@ public abstract class OrganizationHarness : IDisposable
         services.AddSingleton(_actor);
         services.AddSingleton<IUserDirectory>(Directory);
         services.AddSingleton<IUserRoleStore, Infrastructure.IntegrationTests.TestInfrastructure.NoAccountsRoleStore>();
+        services.AddSingleton<IRoleAssignments, Infrastructure.IntegrationTests.TestInfrastructure.NoRoleAssignments>();
         services.AddScoped<ITenantProvider>(sp => new ActorTenantProvider(sp.GetRequiredService<Actor>()));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext, AgencyUser>();
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IRecordsCustodians>(Custodians);
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<IncidentFactory>();
         services.AddScoped<ArrestFactory>();
@@ -173,7 +194,8 @@ public abstract class OrganizationHarness : IDisposable
     /// <summary>Today in agency A's time zone, as the commands see it.</summary>
     protected DateOnly Today => Organization(o => o.TodayIn(AgencyA));
 
-    // ---- arrangement through the real commands, as agency A's administrator unless another actor is named ----
+    // ---- arrangement through the real commands, as agency A's administrator unless another actor is named; what the
+    // arrangement opens is confirmed (roadmap 1.3R, R10: StructureConfirmationTests test the question) ----
 
     protected async Task<Guid> CreateUnitAsync(string name, Guid? parentId = null, OrgUnitKind kind = OrgUnitKind.Unit, string? code = null,
         Guid? agencyId = null)
@@ -200,12 +222,28 @@ public abstract class OrganizationHarness : IDisposable
         AsAdminA();
         try
         {
-            return await Send(new AssignUserCommand(userId, unitId, position, kind, shiftId, startsOn, endsOn));
+            return await Send(new AssignUserCommand(userId, unitId, position, kind, shiftId, startsOn, endsOn, ConfirmRestrictedAccess: true));
         }
         finally
         {
             Restore(previous);
         }
+    }
+
+    /// <summary>Ends an assignment, from the version its person's assignments have now.</summary>
+    protected async Task EndAssignmentAsync(Guid assignmentId, DateOnly endsOn, bool confirm = false) =>
+        await Send(new EndAssignmentCommand(assignmentId, endsOn, await AssignmentVersionAsync(assignmentId), confirm));
+
+    /// <summary>Cancels an assignment, from the version its person's assignments have now.</summary>
+    protected async Task CancelAssignmentAsync(Guid assignmentId) =>
+        await Send(new CancelAssignmentCommand(assignmentId, await AssignmentVersionAsync(assignmentId)));
+
+    /// <summary>The version of whoever's assignment it is, in any agency; 0 for one that is not there.</summary>
+    protected async Task<long> AssignmentVersionAsync(Guid assignmentId)
+    {
+        using var db = CreateDb();
+        return await db.Personnel.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.Assignments.Any(a => a.Id == assignmentId)).Select(p => p.Version).SingleOrDefaultAsync();
     }
 
     protected async Task<OrgUnitDto> UnitAsync(Guid unitId)
@@ -249,6 +287,23 @@ public abstract class OrganizationHarness : IDisposable
         // The roles command drops the agency's cached roles; this arrangement goes around it, so it does the same.
         using var scope = _provider.CreateScope();
         scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
+    }
+
+    /// <summary>Drops the agency's cached roles, as the role commands do, after an arrangement that goes around them.</summary>
+    protected void ForgetRoles(Guid agencyId) => Roles(r => { r.Invalidate(agencyId); return true; });
+
+    /// <summary>Runs <paramref name="use"/> with the agencies' roles, as every permission check reads them.</summary>
+    protected T Roles<T>(Func<IAgencyRolePermissions, T> use)
+    {
+        using var scope = _provider.CreateScope();
+        return use(scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>());
+    }
+
+    /// <summary>Drops the agency's cached modules, as the module commands do, after an arrangement that goes around them.</summary>
+    protected void ForgetModules(Guid agencyId)
+    {
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IAgencyModules>().Invalidate(agencyId);
     }
 
     private (Guid, Guid, HashSet<string>) Snapshot() => (_actor.UserId, _actor.AgencyId, _actor.Roles);
@@ -312,9 +367,22 @@ public abstract class OrganizationHarness : IDisposable
         public void AddNameless(Guid userId, Guid agencyId, string signInName, string role)
             => _users.Add((userId, agencyId, new AgencyUserDto(userId, signInName, null, true, [role], HasName: false, JurisdictionId: JurisdictionId)));
 
+        /// <summary>A member of the agency whose account is switched off.</summary>
+        public void AddInactive(Guid userId, Guid agencyId, string name, string role)
+            => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, null, false, [role], JurisdictionId: JurisdictionId)));
+
         /// <summary>A member of the agency whose account is of another jurisdiction, which cannot work in it.</summary>
         public void AddFromAnotherJurisdiction(Guid userId, Guid agencyId, string name, string role)
             => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, null, true, [role], JurisdictionId: Guid.NewGuid())));
+
+        /// <summary>
+        /// Gives somebody added these roles, in place of the one they were added with; <paramref name="today"/> is the agency's day.
+        /// </summary>
+        public void Hold(Guid userId, DateOnly today, params HeldRole[] holdings)
+        {
+            var i = _users.FindIndex(u => u.UserId == userId);
+            _users[i] = _users[i] with { User = _users[i].User with { Roles = holdings.Where(h => h.Covers(today)).Select(h => h.Role).Distinct().ToList(), Holdings = holdings } };
+        }
 
         public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<AgencyUserDto>>(_users.Where(u => u.AgencyId == agencyId)

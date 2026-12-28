@@ -2,7 +2,7 @@
 // once, not on every visit, so it no longer stands under the field. A press, a tap or Enter or Space on the button opens
 // it in a popover; Escape, a press outside or the button again closes it, and focus goes back to the button. The text
 // is also the field's description for a screen reader (`FieldHelpText`), so it is read with the field as before: the
-// popover only shows it. Errors, warnings, cautions, a time zone and what a field holds now stay visible as the field's
+// popover only shows it. Errors, warnings, cautions and what a field holds now stay visible as the field's
 // `description`; only help moves here.
 import { useId, type ReactNode } from 'react';
 import { Button as AriaButton, Dialog, DialogTrigger, Popover } from 'react-aria-components';
@@ -22,7 +22,17 @@ export function InfoTip({ label, children }: InfoTipProps) {
       {/* Named "Help" alone, with the field's label as its description: a name that held the label would also answer a
           search for the field's own control by its label. slot={null}: inside a Select or ComboBox the button must not
           take the field's own trigger context. data-info-tip: code that focuses a field's first button skips this one. */}
-      <AriaButton slot={null} data-info-tip aria-label="Help" aria-describedby={fieldId} className={styles.trigger}>
+      <AriaButton
+        slot={null}
+        data-info-tip
+        aria-label="Help"
+        aria-describedby={fieldId}
+        className={styles.trigger}
+        // An arrow pressed here is not for the control around the label: in a group of radio buttons it would choose an answer.
+        onKeyDown={(e) => {
+          if (!e.key.startsWith('Arrow')) e.continuePropagation();
+        }}
+      >
         <Info aria-hidden="true" />
       </AriaButton>
       <span id={fieldId} hidden>

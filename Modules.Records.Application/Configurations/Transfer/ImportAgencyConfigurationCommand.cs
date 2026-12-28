@@ -1,11 +1,17 @@
+using System.Security.Cryptography;
+using System.Text;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Charges.SearchEntries;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Evidence;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
@@ -13,17 +19,21 @@ namespace Modules.Records.Application.Configurations.Transfer;
 
 /// <summary>
 /// Applies a configuration document to the caller's agency (roadmap 1.26), as its preview showed: all or nothing, in one
-/// save. Each value in the file is set, each stored setting the file leaves out is reset to its default, and required
-/// settings are never reset, so an export from one agency imported into another gives the same settings. Every change
-/// is audited as its own entry, with the old and the new value, under the caller's agency.
+/// save. Each value in the file is set, each stored setting the file leaves out is removed (the agency then has its region's
+/// value, or the default) unless a region may hold the setting and the stored value is in use, is what the file's agency
+/// had in use, and is not what the agency would otherwise have; and required settings are never removed. So an export from one agency imported into another gives the same settings
+/// where their regions agree; where they do not, the preview says so (roadmap 3.11, D17). Every change is
+/// audited as its own entry, with the old and the new value, under the caller's agency.
 /// </summary>
 /// <param name="Sections">The sections to import; each must be listed in the document.</param>
-/// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
+/// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration or its region's values changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
 /// <remarks>
 /// Picklists need <see cref="Permissions.AdminPicklists"/> and roles <see cref="Permissions.AdminRoles"/> as well, checked
-/// against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold.
+/// against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold, and
+/// importing confirms the restricted access the preview said the roles or a setting would open (roadmap 1.3R, R10).
 /// </remarks>
 [RequiresPermission(Permissions.AdminConfig)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ImportAgencyConfigurationCommand(
     // A file's content is never written to the audit trail (roadmap 1.4); each setting it changes is its own change row.
@@ -32,12 +42,20 @@ public sealed record ImportAgencyConfigurationCommand(
     string BaseFingerprint,
     bool ChangeStateAndTimeZone = false) : IRequest<ConfigurationImportResult>
 {
-    /// <summary>The <see cref="DomainException.Code"/> when the agency's configuration changed after the preview.</summary>
+    /// <summary>The <see cref="DomainException.Code"/> when the agency's configuration, or its region's values, changed after the preview.</summary>
     public const string ConfigurationChangedCode = "configuration-changed";
 }
 
 /// <summary>How many rows the import changed, by kind.</summary>
 public sealed record ConfigurationImportResult(int Added, int Changed, int Reset, int Unchanged, int Skipped, int Deactivated);
+
+/// <summary>What an import opens that a request would have to confirm (roadmap 1.3R, R10), each list in order.</summary>
+/// <param name="Scope">By <c>OrganizationScope</c> going back to the whole agency.</param>
+/// <param name="Roles">By a role's change or by a new role, by its key; only the roles that open anything.</param>
+internal sealed record ImportOpens(IReadOnlyList<string> Scope, IReadOnlyDictionary<string, IReadOnlyList<string>> Roles)
+{
+    public bool Nothing => Scope.Count == 0 && Roles.Count == 0;
+}
 
 public sealed class ImportAgencyConfigurationCommandValidator : AbstractValidator<ImportAgencyConfigurationCommand>
 {
@@ -67,16 +85,28 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
     private readonly Roles.ISeparationOfDuties _separation;
+    private readonly Roles.LastAdministratorRule _administrators;
+    private readonly IRoleAssignments _assignments;
+    private readonly IAgencyModules? _modules;
+    private readonly TimeProvider _clock;
+    private readonly ChargeSearchChangeRows _chargeSearchRows;
 
     public ImportAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null)
+        Roles.ISeparationOfDuties separation, Roles.LastAdministratorRule administrators, IRoleAssignments assignments,
+        ICurrentUserContext? currentUser = null, IAgencyModules? modules = null, TimeProvider? clock = null,
+        IAuditIdentifierTokenizer? tokenizer = null)
     {
+        _chargeSearchRows = new ChargeSearchChangeRows(tenantProvider, tokenizer ?? new NoAuditIdentifierTokenizer());
+        _clock = clock ?? TimeProvider.System;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _separation = separation;
+        _administrators = administrators;
+        _assignments = assignments;
         _currentUser = currentUser;
+        _modules = modules;
     }
 
     public async Task<ConfigurationImportResult> Handle(ImportAgencyConfigurationCommand request, CancellationToken cancellationToken)
@@ -85,10 +115,17 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         var agencyId = _tenantProvider.GetAgencyId();
         var userId = _tenantProvider.GetUserId();
 
+        // The check and the save run in the turn the role and user saves, the module changes and the change of a setting whose
+        // move is checked share (roadmap 1.3 PR 7c, 1.3R PR 4a), so a user save at the same time cannot give someone the other
+        // side of a conflict the import's roles were checked against, and nothing the plan opens changes before it is saved.
+        await using var serialized = await _administrators.EnterAsync(agencyId, cancellationToken);
+
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
-        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
-        if (!string.Equals(plan.Preview.BaseFingerprint, request.BaseFingerprint, StringComparison.Ordinal))
+        // Approving the plan, whose row says what it opens, is the confirmation (1.3R, R10): the preview must have said the same.
+        var opened = OpenedBy(plan, target, _modules, agencyId);
+        if (!string.Equals(FingerprintOf(plan.Preview, opened), request.BaseFingerprint, StringComparison.Ordinal))
             throw Changed();
 
         var rows = plan.Preview.Rows;
@@ -98,13 +135,12 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (refused.Count > 0)
             throw new ValidationException(refused);
 
-        // Roles first, then settings, then picklists, in one save: every change, or none. The roles' separation check and the
-        // save run under the gate the role and user saves share (roadmap 1.3 PR 7c), so a user save at the same time cannot
-        // give someone the other side of a conflict the import's roles were checked against.
-        using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
-        await ApplyRolesAsync(plan.Roles, target, jurisdictionId, agencyId, cancellationToken);
-        await ApplySettingsAsync(rows, jurisdictionId, agencyId, userId, cancellationToken);
+        // Roles first, then settings, then picklists, in one save: every change, or none.
+        await ApplyRolesAsync(plan.Roles, opened, target, jurisdictionId, agencyId, cancellationToken);
+        using var waits = await SettingWaits.SerializeAsync(cancellationToken);
+        await ApplySettingsAsync(rows, opened.Scope, target, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
+        await ApplyChargeSearchAsync(plan.ChargeSearch, jurisdictionId, agencyId, cancellationToken);
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
@@ -130,78 +166,181 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
     }
 
     private async Task ApplyRolesAsync(
-        IReadOnlyList<RoleChange> changes, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+        IReadOnlyList<RoleChange> changes, ImportOpens opened, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
         if (changes.Count == 0)
             return;
-        var names = changes.Select(c => c.Role).ToList();
+        // Every role of the agency's, not only those changed: a new role's name is checked against them again.
         var existing = await _dbContext.AgencyRoles
-            .Where(r => r.AgencyId == agencyId && names.Contains(r.RoleName))
+            .Where(r => r.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
 
-        // No role, nor anyone holding the roles, is left in a conflict the agency enforces that the import adds to (roadmap 1.3
-        // PR 7c, D27), every role change taken together, as the agency's separation rules stand before the import. The preview
-        // runs the same check (SeparationRefusalAsync).
-        await _separation.ThrowIfRoleChangesConflictAsync(agencyId, SeparationChanges(changes, existing), cancellationToken);
+        await EnsureRolesMayChangeAsync(_separation, _administrators, agencyId, changes, existing, cancellationToken);
 
         foreach (var change in changes)
         {
-            var defaults = Roles.RoleGrants.StoredDefaults(change.Role);
+            var confirmed = opened.Roles.GetValueOrDefault(change.Role, []);
             var role = existing.FirstOrDefault(r => r.RoleName == change.Role);
+            if (change.New is { } made)
+            {
+                // Its key or its name taken since the plan was read means the plan is stale.
+                if (role is not null || Roles.AgencyRoleNames.NameRefusal(change.Name, key: null, existing) is not null)
+                    throw Changed();
+                _dbContext.AgencyRoles.Add(AgencyRole.CreateCustom(
+                    jurisdictionId, agencyId, change.Role, change.Name, made.Description, made.BasedOn, change.Permissions,
+                    made.BasedOn is null ? null : Roles.RoleGrants.StoredDefaults(made.BasedOn), confirmed: confirmed));
+                continue;
+            }
             // Read again for the save: a role changed since the plan was read means the plan is stale. A role on its legacy
-            // basis counts as changed (1.3 PR 6, D26), as the plan read it.
+            // basis counts as changed (1.3 PR 6, D26), as the plan read it, and one of the agency's own always is.
             var changed = role is { } stored && (stored.IsCustomized || stored.IsLegacy);
             // A role retired since the plan was read is left as it is (1.3R, R5): the plan is stale.
-            if (role?.IsRetired == true || changed != target.CustomizedRoles.ContainsKey(change.Role)
-                || (changed && !target.PermissionsOf(change.Role).SetEquals(Roles.RoleGrants.Stored(Roles.RoleGrants.Held(role!)))))
+            if (role?.IsRetired == true
+                || changed != (target.CustomizedRoles.ContainsKey(change.Role) || !Roles.AgencyRoleNames.IsDefaultKey(change.Role))
+                || (changed && !change.Before.SetEquals(Roles.RoleGrants.Stored(Roles.RoleGrants.Held(role!)))))
                 throw Changed();
+            // A change to a role the importer holds says so on its audit row, as the Roles screen's does (1.3R, R24).
+            // What the import takes away is the agency's decision, so it is not offered back as pending (defaultsSeen, R9).
+            var ownAccess = _currentUser?.HoldsRoleNowOrLater(change.Role) == true;
+            var defaults = Roles.RoleGrants.Stored(Roles.RoleGrants.DefaultsOf(change.Role, role));
             if (role is null)
             {
                 role = AgencyRole.Create(jurisdictionId, agencyId, change.Role);
-                role.SetPermissions(change.Permissions, defaults);
+                role.SetPermissions(change.Permissions, defaults, confirmed: confirmed, changesEditorsOwnAccess: ownAccess,
+                    defaultsSeen: Roles.RoleGrants.DefaultsSeen(role));
                 if (role.IsCustomized)
                     _dbContext.AgencyRoles.Add(role);
             }
             else
             {
-                role.SetPermissions(change.Permissions, defaults, Roles.RoleGrants.StoredFallback(role));
+                role.SetPermissions(change.Permissions, defaults, Roles.RoleGrants.StoredFallback(role), confirmed, changesEditorsOwnAccess: ownAccess,
+                    defaultsSeen: Roles.RoleGrants.DefaultsSeen(role));
             }
         }
     }
 
     /// <summary>
-    /// The refusal of <paramref name="changes"/> by a separation rule the agency enforces (roadmap 1.3 PR 7c), or null: the
-    /// check the import applies, for the preview to show its role rows as refused rather than offer what the import refuses.
+    /// The one place that refuses the role changes of an import taken together, whatever each row allows: a rule about the people who
+    /// hold the roles, which no row can say alone. No role, nor anyone holding the roles, is left in a conflict the agency enforces that
+    /// the import adds to (roadmap 1.3 PR 7c, D27), as the agency's separation rules stand before the import; and the agency keeps an
+    /// administrator on every day from today on (1.3R, R14, <see cref="Roles.LastAdministratorRule"/>). The import and its preview (<see cref="RolesRefusalAsync"/>) both ask this.
     /// </summary>
-    internal static async Task<Roles.SeparationOfDutiesRefusedException?> SeparationRefusalAsync(
-        IApplicationDbContext db, Roles.ISeparationOfDuties separation, Guid agencyId, IReadOnlyList<RoleChange> changes,
-        CancellationToken cancellationToken)
+    private static async Task EnsureRolesMayChangeAsync(
+        Roles.ISeparationOfDuties separation, Roles.LastAdministratorRule administrators, Guid agencyId,
+        IReadOnlyList<RoleChange> changes, IReadOnlyList<AgencyRole> existing, CancellationToken cancellationToken)
+    {
+        var held = PermissionChanges(changes, existing);
+        try
+        {
+            await separation.ThrowIfRoleChangesConflictAsync(agencyId, held, cancellationToken);
+        }
+        catch (Roles.SeparationOfDutiesRefusedException refused) when (changes.Any(c => c.New is not null))
+        {
+            // A role not made yet is named as the file does, not by a key nobody has seen.
+            throw new Roles.SeparationOfDutiesRefusedException(refused.Rule,
+                changes.Where(c => c.New is not null).Aggregate(refused.Message, (text, c) => text.Replace(c.Role, c.Name, StringComparison.Ordinal)));
+        }
+        await administrators.ThrowIfRoleChangesLeaveWithoutAsync(agencyId, held, cancellationToken);
+    }
+
+    /// <summary>
+    /// The refusal of <paramref name="changes"/> taken together (<see cref="EnsureRolesMayChangeAsync"/>), or null, for the preview to
+    /// show its role rows as refused rather than offer what the import refuses.
+    /// </summary>
+    internal static async Task<string?> RolesRefusalAsync(
+        IApplicationDbContext db, Roles.ISeparationOfDuties separation, Roles.LastAdministratorRule administrators, Guid agencyId,
+        IReadOnlyList<RoleChange> changes, CancellationToken cancellationToken)
     {
         if (changes.Count == 0)
             return null;
-        var names = changes.Select(c => c.Role).ToList();
         var existing = await db.AgencyRoles.AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && names.Contains(r.RoleName))
+            .Where(r => r.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
         try
         {
-            await separation.ThrowIfRoleChangesConflictAsync(agencyId, SeparationChanges(changes, existing), cancellationToken);
+            await EnsureRolesMayChangeAsync(separation, administrators, agencyId, changes, existing, cancellationToken);
             return null;
         }
-        catch (Roles.SeparationOfDutiesRefusedException refused)
+        catch (Exception refused) when (refused is Roles.SeparationOfDutiesRefusedException or Roles.LastAdministratorRefusedException)
         {
-            return refused;
+            return refused.Message;
         }
     }
 
     /// <summary>Each role the import changes, with what it holds now (<paramref name="existing"/>, or its default) and after.</summary>
-    private static Dictionary<string, Roles.RolePermissionChange> SeparationChanges(
+    private static Dictionary<string, Roles.RolePermissionChange> PermissionChanges(
         IReadOnlyList<RoleChange> changes, IReadOnlyList<AgencyRole> existing) =>
         changes.ToDictionary(
             c => c.Role,
             c => new Roles.RolePermissionChange(
                 Roles.RoleGrants.Held(c.Role, existing.FirstOrDefault(r => r.RoleName == c.Role)).Keys.ToHashSet(StringComparer.Ordinal),
                 c.Permissions.Select(AgencyRole.PermissionOf).Concat(RolePermissions.LockedFor(c.Role)).ToHashSet(StringComparer.Ordinal)));
+
+    /// <summary>
+    /// The agency's shorthand and the charges it moved up, as the plan says (post-MVP item 11): lines set or removed by their
+    /// words, and the charges moved up put in the file's order, those it leaves out taken off.
+    /// </summary>
+    private async Task ApplyChargeSearchAsync(ChargeSearchChanges? changes, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (changes is not { Any: true })
+            return;
+
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var entries = await _dbContext.ChargeSearchEntries.Where(e => e.AgencyId == agencyId).ToListAsync(cancellationToken);
+        var shorthands = entries.Where(e => e.Kind == ChargeSearchEntryKind.Shorthand).ToDictionary(e => e.Key, StringComparer.Ordinal);
+        foreach (var key in changes.RemoveShorthands)
+        {
+            if (!shorthands.TryGetValue(key, out var gone))
+                continue;
+            _dbContext.ChargeSearchEntries.Remove(gone);
+            _dbContext.AuditLogReadModels.Add(_chargeSearchRows.Removed(gone));
+        }
+        foreach (var (words, finds, enabled) in changes.Set)
+        {
+            if (shorthands.TryGetValue(ChargeShorthand.Normalize(words), out var line))
+            {
+                var before = ChargeSearchChangeRows.Before.Of(line);
+                line.SetShorthand(finds, enabled, now);
+                _dbContext.AuditLogReadModels.Add(_chargeSearchRows.Changed(line, before));
+            }
+            else
+            {
+                var added = ChargeSearchEntry.Shorthand(jurisdictionId, agencyId, words, finds, enabled, now);
+                _dbContext.ChargeSearchEntries.Add(added);
+                _dbContext.AuditLogReadModels.Add(_chargeSearchRows.Added(added));
+            }
+        }
+
+        if (changes.MovedUp is not { } movedUp)
+            return;
+        var stored = entries.Where(e => e.Kind == ChargeSearchEntryKind.MovedUp).ToDictionary(e => e.Key, StringComparer.Ordinal);
+        var kept = movedUp.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var gone in stored.Values.Where(e => !kept.Contains(e.Key)))
+        {
+            _dbContext.ChargeSearchEntries.Remove(gone);
+            _dbContext.AuditLogReadModels.Add(_chargeSearchRows.Removed(gone));
+        }
+        var (inOrder, reordered) = (new List<ChargeSearchEntry>(), false);
+        for (var i = 0; i < movedUp.Count; i++)
+        {
+            var charge = movedUp[i];
+            if (stored.TryGetValue(charge.Key, out var row))
+            {
+                reordered |= row.Place != i + 1;
+                row.MoveTo(i + 1, now);
+            }
+            else
+            {
+                row = ChargeSearchEntry.MovedUp(
+                    jurisdictionId, agencyId, charge.StateCode, charge.StatuteCode, charge.StatuteCitation, charge.OffenseName, i + 1, now);
+                _dbContext.ChargeSearchEntries.Add(row);
+                _dbContext.AuditLogReadModels.Add(_chargeSearchRows.Added(row));
+            }
+            inOrder.Add(row);
+        }
+        if (reordered)
+            _dbContext.AuditLogReadModels.Add(_chargeSearchRows.Ordered(inOrder));
+    }
 
     private async Task ApplyPicklistsAsync(
         ConfigurationPlan plan, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
@@ -268,10 +407,81 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
 
     private static DomainException Changed() =>
         new(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
-            "The agency's configuration, the file or the choice of state and time zone changed after the preview. Preview the file again before importing it.");
+            "The agency's configuration, its region's settings, the file or the choice of state and time zone changed after the preview. Preview the file again before importing it.");
+
+    /// <summary>
+    /// What an import opens that a request would have to confirm (roadmap 1.3R, R10): each role it gives restricted access, or a
+    /// permission of a module limited to units, or gives either at a wider scope; and <c>OrganizationScope</c> back to the whole agency,
+    /// read against the agency's roles as the import leaves them, since both are saved together.
+    /// </summary>
+    internal static ImportOpens OpenedBy(ConfigurationPlan plan, ConfigurationTarget target, IAgencyModules? modules, Guid agencyId)
+    {
+        var roles = plan.Roles
+            .Select(c => (c.Role, Needed: Roles.RestrictedAccessConfirmation.Needed(modules, agencyId, c.Widened)))
+            .Where(r => r.Needed.Count > 0)
+            .ToDictionary(r => r.Role, r => r.Needed, StringComparer.Ordinal);
+        if (plan.Preview.Rows.FirstOrDefault(IsScopeChange) is not { } row)
+            return new ImportOpens([], roles);
+        var definition = SettingsCatalog.Get(row.Key);
+        return new ImportOpens(
+            SetAgencyConfigurationHandler.Opened(plan.RolesAfter, modules, agencyId, definition, target.Settings.Effective(row.Key),
+                definition.Resolve(row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue, target.Settings.State)),
+            roles);
+    }
+
+    /// <summary>
+    /// The plan's fingerprint with what it <paramref name="opened"/>, which the agency's modules, their limits and its roles
+    /// decide: a change of those since the preview asks for a new one, so nobody confirms what they were not shown.
+    /// </summary>
+    internal static string FingerprintOf(ConfigurationImportPreview plan, ImportOpens opened)
+    {
+        if (opened.Nothing)
+            return plan.BaseFingerprint;
+        var roles = opened.Roles.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => $"\n{r.Key} {string.Join(' ', r.Value)}");
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{plan.BaseFingerprint}\n{string.Join(' ', opened.Scope)}{string.Concat(roles)}")));
+    }
+
+    /// <summary>The preview, with each row that <paramref name="opened"/> permissions saying that importing it confirms them.</summary>
+    internal static ConfigurationImportPreview WithConfirmation(ConfigurationImportPreview plan, ImportOpens opened)
+    {
+        if (opened.Nothing)
+            return plan;
+        return plan with
+        {
+            BaseFingerprint = FingerprintOf(plan, opened),
+            Rows = plan.Rows.Select(r =>
+                IsScopeChange(r) && opened.Scope.Count > 0
+                    ? Saying(r, "Importing it confirms restricted access: roles that hold these for a unit or division will hold them for the whole agency", opened.Scope)
+                : IsRoleChange(r) && opened.Roles.TryGetValue(r.Key, out var given)
+                    // As the Roles page words what it asks (RestrictedAccessConfirmation): a module's units need not make it restricted access.
+                    ? Saying(r, given.All(RolePermissions.RestrictedAccess.Contains)
+                        ? "Importing it confirms restricted access this role is given"
+                        : "Importing it confirms restricted access, or access to a module limited to some units, that this role is given", given)
+                : r).ToList(),
+        };
+
+        static ImportRow Saying(ImportRow row, string what, IReadOnlyList<string> permissions)
+        {
+            var said = $"{what}: {string.Join("; ", permissions.Select(p => PermissionCatalog.Describe(p).Description))}.";
+            // First, before anything the row says of the file: it is what the importer agrees to.
+            return row with { Reason = row.Reason is null ? said : $"{said} {row.Reason}" };
+        }
+    }
+
+    /// <summary>
+    /// The row is one of the plan's role changes. The row of a role the import leaves alone may show the key it has in the file, which
+    /// can be the key of another role here.
+    /// </summary>
+    internal static bool IsRoleChange(ImportRow row)
+        => row.Section == ConfigurationSections.Roles && row.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault;
+
+    private static bool IsScopeChange(ImportRow row)
+        => row.Section == ConfigurationSections.Settings && row.Key == ConfigurationKeys.OrganizationScope
+           && row.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault;
 
     private async Task ApplySettingsAsync(
-        IReadOnlyList<ImportRow> rows, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+        IReadOnlyList<ImportRow> rows, IReadOnlyList<string> opened, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
     {
         var changes = rows
             .Where(r => r.Section == ConfigurationSections.Settings
@@ -279,6 +489,17 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             .ToList();
         if (changes.Count == 0)
             return;
+
+        // Roadmap 1.11, D27: the state the agency leaves keeps its evidence rules for a while, and what the file loosens of how
+        // evidence is kept waits, judged under the state the agency will be in, as the plan judged it.
+        var state = changes.Find(r => r.Key == ConfigurationKeys.AgencyState)?.IncomingValue is { } incoming
+            ? StateProfile.FromConfigValue(incoming)
+            : target.Settings.State;
+        if (target.HoldsEvidence && state.Code != target.Settings.State.Code)
+            await EvidenceStateChange.KeepAsync(
+                _dbContext, jurisdictionId, agencyId, userId, target.Settings, state, imported: true, cancellationToken);
+        await ApplyDelayedAsync(changes, state, jurisdictionId, agencyId, userId, cancellationToken);
+        changes.RemoveAll(r => SettingsCatalog.Get(r.Key).Loosening is not null);
 
         // Deleted rows too: the unique index on (JurisdictionId, AgencyId, Key) still holds a reset setting's row,
         // so it is restored rather than a second one added.
@@ -297,10 +518,26 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
                 throw Changed();
             var value = row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue!;
             if (stored is not null)
-                stored.ApplyImported(value, userId);
+                stored.ApplyImported(value, userId, row.Locked, IsScopeChange(row) ? opened : null);
             else if (value is not null)
-                _dbContext.AgencyConfigurations.Add(AgencyConfiguration.Imported(jurisdictionId, agencyId, row.Key, value));
+                _dbContext.AgencyConfigurations.Add(AgencyConfiguration.Imported(jurisdictionId, agencyId, row.Key, value, row.Locked == true));
         }
+    }
 
+    /// <summary>
+    /// The settings whose loosening waits (roadmap 1.11, D27), planned again on what is stored now: a value made stricter since the plan
+    /// was read is never loosened at once by it.
+    /// </summary>
+    private async Task ApplyDelayedAsync(
+        IReadOnlyList<ImportRow> changes, StateProfile state, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+    {
+        var delayed = changes.Where(r => SettingsCatalog.Get(r.Key).Loosening is not null).ToList();
+        if (delayed.Count == 0)
+            return;
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var rows = await SettingWaits.RowsAsync(_dbContext, agencyId, delayed.Select(r => SettingsCatalog.Get(r.Key)).ToList(), cancellationToken);
+        var values = delayed.ToDictionary(r => r.Key, r => r.Kind == ImportRowKind.ResetToDefault ? null : r.IncomingValue, StringComparer.Ordinal);
+        foreach (var (key, move) in SettingWaits.PlanTogether(settings, values, state))
+            SettingWaits.Apply(_dbContext, jurisdictionId, agencyId, userId, SettingsCatalog.Get(key), move, rows, imported: true);
     }
 }

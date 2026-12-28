@@ -23,6 +23,7 @@ namespace Modules.Records.Application.Admin.Commands.SetAuditSettings;
 /// (D20), so someone whose use of the system is looked into does not learn from the log that removing entries was suspended.
 /// </remarks>
 [RequiresPermission(Permissions.AuditManage)]
+[PrivilegedFunction]
 [Audited(AuditKind.AuditRead)]
 public sealed record SetAuditSettingsCommand(
     int? AccessRetentionDays = null,

@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.Printing.Reports;
 
 /// <summary>
@@ -15,8 +17,15 @@ public sealed record RecordReport(
     string RecordLabel,
     string? Watermark,
     IReadOnlyList<ReportSection> Sections,
-    IReadOnlyList<string> NotIncluded)
+    IReadOnlyList<string> NotIncluded) : IAuditSubjects
 {
+    /// <summary>
+    /// Records the paper names beside those the print was asked for (an evidence receipt's reports), for the audit row; not printed.
+    /// </summary>
+    public IReadOnlyList<AuditSubject> AlsoNames { get; init; } = [];
+
+    IEnumerable<AuditSubject> IAuditSubjects.GetAuditSubjects() => AlsoNames;
+
     /// <summary>A file name for the PDF, from the record label and the output number.</summary>
     public string FileName
     {
@@ -28,6 +37,37 @@ public sealed record RecordReport(
         }
     }
 }
+
+/// <summary>
+/// One record's report before it is logged: what a print command hands to <see cref="ReportPrinter.FinishAsync"/>, and what a
+/// court order's return package (roadmap 1.20 PR 4) puts together, one for each record, under one output number of its own.
+/// </summary>
+/// <param name="OutputType">The print's type in the output log; null for a record with no print of its own (a citation), which only a package holds.</param>
+/// <param name="Printed">The optional sections printed, as the output log records them.</param>
+/// <param name="AttachedFiles">How many files the attachments section lists: listed, never printed.</param>
+/// <param name="PhotosNotPrinted">Photos on the record that the report does not show.</param>
+/// <param name="IncidentFiles">How many of a case report's <paramref name="AttachedFiles"/> are its incident's, which that report lists too.</param>
+/// <param name="FilesWithheld">True when the index withholds a file from this printer by the pseudonym rule (1.8 D12).</param>
+/// <param name="AlsoNames">Records of another module the report names, for its audit row (<see cref="RecordReport.AlsoNames"/>).</param>
+/// <param name="NamesWithheld">True when an arrest's custody record names a child's relatives and this printer may not read them (post-MVP item 6, D11).</param>
+internal sealed record RecordReportBody(
+    string? OutputType,
+    string RecordType,
+    Guid RecordId,
+    long RecordNumber,
+    string Title,
+    string RecordLabel,
+    string? Watermark,
+    IReadOnlyList<ReportSection> Sections,
+    IReadOnlyList<string> Printed,
+    IReadOnlyList<string> NotIncluded,
+    bool ContainsJuvenile,
+    int AttachedFiles = 0,
+    int PhotosNotPrinted = 0,
+    bool FilesWithheld = false,
+    int IncidentFiles = 0,
+    IReadOnlyList<AuditSubject>? AlsoNames = null,
+    bool NamesWithheld = false);
 
 /// <summary>What every page carries: the agency, the marking, and who printed it when, under which output number.</summary>
 /// <param name="Marking">The fixed internal-copy line and the agency's own handling marking.</param>
@@ -46,7 +86,7 @@ public sealed record ReportHeader(
 /// <summary>One titled section of a report, of one or more blocks.</summary>
 public sealed record ReportSection(string Code, string Title, IReadOnlyList<ReportBlock> Blocks);
 
-/// <summary>A piece of a section: labelled fields, a table, a block of text, or an image.</summary>
+/// <summary>A piece of a section: labelled fields, a table, a block of text, an image, or lines to sign on.</summary>
 public abstract record ReportBlock;
 
 /// <summary>Label and value pairs, laid out in columns.</summary>
@@ -55,7 +95,13 @@ public sealed record ReportFields(IReadOnlyList<ReportField> Fields) : ReportBlo
 public sealed record ReportField(string Label, string? Value);
 
 /// <summary>A table with a header row. Every row has one cell per header.</summary>
-public sealed record ReportTable(IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string?>> Rows, string? Empty = null) : ReportBlock;
+/// <param name="Widths">
+/// The columns' widths relative to each other, one per header, e.g. [1, 5] for a narrow reference beside a 64-character hash;
+/// null (or a count that does not match) for equal columns.
+/// </param>
+public sealed record ReportTable(
+    IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string?>> Rows, string? Empty = null, IReadOnlyList<float>? Widths = null)
+    : ReportBlock;
 
 /// <summary>A titled block of free text (a narrative), with a line of who and when.</summary>
 public sealed record ReportText(string Heading, string? Meta, string Body) : ReportBlock;
@@ -65,3 +111,12 @@ public sealed record ReportImage(byte[] Content, string Caption) : ReportBlock;
 
 /// <summary>A single line of plain text, e.g. "No narratives."</summary>
 public sealed record ReportNote(string Text) : ReportBlock;
+
+/// <summary>Lines for people to sign on, side by side and never split across pages (roadmap 1.11, D7: a hand-off's receipt).</summary>
+public sealed record ReportSignatures(IReadOnlyList<ReportSignature> Signatures) : ReportBlock;
+
+/// <summary>One person's place to sign and date.</summary>
+/// <param name="Role">What they sign as, e.g. "Received by".</param>
+/// <param name="Name">Their name as printed above the line.</param>
+/// <param name="Detail">What identifies them beside the name: their organisation, their staff or badge number.</param>
+public sealed record ReportSignature(string Role, string Name, string? Detail);

@@ -60,7 +60,7 @@ each database with `EnsureCreated` while the PostgreSQL migration set is empty, 
 the model (types and indexes are not compared). `Modules.Records.UI.Tests/Postgres` starts the real host there in
 Production with the demo seeded and sweeps every list and search query; `scripts/run-local-demo.sh --postgres` runs
 it locally, and the `PostgreSQL smoke` job (in `a11y.yml`) crawls every page on it and fails on a flagged page
-(`SMOKE_STRICT=1`) or on any `fail:` or `crit:` line in the app's log. The charge search lower-cases both sides. A service that
+(`SMOKE_STRICT=1`), on a failing deploy visitor check (`check-deploy.js`), or on any `fail:` or `crit:` line in the app's log. The charge search lower-cases both sides. A service that
 lives as long as a Blazor circuit takes a context per call from `IApplicationDbContextFactory`: on PostgreSQL two calls
 sharing one context throw (`Documents/architecture/infrastructure.md`).
 
@@ -75,8 +75,8 @@ take an accounts context per call (`AccountsContextLease`), since the home page'
 validators that read the database a context per validation. `Modules.Records.UI.Tests/Architecture/ScopedContextHolderTests`
 reads the host's registrations and fails when a service keeps a context its scope's concurrent requests would share,
 without needing PostgreSQL. The `PostgreSQL smoke` job (in `a11y.yml`) runs in the nightly run, on a push to master
-that master-skip.py does not skip, and on a ready pull request only when it changes something outside `web/`,
-`Documents/`, `.claude/` and Markdown files.
+that master-skip.py does not skip, and on a ready pull request that changes anything but docs and assistant
+configuration.
 
 **PR 6, the cutover.** The PostgreSQL migration sets exist (`Persistence/Migrations/Postgres`,
 `…/Auth/Postgres`, from `InitialPostgres` and `InitialPostgresAuth`), and the SQLite and SQL Server sets are deleted.
@@ -257,12 +257,11 @@ Surveyed 2026-11-26 across `Modules.Records.Application`, `Shared.Infrastructure
   that letter in capitals ("DAÑO") on neither.
 - **Already lower-case both sides, so unchanged:** the list pages
   (`GetIncidentsPageHandler`, `GetArrestsPageHandler`, `GetCitationsPageHandler`,
-  `GetLocationsPageHandler`) and `Names/Queries/SearchNames/NameSearchCriteria.cs`.
+  `GetLocationsPageHandler`), `SearchLocationsHandler` (since 1.12 PR 4a, through the list's filters) and `Names/Queries/SearchNames/NameSearchCriteria.cs`.
 - **Compare against stored upper-case keys, so unchanged:** name matching
   (`NameMatchKeyReadModel`, `NameNickname`, `MatchNormalizer`) and every Identity lookup
   (`NormalizedEmail`, `NormalizedUserName`, the role's `NormalizedName`).
-- **Use `string.Contains` with no normalisation:** `SearchIncidentsHandler.cs:38-41`,
-  `SearchLocationsHandler.cs:32-46`, `Cases/Queries/GetCases/GetCasesQuery.cs:82`,
+- **Use `string.Contains` with no normalisation:** `SearchIncidentsHandler.cs:38-41`, `Cases/Queries/GetCases/GetCasesQuery.cs:82`,
   `Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs:132-136`. EF translates `Contains`
   to `instr` on SQLite, which is case-sensitive **[unverified]**, so these are believed
   to be case-sensitive on both databases. PR 3 checks one of them on both before deciding they
@@ -474,6 +473,12 @@ The existing suites build a SQLite schema with `EnsureCreated()` and cannot see:
 | `deploy/aws/deploy.sh` | Since PR 5: both kinds (specification, section 8). Snapshot copies the SQLite files that exist and each PostgreSQL database that exists; rollback restores the target image's storage; reset sets aside `app.db` or `authority_app`; markers `predeploy-for`, `predeploy-postgres`, `prereset-complete` beside the script **[run]** (`deploy/aws/test-deploy.sh`) | PostgreSQL only since PR 8: an image that is not a PostgreSQL one is refused before anything is stopped; the markers keep their format **[run]** (`deploy/aws/test-deploy.sh`) |
 | Nightly reset (`.github/workflows/demo-reset.yml`) | Runs the `deploy.sh` **already on the host** through `run-detached.sh` from `master`; the undo step's quote was fixed in PR 2. Since PR 5 the reset reads the image from the running container and sets `.env` back to it, and a failed pull puts `.env` back | Unchanged |
 | Development (`dotnet run`) | SQLite files from `appsettings.Development.defaults.json`; SQL Server is the default in `Shared.Infrastructure/appsettings.json` (PR 6 made PostgreSQL the default; PR 7 deleted the SQL Server settings) | PostgreSQL through user secrets or environment variables |
+
+**JIT is off for the app's sessions** (`DatabaseProviderResolver.WithoutJit`, 1.17 PR 6a): the connection adds `-c jit=off` to its `Options`,
+unless the connection string's own `Options` name `jit`. With `Options` in the connection, Npgsql passes over the `PGOPTIONS` environment
+variable: put what it would set in the connection string's `Options`. The visibility tests make a list's estimated cost cross the JIT thresholds at a few
+thousand rows, and compiling took seconds where the reading takes 40 ms **[run]**. A pooler between the app and the server may refuse a
+startup option: PgBouncer passes over it with `ignore_startup_parameters = options`, and the role then needs `jit = off` **[unverified]**.
 
 The app started in the Production configuration on PostgreSQL with `EnsureCreated()`,
 seeded the demo agency, answered `/health` as healthy, and `scripts/demo-browser/smoke.js`

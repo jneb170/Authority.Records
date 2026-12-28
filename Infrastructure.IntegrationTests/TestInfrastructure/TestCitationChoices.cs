@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.TestInfrastructure;
@@ -15,8 +16,8 @@ internal sealed record TestCitationChoices(Guid CourtId, Guid ViolationSourceTyp
     {
         var court = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.Court, "MC", "Municipal Court", sortOrder: 1);
         var source = new PicklistItem(jurisdictionId, agencyId, PicklistTypes.ViolationSourceType, "STATE", "State Statute", sortOrder: 1);
-        var place = new Location(jurisdictionId, "100 Main St", "Plano");
-        var courtPlace = new Location(jurisdictionId, "200 Court St", "Plano");
+        var place = new LocationFactory().Create(jurisdictionId, "100 Main St", "Plano");
+        var courtPlace = new LocationFactory().Create(jurisdictionId, "200 Court St", "Plano");
         db.PicklistItems.AddRange(court, source);
         db.Locations.AddRange(place, courtPlace);
         db.SaveChanges();

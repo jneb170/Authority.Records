@@ -124,7 +124,7 @@ export function LicenceScanPanel({
       </p>
       <TextField
         label="Scanned barcode"
-        description="The scan is read once the scanner stops typing, or when you press Read scan, and then cleared. It is not stored."
+        description="Read when the scanner stops typing or you press Read scan, then cleared. Not stored."
         multiline
         rows={2}
         mono
@@ -195,7 +195,7 @@ export function LicenceScanPanel({
                 isSelected={addAddress}
                 onChange={onAddAddress}
                 label="Add it to the name’s addresses when the name is created"
-                description="The address on the card as of its issue date, which may not be where the person lives now. A scan fills the form; it does not prove the card is genuine."
+                description="The card’s address as of its issue date; the person may have moved. A scan does not prove the card is genuine."
               />
             </div>
           )}

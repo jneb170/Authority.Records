@@ -3,9 +3,11 @@
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { IncidentSort, type IncidentListParams } from './api';
+import { everythingParam } from '../../lists/listSettings';
 
 // Every parameter is optional in the URL (a bare /incidents is valid); a bad value falls back to its default.
 export const listSearch = z.object({
+  ...everythingParam,
   // A typed or bookmarked ?q=12345 arrives as a number; it is still an incident number to search for.
   q: z.union([z.string(), z.number()]).transform(String).optional().catch(undefined),
   status: z.string().optional().catch(undefined),

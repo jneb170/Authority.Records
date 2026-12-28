@@ -8,10 +8,14 @@ namespace Shared.Infrastructure.Identity;
 /// <summary>
 /// A session as the checks read it: its row, and every agency its account belongs to now (for D8's strictest value).
 /// </summary>
+/// <param name="LimitedBy">
+/// The agencies whose settings limit the session, each with its region: every one the account belongs to. For an account of a
+/// region that belongs to none (a jurisdiction administrator), the region alone (roadmap 3.11, D8); for a Super user, nothing.
+/// </param>
 /// <param name="ActiveAgencyId">The row's stored choice of agency (classic B0, D1); null means none was made.</param>
 /// <param name="HomeAgencyId">The account's own agency now; <see cref="Guid.Empty"/> for one with none.</param>
 /// <param name="UsableAgencies">
-/// The agencies among <paramref name="AgencyIds"/> the session may work in: active and in the account's jurisdiction, in
+/// The agencies among <paramref name="LimitedBy"/> the session may work in: active and in the account's jurisdiction, in
 /// the order <see cref="ActiveAgency.Resolve(SessionState)"/> picks from (classic B0, D4).
 /// </param>
 public sealed record SessionState(
@@ -24,7 +28,7 @@ public sealed record SessionState(
     DateTime LastAuthenticatedUtc,
     DateTime? EndedUtc,
     string? EndReason,
-    IReadOnlyList<Guid> AgencyIds,
+    IReadOnlyList<AgencyInRegion> LimitedBy,
     Guid? ActiveAgencyId,
     Guid HomeAgencyId,
     IReadOnlyList<SessionAgency> UsableAgencies)
@@ -219,7 +223,7 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
                 var account = accounts.GetValueOrDefault(row.UserId) ?? AccountAgencies.None;
                 return new SessionState(row.Id, row.UserId, row.AgencyId, row.JurisdictionId, row.AuthenticationMethods,
                     row.SignedInUtc, row.LastAuthenticatedUtc, row.EndedUtc, row.EndReason,
-                    account.All.Append(row.AgencyId ?? Guid.Empty).Where(a => a != Guid.Empty).Distinct().ToList(),
+                    LimitedBy(row, account),
                     row.ActiveAgencyId, account.Home, account.Usable)
                 {
                     LastActivityUtc = row.LastActivityUtc,
@@ -227,6 +231,16 @@ public sealed class SessionStore(IServiceScopeFactory scopes, TimeProvider time)
                 };
             })
             .ToList();
+    }
+
+    private static IReadOnlyList<AgencyInRegion> LimitedBy(UserSession row, AccountAgencies account)
+    {
+        var region = account.Jurisdiction != Guid.Empty ? account.Jurisdiction : row.JurisdictionId ?? Guid.Empty;
+        var agencies = account.All.Append(new AgencyInRegion(region, row.AgencyId ?? Guid.Empty))
+            .Where(a => a.AgencyId != Guid.Empty)
+            .DistinctBy(a => a.AgencyId)
+            .ToList();
+        return agencies.Count > 0 || region == Guid.Empty ? agencies : [new AgencyInRegion(region, Guid.Empty)];
     }
 
     public async Task CreateAsync(UserSession session, CancellationToken cancellationToken = default)

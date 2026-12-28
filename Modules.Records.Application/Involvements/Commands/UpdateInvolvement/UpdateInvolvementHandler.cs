@@ -3,8 +3,10 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Application.Release.Pseudonyms;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -35,8 +37,8 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
             PropertyReportRules.EnsureCanReadProperty(_currentUser);
         if (involvement is PropertyInvolvement)
             await EnsurePropertyChangeAsync(involvement, request, cancellationToken);
-        if (involvement is VehicleInvolvement)
-            await EnsureVehicleChangeAsync(involvement, request, cancellationToken);
+        if (involvement is VehicleInvolvement vehicle)
+            await EnsureVehicleChangeAsync(vehicle, request, cancellationToken);
 
         if (involvement.RoleId == request.RoleId)
         {
@@ -56,6 +58,7 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
 
         var moved = involvement.MoveToRole(request.RoleId, sequenceNumber, request.InvolvedOn, userId);
         InvolvementRules.Add(_dbContext, moved);
+        await FamilyViolenceSections.FollowAsync(_dbContext, involvement, moved, cancellationToken);
 
         await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
         return moved.Id;
@@ -92,12 +95,15 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
     /// role, which are property naming the vehicle (D24). The role keeps its vehicle number and facts (D13).
     /// </summary>
     private async Task EnsureVehicleChangeAsync(
-        InvolvementLink involvement, UpdateInvolvementCommand request, CancellationToken cancellationToken)
+        VehicleInvolvement involvement, UpdateInvolvementCommand request, CancellationToken cancellationToken)
     {
         VehicleReportRules.EnsureCanReadVehicles(_currentUser);
         if (request.RoleId != involvement.RoleId)
+        {
             VehicleReportRules.EnsureVehicleRole(
                 await VehicleReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, request.RoleId, cancellationToken));
+            await ScreenPseudonyms.EnsureMayTakeRoleAwayAsync(_dbContext, _currentUser, involvement, cancellationToken);
+        }
         await VehicleReportRules.EnsureReportMayChangeAsync(
             _dbContext, involvement.OwnerType, involvement.OwnerId, replacingCopy: false, cancellationToken);
         await InvolvementRules.EnsureReportDateAsync(

@@ -242,11 +242,11 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// The day of the following month by which the agency aims to have sent a month's NIBRS submission (roadmap 1.15):
-    /// 1 to 28, default 15. A target, not a deadline: the work queue shows a month as due after it.
+    /// 1 to 28, default 10 (Texas DPS training gives the 10th). A target, not a deadline: the NIBRS submissions screen shows a month as due after it.
     /// </summary>
     public const string NibrsSubmissionDueDay = "NibrsSubmissionDueDay";
 
-    public const int DefaultNibrsSubmissionDueDay = 15;
+    public const int DefaultNibrsSubmissionDueDay = 10;
     public const int MinNibrsSubmissionDueDay = 1;
     public const int MaxNibrsSubmissionDueDay = 28;
 
@@ -338,6 +338,43 @@ public static class ConfigurationKeys
     public const string OrganizationRequiredFields = "OrganizationRequiredFields";
 
     /// <summary>
+    /// What a location must carry beyond what its kind needs (roadmap 1.12, D2): a comma-separated list of
+    /// <c>Common.LocationRequiredFields</c> codes (Zip, County, Coordinates), or "None", the default. It binds a create that says
+    /// the location's kind, and a full save that changes the kind or where the location is.
+    /// </summary>
+    public const string LocationRequiredFields = "LocationRequiredFields";
+
+    /// <summary>
+    /// What creating a location does when one in the index is a strong match (roadmap 1.12, D12: the same address, the same two streets, or
+    /// a named place's name in the same city), or saving one so that it becomes a match. One of <see cref="LocationDuplicateOnCreateModes"/>:
+    /// "Confirm" (default) saves only once the user has said that it is a different place; "Advise" saves, and the screen shows the matches.
+    /// Asked only of a caller that says it can answer (<c>CheckMatches</c>).
+    /// </summary>
+    public const string LocationDuplicateOnCreate = "LocationDuplicateOnCreate";
+
+    /// <summary>
+    /// How many months after a hazard note on a place was written, or last reviewed, its next review is due (roadmap 1.12, D17): 1 to
+    /// <see cref="MaxPremiseNoteReviewMonths"/>. The day is set when the note is written or reviewed, so a change of this counts from then on.
+    /// </summary>
+    public const string PremiseNoteReviewMonths = "PremiseNoteReviewMonths";
+    public const int DefaultPremiseNoteReviewMonths = 12;
+    public const int MaxPremiseNoteReviewMonths = 36;
+
+    /// <summary>
+    /// How many days after its review day a hazard note that nobody reviewed is still shown, marked as due (roadmap 1.12, D17): 0 to
+    /// <see cref="MaxPremiseNoteLapseDays"/>. Then it is out of view, and kept.
+    /// </summary>
+    public const string PremiseNoteLapseDays = "PremiseNoteLapseDays";
+    public const int DefaultPremiseNoteLapseDays = 90;
+    public const int MaxPremiseNoteLapseDays = 365;
+
+    /// <summary>
+    /// "On" or "Off" (default): whether the jurisdiction's other agencies see this agency's hazard notes on the places they share (roadmap 1.12,
+    /// D17; the owner's decision of 7 December 2026). They never see who wrote one or the report it was learned from.
+    /// </summary>
+    public const string PremiseNotesSharedInJurisdiction = "PremiseNotesSharedInJurisdiction";
+
+    /// <summary>
     /// How many months after its last review (or after it was recorded, when never reviewed) an organization's contact is
     /// shown as due for review (roadmap 1.13, D13, owner decision 7): a whole number from 0 to
     /// <see cref="MaxOrganizationContactReviewMonths"/>, 0 for never. A due contact is shown, never hidden. Worked out with the
@@ -384,6 +421,18 @@ public static class ConfigurationKeys
     public const string EvidenceTagSource = "EvidenceTagSource";
 
     /// <summary>
+    /// How an evidence label's barcode is printed (roadmap 1.11, D20): <c>Code128</c> (default), which every scanner reads, or
+    /// <c>QrCode</c> (<c>EvidenceBarcodeSymbologies</c>). Either says the tag, or <c>LOC:</c> and a location's code, and nothing else.
+    /// </summary>
+    public const string EvidenceBarcodeSymbology = "EvidenceBarcodeSymbology";
+
+    /// <summary>
+    /// The label stock evidence labels print on (roadmap 1.11, D20): <c>Small</c>, <c>Medium</c> (default), <c>Large</c> or
+    /// <c>Sheet</c> (<c>EvidenceLabelSizes</c>).
+    /// </summary>
+    public const string EvidenceLabelSize = "EvidenceLabelSize";
+
+    /// <summary>
     /// The retention classes whose submission names a second person present, who confirms in their own session before a
     /// custodian accepts the item (roadmap 1.11, D5): a comma-separated list of <c>EvidenceRetentionClasses</c>, or <c>None</c>.
     /// Default <c>Drugs,Currency</c>. Changed with <c>evidence.manage</c> as well as <c>admin.config</c>.
@@ -398,12 +447,120 @@ public static class ConfigurationKeys
     /// </summary>
     public const string EvidenceCategoryClasses = "EvidenceCategoryClasses";
 
+    /// <summary>
+    /// How long evidence is kept (roadmap 1.11, D12): a rule for each retention class and for each other reason an item is held, as
+    /// <c>Name=Rule</c> pairs separated by commas, where a rule is <c>Intake:n</c>, <c>ReportClosed:n</c> or <c>OnSignOff</c>
+    /// (<c>EvidenceRetentionRules</c>). Never under the state's floors (<c>StateProfile.EvidenceRetentionFloors</c>). Changed with
+    /// <c>evidence.manage</c> as well.
+    /// </summary>
+    public const string EvidenceRetentionRules = "EvidenceRetentionRules";
+
+    /// <summary>
+    /// Who signs off every item that is or ever was held as evidence before anyone may approve its disposal (roadmap 1.11, D14):
+    /// <c>CaseOfficer</c>, <c>Prosecutor</c>, both separated by a comma, or <c>None</c> (<c>EvidenceDispositionSignOffs</c>). Default both.
+    /// The rules ask for the prosecutor in some cases whatever this says. Changed with <c>evidence.manage</c> as well.
+    /// </summary>
+    public const string EvidenceDispositionSignOffs = "EvidenceDispositionSignOffs";
+
+    /// <summary>
+    /// Whether a second person watches each destruction of evidence and confirms it in their own session (roadmap 1.11, D15):
+    /// <c>Required</c> (the default) or <c>NotRequired</c> (<c>EvidenceDestructionWitness</c>). Changed with <c>evidence.manage</c> as well.
+    /// </summary>
+    public const string EvidenceDestructionWitness = "EvidenceDestructionWitness";
+
+    /// <summary>
+    /// A looser <see cref="EvidenceIntakeWitness"/> that waits its 30 days (roadmap 1.11, D27): when it takes effect, then the value
+    /// (<c>WaitingChange</c>). The setting's own row keeps the value in force until then. Written by the settings commands alone.
+    /// </summary>
+    public const string EvidenceIntakeWitnessPending = "EvidenceIntakeWitnessPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceCategoryClasses"/>.</summary>
+    public const string EvidenceCategoryClassesPending = "EvidenceCategoryClassesPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceRetentionRules"/>.</summary>
+    public const string EvidenceRetentionRulesPending = "EvidenceRetentionRulesPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceDispositionSignOffs"/>.</summary>
+    public const string EvidenceDispositionSignOffsPending = "EvidenceDispositionSignOffsPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceDestructionWitness"/>.</summary>
+    public const string EvidenceDestructionWitnessPending = "EvidenceDestructionWitnessPending";
+
+    /// <summary>
+    /// The states the agency left while it held evidence, each with the time its evidence rules stop applying, 30 days after the change
+    /// (roadmap 1.11, D27; owner, 9 December 2026): <c>TX 2027-01-21T15:04:05Z</c>, comma-separated (<c>FormerState</c>). Written by the
+    /// settings commands alone.
+    /// </summary>
+    public const string EvidenceFormerStates = "EvidenceFormerStates";
+
+    /// <summary>
+    /// Whether the agency adds fields of its own to its incident reports (roadmap 4.11, D17): <c>On</c> or <c>Off</c>, off everywhere but
+    /// on the demo, whose seeder writes it, until a public copy of a report can hold their answers. That release takes it away.
+    /// </summary>
+    public const string AddedFieldsEnabled = "AddedFieldsEnabled";
+
+    /// <summary>
+    /// Where the systems of digital evidence show a recording (roadmap 1.11, D22): an https address with <c>{id}</c> for the
+    /// recording's id, for each value of the agency's <c>DigitalEvidenceSystem</c> picklist, as <c>System=Address</c> pairs
+    /// separated by <c>|</c>, or <c>None</c> (<c>DigitalEvidenceLinks</c>). Default <c>None</c>: ids are shown without a link.
+    /// </summary>
+    public const string DigitalEvidenceLinkTemplates = "DigitalEvidenceLinkTemplates";
+
+    // ---- Field contacts (roadmap 1.17, Documents/specs/1.17-field-interviews.md, "Settings") ----
+
+    /// <summary>
+    /// The kinds of field contact whose legal basis is asked for before the contact is submitted (D7): <c>FieldContactKind</c>
+    /// values, comma-separated. Always includes <c>Detention</c> and <c>MotorVehicleStop</c>, whatever is stored
+    /// (<c>FieldContactSettings.BasisRequiredKinds</c>), which are also the default.
+    /// </summary>
+    public const string FieldContactBasisRequiredKinds = "FieldContactBasisRequiredKinds";
+
+    /// <summary>
+    /// The person roles on a field contact (<c>FieldContactPersonRole</c> values, comma-separated) whose person, under the
+    /// adult criminal age on the contact's date, makes the contact a juvenile's that only qualified users see (D15). Always
+    /// includes <c>Contacted</c> and <c>Driver</c>, whatever is stored (<c>FieldContactSettings.JuvenileRestrictionRoles</c>).
+    /// Default: all four.
+    /// </summary>
+    public const string FieldContactJuvenileRestrictionRoles = "FieldContactJuvenileRestrictionRoles";
+
+    /// <summary>
+    /// Which submitted field contacts go to the review queue (D11): one of <c>FieldContactReviewModes</c>. Default
+    /// <c>DetentionsAndNotableStops</c> (the owner's ruling of 20 December 2026). A review is never an approval gate.
+    /// </summary>
+    public const string FieldContactReview = "FieldContactReview";
+
+    /// <summary>
+    /// Months from a field contact's date to its expiry (D19). Whole number 12 to 60. Changed with <c>fieldcontact.manage</c>
+    /// as well as <c>admin.config</c>, because a shorter period makes contacts ready for a disposal that cannot be undone.
+    /// </summary>
+    public const string FieldContactRetentionMonths = "FieldContactRetentionMonths";
+    public const int DefaultFieldContactRetentionMonths = 36;
+
+    /// <summary>
+    /// The same for a juvenile's contact, whole number 6 to 60: the shorter of the two periods applies. Changed as
+    /// <see cref="FieldContactRetentionMonths"/> is.
+    /// </summary>
+    public const string FieldContactJuvenileRetentionMonths = "FieldContactJuvenileRetentionMonths";
+    public const int DefaultFieldContactJuvenileRetentionMonths = 12;
+
+    /// <summary>
+    /// Whether a disposal of expired field contacts needs a second person to confirm it (D20): <c>AnotherUser</c> (default)
+    /// or <c>SameUserMayConfirm</c>. Changed with <c>fieldcontact.manage</c> as well as <c>admin.config</c>.
+    /// </summary>
+    public const string FieldContactDisposalConfirmation = "FieldContactDisposalConfirmation";
+
+    /// <summary>
+    /// Whether a search of the field contacts asks for its purpose, which is kept on the search's audit row (D21):
+    /// <c>Off</c> (default) or <c>Required</c>.
+    /// </summary>
+    public const string FieldContactSearchPurpose = "FieldContactSearchPurpose";
+
     // ---- Attachments (roadmap 1.8, Documents/specs/1.8-attachments.md, "Settings") ----
 
     /// <summary>
     /// Which kinds of file may be attached to a record (roadmap 1.8, D9): a comma-separated list of <see cref="RecordFileKinds"/>
-    /// codes, at least one. Default <c>Image,Pdf</c>, the two kinds of the first half (A1). Narrowing it refuses new uploads
-    /// only; a stored file is never touched.
+    /// codes, at least one. Default <c>Image,Pdf</c>; office documents, text and sound are the agency's to turn on. Narrowing it
+    /// refuses new uploads only; a stored file is never touched.
     /// </summary>
     public const string AttachmentFileKinds = "AttachmentFileKinds";
 
@@ -644,6 +801,33 @@ public static class ConfigurationKeys
     public const int MaxCitationFineAlternativesNoticeLength = MaxValueLength;
 
     /// <summary>
+    /// The telephone number to make a compliment or complaint about a ticket, citation or warning a peace officer
+    /// issued (Texas: Code of Criminal Procedure art. 2B.0053(b)(4)), printed on the Texas citation with the
+    /// <see cref="CitationComplaintMailingAddress"/> and <see cref="CitationComplaintEmail"/> that are set. Empty by
+    /// default: unset, nothing is printed. Offered only where the state has the duty
+    /// (<see cref="StateProfile.CitationComplaintContactAuthority"/>).
+    /// </summary>
+    public const string CitationComplaintPhone = "CitationComplaintPhone";
+
+    public const int MaxCitationComplaintPhoneLength = 30;
+
+    /// <summary>
+    /// The mailing address for a compliment or complaint, one line (art. 2B.0053(b)(4)); see
+    /// <see cref="CitationComplaintPhone"/>. At most <see cref="MaxCitationComplaintMailingAddressLength"/> characters.
+    /// </summary>
+    public const string CitationComplaintMailingAddress = "CitationComplaintMailingAddress";
+
+    public const int MaxCitationComplaintMailingAddressLength = 150;
+
+    /// <summary>
+    /// The e-mail address for a compliment or complaint (art. 2B.0053(b)(4)); see <see cref="CitationComplaintPhone"/>.
+    /// At most <see cref="MaxCitationComplaintEmailLength"/> characters.
+    /// </summary>
+    public const string CitationComplaintEmail = "CitationComplaintEmail";
+
+    public const int MaxCitationComplaintEmailLength = 100;
+
+    /// <summary>
     /// Whether a correction to an issued citation needs a reason. One of <see cref="CitationCorrectionReasonModes"/>:
     /// "Required" (default) refuses a correction without one; "Optional" asks for it but saves without. Either way the
     /// correction is kept in the citation's history with who and when, and every change is in the audit trail.
@@ -670,8 +854,8 @@ public static class ConfigurationKeys
     /// <summary>
     /// What an incident report must contain before it can be opened (leave Draft) and again before
     /// it can be closed: a comma-separated list of <see cref="IncidentReportRequirements"/> codes
-    /// (OccurredOn, Location, Description, Narrative, Charge), or "None". Defaults to
-    /// <see cref="IncidentReportRequirements.Default"/> (occurred time, location and a narrative)
+    /// (OccurredOn, Location, Description, Narrative, Charge, FamilyViolence), or "None". Defaults to
+    /// <see cref="IncidentReportRequirements.DefaultFor"/> (occurred time, location and a narrative, and in Texas the family violence section)
     /// when unset or invalid.
     /// </summary>
     public const string IncidentRequiredFields = "IncidentRequiredFields";
@@ -705,6 +889,17 @@ public static class ConfigurationKeys
     /// for approval on the first change in the amendment.
     /// </summary>
     public const string ReportAmendmentMode = "ReportAmendmentMode";
+
+    /// <summary>
+    /// Records' own check of incident reports after a supervisor approves them (post-MVP item 14,
+    /// <c>Documents/specs/records-review.md</c>): "Off" (default), or the day it starts, written yyyy-MM-dd. Reports approved
+    /// from that day, in the agency's time zone, are listed for Records; older ones never are. The day is today or later
+    /// when it is set.
+    /// </summary>
+    public const string RecordsReviewFrom = "RecordsReviewFrom";
+
+    /// <summary>The value of <see cref="RecordsReviewFrom"/> that switches the check off.</summary>
+    public const string DefaultRecordsReviewFrom = "Off";
 
     /// <summary>
     /// Who may write a supplement on an opened report (post-MVP item 3, <c>Documents/specs/supplements-from-the-incident.md</c>).
@@ -858,6 +1053,19 @@ public static class ConfigurationKeys
 
     public const int DefaultCourtOrderTargetDays = 30;
 
+    /// <summary>
+    /// Who, inside the agency, may see a record a court ordered restricted from the public (roadmap 1.20; 3.3 D15):
+    /// <c>AllReaders</c> (default: whoever could read it still can) or <c>PermissionOnly</c> (only holders of
+    /// <c>restricted.nondisclosure</c>). See <see cref="NondisclosureAccesses"/>.
+    /// </summary>
+    public const string NondisclosureAccess = "NondisclosureAccess";
+
+    /// <summary>
+    /// How a release copy cites what it withholds under an order of nondisclosure (roadmap 1.20; 3.3 D26): <c>Shared</c>
+    /// (default) or <c>Specific</c>. See <see cref="NondisclosureReleaseCitations"/>.
+    /// </summary>
+    public const string NondisclosureReleaseCitation = "NondisclosureReleaseCitation";
+
     // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----
 
     /// <summary>The day a report's week starts on (D3): <c>Sunday</c> to <c>Saturday</c>.</summary>
@@ -904,8 +1112,34 @@ public static class ConfigurationKeys
 
     public const string DefaultSearchSoundsLike = "On";
 
+    /// <summary>
+    /// How many days a record stays on a user's own list of recently opened records (roadmap 5.1): 1 to
+    /// <see cref="MaxRecentRecordsDays"/>. No law sets it; the list is a convenience, and the audit log keeps who opened what.
+    /// </summary>
+    public const string RecentRecordsDays = "RecentRecordsDays";
+
+    public const int DefaultRecentRecordsDays = 30;
+    public const int MinRecentRecordsDays = 1;
+    public const int MaxRecentRecordsDays = 90;
+
+    /// <summary>
+    /// How many days a notification stays on a user's home page (roadmap 4.4) when they do not clear it: 1 to
+    /// <see cref="MaxWorkNoticeDays"/>. No law sets it; the record's own history keeps what happened.
+    /// </summary>
+    public const string WorkNoticeDays = "WorkNoticeDays";
+
+    public const int DefaultWorkNoticeDays = 30;
+    public const int MinWorkNoticeDays = 1;
+    public const int MaxWorkNoticeDays = 90;
+
     /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
     public const string PublicLocationPrecision = "PublicLocationPrecision";
+
+    /// <summary>
+    /// What public outputs give as a place's area (roadmap 1.12, D24): <c>Zip</c>, its ZIP code, or a kind of the agency's own layers
+    /// (<see cref="AreaLayerKinds"/>).
+    /// </summary>
+    public const string PublicAreaLayer = "PublicAreaLayer";
 
     /// <summary>
     /// NIBRS Group A codes the agency treats as sensitive on public outputs besides the fixed list (D39(b)), which it cannot
@@ -1056,6 +1290,24 @@ public static class ConfigurationKeys
     public const int SessionUnlockSecondFactorMinutes = 30;
 
     /// <summary>
+    /// Whole minutes since a session's sign-in or latest password check within which an administrator's change (a privileged
+    /// function), or anybody's replacement of their own authenticator app or recovery codes, goes ahead without asking for the
+    /// password again (roadmap 1.5 PR 7b, D19; CJIS Security Policy IA-11, AC-6(1) and IA-5 n): <see cref="MinPrivilegedReauthenticationMinutes"/>, which asks for each change, to
+    /// <see cref="MaxPrivilegedReauthenticationMinutes"/>, default <see cref="DefaultPrivilegedReauthenticationMinutes"/>. A
+    /// session takes the strictest value among every agency its account belongs to (D8).
+    /// </summary>
+    public const string PrivilegedReauthenticationMinutes = "PrivilegedReauthenticationMinutes";
+
+    /// <summary>The owner's choice of 6 December 2026, and the longest.</summary>
+    public const int DefaultPrivilegedReauthenticationMinutes = 15;
+
+    /// <summary>Asks for the password before each change.</summary>
+    public const int MinPrivilegedReauthenticationMinutes = 0;
+
+    /// <summary>The policy sets no number for IA-11's privileged functions; the owner set this one. No agency may set more.</summary>
+    public const int MaxPrivilegedReauthenticationMinutes = 15;
+
+    /// <summary>
     /// The fewest characters (Unicode code points) a password may have (roadmap 1.5 PR 6a, D13; CJIS Security Policy
     /// IA-5(1)(a)(5)): <see cref="MinPasswordMinimumLength"/> to <see cref="MaxPasswordMinimumLength"/>, default
     /// <see cref="DefaultPasswordMinimumLength"/>. A rule about the account, so the account's primary agency's value
@@ -1079,12 +1331,364 @@ public static class ConfigurationKeys
     public const int MaxPasswordLength = 256;
 
     /// <summary>
+    /// The most days a password may be used before a sign-in asks for a new one (roadmap 1.5 PR 6b, D14; CJIS Security Policy
+    /// IA-5 f): <see cref="MinPasswordMaxAgeDays"/> to <see cref="MaxPasswordMaxAgeDays"/>, default
+    /// <see cref="DefaultPasswordMaxAgeDays"/>. As <see cref="PasswordMinimumLength"/>, the account's primary agency's value
+    /// applies; an account in no agency (Super) gets the default.
+    /// </summary>
+    public const string PasswordMaxAgeDays = "PasswordMaxAgeDays";
+
+    /// <summary>The owner's choice of 6 December 2026 (spec 1.5, "Owner decisions", 4), and the longest.</summary>
+    public const int DefaultPasswordMaxAgeDays = 365;
+
+    public const int MinPasswordMaxAgeDays = 30;
+
+    /// <summary>
+    /// IA-5 f, read as a yearly change of passwords too, until the policy's own text or the state's CJIS office says otherwise.
+    /// No agency may set more.
+    /// </summary>
+    public const int MaxPasswordMaxAgeDays = 365;
+
+    /// <summary>
     /// The version of the banned password list bundled with the application (its download date), shown on the settings
     /// page beside <see cref="PasswordMinimumLength"/>. Repeats the <c>Version</c> line of
     /// <c>Shared.Infrastructure/Identity/BannedPasswords/version.txt</c>; <c>BannedPasswordListTests</c> fails when they
     /// differ, so the quarterly refresh updates both.
     /// </summary>
     public const string BannedPasswordListVersion = "2026-12-12";
+
+    // ---- Interfaces (roadmap 1G.0, the specification's "Settings"; D34) ----
+    // What the law or the CJIS Security Policy fixes is not a setting: a key's 365-day ceiling (IA-5 f), the 90-day rule
+    // for an unused key (AC-2(3)), the release table's first limit, TLS on every hop and AES-256 for stored content.
+
+    /// <summary>Days a message's content is kept before it is deleted (D32): 30 to 365, default 90.</summary>
+    public const string InterfaceContentDays = "InterfaceContentDays";
+    public const int DefaultInterfaceContentDays = 90;
+    public const int MinInterfaceContentDays = 30;
+    public const int MaxInterfaceContentDays = 365;
+
+    /// <summary>
+    /// Days a call for service is kept here before it is deleted (D11, D34): 365 to 3,650, never under the period on file for the
+    /// agency's state (<see cref="StateProfile.MinimumCallRetentionDays"/>). Not set by default, and then no call is deleted: a
+    /// state's schedule can ask for a person's decision first (Texas: an appraisal for historical value).
+    /// </summary>
+    public const string InterfaceCallDays = "InterfaceCallDays";
+    public const int MinInterfaceCallDays = 365;
+    public const int MaxInterfaceCallDays = 3650;
+
+    /// <summary>
+    /// Days after an arrest in which its report is due at the state's criminal history file, for an arrest that carries a charge
+    /// the arresting agency reports (post-MVP item 5): the arrests list and the arrest's page say which still lack a state tracking
+    /// number, and by when it is due. Not set, neither says anything. The default is the state's own
+    /// (<see cref="StateProfile.ArrestReportDays"/>: 7 in Texas, none on file elsewhere), and where the state has one the agency may
+    /// only shorten it.
+    /// </summary>
+    public const string ArrestReportDays = "ArrestReportDays";
+    public const int MinArrestReportDays = 1;
+    public const int MaxArrestReportDays = 60;
+
+    /// <summary>
+    /// Hours after an arrest by which a magistrate sees the person (post-MVP item 5): the arrest's page and two filters of the arrests list
+    /// say who is due and who is past it. The default is the state's own (<see cref="StateProfile.ArrestMagistrateHours"/>: 48 in Texas,
+    /// none on file elsewhere), and where the state has one the agency may only shorten it. Not set, only the hours gone are shown.
+    /// </summary>
+    public const string ArrestMagistrateHours = "ArrestMagistrateHours";
+
+    /// <summary>
+    /// Hours after an arrest without a warrant by which a person held for a misdemeanor is released when no magistrate has found probable
+    /// cause (<see cref="StateProfile.ArrestMisdemeanorReleaseHours"/>: 24 in Texas, none on file elsewhere). As
+    /// <see cref="ArrestMagistrateHours"/>, shortened and never lengthened.
+    /// </summary>
+    public const string ArrestMisdemeanorReleaseHours = "ArrestMisdemeanorReleaseHours";
+
+    /// <summary>As <see cref="ArrestMisdemeanorReleaseHours"/>, for a felony (<see cref="StateProfile.ArrestFelonyReleaseHours"/>: 48 in Texas).</summary>
+    public const string ArrestFelonyReleaseHours = "ArrestFelonyReleaseHours";
+
+    public const int MinArrestLimitHours = 1;
+    public const int MaxArrestLimitHours = 96;
+
+    /// <summary>How many hours before the magistrate limit an arrest is shown as due: 0 to 96, default 24.</summary>
+    public const string ArrestMagistrateWarningHours = "ArrestMagistrateWarningHours";
+    public const int DefaultArrestMagistrateWarningHours = 24;
+
+    /// <summary>How many hours before a release limit an arrest is shown as due: 0 to 96, default 6.</summary>
+    public const string ArrestReleaseWarningHours = "ArrestReleaseWarningHours";
+    public const int DefaultArrestReleaseWarningHours = 6;
+
+    public const int MinArrestWarningHours = 0;
+    public const int MaxArrestWarningHours = 96;
+
+    /// <summary>
+    /// The arrest types made on a warrant, by their picklist values (<see cref="ArrestWarrantTypes"/>): the release limits are for an
+    /// arrest without one. A type that is not listed counts as made without a warrant, so its clock runs rather than being missed.
+    /// </summary>
+    public const string ArrestWarrantTypes = "ArrestWarrantTypes";
+
+    /// <summary>
+    /// Most hours a juvenile is in a juvenile processing office (post-MVP item 6): the arrest's page and the arrests list say who is near it
+    /// or past it. The default is the state's own (<see cref="StateProfile.JuvenileProcessingHours"/>: 6 in Texas, none on file elsewhere),
+    /// and where the state has one the agency may only shorten it. Not set, only the hours gone are shown.
+    /// </summary>
+    public const string JuvenileProcessingHours = "JuvenileProcessingHours";
+
+    /// <summary>How many hours before that limit a juvenile is shown as due out: 0 to 96, default 2.</summary>
+    public const string JuvenileProcessingWarningHours = "JuvenileProcessingWarningHours";
+    public const int DefaultJuvenileProcessingWarningHours = 2;
+
+    /// <summary>
+    /// Hours after a juvenile is taken into custody from which a parent or guardian not told yet is pointed out: 1 to 24, default 2. The
+    /// laws on file ask for it "promptly" and give no hours, so the number is the agency's own in every state.
+    /// </summary>
+    public const string JuvenileParentNoticeHours = "JuvenileParentNoticeHours";
+    public const int DefaultJuvenileParentNoticeHours = 2;
+    public const int MinJuvenileParentNoticeHours = 1;
+    public const int MaxJuvenileParentNoticeHours = 24;
+
+    /// <summary>
+    /// Days after a juvenile is taken into custody by which their case is referred to juvenile court or handled in another way the law
+    /// allows. The default is the state's own (<see cref="StateProfile.JuvenileReferralDays"/>: 10 in Texas, none on file elsewhere), and
+    /// where the state has one the agency may only shorten it. Not set, nothing is said of it.
+    /// </summary>
+    public const string JuvenileReferralDays = "JuvenileReferralDays";
+    public const int MinJuvenileReferralDays = 1;
+    public const int MaxJuvenileReferralDays = 60;
+
+    /// <summary>How many days before that day a case not referred yet is shown as due: 0 to 30, default 3.</summary>
+    public const string JuvenileReferralWarningDays = "JuvenileReferralWarningDays";
+    public const int DefaultJuvenileReferralWarningDays = 3;
+    public const int MinJuvenileReferralWarningDays = 0;
+    public const int MaxJuvenileReferralWarningDays = 30;
+
+    /// <summary>Hours an old key still works after a rotation (D28): 0 to 72, default 24.</summary>
+    public const string InterfaceKeyGraceHours = "InterfaceKeyGraceHours";
+    public const int DefaultInterfaceKeyGraceHours = 24;
+    public const int MinInterfaceKeyGraceHours = 0;
+    public const int MaxInterfaceKeyGraceHours = 72;
+
+    /// <summary>
+    /// Days before a key must be replaced (D29): 30 to 365, default 365. The ceiling is the CJIS Security Policy's
+    /// (IA-5 f: authenticators changed annually); an agency may choose fewer, never more.
+    /// </summary>
+    public const string InterfaceKeyLifetimeDays = "InterfaceKeyLifetimeDays";
+    public const int DefaultInterfaceKeyLifetimeDays = 365;
+    public const int MinInterfaceKeyLifetimeDays = 30;
+    public const int MaxInterfaceKeyLifetimeDays = 365;
+
+    /// <summary>Tries before a message is marked failed (D9, D27): 3 to 20, default 10.</summary>
+    public const string InterfaceSendTries = "InterfaceSendTries";
+    public const int DefaultInterfaceSendTries = 10;
+    public const int MinInterfaceSendTries = 3;
+    public const int MaxInterfaceSendTries = 20;
+
+    /// <summary>Minutes a connection goes without an answer before the in-app alert (D27): 1 to 60, default 5.</summary>
+    public const string InterfaceNoAnswerAlertMinutes = "InterfaceNoAnswerAlertMinutes";
+    public const int DefaultInterfaceNoAnswerAlertMinutes = 5;
+    public const int MinInterfaceNoAnswerAlertMinutes = 1;
+    public const int MaxInterfaceNoAnswerAlertMinutes = 60;
+
+    /// <summary>
+    /// Days a held or failed message stays in the in-app alert (1G.0 PR 9): 1 to 30, default 7. It stays in the monitor longer, as
+    /// long as what it carried is kept.
+    /// </summary>
+    public const string InterfaceAlertDays = "InterfaceAlertDays";
+    public const int DefaultInterfaceAlertDays = 7;
+    public const int MinInterfaceAlertDays = 1;
+    public const int MaxInterfaceAlertDays = 30;
+
+    /// <summary>Minutes before the review queue's oldest item is flagged: 5 to 1,440, default 30.</summary>
+    public const string InterfaceQueueFlagMinutes = "InterfaceQueueFlagMinutes";
+    public const int DefaultInterfaceQueueFlagMinutes = 30;
+    public const int MinInterfaceQueueFlagMinutes = 5;
+    public const int MaxInterfaceQueueFlagMinutes = 1440;
+
+    /// <summary>
+    /// Whether the engine starts a draft report from a call dispatch marks "report needed" (D17): <c>On</c> or <c>Off</c> (default).
+    /// On: the draft is the call's first officer's to finish, and a call it cannot draft waits in the review queue as before. Off: every
+    /// such call waits there for a person.
+    /// </summary>
+    public const string InterfaceCallDrafts = "InterfaceCallDrafts";
+    public const string DefaultInterfaceCallDrafts = "Off";
+
+    /// <summary>
+    /// How old a call may be, in days since dispatch received it, for its draft to be made (D17): 1 to 30, default 7. An older one waits
+    /// in the review queue, so a file of last year's calls starts no reports.
+    /// </summary>
+    public const string InterfaceCallDraftDays = "InterfaceCallDraftDays";
+    public const int DefaultInterfaceCallDraftDays = 7;
+    public const int MinInterfaceCallDraftDays = 1;
+    public const int MaxInterfaceCallDraftDays = 30;
+
+    /// <summary>
+    /// Whether a second person must put a change live (D35): <c>On</c> or <c>Off</c> (default). On: the person who last
+    /// changed a connection (and, from later PRs, a mapping or a rule) cannot put it live.
+    /// </summary>
+    public const string InterfaceSecondPersonActivates = "InterfaceSecondPersonActivates";
+    public const string DefaultInterfaceSecondPersonActivates = "Off";
+
+    // ---- The region's values (roadmap 3.11, D12): once columns of JurisdictionConfiguration, now rows of JurisdictionSetting. ----
+
+    /// <summary>The keyboard shortcut that starts a new record: a key combination, <c>Alt+N</c> by default.</summary>
+    public const string HotkeyNew = "HotkeyNew";
+
+    /// <summary>The keyboard shortcut that opens a record for editing, <c>F2</c> by default.</summary>
+    public const string HotkeyModify = "HotkeyModify";
+
+    /// <summary>The keyboard shortcut that saves, <c>Alt+S</c> by default.</summary>
+    public const string HotkeySave = "HotkeySave";
+
+    /// <summary>The keyboard shortcut that releases a record's lock, <c>Escape</c> by default.</summary>
+    public const string HotkeyRelease = "HotkeyRelease";
+
+    /// <summary>
+    /// Whether a new person whose FBI number exactly matches one existing person is linked to that person instead of being
+    /// created again: <c>On</c> or <c>Off</c> (default). The region's alone: its agencies share one name index.
+    /// </summary>
+    public const string AutoLinkNamesOnDefinitiveIdentifier = "AutoLinkNamesOnDefinitiveIdentifier";
+    public const string DefaultAutoLinkNamesOnDefinitiveIdentifier = "Off";
+
+    /// <summary>
+    /// Whether the family violence section asks for a lethality assessment of each victim (post-MVP item 7): <c>On</c> or <c>Off</c>
+    /// (default). An agency's own practice: no law on file asks for one.
+    /// </summary>
+    public const string FamilyViolenceLethality = "FamilyViolenceLethality";
+    public const string DefaultFamilyViolenceLethality = "Off";
+
+    /// <summary>
+    /// Whether an arrest closes only when it is marked final, and an incident only when its arrests are closed: <c>On</c> or
+    /// <c>Off</c> (default).
+    /// </summary>
+    public const string MustCloseAllArrests = "MustCloseAllArrests";
+    public const string DefaultMustCloseAllArrests = "Off";
+
+    /// <summary>
+    /// Whether people may keep narrative templates of their own beside the region's, the agency's and their role's (roadmap 3.11,
+    /// D32): <c>On</c> (default) or <c>Off</c>. Off, those they have are kept and not offered.
+    /// </summary>
+    public const string OwnNarrativeTemplates = "OwnNarrativeTemplates";
+    public const string DefaultOwnNarrativeTemplates = "On";
+
+    /// <summary>The citation close rule, <c>On</c> or <c>Off</c> (default); see the setting's description for what it does.</summary>
+    public const string MustCloseAllCitations = "MustCloseAllCitations";
+    public const string DefaultMustCloseAllCitations = "Off";
+
+    // ---- A person's own (roadmap 3.11, D26): defaults for a device where they have chosen nothing, kept in UserSetting. ----
+
+    /// <summary>How the screens are colored for a person: one of <see cref="DisplayThemes"/>. A choice made on a device comes first there.</summary>
+    public const string Theme = "Theme";
+
+    /// <summary>How large the controls and rows are for a person: one of <see cref="DisplayDensities"/>. A choice made on a device comes first there.</summary>
+    public const string Density = "Density";
+
+    // ---- A person's own lists (roadmap 3.11 PR 9b): the columns each record list leaves out for them, by column id, and the filter it starts
+    // with. ListSettings (Application) holds which columns and filters each list has. ----
+
+    /// <summary>The columns the incident list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string IncidentListColumns = "IncidentListColumns";
+
+    /// <summary>The columns the call list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string CallListColumns = "CallListColumns";
+
+    /// <summary>The columns the arrest list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string ArrestListColumns = "ArrestListColumns";
+
+    /// <summary>The columns the citation list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string CitationListColumns = "CitationListColumns";
+
+    /// <summary>The columns the field contact list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string FieldContactListColumns = "FieldContactListColumns";
+
+    /// <summary>The columns the name list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string NameListColumns = "NameListColumns";
+
+    /// <summary>The columns the location list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string LocationListColumns = "LocationListColumns";
+
+    /// <summary>The columns the property list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string PropertyListColumns = "PropertyListColumns";
+
+    /// <summary>The columns the evidence list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string EvidenceListColumns = "EvidenceListColumns";
+
+    /// <summary>The columns the vehicle list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string VehicleListColumns = "VehicleListColumns";
+
+    /// <summary>The columns the warrant list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string WarrantListColumns = "WarrantListColumns";
+
+    /// <summary>The columns the protection order list leaves out for a person: a comma-separated list, or <c>None</c>.</summary>
+    public const string ProtectionOrderListColumns = "ProtectionOrderListColumns";
+
+    /// <summary>The filter the incident list starts with for a person, when it is opened with none.</summary>
+    public const string IncidentListFilter = "IncidentListFilter";
+
+    /// <summary>The filter the call list starts with for a person, when it is opened with none.</summary>
+    public const string CallListFilter = "CallListFilter";
+
+    /// <summary>The filter the arrest list starts with for a person, when it is opened with none.</summary>
+    public const string ArrestListFilter = "ArrestListFilter";
+
+    /// <summary>The filter the citation list starts with for a person, when it is opened with none.</summary>
+    public const string CitationListFilter = "CitationListFilter";
+
+    /// <summary>The filter the field contact list starts with for a person, when it is opened with none.</summary>
+    public const string FieldContactListFilter = "FieldContactListFilter";
+
+    /// <summary>The filter the warrant list starts with for a person, when it is opened with none.</summary>
+    public const string WarrantListFilter = "WarrantListFilter";
+
+    /// <summary>The filter the protection order list starts with for a person, when it is opened with none.</summary>
+    public const string ProtectionOrderListFilter = "ProtectionOrderListFilter";
+
+    // ---- By role (roadmap 3.11, D20 to D22): an agency's, one of its roles' (AgencyRoleSetting) or a person's own. ----
+
+    /// <summary>Where a person starts after signing in: one of <see cref="StartingScreens"/>. One they can't open is passed over for them.</summary>
+    public const string StartingScreen = "StartingScreen";
+
+    /// <summary>
+    /// The agency's roles from the highest-ranked down, by key: whose settings a person who holds several gets (D21). It says
+    /// nothing about access, and no permission check reads it.
+    /// </summary>
+    public const string RoleOrder = "RoleOrder";
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.StartingScreen"/>.</summary>
+public static class StartingScreens
+{
+    public const string Home = "Home";
+
+    /// <summary>The first record list of the menu that the person can read.</summary>
+    public const string FirstList = "FirstList";
+    public const string Search = "Search";
+    public const string Default = Home;
+
+    public static readonly IReadOnlyList<string> All = [Home, FirstList, Search];
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.Theme"/>, as the browser keeps a device's own choice (<c>preferences.ts</c>, <c>theme.js</c>).</summary>
+public static class DisplayThemes
+{
+    /// <summary>Light or dark as the device itself is set.</summary>
+    public const string System = "system";
+    public const string Light = "light";
+    public const string Dark = "dark";
+    public const string Default = System;
+
+    public static readonly IReadOnlyList<string> All = [System, Light, Dark];
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.Density"/>, as the browser keeps a device's own choice (<c>preferences.ts</c>).</summary>
+public static class DisplayDensities
+{
+    /// <summary>Sized for the device: larger where there is a touch screen (roadmap 1.23, D8).</summary>
+    public const string Automatic = "auto";
+    public const string Standard = "standard";
+
+    /// <summary>Large controls whatever the device; the screens call it Touch.</summary>
+    public const string Comfortable = "comfortable";
+    public const string Compact = "compact";
+    public const string Default = Automatic;
+
+    public static readonly IReadOnlyList<string> All = [Automatic, Standard, Comfortable, Compact];
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

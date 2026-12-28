@@ -1,4 +1,6 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+
 namespace Modules.Records.UI.Demo;
 
 /// <summary>
@@ -38,7 +40,7 @@ public static class DemoUserDefaults
     /// (<see cref="AdminPasswordConfigKey"/>); when unset, the account gets a
     /// random password nobody knows and can only be used after a reset.
     /// </summary>
-    public const string AdminEmail = "admin@demo.authorityrecords.dev";
+    public const string AdminEmail = DemoUserMatching.DemoAdministratorEmail;
 
     /// <summary>Config key (env var <c>Demo__AdminPassword</c>) holding the demo admin password.</summary>
     public const string AdminPasswordConfigKey = "Demo:AdminPassword";
@@ -65,7 +67,7 @@ public static class DemoUserDefaults
     /// </summary>
     public const string VisitorEmailDomain = "visitors.demo.authorityrecords.dev";
 
-    /// <summary>Visitor accounts are named "Demo Visitor 4821".</summary>
+    /// <summary>A visitor's account is named "Demo Visitor 4821", or by the role it was made for (<see cref="DemoVisitorRole.LastNamePrefix"/>).</summary>
     public const string VisitorFirstName = "Demo";
     public const string VisitorLastNamePrefix = "Visitor";
 

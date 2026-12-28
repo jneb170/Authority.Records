@@ -32,12 +32,20 @@ vi.mock('./lifecycle', async (original) => ({
     return restoreAnswer instanceof Error ? Promise.reject(restoreAnswer) : Promise.resolve();
   },
 }));
+/** Whether the agency says how soon an arrest is reported to the state. */
+let arrestNumberAsked = false;
+/** Whether the agency has a limit to see a magistrate, and any custody limit at all. */
+let arrestMagistrateLimitSet = false;
+let arrestLimitsSet = false;
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () => ({
     data: {
       timeZoneId: 'America/Chicago',
       timeDisplayFormat: '24h',
       lockTimeoutSeconds: 600,
+      arrestNumberAsked,
+      arrestMagistrateLimitSet,
+      arrestLimitsSet,
       hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
     },
     error: null,
@@ -56,15 +64,18 @@ vi.mock('./api', async (original) => ({
   }),
 }));
 
+let asksOfStops = false;
+vi.mock('../field-contacts/StopQuestion', () => ({ useAsksOfStops: () => asksOfStops }));
+
 const { ArrestListScreen } = await import('./ArrestListScreen');
 
 const params: ArrestListParams = { sort: 'num', desc: true, page: 1, size: 50 };
 
-function mount() {
+function mount(p: ArrestListParams = params) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ArrestListScreen params={params} />
+      <ArrestListScreen params={p} />
     </QueryClientProvider>,
   );
 }
@@ -100,6 +111,70 @@ describe('the arrest list export', () => {
 
 describe('the arrest list filters', () => {
   beforeEach(() => navigate.mockClear());
+
+  it('offers "Stop data missing" only where the state asks for a stop’s data, also from a saved address', async () => {
+    const saved = { ...params, stopDataMissing: true };
+    const elsewhere = mount(saved);
+    // The list is still filtered, so Clear is offered; the filter itself is not named.
+    expect(await screen.findByRole('button', { name: /^Clear/ })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Stop data missing' })).toBeNull();
+    elsewhere.unmount();
+    asksOfStops = true;
+    try {
+      mount(saved);
+      expect(await screen.findByRole('checkbox', { name: 'Stop data missing' })).toBeChecked();
+    } finally {
+      asksOfStops = false;
+    }
+  });
+
+  it('offers "Tracking number missing" only where the agency reports arrests by a day, and filters by it', async () => {
+    const elsewhere = mount();
+    await screen.findByRole('heading', { name: 'Arrests' });
+    expect(screen.queryByRole('checkbox', { name: 'Tracking number missing' })).toBeNull();
+    elsewhere.unmount();
+    arrestNumberAsked = true;
+    try {
+      mount();
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Tracking number missing' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(asked().at(-1)?.url).toMatchObject({ trackingMissing: true, page: 1 });
+    } finally {
+      arrestNumberAsked = false;
+    }
+  });
+
+  it.each([
+    ['Magistrate due', 'magistrateDue', { magistrate: true, any: true }],
+    ['Held past a limit', 'pastCustodyLimit', { magistrate: false, any: true }],
+  ] as const)('offers "%s" only where the agency has that limit, and filters by it', async (name, key, limits) => {
+    const elsewhere = mount({ ...params, [key]: true });
+    // Another state's list from a saved address: still filtered, so Clear is offered, and the filter is not named.
+    expect(await screen.findByRole('button', { name: /^Clear/ })).toBeInTheDocument();
+    for (const filter of ['Magistrate due', 'Held past a limit'])
+      expect(screen.queryByRole('checkbox', { name: filter })).toBeNull();
+    elsewhere.unmount();
+    arrestMagistrateLimitSet = limits.magistrate;
+    arrestLimitsSet = limits.any;
+    try {
+      mount();
+      await userEvent.click(await screen.findByRole('checkbox', { name }));
+      expect(screen.queryByRole('checkbox', { name: 'Magistrate due' }) !== null).toBe(limits.magistrate);
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(asked().at(-1)?.url).toMatchObject({ [key]: true, page: 1 });
+    } finally {
+      arrestMagistrateLimitSet = false;
+      arrestLimitsSet = false;
+    }
+  });
+
+  it('offers "Juvenile needs someone" to every reader, an officer without restricted.juvenile among them, and filters by it', async () => {
+    expect(permissions).not.toContain('restricted.juvenile');
+    mount();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Juvenile needs someone' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(asked().at(-1)?.url).toMatchObject({ juvenileDue: true, page: 1 });
+  });
 
   it('applies the suspect text after a pause: the first pause adds a history entry, the next ones replace it', async () => {
     const { container } = mount();

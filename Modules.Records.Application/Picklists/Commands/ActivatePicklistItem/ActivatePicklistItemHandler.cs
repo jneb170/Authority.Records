@@ -1,4 +1,5 @@
 using Modules.Records.Application.Picklists;
+using Modules.Records.Application.Picklists.Region;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -29,6 +30,7 @@ public sealed class ActivatePicklistItemHandler : IRequestHandler<ActivatePickli
             ?? throw new InvalidOperationException("Picklist item not found.");
 
         PicklistItemRules.EnsureNotRetired(item.PicklistType);
+        await RegionPicklists.EnsureNotLockedAsync(_dbContext, item.JurisdictionId, item.PicklistType, cancellationToken);
         item.Activate();
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

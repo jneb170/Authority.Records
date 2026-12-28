@@ -302,4 +302,28 @@ public sealed class ReleaseCopyTests
         copy.Decide([], [], child, Texas, Clerk, Now); // the next save withholds it as protected
         copy.EnsureIssuable(child, [], Texas);
     }
+
+    /// <summary>
+    /// 3.3 D26: an item withheld under an order of nondisclosure that no longer covers it cannot go out with that order's citation. The
+    /// next save drops the decision; one the preparer cannot read is kept, and refuses the issue all the same.
+    /// </summary>
+    [Fact]
+    public void What_an_order_of_nondisclosure_no_longer_withholds_is_decided_again()
+    {
+        const string key = "arrest.1.person";
+        ReleaseElementFacts Facts(ReleaseProtection protection, string? under = null) => new(key, protection, false, 0, "fp", null, under);
+        Dictionary<string, ReleaseElementFacts> One(ReleaseElementFacts facts) => new() { [key] = facts };
+        var copy = ReleaseCopy.Create(Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [],
+            One(Facts(ReleaseProtection.Withheld, ReleaseReasons.TexasNondisclosure)), Texas, Clerk, Now);
+        Assert.Equal(ReleaseReasons.TexasNondisclosure, Assert.Single(copy.Decisions).ReasonCode);
+        copy.EnsureIssuable(One(Facts(ReleaseProtection.Withheld, ReleaseReasons.TexasNondisclosure)), [], Texas);
+
+        Assert.Equal("release.changed", Assert.Throws<DomainException>(() =>
+            copy.EnsureIssuable(One(Facts(ReleaseProtection.None)), [], Texas)).Code);
+        copy.Decide([], [], One(Facts(ReleaseProtection.Unreadable)), Texas, Clerk, Now);
+        Assert.Single(copy.Decisions);
+        copy.Decide([], [], One(Facts(ReleaseProtection.None)), Texas, Clerk, Now);
+
+        Assert.Empty(copy.Decisions);
+    }
 }

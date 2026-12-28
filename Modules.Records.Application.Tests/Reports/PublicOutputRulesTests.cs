@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Tests.Reports;
 /// <summary>
 /// Every record restriction is classified for outputs that leave the agency (roadmap 1.21, D37), so a value added later fails
 /// closed until it is: dropped from the blotter, and refusing public statistics. This is the spec's
-/// <c>PublicOutputRestrictionCoverageTests</c>; 3.3's nondisclosure and held marks need a row here when they are added.
+/// <c>PublicOutputRestrictionCoverageTests</c>; 3.3's nondisclosure mark needs a row here when it is added.
 /// </summary>
 public sealed class PublicOutputRestrictionCoverageTests
 {
@@ -27,13 +27,16 @@ public sealed class PublicOutputRestrictionCoverageTests
     public void Every_restriction_is_classified_for_public_outputs(RecordRestrictions value) =>
         Assert.True(PublicOutputRestrictions.Classified.ContainsKey(value),
             $"RecordRestrictions.{value} is not classified for public outputs. Add its row to PublicOutputRestrictions.Classified, " +
-            "saying whether the media blotter leaves it out or drops it, and whether public statistics count it (D37).");
+            "saying whether the media blotter leaves it out or drops it, whether public statistics count it (D37), and what a release copy does with it.");
 
     [Fact]
     public void Sealed_and_internal_records_never_reach_the_blotter_and_juvenile_and_sensitive_ones_are_left_out_and_counted()
     {
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Sealed));
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Internal));
+        Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.HeldForCourtOrder));
+        // 3.3 D15: dropped, not left out and counted, since the count would tell the preparer of a record they may not see.
+        Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Nondisclosed));
         Assert.Equal(BlotterRestrictionRule.LeaveOut, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Juvenile));
         Assert.Equal(BlotterRestrictionRule.LeaveOut, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Sensitive));
         // A record carrying both is dropped: dropping says nothing, leaving out is counted.
@@ -44,19 +47,32 @@ public sealed class PublicOutputRestrictionCoverageTests
     [Fact]
     public void A_restriction_no_row_classifies_fails_closed()
     {
-        const int later = 16; // a flag 3.3 might add
+        const int later = 64; // the next flag somebody adds
         Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter(later));
         Assert.NotEqual(0, later & PublicOutputRestrictions.Unknown);
-        Assert.Equal(0, (int)(RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal)
+        Assert.Equal(ReleaseRestrictionRule.Refuse, PublicOutputRestrictions.ForRelease(later | (int)RecordRestrictions.Nondisclosed));
+        Assert.Equal(0, (int)(RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal
+                              | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed)
                         & PublicOutputRestrictions.Unknown);
     }
 
     [Fact]
-    public void Public_statistics_count_every_classified_restriction_unless_the_agency_leaves_sealed_and_internal_out()
+    public void A_release_copy_leaves_a_nondisclosed_person_out_and_is_refused_for_a_record_that_may_not_leave_at_all()
     {
-        Assert.Equal(0, PublicOutputRestrictions.NotCountedInStatistics(countRestricted: true));
+        foreach (var clerk in new[] { RecordRestrictions.None, RecordRestrictions.Juvenile, RecordRestrictions.Sensitive, RecordRestrictions.Internal })
+            Assert.Equal(ReleaseRestrictionRule.ClerkDecides, PublicOutputRestrictions.ForRelease((int)clerk));
+        Assert.Equal(ReleaseRestrictionRule.WithholdPerson, PublicOutputRestrictions.ForRelease((int)(RecordRestrictions.Nondisclosed | RecordRestrictions.Sensitive)));
+        Assert.Equal(ReleaseRestrictionRule.Refuse, PublicOutputRestrictions.ForRelease((int)(RecordRestrictions.Sealed | RecordRestrictions.Nondisclosed)));
+        Assert.Equal(ReleaseRestrictionRule.Refuse, PublicOutputRestrictions.ForRelease((int)RecordRestrictions.HeldForCourtOrder));
+    }
+
+    [Fact]
+    public void Public_statistics_count_every_restriction_but_the_held_ones_unless_the_agency_leaves_the_closed_ones_out()
+    {
+        // A record a court order removed, back from a restored backup (1.20, D29), is counted under no choice: it should not be there.
+        Assert.Equal((int)RecordRestrictions.HeldForCourtOrder, PublicOutputRestrictions.NotCountedInStatistics(countRestricted: true));
         var leftOut = PublicOutputRestrictions.NotCountedInStatistics(countRestricted: false);
-        Assert.Equal((int)(RecordRestrictions.Sealed | RecordRestrictions.Internal), leftOut);
+        Assert.Equal((int)(RecordRestrictions.Sealed | RecordRestrictions.Internal | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed), leftOut);
     }
 }
 
@@ -599,11 +615,11 @@ public sealed class PublicOutputRulesTests
     {
         var settings = new ReportSettings(StateProfile.Texas, DayOfWeek.Sunday, 10, new DateOnly(2026, 1, 4), 5, ReportSettingValues.HundredBlock, [],
             ReportSettingValues.ToTheHour, ReportSettingValues.AnotherUser, "Marking");
-        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings), n => n.Contains("an arrest's charge, are named as the FBI names them", StringComparison.Ordinal));
-        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings), n => n.Contains("or where its offense is not settled", StringComparison.Ordinal));
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings, PublicAreas.ByZip), n => n.Contains("an arrest's charge, are named as the FBI names them", StringComparison.Ordinal));
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings, PublicAreas.ByZip), n => n.Contains("or where its offense is not settled", StringComparison.Ordinal));
         var described = settings with { BlotterChargeWording = ReportSettingValues.CatalogDescription };
-        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described), n => n.Contains("an arrest's charge", StringComparison.Ordinal));
-        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described), n => n.Contains("not settled", StringComparison.Ordinal));
+        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described, PublicAreas.ByZip), n => n.Contains("an arrest's charge", StringComparison.Ordinal));
+        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described, PublicAreas.ByZip), n => n.Contains("not settled", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -612,7 +628,7 @@ public sealed class PublicOutputRulesTests
         var settings = new ReportSettings(StateProfile.Texas, DayOfWeek.Sunday, 10, new DateOnly(2026, 1, 4), 5, ReportSettingValues.HundredBlock, [],
             ReportSettingValues.ToTheHour, ReportSettingValues.AnotherUser, "Marking") { BlotterNeutralChargeLabel = "Charge withheld" };
 
-        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings),
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings, PublicAreas.ByZip),
             n => n.Contains("\"Charge withheld\", with its level", StringComparison.Ordinal));
     }
 
@@ -626,12 +642,12 @@ public sealed class PublicOutputRulesTests
         Assert.Equal(expected, MediaBlotter.WhenText(new DateOnly(2026, 12, 2), hour, estimated: false, precision));
 
     [Theory]
-    [InlineData(ReportSettingValues.HundredBlock, "1200 block of N Main St", "78701", "1200 block of N Main St")]
-    [InlineData(ReportSettingValues.HundredBlock, null, "78701", "ZIP code 78701")]
-    [InlineData(ReportSettingValues.Area, "1200 block of N Main St", "78701", "ZIP code 78701")]
+    [InlineData(ReportSettingValues.HundredBlock, "1200 block of N Main St", "ZIP code 78701", "1200 block of N Main St")]
+    [InlineData(ReportSettingValues.HundredBlock, null, "ZIP code 78701", "ZIP code 78701")]
+    [InlineData(ReportSettingValues.Area, "1200 block of N Main St", "ZIP code 78701", "ZIP code 78701")]
     [InlineData(ReportSettingValues.HundredBlock, null, null, null)]
-    public void A_location_is_masked_or_given_by_its_area(string precision, string? block, string? zip, string? expected) =>
-        Assert.Equal(expected, MediaBlotter.Masked(block, zip, precision));
+    public void A_location_is_masked_or_given_by_its_area(string precision, string? block, string? area, string? expected) =>
+        Assert.Equal(expected, MediaBlotter.Masked(block, area, precision));
 
     [Theory]
     [InlineData(true, true, null, true)]     // derived yes

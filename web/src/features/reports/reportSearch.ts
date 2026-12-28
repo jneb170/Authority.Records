@@ -2,7 +2,7 @@
 // basis and the report's choices live in the URL, so a view can be shared and reproduced). Every value is optional and
 // a bad one falls back to its default; the server still checks each against the report (a choice it does not offer, a
 // code that is not a NIBRS code) and the screen shows its refusal. Nothing here is typed text about a person: the areas
-// are ZIP codes or city names, the codes NIBRS codes and the units ids, each a code the audit row keeps (D30).
+// are ZIP codes, city names or an area layer's codes, the codes NIBRS codes and the units ids, each a code the audit row keeps (D30).
 import { z } from 'zod';
 import type {
   ReportCellPart,
@@ -84,6 +84,35 @@ const key = z.string().trim().min(1).max(40);
  */
 const list = (item: z.ZodType<string>, max: number) => z.array(item).max(max).optional().catch(undefined);
 
+/** ReportLimits.MaxAreas. */
+export const maxAreas = 30;
+/** ReportLimits.MaxAreaLength. */
+const maxAreaLength = 40;
+/** ReportLimits.MaxCodes and MaxCodeLength. */
+const maxCodes = 50;
+const maxCodeLength = 20;
+
+/** What is wrong with a list the URL could not carry: dropped there, the report would count everything without a word. */
+const listProblem = (entries: readonly string[], most: number, longest: number, what: string) => {
+  if (entries.length > most) return `Give at most ${most} ${what}. There are ${entries.length}.`;
+  const long = entries.find((e) => e.length > longest);
+  return long && `"${long.slice(0, longest)}…" is too long. Put a comma between ${what}.`;
+};
+export const areasProblem = (areas: readonly string[]) => listProblem(areas, maxAreas, maxAreaLength, 'areas');
+export const codesProblem = (codes: readonly string[]) => listProblem(codes, maxCodes, maxCodeLength, 'codes');
+
+/** "75074, Plano" from a list, and the list back from what was typed: trimmed, empty entries dropped. */
+export const joinList = (xs: readonly string[] | undefined) => (xs ?? []).join(', ');
+export const splitList = (text: string) =>
+  text
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+/** A list as the form holds it: what was typed, or the entries ticked, one of which may have a comma of its own. */
+export type Entries = string | readonly string[];
+export const entriesOf = (x: Entries): readonly string[] => (typeof x === 'string' ? splitList(x) : x);
+export const textOf = (x: Entries): string => (typeof x === 'string' ? x : joinList(x));
+
 export const reportSearch = z.object({
   period: z.enum(relativePeriods).optional().catch(undefined),
   from: z.string().regex(isoDate).optional().catch(undefined),
@@ -95,9 +124,11 @@ export const reportSearch = z.object({
   split: key.optional().catch(undefined),
   basis: z.enum(dateBases).optional().catch(undefined),
   grouping: z.enum(groupings).optional().catch(undefined),
-  areas: list(z.string().trim().min(1).max(40), 30),
+  /** The layer whose codes `areas` are; without one they are ZIP codes and cities (roadmap 1.12, D24). */
+  layer: z.string().regex(uuid).optional().catch(undefined),
+  areas: list(z.string().trim().min(1).max(maxAreaLength), maxAreas),
   units: list(z.string().regex(uuid), 20),
-  codes: list(z.string().trim().min(1).max(20), 50),
+  codes: list(z.string().trim().min(1).max(maxCodeLength), maxCodes),
 });
 
 export type ReportSearch = z.infer<typeof reportSearch>;
@@ -126,6 +157,9 @@ export function toParameters(s: ReportSearch, reportKey: string): ReportParamete
     split: s.split ?? null,
     dateBasis: s.basis ?? null,
     grouping: s.grouping ?? null,
+    // Sent without areas too (an address cut short, or with more than it can carry): the server then refuses the run, which would otherwise
+    // count the whole agency.
+    areaLayerId: s.layer ?? null,
     areas: s.areas ?? [],
     owningUnitIds: s.units ?? [],
     codes: s.codes ?? [],

@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Organization.Commands;
 
 /// <summary>Adds a unit to the active agency's structure, under <paramref name="ParentId"/> or at the top (roadmap 1.3). Returns its id.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record CreateOrgUnitCommand(string Name, string? Code, OrgUnitKind Kind, string? TypeLabel, Guid? ParentId) : IRequest<Guid>;
 
@@ -19,18 +21,25 @@ public sealed record CreateOrgUnitCommand(string Name, string? Code, OrgUnitKind
 /// Renames, recodes, re-kinds or moves one of the agency's units (roadmap 1.3). <paramref name="ExpectedVersion"/> is the
 /// version the editor loaded; returns the new one.
 /// </summary>
+/// <param name="ConfirmRestrictedAccess">Confirms the access a move gives (roadmap 1.3R, R10): under a unit a module is limited
+/// to, its people and those of the units beneath it use that module. Without it such a move is refused
+/// (<see cref="ConfirmationRequiredException"/>).</param>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record UpdateOrgUnitCommand(
-    Guid UnitId, string Name, string? Code, OrgUnitKind Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion) : IRequest<long>;
+    Guid UnitId, string Name, string? Code, OrgUnitKind Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion,
+    bool ConfirmRestrictedAccess = false) : IRequest<long>;
 
 /// <summary>Deactivates a unit; refused while a unit beneath it is active or someone is, or will be, assigned to it.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record DeactivateOrgUnitCommand(Guid UnitId) : IRequest;
 
 /// <summary>Reactivates a unit; refused while the unit above it is inactive.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ReactivateOrgUnitCommand(Guid UnitId) : IRequest;
 
@@ -40,6 +49,7 @@ public sealed record ReactivateOrgUnitCommand(Guid UnitId) : IRequest;
 /// Returns how many it created: none for an agency that already has units.
 /// </summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record SeedDefaultOrgUnitsCommand : IRequest<int>;
 
@@ -181,7 +191,8 @@ public sealed class CreateOrgUnitHandler(IApplicationDbContext db, ITenantProvid
     }
 }
 
-public sealed class UpdateOrgUnitHandler(IApplicationDbContext db, ITenantProvider tenant, IUserOrganization organization)
+public sealed class UpdateOrgUnitHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IUserOrganization organization, IAgencyRolePermissions roles, IAgencyModules modules)
     : IRequestHandler<UpdateOrgUnitCommand, long>
 {
     public async Task<long> Handle(UpdateOrgUnitCommand request, CancellationToken cancellationToken)
@@ -219,10 +230,17 @@ public sealed class UpdateOrgUnitHandler(IApplicationDbContext db, ITenantProvid
         unit.Update(request.Name, request.Code, request.Kind, request.TypeLabel);
         if (moved)
         {
+            var opened = parent is null
+                ? []
+                : StructureConfirmation.ForPlace(
+                    roles, modules, agencyId, parent.AncestorsAndSelf().ToHashSet(), unit.AncestorsAndSelf().ToHashSet(), maybeElsewhere: true);
             var previousParent = unit.ParentId is { } oldParentId
                 ? await db.OrgUnits.AsNoTracking().Where(u => u.Id == oldParentId).Select(u => u.Name).FirstOrDefaultAsync(cancellationToken)
                 : null;
-            unit.MoveTo(parent, descendants, previousParent);
+            unit.MoveTo(parent, descendants, previousParent, opened);
+
+            // Asked last, once nothing else refuses the move, and before anything is saved (1.3R, R10).
+            await RestrictedAccessConfirmation.RequireAsync(db, agencyId, opened, request.ConfirmRestrictedAccess, cancellationToken);
         }
 
         try

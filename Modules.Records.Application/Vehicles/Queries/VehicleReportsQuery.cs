@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -20,7 +21,8 @@ namespace Modules.Records.Application.Vehicles.Queries;
 /// <see cref="Permissions.PropertyRead"/> or a readable report type, and each report type the lists could hold that the
 /// caller cannot read is named in <see cref="VehicleReportsDto.WithheldReportTypes"/>, so a list without its entries is not
 /// taken for none. The issued citations linked to the vehicle (PR 7, D16) are listed with <see cref="Permissions.CitationRead"/>
-/// and null, withheld, without it.
+/// and null, withheld, without it. A report that shows this vehicle to the caller only as one that leads back to a victim with a
+/// pseudonym (the owner's ruling of 23 December 2026) is left out, and nothing says so: the vehicle says whose it is.
 /// </summary>
 [RequiresPermission(Permissions.VehicleRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
@@ -42,11 +44,15 @@ public sealed record GetVehicleReportsQuery(Guid VehicleId) : IRequest<VehicleRe
 /// The caller's agency's citations whose vehicle is linked to this vehicle (D16), newest link first; null, withheld, without
 /// the citation read.
 /// </param>
+/// <param name="LastReport">
+/// The newest report in these lists, by the report's own date (roadmap 4.13); null when they hold none.
+/// </param>
 public sealed record VehicleReportsDto(
     IReadOnlyList<InvolvementDto>? Involvements,
     IReadOnlyList<InvolvementDto>? PropertyInvolvements,
     IReadOnlyList<string> WithheldReportTypes,
-    IReadOnlyList<VehicleCitationLinkDto>? CitationLinks = null);
+    IReadOnlyList<VehicleCitationLinkDto>? CitationLinks = null,
+    LastReportDto? LastReport = null);
 
 /// <summary>An issued citation whose vehicle is linked to the vehicle (roadmap 1.9, D16). Never the plate the link read.</summary>
 /// <param name="LinkedBy"><c>Indexer</c> or <c>User</c>.</param>
@@ -62,12 +68,15 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IAgencyWallClock _clock;
 
-    public GetVehicleReportsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    public GetVehicleReportsHandler(
+        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IAgencyWallClock clock)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _currentUser = currentUser;
+        _clock = clock;
     }
 
     public async Task<VehicleReportsDto?> Handle(GetVehicleReportsQuery request, CancellationToken cancellationToken)
@@ -97,6 +106,14 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
                 .WhereVisibleTo(access, _db), cancellationToken);
         }
 
+        var hiding = await ScreenPseudonyms.ReportsHidingVehicleAsync(_db, _currentUser, request.VehicleId,
+            (involvements ?? []).Concat(property ?? []).Select(i => (i.OwnerType, i.OwnerId)), cancellationToken);
+        if (hiding.Count > 0)
+        {
+            involvements = involvements?.Where(i => !hiding.Contains((i.OwnerType, i.OwnerId))).ToList();
+            property = property?.Where(i => !hiding.Contains((i.OwnerType, i.OwnerId))).ToList();
+        }
+
         // Citation links (D16): the agency's own (the agency filter), each through its citation's visibility.
         IReadOnlyList<VehicleCitationLinkDto>? citations = null;
         if (readable.Contains(InvolvementOwnerTypes.Citation))
@@ -111,12 +128,15 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
                 .ToListAsync(cancellationToken);
         }
 
+        // Among what the lists hold, so nothing left out of them above is told of here.
+        var last = await LastReports.AmongAsync(_db, _clock,
+            (involvements ?? []).Concat(property ?? []).Select(i => (i.OwnerType, i.OwnerId))
+                .Concat((citations ?? []).Select(c => (InvolvementOwnerTypes.Citation, c.CitationId))),
+            cancellationToken);
+
         // Every report type the lists could hold (a citation through its links, and as a property entry), less those the
         // caller reads.
-        var withheld = ReportTypes.Where(t => !readable.Contains(t)).ToList();
-        return new VehicleReportsDto(involvements, property, withheld, citations);
+        var withheld = LastReports.Types.Where(t => !readable.Contains(t)).ToList();
+        return new VehicleReportsDto(involvements, property, withheld, citations, last);
     }
-
-    private static readonly IReadOnlyList<string> ReportTypes =
-        [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
 }

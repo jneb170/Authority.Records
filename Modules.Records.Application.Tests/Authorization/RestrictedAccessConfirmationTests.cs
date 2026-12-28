@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Authorization;
 
@@ -13,7 +14,7 @@ public sealed class RestrictedAccessConfirmationTests
     private static readonly Guid Agency = Guid.NewGuid();
 
     [Fact]
-    public void Restricted_access_given_or_widened_needs_the_confirmation_and_nothing_else_does()
+    public async Task Restricted_access_given_or_widened_needs_the_confirmation_and_nothing_else_does()
     {
         var modules = new LimitedModules();
         var before = new Dictionary<string, PermissionScope>
@@ -31,15 +32,15 @@ public sealed class RestrictedAccessConfirmationTests
         var widened = RoleGrants.Widened(before, after);
 
         Assert.Equal([Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive], RestrictedAccessConfirmation.Needed(modules, Agency, widened));
-        var refused = Assert.Throws<ConfirmationRequiredException>(() => RestrictedAccessConfirmation.Require(modules, Agency, widened, confirmed: false));
+        var refused = RestrictedAccessConfirmation.Refusal(RestrictedAccessConfirmation.Needed(modules, Agency, widened), new StateProfile("TX"));
         Assert.Equal([Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive], refused.Permissions);
         Assert.Equal("confirmation-required", ConfirmationRequiredException.Code);
         Assert.Contains("restricted.juvenile, restricted.sensitive", refused.Message);
         Assert.Equal([Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive],
-            RestrictedAccessConfirmation.Require(modules, Agency, widened, confirmed: true));
+            await RequireAsync(RestrictedAccessConfirmation.Needed(modules, Agency, widened), confirmed: true));
 
         // Taking restricted access away, or narrowing it, needs nothing.
-        Assert.Empty(RestrictedAccessConfirmation.Require(modules, Agency, RoleGrants.Widened(after, before), confirmed: false));
+        Assert.Empty(await RequireAsync(RestrictedAccessConfirmation.Needed(modules, Agency, RoleGrants.Widened(after, before)), confirmed: false));
     }
 
     [Fact]
@@ -50,9 +51,28 @@ public sealed class RestrictedAccessConfirmationTests
         KeyValuePair<string, PermissionScope>[] widened = [new(Permissions.ReleaseRead, PermissionScope.Agency)];
 
         Assert.Equal([Permissions.ReleaseRead], RestrictedAccessConfirmation.Needed(modules, Agency, widened));
-        Assert.Throws<ConfirmationRequiredException>(() => RestrictedAccessConfirmation.Require(modules, Agency, widened, confirmed: false));
         Assert.Empty(RestrictedAccessConfirmation.Needed(modules, Guid.NewGuid(), widened));
     }
+
+    [Fact]
+    public void The_refusal_says_why_restricted_access_is_kept_apart_with_the_law_of_the_agencys_state_alone()
+    {
+        string[] needed = [Permissions.CaseRead, Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive];
+
+        var texas = RestrictedAccessConfirmation.Refusal(needed, new StateProfile("TX"));
+        Assert.Equal(needed, texas.Permissions);
+        // A permission that only a module's limit to units brings here has no reason of its own.
+        Assert.Equal([Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive], texas.Reasons.Keys.Order(StringComparer.Ordinal));
+        Assert.EndsWith("(Family Code 58.008(b)(2))", texas.Reasons[Permissions.RestrictedJuvenile]);
+
+        var elsewhere = RestrictedAccessConfirmation.Refusal(needed, new StateProfile("NM"));
+        Assert.StartsWith("Opens records about children", elsewhere.Reasons[Permissions.RestrictedJuvenile]);
+        Assert.DoesNotContain("Family Code", elsewhere.Reasons[Permissions.RestrictedJuvenile]);
+    }
+
+    // Confirmed, or with nothing to confirm, it reads nothing: the agency's state is read only for a refusal.
+    private static Task<IReadOnlyList<string>> RequireAsync(IReadOnlyList<string> needed, bool confirmed)
+        => RestrictedAccessConfirmation.RequireAsync(null!, Agency, needed, confirmed, CancellationToken.None);
 
     private sealed class LimitedModules : Dictionary<string, Guid>, IAgencyModules
     {

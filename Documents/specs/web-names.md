@@ -95,7 +95,10 @@ Search-first (issue #211): the page opens on the search form, with the results b
   John" for a surname and first name, a date or year of birth beside the name, digits alone
   the record number, and with the agency's sounds-like setting on, a person whose name sounds
   like it, listed after the others. A fragment from inside a word ("ann" in Joanne) no longer
-  matches (this closes gap 13).
+  matches (this closes gap 13). Where only organizations are listed (type `Business`, or a
+  filter that keeps organizations alone), the term is read as an organization's name (1.14
+  PR 6): legal-form words such as "Co" or "Inc" left out, a final S dropped, and several
+  words typed whole matching a trade name, as the search box's organizations group does.
 - **No identifier in the name box.** An SSN shape, or a run of five or more digits (a
   licence, FBI or local number), typed into the wrong box would go into the address: the
   screen refuses it as an error on the field and points to the driver's licence search. Business
@@ -142,7 +145,9 @@ Search-first (issue #211): the page opens on the search form, with the results b
 
 Everything the Blazor details page shows that `/api/v1` returns, read-only in PR 2:
 
-- **Header:** breadcrumb to the search (with the last search shown, kept in memory only
+- **Header** (since roadmap 4.13 PR 3 it says who, what, when and where at the top: `4.13-record-screens.md`,
+  "As built: PR 3"; a deceased person's age is
+  counted to the day they died; the rest of this line is how PR 2 of this specification built it): breadcrumb to the search (with the last search shown, kept in memory only
   and only for the user who made it), the name ("Last, First Middle Suffix", or the
   business name), the type, age (from date of birth, today in the agency zone, as .NET
   counts a 29 February birthday) and "Deceased" with the date, as the Blazor page, and
@@ -161,7 +166,8 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   Modus operandi; Addresses (primary and secondary location lines from
   `GET /locations/{id}`, each linking to the location: the React location screen once the
   Locations track has it, else the classic page; a 403 or 404 there affects that card only,
-  saying "You cannot open this address" or "Address not found"); Record (created and updated, in the
+  saying "You cannot open this address" or "Address not found"; without `location.read`
+  nothing is asked and it says "Your role cannot read locations"); Record (created and updated, in the
   agency zone and clock). A business shows no person-only section.
 - **Picklist values** are shown by label, read by id through `GET /picklist-items?ids=`,
   which covers the whole jurisdiction and inactive items, as the Blazor page reads them
@@ -213,9 +219,9 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   input with "Keep current". Kept, the masked value is sent back (the API keeps the stored
   number); cleared on purpose, `null`. The full number never appears on screen once saved.
   A proposed update's SSN (B8b) shows masked too, with "Type another" and "Keep current".
-- **Person or Business:** a switch with a confirm ("Saving as a business clears the
-  person-only details"); the person-only values are then sent as `null`, as the Blazor
-  page does.
+- **Person or Organization** (a business name; the screens say Organization since 1.13 PR 5a): a switch with a
+  confirm ("Change this name to an organization?"); the person-only values are then sent as `null`, as the Blazor
+  page did. An organization with a type or a closed date cannot become a person (1.13, D2).
 - **The primary and secondary address** are chosen with the shared `LocationPicker` since
   B8b; a field the user did not touch is sent as the newest read has it (`toUpdateRequest`,
   like `incidentForm.ts`).
@@ -238,7 +244,8 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   characters, the form sends `POST /names/matches` (at most 10, the Blazor panel's
   number) 400 ms after the user stops typing in a field the check reads (type, names, date
   of birth, sex, licence number and state, FBI number, SSN once it has 9 digits, primary
-  phone, unidentified; person-only values as `null` for a business), as
+  phone, unidentified; person-only values as `null` for a business; since 1.13 PR 5a an organization's premises
+  as `locationId` and its identifiers once each is valid), as
   `NameMatchPanel.razor` does, only when those values changed, and cancels the previous
   request. This is the user's input, not a timer (no polling while idle). It is a
   mutation, not a query, so no identifier becomes a query-cache key, and nothing of it is

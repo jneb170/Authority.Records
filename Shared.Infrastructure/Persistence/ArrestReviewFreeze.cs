@@ -81,7 +81,7 @@ internal static class ArrestReviewFreeze
         var links = new HashSet<Guid>();
         var transitions = new HashSet<Guid>();
         var changedNarratives = new HashSet<Guid>();
-        var lockedNarratives = new HashSet<Guid>();
+        var sameNarratives = new HashSet<Guid>();
         var drugInvolvements = new HashSet<Guid>();
 
         foreach (var entry in db.ChangeTracker.Entries()
@@ -141,8 +141,11 @@ internal static class ArrestReviewFreeze
                     break;
 
                 case Narrative narrative when entry.State != EntityState.Added:
-                    if (AuditInterceptor.IsLockOnlyChange(db.Entry<AggregateRoot>(narrative)))
-                        lockedNarratives.Add(narrative.Id);
+                    var narrativeAsAggregate = db.Entry<AggregateRoot>(narrative);
+                    // Nor does its version moved alone say anything: the arrest is taken off an incident whose pseudonym was
+                    // replaced in it (roadmap 1.27), as whoever takes it off writes nothing.
+                    if (AuditInterceptor.IsLockOnlyChange(narrativeAsAggregate) || AuditInterceptor.IsConcurrencyOnlyChange(narrativeAsAggregate))
+                        sameNarratives.Add(narrative.Id);
                     else
                         changedNarratives.Add(narrative.Id);
                     break;
@@ -164,15 +167,15 @@ internal static class ArrestReviewFreeze
         }
 
         // A narrative's own row doesn't name its record: its links do.
-        if (changedNarratives.Count > 0 || lockedNarratives.Count > 0)
+        if (changedNarratives.Count > 0 || sameNarratives.Count > 0)
         {
             var owners = await db.NarrativeLinks.AsNoTracking().IgnoreQueryFilters()
-                .Where(l => (changedNarratives.Contains(l.NarrativeId) || lockedNarratives.Contains(l.NarrativeId))
+                .Where(l => (changedNarratives.Contains(l.NarrativeId) || sameNarratives.Contains(l.NarrativeId))
                             && l.OwnerType == NarrativeOwnerTypes.Arrest)
                 .Select(l => new { l.NarrativeId, l.OwnerId })
                 .ToListAsync(cancellationToken);
             content.UnionWith(owners.Where(o => changedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
-            links.UnionWith(owners.Where(o => lockedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
+            links.UnionWith(owners.Where(o => sameNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
         }
 
         if (drugInvolvements.Count > 0)

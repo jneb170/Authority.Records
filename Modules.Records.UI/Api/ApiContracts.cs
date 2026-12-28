@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Region;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Common.Paging;
@@ -11,13 +12,16 @@ using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Organizations;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
@@ -33,8 +37,16 @@ namespace Modules.Records.UI.Api;
 // cleanly (IncidentDetails has required members; a date of birth is read as a calendar date), where the record's id
 // comes from the route rather than the body (the saves), or where it would let a client widen a query.
 
-/// <summary>Email and password, as on the sign-in page.</summary>
-public sealed record SignInRequest(string? Email, string? Password);
+/// <summary>Email and password, as on the sign-in page, and the user's acknowledgement of the notice shown before them.</summary>
+/// <param name="NoticeAcknowledged">
+/// Must be true: the user was shown <c>notice</c> from <c>GET /api/v1/auth/options</c> and went on (or ticked it, where
+/// <c>noticeAcknowledgement</c> is <c>checkbox</c>). CJIS AC-8, roadmap 1.5 PR 4.
+/// </param>
+/// <param name="NoticeVersion">
+/// Required: the <c>noticeVersion</c> the user was shown, which the sign-in's audit row keeps. Refused when the server's notice
+/// is another by now.
+/// </param>
+public sealed record SignInRequest(string? Email, string? Password, bool NoticeAcknowledged = false, string? NoticeVersion = null);
 
 /// <summary>A code from the authenticator app, or one of the recovery codes when <see cref="UseRecoveryCode"/> is set.</summary>
 public sealed record SecondFactorRequest(string? Code, bool UseRecoveryCode = false);
@@ -81,9 +93,24 @@ public sealed record ReauthenticateRequest(string? Password, string? Code);
 /// <summary>The antiforgery request token for the <see cref="HeaderName"/> header of every unsafe request.</summary>
 public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestToken);
 
-/// <summary>What the sign-in screen may offer. Anonymous, so it carries nothing else.</summary>
+/// <summary>What the sign-in screen may offer, and what it must show first. Anonymous, so it carries nothing else.</summary>
 /// <param name="DemoSignIn">Whether the public demo sign-in (a visitor account at the demo agency) is offered.</param>
-public sealed record SignInOptionsResponse(bool DemoSignIn);
+/// <param name="Notice">
+/// The notice to show before any field (CJIS AC-8, roadmap 1.5 PR 4): plain text, its paragraphs parted by a blank line.
+/// </param>
+/// <param name="NoticeVersion">Which text that is, sent back with the sign-in as <c>noticeVersion</c>.</param>
+/// <param name="NoticeAcknowledgement">
+/// <c>sign-in</c>: selecting the button acknowledges the notice, and a sentence beside the button says so. <c>checkbox</c>: the
+/// user ticks it first.
+/// </param>
+/// <param name="BuiltBy">Who the demo's own pages name; null where the demo is not offered or nobody is configured.</param>
+/// <param name="DemoRoles">The roles a demo visitor chooses from, the default first; empty where there is no choice.</param>
+public sealed record SignInOptionsResponse(
+    bool DemoSignIn, string Notice, string NoticeVersion, string NoticeAcknowledgement, DemoBuiltByResponse? BuiltBy, IReadOnlyList<DemoRoleResponse> DemoRoles)
+{
+    public const string BySigningIn = "sign-in";
+    public const string ByCheckbox = "checkbox";
+}
 
 /// <summary>Who is signed in, in which agency, and what they may do there.</summary>
 /// <param name="AgencyId">
@@ -91,6 +118,11 @@ public sealed record SignInOptionsResponse(bool DemoSignIn);
 /// one a page sends back in <c>X-Active-Agency</c>. Null when the session works in no agency: a Super user's, or an
 /// account none of whose agencies is active and in its jurisdiction now.
 /// </param>
+/// <param name="Roles">
+/// The keys of the roles the user holds in <paramref name="AgencyId"/> now, less any the agency retired; with no agency, those
+/// their account holds.
+/// </param>
+/// <param name="RoleNames">What people read for each of <paramref name="Roles"/>, in the same order: the name the agency gave it, or its usual one.</param>
 /// <param name="Permissions">What the user may do in <paramref name="AgencyId"/>, by that agency's version of their roles.</param>
 /// <param name="SwitchedOffModules">
 /// The agency's modules it does not use (roadmap 1.3), so a screen can say "Arrests is switched off for this agency"
@@ -103,6 +135,14 @@ public sealed record SignInOptionsResponse(bool DemoSignIn);
 /// The agencies the session may switch to (<c>PUT /api/v1/auth/active-agency</c>), the active one included: those the
 /// account belongs to that are active and in its jurisdiction. Empty for a Super user.
 /// </param>
+/// <param name="SignInSettingsBelowPolicy">
+/// This server has a sign-in setting looser than the CJIS Security Policy, or runs the public demo (no news to the demo's own
+/// administrator), and the user is an administrator who should know. False for everybody else, whatever the server's settings.
+/// </param>
+/// <param name="DemoRole">
+/// The <c>key</c> of the role a visitor has in the public demo, one of <c>demoRoles</c> from <c>GET /api/v1/auth/options</c>. Null for
+/// everybody else, and where the server offers visitors no choice.
+/// </param>
 public sealed record CurrentUserResponse(
     Guid UserId,
     string? Email,
@@ -110,12 +150,15 @@ public sealed record CurrentUserResponse(
     Guid? AgencyId,
     Guid? JurisdictionId,
     IReadOnlyList<string> Roles,
+    IReadOnlyList<string> RoleNames,
     IReadOnlyList<string> Permissions,
     bool IsDemoUser,
     IReadOnlyList<SwitchedOffModuleResponse> SwitchedOffModules,
     string? AgencyName,
     Guid? HomeAgencyId,
-    IReadOnlyList<AgencyChoiceResponse> Agencies);
+    IReadOnlyList<AgencyChoiceResponse> Agencies,
+    bool SignInSettingsBelowPolicy,
+    string? DemoRole);
 
 /// <summary>An agency the session may work in: its id, name and code, and whether it is the account's own.</summary>
 public sealed record AgencyChoiceResponse(Guid Id, string Name, string Code, bool IsHome);
@@ -222,8 +265,10 @@ public sealed record IncidentWhenRequest(DateTimeOffset? OccurredTo = null, Date
 /// </summary>
 public sealed record OfficerOfRecordRequest(string? Role, Guid? UserId = null, string? Name = null, string? OtherAgency = null, string? BadgeNumber = null);
 
-/// <summary>A narrative to add to the incident. A supplement is the kind still allowed once the report is closed.</summary>
-public sealed record CreateNarrativeRequest(string? Title, string? Content, bool AsSupplement = false);
+/// <summary>A narrative to add to the incident. A supplement is the one still allowed once the report is closed.</summary>
+/// <param name="KindId">What kind of narrative it is: the id of an active item of the agency's Narrative Kind list
+/// (<c>GET /picklists/NarrativeKind</c>). Left out, it has none: the server never chooses one.</param>
+public sealed record CreateNarrativeRequest(string? Title, string? Content, bool AsSupplement = false, Guid? KindId = null);
 
 /// <summary>Who holds a record's lock, sent with a 409 when another user holds it.</summary>
 public sealed record LockHolderResponse(Guid UserId, string? DisplayName);
@@ -444,13 +489,89 @@ public sealed record FindNameMatchesRequest(
 }
 
 /// <summary>
+/// The body of <c>POST /locations/search</c> and <c>POST /locations/export</c>: the Locations list's filters, sort and page. Every one
+/// is optional. Those of <see cref="LocationListParameters"/> mean the same here; the others (roadmap 1.12) are taken in a body
+/// only, so that a typed address or a point never travels in a URL.
+/// </summary>
+/// <param name="StateId">The state picklist item's id.</param>
+/// <param name="Sort">One of <see cref="LocationListSortFields"/>: num, address, city, zip, place, or distance, which needs the point. The
+/// default is distance with a point, and num without.</param>
+/// <param name="Descending">The default is false for distance (nearest first), and true otherwise.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="Kind">Address, Intersection, NamedPlace, DescribedPlace or CoordinatesOnly.</param>
+/// <param name="StreetNumberFrom">The lowest street number of a range. Either end may be left out.</param>
+/// <param name="StreetNumberTo">The highest street number of a range.</param>
+/// <param name="PlaceName">Part of any of the place's names; commonPlaceName is part of the first.</param>
+/// <param name="CrossStreetContains">Intersections with this street as either of their two.</param>
+/// <param name="NearLatitude">The point to look around, with nearLongitude and radiusMeters: all three or none.</param>
+/// <param name="RadiusMeters">10 to 5,000.</param>
+/// <param name="AreaLayerId">One of the agency's area layers (<c>GET /api/v1/area-layers</c>), with areaCode: the locations in that area today.</param>
+/// <param name="AreaCode">The area's code, such as a beat's, in either case.</param>
+public sealed record LocationSearchRequest(
+    string? AddressContains = null,
+    string? City = null,
+    Guid? StateId = null,
+    string? Zip = null,
+    string? CommonPlaceName = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null,
+    string? Kind = null,
+    int? StreetNumberFrom = null,
+    int? StreetNumberTo = null,
+    string? PlaceName = null,
+    string? CrossStreetContains = null,
+    double? NearLatitude = null,
+    double? NearLongitude = null,
+    int? RadiusMeters = null,
+    Guid? AreaLayerId = null,
+    string? AreaCode = null)
+{
+    internal GetLocationsPageQuery ToQuery()
+    {
+        var hasPoint = NearLatitude is not null || NearLongitude is not null || RadiusMeters is not null;
+        var sort = Sort ?? (hasPoint ? LocationListSortFields.Distance : LocationListSortFields.RecordNumber);
+        return new(
+            Blank(AddressContains), Blank(City), StateId, Blank(Zip), Blank(CommonPlaceName),
+            sort, Descending ?? sort != LocationListSortFields.Distance,
+            Page ?? 1, PageSize ?? ListPaging.DefaultPageSize,
+            Blank(Kind), StreetNumberFrom, StreetNumberTo, Blank(PlaceName), Blank(CrossStreetContains), NearLatitude, NearLongitude, RadiusMeters,
+            AreaLayerId, Blank(AreaCode));
+
+        static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    /// <summary>Never prints what was typed or the point, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => nameof(LocationSearchRequest);
+}
+
+/// <summary>
 /// An address for the Master Location Index, as on the Locations pages: the body of a create (a save's is
 /// <see cref="UpdateLocationRequest"/>, the same fields and the version read). <see cref="StreetAddress"/> (the street
 /// name) and <see cref="City"/> are required; the directions, street type, state and country are picklist item ids
 /// (<c>GET /api/v1/picklists/{type}</c>).
 /// </summary>
 /// <param name="Address">The full address as one line, when it was captured that way.</param>
-/// <param name="Coordinates">"latitude, longitude".</param>
+/// <param name="Coordinates">The point as text, "latitude, longitude", from a caller that does not send the two numbers, which decide where both
+/// are sent. Text that is no point is a 422 <c>location.coordinates-unreadable</c>, or a 400 <c>validation</c> where the location needs a point.</param>
+/// <param name="Kind">What the location is: Address, Intersection (two streets and a city, no number or unit), NamedPlace (a name, with a
+/// city or coordinates), DescribedPlace (a description, with a city or coordinates) or CoordinatesOnly. Left out, it is an Address.</param>
+/// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>
+/// <param name="UnitType">What <paramref name="AptSuite"/> numbers: APT, STE, UNIT, LOT, BLDG, FL, RM, SPC or TRLR.</param>
+/// <param name="PlaceDescription">Where it is, in words, for a place with no address.</param>
+/// <param name="PlaceNames">Every name the location is known by, in order, at most ten. The first is the common place name: leave
+/// <paramref name="CommonPlaceName"/> out, or send the same name.</param>
+/// <param name="PremiseTypeCode">What the premises are: a NIBRS location type code (data element 9).</param>
+/// <param name="Floors">From 0 to 200.</param>
+/// <param name="Latitude">The point in decimal degrees, with <paramref name="Longitude"/>: both or neither, kept to six decimals.</param>
+/// <param name="CoordinateSource">Where the point came from: Geocoder, Gps, MapPin, Typed or Unspecified. Left out, it is Unspecified.</param>
+/// <param name="CoordinateAccuracyMeters">How far off the point can be, in whole meters, as a GPS says it.</param>
+/// <param name="GeocodeQuality">How close a geocoder's match was: Rooftop, Interpolated, Center or Approximate.</param>
+/// <param name="CheckMatches">Send true when your user can be asked about a location that may be this one. Under the agency's LocationDuplicateOnCreate
+/// a strong match is then a 409 <c>location.possible-duplicate</c> that lists the <c>matches</c>. Left out, the location is always created.</param>
+/// <param name="ConfirmedDifferentFrom">With <paramref name="CheckMatches"/>: the ids of the matches the user said are other places.</param>
 public sealed record LocationRequest(
     string? StreetAddress,
     string? City,
@@ -465,21 +586,68 @@ public sealed record LocationRequest(
     string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
-    string? Address = null)
+    string? Address = null,
+    string? Kind = null,
+    Guid? CrossPreDirectionId = null,
+    string? CrossStreetName = null,
+    Guid? CrossStreetTypeId = null,
+    Guid? CrossPostDirectionId = null,
+    string? UnitType = null,
+    string? County = null,
+    string? PlaceDescription = null,
+    IReadOnlyList<string>? PlaceNames = null,
+    string? PremiseTypeCode = null,
+    int? Floors = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoordinateSource = null,
+    int? CoordinateAccuracyMeters = null,
+    string? GeocodeQuality = null,
+    bool? CheckMatches = null,
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null)
 {
     public CreateLocationCommand ToCommand() => new(
         StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address);
+        Coordinates, CommonPlaceName, Comments, Address,
+        Kind, CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
+        UnitType, County, PlaceDescription, PlaceNames, PremiseTypeCode, Floors,
+        Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
+        CheckMatches ?? false, ConfirmedDifferentFrom);
 }
 
 /// <summary>
 /// A save of a location, sent while holding its lock: the fields of <see cref="LocationRequest"/>, every one replaced
-/// (a field left out is cleared), and the version the location was read with.
+/// (a field left out is cleared), and the version the location was read with. Which fields that is depends on
+/// <paramref name="Kind"/>.
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the location was read with. A save over a newer version is a 409
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
+/// <param name="Kind">Sent, the location is saved whole: every field is replaced, the ones below included. Left out, only the fields
+/// above are, the location's others stay as they are, and a location that is not a street address is refused (422
+/// <c>location.kind-not-address</c>); a field below sent without it is a 400 <c>validation</c> naming <c>Kind</c>.</param>
+/// <param name="Coordinates">With <paramref name="Kind"/>, not read: send the point as <paramref name="Latitude"/> and <paramref name="Longitude"/>.
+/// It may be sent back as it was read, and a point given in it alone is a 400 <c>validation</c>. Without <paramref name="Kind"/> it is the point as
+/// text, "latitude, longitude": sent back as it was read it changes nothing, blank it takes the point away, and new text that is no point is a
+/// 422 <c>location.coordinates-unreadable</c>.</param>
+/// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>
+/// <param name="UnitType">What <paramref name="AptSuite"/> numbers: APT, STE, UNIT, LOT, BLDG, FL, RM, SPC or TRLR.</param>
+/// <param name="PlaceDescription">Where it is, in words, for a place with no address.</param>
+/// <param name="PlaceNames">Every name the location is known by, in order, at most ten. The first is the common place name: leave
+/// <paramref name="CommonPlaceName"/> out, or send the same name.</param>
+/// <param name="PremiseTypeCode">What the premises are: a NIBRS location type code (data element 9).</param>
+/// <param name="Floors">From 0 to 200.</param>
+/// <param name="Latitude">The point in decimal degrees, with <paramref name="Longitude"/>: both or neither, kept to six decimals.</param>
+/// <param name="CoordinateSource">Where the point came from: Geocoder, Gps, MapPin, Typed or Unspecified. Left out, the same point keeps its source
+/// and another is Unspecified. Legacy, a point read from text recorded before the numbers, is only taken back for the same point.</param>
+/// <param name="CoordinateAccuracyMeters">How far off the point can be, in whole meters, as a GPS says it.</param>
+/// <param name="GeocodeQuality">How close a geocoder's match was: Rooftop, Interpolated, Center or Approximate.</param>
+/// <param name="CheckMatches">As on create, for a save that changes the kind or the address, or gives a named place a new name. Any other save is
+/// refused for no match.</param>
+/// <param name="ConfirmedDifferentFrom">With <paramref name="CheckMatches"/>: the ids of the matches the user said are other places.</param>
+/// <param name="DismissUnreadCoordinates">With <paramref name="Kind"/>: takes away the <c>coordinates</c> text of a location with
+/// <c>coordinatesUnreadable</c>, when nobody can tell what point it was. Nothing where the save gives a point, which replaces the text.</param>
 public sealed record UpdateLocationRequest(
     string? StreetAddress,
     string? City,
@@ -495,13 +663,54 @@ public sealed record UpdateLocationRequest(
     string? CommonPlaceName = null,
     string? Comments = null,
     string? Address = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    string? Kind = null,
+    Guid? CrossPreDirectionId = null,
+    string? CrossStreetName = null,
+    Guid? CrossStreetTypeId = null,
+    Guid? CrossPostDirectionId = null,
+    string? UnitType = null,
+    string? County = null,
+    string? PlaceDescription = null,
+    IReadOnlyList<string>? PlaceNames = null,
+    string? PremiseTypeCode = null,
+    int? Floors = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string? CoordinateSource = null,
+    int? CoordinateAccuracyMeters = null,
+    string? GeocodeQuality = null,
+    bool? CheckMatches = null,
+    IReadOnlyList<Guid>? ConfirmedDifferentFrom = null,
+    bool? DismissUnreadCoordinates = null)
 {
     public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
         Coordinates, CommonPlaceName, Comments, Address, ExpectedVersion);
+
+    /// <summary>The save of the whole location, for a body that says its <see cref="Kind"/>.</summary>
+    public SaveLocationCommand ToSaveCommand(Guid id) => new(
+        id, Kind, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
+        PreDirectionId, StreetTypeId, PostDirectionId,
+        CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
+        UnitType, AptSuite, County, StateId, CountryId, Zip, Coordinates,
+        PlaceDescription, CommonPlaceName, PlaceNames, PremiseTypeCode, Floors,
+        Comments, Address, ExpectedVersion,
+        Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
+        CheckMatches ?? false, ConfirmedDifferentFrom, DismissUnreadCoordinates ?? false);
+
+    /// <summary>
+    /// A field only <see cref="ToSaveCommand"/> carries was sent: without <see cref="Kind"/> the save would drop it and answer as if
+    /// it had been kept.
+    /// </summary>
+    public bool HasFieldsOfAWholeSave() =>
+        CrossPreDirectionId is not null || CrossStreetName is not null || CrossStreetTypeId is not null || CrossPostDirectionId is not null
+        || UnitType is not null || County is not null || PlaceDescription is not null || PlaceNames is not null
+        || PremiseTypeCode is not null || Floors is not null
+        || Latitude is not null || Longitude is not null || CoordinateSource is not null || CoordinateAccuracyMeters is not null || GeocodeQuality is not null
+        || CheckMatches is true || ConfirmedDifferentFrom is not null || DismissUnreadCoordinates is true;
 }
 
 /// <summary>
@@ -549,8 +758,8 @@ public sealed record StartAmendmentRequest(string? Reason);
 public sealed record ReopenRequestDecisionRequest(Guid? RequestId, string? Reason);
 
 /// <summary>
-/// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they
-/// gave. Changes the caller made since their last save were not saved.
+/// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they gave, as the
+/// caller may read it (<c>GetLockTakeoverNoticeQuery</c>). Changes the caller made since their last save were not saved.
 /// </summary>
 public sealed record LockTakenOverResponse(Guid UserId, string? DisplayName, DateTimeOffset TakenAt, string Reason);
 
@@ -585,7 +794,12 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the narrative was read with. A save over a newer version is a 409
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
-public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
+/// <param name="KindId">What kind of narrative it is: an active item of the agency's Narrative Kind list, the one it has
+/// already, or null for none. Read only where <paramref name="ChangeKind"/> is true.</param>
+/// <param name="ChangeKind">True for a save that also sets the kind to <paramref name="KindId"/>. Left out, the kind stays
+/// as it is, so a client that does not know kinds never clears one.</param>
+public sealed record UpdateNarrativeRequest(
+    string? Title, string? Content, Guid? ExpectedVersion = null, Guid? KindId = null, bool ChangeKind = false);
 
 /// <summary>
 /// The form an attachment upload sends (roadmap 1.8, D19), described for the OpenAPI document and the client types: the
@@ -662,14 +876,61 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
     }
 }
 
-/// <summary>The new value of the setting named in the route.</summary>
-public sealed record SetSettingRequest(string? Value)
+/// <summary>
+/// The new value of the setting named in the route, and whether it is locked against the agency's roles and people (roadmap
+/// 3.11, D20), for a setting one of them may hold: a missing <c>locked</c> leaves the lock as it is.
+/// <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c> (roadmap 1.3R, R10); left out, it is false.
+/// </summary>
+public sealed record SetSettingRequest(string? Value, bool? Locked = null, bool ConfirmRestrictedAccess = false)
 {
-    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!);
+    public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!, Locked, ConfirmRestrictedAccess);
 }
 
-/// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>
-public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
+/// <summary>
+/// Body of <c>PUT /api/v1/region/settings/{key}</c> (roadmap 3.11): the region's value and whether it is locked. Both are
+/// asked for: a missing <c>locked</c> is refused, never taken as unlocked.
+/// </summary>
+public sealed record SetRegionSettingRequest(string? Value, bool? Locked)
+{
+    public SetRegionSettingCommand ToCommand(string key) => new(key, Value!, Locked);
+}
+
+/// <summary>Body of <c>POST /api/v1/region/settings/{key}/preview</c>: the change to preview, or neither for a reset.</summary>
+public sealed record PreviewRegionSettingRequest(string? Value, bool? Locked)
+{
+    public PreviewRegionSettingQuery ToQuery(string key) => new(key, Value, Locked);
+}
+
+/// <summary>One item of a region's picklist as a request sends it; its place is its position in the list.</summary>
+public sealed record RegionPicklistItemRequest(string? Value, string? Label, bool? IsActive)
+{
+    /// <summary>A missing <c>isActive</c> is a switched-on item: the list is sent whole, and a new item is one to offer.</summary>
+    internal RegionPicklistEntry ToEntry() => new(Value ?? string.Empty, Label ?? string.Empty, IsActive ?? true);
+}
+
+/// <summary>
+/// Body of <c>PUT /api/v1/region/picklists/{type}</c> (roadmap 3.11, D31): the whole list in order, whether it is locked,
+/// which is asked for and never assumed, and the edition the list was read at.
+/// </summary>
+public sealed record PublishRegionPicklistRequest(IReadOnlyList<RegionPicklistItemRequest>? Items, bool? Locked, int? Edition)
+{
+    public PublishRegionPicklistCommand ToCommand(string type) => new(type, Entries(Items) ?? [], Locked, Edition);
+
+    internal static IReadOnlyList<RegionPicklistEntry>? Entries(IReadOnlyList<RegionPicklistItemRequest>? items) =>
+        items is null ? null : [.. items.Select(i => i?.ToEntry() ?? new RegionPicklistEntry(string.Empty, string.Empty, true))];
+}
+
+/// <summary>Body of <c>POST /api/v1/region/picklists/{type}/preview</c>: the list to preview, or no items for withdrawing it.</summary>
+public sealed record PreviewRegionPicklistRequest(IReadOnlyList<RegionPicklistItemRequest>? Items, bool? Locked)
+{
+    public PreviewRegionPicklistQuery ToQuery(string type) => new(type, PublishRegionPicklistRequest.Entries(Items), Locked);
+}
+
+/// <summary>
+/// Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned;
+/// <paramref name="ConfirmRestrictedAccess"/> answers a 422 <c>confirmation-required</c> (roadmap 1.3R, R10).
+/// </summary>
+public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
 /// <summary>The module's version after the change, for the next change.</summary>
 public sealed record SetAgencyModuleResponse(string Key, long Version);
@@ -692,7 +953,7 @@ public sealed record MoveEvidenceLocationRequest(Guid? ParentId, long ExpectedVe
 
 /// <summary>
 /// Query string of <c>GET /api/v1/evidence</c> (roadmap 1.11): every filter optional; <c>sort</c> is <c>tag</c>, <c>intake</c> (the
-/// default, newest first) or <c>due</c>.
+/// default, newest first) or <c>due</c>. It is the optional body of <c>POST /api/v1/evidence/export</c> too, which reads every page.
 /// </summary>
 public sealed record EvidenceListParameters(
     Modules.Records.Domain.Entities.Evidence.EvidenceStatus? Status = null,
@@ -701,6 +962,8 @@ public sealed record EvidenceListParameters(
     string? RetentionClass = null,
     bool? HeldByMe = null,
     bool? Overdue = null,
+    bool? OnHold = null,
+    bool? Eligible = null,
     string? OwnerType = null,
     Guid? OwnerId = null,
     string? Sort = null,
@@ -710,7 +973,7 @@ public sealed record EvidenceListParameters(
 {
     public Modules.Records.Application.Evidence.Items.GetEvidenceItemsPageQuery ToQuery() => new(
         Status, LocationId, CustodyReason, string.IsNullOrWhiteSpace(RetentionClass) ? null : RetentionClass.Trim(), HeldByMe ?? false,
-        Overdue ?? false, string.IsNullOrWhiteSpace(OwnerType) ? null : OwnerType.Trim(), OwnerId,
+        Overdue ?? false, OnHold ?? false, Eligible ?? false, string.IsNullOrWhiteSpace(OwnerType) ? null : OwnerType.Trim(), OwnerId,
         string.IsNullOrWhiteSpace(Sort) ? Modules.Records.Application.Evidence.Items.EvidenceListSortFields.Intake : Sort.Trim(),
         Descending ?? true, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
 }
@@ -759,6 +1022,25 @@ public sealed record RecordCustodyEventsRequest(
     DateTimeOffset? OccurredAt = null,
     string? Reason = null);
 
+/// <summary>Body of <c>POST /api/v1/evidence/labels</c>: the items to label, by id, tag or both.</summary>
+public sealed record PrintEvidenceLabelsRequest(IReadOnlyList<Guid>? ItemIds = null, IReadOnlyList<string>? Tags = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-locations/labels</c>: the storage locations to label.</summary>
+public sealed record PrintEvidenceLocationLabelsRequest(IReadOnlyList<Guid>? LocationIds = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence/receipts</c>: each item handed over and its checkout or hand-over event.</summary>
+public sealed record PrintEvidenceReceiptRequest(
+    IReadOnlyList<Modules.Records.Application.Evidence.Prints.EvidenceHandOffInput>? HandOffs = null);
+
+/// <summary>Optional body of <c>POST /api/v1/evidence/{id}/print</c>: who the copy is for, printed on it and logged.</summary>
+public sealed record PrintEvidenceChainRequest(string? Recipient = null);
+
+/// <summary>
+/// Optional body of <c>POST /api/v1/evidence-dispositions/{id}/print</c> and <c>POST /api/v1/evidence-inventories/{id}/print</c>: who the
+/// copy is for, printed on it and logged.
+/// </summary>
+public sealed record PrintEvidencePaperRequest(string? Recipient = null);
+
 /// <summary>Body of <c>POST /api/v1/evidence/confirmations</c>: the item and the act waiting for you (a hand-off to receive, an act to witness).</summary>
 public sealed record ConfirmEvidenceActRequest(Guid ItemId, Guid EventId, DateTimeOffset? OccurredAt = null, string? Reason = null);
 
@@ -789,13 +1071,183 @@ public sealed record ConfirmReclassificationRequest(Guid RequestEventId, bool? C
 /// <summary>Body of <c>PUT /api/v1/evidence/{id}/notes</c>: the notes (none clears them) and the version the item was read at.</summary>
 public sealed record UpdateEvidenceNotesRequest(string? Notes, long ExpectedVersion);
 
+/// <summary>
+/// Query string of <c>GET /api/v1/evidence-inventories</c> (roadmap 1.11, D19): every filter optional; <c>sort</c> is <c>opened</c>
+/// (the default, newest first) or <c>number</c>.
+/// </summary>
+public sealed record EvidenceInventoryListParameters(
+    Modules.Records.Domain.Entities.Evidence.EvidenceInventoryStatus? Status = null,
+    Modules.Records.Domain.Entities.Evidence.EvidenceInventoryKind? Kind = null,
+    Guid? LocationId = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null)
+{
+    public Modules.Records.Application.Evidence.Inventories.GetEvidenceInventoriesPageQuery ToQuery() => new(
+        Status, Kind, LocationId,
+        string.IsNullOrWhiteSpace(Sort) ? Modules.Records.Application.Evidence.Inventories.EvidenceInventorySortFields.Opened : Sort.Trim(),
+        Descending ?? true, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+}
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence-inventories</c> (roadmap 1.11, D19): an inventory or an audit, the location counted with those
+/// beneath it, who conducts it (you, when left out) and the second person present, if any.
+/// </summary>
+public sealed record OpenEvidenceInventoryRequest(
+    Modules.Records.Domain.Entities.Evidence.EvidenceInventoryKind? Kind, Guid LocationId, Guid? ConductorUserId = null, Guid? WitnessUserId = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-inventories/{id}/scans</c>: the counted location stood in, and up to 200 tags scanned there.</summary>
+public sealed record RecordInventoryScansRequest(Guid LocationId, IReadOnlyList<string>? Tags);
+
+/// <summary>Body of <c>POST /api/v1/evidence-inventories/{id}/cancel</c>: why.</summary>
+public sealed record CancelEvidenceInventoryRequest(string? Reason);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence/{id}/holds</c> (roadmap 1.11, D11): why the item is held, the court and its order's number for a
+/// court's order to keep it, and a note.
+/// </summary>
+public sealed record PlaceEvidenceHoldRequest(
+    Modules.Records.Domain.Evidence.EvidenceHoldReason? Reason, string? Court = null, string? OrderNumber = null, string? Note = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-holds</c>: the report every item of which is held, and the hold as on one item.</summary>
+public sealed record PlaceReportEvidenceHoldRequest(
+    string? OwnerType, Guid OwnerId, Modules.Records.Domain.Evidence.EvidenceHoldReason? Reason, string? Court = null,
+    string? OrderNumber = null, string? Note = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-holds/{id}/lift</c>: why, and the releasing order's court and number for one a court ordered.</summary>
+public sealed record LiftEvidenceHoldRequest(string? Reason, string? Court = null, string? OrderNumber = null);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence-hold-releases</c>: the report, whether its voiding (<c>VoidedReport</c>, with the reason) or its
+/// prosecution (<c>ProsecutionConcluded</c>, with the court or prosecutor's office, the reference and the day) stops holding its evidence.
+/// </summary>
+public sealed record ReleaseEvidenceHoldRequest(
+    Modules.Records.Domain.Entities.Evidence.EvidenceHoldReleaseKind? Kind, string? OwnerType, Guid OwnerId, string? Reason = null,
+    string? Court = null, string? Reference = null, DateOnly? ProsecutionConcludedOn = null);
+
+/// <summary>
+/// Query string of <c>GET /api/v1/evidence-dispositions</c> (roadmap 1.11, D14): every filter optional; <c>sort</c> is <c>requested</c>
+/// (the default, newest first) or <c>number</c>.
+/// </summary>
+public sealed record EvidenceDispositionListParameters(
+    Modules.Records.Domain.Entities.Evidence.EvidenceDispositionStatus? Status = null,
+    Modules.Records.Domain.Evidence.EvidenceDispositionKind? Kind = null,
+    Guid? ItemId = null,
+    bool? AwaitingMySignOff = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null)
+{
+    public Modules.Records.Application.Evidence.Dispositions.GetEvidenceDispositionsPageQuery ToQuery() => new(
+        Status, Kind, ItemId, AwaitingMySignOff ?? false,
+        string.IsNullOrWhiteSpace(Sort) ? Modules.Records.Application.Evidence.Dispositions.EvidenceDispositionSortFields.Requested : Sort.Trim(),
+        Descending ?? true, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+}
+
+/// <summary>
+/// What a disposition request asks for besides its kind (roadmap 1.11, D14): why, who receives the items, how they are destroyed, when a
+/// kept item is reviewed again, whom a return gives the items back to (D17), and the court's order that is the basis, with the condition it sets
+/// a return; and, in a state whose law asks for more, <paramref name="State"/>.
+/// </summary>
+public sealed record EvidenceDispositionTermsRequest(
+    string? Reason,
+    string? PartyCode = null,
+    string? PartyReference = null,
+    string? DestructionMethodCode = null,
+    DateOnly? ReviewOn = null,
+    Guid? CourtOrderId = null,
+    bool? OrderDirectsDisposition = null,
+    string? OrderCourt = null,
+    string? OrderNumber = null,
+    Modules.Records.Domain.Evidence.EvidenceStateTerms? State = null,
+    Guid? RecipientNameId = null,
+    string? OrderCondition = null)
+{
+    public Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTerms ToTerms() => new(
+        Reason ?? "", PartyCode, PartyReference, DestructionMethodCode, ReviewOn, CourtOrderId, OrderDirectsDisposition ?? false, OrderCourt, OrderNumber, State,
+        RecipientNameId, OrderCondition);
+}
+
+/// <summary>Body of <c>POST /api/v1/evidence-dispositions</c>: the kind, its terms, and up to 500 items by id, by tag or both.</summary>
+public sealed record RequestEvidenceDispositionRequest(
+    Modules.Records.Domain.Evidence.EvidenceDispositionKind? Kind, EvidenceDispositionTermsRequest? Terms,
+    IReadOnlyList<Guid>? ItemIds = null, IReadOnlyList<string>? Tags = null);
+
+/// <summary>
+/// Body of <c>PUT /api/v1/evidence-dispositions/{id}</c>: every term, the version of them that was read, and any items to add.
+/// </summary>
+public sealed record ChangeEvidenceDispositionRequest(
+    int TermsVersion, EvidenceDispositionTermsRequest? Terms, IReadOnlyList<Guid>? AddItemIds = null, IReadOnlyList<string>? AddTags = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/items/remove</c>: the items taken off the request.</summary>
+public sealed record RemoveEvidenceDispositionItemsRequest(IReadOnlyList<Guid>? ItemIds);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence-dispositions/{id}/sign-offs</c> (roadmap 1.11, D15): <c>CaseOfficer</c>, your own sign-off of the items,
+/// or <c>Prosecutor</c>, the prosecutor's by the document they sent, with who signed, their office, the day and the document, and whether it says
+/// what the state's law asks of it.
+/// </summary>
+public sealed record SignOffEvidenceDispositionRequest(
+    Modules.Records.Domain.Evidence.EvidenceSignOffKind? Kind,
+    int TermsVersion,
+    IReadOnlyList<Guid>? ItemIds,
+    string? ProsecutorName = null,
+    string? ProsecutorOffice = null,
+    DateOnly? SignedOn = null,
+    string? DocumentReference = null,
+    bool? AttestsGround = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/decisions</c>: approve or deny the items; a denial says why.</summary>
+public sealed record DecideEvidenceDispositionRequest(int TermsVersion, bool? Approve, IReadOnlyList<Guid>? ItemIds, string? Note = null);
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence-dispositions/{id}/carry-out</c> (roadmap 1.11, D14 to D16): the approved items; for a destruction the
+/// witness, for items that go to an outside party who took them, and for a return the kind of identification that was shown and who took it,
+/// where that was not the recipient; when it was done, if not now, and then why it is recorded late; and what whoever does it has to confirm.
+/// </summary>
+public sealed record CarryOutEvidenceDispositionRequest(
+    int TermsVersion,
+    IReadOnlyList<Guid>? ItemIds,
+    Guid? WitnessUserId = null,
+    EvidencePartyReceiptRequest? Receipt = null,
+    DateTimeOffset? OccurredAt = null,
+    string? Reason = null,
+    IReadOnlyList<Modules.Records.Domain.Evidence.EvidenceAttestation>? Attestations = null,
+    Modules.Records.Domain.Evidence.EvidenceIdentification? Identification = null);
+
+/// <summary>Who took an item for the outside party: their name and staff or badge number, never a government identity document's, and the party's reference.</summary>
+public sealed record EvidencePartyReceiptRequest(string? PersonName, string? PersonNumber = null, string? Reference = null)
+{
+    public Modules.Records.Domain.Evidence.EvidencePartyReceipt ToReceipt() => new(PersonName, PersonNumber, Reference);
+}
+
+/// <summary>Body of <c>POST /api/v1/evidence-dispositions/{id}/cancel</c>: why.</summary>
+public sealed record CancelEvidenceDispositionRequest(string? Reason);
+
+/// <summary>
+/// Body of <c>POST /api/v1/incidents/{id}/digital-evidence</c> (roadmap 1.11, D22): the system that holds the recording and what it
+/// shows (values of the agency's <c>DigitalEvidenceSystem</c> and <c>DigitalEvidenceCategory</c> picklists), the system's id for it,
+/// when it was captured (<c>capturedAt</c>, with its offset) and, for an exported copy, its SHA-256. There is no field for an address.
+/// </summary>
+public sealed record AddDigitalEvidenceRequest(
+    string? SystemCode, string? ExternalId, string? CategoryCode, DateTimeOffset? CapturedAt, string? Sha256 = null);
+
+/// <summary>Body of <c>POST /api/v1/incidents/{id}/digital-evidence/{referenceId}/withdraw</c>: why, 5 to 500 characters.</summary>
+public sealed record WithdrawDigitalEvidenceRequest(string? Reason);
+
 /// <summary>Body of <c>POST /api/v1/units</c>.</summary>
 public sealed record CreateOrgUnitRequest(
     string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);
 
-/// <summary>Body of <c>PUT /api/v1/units/{id}</c>: every field, and the version the list returned.</summary>
+/// <summary>
+/// Body of <c>PUT /api/v1/units/{id}</c>: every field, and the version the list returned. <c>confirmRestrictedAccess</c> answers
+/// a 422 <c>confirmation-required</c> to a move (roadmap 1.3R, R10).
+/// </summary>
 public sealed record UpdateOrgUnitRequest(
-    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion);
+    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion,
+    bool ConfirmRestrictedAccess = false);
 
 /// <summary>
 /// Body of <c>POST /api/v1/shifts</c>: agency-local times of day, <c>HH:mm</c> or <c>HH:mm:ss</c> (a time that is not one,
@@ -809,20 +1261,31 @@ public sealed record UpdateShiftRequest(string? Name, string? StartsAt, string? 
 /// <summary>Body of <c>PUT /api/v1/personnel/{userId}/badge</c>: a user's badge or ID number in the agency; null or blank clears it.</summary>
 public sealed record SetBadgeNumberRequest(string? BadgeNumber);
 
-/// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
+/// <summary>
+/// Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.
+/// <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c> (roadmap 1.3R, R10).
+/// </summary>
 public sealed record AssignUserRequest(
     Guid UnitId,
     Modules.Records.Domain.Entities.Organization.AssignmentPosition? Position,
     Modules.Records.Domain.Entities.Organization.AssignmentKind? Kind,
     Guid? ShiftId,
     DateOnly? StartsOn,
-    DateOnly? EndsOn);
+    DateOnly? EndsOn,
+    bool ConfirmRestrictedAccess = false);
 
-/// <summary>Body of <c>POST /api/v1/assignments/{id}/end</c>.</summary>
-public sealed record EndAssignmentRequest(DateOnly? EndsOn);
+/// <summary>
+/// Body of <c>POST /api/v1/assignments/{id}/end</c>: the last day, and the version the assignments were read with. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c>, which
+/// only a later last day can meet (roadmap 1.3R, R10).
+/// </summary>
+public sealed record EndAssignmentRequest(DateOnly? EndsOn, long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
-/// <summary>Body of <c>PUT /api/v1/modules/{key}/units</c>.</summary>
-public sealed record SetModuleUnitsRequest(bool? Limited, IReadOnlyList<Guid>? UnitIds, long ExpectedVersion);
+/// <summary>
+/// Body of <c>PUT /api/v1/modules/{key}/units</c>. <c>confirmRestrictedAccess</c> answers a 422 <c>confirmation-required</c> (roadmap
+/// 1.3R, R10).
+/// </summary>
+public sealed record SetModuleUnitsRequest(
+    bool? Limited, IReadOnlyList<Guid>? UnitIds, long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
 /// <summary>The unit to move a record to (roadmap 1.3).</summary>
 public sealed record SetOwningUnitRequest(Guid UnitId);
@@ -877,6 +1340,8 @@ public sealed class WallClockDateTimeJsonConverter : JsonConverter<DateTime>
 /// <param name="ArrestedAtTimeUnknown">Only the date is known; the time of day is not.</param>
 /// <param name="ArrestTypeId">The arrest type, one of the agency's active choices (1.25 PR 8), so a create is one call.</param>
 /// <param name="ChargeIds">The charges to link, active and offered to the agency, as the save adds them (1.25 PR 8).</param>
+/// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, as the save takes it.</param>
+/// <param name="Charges">The charges as lines, in order, as the save takes them (post-MVP item 5), with no <c>lineId</c>. Not with chargeIds.</param>
 public sealed record CreateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -888,11 +1353,13 @@ public sealed record CreateArrestRequest(
     Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
     bool ArrestedAtTimeUnknown = false,
     Guid? ArrestTypeId = null,
-    IReadOnlyList<Guid>? ChargeIds = null)
+    IReadOnlyList<Guid>? ChargeIds = null,
+    bool? FromMotorVehicleStop = null,
+    IReadOnlyList<Modules.Records.Application.Arrests.ArrestChargeInput>? Charges = null)
 {
     public Modules.Records.Application.Arrests.Commands.CreateArrest.CreateArrestCommand ToCommand() => new(
         NameId, ArrestedAt, IncidentRecordNumbers ?? [], ArrestNum ?? string.Empty, PrimaryIncidentId, LocationId,
-        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown, ArrestTypeId, ChargeIds);
+        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown, ArrestTypeId, ChargeIds, FromMotorVehicleStop, Charges);
 }
 
 /// <summary>
@@ -915,8 +1382,18 @@ public sealed record CreateArrestRequest(
 /// assisting, by <c>name</c>, <c>otherAgency</c> and <c>badgeNumber</c>. The arresting officer may also be the transporting
 /// officer. Once named, an arresting officer can be replaced but not removed. Refusals are 422s:
 /// <c>officers.arresting.required</c>, <c>officers.arresting.cannot-act</c> (they may not work on this arrest),
-/// <c>officers.arresting.date-changed</c> (the same save changes the arrest's date, arrestee or linked reports),
+/// <c>officers.arresting.date-changed</c> (the same save changes the arrest's date, arrestee, linked reports or primary report),
 /// <c>officers.user.unknown</c>, <c>officers.repeated</c> and the others under <c>officers.</c>.
+/// </param>
+/// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, asked where the agency's state has stop data
+/// recorded (Texas); elsewhere an answer is refused. Left out, the answer stays as it is: it can be corrected, not taken back.</param>
+/// <param name="Charges">
+/// The arrest's charges (post-MVP item 5), all of them, in order, most serious first by custom. Left out (null), they stay as
+/// they are; a line left out of the list is taken off, with its tracking numbers. A line the arrest has already is named by its
+/// <c>lineId</c> (GET <c>/arrests/{id}/charges</c>, <c>arrestLine</c>); a new one has none. The same charge may stand on two
+/// lines when the offense date or the family violence answer differs; otherwise give it more <c>counts</c> (1 to 99, 1 when
+/// left out). An <c>offenseDate</c> is not after the arrest's date, and the charge must have been in effect on it (else on the
+/// arrest's date). Not with chargeIdsToAdd or chargeIdsToRemove, which link and unlink whole charges. Needs charge.read.
 /// </param>
 public sealed record UpdateArrestRequest(
     Guid NameId,
@@ -935,14 +1412,184 @@ public sealed record UpdateArrestRequest(
     Guid? ExpectedVersion = null,
     bool? ArrestedAtTimeUnknown = null,
     bool RefreshAtTimeOfName = false,
-    IReadOnlyList<OfficerOfRecordRequest>? Officers = null)
+    IReadOnlyList<OfficerOfRecordRequest>? Officers = null,
+    bool? FromMotorVehicleStop = null,
+    IReadOnlyList<Modules.Records.Application.Arrests.ArrestChargeInput>? Charges = null)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
         IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
         AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion,
         ArrestedAtTimeUnknown, RefreshAtTimeOfName,
-        Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList());
+        Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList(),
+        FromMotorVehicleStop, Charges);
+}
+
+/// <summary>
+/// The arrest's booking and state numbers, all of them (post-MVP item 5): one left out is cleared, except the charges'.
+/// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the numbers were read with, null while the arrest had none. A save over newer
+/// ones is a 409 <c>concurrency</c>.</param>
+/// <param name="BookingNumber">The jail's number for the booking, up to 30 characters.</param>
+/// <param name="StateTrackingNumber">In Texas the TRN: nine digits and a check digit (a digit or X), refused when the check digit is
+/// wrong. Spaces and hyphens are dropped. Elsewhere letters, digits and hyphens, up to 20.</param>
+/// <param name="StateIdNumber">The person's state ID number. In Texas up to eight digits, stored with its leading zeros.</param>
+/// <param name="ChargeNumbers">Each charge line's numbers within the tracking number, at most one for each count and none twice on
+/// the arrest: in Texas the TRS, A001 and on. Every line is sent, one left out loses its numbers; the whole list left out (null)
+/// stays as it is. Needs charge.read.</param>
+public sealed record ArrestTrackingRequest(
+    Guid? ExpectedVersion = null,
+    string? BookingNumber = null,
+    string? StateTrackingNumber = null,
+    string? StateIdNumber = null,
+    IReadOnlyList<Modules.Records.Application.Arrests.Tracking.ArrestChargeNumbersInput>? ChargeNumbers = null)
+{
+    public Modules.Records.Application.Arrests.Tracking.SaveArrestTrackingCommand ToCommand(Guid arrestId) =>
+        new(arrestId, ExpectedVersion, BookingNumber, StateTrackingNumber, StateIdNumber, ChargeNumbers);
+}
+
+/// <summary>
+/// What became of the arrested person, all of it (post-MVP item 5): a field left out is cleared, and no answer clears the whole record.
+/// Which fields an answer takes is in the read's <c>answers</c>; one it does not take is refused.
+/// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the record was read with, null while the arrest had none. A save over a newer one is
+/// a 409 <c>concurrency</c>.</param>
+/// <param name="Answer">Where the person went: Jail, CitedAndReleased, ReleasedWithoutCharges, Hospital or OtherAgency; for a juvenile's
+/// arrest ProcessingOffice, ReleasedToAdult, JuvenileFacility, School, Hospital, CitedAndReleased or OtherAgency.</param>
+/// <param name="FacilityId">The jail, an item of the agency's BookingFacility picklist.</param>
+/// <param name="PlaceName">The hospital, the school, or the agency the person was turned over to, up to 200 characters.</param>
+/// <param name="MedicalReleaseAt">When the hospital let the person go, where they were taken to one before a magistrate saw them.</param>
+/// <param name="MagistrateName">Up to 100 characters, with <paramref name="MagistrateAt"/>.</param>
+/// <param name="ProbableCauseAt">When a magistrate found probable cause: on the papers, on seeing the person, or before the arrest, on a warrant.</param>
+/// <param name="ReleasedAt">When the person left the agency's custody.</param>
+/// <param name="ReleaseMethodId">How, an item of the agency's CustodyReleaseMethod picklist, with <paramref name="ReleasedAt"/>.</param>
+/// <param name="ForeignNational">Null while not answered. The three fields after it are for a foreign national only.</param>
+/// <param name="CountryId">An item of the agency's Country picklist.</param>
+/// <param name="ConsularRightsAt">When the person was told that their consulate can be told of the arrest.</param>
+/// <param name="EntryTimeZoneId">The IANA zone the times were typed in: the read's <c>timeZoneId</c>, which is used when left out.</param>
+/// <param name="Juvenile">What only a juvenile's record has, all of it. Left out, what is recorded stays, less what the new answer no longer asks.</param>
+public sealed record ArrestCustodyRequest(
+    Guid? ExpectedVersion = null,
+    string? Answer = null,
+    Guid? FacilityId = null,
+    string? PlaceName = null,
+    CustodyTimeRequest? BookedAt = null,
+    CustodyTimeRequest? MedicalReleaseAt = null,
+    CustodyTimeRequest? MagistrateAt = null,
+    string? MagistrateName = null,
+    CustodyTimeRequest? ProbableCauseAt = null,
+    CustodyTimeRequest? ReleasedAt = null,
+    Guid? ReleaseMethodId = null,
+    bool AffidavitWritten = false,
+    bool? ForeignNational = null,
+    Guid? CountryId = null,
+    CustodyTimeRequest? ConsularRightsAt = null,
+    CustodyTimeRequest? ConsulateToldAt = null,
+    string? EntryTimeZoneId = null,
+    JuvenileCustodyRequest? Juvenile = null)
+{
+    public Modules.Records.Application.Arrests.Custody.SaveArrestCustodyCommand ToCommand(Guid arrestId) => new(
+        arrestId, ExpectedVersion, Answer, FacilityId, PlaceName, BookedAt?.ToTime(), MedicalReleaseAt?.ToTime(), MagistrateAt?.ToTime(), MagistrateName,
+        ProbableCauseAt?.ToTime(), ReleasedAt?.ToTime(), ReleaseMethodId, AffidavitWritten, ForeignNational, CountryId, ConsularRightsAt?.ToTime(),
+        ConsulateToldAt?.ToTime(), EntryTimeZoneId, Juvenile?.ToInput());
+}
+
+/// <summary>What only the custody record of a person taken into custody as a juvenile has (post-MVP item 6): a field left out is cleared.</summary>
+/// <param name="ProcessingOfficeId">An item of the agency's JuvenileProcessingOffice picklist.</param>
+/// <param name="ProcessingOutAt">When they left it, with <paramref name="ProcessingInAt"/>.</param>
+/// <param name="ParentName">The parent, guardian or adult the juvenile lives with, told or not, up to 100 characters.</param>
+/// <param name="ParentRelation">Parent, Guardian or Custodian (the read's <c>juvenile.parentRelations</c>).</param>
+/// <param name="ParentNote">How they were told, or what was tried, up to 500 characters.</param>
+/// <param name="CourtOfficeToldAt">When the office the juvenile court takes notice through was told.</param>
+/// <param name="StatementWarnedAt">When a magistrate gave the warnings a juvenile's statement needs.</param>
+/// <param name="StatementWarnedBy">That magistrate, up to 100 characters, with <paramref name="StatementWarnedAt"/>.</param>
+/// <param name="ReleasedToName">Up to 100 characters, with the record's <c>releasedAt</c>.</param>
+/// <param name="ReleasedToRelation">Parent, Guardian, Custodian or OtherAdult (<c>juvenile.releaseRelations</c>).</param>
+/// <param name="ReturnPromised">Whether that adult promised to bring the juvenile to court; null while not answered.</param>
+/// <param name="FacilityId">Where they were detained, an item of the agency's JuvenileFacility picklist.</param>
+/// <param name="CaseHandling">Referred, LocalCourt, Informal or FirstOffender (<c>juvenile.caseHandlings</c>), with <paramref name="CaseHandledAt"/>.</param>
+public sealed record JuvenileCustodyRequest(
+    Guid? ProcessingOfficeId = null,
+    CustodyTimeRequest? ProcessingInAt = null,
+    CustodyTimeRequest? ProcessingOutAt = null,
+    string? ParentName = null,
+    string? ParentRelation = null,
+    CustodyTimeRequest? ParentToldAt = null,
+    string? ParentNote = null,
+    CustodyTimeRequest? CourtOfficeToldAt = null,
+    CustodyTimeRequest? StatementWarnedAt = null,
+    string? StatementWarnedBy = null,
+    string? ReleasedToName = null,
+    string? ReleasedToRelation = null,
+    bool? ReturnPromised = null,
+    Guid? FacilityId = null,
+    string? CaseHandling = null,
+    CustodyTimeRequest? CaseHandledAt = null)
+{
+    public Modules.Records.Application.Arrests.Custody.JuvenileCustodyInput ToInput() => new(
+        ProcessingOfficeId, ProcessingInAt?.ToTime(), ProcessingOutAt?.ToTime(), ParentName, ParentRelation, ParentToldAt?.ToTime(), ParentNote,
+        CourtOfficeToldAt?.ToTime(), StatementWarnedAt?.ToTime(), StatementWarnedBy, ReleasedToName, ReleasedToRelation, ReturnPromised, FacilityId,
+        CaseHandling, CaseHandledAt?.ToTime());
+}
+
+/// <summary>An incident's whole family violence section (post-MVP item 7): a field left out is cleared, and no answer clears the section.</summary>
+/// <param name="ExpectedVersion">The read's <c>version</c>; null when the incident has no section yet. An older one is a 409.</param>
+/// <param name="Answer">Yes, Possible or No (the read's <c>choices.answers</c>). Under No only the victims and their notices are taken.</param>
+/// <param name="EarlierViolence">Yes, No or Unknown (<c>choices.earlierViolence</c>).</param>
+/// <param name="OrderRequestedBy">Who asked for an emergency protective order (<c>choices.orderRequesters</c>).</param>
+/// <param name="FosterHome">Taken where the read's <c>asksByStateLaw</c> is true, as <paramref name="SuspectMilitary"/> is.</param>
+/// <param name="FosterHomeReportedAt">With <paramref name="FosterHome"/> true.</param>
+/// <param name="MilitaryNoticeAt">With <paramref name="SuspectMilitary"/> true.</param>
+/// <param name="Victims">Every victim, empty for none: one left out is taken off the section. Leaving the list out is a 400.</param>
+/// <param name="EntryTimeZoneId">The IANA zone the times were typed in: the read's <c>timeZoneId</c>, which is used when left out.</param>
+public sealed record FamilyViolenceRequest(
+    Guid? ExpectedVersion = null,
+    string? Answer = null,
+    bool? ChildrenPresent = null,
+    bool? DeadlyWeapon = null,
+    string? EarlierViolence = null,
+    string? OrderRequestedBy = null,
+    bool? FosterHome = null,
+    CustodyTimeRequest? FosterHomeReportedAt = null,
+    bool? SuspectMilitary = null,
+    CustodyTimeRequest? MilitaryNoticeAt = null,
+    IReadOnlyList<FamilyViolenceVictimRequest>? Victims = null,
+    string? EntryTimeZoneId = null)
+{
+    public Modules.Records.Application.Incidents.FamilyViolence.SaveFamilyViolenceCommand ToCommand(Guid incidentId) => new(
+        incidentId, ExpectedVersion,
+        new(Answer, ChildrenPresent, DeadlyWeapon, EarlierViolence, OrderRequestedBy, FosterHome, FosterHomeReportedAt?.ToTime(), SuspectMilitary,
+            MilitaryNoticeAt?.ToTime(), Victims?.Select(v => v?.ToInput()!).ToList()),
+        EntryTimeZoneId);
+}
+
+/// <param name="InvolvementId">The entry of a person on the incident, as its people give it (<c>involvementId</c>). Not an organization, and not
+/// an entry in the role Suspect or Arrestee: somebody who is a victim as well has another entry as one.</param>
+/// <param name="NoticeGivenAt">When they were given the written notice, or <paramref name="NoticeNotGiven"/>, not both.</param>
+/// <param name="NoticeNotGiven">Child, NotPresent, Refused, Medical or Other (<c>choices.noticeReasons</c>).</param>
+/// <param name="Injury">None, Reported, Visible or Serious (<c>choices.injuries</c>).</param>
+/// <param name="InjuriesPhotographed">With an injury only.</param>
+/// <param name="Lethality">HighDanger, NotHighDanger, Declined or NotDone (<c>choices.lethalityResults</c>), where the read's <c>asksLethality</c> is true.</param>
+public sealed record FamilyViolenceVictimRequest(
+    Guid InvolvementId,
+    CustodyTimeRequest? NoticeGivenAt = null,
+    string? NoticeNotGiven = null,
+    bool? BreathingImpeded = null,
+    string? Injury = null,
+    bool? InjuriesPhotographed = null,
+    string? Lethality = null)
+{
+    public Modules.Records.Application.Incidents.FamilyViolence.FamilyViolenceVictimInput ToInput() =>
+        new(InvolvementId, NoticeGivenAt?.ToTime(), NoticeNotGiven, BreathingImpeded, Injury, InjuriesPhotographed, Lethality);
+}
+
+/// <summary>A time on the clock of the zone the save names, with no offset.</summary>
+/// <param name="Choice">Which of the two, for a time that happens twice when daylight saving time ends.</param>
+public sealed record CustodyTimeRequest(
+    [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime At,
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? Choice = null)
+{
+    public Modules.Records.Application.Arrests.Custody.CustodyTime ToTime() => new(At, Choice);
 }
 
 /// <summary>
@@ -951,6 +1598,8 @@ public sealed record UpdateArrestRequest(
 /// </summary>
 /// <param name="SocialSecurityNumber">A new number, or the masked value a read returned (<c>***-**-1234</c>) to keep
 /// the stored one. Left out, the stored number is cleared.</param>
+/// <param name="EthnicityId">An item of the agency's Ethnicity picklist (NCIC's: Hispanic or Latino, not Hispanic or
+/// Latino, unknown), beside the race. Left out, the stored ethnicity is cleared, as every other field is.</param>
 public sealed record NameSnapshotRequest(
     string NameType,
     string LastOrBusinessName,
@@ -979,18 +1628,21 @@ public sealed record NameSnapshotRequest(
     bool IsCitizen = false,
     [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DeceasedDate = null,
     NameSnapshotAddressDto? PrimaryAddress = null,
-    NameSnapshotAddressDto? SecondaryAddress = null)
+    NameSnapshotAddressDto? SecondaryAddress = null,
+    Guid? EthnicityId = null)
 {
     /// <param name="socialSecurityNumber">The number to store: the one sent, or the stored one its mask stood for.</param>
     public NameSnapshotInput ToInput(string? socialSecurityNumber) => new(
         NameType, LastOrBusinessName, FirstName, MiddleName, SexId, RaceId, DateOfBirth, DriversLicenseNumber,
         DriversLicenseStateId, HeightInches, WeightLbs, HairColorId, EyeColorId, SuffixId, PlaceOfBirth, FbiNumber,
         LocalNumber, PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
-        socialSecurityNumber, IsCitizen, DeceasedDate, PrimaryAddress, SecondaryAddress);
+        socialSecurityNumber, IsCitizen, DeceasedDate, PrimaryAddress, SecondaryAddress, EthnicityId);
 }
 
 /// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>
-public sealed record CreateRecordNarrativeRequest(string? Title, string? Content);
+/// <param name="KindId">What kind of narrative it is: the id of an active item of the agency's Narrative Kind list
+/// (<c>GET /picklists/NarrativeKind</c>). Left out, it has none: the server never chooses one.</param>
+public sealed record CreateRecordNarrativeRequest(string? Title, string? Content, Guid? KindId = null);
 
 /// <summary>
 /// <see cref="WallClockDateTimeJsonConverter"/> for a field that may be left out or null: a court appearance not yet
@@ -1029,6 +1681,7 @@ public sealed class NullableWallClockDateTimeJsonConverter : JsonConverter<DateT
 /// <param name="ChargeIds">The charges, as the save's <c>chargeIdsToAdd</c> takes them: active, citation-eligible charges of
 /// the agency's catalog, in effect on the citation's date. Each of these four is checked as the save checks it, and a
 /// refused create takes no citation number.</param>
+/// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, as the save takes it.</param>
 public sealed record CreateCitationRequest(
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
     string? Description = null,
@@ -1040,11 +1693,12 @@ public sealed record CreateCitationRequest(
     Guid? DefendantNameId = null,
     Guid? LocationId = null,
     Guid? CourtId = null,
-    IReadOnlyList<Guid>? ChargeIds = null)
+    IReadOnlyList<Guid>? ChargeIds = null,
+    bool? FromMotorVehicleStop = null)
 {
     public Modules.Records.Application.Citations.Commands.CreateCitation.CreateCitationCommand ToCommand() => new(
         Description ?? string.Empty, IssueDate, IncidentRecordNumbers ?? [], CitationNum ?? string.Empty,
-        EntryTimeZoneId, IssueDateChoice, IssueTimeUnknown, DefendantNameId, LocationId, CourtId, ChargeIds);
+        EntryTimeZoneId, IssueDateChoice, IssueTimeUnknown, DefendantNameId, LocationId, CourtId, ChargeIds, FromMotorVehicleStop);
 }
 
 /// <summary>
@@ -1076,6 +1730,8 @@ public sealed record CreateCitationRequest(
 /// setting says so (<c>citationCorrectionReasonRequired</c> in <c>/agency/settings</c>): a save of an issued citation
 /// without one is a 400 with the error on <c>correctionReason</c>. For a citation not yet issued it is not required and
 /// not kept, though its length is still checked.</param>
+/// <param name="FromMotorVehicleStop">Whether it came from a motor vehicle stop, asked where the agency's state has stop data
+/// recorded (Texas); elsewhere an answer is refused. Left out, the answer stays as it is: it can be corrected, not taken back.</param>
 public sealed record UpdateCitationRequest(
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
     string? Description = null,
@@ -1098,14 +1754,16 @@ public sealed record UpdateCitationRequest(
     Guid? ExpectedVersion = null,
     bool? IssueTimeUnknown = null,
     bool RefreshAtTimeOfName = false,
-    string? CorrectionReason = null)
+    string? CorrectionReason = null,
+    bool? FromMotorVehicleStop = null)
 {
     /// <param name="socialSecurityNumber">The snapshot's number to store: the one sent, or the stored one its mask stood for.</param>
     public Modules.Records.Application.Citations.Commands.SaveCitationPage.SaveCitationPageCommand ToCommand(Guid citationId, string? socialSecurityNumber) => new(
         citationId, DefendantNameId, Description ?? string.Empty, IssueDate, CourtId, CitationNum ?? string.Empty, LocationId,
         AtTimeOfName?.ToInput(socialSecurityNumber), OfficerProfile, TexasDetails, Vehicle?.ToInput(), OffenseDetails?.ToInput(),
         ViolationFlags, IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        EntryTimeZoneId, IssueDateChoice, ExpectedVersion, IssueTimeUnknown, RefreshAtTimeOfName, CorrectionReason);
+        EntryTimeZoneId, IssueDateChoice, ExpectedVersion, IssueTimeUnknown, RefreshAtTimeOfName, CorrectionReason,
+        FromMotorVehicleStop);
 }
 
 /// <summary>
@@ -1235,13 +1893,27 @@ public sealed record PropertySerialSearchRequest(string? Fragment, int? Page = n
 /// <param name="Kind">One of <see cref="Modules.Records.Application.Search.SearchKinds.All"/> to page that group alone; none for every group the caller reads.</param>
 /// <param name="Page">1-based, with <see cref="Kind"/>. A page past the last is empty.</param>
 /// <param name="PageSize">Rows per page with <see cref="Kind"/>, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
-public sealed record SearchRequest(string? Term, string? Kind = null, int? Page = null, int? PageSize = null)
+/// <param name="OrganizationType">
+/// Organizations of this type only, one of <c>GET /names/organization-types</c> (roadmap 1.13): narrows the Organization
+/// group alone, so it is sent with that kind or none.
+/// </param>
+/// <param name="OrganizationTypeNotRecorded">Organizations whose type is not recorded only; not with <see cref="OrganizationType"/>.</param>
+public sealed record SearchRequest(
+    string? Term,
+    string? Kind = null,
+    int? Page = null,
+    int? PageSize = null,
+    string? OrganizationType = null,
+    bool? OrganizationTypeNotRecorded = null)
 {
     public Modules.Records.Application.Search.SearchAllQuery ToQuery() =>
-        new(Term ?? string.Empty, Kind, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+        new(Term ?? string.Empty, Kind, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize,
+            string.IsNullOrWhiteSpace(OrganizationType) ? null : OrganizationType, OrganizationTypeNotRecorded == true);
 
     // The term stays out of logs.
-    public override string ToString() => $"{nameof(SearchRequest)} {{ Kind = {Kind}, Page = {Page}, PageSize = {PageSize} }}";
+    public override string ToString() =>
+        $"{nameof(SearchRequest)} {{ Kind = {Kind}, Page = {Page}, PageSize = {PageSize}, OrganizationType = {OrganizationType}, "
+        + $"OrganizationTypeNotRecorded = {OrganizationTypeNotRecorded} }}";
 }
 
 /// <summary>
@@ -1397,7 +2069,10 @@ public sealed record ChangeCaseTaskRequest(Guid? AssigneeUserId, DateOnly? DueOn
 public sealed record CompleteCaseTaskRequest(DateTimeOffset? PerformedAt, string? Summary, Guid? NarrativeId = null);
 
 /// <summary>Start a filing with the prosecutor (<c>StartCaseFilingCommand</c>), as a draft.</summary>
-/// <param name="DefendantNameId">A person on the incident, or the subject of an arrest linked to it.</param>
+/// <param name="DefendantNameId">
+/// A person on the incident, or the subject of an arrest linked to it. Left out for one the filings answer gives with
+/// <c>nameWithheld</c>: they are taken from <paramref name="ArrestId"/>, or from the filing refiled.
+/// </param>
 /// <param name="ArrestId">An arrest linked to the incident, of that defendant.</param>
 /// <param name="ProsecutorOfficeId">One of the agency's prosecutor offices.</param>
 /// <param name="CustodyStatus">The defendant's custody status code.</param>
@@ -1411,6 +2086,7 @@ public sealed record StartCaseFilingRequest(
     Guid? RefilesFilingId = null);
 
 /// <summary>Replace a draft filing's defendant, arrest, office, custody, charges and checklist (<c>UpdateCaseFilingCommand</c>).</summary>
+/// <param name="DefendantNameId">As when a filing is started. Left out for a draft with <c>nameWithheld</c>, which keeps its defendant.</param>
 /// <param name="Checklist">The checklist answers; left out, the stored answers are kept.</param>
 public sealed record UpdateCaseFilingRequest(
     Guid? DefendantNameId,
@@ -1456,7 +2132,10 @@ public sealed record RestrictRecordRequest(string? Category, string? Reason);
 public sealed record LiftRecordRestrictionRequest(string? Reason);
 
 /// <summary>Body of <c>PUT /api/v1/records/{type}/{id}/access-list</c> (roadmap 1.3, PR 4c): the whole list.</summary>
-public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IReadOnlyList<Guid>? UnitIds);
+/// <param name="FromUserIds">The users on the list as it was read; when given, a list changed since is refused (409).</param>
+/// <param name="FromUnitIds">The units on the list as it was read, the same way.</param>
+public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IReadOnlyList<Guid>? UnitIds,
+    IReadOnlyList<Guid>? FromUserIds = null, IReadOnlyList<Guid>? FromUnitIds = null);
 
 /// <summary>Body of <c>PUT /api/v1/units/{unitId}/default-restriction</c> (roadmap 1.3, PR 4c).</summary>
 /// <param name="Category"><c>Sensitive</c> or <c>Internal</c>; null or empty clears the unit's default.</param>
@@ -1509,6 +2188,20 @@ public sealed record UpdateChargeRequest(
             StatuteCode, StatuteCitation, DpsOffenseCode);
 }
 
+/// <summary>A shorthand for the agency's pickers (post-MVP item 11): the words, what they find and whether it is on.</summary>
+/// <param name="Words">What officers type, at most 60 characters.</param>
+/// <param name="Finds">Up to ten, in order: "PC 30.04" (a statute code and section) or a state code of eight digits.</param>
+public sealed record AddChargeShorthandRequest(string Words, IReadOnlyList<string>? Finds, bool IsEnabled = true);
+
+/// <summary>What one of the agency's shorthand lines finds from now on, and whether it is on.</summary>
+public sealed record UpdateChargeShorthandRequest(IReadOnlyList<string>? Finds, [property: JsonRequired] bool IsEnabled);
+
+/// <summary>The charge to move up the agency's pickers.</summary>
+public sealed record MoveChargeUpRequest([property: JsonRequired] Guid ChargeId);
+
+/// <summary>Every charge the agency moved up, by its line's id, first place first.</summary>
+public sealed record OrderMovedUpChargesRequest(IReadOnlyList<Guid>? EntryIds);
+
 /// <summary>An item added to one of the agency's picklists (roadmap 1.25 PR 14); the list is the route's.</summary>
 /// <param name="Value">The code stored on a record; unique in the list, and never changed once added.</param>
 /// <param name="Label">What the pickers show.</param>
@@ -1528,3 +2221,251 @@ public sealed record UpdatePicklistItemRequest(string Label, int SortOrder)
 
 /// <summary>Whether the record pages that use a picklist require a value from it (roadmap 1.25 PR 14).</summary>
 public sealed record SetPicklistSettingRequest([property: JsonRequired] bool IsRequired);
+
+/// <summary>
+/// Clearing a file of protected names (roadmap 1.8, D13): the file's <c>pseudonymsRecordedUpToUtc</c> and <c>version</c> as the
+/// holder saw them. Either left out, the clearing is a 400 <c>validation</c>.
+/// </summary>
+/// <param name="PseudonymsRecordedUpToUtc">Older than the latest pseudonym in force, a 422 <c>attachment.clear.changed</c>.</param>
+/// <param name="ExpectedVersion">The <c>version</c> the attachment was read with. A clearing of a newer version is a 409
+/// <c>concurrency</c>.</param>
+public sealed record ClearProtectedNamesRequest(DateTimeOffset? PseudonymsRecordedUpToUtc, long? ExpectedVersion = null)
+{
+    public Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames.ClearAttachmentOfProtectedNamesCommand
+        ToCommand(Guid id) => new(id, PseudonymsRecordedUpToUtc?.UtcDateTime ?? default, ExpectedVersion ?? 0);
+}
+
+/// <summary>
+/// What a field contact says (roadmap 1.17), whole: a field left out is cleared. People and vehicles are records picked after a
+/// search for them, or descriptions; none is made here.
+/// </summary>
+/// <param name="Kind">Observation, Consensual, Detention or MotorVehicleStop.</param>
+/// <param name="ContactedAt">When it was made: an instant, sent with its offset or Z.</param>
+/// <param name="ReasonId">An item of the agency's FieldContactReason list. A stop may be saved without one; it is submitted
+/// with one, unless the agency's state has stop data recorded, whose reason for the stop stands in for it.</param>
+/// <param name="LocationId">A record of the location index. Left out of a save, a place you may not see is kept; otherwise it is required.</param>
+/// <param name="Officers">Role Reporting (one, an agency user) or Assisting. Left out of a save, the officers stay as they are; left out of a new
+/// contact, its author is the reporting officer.</param>
+public sealed record FieldContactRequest(
+    Modules.Records.Domain.FieldContacts.FieldContactKind? Kind,
+    DateTimeOffset? ContactedAt,
+    Guid? ReasonId = null,
+    DateTimeOffset? EndedAt = null,
+    Guid? LocationId = null,
+    string? LocationDetail = null,
+    string? LegalBasis = null,
+    string? Narrative = null,
+    IReadOnlyList<FieldContactPersonRequest>? Persons = null,
+    IReadOnlyList<FieldContactVehicleRequest>? Vehicles = null,
+    IReadOnlyList<FieldContactActionRequest>? Actions = null,
+    IReadOnlyList<OfficerOfRecordRequest>? Officers = null)
+{
+    public override string ToString() => nameof(FieldContactRequest);
+
+    /// <summary>The details as the commands take them; a choice left out is refused by their validators, never defaulted.</summary>
+    public Modules.Records.Application.FieldContacts.FieldContactEntry ToEntry() => new()
+    {
+        Kind = Kind ?? default,
+        ContactedAt = ContactedAt ?? default,
+        ReasonId = ReasonId,
+        EndedAt = EndedAt,
+        LocationId = LocationId,
+        LocationDetail = LocationDetail,
+        LegalBasis = LegalBasis,
+        Narrative = Narrative,
+        // An element sent as null stays one, for the validator to refuse on its field.
+        Persons = Persons?.Select(p => p?.ToEntry()!).ToList() ?? [],
+        Vehicles = Vehicles?.Select(v => v?.ToEntry()!).ToList() ?? [],
+        Actions = Actions?.Select(a => a is null ? null! : new FieldContactActionInput(a.ActionId ?? Guid.Empty, a.Basis)).ToList() ?? [],
+        Officers = Officers?.Select(o => o is null ? null! : new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList(),
+    };
+}
+
+/// <summary>A person on a field contact: a name record, or a description of someone not identified (descriptionAtTime is then required).</summary>
+/// <param name="Role">Contacted, Driver, Passenger or Companion.</param>
+/// <param name="LineId">In a save, the contact's line this person already has: it keeps the copy of the person taken when they were put on it.</param>
+/// <param name="VehicleNumber">The position, from 1, of the vehicle they were in among vehicles.</param>
+public sealed record FieldContactPersonRequest(
+    Modules.Records.Domain.FieldContacts.FieldContactPersonRole? Role,
+    Guid? NameId = null,
+    Guid? LineId = null,
+    int? EstimatedAgeLow = null,
+    int? EstimatedAgeHigh = null,
+    string? DescriptionAtTime = null,
+    int? VehicleNumber = null)
+{
+    public override string ToString() => nameof(FieldContactPersonRequest);
+
+    public Modules.Records.Application.FieldContacts.FieldContactPersonEntry ToEntry() => new()
+    {
+        LineId = LineId,
+        Role = Role ?? default,
+        NameId = NameId,
+        EstimatedAgeLow = EstimatedAgeLow,
+        EstimatedAgeHigh = EstimatedAgeHigh,
+        DescriptionAtTime = DescriptionAtTime,
+        VehicleNumber = VehicleNumber,
+    };
+}
+
+/// <summary>A vehicle on a field contact: a vehicle record, or the plate seen or a description.</summary>
+/// <param name="LineId">In a save, the contact's line this vehicle already has.</param>
+/// <param name="PlateStateCode">The plate's state, by its postal code.</param>
+/// <param name="VehicleWithheld">The line was shown with <c>vehicleWithheld</c>, so a missing record and plate mean "as recorded", not "none".</param>
+public sealed record FieldContactVehicleRequest(
+    Guid? VehicleId = null, Guid? LineId = null, string? PlateNumber = null, string? PlateStateCode = null, string? Description = null,
+    bool VehicleWithheld = false)
+{
+    public override string ToString() => nameof(FieldContactVehicleRequest);
+
+    public Modules.Records.Application.FieldContacts.FieldContactVehicleEntry ToEntry() => new()
+    {
+        LineId = LineId,
+        VehicleId = VehicleId,
+        PlateNumber = PlateNumber,
+        PlateStateCode = PlateStateCode,
+        Description = Description,
+        VehicleWithheld = VehicleWithheld,
+    };
+}
+
+/// <summary>
+/// The body of <c>POST /api/v1/field-contacts/search</c> (roadmap 1.17, D21): what is known of a person, a vehicle or a place.
+/// At least one of those is needed; everything sent has to fit.
+/// </summary>
+/// <param name="NameId">A name record.</param>
+/// <param name="Name">As typed in the search box: names, a date or a year of birth beside one, or a record number.</param>
+/// <param name="PlatePattern">A plate: ? for one unknown character, * for any number, and at least four known.</param>
+/// <param name="PlateStateCode">The plate's state (postal code). A plate recorded with its state unknown still fits.</param>
+/// <param name="VehicleId">A vehicle record.</param>
+/// <param name="LocationId">A location record.</param>
+/// <param name="AddressContains">Words of a street address or an intersection, a city, a ZIP code or any of a place's names, each of which has to fit.</param>
+/// <param name="From">On or after this day, in the agency's time zone.</param>
+/// <param name="To">On or before this day.</param>
+/// <param name="Purpose">Why the search is made, up to 200 characters; kept with it in the audit log.</param>
+public sealed record FieldContactSearchRequest(
+    Guid? NameId = null, string? Name = null, DateOnly? DateOfBirth = null, string? PlatePattern = null,
+    string? PlateStateCode = null, Guid? VehicleId = null, Guid? LocationId = null, string? AddressContains = null, DateOnly? From = null, DateOnly? To = null,
+    string? Purpose = null, int? PageNumber = null, int? PageSize = null)
+{
+    public override string ToString() => nameof(FieldContactSearchRequest);
+
+    public Modules.Records.Application.FieldContacts.Queries.SearchFieldContactsQuery ToQuery() => new(
+        NameId, Name, DateOfBirth, PlatePattern, PlateStateCode, VehicleId, LocationId, AddressContains, From, To, Purpose,
+        PageNumber ?? 1, PageSize ?? Modules.Records.Application.Common.Paging.ListPaging.DefaultPageSize);
+}
+
+/// <summary>An action taken: an item of the agency's FieldContactAction list, with its basis for a frisk or a search.</summary>
+public sealed record FieldContactActionRequest(Guid? ActionId, string? Basis = null)
+{
+    public override string ToString() => nameof(FieldContactActionRequest);
+}
+
+/// <summary>A new field contact, saved as a draft.</summary>
+public sealed record CreateFieldContactRequest(FieldContactRequest? Details)
+{
+    public Modules.Records.Application.FieldContacts.Commands.CreateFieldContactCommand ToCommand() => new(Details?.ToEntry()!);
+}
+
+/// <summary>A save of a field contact.</summary>
+/// <param name="Reason">Required once the contact is reviewed.</param>
+/// <param name="ExpectedVersion">The version the change began from; a save over a newer one is a 409 (concurrency).</param>
+public sealed record UpdateFieldContactRequest(FieldContactRequest? Details, string? Reason = null, Guid? ExpectedVersion = null)
+{
+    public override string ToString() => nameof(UpdateFieldContactRequest);
+
+    public Modules.Records.Application.FieldContacts.Commands.UpdateFieldContactCommand ToCommand(Guid id) =>
+        new(id, Details?.ToEntry()!, Reason, ExpectedVersion);
+}
+
+/// <summary>A step in a field contact's review (submit, review), with the version it was read at.</summary>
+public sealed record FieldContactStepRequest(Guid? ExpectedVersion = null);
+
+/// <summary>A submitted field contact returned to its officer, with why.</summary>
+public sealed record ReturnFieldContactRequest(string? Reason, Guid? ExpectedVersion = null)
+{
+    public override string ToString() => nameof(ReturnFieldContactRequest);
+}
+
+/// <summary>A hold on a field contact (roadmap 1.17, D19).</summary>
+/// <param name="Reason">Why the contact is kept past its retention period; required.</param>
+/// <param name="ReviewOn">The last day it holds, on the agency's calendar; required, today to twelve months ahead.</param>
+public sealed record PlaceFieldContactHoldRequest(string? Reason, DateOnly? ReviewOn)
+{
+    public override string ToString() => nameof(PlaceFieldContactHoldRequest);
+}
+
+/// <summary>A disposal of expired field contacts to propose (roadmap 1.17, D20).</summary>
+/// <param name="FieldContactIds">Contacts of the retention queue's Expired view; required, up to a page of it.</param>
+/// <param name="ScheduleItem">The item of the agency's retention schedule they are disposed of under; required.</param>
+/// <param name="Reason">Why; required. It is kept when the contacts are gone, so name nobody in it.</param>
+public sealed record ProposeFieldContactDisposalRequest(IReadOnlyList<Guid>? FieldContactIds, string? ScheduleItem, string? Reason)
+{
+    public override string ToString() => nameof(ProposeFieldContactDisposalRequest);
+}
+
+/// <summary>A disposal to confirm (roadmap 1.17, D20).</summary>
+/// <param name="ExpectedVersion">The <c>version</c> of the disposal as it was read; required.</param>
+public sealed record ConfirmFieldContactDisposalRequest(Guid? ExpectedVersion);
+
+/// <summary>A motor vehicle stop's data (roadmap 1.17), whole: an answer left out is taken back.</summary>
+/// <param name="StopData">The answers, by the codes GET <c>/field-contacts/options</c> gives in <c>stopData</c>.</param>
+/// <param name="Reason">Required once the contact is reviewed.</param>
+/// <param name="ExpectedVersion">The version the change began from; a save over a newer one is a 409 (concurrency).</param>
+public sealed record RecordStopDataRequest(
+    Modules.Records.Domain.FieldContacts.FieldContactStopData? StopData, string? Reason = null, Guid? ExpectedVersion = null)
+{
+    public override string ToString() => nameof(RecordStopDataRequest);
+}
+
+/// <summary>
+/// The motor vehicle stop a citation or an arrest came from (roadmap 1.17): recorded now, or, with <paramref name="StopNumber"/>,
+/// one already recorded.
+/// </summary>
+/// <param name="StopData">The answers known so far, by the codes GET <c>/field-contacts/options</c> gives in <c>stopData</c>; required
+/// unless a stop is linked.</param>
+/// <param name="ContactedAt">When the vehicle was stopped: an instant, sent with its offset or Z. Left out, the record's own time.</param>
+/// <param name="LocationId">Where the vehicle was stopped, a record of the location index. Left out, the record's own place.</param>
+/// <param name="Vehicle">Left out, the vehicle on the citation; an arrest has none.</param>
+/// <param name="LegalBasis">Why the vehicle was stopped, which a stop recorded from an arrest needs; and what justified a search on
+/// probable cause, or force.</param>
+/// <param name="StopNumber">The record number of a stop already recorded, to link instead. Sent with a reason or alone.</param>
+/// <param name="Reason">For a link: required of a reviewer who links another officer's stop, or one already reviewed.</param>
+public sealed record StopContactRequest(
+    Modules.Records.Domain.FieldContacts.FieldContactStopData? StopData = null,
+    DateTimeOffset? ContactedAt = null,
+    DateTimeOffset? EndedAt = null,
+    Guid? LocationId = null,
+    string? LocationDetail = null,
+    FieldContactVehicleRequest? Vehicle = null,
+    string? LegalBasis = null,
+    string? Narrative = null,
+    long? StopNumber = null,
+    string? Reason = null)
+{
+    public override string ToString() => nameof(StopContactRequest);
+
+    /// <summary>Everything that describes a new stop is left out, as it is when one already recorded is linked.</summary>
+    internal bool DescribesNoStop =>
+        this == new StopContactRequest(StopNumber: StopNumber, Reason: Reason);
+
+    public Modules.Records.Application.FieldContacts.StopContactEntry ToEntry() => new()
+    {
+        StopData = StopData!, // left out, it is refused as a field of the request
+        ContactedAt = ContactedAt,
+        EndedAt = EndedAt,
+        LocationId = LocationId,
+        LocationDetail = LocationDetail,
+        Vehicle = Vehicle?.ToEntry(),
+        LegalBasis = LegalBasis,
+        Narrative = Narrative,
+    };
+}
+
+/// <summary>A record to tie a field contact to.</summary>
+/// <param name="RecordType">Incident, Arrest or Citation.</param>
+/// <param name="Reason">Required of a reviewer who links another officer's contact, or one already reviewed.</param>
+public sealed record LinkFieldContactRequest(string? RecordType, Guid? RecordId, string? Reason = null)
+{
+    public override string ToString() => nameof(LinkFieldContactRequest);
+}

@@ -9,6 +9,8 @@ export const Permissions = {
   incidentArchive: 'incident.archive',
   incidentVoid: 'incident.void',
   incidentApprove: 'incident.approve',
+  // Records' own check of an approved report (post-MVP item 14), where the agency has it on.
+  incidentRecordsCheck: 'incident.records-check',
   incidentClear: 'incident.clear',
   // Correcting a report's incident number, with a reason (owner, 14 Dec): read only on every edit otherwise.
   incidentCorrectNumber: 'incident.correct-number',
@@ -50,6 +52,8 @@ export const Permissions = {
   evidenceHold: 'evidence.hold',
   evidenceAudit: 'evidence.audit',
   evidenceManage: 'evidence.manage',
+  // Roadmap 3.3: the court order register. Only an evidence request's basis reads it here (its own screens are not built).
+  courtOrderRead: 'court-order.read',
   vehicleRead: 'vehicle.read',
   vehicleWrite: 'vehicle.write',
   vehicleDelete: 'vehicle.delete',
@@ -66,6 +70,15 @@ export const Permissions = {
   warrantValidate: 'warrant.validate',
   warrantConfidential: 'warrant.confidential',
   warrantDelete: 'warrant.delete',
+  // Field contacts (roadmap 1.17): stops, detentions and other contacts. Moving a link to another name asks for the write.
+  fieldContactRead: 'fieldcontact.read',
+  fieldContactWrite: 'fieldcontact.write',
+  fieldContactReview: 'fieldcontact.review',
+  fieldContactDelete: 'fieldcontact.delete',
+  /** Holds, the retention queue and disposal. */
+  fieldContactManage: 'fieldcontact.manage',
+  // The agency's area layers and their boundaries (roadmap 1.12, D27): load, put in force, work reports' areas out again.
+  adminGeofile: 'admin.geofile',
   // Reports (roadmap 1.21, D27): run the standard reports and the analytics page; figures per officer or investigator;
   // the builder; and outputs released outside the agency.
   reportsRun: 'reports.run',
@@ -85,6 +98,22 @@ export const Permissions = {
   recordRestrict: 'record.restrict',
   restrictedSensitive: 'restricted.sensitive',
   restrictedInternal: 'restricted.internal',
+  // The interface engine (roadmap 1G.0): see the connections and what became of their messages; set one up; turn one on,
+  // pause or retire it; make, replace and revoke the keys its system calls in with (PR 11); have a message processed again
+  // (PR 9); open what a message (or a mapping's sample) carries.
+  interfaceRead: 'interface.read',
+  interfaceConfigure: 'interface.configure',
+  interfaceActivate: 'interface.activate',
+  interfaceKeys: 'interface.keys',
+  interfaceReplay: 'interface.replay',
+  interfaceContent: 'interface.content',
+  // See and print what was sent to other systems and what was held back (PR 14).
+  interfaceAudit: 'interface.audit',
+  // Work the queue of what other systems suggest, and import a day's file; see dispatch's calls; see a call's caller and
+  // remarks (PR 8).
+  interfaceReview: 'interface.review',
+  callRead: 'call.read',
+  callRemarks: 'call.remarks',
   adminPicklists: 'admin.picklists',
   // Loading an official NCIC code table into a picklist (an Admin's by default; a Supervisor keeps the picklists without it).
   adminCodeTables: 'admin.code-tables',
@@ -102,6 +131,7 @@ export const Permissions = {
   auditRead: 'audit.read',
   // Jurisdiction-level: held by a jurisdiction admin (Admin with no home agency), never by an agency role.
   agencySetUp: 'jurisdiction.agency-setup',
+  jurisdictionSettings: 'jurisdiction.settings',
   superJurisdictions: 'super.jurisdictions',
   superAuditRead: 'super.audit-read',
 } as const;

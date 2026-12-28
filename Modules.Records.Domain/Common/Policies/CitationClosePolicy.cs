@@ -37,7 +37,7 @@ public sealed class CitationClosePolicy : IClosePolicy<Citation>
             .Select(s => new DomainException(s.ErrorCode, s.Reason))
             .ToList();
 
-        if (_jurisdictionRules.MustCloseAllCitations(aggregate.JurisdictionId))
+        if (_jurisdictionRules.MustCloseAllCitations(aggregate.JurisdictionId, aggregate.AgencyId))
             errors.Add(new DomainException(
                 "citation.close.invalid",
                 "All citations must have charges before closing."));

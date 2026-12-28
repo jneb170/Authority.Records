@@ -45,7 +45,7 @@ public sealed class GetArrestsByIncidentHandler
             .Where(a => arrestIds.Contains(a.Id))
             .ToListAsync(cancellationToken);
 
-        var arrests = await ArrestDtoMapper.ToDtosAsync(results, _dbContext, cancellationToken);
+        var arrests = await ArrestDtoMapper.ToDtosAsync(results, _dbContext, _currentUser, cancellationToken, request.AsRecorded);
         if (request.AsRecorded || arrests.Count == 0)
             return arrests;
 

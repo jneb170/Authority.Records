@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -116,8 +117,9 @@ public static class IncidentNibrsProperty
     /// the links are read by the incident's id, not through the arrests a reader may open, and the arrests and citations
     /// past their Visibility filter (a read scope or a restriction would otherwise lower the count for one reader), which
     /// leaves a deleted one out and keeps the agency. An item the incident itself holds in an official role
-    /// (<paramref name="reportedItemIds"/>) is reported already, so it is not counted. It decides a count; nothing of those
-    /// records is read.
+    /// (<paramref name="reportedItemIds"/>) is reported already, so it is not counted. Nor is property on a sealed arrest or
+    /// citation (roadmap 1.20; 3.3 D25), again whoever asks: the finding would say that there is one, and it is advice only,
+    /// so nothing the state is sent changes with it (3.3 D24). It decides a count; nothing of those records is read.
     /// </summary>
     private static Task<int> LinkedRecordPropertyCountAsync(IApplicationDbContext db, Incident incident, IReadOnlyList<Guid> reportedItemIds,
         CancellationToken cancellationToken)
@@ -126,10 +128,11 @@ public static class IncidentNibrsProperty
         var agencyId = incident.AgencyId;
         var incidentId = incident.Id;
         var official = PropertyInvolvementRoles.OfficialLossTypes.ToList();
+        var sealedRecords = SealedRecords.Ids(db);
         return db.PropertyInvolvements.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Visibility])
             .Where(x => x.JurisdictionId == jurisdictionId && x.AgencyId == agencyId && x.UnlinkedAtUtc == null
-                        && !reportedItemIds.Contains(x.PropertyItemId))
+                        && !reportedItemIds.Contains(x.PropertyItemId) && !sealedRecords.Contains(x.OwnerId))
             .Where(x => (x.OwnerType == InvolvementOwnerTypes.Arrest
                          && db.IncidentArrestLinks.Any(l => l.IncidentId == incidentId && l.ArrestId == x.OwnerId && l.JurisdictionId == jurisdictionId)
                          && db.Arrests.Any(a => a.Id == x.OwnerId && a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId))

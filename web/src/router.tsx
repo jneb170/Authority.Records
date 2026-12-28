@@ -8,18 +8,26 @@ import { hasPermission } from './auth/session';
 import { HomeScreen } from './features/home/HomeScreen';
 import { homeBeforeLoad } from './layout/areas';
 import { NoScreensScreen } from './layout/NoScreensScreen';
+import { startBeforeLoad } from './layout/startingScreen';
 import { adminRoutes } from './features/admin/routes';
 import { agencyRoutes } from './features/agencies/routes';
-import { hotkeyRoutes } from './features/hotkeys/routes';
+import { installationRoutes } from './features/installation/routes';
+import { regionRoutes } from './features/region/routes';
+import { mySettingsRoutes } from './features/mySettings/routes';
+import { addedFieldRoutes } from './features/added-fields/routes';
 import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
 import { picklistRoutes } from './features/picklists/routes';
 import { chargeRoutes } from './features/charges/routes';
 import { arrestRoutes } from './features/arrests/routes';
+import { callRoutes } from './features/calls/routes';
 import { caseRoutes } from './features/cases/routes';
 import { citationRoutes } from './features/citations/routes';
 import { evidenceRoutes } from './features/evidence/routes';
+import { incomingRoutes } from './features/incoming/routes';
+import { interfaceRoutes } from './features/interfaces/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
+import { recordNumberRoutes } from './features/record-numbers/routes';
 import { nameRoutes } from './features/names/routes';
 import { nibrsRoutes } from './features/nibrs/routes';
 import { protectionOrderRoutes } from './features/protection-orders/routes';
@@ -31,8 +39,11 @@ import { vehicleRoutes } from './features/vehicles/routes';
 import { releaseRoutes } from './features/release/routes';
 import { searchRoutes } from './features/search/routes';
 import { userRoutes } from './features/users/routes';
+import { geofileRoutes } from './features/geofile/routes';
+import { helpRoutes } from './features/help/routes';
+import { fieldContactRoutes } from './features/field-contacts/routes';
 import { warrantRoutes } from './features/warrants/routes';
-import { aboutRoute, rootRoute, signInRoute, signedInRoute } from './routes/base';
+import { aboutRoute, featuresRoute, rootRoute, signInRoute, signedInRoute } from './routes/base';
 
 const homeRoute = createRoute({
   getParentRoute: () => signedInRoute,
@@ -47,28 +58,48 @@ const homeRoute = createRoute({
   },
 });
 
+// Where signing in and changing agency land when no page was asked for (roadmap 3.11 PR 11): never a page of its own, only the
+// way to the user's starting screen.
+const startRoute = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/start',
+  beforeLoad: ({ context }) => startBeforeLoad(context.queryClient, context.user),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   aboutRoute,
+  featuresRoute,
   signedInRoute.addChildren([
     homeRoute,
+    startRoute,
     ...incidentRoutes,
     ...locationRoutes,
+    ...recordNumberRoutes,
+    ...geofileRoutes,
     ...nameRoutes,
     ...arrestRoutes,
     ...citationRoutes,
     ...propertyRoutes,
     ...evidenceRoutes,
+    ...interfaceRoutes,
+    ...callRoutes,
+    ...incomingRoutes,
     ...relationshipRoutes,
     ...vehicleRoutes,
     ...agencyRoutes,
-    ...hotkeyRoutes,
+    ...installationRoutes,
+    ...regionRoutes,
+    ...mySettingsRoutes,
+    ...helpRoutes,
     ...narrativeTemplateRoutes,
+    ...addedFieldRoutes,
     ...picklistRoutes,
     ...chargeRoutes,
     ...caseRoutes,
     ...protectionOrderRoutes,
     ...warrantRoutes,
+    ...fieldContactRoutes,
     ...nibrsRoutes,
     ...reportRoutes,
     ...analyticsRoutes,

@@ -125,4 +125,11 @@ public sealed record IncidentDto(
 
     /// <summary>True when the incident was voided (issue #122).</summary>
     public bool IsVoided => Status == nameof(Modules.Records.Domain.Common.RecordStatus.Voided);
+
+    /// <summary>
+    /// The areas the incident is in, a row for each of the agency's layers in use, by the boundaries of the day it happened (roadmap 1.12, D19).
+    /// Read for the incident's own view, and not for a print or a release copy; empty in a list, for whoever may
+    /// not read locations, and where the agency has no layer in use.
+    /// </summary>
+    public IReadOnlyList<Geofile.ReportAreaDto> Areas { get; init; } = [];
 }

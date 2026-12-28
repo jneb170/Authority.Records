@@ -94,6 +94,8 @@ public sealed class NibrsArresteeDetailsTests
         Assert.Equal(("O", "T", "S", "X"), (map.CodeFor("OnView"), map.CodeFor("Warrant"), map.CodeFor("Summons"), map.CodeFor("OtherAgency")));
         Assert.Null(map.CodeFor("Custodial"));
         Assert.Null(map.CodeFor("ProbableCause"));
+        // Every type a new agency starts with has a code, so none of its arrests waits for one to be typed (post-MVP item 5).
+        Assert.Equal(["O", "T", "T", "T", "S", "X"], PicklistDefaults.For(PicklistTypes.ArrestType).Select(t => map.CodeFor(t.Value)));
     }
 
     [Theory]

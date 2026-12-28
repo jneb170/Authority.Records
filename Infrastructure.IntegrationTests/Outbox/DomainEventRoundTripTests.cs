@@ -99,7 +99,7 @@ public sealed class DomainEventRoundTripTests
     private sealed class Samples(int pass)
     {
         /// <summary>How many times an event is sent, which tells apart up to 2^passes - 1 flags of one event.</summary>
-        public const int FlagPasses = 3;
+        public const int FlagPasses = 4;
 
         private int _next;
 

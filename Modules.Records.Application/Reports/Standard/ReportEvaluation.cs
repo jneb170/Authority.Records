@@ -32,6 +32,8 @@ internal static class ReportLabels
     public const string NoLocation = "none";
     public const string UnreadableLocation = "unreadable";
     public const string NoArea = "unknown";
+    public const string NoLocationLabel = "No location";
+    public const string UnreadableLocationLabel = "Location not readable";
     public const string NotRecorded = "none";
 
     /// <summary>The line every internal output carries, for every reader (D10).</summary>
@@ -65,7 +67,7 @@ internal static class ReportLabels
 
     public static string FamilyViolenceRule(StateProfile state) => state.HasTexasNibrsAddendum
         ? "Family violence: the Texas NIBRS addendum's family violence indicator, for crimes against persons and robberies only."
-        : "Family violence: crimes against persons and robberies where a victim is the offender's family member or current or former intimate partner (the FBI's domestic violence definition).";
+        : "Family violence: crimes against persons and robberies that the report's family violence section says are family violence or, where it says neither yes nor no, where a victim is the offender's family member or current or former intimate partner (the FBI's domestic violence definition).";
 
     public static string AreaKey(Guid? locationId, string? area, IReadOnlySet<Guid> unreadable) =>
         locationId is not { } id ? NoLocation
@@ -83,8 +85,8 @@ internal static class ReportLabels
         if (found.Contains(NoArea))
             headings.Add(new ReportHeading(NoArea, kind == ReportDimensions.City ? "No city recorded" : "No ZIP code recorded"));
         if (found.Contains(UnreadableLocation))
-            headings.Add(new ReportHeading(UnreadableLocation, "Location not readable"));
-        headings.Add(new ReportHeading(NoLocation, "No location"));
+            headings.Add(new ReportHeading(UnreadableLocation, UnreadableLocationLabel));
+        headings.Add(new ReportHeading(NoLocation, NoLocationLabel));
         return headings;
     }
 

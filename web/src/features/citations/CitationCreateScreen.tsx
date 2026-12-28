@@ -39,7 +39,9 @@ import { IncidentSearch } from '../arrests/IncidentLinks';
 import { NewNameDialog } from '../arrests/NewNameDialog';
 import { PicklistField } from '../arrests/PicklistField';
 import { useAnnouncement } from '../arrests/useAnnouncement';
-import type { IncidentRef, StagedCharge } from '../arrests/links';
+import { recentLabel } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
+import type { IncidentRef, StagedCharge } from './citationLinks';
 import { CitationPicklists, citationKeys, postCitation } from './api';
 import {
   citationNumMaxLength,
@@ -53,6 +55,7 @@ import {
   toCreateCitationRequest,
   type NewCitationValues,
 } from './citationForm';
+import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './citations.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -125,12 +128,31 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const [incidents, setIncidents] = useState<IncidentRef[]>([]);
   const [charges, setCharges] = useState<StagedCharge[]>([]);
   const [announcement, say] = useAnnouncement();
-  const chooseDefendant = (n: { id: string; label: string }) => {
+  const setDefendantTo = (n: { id: string; label: string } | undefined) => {
     setDefendant(n);
     setNameTyped('');
-    setValue('defendantNameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    setValue('defendantNameId', n?.id ?? '', { shouldDirty: true, shouldValidate: formState.isSubmitted });
+  };
+  const noteUsed = useNoteUsed();
+  const chooseDefendant = (n: { id: string; label: string }) => {
+    noteUsed('Name', n.id);
+    setDefendantTo(n);
     say(`${n.label} is the defendant.`);
   };
+  const recentDefendant = useRecordField<HTMLElement>({
+    kind: 'person',
+    label: 'Defendant',
+    hint: 'Drop here to make this person the defendant.',
+    enabled: can.names,
+    named: true,
+    value: defendant?.id,
+    take: (record) => {
+      if (defendant?.id === record.recordId) return { text: `${defendant.label} is already the defendant.` };
+      const label = recentLabel(record);
+      setDefendantTo({ id: record.recordId, label });
+      return { text: `${label} is the defendant.`, undo: () => setDefendantTo(defendant) };
+    },
+  });
 
   // From an incident: read for its record number, which the create takes (incident.read).
   const fromIncident = useQuery({
@@ -331,7 +353,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
       {uncertain && (
         <StatusMessage kind="warning" title="We could not tell whether the citation was created">
           The server did not answer, so the citation is not sent again.{' '}
-          <Link to="/citations" search={{}}>
+          {/* Not only what their starting filter shows: a pending citation it hides would be entered twice. */}
+          <Link to="/citations" search={{ everything: true }}>
             Look for it in the citations list
           </Link>{' '}
           before entering it again.
@@ -374,7 +397,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 label="Issue date and time"
                 type="date"
                 isRequired
-                description={`The date, in ${zone}. The time of day is recorded as unknown.`}
+                description="Time of day recorded as unknown."
               />
             ) : (
               <FormDateTimeField
@@ -384,7 +407,6 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 label="Issue date and time"
                 timeZone={zone}
                 isRequired
-                description={`On the clock in ${zone}.`}
               />
             )}
             {askChoice && <ChoiceField control={control} />}
@@ -395,7 +417,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               label="Citation number"
               maxLength={citationNumMaxLength}
               mono
-              description="Assigned by your agency's numbering when left blank."
+              placeholder="Next number if blank"
             />
             <PicklistField
               formId={formId}
@@ -439,10 +461,15 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 maxLength={descriptionMaxLength}
               />
             </div>
+            <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" className={styles.wide} />
           </div>
         </section>
 
-        <section className={styles.card} aria-labelledby={`${formId}-sec-defendant`}>
+        <section
+          {...recentDefendant.fieldProps}
+          className={`${styles.card} ${recentDefendant.fieldProps.className}`}
+          aria-labelledby={`${formId}-sec-defendant`}
+        >
           <h2 id={`${formId}-sec-defendant`} className={styles.cardTitle}>
             Defendant
           </h2>
@@ -466,6 +493,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               </span>
             </p>
           )}
+          {recentDefendant.taken}
           {can.names ? (
             <NameSearch
               id={fieldId(formId, 'defendantNameId')}
@@ -473,6 +501,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 defendant ? 'Choose another defendant' : mustChooseDefendant ? 'Defendant (required)' : 'Defendant'
               }
               fieldError={formState.errors.defendantNameId?.message}
+              given={recentDefendant.given}
               onTyped={setNameTyped}
               onChoose={chooseDefendant}
             />
@@ -500,6 +529,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               }}
             />
           )}
+          {recentDefendant.note}
         </section>
 
         {can.locations && (
@@ -516,6 +546,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               canReadPicklists={hasPermission(user, Permissions.picklistRead)}
               agencyState={settings.state}
               error={formState.errors.locationId?.message}
+              takesRecent
             />
           </section>
         )}

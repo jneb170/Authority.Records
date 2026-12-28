@@ -20,12 +20,15 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 3. Add the area's routes on one line in `web/src/router.tsx` (`...incidentRoutes`), hung from `signedInRoute`
    (`web/src/routes/base.tsx`), which checks the session and wraps the screen in the layout.
 4. Change the area's navigation entry in `web/src/layout/navigation.tsx` from `href` (the Blazor page) to `to`
-   (the React route), with the same `anyOf` permissions as `Modules.Records.UI/Shared/NavMenu.razor`. That line and
-   the one in `router.tsx` are the only shared lines between tracks.
+   (the React route), with the `anyOf` permissions its requests need, in the group it is like (Daily work, Indexes,
+   Investigations, Records, Reports, Administration's three parts), then run `npm run menu` in `web/`: the pages the host
+   still serves draw the same menu from the generated `Modules.Records.UI/Shared/menu.json`, and a test fails when it is
+   behind (a change to `tokens.css` needs it too). That line and the one in `router.tsx` are the only shared lines
+   between tracks.
 5. Write Vitest tests next to the code (`*.test.ts(x)`), a Playwright test in `web/e2e/`, and add the screen to the
    axe crawl (`scripts/demo-browser/a11y.js`, the `/app/` entries).
-6. Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` in `web/`, then the e2e tests against the
-   local demo (see [Testing](#testing-a-screen)).
+6. Run `npm run lint`, `npm run typecheck` and `npm test` in `web/`, then the e2e specs you added or changed against
+   the local demo (see [Testing](#testing-a-screen)). CI runs the whole suite and the crawls.
 
 ## Folder layout
 
@@ -33,7 +36,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 |---|---|
 | `web/src/api/` | `client.ts` (the one HTTP client, and `postFormWithProgress`, the one `XMLHttpRequest`: an upload with progress), `attachments.ts` (a record's files, roadmap 1.8), `lookups.ts` (locations, charges, picklists shared by screens), `names.ts` (create a name and the search before create, for any "New name" form), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `FormDialog` (a modal that asks for a name or a choice, its form inside), `ReturnReviewDialog` (a reviewer's return of a report or supplement, with what to fix), `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `Tabs` (a labelled tab list over one panel, manual activation, the selection the screen's: a queue's tab in the URL), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `NarrativesSection` and `AttachmentsSection` (a record's narratives and files, each embedded through an owner adapter beside the screen), `FileField` in `fields.tsx` (a file chosen with a button or dropped, never drag-only), `DateTimeField` (a date and a typed time, with Now), `HeightField` (a person's height typed as 510, 5-10, 5'10" or 70; `typedHeight.ts` reads it), `InfoTip` (the (i) beside a label that shows a field's `help`), `useDebounced` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader` (with a record's `summary`: `RecordSummary`), `EmptyParts` (a record's empty optional parts as one card, with `usePartFolding`), `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `FormDialog` (a modal that asks for a name or a choice, its form inside), `ReturnReviewDialog` (a reviewer's return of a report or supplement, with what to fix), `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `Tabs` (a labelled tab list over one panel, manual activation, the selection the screen's: a queue's tab in the URL), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `NarrativesSection` and `AttachmentsSection` (a record's narratives and files, each embedded through an owner adapter beside the screen; the four index records' files share `indexAttachments.ts` here), `FileField` in `fields.tsx` (a file chosen with a button or dropped, never drag-only), `DateTimeField` (a date and a typed time, with Now), `ChoiceField` (a question answered with one of a few radio buttons, `yesNo` among them; a longer or optional list is a `SelectField`), `HeightField` (a person's height typed as 510, 5-10, 5'10" or 70; `typedHeight.ts` reads it), `AddedFieldInput` (the answer to a field the agency added, by its kind, roadmap 4.11: in the page's preview now, on the incident from 4.11 PR 2), `InfoTip` (the (i) beside a label that shows a field's `help`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `CommandPalette` (Ctrl+K), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
@@ -41,6 +44,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 | `web/src/maps/` | Google's Maps script loader (`loadGoogleMaps.ts`) and the map settings query (`mapSettings.ts`), shared by the location map and the analytics page's activity map |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
 | `web/src/time/typedTime.ts` | A time of day as typed (1430, 14:30, 2:30p) and a date-and-time field's value |
+| `web/src/time/enteredTime.ts` | A time entered on a record's clock and sent as wall-clock time: what to say of one the clocks skipped or repeated, and which of the two was meant (the arrest's custody record, the family violence section) |
 | `web/src/features/<area>/` | One area's screens |
 | `web/e2e/` | Playwright tests against the published host |
 | `web/src/prototypes/` | The theme prototypes (`prototypes.html`, dev only; `Documents/frontend-prototypes/`) |
@@ -53,6 +57,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   (`web/src/theme/preferences.ts`, `direction`); changing direction is a change of that one value.
 - **Contrast is tested.** A new text or UI colour pair goes into `web/src/theme/tokens.test.ts`, which checks WCAG
   AA (4.5:1 text, 3:1 UI) in every direction and theme.
+- **What was entered is the heaviest text on a record screen; the app's own words step back** (the frontend-shell
+  spec's "As built: the value look"). A value somebody typed or chose takes `--color-value` at `--value-weight`
+  (long typed prose `--value-prose-weight`); a label, a note, a placeholder and a stand-in such as "Not recorded" take
+  `--color-text-muted` at weight 400. The shared fields and the global `dt` and `dd` rules do this, so a screen writes
+  a term's value as `<Dd>` (`web/src/components/Value.tsx`), never a bare `<dd>` (`valueLook.test.tsx`), and gives a
+  stand-in outside a `<Dd>` to `<StandIn>`. `isStandIn` knows the words that can only be the app's; "None" and
+  "Unknown" can be an officer's choice, so a screen that writes one for an empty value marks it (`<Dd standIn>`).
+  Quiet text inside a value (a date beside a name) sets `font-weight: 400` with its muted colour.
 - **Styles are CSS Modules** next to the component (`DataTable.tsx` with `DataTable.module.css`). No CSS-in-JS and
   no inline `<style>`: the CSP allows `'self'` styles only (`Modules.Records.UI/Middleware/SecurityHeadersMiddleware.cs`).
 - **Controls are React Aria Components**, wrapped once in `web/src/components/` (`Button.tsx`, `fields.tsx`,
@@ -63,6 +75,13 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   `--row-height`, `--touch-target` and `--link-target`, and 16 px `--control-font-size`; Standard, Touch and Compact
   are written to `data-density` and win. Size a control with these tokens, never a pixel value: a field's text takes
   `--control-font-size`, not `--body-size`, or iOS zooms the page on focus.
+- **A field that names a person, a place or a vehicle takes one from the Recent panel** (roadmap 5.1,
+  `features/recent/recordFields.tsx`): `useRecordField({ kind, label, enabled, value, take })`, with `fieldProps` on the
+  field's element and `note` and `taken` in it. `LocationPicker` has it built in (`takesRecent`). `enabled` is whether the
+  form is being edited, never anything about the record: a field that knows who may be added tells who is behind a pseudonym.
+  `take` calls the function the field's own search calls, with `recentLabel` for the words, and no recent choices are shown beside
+  a field (owner). Where the form only stages the record, pass `saved` (the record saved there), so that Undo goes with the save;
+  give the `NameSearch` beside it `given`. Not in a dialog. A test gives a field a record with `test/recentFields.tsx`.
 - **Icons** are `lucide-react`, always `aria-hidden="true"`; an icon-only button has an `aria-label`
   (`web/src/components/Pager.tsx`).
 
@@ -84,9 +103,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
-- **Nothing in browser storage** but four things, none of them a record: the theme and density preferences
-  (`web/src/theme/preferences.ts`), the release notes a user has seen (`layout/releaseNotes.ts`), a dismissed
-  maintenance notice (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a fifth use
+- **Nothing in browser storage** but six things, none of them a record: the theme and density chosen on the
+  device with a copy of the user's defaults, which the server keeps (`web/src/theme/preferences.ts`; roadmap 3.11 PR 8), the release notes a user has seen (`layout/releaseNotes.ts`), the menu groups they folded (`layout/menuFolds.ts`), the stop a demo visitor is at in the guided tour (`features/tour/tourProgress.ts`), the
+  maintenance notices dismissed for the session (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a seventh use
   fails `web/src/theme/layoutRules.test.ts` (roadmap 1.23, R8). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
   sign-in, sign-out and change of user (`web/src/auth/session.ts`, `web/src/main.tsx`).
 
@@ -121,7 +140,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link; the key is a counter, not the URL's own key, or Back to the URL the form started on would not remount it), and
   after Clear put the focus back in the form (`formKey` and `filterKey` in
   `web/src/features/incidents/IncidentListScreen.tsx`, tested in `IncidentListScreen.test.tsx`).
-- **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
+- **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path), and the list fits its own width: the
+  table when it has room for the columns' declared `width`s, the cards when it has not (never a sideways scroll); links to a Blazor page are plain
   `<a href>` (a full page load with the same cookie), as `CitationScreen.tsx`'s link to the Texas PDF.
 - **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
   `web/src/layout/useFocusOnNavigate.ts`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
@@ -167,9 +187,14 @@ lists them). Read the one the screen needs before you build it:
     detail.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
-  - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"
-    links there. Never hard-code a landing screen. A holder of `super.jurisdictions` who can read none goes to the
-    Super pages, as from the site's root (`homeBeforeLoad`, `layout/areas.ts`).
+  - **Landing:** a sign-in or a change of agency with no page asked for goes to `/app/start`, which sends the user on to their
+    starting screen (Home, their first record list or Search: `layout/startingScreen.ts`, roadmap 3.11 PR 11). A new list of
+    records gets `recordList` on its menu entry and its permission in `RecordListReads` (`SettingsCatalog.cs`); a test holds the
+    two together. It also gets its columns and, where one is safe, its starting filters in `web/src/lists/recordLists.ts` and
+    `ListSettings.cs`, `openList` in its route and `useRecordList` on its screen (3.11, "As built: PR 9b"). `/app` lands on the first screen of the menu the user can read (`landingEntry`), leaving out an entry
+    marked `neverLanding` (Super's Installation notice). "Page not found" links there. Never hard-code a landing screen.
+    A holder of `super.jurisdictions` with nowhere to land goes to the Super pages, as from the site's root
+    (`homeBeforeLoad`, `layout/areas.ts`).
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
   factor (403 `mfa-required`), a password that must be changed first (403 `password-change-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself. The header's "Sign out" lets the screen's unsaved-changes
@@ -179,12 +204,16 @@ lists them). Read the one the screen needs before you build it:
   state and unsaved work, and nothing is replayed; a read refused with it waits and is made again after the unlock
   (`retryQuery`). A screen does nothing of its own for it, and a new layer (a portal, a toast) is a child of the body
   so the cover hides it.
+- **The password again before an administrator's change** (401 `reauthentication-required`, roadmap 1.5 PR 7b) is the
+  client's and the shell's: `unwrap` waits, "Confirm it's you" (`layout/ReauthenticatePrompt.tsx`) asks, and the same
+  request is sent again. A screen sees one slow request, or a `reauthentication-cancelled` problem that `ProblemMessage`
+  shows as "Nothing was changed". A screen that sends changes without `unwrap` would show the refusal instead.
 - **The active agency is the session's** (classic B0; `Documents/specs/classic-B0-active-agency.md`). The server keeps
   it on the session row and every `/api/v1` request states the agency the page loaded for (`X-Active-Agency`, set by
   `client.ts`); a request that disagrees is refused with 409 `agency-changed` and never replayed. The header shows the
   agency's name from `/auth/me`, or for a user of several agencies a select (`web/src/layout/AgencySwitcher.tsx`) that
   switches through `web/src/auth/activeAgency.ts` (`switchAgency`): confirm, `PUT /auth/active-agency`, clear the
-  query cache, tell the other tabs (`agency-changed` on the session channel), load `/app/`. It is disabled while the
+  query cache, tell the other tabs (`agency-changed` on the session channel), load `/app/start`. It is disabled while the
   tab is editing. A tab that learns of a switch restarts if idle; if it is editing it keeps the work under a blocking
   notice (`web/src/layout/AgencyChangedNotice.tsx`): switch back, or discard. A query refused with `agency-changed`
   neither fails nor is re-sent: it keeps its data and waits (`retryQuery` in the query defaults), and is read anew after
@@ -213,16 +242,16 @@ The API writes UTC instants without a zone designator (`"2026-11-26T13:17:40.44"
 browser's local time. Instants are shown and entered in the record's zone (`occurredOnTimeZoneId`, else the agency's) with
 `web/src/time/zonedTime.ts`: `formatInstant` with the agency's 12- or 24-hour clock, `toLocalInput` for a
 date-and-time field's value (`occurredOnValues` keeps which of a repeated hour a stored time is), `resolveLocal` plus the agency's `ambiguousLocalTime` and `nonexistentLocalTime` for what the
-user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's description says which zone it is in.
+user typed (`incidentForm.ts`), and `toOffsetIso` for the API. `DateTimeField` names the zone beside the time by its short name ("CST", `zoneAbbreviationFor`), so no description says it; a note names a zone only when a stored time was recorded in another one.
 A date and time is entered with `DateTimeField` (`FormDateTimeField` in a form), never a `datetime-local` input: the
 time typed as 1430, 14:30 or 2:30p, Now on the field's zone, a half-entered value kept as typed (the frontend-shell
 spec's "As built: `DateTimeField`").
 A person's height is entered with `HeightField` (`FormHeightField` in a form), one box typed as 510, 5-10, 5'10" or
 70, never feet and inches boxes of a screen's own (the frontend-shell spec's "As built: `HeightField`").
 A field's note is `description` only when the user must see it while entering (an error, a refusal, a warning or
-caution, the record's state, the time zone, a short limit); an explanation of what the field is for is `help`, shown
+caution, the record's state, a short limit), in a few words; an explanation of what the field is for is `help`, shown
 from the (i) beside the label (`InfoTip.tsx`) and read with the field; an example goes in the `placeholder` of a box
-that is always editable (the frontend-shell spec's "As built: `InfoTip`"). Code that focuses a field's first button
+that is always editable, as does "blank means the next number" (the frontend-shell spec's "As built: `InfoTip`"). Code that focuses a field's first button
 skips `[data-info-tip]`.
 
 ## Accessibility (WCAG 2.1 AA, carried over from the Blazor pages)
@@ -236,10 +265,18 @@ skips `[data-info-tip]`.
   summary (`fields.tsx`, `form.tsx`).
 - Messages: errors `role="alert"` assertive, the rest `role="status"` polite, dismissible, never auto-hidden
   (`StatusMessage.tsx`).
-- Tables are React Aria grids with a label, `aria-sort` on sortable headers, and on phone width cards in which every
-  value keeps a visible label and sorting has its own control (`DataTable.tsx`). The pager is a labelled `nav` with a
+- Tables are React Aria grids with a label, `aria-sort` on sortable headers, and, when the list's own width has no room
+  for its columns' widths, cards in which every value keeps a visible label and sorting has its own control
+  (`DataTable.tsx`, roadmap 1.23 D16). A column declares `width` in rem where the default (title 12, badge or number 6,
+  else 8) is wrong: a date and time 11.5; a column of buttons or of several lines is `wraps`, with the room its
+  widest control needs (any other cell is one line cut with an ellipsis). A list of records never
+  scrolls sideways and is never put in a scroll region; only a two-dimensional report table scrolls, in a
+  `ScrollRegion` (D17). The pager is a labelled `nav` with a
   polite range (`Pager.tsx`).
-- Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`).
+- Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`; its
+  `announceBody` also reads out a body that is what the person agrees to). A new modal imports `ModalOverlay` from `layout/actionSlot.tsx` and takes its overlay, box and button row from
+  `components/dialog.module.css` (or is a `FormDialog`): the box fits the viewport and scrolls, the button row (`.actions`,
+  or a form's last child holding buttons) stays in view, and at 40 rem and below it is a sheet (roadmap 1.23 D13, R4).
 - Colour is never the only signal: statuses and locks carry text (`StatusBadge.tsx`, `LockBadge.tsx`).
 - Targets: every control, row and tab is at least `var(--touch-target)` or `var(--control-height)`, 44 px where a
   touch screen is present (48 px under Touch) and at least 24 px at a desk; the layout crawl's R2 checks it at every
@@ -271,8 +308,8 @@ skips `[data-info-tip]`.
   `scripts/run-local-demo.sh --fresh`, then `cd web && npx playwright test`. Sign in with `signInAsVisitor` (each
   visitor is its own user, so two contexts can test a lock conflict) and fail on console errors and CSP violations
   with `watchForErrors` (`web/e2e/helpers.ts`; pass the statuses a test provokes on purpose, such as 409). Query by
-  role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are Supervisors; for a
-  user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
+  role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are supervisors unless you
+  pass a role (`signInAsVisitor(page, 'Patrol officer')` or `'Records clerk'`); for a user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
   `setAgencySetting`) and put it back afterwards (`web/e2e/lock-takeover.spec.ts`).
   Import `test` and `expect` from `./test`, not from `@playwright/test` (types such as `Page` still come from
   there): its fixture prints a failure report to the job log when a test fails (the comboboxes and their lists, the
@@ -289,7 +326,10 @@ skips `[data-info-tip]`.
   at a profile the run checked; the list may only shrink, so a new screen passes the rules or names, in a new entry,
   the 1.23 PR that clears it. `node --test scripts/demo-browser/*.test.js` tests the rules. Static rules (the three
   breakpoints, no `order` or reversed flex, browser storage, the viewport meta) are `web/src/theme/layoutRules.test.ts`.
-  Playwright's `tablet` and `laptop` projects (touch) run `layout.spec.ts`; a test that depends on the drawer keys on
+  A screen's grids fall to fewer columns by the page's own room, `@container page (max-width: 52rem)`, never by the window's
+  64 rem: the Recent panel can stand beside the page.
+  Playwright's touch projects: `phone`, `tablet` and `laptop` run `layout.spec.ts`, `phone` and `tablet` the field
+  tests (`field-*.spec.ts`), `laptop` the keyboard paths; a test that depends on the drawer keys on
   the viewport's width (52 rem and below), not on `isMobile`.
 - CI: the `Front end` job (`.github/workflows/deploy.yml`) lints, typechecks, tests, audits and builds; the
   `Accessibility` workflow (`.github/workflows/a11y.yml`) runs the crawl (desktop and phone: axe and layout; `Layout`:
@@ -302,5 +342,5 @@ cd web
 npm ci
 npm run dev          # Vite on :5173, proxying everything outside /app/ to the local demo on :8080
 npm run lint && npm run typecheck && npm test && npm run build   # build writes Modules.Records.UI/wwwroot/app/
-npx playwright test  # e2e, against scripts/run-local-demo.sh (E2E_BASE overrides the address)
+npx playwright test <spec> --trace off  # e2e, against scripts/run-local-demo.sh (E2E_BASE overrides the address)
 ```

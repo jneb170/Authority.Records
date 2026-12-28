@@ -11,6 +11,7 @@ const targets: Record<string, string[]> = {
   DefendantName: [field('sLastOrBusinessName'), 'citation-defendant-title'],
   DefendantAddress: [field('sPrimaryAddress'), 'citation-defendant-title'],
   DefendantDateOfBirth: [field('sDateOfBirth'), 'citation-defendant-title'],
+  DefendantRaceOrEthnicity: [field('sRaceId'), field('sEthnicityId'), 'citation-defendant-title'],
   DriversLicense: [field('sDriversLicenseNumber'), 'citation-defendant-title'],
   Offense: [field('fPrimary'), field('violationFlags'), field('description'), 'citation-violation-title'],
   // Met only by the source and the section together: the source comes first.
@@ -27,6 +28,8 @@ const targets: Record<string, string[]> = {
   AppearanceTooSoon: [field('fAppearance'), 'citation-court-title'],
   AppearanceUnderStateFloor: [field('fAppearance'), 'citation-court-title'],
   VehiclePlate: [field('vPlateNumber'), 'citation-vehicle-title'],
+  // The answer to "From a motor vehicle stop?", or the stop itself, recorded in its own section.
+  StopData: [field('fromMotorVehicleStop'), 'citation-stop-title'],
   DefendantSignature: [field('fDefendantSig'), 'citation-acknowledgement-title'],
 };
 

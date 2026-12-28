@@ -7,6 +7,8 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Incidents.Review;
+using Modules.Records.Application.Printing;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -73,16 +75,18 @@ public static class ArrestReviewSupport
     /// No narrative of the arrest may be open for editing when it is submitted or approved, as for an incident report
     /// (<c>IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync</c>): once it waits for review the save-time
     /// freeze refuses that narrative's save, renewal and release alike, so its writer's text would be lost and the lock
-    /// held until it lapses. A lock past the narrative lock timeout of the agency that took it counts as free.
+    /// held until it lapses. A lock past the narrative lock timeout of the agency that took it counts as free. The refusal
+    /// gives the title as <paramref name="currentUser"/> is shown it (roadmap 1.27).
     /// </summary>
-    public static async Task EnsureNoNarrativeBeingEditedAsync(IApplicationDbContext db, Guid arrestId, string verb, CancellationToken cancellationToken)
+    public static async Task EnsureNoNarrativeBeingEditedAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid arrestId, string verb, CancellationToken cancellationToken)
     {
         var locked = await (
                 from link in db.NarrativeLinks.AsNoTracking()
                 where link.OwnerType == NarrativeOwnerTypes.Arrest && link.OwnerId == arrestId
                 join narrative in db.Narratives.AsNoTracking() on link.NarrativeId equals narrative.Id
                 where narrative.LockedByUserId != null && narrative.LockedAtUtc != null
-                select new { narrative.Title, narrative.LockedAtUtc, narrative.LockedByAgencyId })
+                select new { narrative.Id, narrative.Title, narrative.LockedAtUtc, narrative.LockedByAgencyId })
             .ToListAsync(cancellationToken);
 
         foreach (var n in locked)
@@ -97,9 +101,10 @@ public static class ArrestReviewSupport
 
             if (n.LockedAtUtc!.Value + timeout > DateTime.UtcNow)
             {
+                var title = await ScreenPseudonyms.TitleAsync(db, currentUser, n.Id, n.Title, cancellationToken);
                 throw new DomainException(
                     "arrest.review.narrative-being-edited",
-                    $"The narrative \"{n.Title}\" is being edited. Save or cancel it, then {verb} the arrest report.");
+                    $"The narrative \"{title}\" is being edited. Save or cancel it, then {verb} the arrest report.");
             }
         }
     }
@@ -166,7 +171,7 @@ public sealed class SubmitArrestForReviewHandler(
                 "This agency doesn't review arrest reports. Open the arrest instead.");
         }
 
-        await ArrestReviewSupport.EnsureNoNarrativeBeingEditedAsync(db, arrest.Id, "submit", cancellationToken);
+        await ArrestReviewSupport.EnsureNoNarrativeBeingEditedAsync(db, currentUser, arrest.Id, "submit", cancellationToken);
 
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, arrest.AgencyId, cancellationToken);
         var review = arrest.SubmitForReview(modificationContext, lockTimeout);
@@ -247,6 +252,7 @@ public sealed class ApproveArrestReportHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     IModificationContext modificationContext,
+    ICurrentUserContext currentUser,
     ILifecyclePolicy<Arrest> lifecyclePolicy,
     IReportReviewerScope reviewerScope)
     : IRequestHandler<ApproveArrestReportCommand>
@@ -258,7 +264,7 @@ public sealed class ApproveArrestReportHandler(
         var contributors = await ArrestReviewSupport.GetContributorsAsync(db, arrest, cancellationToken);
         await ArrestReviewSupport.EnsureInScopeAsync(reviewerScope, modificationContext.UserId, arrest, arrest.AuthorsOf(contributors), "review", cancellationToken);
         // None can be locked while it waits, but a stale lock from before the submit could remain.
-        await ArrestReviewSupport.EnsureNoNarrativeBeingEditedAsync(db, arrest.Id, "approve", cancellationToken);
+        await ArrestReviewSupport.EnsureNoNarrativeBeingEditedAsync(db, currentUser, arrest.Id, "approve", cancellationToken);
 
         arrest.ApproveReport(request.ReviewId, modificationContext, policy, lifecyclePolicy, contributors, request.Note);
         await db.SaveChangesAsync(cancellationToken);
@@ -479,13 +485,17 @@ public sealed class GetArrestReviewHandler(
         var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(userIds, arrest.JurisdictionId, cancellationToken);
         string? NameOf(Guid? id) => id is { } key && names.TryGetValue(key, out var n) ? n : null;
 
+        // Victim pseudonyms (roadmap 1.27; the owner's ruling of 24 December 2026): comments and amendment reasons as the caller may
+        // see them, under the incidents the arrest is on, as its narratives are.
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(db, InvolvementOwnerTypes.Arrest, arrest.Id, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(db, currentUser, incidents, cancellationToken)).For(incidents);
         var history = arrest.Reviews
             .OrderByDescending(r => r.SubmittedAtUtc)
             .Select(r => new ArrestReviewEntryDto(
                 r.Id, r.SubmittedByUserId, NameOf(r.SubmittedByUserId), r.SubmittedAtUtc,
                 r.Outcome, ReviewOutcomes.Label(r.Outcome),
                 r.DecidedByUserId, NameOf(r.DecidedByUserId), r.DecidedAtUtc, r.IsSelfApproval,
-                mayReadComments ? r.Comments : null,
+                mayReadComments ? screen.Text(r.Comments) : null,
                 CommentsHidden: !mayReadComments && r.Comments is not null))
             .ToList();
 
@@ -498,7 +508,7 @@ public sealed class GetArrestReviewHandler(
             arrest.Amendments
                 .OrderByDescending(x => x.StartedAtUtc)
                 .Select(x => new ArrestAmendmentDto(
-                    x.Id, x.UserId, NameOf(x.UserId), x.StartedAtUtc, x.EndedAtUtc, x.FirstChangedAtUtc, x.Reason,
+                    x.Id, x.UserId, NameOf(x.UserId), x.StartedAtUtc, x.EndedAtUtc, x.FirstChangedAtUtc, screen.Text(x.Reason) ?? x.Reason,
                     IsOpen: !x.IsEnded && arrest.LockedByUserId == x.UserId))
                 .ToList());
     }
@@ -557,6 +567,7 @@ public sealed class GetArrestsAwaitingReviewHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     IModificationContext modificationContext,
+    ICurrentUserContext currentUser,
     IUserLookupService users,
     IReportReviewerScope reviewerScope)
     : IRequestHandler<GetArrestsAwaitingReviewQuery, PagedResult<ArrestReviewQueueItemDto>>
@@ -604,7 +615,7 @@ public sealed class GetArrestsAwaitingReviewHandler(
         }
 
         var ordered = rows.OrderBy(r => r.Review.SubmittedAtUtc).ThenBy(r => r.Arrest.RecordNumber).ToList();
-        return await ArrestReviewQueueReader.ReadAsync(ordered, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), returned: false, cancellationToken);
+        return await ArrestReviewQueueReader.ReadAsync(db, currentUser, ordered, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), returned: false, cancellationToken);
     }
 }
 
@@ -612,6 +623,7 @@ public sealed class GetArrestsReturnedToMeHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     IModificationContext modificationContext,
+    ICurrentUserContext currentUser,
     IUserLookupService users)
     : IRequestHandler<GetArrestsReturnedToMeQuery, PagedResult<ArrestReviewQueueItemDto>>
 {
@@ -643,13 +655,14 @@ public sealed class GetArrestsReturnedToMeHandler(
             .OrderByDescending(x => x.Item2.DecidedAtUtc).ThenBy(x => x.Arrest.RecordNumber)
             .ToList();
 
-        return await ArrestReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), returned: true, cancellationToken);
+        return await ArrestReviewQueueReader.ReadAsync(db, currentUser, rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), returned: true, cancellationToken);
     }
 }
 
 internal static class ArrestReviewQueueReader
 {
     public static async Task<PagedResult<ArrestReviewQueueItemDto>> ReadAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser,
         IReadOnlyList<(Arrest Arrest, ArrestReview Review)> ordered, int pageNumber, int pageSize, IUserLookupService users,
         Guid jurisdictionId, bool returned, CancellationToken cancellationToken)
     {
@@ -666,12 +679,18 @@ internal static class ArrestReviewQueueReader
         var names = ids.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(ids, jurisdictionId, cancellationToken);
         string? NameOf(Guid? id) => id is { } key && names.TryGetValue(key, out var n) ? n : null;
 
+        // Victim pseudonyms (roadmap 1.27): the comments, which only a returned report's row has, as the arrest's own review shows them.
+        var incidents = await PrintPseudonyms.IncidentsOfArrestsAsync(
+            db, returned ? items.Select(x => x.Arrest.Id).ToList() : [], cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(x => x).Cast<Guid?>(), cancellationToken);
+
         var dtos = items.Select(x => new ArrestReviewQueueItemDto(
             x.Arrest.Id, x.Arrest.RecordNumber, x.Arrest.ArrestNum, x.Arrest.ArrestedAtUtc, x.Arrest.Status.ToString(),
             x.Review.Id, x.Arrest.CreatedBy, NameOf(x.Arrest.CreatedBy), x.Review.SubmittedByUserId, NameOf(x.Review.SubmittedByUserId),
             x.Review.SubmittedAtUtc,
             returned ? x.Review.DecidedByUserId : null, returned ? NameOf(x.Review.DecidedByUserId) : null,
-            returned ? x.Review.DecidedAtUtc : null, returned ? x.Review.Comments : null)).ToList();
+            returned ? x.Review.DecidedAtUtc : null,
+            returned ? screens.For(incidents[x.Arrest.Id].Cast<Guid?>()).Text(x.Review.Comments) : null)).ToList();
 
         return new PagedResult<ArrestReviewQueueItemDto>(dtos, total, page, pageSize);
     }

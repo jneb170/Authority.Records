@@ -6,6 +6,7 @@ import { caseAttachmentOwner, mayChangeCaseFiles } from '../features/cases/caseA
 import type { CaseDetail } from '../features/cases/api';
 import { citationAttachmentOwner } from '../features/citations/citationAttachments';
 import { incidentAttachmentOwner } from '../features/incidents/incidentAttachments';
+import { indexAttachmentOwner } from './indexAttachments';
 
 const user = (...permissions: string[]) => ({ userId: 'me', permissions, roles: [] }) as unknown as CurrentUser;
 const state = { isEditing: true, offersModify: false, onActivity: () => undefined, enabled: () => true };
@@ -25,7 +26,10 @@ describe('the reports as attachment owners', () => {
     });
     expect(owner('r1', user(write, 'records.write'), state)).toMatchObject({ mayAdd: true, mayRemove: false });
     // The record permissions alone are not enough: the server asks for the owner's write too.
-    expect(owner('r1', user('records.write', 'records.delete'), state)).toMatchObject({ mayAdd: false, mayRemove: false });
+    expect(owner('r1', user('records.write', 'records.delete'), state)).toMatchObject({
+      mayAdd: false,
+      mayRemove: false,
+    });
   });
 });
 
@@ -54,5 +58,41 @@ describe('the case as an attachment owner (A9)', () => {
       isEditing: false,
       mayAdd: false,
     });
+  });
+});
+
+describe('the index records as attachment owners (PR 6b)', () => {
+  const free = { heldByOther: false, onActivity: () => undefined };
+
+  it.each([
+    ['names', 'name.write', 'name'],
+    ['locations', 'location.write', 'location'],
+    ['property', 'property.write', 'property item'],
+    ['vehicles', 'vehicle.write', 'vehicle'],
+  ] as const)(
+    '%s: adds with %s and records.write, removes with records.delete, with no Modify',
+    (route, write, noun) => {
+      expect(indexAttachmentOwner(route, 'r1', user(write, 'records.write', 'records.delete'), free)).toMatchObject({
+        route,
+        id: 'r1',
+        noun,
+        sharedIndex: true,
+        mayAdd: true,
+        mayRemove: true,
+        isEditing: true,
+      });
+      expect(indexAttachmentOwner(route, 'r1', user(write, 'records.write'), free)).toMatchObject({ mayRemove: false });
+      expect(indexAttachmentOwner(route, 'r1', user('records.write', 'records.delete'), free)).toMatchObject({
+        mayAdd: false,
+        mayRemove: false,
+      });
+    },
+  );
+
+  it('offers no change while another user holds the lock, and only a name leaves files out', () => {
+    const all = user('name.write', 'location.write', 'records.write');
+    expect(indexAttachmentOwner('names', 'n1', all, { ...free, heldByOther: true }).isEditing).toBe(false);
+    expect(indexAttachmentOwner('names', 'n1', all, free).leavesFilesOut).toBe(true);
+    expect(indexAttachmentOwner('locations', 'l1', all, free).leavesFilesOut).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 
@@ -40,26 +40,15 @@ public sealed record AgencyNibrsSettings(StateProfile State, string? Ori, bool R
     /// <summary>Reads the agency's NIBRS settings in one query.</summary>
     public static async Task<AgencyNibrsSettings> GetAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        string[] keys =
-        [
-            ConfigurationKeys.AgencyState, ConfigurationKeys.AgencyOri, ConfigurationKeys.NibrsReportsCargoTheft,
-            ConfigurationKeys.TimeZoneId, ConfigurationKeys.NibrsArrestTypeMap, ConfigurationKeys.NibrsDrugPriority,
-        ];
-        var values = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
-
-        var state = StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState));
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         return new AgencyNibrsSettings(
-            state,
-            NibrsSettings.Ori(Value(ConfigurationKeys.AgencyOri)),
-            NibrsSettings.ReportsCargoTheft(Value(ConfigurationKeys.NibrsReportsCargoTheft)),
-            AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)))
+            settings.State,
+            NibrsSettings.Ori(settings.Effective(ConfigurationKeys.AgencyOri)),
+            NibrsSettings.ReportsCargoTheft(settings.Effective(ConfigurationKeys.NibrsReportsCargoTheft)),
+            AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)))
         {
-            ArrestTypeMap = NibrsArrestTypeMap.FromConfigValue(Value(ConfigurationKeys.NibrsArrestTypeMap)),
-            DrugPriority = NibrsDrugPriorities.FromConfigValue(Value(ConfigurationKeys.NibrsDrugPriority), state),
+            ArrestTypeMap = NibrsArrestTypeMap.FromConfigValue(settings.Effective(ConfigurationKeys.NibrsArrestTypeMap)),
+            DrugPriority = NibrsDrugPriorities.FromConfigValue(settings.Effective(ConfigurationKeys.NibrsDrugPriority), settings.State),
             AgencyId = agencyId,
         };
     }

@@ -20,14 +20,27 @@ public static partial class PicklistDefaults
     public static IReadOnlyList<(string Value, string Label)> For(string picklistType) =>
         picklistType switch
         {
+            // How the arrest came about (post-MVP item 5, P9). How the person was held is the custody record's and why is the report's,
+            // so "Custodial" and "Probable Cause" are no longer among them; an agency that has them keeps them.
             PicklistTypes.ArrestType =>
             [
-                ("OnView",        "On View"),
-                ("Warrant",       "Warrant"),
-                ("Summons",       "Summons"),
-                ("Custodial",     "Custodial"),
-                ("ProbableCause", "Probable Cause"),
-                ("OtherAgency",   "Other Agency"),
+                ("OnView",             "On view"),
+                ("Warrant",            "Warrant"),
+                ("WarrantOtherAgency", "Warrant from another agency"),
+                ("TurnedSelfIn",       "Turned self in"),
+                ("Summons",            "Summons or citation"),
+                ("OtherAgency",        "Other agency"),
+            ],
+            // A move to another jail is not a release, since the magistrate's clock still runs: the jail is changed instead.
+            PicklistTypes.CustodyReleaseMethod =>
+            [
+                ("SuretyBond",   "Surety bond"),
+                ("CashBond",     "Cash bond"),
+                ("PersonalBond", "Personal bond"),
+                ("FineOrTime",   "Fine paid or time served"),
+                ("NoCharges",    "No charges filed"),
+                ("CourtOrder",   "Court order"),
+                ("TurnedOver",   "Turned over to another agency"),
             ],
             PicklistTypes.Direction =>
             [
@@ -195,6 +208,15 @@ public static partial class PicklistDefaults
                 ("MediaIndex",             "Media index: body-worn and in-car video, 911 audio, photos"),
                 ("VictimImpact",           "Victim impact, restitution and protective order information"),
                 ("OffenseForms",           "Offense-specific forms: DWI, family violence, lineup"),
+            ],
+            // The probable cause affidavit is not among them: it is a document with rules of its own (post-MVP item 12, PR 2).
+            PicklistTypes.NarrativeKind =>
+            [
+                (NarrativeKinds.Report,         "Report"),
+                (NarrativeKinds.ArrestNarrative, "Arrest narrative"),
+                (NarrativeKinds.Statement,      "Statement"),
+                (NarrativeKinds.FollowUp,       "Follow-up"),
+                (NarrativeKinds.Other,          "Other"),
             ],
             _ => MasterIndexDefaults(picklistType)
         };

@@ -178,7 +178,11 @@ public static class NibrsArresteeViews
 
     private static string Count(int n, string word) => n switch { 0 => string.Empty, 1 => $"1 {word}", _ => $"{n} {word}s" };
 
-    /// <summary>The linked incidents of the apprehension's records, for this reader.</summary>
+    /// <summary>
+    /// The linked incidents of the apprehension's records, for this reader. One they cannot open is a row without its number where the arrest
+    /// is reported as its arrestee, and is left out where it is linked for context only: the report says nothing of it, and an arrest kept on
+    /// an incident hidden from whoever saved it (roadmap 1.27) would tell them so here.
+    /// </summary>
     /// <param name="sequenceOf">DE 40 of this apprehension on an incident, read from that incident's own arrestees.</param>
     public static IReadOnlyList<NibrsLinkedIncidentDto> Incidents(
         NibrsArrestSet set, NibrsClassifiedApprehension classified, NibrsArrestSourceKind kind, Guid recordId, ICurrentUserContext reader,
@@ -189,7 +193,7 @@ public static class NibrsArresteeViews
             return [];
         var report = classified.Report.OnceReported ?? classified.Report;
         return set.Links
-            .Where(l => l.Kind == kind && l.RecordId == recordId)
+            .Where(l => l.Kind == kind && l.RecordId == recordId && (l.ReportAsArrestee || set.Incidents.ContainsKey(l.IncidentId)))
             .Select(l =>
             {
                 var incident = set.Incidents.GetValueOrDefault(l.IncidentId);

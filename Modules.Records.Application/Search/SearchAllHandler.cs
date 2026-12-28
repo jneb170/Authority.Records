@@ -5,6 +5,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -56,7 +57,7 @@ public sealed class SearchAllHandler(
             throw SearchUnavailableException.TimedOut();
         }
 
-        // A rebuild that began while the groups were read may have emptied a table under them: "nothing found" could be
+        // A rebuild that began while the groups were read may be adding rows they did not find: "nothing found" could be
         // false, so the search fails rather than answer.
         if (RebuildReadModelsHandler.StartedCount(jurisdictionId) != started)
             throw SearchUnavailableException.Rebuilding();
@@ -93,12 +94,21 @@ public sealed class SearchAllHandler(
         var sources = SearchSources.For(term)
             .Where(s => s.IsReadable(access) && (request.Kind is null || request.Kind == s.Kind))
             .ToList();
-        // The pseudonym rule is decided once, and only when a name group runs (D12): a name group that ran without it would
-        // list no name.
-        var names = sources.Any(s => s is NameSearchSource)
+        // The pseudonym rule is decided once, and only when a group runs that finds a record by a name (D12): one that ran
+        // without it would find none by it.
+        var findsPlaces = sources.Any(s => s is LocationSearchSource) && !term.IsRecordNumberOnly;
+        var names = findsPlaces || sources.Any(s => s is NameSearchSource)
             ? await ScreenPseudonyms.ForNameSearchAsync(db, user, cancellationToken, settings)
             : NameSearchScreen.NoName;
-        var context = new SearchContext(db, access, jurisdictionId, term, settings, today, names);
+        var placeNames = findsPlaces
+            ? await ScreenPseudonyms.ForPlaceNameSearchAsync(db, names, cancellationToken)
+            : PlaceNameScreen.NoPlaceName;
+        // The type as stored, whatever its letter case (the validator refused one that is no type).
+        var context = new SearchContext(db, user, access, jurisdictionId, term, settings, today, names, placeNames,
+            OrganizationTypes.Find(request.OrganizationType), request.OrganizationTypeNotRecorded,
+            sources.Any(s => s is NameSearchSource)
+                ? await ClosedNameDetails.IdsAsync(db, jurisdictionId, nameIds: null, cancellationToken)
+                : []);
 
         // Without a kind each group shows the agency's number and says whether there are more (A9); with one, that group
         // is counted to the cap and paged.

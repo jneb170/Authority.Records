@@ -53,6 +53,7 @@ public sealed partial class EvidenceStorageLocation : AggregateRoot, IMultiTenan
     public const string LabelPrefix = "LOC:";
 
     public const string CodeCode = "evidence-location.code";
+    public const string CodeUsedCode = "evidence-location.code-used";
     public const string NameCode = "evidence-location.name";
     public const string KindCode = "evidence-location.kind";
     public const string AddressCode = "evidence-location.address";
@@ -68,7 +69,10 @@ public sealed partial class EvidenceStorageLocation : AggregateRoot, IMultiTenan
     public Guid AgencyId { get; private set; }
     public Guid? ParentId { get; private set; }
 
-    /// <summary>Capital letters, digits and dashes, at most <see cref="CodeMaxLength"/>; unique in the agency, in any letter case.</summary>
+    /// <summary>
+    /// Capital letters, digits and dashes, at most <see cref="CodeMaxLength"/>; unique in the agency, in any letter case, and never
+    /// changed once used (<see cref="Update"/>), so a used code stays this location's, active or not.
+    /// </summary>
     public string Code { get; private set; } = string.Empty;
 
     public string Name { get; private set; } = string.Empty;
@@ -131,8 +135,17 @@ public sealed partial class EvidenceStorageLocation : AggregateRoot, IMultiTenan
     /// Changes the location's code, name, kind, flag, address and order. A change that changes nothing records nothing. The
     /// audit row names the fields that changed, not their values.
     /// </summary>
-    public void Update(string code, string name, EvidenceLocationKind kind, bool isTemporary, string? address, int sortOrder)
+    /// <param name="codeUsed">
+    /// Whether a printed label, a custody event or a count names the location by its code. A used code is never changed: the label on
+    /// the shelf, a scan of it and the printed history then always name one place, and no other location can take the code (owner,
+    /// 8 December 2026). A location to be known by another code is deactivated and a new one made.
+    /// </param>
+    public void Update(string code, string name, EvidenceLocationKind kind, bool isTemporary, string? address, int sortOrder, bool codeUsed)
     {
+        if (codeUsed && NormalizeCode(code) is { } next && next != Code)
+            throw new DomainException(CodeUsedCode,
+                $"The code {Code} is on a printed label or in the custody records, so it can't be changed. To use another code, add a new "
+                + "location, move the items to it and deactivate this one.");
         var before = (Code, Name, Kind, IsTemporary, Address, SortOrder);
         SetDetails(code, name, kind, isTemporary, address, sortOrder);
         var changed = new List<string>();

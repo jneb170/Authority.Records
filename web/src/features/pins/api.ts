@@ -37,21 +37,36 @@ export const pinRecord = (recordType: PinRecordType, recordId: string) =>
 export const unpinRecord = (recordType: PinRecordType, recordId: string) =>
   unwrap(() => api.DELETE('/api/v1/me/pins/{recordType}/{recordId}', { params: { path: { recordType, recordId } } }));
 
-/** The record's React screen, by its id; none for a type that has no screen. */
+const areas: Record<string, string> = {
+  Incident: 'incidents',
+  Arrest: 'arrests',
+  Citation: 'citations',
+  Case: 'cases',
+  Name: 'names',
+  Location: 'locations',
+  PropertyItem: 'property',
+  Vehicle: 'vehicles',
+  Warrant: 'warrants',
+  // Not pinned; a notification can lead to one (home/notices.ts).
+  FieldContact: 'field-contacts',
+};
+
+/** The record's route in this app, by its id; none for a type that has no screen. */
+export function recordRoute(item: Pick<PinnedRecord, 'recordType' | 'recordId'>): string | undefined {
+  const area = areas[item.recordType];
+  return area ? `/${area}/${item.recordId}` : undefined;
+}
+
+/** The record's React screen as a link's address; none for a type that has no screen. */
 export function pinnedRecordHref(item: Pick<PinnedRecord, 'recordType' | 'recordId'>): string | undefined {
-  const area: Record<string, string> = {
-    Incident: 'incidents',
-    Arrest: 'arrests',
-    Citation: 'citations',
-    Case: 'cases',
-    Name: 'names',
-    Location: 'locations',
-    PropertyItem: 'property',
-    Vehicle: 'vehicles',
-    Warrant: 'warrants',
-  };
-  const path = area[item.recordType];
-  return path ? `/app/${path}/${item.recordId}` : undefined;
+  const route = recordRoute(item);
+  return route && `/app${route}`;
+}
+
+/** A status code in words: "ReturnedUnserved" as "Returned unserved". */
+export function statusText(status: string): string {
+  const words = status.replace(/([a-z])([A-Z])/g, '$1 $2');
+  return words.charAt(0) + words.slice(1).toLowerCase();
 }
 
 const labels: Record<string, string> = {

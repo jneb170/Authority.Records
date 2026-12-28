@@ -43,7 +43,16 @@ public sealed record NameMergeSideDto(
     int? ProtectionOrders = null,
     // The reviewer's agency's warrants on the person that the reviewer can see (roadmap 1.16); null, never 0, for a
     // reviewer who cannot read warrants.
-    int? Warrants = null);
+    int? Warrants = null,
+    // The reviewer's agency's files on the name, removed ones left out (roadmap 1.8, D35): the merge moves every agency's, but
+    // another agency's are never counted (D11).
+    int Attachments = 0,
+    // The reviewer's agency's field contacts the person is on that the reviewer can see (roadmap 1.17); null, never 0, for a
+    // reviewer who cannot read field contacts.
+    int? FieldContacts = null,
+    // The reviewer's agency's requests to give evidence back to them, with an item the reviewer can see (roadmap 1.11); null, never 0, for
+    // someone who does not work on them.
+    int? EvidenceReturns = null);
 
 /// <summary>
 /// A field the two names hold differently, as shown to the reviewer. The Social Security Number
@@ -84,9 +93,11 @@ public sealed record NameMergeSummaryDto(
 /// <param name="RecordType">One of <c>NameLinkRecordTypes.Relinkable</c>.</param>
 /// <param name="Description">e.g. "Arrest AR-2026-000014" or "Victim 2 on incident 26-000031".</param>
 /// <param name="Url">The record's page.</param>
+/// <param name="IsFixed">It cannot be moved any more, as it says what was done or asked: a disposition request that is closed, or part of which was carried out.</param>
 public sealed record NameLinkDto(
     string RecordType,
     Guid RecordId,
     string Description,
     string Url,
-    DateTime? Date);
+    DateTime? Date,
+    bool IsFixed = false);

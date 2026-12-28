@@ -19,7 +19,8 @@ public sealed record GetPermissionCatalogQuery : IRequest<IReadOnlyList<Permissi
 /// <see cref="Scopes"/> lists the scopes it may be held at, narrowest first (agency alone for most). <see cref="Requires"/> are
 /// the permissions it is held only together with (D34). <see cref="RestrictedAccess"/> marks a restricted-access permission
 /// (<see cref="RolePermissions.RestrictedAccess"/>: it opens records or details the rest of the agency may not see, or is a
-/// duty kept apart from administration), which the agency administrator does not hold by default (D27).
+/// duty kept apart from administration), which the agency administrator does not hold by default (D27). <see cref="HeldOnlyBy"/>
+/// is the key of the one role that can hold it (<see cref="RolePermissions.HeldOnlyBy"/>); null where any role can.
 /// </summary>
 public sealed record PermissionCatalogEntryDto(
     string Permission,
@@ -30,7 +31,8 @@ public sealed record PermissionCatalogEntryDto(
     bool Scopable,
     IReadOnlyList<string> Scopes,
     IReadOnlyList<string> Requires,
-    bool RestrictedAccess);
+    bool RestrictedAccess,
+    string? HeldOnlyBy);
 
 public sealed class GetPermissionCatalogHandler : IRequestHandler<GetPermissionCatalogQuery, IReadOnlyList<PermissionCatalogEntryDto>>
 {
@@ -55,6 +57,7 @@ public sealed class GetPermissionCatalogHandler : IRequestHandler<GetPermissionC
             scopes.Count > 1,
             scopes.Select(PermissionScopes.NameOf).ToList(),
             PermissionCatalog.Requires(permission).Order(StringComparer.Ordinal).ToList(),
-            RolePermissions.RestrictedAccess.Contains(permission));
+            RolePermissions.RestrictedAccess.Contains(permission),
+            RolePermissions.HeldOnlyBy.GetValueOrDefault(permission));
     }
 }

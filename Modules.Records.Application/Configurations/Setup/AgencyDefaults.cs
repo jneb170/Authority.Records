@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -53,10 +54,12 @@ public sealed record AgencyDefaultsResult(
 /// setting counting as present (an administrator who reset it meant it), so running it again never overwrites a later
 /// change:
 /// <list type="bullet">
-/// <item>the required settings (state and time zone), and a chosen value that differs from its default; every other
-/// setting is left unset, so it follows its default;</item>
+/// <item>the required settings (state and time zone), and a chosen value that differs from what the agency would have
+/// without it (its region's value, its state's or the product's default: roadmap 3.11, D17); every other setting is left
+/// unset, so it follows that;</item>
 /// <item>the default items of each picklist that is not an official code table and has no items in the agency yet (the
-/// rule the picklists already follow when first read), so a list the agency has shaped is never added to;</item>
+/// rule the picklists already follow when first read), or its region's items where the region publishes the list (roadmap
+/// 3.11, D31), so a list the agency has shaped is never added to;</item>
 /// <item>for a new agency, the starter evidence storage locations (roadmap 1.11, D10); an existing agency adds them with
 /// <c>evidence.manage</c> (<see cref="Evidence.Locations.SeedEvidenceDefaultsCommand"/>), as its locations are its evidence
 /// custodians' to shape;</item>
@@ -118,14 +121,14 @@ public static class AgencyDefaults
         var chosenState = StateProfile.FromConfigValue(SettingsCatalog.Get(ConfigurationKeys.AgencyState).Canonical(choices.State));
         var written = new List<string>();
         AgencyConfiguration? stateRow = stored.FirstOrDefault(c => c.Key == ConfigurationKeys.AgencyState);
+        var start = (await AgencySettings.ReadForNewAsync(db, jurisdictionId, chosenState, cancellationToken)).LayersByState();
         foreach (var (key, value) in choices.Values())
         {
             if (present.Contains(key) || string.IsNullOrWhiteSpace(value))
                 continue;
             var definition = SettingsCatalog.Get(key);
             var canonical = definition.Canonical(value.Trim());
-            // A required setting is always stored; an optional one only when it is not the default.
-            if (!definition.Required && definition.IsDefault(canonical, chosenState))
+            if (!Stores(definition, canonical, start))
                 continue;
 
             var row = new AgencyConfiguration(jurisdictionId, agencyId, key, canonical);
@@ -135,7 +138,8 @@ public static class AgencyDefaults
                 stateRow = row;
         }
 
-        var seeded = await SeedPicklistsAsync(db, jurisdictionId, agencyId, cancellationToken);
+        var agencyState = stateRow is { IsDeleted: false } ? StateProfile.FromConfigValue(stateRow.Value) : chosenState;
+        var seeded = await SeedPicklistsAsync(db, jurisdictionId, agencyId, agencyState, cancellationToken);
         var locations = 0;
         if (newAgency && !await db.EvidenceStorageLocations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AnyAsync(l => l.JurisdictionId == jurisdictionId && l.AgencyId == agencyId, cancellationToken))
@@ -170,13 +174,24 @@ public static class AgencyDefaults
         return new AgencyDefaultsResult(agencyId, written, seeded, locations);
     }
 
+    /// <summary>
+    /// Whether setup stores a choice (roadmap 3.11, D17): a required setting always, an optional one only when a new agency
+    /// (<paramref name="start"/>) would not have that value anyway. So the product's default, chosen where the region has
+    /// another value, is stored, and the region's own value, chosen, is not.
+    /// </summary>
+    internal static bool Stores(SettingDefinition definition, string canonical, AgencyLayers start) =>
+        definition.Required || !definition.SameValue(canonical, start.Inherited(definition).Value);
+
     /// <summary>The picklists setup gives their default items: every one with defaults that is not an official code table.</summary>
     public static IEnumerable<string> SeededPicklists() =>
         PicklistTypes.All.Where(t => !OfficialPicklists.Contains(t) && PicklistDefaults.For(t).Count > 0);
 
     private static async Task<List<string>> SeedPicklistsAsync(
-        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, StateProfile state, CancellationToken cancellationToken)
     {
+        var regionLists = await db.JurisdictionPicklists.AsNoTracking().Include(l => l.Items)
+            .Where(l => l.JurisdictionId == jurisdictionId)
+            .ToDictionaryAsync(l => l.PicklistType, StringComparer.Ordinal, cancellationToken);
         var withItems = (await db.PicklistItems
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(p => p.JurisdictionId == jurisdictionId && p.AgencyId == agencyId)
@@ -186,13 +201,10 @@ public static class AgencyDefaults
             .ToHashSet(StringComparer.Ordinal);
 
         var seeded = new List<string>();
-        foreach (var type in SeededPicklists().Where(t => !withItems.Contains(t)))
-        {
-            var sortOrder = 0;
-            foreach (var (value, label) in PicklistDefaults.For(type))
-                db.PicklistItems.Add(new PicklistItem(jurisdictionId, agencyId, type, value, label, sortOrder++, isSystemDefault: true));
-            seeded.Add(type);
-        }
+        // Each list starts from the region's where it publishes one (roadmap 3.11, D31), those with no default items included.
+        foreach (var type in SeededPicklists().Union(regionLists.Keys).Where(t => !withItems.Contains(t)))
+            if (RegionPicklists.Start(db, jurisdictionId, agencyId, type, PicklistDefaults.For(type, state), state, regionLists.GetValueOrDefault(type)) > 0)
+                seeded.Add(type);
         return seeded;
     }
 }

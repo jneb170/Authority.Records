@@ -1,6 +1,6 @@
 // The officers of record (post-MVP item 1): who answers for a report or an arrest, who took the arrestee in, and who
-// assisted. Read mode lists them; edit mode stages a change the save sends whole, as the charges are staged. The incident
-// and arrest screens share it (`parts`).
+// assisted. Read mode lists them; edit mode stages a change the save sends whole, as the charges are staged. The incident,
+// arrest and field contact screens share it (`parts`).
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -24,6 +24,7 @@ import {
   type OfficerParts,
   type StagedOfficer,
 } from './officers';
+import { Dd } from '../../components/Value';
 
 export interface OfficersSectionProps {
   /** The officers as staged on screen, or as the report keeps them. */
@@ -32,8 +33,10 @@ export interface OfficersSectionProps {
   /** The signed-in user, who may always name themselves (a demo visitor is not in the agency's list). */
   me: { userId: string; name: string };
   onChange: (next: StagedOfficer[]) => void;
-  /** What the record calls its officers: a report's (the default) or an arrest's. */
+  /** What the record calls its officers: a report's (the default), an arrest's or a field contact's. */
   parts?: OfficerParts;
+  /** A part of another card (the incident's side column while the report is read), not a card of its own. */
+  compact?: boolean;
 }
 
 export function OfficersSection({
@@ -42,35 +45,42 @@ export function OfficersSection({
   me,
   onChange,
   parts = incidentOfficerParts,
+  compact = false,
 }: OfficersSectionProps) {
   const answering = answeringOf(officers);
   const transporting = transportingOf(officers);
   const assisting = assistingOf(officers);
   return (
-    <section className={styles.card} aria-labelledby="sec-officers">
-      <h2 id="sec-officers" className={styles.cardTitle}>
-        Officers
-      </h2>
+    <section className={compact ? styles.sidePart : styles.card} aria-labelledby="sec-officers">
+      {compact ? (
+        <h3 id="sec-officers" tabIndex={-1} className={`${styles.sideTitle} ${styles.anchorTarget}`}>
+          Officers
+        </h3>
+      ) : (
+        <h2 id="sec-officers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+          Officers
+        </h2>
+      )}
       {editing ? (
         <OfficersEditor officers={officers} me={me} onChange={onChange} parts={parts} />
       ) : (
         <dl className={styles.facts}>
           <dt>{parts.answeringLabel}</dt>
-          <dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</dd>
+          <Dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</Dd>
           {parts.transporting && (
             <>
               <dt>Transporting officer</dt>
-              <dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</dd>
+              <Dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</Dd>
             </>
           )}
           <dt>Assisting officers</dt>
-          <dd>
+          <Dd>
             {assisting.length === 0 ? (
               <span className={styles.muted}>None</span>
             ) : (
               assisting.map((o) => describeOfficer(o)).join('; ')
             )}
-          </dd>
+          </Dd>
         </dl>
       )}
     </section>
@@ -157,18 +167,25 @@ function OfficersEditor({
   return (
     <div className={styles.column}>
       {choices.error && <ProblemMessage error={choices.error} action="Could not load the agency’s officers" />}
-      <SelectField
-        id={`${id}-reporting`}
-        label={parts.answeringLabel}
-        description={parts.answeringDescription}
-        options={reportingOptions}
-        selectedKey={reporting?.userId ?? ''}
-        placeholder={`Choose the ${parts.answeringLabel.toLowerCase()}`}
-        onSelectionChange={(key) => {
-          const chosen = key === reporting?.userId ? undefined : pick(key);
-          if (chosen) onChange(setAnswering(officers, chosen, parts.answering));
-        }}
-      />
+      {parts.answeringFixed ? (
+        <dl className={styles.facts}>
+          <dt>{parts.answeringLabel}</dt>
+          <Dd>{reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>}</Dd>
+        </dl>
+      ) : (
+        <SelectField
+          id={`${id}-reporting`}
+          label={parts.answeringLabel}
+          help={parts.answeringHelp}
+          options={reportingOptions}
+          selectedKey={reporting?.userId ?? ''}
+          placeholder={`Choose the ${parts.answeringLabel.toLowerCase()}`}
+          onSelectionChange={(key) => {
+            const chosen = key === reporting?.userId ? undefined : pick(key);
+            if (chosen) onChange(setAnswering(officers, chosen, parts.answering));
+          }}
+        />
+      )}
       {parts.transporting && (
         <div>
           <h3 className={styles.subTitle} id={`${id}-transporting-heading`}>
@@ -180,8 +197,12 @@ function OfficersEditor({
                 <div className={styles.grow}>
                   <p className={styles.offenseName}>{describeOfficer(transporting)}</p>
                 </div>
-                <Button variant="quiet" onPress={() => onChange(setTransporting(officers, null))}>
-                  Take {transporting.name} off as transporting officer
+                <Button
+                  variant="quiet"
+                  aria-label={`Take ${transporting.name} off as transporting officer`}
+                  onPress={() => onChange(setTransporting(officers, null))}
+                >
+                  Take {transporting.name} off
                 </Button>
               </li>
             </ul>
@@ -191,7 +212,7 @@ function OfficersEditor({
           <SelectField
             id={`${id}-transporting`}
             label="Name the transporting officer from the agency"
-            description="Who took the arrestee in. The arresting officer may be named here too."
+            help="Who took the arrestee in. The arresting officer may be named here too."
             options={transportingOptions}
             selectedKey=""
             placeholder="Choose an officer"
@@ -224,7 +245,7 @@ function OfficersEditor({
         )}
         {full ? (
           <p className={styles.muted}>
-            {parts.noun === 'arrest' ? 'An arrest' : 'A report'} lists at most {maxAssisting} assisting officers.
+            {parts.noun === 'arrest' ? 'An' : 'A'} {parts.noun} lists at most {maxAssisting} assisting officers.
           </p>
         ) : (
           <SelectField

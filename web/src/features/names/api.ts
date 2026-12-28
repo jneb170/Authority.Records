@@ -15,6 +15,11 @@ export type PicklistItem = components['schemas']['PicklistItemDto'];
 export interface NameListParams {
   q?: string | undefined;
   type?: 'Person' | 'Business' | undefined;
+  /**
+   * An organization's type code (roadmap 1.13, D20), or `none` for the organizations whose type is not recorded. Only
+   * with `type` Business.
+   */
+  org?: string | undefined;
   sex?: string | undefined;
   race?: string | undefined;
   hair?: string | undefined;
@@ -48,6 +53,7 @@ export const nameKeys = {
   list: (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) =>
     ['names', 'list', params, dobFrom, dobTo] as const,
   detail: (id: string) => ['names', 'detail', id] as const,
+  lastReport: (id: string) => ['names', 'last-report', id] as const,
   /** Set once this screen deleted the name (`markNameDeleted`); never fetched. */
   deleted: (id: string) => ['names', 'deleted', id] as const,
 };
@@ -82,6 +88,7 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
           body: {
             nameContains: params.q || undefined,
             nameType: params.type,
+            ...organizationFilter(params),
             sexId: params.sex,
             raceId: params.race,
             hairColorId: params.hair,
@@ -142,6 +149,42 @@ export const nameLicenceQuery = (search: NameLicenceSearch) =>
     gcTime: 0,
   });
 
+/**
+ * The list's organization type filter as the search takes it: a type's code, or "type not recorded" (`none`). Sent only
+ * with the organization name type, as the screen offers it.
+ */
+export function organizationFilter(params: Pick<NameListParams, 'type' | 'org'>) {
+  if (params.type !== 'Business' || !params.org) return {};
+  return params.org === organizationTypeNotRecorded
+    ? { organizationTypeNotRecorded: true }
+    : { organizationType: params.org };
+}
+
+/** The list's `org` value for the organizations whose type is not recorded (roadmap 1.13, D20). */
+export const organizationTypeNotRecorded = 'none';
+
+export type OrganizationType = components['schemas']['OrganizationTypeDto'];
+
+/**
+ * The fixed organization types and their labels (GET /names/organization-types, roadmap 1.13 D2): the server's list,
+ * never one of the screen's own. They change only with a release.
+ */
+export const organizationTypesQuery = queryOptions({
+  queryKey: ['organization-types'],
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/organization-types', { signal })),
+  staleTime: Infinity,
+});
+
+export type SaveOrganizationDetailsRequest = components['schemas']['SaveOrganizationDetailsRequest'];
+
+/**
+ * An organization's type and closed date (PUT /names/{id}/organization, roadmap 1.13 D2), under the record's lock and at
+ * the version the change began from. Answers the name read back, or undefined (204) for a role that may save but not
+ * read.
+ */
+export const saveOrganizationDetails = (id: string, body: SaveOrganizationDetailsRequest) =>
+  unwrap(() => api.PUT('/api/v1/names/{id}/organization', { params: { path: { id } }, body }));
+
 /** One name, read outside the query cache (the profile's "Show the newest version"; `nameQuery` for the cache). */
 export const readName = (id: string, signal?: AbortSignal) =>
   unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } }));
@@ -158,6 +201,17 @@ export const nameQuery = (id: string) =>
   queryOptions({
     queryKey: nameKeys.detail(id),
     queryFn: ({ signal }) => readName(id, signal),
+  });
+
+/**
+ * The newest report of the user's agency that names the person or organization, among those the user may open (GET
+ * /names/{id}/last-report, which needs records.read too).
+ */
+export const nameLastReportQuery = (id: string) =>
+  queryOptions({
+    queryKey: nameKeys.lastReport(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/names/{id}/last-report', { signal, params: { path: { id } } })),
   });
 
 export type UpdateNameRequest = components['schemas']['UpdateNameRequest'];
@@ -179,6 +233,8 @@ export {
 } from '../../api/names';
 
 export const nameLockRoutes = (id: string) => ({
+  /** The lock as it stands, read without taking it (1.25 PR 7). */
+  state: () => unwrap(() => api.GET('/api/v1/names/{id}/lock', { params: { path: { id } } })),
   acquire: () => unwrap(() => api.POST('/api/v1/names/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/names/{id}/lock/renew', { params: { path: { id } } })),
   release: () => unwrap(() => api.DELETE('/api/v1/names/{id}/lock', { params: { path: { id } } })),
@@ -256,6 +312,7 @@ export const exportNameList = (params: NameListParams, dobFrom: string | undefin
     body: {
       nameContains: params.q || undefined,
       nameType: params.type ?? undefined,
+      ...organizationFilter(params),
       sexId: params.sex ?? undefined,
       raceId: params.race ?? undefined,
       hairColorId: params.hair ?? undefined,

@@ -6,9 +6,8 @@ namespace Modules.Records.Domain.Common;
 /// attached twice.
 /// </summary>
 /// <remarks>
-/// The first half of 1.8 (amendment A1) takes files on the four reports only (<see cref="Reports"/>); the index types
-/// are named here because the table and the references already hold them, and PR 4c's owner check adds them.
-/// 1.11 adds <c>EvidenceItem</c> when it builds the item (question 14): nothing should assume eight types.
+/// The first half of 1.8 (amendment A1) took files on the four reports only (<see cref="Reports"/>); PR 4c added the index
+/// records (<see cref="IndexRecords"/>). 1.11 adds <c>EvidenceItem</c> when it builds the item (question 14): nothing should assume eight types.
 /// </remarks>
 public static class AttachmentOwnerTypes
 {
@@ -24,8 +23,21 @@ public static class AttachmentOwnerTypes
     /// <summary>Every owner type, in the order a list of them is shown.</summary>
     public static readonly IReadOnlyList<string> All = [Incident, Arrest, Citation, Case, Name, Location, Property, Vehicle];
 
-    /// <summary>The owners the first half of 1.8 accepts files on (A1). The index records follow with PR 4c.</summary>
+    /// <summary>The reports: owners with a lifecycle, a review and, but for a case, a lock that a change to their files follows (D6).</summary>
     public static readonly IReadOnlyList<string> Reports = [Incident, Arrest, Citation, Case];
+
+    /// <summary>
+    /// The shared index records (D11): a file on one is seen by the agency that added it only, and is refused while another
+    /// user holds the record's lock (D6).
+    /// </summary>
+    public static readonly IReadOnlyList<string> IndexRecords = [Name, Location, Property, Vehicle];
+
+    /// <summary>
+    /// The owners whose files a holder of <c>records.pseudonym</c> may clear (D13): an incident's and a case's, whose
+    /// reports cannot change. A name's cannot be cleared (D12 b), a citation's is never withheld, and an arrest can be linked to
+    /// another report after a clearance, whose older pseudonym the clearance never weighed (PR 4c).
+    /// </summary>
+    public static readonly IReadOnlyList<string> Clearable = [Incident, Case];
 
     public static bool IsKnown(string? ownerType) => ownerType is not null && All.Contains(ownerType);
 

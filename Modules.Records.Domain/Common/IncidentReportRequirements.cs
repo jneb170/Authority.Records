@@ -16,19 +16,33 @@ public static class IncidentReportRequirements
     public const string Narrative   = "Narrative";
     public const string Charge      = "Charge";
 
+    /// <summary>
+    /// The family violence section (post-MVP item 7), on a report that shows signs of family violence or says it is: whether it is, who
+    /// the victims are, and that each was given the written notice or why not.
+    /// </summary>
+    public const string FamilyViolence = "FamilyViolence";
+
     /// <summary>Setting value that requires nothing.</summary>
     public const string None = "None";
 
-    public static readonly IReadOnlyList<string> All = [OccurredOn, Location, Description, Narrative, Charge];
+    public static readonly IReadOnlyList<string> All = [OccurredOn, Location, Description, Narrative, Charge, FamilyViolence];
 
     /// <summary>
     /// Occurred time, location and a narrative. A charge is not required by default because
     /// agencies take reports with no offense (collisions, welfare checks, found property);
-    /// an agency that wants one switches it on.
+    /// an agency that wants one switches it on. This is every state's default; <see cref="DefaultFor"/> adds what one state's law asks.
     /// </summary>
     public static readonly IReadOnlyList<string> Default = [OccurredOn, Location, Narrative];
 
-    public static string DefaultValue => string.Join(",", Default);
+    private static readonly IReadOnlyList<string> DefaultWithFamilyViolence = [.. Default, FamilyViolence];
+
+    /// <summary>
+    /// The list of an agency in <paramref name="state"/> that has chosen none: the family violence section too where the state's law has an
+    /// officer write it (<see cref="StateProfile.RequiresFamilyViolenceSection"/>; the owner's ruling of 23 December 2026). It is owed only by
+    /// a report that shows signs of family violence.
+    /// </summary>
+    public static IReadOnlyList<string> DefaultFor(StateProfile state) =>
+        state.RequiresFamilyViolenceSection ? DefaultWithFamilyViolence : Default;
 
     public static string Label(string code) => code switch
     {
@@ -37,6 +51,7 @@ public static class IncidentReportRequirements
         Description => "a description",
         Narrative   => "a narrative",
         Charge      => "a charge",
+        FamilyViolence => "the family violence section, with the notice to each victim",
         _           => code,
     };
 
@@ -75,9 +90,9 @@ public static class IncidentReportRequirements
         return true;
     }
 
-    /// <summary>The agency's list, or <see cref="Default"/> when the value is unset or invalid.</summary>
-    public static IReadOnlyList<string> FromSetting(string? value) =>
-        value is not null && TryParse(value, out var codes, out _) ? codes : Default;
+    /// <summary>The agency's list, or its state's (<see cref="DefaultFor"/>) when the value is unset or invalid.</summary>
+    public static IReadOnlyList<string> FromSetting(string? value, StateProfile state) =>
+        value is not null && TryParse(value, out var codes, out _) ? codes : DefaultFor(state);
 
     public static IReadOnlyList<string> Missing(IEnumerable<string> required, IncidentReportFacts facts) =>
         required.Where(code => !IsPresent(code, facts)).ToList();
@@ -113,6 +128,7 @@ public static class IncidentReportRequirements
         Description => facts.HasDescription,
         Narrative   => facts.WrittenNarrativeCount > 0,
         Charge      => facts.ChargeCount > 0,
+        FamilyViolence => !facts.FamilyViolenceIncomplete,
         _           => true,
     };
 }
@@ -120,10 +136,12 @@ public static class IncidentReportRequirements
 /// <summary>
 /// What an incident report contains, for <see cref="IncidentReportRequirements"/>.
 /// <paramref name="WrittenNarrativeCount"/> counts narratives with text, not empty ones.
+/// <paramref name="FamilyViolenceIncomplete"/> is true where the report's family violence section is owed and not filled in.
 /// </summary>
 public sealed record IncidentReportFacts(
     bool HasOccurredOn,
     bool HasLocation,
     bool HasDescription,
     int WrittenNarrativeCount,
-    int ChargeCount);
+    int ChargeCount,
+    bool FamilyViolenceIncomplete = false);

@@ -12,7 +12,7 @@ import { Button } from '../../../components/Button';
 import { TextField } from '../../../components/fields';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { mapSettingsQuery } from '../api';
-import { parseCoordinates } from '../locationForm';
+import type { Point } from '../sections/point';
 import { loadGoogleMaps, MapsKeyChangedError, onMapsAuthFailure } from '../../../maps/loadGoogleMaps';
 import type { PickedPlace, PlaceComponent } from './placeFields';
 import styles from '../locations.module.css';
@@ -20,8 +20,10 @@ import styles from '../locations.module.css';
 export interface LocationMapProps {
   formId: string;
   isReadOnly: boolean;
-  /** The form's current coordinates text. */
-  coordinates: string;
+  /** The form's current point. */
+  point: Point | undefined;
+  /** Whether a pick fills the street and address too: the kinds that are found by them. Else only the point and the area around it. */
+  fillsAddress: boolean;
   /** What the map shows, for its label ("Map of 909 E 14th St"). */
   title: string;
   /** A place picked on the map, for the form to fill from. */
@@ -31,7 +33,7 @@ export interface LocationMapProps {
 /** The section, or nothing when the jurisdiction has no key (as the Blazor page hides its map card). */
 export function LocationMapSection(props: LocationMapProps) {
   const { data: settings } = useQuery(mapSettingsQuery);
-  const point = parseCoordinates(props.coordinates);
+  const { point } = props;
   if (!settings?.mapsApiKey) return null;
   // Reading a record without coordinates there is nothing to map.
   if (props.isReadOnly && !point) return null;
@@ -55,7 +57,18 @@ export function LocationMapSection(props: LocationMapProps) {
 /** How long typing in the coordinates field pauses before the marker moves (ms). */
 const typedCoordinatesPause = 500;
 
+/** Google's word for how close its match is (LocationType), as GeocodeQualities. */
+const qualities: Record<string, string> = {
+  ROOFTOP: 'Rooftop',
+  RANGE_INTERPOLATED: 'Interpolated',
+  GEOMETRIC_CENTER: 'Center',
+  APPROXIMATE: 'Approximate',
+};
+
+/** An address search's answer: the point is the geocoder's. */
 const fromGeocoder = (r: google.maps.GeocoderResult): PickedPlace => ({
+  source: 'Geocoder',
+  quality: qualities[r.geometry.location_type],
   components: r.address_components.map((c): PlaceComponent => ({
     types: c.types,
     longText: c.long_name,
@@ -68,7 +81,8 @@ const fromGeocoder = (r: google.maps.GeocoderResult): PickedPlace => ({
 
 function LocationMap({
   isReadOnly,
-  coordinates,
+  point,
+  fillsAddress,
   title,
   onPlace,
   apiKey,
@@ -86,13 +100,14 @@ function LocationMap({
   const block = useRef<HTMLDivElement>(null);
   // The latest onPlace, so listeners registered when the map opened fill the form with the current picklists.
   const onPlaceRef = useRef(onPlace);
+  const fillsAddressRef = useRef(fillsAddress);
   useEffect(() => {
     onPlaceRef.current = onPlace;
+    fillsAddressRef.current = fillsAddress;
   });
   const map = useRef<google.maps.Map | undefined>(undefined);
   const marker = useRef<google.maps.Marker | undefined>(undefined);
   const maps = useRef<typeof google.maps | undefined>(undefined);
-  const point = parseCoordinates(coordinates);
   // The coordinates as they are when the map arrives, which may be later than the opening that asked for it.
   const pointRef = useRef(point);
   useEffect(() => {
@@ -111,18 +126,16 @@ function LocationMap({
       // The point itself is what the user chose; the address is the nearest Google knows.
       onPlace(
         best
-          ? { ...fromGeocoder(best), lat: latLng.lat(), lng: latLng.lng() }
-          : {
-              components: [],
-              lat: latLng.lat(),
-              lng: latLng.lng(),
-            },
+          ? { ...fromGeocoder(best), source: 'MapPin', quality: undefined, lat: latLng.lat(), lng: latLng.lng() }
+          : { components: [], source: 'MapPin', lat: latLng.lat(), lng: latLng.lng() },
       );
       setAnnouncement(
-        best ? `Address filled from the map: ${best.formatted_address}` : 'Coordinates filled from the map.',
+        best && fillsAddressRef.current
+          ? `Address filled from the map: ${best.formatted_address}`
+          : 'Coordinates filled from the map.',
       );
     } catch {
-      onPlace({ components: [], lat: latLng.lat(), lng: latLng.lng() });
+      onPlace({ components: [], source: 'MapPin', lat: latLng.lat(), lng: latLng.lng() });
       setAnnouncement('Coordinates filled from the map; no address was found there.');
     }
   };
@@ -198,7 +211,7 @@ function LocationMap({
         return;
       }
       const at = marker.current.getPosition();
-      // The form keeps six decimals (placeFields.formatCoordinates), so a point picked on the map comes back rounded
+      // The form keeps six decimals (placeFields.ts), so a point picked on the map comes back rounded
       // by up to 5e-7: that is the same point, and the map must not pan under the user's click.
       if (at && Math.abs(at.lat() - point.lat) < 1e-6 && Math.abs(at.lng() - point.lng) < 1e-6) return;
       marker.current.setPosition(point);
@@ -229,7 +242,9 @@ function LocationMap({
       map.current?.panTo(best.geometry.location);
       map.current?.setZoom(17);
       onPlaceRef.current?.(fromGeocoder(best));
-      setAnnouncement(`Address filled from the map: ${best.formatted_address}`);
+      setAnnouncement(
+        `${fillsAddressRef.current ? 'Address' : 'Coordinates'} filled from the map: ${best.formatted_address}`,
+      );
     } catch {
       setAnnouncement(`No address found for ${text}.`);
     }
@@ -266,7 +281,7 @@ function LocationMap({
       <p className={styles.mapNote}>
         {isReadOnly
           ? 'Opening the map sends these coordinates to Google.'
-          : 'Search, click the map or drag the pin to fill the address. While the map is open, Google receives its coordinates, what you search for, the point you pick and coordinates you type.'}
+          : `Search, click the map or drag the pin to fill the ${fillsAddress ? 'address and the coordinates' : 'coordinates'}. While the map is open, Google receives its coordinates, what you search for, the point you pick and coordinates you type.`}
       </p>
       <Button
         variant="secondary"

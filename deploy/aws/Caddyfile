@@ -3,11 +3,14 @@
 # Caddy obtains and renews Let's Encrypt certificates for every listed host once
 # DNS points at the instance. For a first smoke test before DNS is set up, use
 #   SITE_ADDRESS=:80
-# (plain HTTP on the static IP, no certificate).
+# (plain HTTP on the static IP, no certificate; the site then answers before the
+# plain http:// one below, so nothing is redirected).
 #
 # www → apex is handled by the app (CanonicalHostRedirectMiddleware).
 {
 	email {$ACME_EMAIL}
+	# The redirect from http:// to https:// is written out below, because it has an exception.
+	auto_https disable_redirects
 }
 
 {$SITE_ADDRESS} {
@@ -21,4 +24,20 @@
 		-Server
 	}
 	reverse_proxy app:8080
+}
+
+# Everything that comes over plain http://, on any host. A browser is sent to https://.
+# An outside system that calls in with a key (/api/v1/systems, roadmap 1G.0 PR 11) is not: a
+# program that follows redirects would send its key in the clear with every call and nobody
+# would notice. The app gets the call, refuses it (401) and records which connection's key
+# crossed the network readable, so the agency replaces it.
+http:// {
+	header -Server
+	@systems path /api/v1/systems /api/v1/systems/*
+	handle @systems {
+		reverse_proxy app:8080
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
 }

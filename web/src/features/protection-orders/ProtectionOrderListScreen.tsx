@@ -15,6 +15,8 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { SelectField, TextField } from '../../components/fields';
+import { useRecordList, type Everything } from '../../lists/listSettings';
+import { StartingFilterNote } from '../../lists/StartingFilterNote';
 import {
   ProtectionOrderSort,
   protectionOrderListQuery,
@@ -28,6 +30,7 @@ import styles from './protectionOrders.module.css';
 
 export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderListParams }) {
   const navigate = useNavigate({ from: '/protection-orders' });
+  const { hidden, everything } = useRecordList('protection-orders');
   const { data: page, error, isFetching } = useQuery(protectionOrderListQuery(params));
   const items = page?.items ?? [];
   const user = useCurrentUser();
@@ -55,40 +58,50 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
     applied.current = null;
   }, [filtersJson]);
 
-  const update = (change: Partial<ProtectionOrderListParams>) =>
+  const update = (change: Partial<ProtectionOrderListParams> & Everything) =>
     void navigate({ search: (prev: Partial<ProtectionOrderListParams>) => ({ ...prev, ...change }) });
 
   const columns: DataColumn<ProtectionOrderListItem>[] = [
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 6,
       sortKey: ProtectionOrderSort.recordNumber,
       isRowHeader: true,
       phone: 'title',
       cell: (o) => <span className={styles.mono}>{o.recordNumber}</span>,
     },
-    { id: 'type', header: 'Type', cell: (o) => o.typeLabel ?? <span className={styles.muted}>Type not found</span> },
-    { id: 'restrained', header: 'Restrained person', cell: (o) => personText(o.restrainedPerson) },
+    {
+      id: 'type',
+      header: 'Type',
+      width: 7.5,
+      cell: (o) => o.typeLabel ?? <span className={styles.muted}>Type not found</span>,
+    },
+    { id: 'restrained', header: 'Restrained person', width: 9, cell: (o) => personText(o.restrainedPerson) },
     {
       id: 'protected',
       header: 'Protected',
+      width: 8.5,
       cell: (o) =>
         o.protectedPersons.map((p) => personText(p)).join('; ') || <span className={styles.muted}>None</span>,
     },
     {
       id: 'status',
+      wraps: true,
       header: 'Status',
+      width: 9,
       phone: 'badge',
       cell: (o) => <OrderStatus status={o.status} inForce={o.inForce} expiringSoon={o.expiringSoon} />,
     },
     {
       id: 'expires',
       header: 'Expires',
+      width: 8.5,
       sortKey: ProtectionOrderSort.expires,
       cell: (o) => expiryText(o.expiryKind, o.expiresOn, null),
     },
-    { id: 'issued', header: 'Issued', sortKey: ProtectionOrderSort.issued, cell: (o) => o.issuedOn },
-    { id: 'service', header: 'Service', cell: (o) => serviceLabel(o.serviceState) },
+    { id: 'issued', header: 'Issued', width: 6.5, sortKey: ProtectionOrderSort.issued, cell: (o) => o.issuedOn },
+    { id: 'service', header: 'Service', width: 9, cell: (o) => serviceLabel(o.serviceState) },
   ];
 
   const total = page?.totalCount;
@@ -117,9 +130,10 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
         params={params}
         onApply={(f) => {
           applied.current = filterKey(f);
-          update({ ...f, page: 1 });
+          update({ ...f, everything: everything(hasFilters(f)), page: 1 });
         }}
       />
+      <StartingFilterNote list="protection-orders" params={params} />
       {error ? (
         <ProblemMessage error={error} action="Could not load protection orders" />
       ) : (
@@ -127,6 +141,7 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
           <DataTable
             label="Protection orders"
             columns={columns}
+            hidden={hidden}
             rows={items}
             rowKey={(o) => o.id}
             rowHref={(o) => `/app/protection-orders/${o.id}`}

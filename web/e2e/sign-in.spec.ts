@@ -32,6 +32,30 @@ test('the public About page is reached from sign-in without a session', async ({
   noErrors();
 });
 
+test('the public features page is reached from the first page, and a record it names comes after the demo sign-in', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await page.goto('/account/login');
+  await page.getByRole('link', { name: 'Features' }).click();
+  await expect(page).toHaveURL(/\/app\/features$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'One app, desk to street' })).toBeVisible();
+  // Every picture is there: the ones further down load as the page is scrolled to them.
+  for (const image of await page.getByRole('img').all()) {
+    await image.scrollIntoViewIfNeeded();
+    const size = [await image.getAttribute('width'), await image.getAttribute('height')].join('x');
+    await expect.poll(() => image.evaluate((i: HTMLImageElement) => `${i.naturalWidth}x${i.naturalHeight}`)).toBe(size);
+  }
+  await page.getByRole('link', { name: 'Arrest 10001', exact: true }).last().click();
+  await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=/);
+  await page.getByRole('button', { name: 'Explore the live demo' }).click();
+  await expect(page).toHaveURL(/\/app\/arrests\//);
+  await page.goto('/app/');
+  await page.getByRole('link', { name: 'See what the app does, with pictures' }).click();
+  await expect(page).toHaveURL(/\/app\/features$/);
+  noErrors();
+});
+
 test('a wrong password stays on the form with one message for every failure', async ({ page }) => {
   await page.goto('/app/sign-in');
   await page.getByRole('textbox', { name: /Email/ }).fill(`nobody-${Date.now()}@example.invalid`);
@@ -127,7 +151,8 @@ test("Sign out with a form's input unsaved asks first: Cancel keeps it signed in
   await signOut.click();
   await prompt.getByRole('button', { name: 'Leave' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=%2Fapp%2Fincidents%2Fnew$/);
+  // With no way back to the page: whoever signs in next starts on their own starting screen (roadmap 3.11 PR 11).
+  await expect(page).toHaveURL(/\/app\/sign-in$/);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
   noErrors();
@@ -142,4 +167,29 @@ test('an ended session returns to sign-in on the next request, keeping where the
   await page.getByRole('columnheader', { name: /Incident #/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
   await expect(page).toHaveURL(/returnTo=%2Fapp%2Fincidents/);
+});
+
+test("a code page's form is sent once when its button is pressed twice", async ({ page }) => {
+  // A code works once (roadmap 1.5 PR 5a). The script /account/login-mfa, /account/mfa and /account/unlock load, on a page
+  // of its own whose answer waits until the button was pressed twice.
+  let sent = 0;
+  let pressedTwice = () => {};
+  const pressed = new Promise<void>((resolve) => (pressedTwice = resolve));
+  await page.route('**/submit-once-test', async (route) => {
+    if (route.request().method() !== 'POST') {
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<form method="post" data-submit-once><button>Send</button></form><script src="/js/submitOnce.js"></script>',
+      });
+    }
+    sent++;
+    await pressed;
+    return route.fulfill({ contentType: 'text/html', body: '<p>Received</p>' });
+  });
+  await page.goto('/submit-once-test');
+  const send = page.getByRole('button', { name: 'Send' });
+  await send.click({ clickCount: 2, delay: 20, noWaitAfter: true });
+  pressedTwice();
+  await expect(page.getByText('Received')).toBeVisible();
+  expect(sent).toBe(1);
 });

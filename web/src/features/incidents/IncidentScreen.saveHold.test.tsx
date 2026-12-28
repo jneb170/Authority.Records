@@ -4,9 +4,10 @@
 // in for, so the test is about the wiring in IncidentScreen alone.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { sectionsOnScreen } from '../../layout/screenSections';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -85,8 +86,11 @@ vi.mock('./api', async (original) => ({
   incidentChargesQuery: () => ({ queryKey: ['charges'], queryFn: () => [], enabled: false }),
 }));
 vi.mock('./nibrs/NibrsSection', () => ({
-  NibrsSection: ({ onDraft }: { onDraft: (draft: boolean) => void }) => (
+  NibrsSection: ({ headingId, onDraft }: { headingId: string; onDraft: (draft: boolean) => void }) => (
     <>
+      <h2 id={headingId} tabIndex={-1}>
+        NIBRS
+      </h2>
       <button onClick={() => onDraft(true)}>Start a NIBRS entry</button>
       <button onClick={() => onDraft(false)}>Discard the NIBRS entry</button>
     </>
@@ -108,9 +112,24 @@ vi.mock('./PeopleSection', () => ({
     </>
   ),
 }));
+vi.mock('./FamilyViolenceSection', () => ({
+  FamilyViolenceSection: ({ onDraft }: { onDraft: (draft: boolean) => void }) => (
+    <>
+      <button onClick={() => onDraft(true)}>Answer the family violence section</button>
+      <button onClick={() => onDraft(false)}>Cancel the family violence section</button>
+    </>
+  ),
+}));
+// Close waits with Save: the bar is told what for.
+let closeHeldBy: string | undefined;
+vi.mock('./LifecycleBar', () => ({
+  LifecycleBar: (props: { heldBy?: string }) => {
+    closeHeldBy = props.heldBy;
+    return null;
+  },
+}));
 for (const [path, name] of [
   ['./review/ReopenRequestSlot', 'ReopenRequestSlot'],
-  ['./LifecycleBar', 'LifecycleBar'],
   ['./StateBanners', 'StateBanners'],
   ['./ReadinessPanel', 'ReadinessPanel'],
   ['./review/ReviewSlot', 'ReviewSlot'],
@@ -118,6 +137,8 @@ for (const [path, name] of [
   ['./OffensesSection', 'OffensesSection'],
   ['./LinkedRecordsSections', 'IncidentArrestsSection'],
   ['../property/IncidentPropertySection', 'IncidentPropertySection'],
+  ['../evidence/DigitalEvidenceCard', 'DigitalEvidenceCard'],
+  ['../evidence/HoldsPanel', 'ReportHolds'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../../components/NarrativesSection', 'NarrativesSection'],
   ['../../components/LocationPicker', 'LocationPicker'],
@@ -140,6 +161,37 @@ async function mount(status: string) {
 
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
 const form = () => screen.getByRole<HTMLFormElement>('form', { name: 'Incident details' });
+
+describe('the report’s Sections menu (roadmap 1.23 D18)', () => {
+  it('offers the sections on the page in its order, each with a heading that takes the focus', async () => {
+    await mount('None');
+    const sections = sectionsOnScreen();
+    expect(sections.map((s) => s.label)).toEqual([
+      'Report numbers',
+      'When and where',
+      'Officers',
+      'Offenses',
+      'Description',
+      'Narratives',
+      'Attachments',
+      'People',
+      'NIBRS',
+      'Record',
+    ]);
+    for (const { id } of sections) expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: 'Sections' })).toBeVisible();
+  });
+
+  it('says how many fields of a section need fixing after a save is refused', async () => {
+    await mount('None');
+    const errors = () => sectionsOnScreen().flatMap((s) => (s.errors ? [[s.label, s.errors]] : []));
+    expect(errors()).toEqual([]);
+    fireEvent.change(screen.getByRole('textbox', { name: /CFS number/ }), { target: { value: '9'.repeat(31) } });
+    form().requestSubmit();
+    await waitFor(() => expect(errors()).toEqual([['Report numbers', 1]]));
+    expect(saveIncident).not.toHaveBeenCalled();
+  });
+});
 
 describe('the report’s Save while a subform holds input', () => {
   it('keeps the incident number read only while the rest of the report is being edited', async () => {
@@ -168,6 +220,18 @@ describe('the report’s Save while a subform holds input', () => {
     await press('Discard the NIBRS entry');
     expect(saveBlocked).toBeUndefined();
     expect(offered.save).toBeTypeOf('function');
+  });
+
+  it('waits for the family violence section being filled in, and so does Close', async () => {
+    await mount('None');
+    await press('Answer the family violence section');
+    expect(saveBlocked).toMatch(/^Save or cancel the family violence section first/);
+    expect(offered.save).toBeUndefined();
+    expect(closeHeldBy).toBe('the family violence section');
+    await press('Cancel the family violence section');
+    expect(saveBlocked).toBeUndefined();
+    expect(offered.save).toBeTypeOf('function');
+    expect(closeHeldBy).toBeUndefined();
   });
 
   it('waits for a person being added or edited on an approved report, whose Save ends the amendment', async () => {

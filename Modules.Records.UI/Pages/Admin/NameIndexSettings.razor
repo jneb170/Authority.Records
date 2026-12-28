@@ -1,17 +1,21 @@
 @page "/admin/name-index-settings"
 @attribute [Authorize(Policy = Permissions.AdminNameIndex)]
 @inject ISender Mediator
+@inject ICurrentUserContext CurrentUser
 @using MediatR
 @using Microsoft.AspNetCore.Authorization
-@using Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking
+@using Modules.Records.Application.Attachments
 @using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings
+@using Modules.Records.Application.Configurations.Region
+@using Modules.Records.Domain.Abstractions
+@using Modules.Records.Domain.Common
 
 <AppPageTitle Title="Name Index Settings" />
 
 <div class="page-header">
     <div>
         <h2 class="page-header-title"><i class="bi bi-person-lines-fill"></i> Name Index Settings</h2>
-        <div class="page-header-sub">How new names join the name index. These settings apply to every agency in the jurisdiction.</div>
+        <div class="page-header-sub">How new names join the name index. These settings apply to every agency in the region.</div>
     </div>
 </div>
 
@@ -32,45 +36,54 @@ else
                 This setting decides whether it may also act on a match by itself.
             </p>
 
-            <fieldset>
-                <legend class="visually-hidden">Automatic linking</legend>
-                <div class="form-check mb-2">
-                    <input class="form-check-input" type="radio" name="autoLink" id="autoLinkNever"
-                           checked="@(!_pending)" @onchange="() => _pending = false" />
-                    <label class="form-check-label" for="autoLinkNever">
-                        <strong>Never</strong> (default)
-                        <span class="d-block text-muted small">Every new name entry creates a record. A person decides each link and merges duplicates later.</span>
-                    </label>
-                </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="autoLink" id="autoLinkFbi"
-                           checked="@_pending" @onchange="() => _pending = true" />
-                    <label class="form-check-label" for="autoLinkFbi">
-                        <strong>On an exact FBI number match</strong>
-                        <span class="d-block text-muted small">
-                            If a new person's FBI number matches exactly one existing person, no new record is created and the existing one opens instead.
-                            Each link is written to the audit log. Names, dates of birth and other numbers never link automatically.
-                        </span>
-                    </label>
-                </div>
-            </fieldset>
+            @if (!_mayChange)
+            {
+                <p class="mb-1"><strong>@(_saved ? LinksOnFbiNumber : "Never")</strong></p>
+                <p class="small">@(_saved ? FbiNumberMeans : NeverMeans)</p>
+                <p class="small mb-0"><i class="bi bi-info-circle me-1" aria-hidden="true"></i>The region's agencies share one name index, so only a region administrator can change this. If yours has none, whoever set up the system adds one under Jurisdiction Admins.</p>
+            }
+            else
+            {
+                <fieldset>
+                    <legend class="visually-hidden">Automatic linking</legend>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="radio" name="autoLink" id="autoLinkNever"
+                               checked="@(!_pending)" @onchange="() => _pending = false" />
+                        <label class="form-check-label" for="autoLinkNever">
+                            <strong>Never</strong> (default)
+                            <span class="d-block text-muted small">@NeverMeans</span>
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="autoLink" id="autoLinkFbi"
+                               checked="@_pending" @onchange="() => _pending = true" />
+                        <label class="form-check-label" for="autoLinkFbi">
+                            <strong>@LinksOnFbiNumber</strong>
+                            <span class="d-block text-muted small">@FbiNumberMeans</span>
+                        </label>
+                    </div>
+                </fieldset>
+            }
         </div>
-        <div class="card-footer d-flex gap-2 justify-content-end">
-            <button class="btn btn-outline-secondary btn-sm" @onclick="() => _pending = _saved" disabled="@(!HasChanges || _saving)">
-                <i class="bi bi-arrow-counterclockwise me-1"></i>Discard Changes
-            </button>
-            <button class="btn btn-primary btn-sm" @onclick="SaveAsync" disabled="@(!HasChanges || _saving)">
-                @if (_saving)
-                {
-                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                }
-                else
-                {
-                    <i class="bi bi-floppy-fill me-1" aria-hidden="true"></i>
-                }
-                Save Changes
-            </button>
-        </div>
+        @if (_mayChange)
+        {
+            <div class="card-footer d-flex gap-2 justify-content-end">
+                <button class="btn btn-outline-secondary btn-sm" @onclick="() => _pending = _saved" disabled="@(!HasChanges || _saving)">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i>Discard Changes
+                </button>
+                <button class="btn btn-primary btn-sm" @onclick="SaveAsync" disabled="@(!HasChanges || _saving)">
+                    @if (_saving)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-floppy-fill me-1" aria-hidden="true"></i>
+                    }
+                    Save Changes
+                </button>
+            </div>
+        }
     </div>
 }
 
@@ -80,6 +93,16 @@ else
     private string? _error;
     private string? _success;
 
+    private const string LinksOnFbiNumber = "On an exact FBI number match";
+
+    private const string NeverMeans =
+        "Every new name entry creates a record. A person decides each link and merges duplicates later.";
+
+    private const string FbiNumberMeans =
+        "If a new person's FBI number matches exactly one existing person, no new record is created and the existing one opens instead. "
+        + "Each link is written to the audit log. Names, dates of birth and other numbers never link automatically.";
+
+    private bool _mayChange;
     private bool _saved;
     private bool _pending;
 
@@ -87,6 +110,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _mayChange = CurrentUser.HasPermission(Permissions.JurisdictionSettings);
         try
         {
             var settings = await Mediator.Send(new GetNameIndexSettingsQuery());
@@ -94,7 +118,7 @@ else
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = UiErrors.Describe(ex);
         }
         finally
         {
@@ -109,7 +133,8 @@ else
         _success = null;
         try
         {
-            await Mediator.Send(new UpdateNameAutoLinkingCommand(_pending));
+            await Mediator.Send(new SetRegionSettingCommand(
+                ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, _pending ? AttachmentSettingValues.On : AttachmentSettingValues.Off, Locked: false));
             _saved = _pending;
             _success = _saved
                 ? "Automatic linking is on for exact FBI number matches."
@@ -117,7 +142,7 @@ else
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            _error = UiErrors.Describe(ex);
         }
         finally
         {

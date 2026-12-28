@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Evidence.Items;
 
@@ -13,7 +14,8 @@ public sealed record EvidenceTakenIn(Guid Id, string TagNumber, Guid EventId, lo
 }
 
 /// <summary>One act a request recorded: the item, its tag, the event and its place in the chain, and the item's new version.</summary>
-public sealed record EvidenceActRecorded(Guid ItemId, string TagNumber, Guid EventId, int Sequence, EvidenceCustodyKind Kind, long Version)
+/// <param name="Sequence">Null, as <paramref name="Version"/> is, of an item the caller is told of by its tag alone (<see cref="EvidenceItemDto.TagOnly"/>): it would count its chain.</param>
+public sealed record EvidenceActRecorded(Guid ItemId, string TagNumber, Guid EventId, int? Sequence, EvidenceCustodyKind Kind, long? Version)
     : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.EvidenceItem, ItemId);
@@ -48,41 +50,62 @@ public sealed record EvidenceIntakeCopyDto(
     decimal? BarrelLength,
     long SourceRecordNumber,
     DateTime CopiedAtUtc,
-    bool VehicleDetailsWithheld);
+    bool VehicleDetailsWithheld)
+{
+    /// <summary>
+    /// The item is a vehicle that leads back to a victim with a pseudonym on its report (the owner's ruling of 23 December 2026): its serial
+    /// (the VIN), its owner-applied number, <see cref="SourceRecordNumber"/> (0) and <see cref="EvidenceItemDto.PropertyItemId"/> are left out.
+    /// </summary>
+    public bool VictimVehicleWithheld { get; init; }
+}
 
 /// <summary>
 /// One evidence item (roadmap 1.11): what it is and why it is held (D1, D2, D12), its tag (D3), its copy and values (D4), who
 /// submitted it (D5) and where it is now (D25), with what waits on it. The report it came from is named only to a reader who may
 /// see that report (its kind, scope and restrictions); the item is named as the view's subject, and the report too when shown.
 /// </summary>
+/// <param name="TagOnly">
+/// The item is under a legal hold, and the reader is told its tag, where it is kept (<paramref name="LocationId"/> and
+/// <paramref name="LocationPath"/>, null while it is on no shelf) and that: everything else is null, whether or not there is any of it.
+/// Without it, only what may be missing of any item is.
+/// </param>
+/// <param name="PropertyItemId">Null when the item is withheld (<see cref="EvidenceIntakeCopyDto.VictimVehicleWithheld"/>).</param>
+/// <param name="DisposedKind">
+/// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness
+/// (<paramref name="PendingWitnessEventId"/>).
+/// </param>
+/// <param name="ReviewOn">Of an item kept by a disposition: the day to look at it again.</param>
 /// <param name="Version">The item's version: send it back to change the notes.</param>
 public sealed record EvidenceItemDto(
     Guid Id,
     string TagNumber,
-    Guid PropertyItemId,
+    bool TagOnly,
+    Guid? PropertyItemId,
     string? OwnerType,
     Guid? OwnerId,
     int? ReportItemNumber,
-    EvidenceCustodyReason CustodyReason,
-    string CategoryCode,
-    string RetentionClass,
+    EvidenceCustodyReason? CustodyReason,
+    string? CategoryCode,
+    string? RetentionClass,
     EvidenceSeizureBasis? SeizureBasis,
     bool? IsFromPawnshop,
-    EvidenceIntakeCopyDto IntakeCopy,
-    int Quantity,
+    EvidenceIntakeCopyDto? IntakeCopy,
+    int? Quantity,
     string? PackagingCode,
     string? SealNumber,
     decimal? CurrencyAmount,
     decimal? GrossWeight,
     string? WeightUnit,
     string? Notes,
-    Guid SubmittedByUserId,
-    string SubmittedByName,
+    Guid? SubmittedByUserId,
+    string? SubmittedByName,
     string? SubmittedByNumber,
-    DateTime SubmittedAtUtc,
+    DateTime? SubmittedAtUtc,
     Guid? IntakeWitnessUserId,
     DateTime? IntakeWitnessConfirmedAtUtc,
-    EvidenceStatus Status,
+    EvidenceStatus? Status,
+    string? DisposedKind,
+    DateOnly? ReviewOn,
     Guid? LocationId,
     string? LocationPath,
     Guid? HolderUserId,
@@ -98,9 +121,20 @@ public sealed record EvidenceItemDto(
     Guid? PendingWitnessEventId,
     Guid? PendingMissingEventId,
     Guid? PendingReclassificationEventId,
-    int LastSequence,
-    long Version) : IAuditSubjects
+    int? LastSequence,
+    long? Version) : IAuditSubjects
 {
+    /// <summary>An item the reader is told of by its tag alone (<see cref="EvidenceItemRules.TagOnly"/>).</summary>
+    public static EvidenceItemDto OfTagOnly(EvidenceItem item) => new(
+        item.Id, item.TagNumber, TagOnly: true, PropertyItemId: null, OwnerType: null, OwnerId: null, ReportItemNumber: null, CustodyReason: null,
+        CategoryCode: null, RetentionClass: null, SeizureBasis: null, IsFromPawnshop: null, IntakeCopy: null, Quantity: null, PackagingCode: null,
+        SealNumber: null, CurrencyAmount: null, GrossWeight: null, WeightUnit: null, Notes: null, SubmittedByUserId: null, SubmittedByName: null,
+        SubmittedByNumber: null, SubmittedAtUtc: null, IntakeWitnessUserId: null, IntakeWitnessConfirmedAtUtc: null, Status: null, DisposedKind: null,
+        ReviewOn: null, item.LocationId, item.LocationPath, HolderUserId: null, HolderUserName: null, HolderUserNumber: null, HolderPartyCode: null,
+        HolderPartyPersonName: null, HolderPartyPersonNumber: null, PendingReceiverUserId: null, PendingHandOffEventId: null, DueOn: null,
+        PendingWitnessUserId: null, PendingWitnessEventId: null, PendingMissingEventId: null, PendingReclassificationEventId: null, LastSequence: null,
+        Version: null);
+
     public IEnumerable<AuditSubject> GetAuditSubjects()
     {
         yield return AuditSubject.ById(AuditSubjects.EvidenceItem, Id);
@@ -115,6 +149,18 @@ public sealed record EvidenceItemDto(
 /// they were (owner, 9 December 2026), and what the act carried. An event set aside by a later correction names it
 /// (<paramref name="CorrectedByEventId"/>).
 /// </summary>
+/// <param name="DispositionRequestId">The disposition request the event carries out.</param>
+/// <param name="ReviewOn">The day a kept item is looked at again.</param>
+/// <param name="Attestations">What whoever carried out the disposition confirmed, where it was asked of them.</param>
+/// <param name="RecipientName">For a return, whom the item went back to, by the name approved.</param>
+/// <param name="ReceivedByName">Who took it for them, where that was not the recipient.</param>
+/// <param name="IdentificationSeen">The kind of identification whoever took it showed.</param>
+/// <param name="RecipientNotShown">It went back to someone the reader may not see in the name index, or whom the screens show by a pseudonym.</param>
+/// <param name="WordsWithheld">
+/// What was typed of a return is left out, as it may name them: the reason, the reference, and who took the item. So it is where the recipient is
+/// not shown, and where the request gave the item back to someone else the reader may not see before it was changed. Of any disposal, the reason
+/// and the reference are left out where the request has or had an item from a report sealed to the reader.
+/// </param>
 public sealed record EvidenceCustodyEventDto(
     Guid Id,
     int Sequence,
@@ -141,7 +187,16 @@ public sealed record EvidenceCustodyEventDto(
     Guid? RefersToEventId,
     Guid? CorrectsEventId,
     Guid? CorrectedByEventId,
-    string? Reason);
+    string? Reason,
+    Guid? DispositionRequestId,
+    DateOnly? ReviewOn,
+    string? DestructionMethodCode,
+    IReadOnlyList<EvidenceAttestation> Attestations,
+    string? RecipientName,
+    string? ReceivedByName,
+    EvidenceIdentification? IdentificationSeen,
+    bool RecipientNotShown,
+    bool WordsWithheld);
 
 /// <summary>Where an item came from or went to: a location with its path as it was, an agency user, or an outside party; one of them.</summary>
 public sealed record EvidenceEndpointDto(
@@ -188,14 +243,21 @@ public sealed record EvidenceChainDto(Guid ItemId, string TagNumber, IReadOnlyLi
 /// One item on a list, the tag search or "my evidence": its tag, what it is, where it is and who has it. The report is named
 /// only to a reader who may see that report.
 /// </summary>
+/// <param name="TagOnly">Under a legal hold, and told by its tag and where it is kept alone, as <see cref="EvidenceItemDto.TagOnly"/>: everything else is null.</param>
+/// <param name="DisposedKind">
+/// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness.
+/// </param>
+/// <param name="PendingMissingEventId">The report that it is missing which waits for a second person: its status and location are still those before it.</param>
 public sealed record EvidenceItemListItemDto(
     Guid Id,
     string TagNumber,
-    EvidenceStatus Status,
-    EvidenceCustodyReason CustodyReason,
-    string CategoryCode,
-    string RetentionClass,
-    string PropertyDescriptionCode,
+    bool TagOnly,
+    EvidenceStatus? Status,
+    string? DisposedKind,
+    EvidenceCustodyReason? CustodyReason,
+    string? CategoryCode,
+    string? RetentionClass,
+    string? PropertyDescriptionCode,
     Guid? LocationId,
     string? LocationPath,
     Guid? HolderUserId,
@@ -203,13 +265,14 @@ public sealed record EvidenceItemListItemDto(
     string? HolderPartyCode,
     Guid? PendingReceiverUserId,
     Guid? PendingWitnessUserId,
+    Guid? PendingMissingEventId,
     DateOnly? DueOn,
     string? OwnerType,
     Guid? OwnerId,
     int? ReportItemNumber,
-    Guid SubmittedByUserId,
-    DateTime SubmittedAtUtc,
-    long Version) : IAuditSubject
+    Guid? SubmittedByUserId,
+    DateTime? SubmittedAtUtc,
+    long? Version) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.EvidenceItem, Id);
 }
@@ -219,6 +282,7 @@ public sealed record EvidenceItemListItemDto(
 /// confirmations), the submissions handed to them as custodian (accepted or rejected through the custody acts), the submissions
 /// and recounts they are named to witness, and their own submissions not yet accepted.
 /// </summary>
+/// <param name="Holding">An item they have and are told of by its tag alone (<see cref="EvidenceItemListItemDto.TagOnly"/>) is here, and in no other list.</param>
 public sealed record MyEvidenceDto(
     IReadOnlyList<EvidenceItemListItemDto> Holding,
     IReadOnlyList<EvidenceItemListItemDto> ToReceive,

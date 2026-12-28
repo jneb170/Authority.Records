@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Locations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -12,11 +13,13 @@ public sealed class FindPossibleDuplicateIncidentsHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public FindPossibleDuplicateIncidentsHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public FindPossibleDuplicateIncidentsHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<IReadOnlyList<PossibleDuplicateIncidentDto>> Handle(
@@ -68,7 +71,7 @@ public sealed class FindPossibleDuplicateIncidentsHandler
                 .AsNoTracking()
                 .Where(l => locationIds.Contains(l.Id))
                 .ToListAsync(cancellationToken);
-            foreach (var dto in await LocationAddressFormatter.ToDtosAsync(_dbContext, jurisdictionId, readModels, cancellationToken))
+            foreach (var dto in await LocationAddressFormatter.ToDtosAsync(_dbContext, _currentUser, jurisdictionId, readModels, cancellationToken))
                 addresses[dto.Id] = LocationAddressFormatter.ShortAddress(dto);
         }
 
@@ -95,16 +98,6 @@ public sealed class FindPossibleDuplicateIncidentsHandler
     }
 
     /// <summary>The agency's <see cref="ConfigurationKeys.IncidentDuplicateWindowMinutes"/> (0 to 1440), or the default.</summary>
-    internal static async Task<int> GetWindowMinutesAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
-    {
-        var value = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.IncidentDuplicateWindowMinutes)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return int.TryParse(value?.Trim(), out var minutes) && minutes is >= 0 and <= ConfigurationKeys.MaxIncidentDuplicateWindowMinutes
-            ? minutes
-            : ConfigurationKeys.DefaultIncidentDuplicateWindowMinutes;
-    }
+    internal static async Task<int> GetWindowMinutesAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).EffectiveInt(ConfigurationKeys.IncidentDuplicateWindowMinutes);
 }

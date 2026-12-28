@@ -13,4 +13,5 @@ public enum LockableRecord
     ProtectionOrder,
     Warrant,
     Vehicle,
+    FieldContact,
 }

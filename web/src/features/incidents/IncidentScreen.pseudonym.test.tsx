@@ -64,6 +64,8 @@ for (const [path, name] of [
   ['./OffensesSection', 'OffensesSection'],
   ['./LinkedRecordsSections', 'IncidentArrestsSection'],
   ['../property/IncidentPropertySection', 'IncidentPropertySection'],
+  ['../evidence/DigitalEvidenceCard', 'DigitalEvidenceCard'],
+  ['../evidence/HoldsPanel', 'ReportHolds'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../../components/NarrativesSection', 'NarrativesSection'],
   ['../../components/LocationPicker', 'LocationPicker'],
@@ -98,8 +100,10 @@ async function mount() {
     </QueryClientProvider>,
   );
   await screen.findByTestId('submit-hold');
-  return screen.getByRole('textbox', { name: /^Description/ });
 }
+
+/** The form's Description field: on the page while the report is edited. */
+const descriptionField = () => screen.getByRole('textbox', { name: /^Description/ });
 
 describe('the incident description and victim pseudonyms (roadmap 1.27)', () => {
   it('keeps a description shown with a victim’s details replaced read-only while editing, and says why', async () => {
@@ -108,7 +112,8 @@ describe('the incident description and victim pseudonyms (roadmap 1.27)', () => 
       details: { incidentNum: '26-004101', description: '[A.B.] called.', cfsNum: '', localNum: '' },
       descriptionWithheld: true,
     });
-    const description = await mount();
+    await mount();
+    const description = descriptionField();
 
     expect(description).toHaveAttribute('readonly');
     expect(screen.getByText(/Only a user who may see the victim’s name can change it/)).toBeInTheDocument();
@@ -118,7 +123,8 @@ describe('the incident description and victim pseudonyms (roadmap 1.27)', () => 
   it('offers a user who sees the true name the server’s correction, which fills the field', async () => {
     state.mode = 'editing';
     state.incident = incident({ descriptionWithPseudonym: '[A.B.] called.' });
-    const description = await mount();
+    await mount();
+    const description = descriptionField();
 
     expect(description).not.toHaveAttribute('readonly');
     await userEvent.click(screen.getByRole('button', { name: /Replace the victim’s details with the pseudonym/ }));
@@ -133,5 +139,21 @@ describe('the incident description and victim pseudonyms (roadmap 1.27)', () => 
 
     expect(screen.getByText(/Edit it to replace their details with the pseudonym/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Replace the victim’s details/ })).not.toBeInTheDocument();
+    // While the report is read the description is text, not a field (roadmap 4.13, D4).
+    expect(screen.getByText('Alma Pseudovictim called.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /^Description/ })).not.toBeInTheDocument();
+  });
+
+  it('says of a description read with a victim’s details replaced that it is kept as recorded', async () => {
+    state.mode = 'view';
+    state.incident = incident({
+      details: { incidentNum: '26-004101', description: '[A.B.] called.', cfsNum: '', localNum: '' },
+      descriptionWithheld: true,
+    });
+    await mount();
+
+    expect(screen.getByText('[A.B.] called.')).toBeInTheDocument();
+    expect(screen.getByText(/Only a user who may see the victim’s name can change it/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /^Description/ })).not.toBeInTheDocument();
   });
 });

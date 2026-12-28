@@ -9,14 +9,16 @@ public interface IAgencyConfigurationService
     Task<IReadOnlyList<AgencyConfigurationDto>> GetAllAsync();
     Task<AgencyConfigurationDto?> GetAsync(string key);
 
-    Task SetAsync(string key, string value);
+    /// <param name="confirmRestrictedAccess">The person confirmed what the change opens (roadmap 1.3R, R10); the server asks when it is needed.</param>
+    Task SetAsync(string key, string value, bool confirmRestrictedAccess = false);
     Task DeleteAsync(string key);
 
     /// <summary>Every setting by area with its default and the agency's value (roadmap 1.26).</summary>
     Task<AgencySettingsView> GetSettingsAsync();
 
     /// <summary>Returns a setting to its recommended default; a required setting cannot be reset.</summary>
-    Task ResetAsync(string key);
+    /// <param name="confirmRestrictedAccess">As on <see cref="SetAsync"/>.</param>
+    Task ResetAsync(string key, bool confirmRestrictedAccess = false);
 
     /// <summary>The agency's configuration as a file to import into another agency (roadmap 1.26).</summary>
     Task<AgencyConfigurationDocument> ExportAsync();

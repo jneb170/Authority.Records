@@ -5,6 +5,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
@@ -13,13 +14,16 @@ public sealed class SoftDeleteCitationHandler : IRequestHandler<SoftDeleteCitati
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly EvidenceLinkHolds? _linkHolds;
 
     public SoftDeleteCitationHandler(
         IApplicationDbContext dbContext,
-        ITenantProvider tenantProvider)
+        ITenantProvider tenantProvider,
+        EvidenceLinkHolds? linkHolds = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _linkHolds = linkHolds;
     }
 
     public async Task Handle(SoftDeleteCitationCommand request, CancellationToken cancellationToken)
@@ -38,6 +42,9 @@ public sealed class SoftDeleteCitationHandler : IRequestHandler<SoftDeleteCitati
 
         // Roadmap 1.11, D26: not while property it records is held in evidence (voiding stays allowed).
         await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(_dbContext, citation.AgencyId, InvolvementOwnerTypes.Citation, citation.Id, cancellationToken);
+        // Nor while a link to an incident holds evidence (D11).
+        var incidentIds = await _dbContext.IncidentCitationLinks.Where(l => l.CitationId == citation.Id).Select(l => l.IncidentId).ToListAsync(cancellationToken);
+        await EvidenceReportGuard.EndLinksAsync(_dbContext, _linkHolds, InvolvementOwnerTypes.Citation, [citation.Id], incidentIds, cancellationToken);
         citation.SoftDelete(_tenantProvider.GetUserId());
 
         await _dbContext.SaveChangesAsync(cancellationToken);

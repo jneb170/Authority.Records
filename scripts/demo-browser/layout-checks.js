@@ -204,7 +204,18 @@ function measureInPage({ rules, touch }) {
       if (!shown(el)) continue;
       if (clippedAway(el)) continue;
       if (el.scrollWidth <= el.clientWidth + 1) continue;
-      if (s.textOverflow === 'ellipsis' && s.whiteSpace.startsWith('nowrap')) continue;
+      // An ellipsis line cuts text, which is allowed (D16); a control it cuts is not: a link or button inside it
+      // that reaches past its edge fails (1.23 PR 5).
+      if (s.textOverflow === 'ellipsis' && s.whiteSpace.startsWith('nowrap')) {
+        const edge = el.getBoundingClientRect();
+        const cut = [...el.querySelectorAll(INTERACTIVE)].find((c) => {
+          if (!shown(c) || clippedAway(c)) return false;
+          const r = c.getBoundingClientRect();
+          return r.right > edge.right + 1 || r.left < edge.left - 1;
+        });
+        if (cut) add('R1', el, `cuts off a control: ${describe(cut)}`);
+        continue;
+      }
       // A box that scrolls sideways is allowed only as a labelled, focusable scroll region (R1 (c), D17).
       if (scrollsSideways) add('R1', el, `scrolls sideways outside a [data-layout-scroll] region: ${el.scrollWidth} px in ${el.clientWidth}`);
       else add('R1', el, `cuts off its content: ${el.scrollWidth} px in ${el.clientWidth}`);
@@ -288,9 +299,10 @@ function measureInPage({ rules, touch }) {
       if (!last) continue;
       const b = last.getBoundingClientRect();
       if (b.top >= top - 1 && b.bottom <= bottom + 1) continue;
-      // Out of view: the dialog's own body must scroll it into view (a wrapper that scrolls the whole dialog,
-      // buttons included, does not keep them in view).
-      const scrolls = [d, ...d.querySelectorAll('*')].some((el) => {
+      // Out of view: a body inside the dialog must scroll it into view. Neither a wrapper that scrolls the whole dialog
+      // nor the dialog's own box scrolling keeps the buttons in view: the box's button row is stuck to its bottom edge
+      // (web/src/components/dialog.module.css, 1.23 PR 4), so a row that scrolls away with the box fails here.
+      const scrolls = [...d.querySelectorAll('*')].some((el) => {
         const oy = style(el).overflowY;
         return (oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1 && el.contains(last);
       });

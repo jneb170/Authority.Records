@@ -32,12 +32,18 @@ public static class PicklistAdminMetadata
         PicklistTypes.CaseActivityType => "Case Activity Type",
         PicklistTypes.ProsecutorOffice => "Prosecutor Office",
         PicklistTypes.FilingChecklistItem => "Filing Checklist Item",
+        PicklistTypes.NarrativeKind => "Narrative Kind",
         _ => SplitPascalCase(type)
     };
 
     public static string GetDescription(string type) => type switch
     {
-        PicklistTypes.ArrestType => "Booking and arrest classification options used on arrest records.",
+        PicklistTypes.ArrestType => "How an arrest came about, used on arrest records.",
+        PicklistTypes.BookingFacility => "The jails the agency books people into, used on an arrest's custody record.",
+        PicklistTypes.CustodyReleaseMethod => "How a person left custody, such as on bond, used on an arrest's custody record.",
+        PicklistTypes.JuvenileProcessingOffice =>
+            "The offices and rooms designated for processing a juvenile taken into custody, used on a juvenile's arrest.",
+        PicklistTypes.JuvenileFacility => "The juvenile detention and intake facilities the agency takes juveniles to, a jail approved to hold juveniles among them, used on a juvenile's arrest.",
         PicklistTypes.Court => "Court destinations and filing options used on citations.",
         PicklistTypes.Race => "Master Name Index descriptors for race and ethnicity reporting.",
         PicklistTypes.Sex => "Master Name Index descriptors for sex and gender entry.",
@@ -47,7 +53,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.EyeColor => "Master Name Index descriptors for physical description entry.",
         PicklistTypes.Direction => "Pre- and post-direction values for address formatting.",
         PicklistTypes.StreetType => "Street suffix values such as St, Ave, Blvd, and Rd.",
-        PicklistTypes.Country => "Country values used on address records and location entry.",
+        PicklistTypes.Country => "Countries, used on addresses and for an arrested person who is a foreign national.",
         PicklistTypes.ViolationSourceType => "Citation violation sources such as state statute and local ordinance.",
         PicklistTypes.ViolationGroup => "Primary citation offense groupings used to print the citation form.",
         PicklistTypes.SpeedBand => "Citation speeding ranges used when a speed violation is recorded.",
@@ -72,6 +78,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.ScarMarkTattooLocation => "NCIC scar, mark and tattoo body location codes. Enter from the NCIC Code Manual: NCIC SMT codes combine type and location, so there is no table to load.",
         PicklistTypes.PremiseType => "NIBRS location type codes (data element 9).",
         PicklistTypes.CoordinateSource => "Where a location's coordinates came from: geocoder, GPS or a manual pin.",
+        PicklistTypes.PremiseHazard => "Kinds of hazard note on a place: officer safety, weapons history, dog, hazardous materials, medical, access or gate code. A place's notes are listed in this order.",
         PicklistTypes.VehicleColor => "NCIC vehicle color codes (VCO).",
         PicklistTypes.VehicleMake => "NCIC vehicle make codes (VMA). Load them from the NCIC code table on the list's page.",
         PicklistTypes.VehicleStyle => "NCIC vehicle style codes (VST). Load them from the NCIC code table on the list's page.",
@@ -89,6 +96,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.CaseActivityType => "Kinds of logged case work and tasks: victim contact, canvass, lab submission and so on.",
         PicklistTypes.ProsecutorOffice => "Prosecutor's offices the agency files cases with, such as the county or district attorney.",
         PicklistTypes.FilingChecklistItem => "What a prosecutor's filing packet must include beyond what the RMS generates: probable cause affidavit, lab results, media index and so on.",
+        PicklistTypes.NarrativeKind => "What a narrative is: a report, an arrest narrative, a statement, a follow-up. Shown beside its title and on prints; a narrative keeps the kind it was given after the kind is switched off.",
         PicklistTypes.ProtectionOrderType => "Kinds of protection order the agency records. A Texas agency gets the Texas orders with the law that sets their length; values marked for another state are never offered.",
         PicklistTypes.ProtectionOrderCondition => "What an order forbids or requires. The nine NCIC protection order conditions (PCO 01 to 09) cannot be switched off; any other condition is sent to NCIC as 08 with its text.",
         PicklistTypes.ProtectionOrderRelationship => "The restrained person's relationship to a protected person, as the order or the state system records it.",
@@ -101,7 +109,13 @@ public static class PicklistAdminMetadata
         PicklistTypes.EvidencePackaging => "How an item of evidence is packaged when it is submitted: bags, envelopes, boxes, tamper-evident bags.",
         PicklistTypes.EvidenceExternalParty => "Outside parties evidence is handed to: crime laboratories, courts, prosecutors, other agencies.",
         PicklistTypes.EvidenceCheckoutPurpose => "Why an item of evidence is checked out of storage: laboratory analysis, court, an interview.",
+        PicklistTypes.EvidenceDestructionMethod => "How evidence is destroyed once its disposal is approved: incineration, shredding, smelting, chemical destruction.",
+        PicklistTypes.DigitalEvidenceSystem => "Systems that hold recordings and photographs an incident names by their id: body-worn camera, in-car video, interview room, phone extraction. The DigitalEvidenceLinkTemplates setting gives each its address, so the id becomes a link.",
+        PicklistTypes.DigitalEvidenceCategory => "What a recording named on an incident shows: an arrest, a traffic stop, use of force, an interview. Match your camera system's own categories where you can.",
         PicklistTypes.AttachmentType => "What a file attached to a record is: a photograph, a scanned document, a signed statement. Required on every attachment unless the AttachmentTypeRequired setting is off.",
+        PicklistTypes.FieldContactReason => "Why an officer made a field contact: a suspicious person or vehicle, an area check, a violation seen, a community contact.",
+        PicklistTypes.FieldContactPersonRole => "Labels for what a person was to a field contact: the person contacted, a driver, a passenger, a companion. The values are fixed because the rules on a contact read them, and they cannot be switched off; a new value here is not offered.",
+        PicklistTypes.FieldContactAction => "What officers did on a field contact: a frisk, a search, a warning, a citation, an arrest, a referral.",
         _ => "Additional configurable dropdown values used across records."
     };
 
@@ -112,7 +126,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.NameAddressType or PicklistTypes.ScarMarkTattooType or PicklistTypes.ScarMarkTattooLocation
             => "mni",
         PicklistTypes.Direction or PicklistTypes.StreetType or PicklistTypes.Country
-            or PicklistTypes.PremiseType or PicklistTypes.CoordinateSource
+            or PicklistTypes.PremiseType or PicklistTypes.CoordinateSource or PicklistTypes.PremiseHazard
             => "mli",
         PicklistTypes.NameInvolvementRole or PicklistTypes.LocationInvolvementRole
             or PicklistTypes.VehicleInvolvementRole
@@ -125,18 +139,23 @@ public static class PicklistAdminMetadata
             or PicklistTypes.DrugMeasurement or PicklistTypes.GunType or PicklistTypes.GunMake or PicklistTypes.ArticleType
             => "mpi",
         PicklistTypes.EvidenceCategory or PicklistTypes.EvidencePackaging or PicklistTypes.EvidenceExternalParty
-            or PicklistTypes.EvidenceCheckoutPurpose
+            or PicklistTypes.EvidenceCheckoutPurpose or PicklistTypes.EvidenceDestructionMethod
+            or PicklistTypes.DigitalEvidenceSystem or PicklistTypes.DigitalEvidenceCategory
             => "evidence",
-        PicklistTypes.ArrestType or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
+        PicklistTypes.ArrestType or PicklistTypes.BookingFacility or PicklistTypes.CustodyReleaseMethod
+            or PicklistTypes.JuvenileProcessingOffice or PicklistTypes.JuvenileFacility
+            or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
             or PicklistTypes.SpeedBand or PicklistTypes.MovementViolation or PicklistTypes.ParkingViolation
             or PicklistTypes.EnvironmentFactor or PicklistTypes.CollisionConfiguration or PicklistTypes.IncidentSeverity
             or PicklistTypes.AreaType or PicklistTypes.HighwayType
             or PicklistTypes.CaseActivityType
             or PicklistTypes.ProsecutorOffice or PicklistTypes.FilingChecklistItem
+            or PicklistTypes.NarrativeKind
             or PicklistTypes.ProtectionOrderType or PicklistTypes.ProtectionOrderCondition
             or PicklistTypes.ProtectionOrderRelationship or PicklistTypes.ProtectionOrderServiceMethod
             or PicklistTypes.WarrantType or PicklistTypes.WarrantCaution or PicklistTypes.WarrantBondType or PicklistTypes.WarrantAttemptResult
             or PicklistTypes.AttachmentType
+            or PicklistTypes.FieldContactReason or PicklistTypes.FieldContactPersonRole or PicklistTypes.FieldContactAction
             => "records",
         _ => "other"
     };
@@ -161,7 +180,7 @@ public static class PicklistAdminMetadata
         "involvement" => "Roles an index entry can play on a report.",
         "mvi" => "Vehicle descriptors and statuses, using NCIC codes where they exist.",
         "mpi" => "Property, drug and firearm descriptors, using NIBRS and NCIC codes.",
-        "evidence" => "Evidence custody values: categories, packaging, outside parties and check-out purposes.",
+        "evidence" => "Evidence custody values: categories, packaging, outside parties and check-out purposes, and the systems and event types of digital evidence.",
         _ => "Additional dropdown sets that do not fit the main operational buckets yet."
     };
 

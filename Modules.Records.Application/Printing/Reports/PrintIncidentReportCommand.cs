@@ -1,15 +1,22 @@
 using Modules.Records.Application.Incidents;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Evidence.Prints;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
@@ -71,15 +78,32 @@ public sealed class PrintIncidentReportHandler(
     IUserLookupService users,
     IMugshotStorageService storage) : IRequestHandler<PrintIncidentReportCommand, RecordReport>
 {
+    public async Task<RecordReport> Handle(PrintIncidentReportCommand request, CancellationToken cancellationToken)
+    {
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        var body = await new IncidentReportBuilder(sender, db, tenant, currentUser, p).BuildAsync(request, cancellationToken);
+        return await p.FinishAsync(body, request.Recipient, cancellationToken);
+    }
+}
+
+/// <summary>
+/// The incident report's own words, read as the incident page reads them, before anything is logged.
+/// </summary>
+internal sealed class IncidentReportBuilder(
+    ISender sender, IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, ReportPrinter p)
+{
     private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>
     {
         [PrintSections.Persons] = [Permissions.RecordsRead],
         [PrintSections.Property] = [Permissions.PropertyRead],
         [PrintSections.Narratives] = [Permissions.RecordsRead],
+        // Roadmap 1.8, D25: the files' index, read through the list the incident page reads, which needs records.read.
+        [PrintSections.Attachments] = [Permissions.RecordsRead],
         [PrintSections.Case] = [Permissions.CaseRead],
     };
 
-    public async Task<RecordReport> Handle(PrintIncidentReportCommand request, CancellationToken cancellationToken)
+    /// <param name="withEvidence">Whether the property section says which items are in evidence: a court's return package says that it leaves custody out.</param>
+    public async Task<RecordReportBody> BuildAsync(PrintIncidentReportCommand request, CancellationToken cancellationToken, bool withEvidence = true)
     {
         if (!currentUser.HasPermission(Permissions.IncidentRead))
             throw new UnauthorizedAccessException("Printing an incident needs permission to read incidents.");
@@ -91,7 +115,6 @@ public sealed class PrintIncidentReportHandler(
         if (incident is null || incident.IsDeleted)
             throw new InvalidOperationException("Incident record not found.");
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await p.LoadAsync(cancellationToken);
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.IncidentSections, PrintSections.Incident, Needs, notIncluded);
@@ -102,6 +125,9 @@ public sealed class PrintIncidentReportHandler(
         var built = new List<ReportSection>();
         var printed = new List<string>();
         var juvenile = false;
+        var attachedFiles = 0;
+        var filesWithheld = false;
+        IReadOnlyList<AuditSubject> evidenceNamed = [];
         // The conduct date for the juvenile rule: the incident's occurred date in its own zone.
         DateTime? occurredDate = incident.OccurredOn is { } occurredUtc
             ? p.LocalDate(occurredUtc, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId)
@@ -109,10 +135,8 @@ public sealed class PrintIncidentReportHandler(
         var number = string.IsNullOrWhiteSpace(incident.Details.IncidentNum) ? $"#{incident.RecordNumber}" : incident.Details.IncidentNum;
 
         // Front page
-        string? location = null;
-        if (incident.LocationId is { } locationId && p.Can(Permissions.LocationRead)
-            && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
-            location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
+        // A victim's home, where the incident happened there, is withheld with the rest of their address (D26).
+        var location = await p.PlaceCellAsync(sender, incident.LocationId, pseudonyms, cancellationToken);
         // Post-MVP item 1 (the Records Administrator review's L2): who answers for the report, who approved it, and whether it
         // is cleared. Read past the printer's own reach only for what the report itself says.
         var standing = await db.Incidents.AsNoTracking().Where(i => i.Id == incident.Id)
@@ -127,6 +151,9 @@ public sealed class PrintIncidentReportHandler(
             .FirstOrDefaultAsync(cancellationToken);
         var names = await p.NamesAsync(
             standing?.ApprovedByUserId is { } approver ? [incident.CreatedBy, approver] : [incident.CreatedBy], cancellationToken);
+        // A draft the interface engine started (roadmap 1G.0, D17) was entered by nobody.
+        var startedFromCall = incident.CreatedBy == Guid.Empty && await db.InterfaceRecordSources.AsNoTracking()
+            .AnyAsync(s => s.RecordId == incident.Id && s.MadeRecord && s.DraftedForUserId != null, cancellationToken);
         var reportingOfficer = incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting);
         var assisting = incident.Officers.Where(o => o.Role == OfficerOfRecordRoles.Assisting)
             .Select(o => OfficerOfRecord.Describe(o.Name, o.BadgeNumber, o.OtherAgency)).ToList();
@@ -150,15 +177,13 @@ public sealed class PrintIncidentReportHandler(
                 // Post-MVP item 2: the span when an end was entered, and when the agency was told.
                 new("Occurred", p.OccurredSpan(incident)),
                 new("Reported on", p.ReportedOn(incident)),
-                // A victim's home, where the incident happened there, is withheld with the rest of their address (D26).
-                new("Location", pseudonyms.IsVictimAddress(incident.LocationId, location) ? PseudonymSubstitution.WithheldCell
-                    : location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
+                new("Location", location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
                 new("Reporting officer", reportingOfficer is null
                     ? "Not named" : OfficerOfRecord.Describe(reportingOfficer.Name, reportingOfficer.BadgeNumber, reportingOfficer.OtherAgency)),
                 .. assisting.Count > 0 ? [new ReportField("Assisting officers", string.Join("; ", assisting))] : Array.Empty<ReportField>(),
                 .. approval is not null ? [approval] : Array.Empty<ReportField>(),
                 new("Clearance", clearance),
-                new("Entered by", names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
+                new("Entered by", startedFromCall ? "Started automatically from a dispatch call" : names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
                 new("Report created", p.Time(incident.CreatedAtUtc)),
                 new("CFS number", incident.Details.CFSNum),
                 new("Local number", incident.Details.LocalNum),
@@ -170,6 +195,8 @@ public sealed class PrintIncidentReportHandler(
         if (sections.Contains(PrintSections.Persons))
         {
             var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
+            // Somebody protected on another report can live there too, and the copy begins with the name of the place (roadmap 1.12).
+            var address = await p.CopiedAddressesAsync(persons.People.Select(x => ((Guid?)x.NameId, x.Snapshot?.Address)), cancellationToken);
             // In the query's order (by role, then number within the role), as the incident page lists them.
             var rows = persons.People.Select(x =>
             {
@@ -190,7 +217,7 @@ public sealed class PrintIncidentReportHandler(
                         + (isJuvenile ? " (JUVENILE)" : ""),
                     ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race,
                     // A household member's address or phone that is the victim's is withheld too.
-                    pseudonyms.IsVictimAddress(null, s?.Address) ? PseudonymSubstitution.WithheldCell : s?.Address,
+                    address(x.NameId, s?.Address, pseudonyms.AddressCell(null, s?.Address)),
                     s?.Phone is null ? null
                         : pseudonyms.IsVictimPhone(s.Phone) ? PseudonymSubstitution.WithheldCell
                         : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];
@@ -209,10 +236,10 @@ public sealed class PrintIncidentReportHandler(
                 blocks.Add(new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Record"],
                     persons.Arrestees.Select(a =>
                     {
-                        var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null)
+                        var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null) || arresteeFacts.IsRestrictedAsJuvenile(a.RecordId)
                             || Export.ExportContext.WasJuvenile(
                                 [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
-                                [a.Date.Date, occurredDate, arresteeFacts.OccurredOnOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
+                                [a.Date.Date, occurredDate, arresteeFacts.ConductOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         var pseudonym = pseudonyms.NameCell(a.NameId, a.DisplayName, a.DateOfBirth);
                         return (IReadOnlyList<string?>)[
@@ -251,6 +278,15 @@ public sealed class PrintIncidentReportHandler(
             printed.Add(p.Can(Permissions.ChargeRead) ? PrintSections.Offenses : PrintSections.Offenses + ":nibrs");
         }
 
+        // Post-MVP item 7: on a report nobody has answered for, only where it shows signs of family violence, so other reports stay as they were.
+        if (sections.Contains(PrintSections.FamilyViolence)
+            && await sender.Send(new GetFamilyViolenceQuery(incident.Id), cancellationToken) is { } familyViolence
+            && FamilyViolenceLines.Of(familyViolence, (at, zone) => p.WallClock(at, zone)) is { Count: > 0 } familyViolenceBlocks)
+        {
+            built.Add(new ReportSection(PrintSections.FamilyViolence, PrintSections.Label(PrintSections.FamilyViolence), familyViolenceBlocks));
+            printed.Add(PrintSections.FamilyViolence);
+        }
+
         if (sections.Contains(PrintSections.Property))
         {
             // The query the incident page's property section reads, so its rules apply here too: the report's own copy
@@ -261,18 +297,30 @@ public sealed class PrintIncidentReportHandler(
                 notIncluded.Add($"{PrintSections.Label(PrintSections.Property)} (not available)");
             else
             {
+                // A vehicle that leads back to a victim here is printed without its numbers (the owner's ruling of 23 December 2026).
+                var vehicleOf = pseudonyms.IsNothing ? new Dictionary<Guid, Guid?>()
+                    : await VictimVehicles.OfPropertyAsync(db, property.Select(x => x.PropertyItemId).OfType<Guid>().Distinct().ToList(), cancellationToken);
+                bool OfVictim(ReportPropertyDto x) =>
+                    pseudonyms.IsVictimVehicle(x.PropertyItemId is { } id ? vehicleOf.GetValueOrDefault(id) : null, vin: x.SerialNumberAsMarked);
                 // By item number then role, as the incident page lists them; an item stolen then recovered is two rows.
+                var evidence = withEvidence && property.Count > 0 ? await EvidenceAsync(incident.Id, cancellationToken) : Array.Empty<EvidenceItemListItemDto>().ToLookup(e => 0);
+                evidenceNamed = property.Select(x => x.ItemNumber).Distinct().SelectMany(n => evidence[n]).Select(e => e.GetAuditSubject()).ToList();
+                var inEvidence = evidenceNamed.Count > 0;
                 built.Add(new ReportSection(PrintSections.Property, "Property", [
-                    new ReportTable(["Item", "Description", "Role", "Serial number", "Quantity", "Value"],
+                    new ReportTable(["Item", "Description", "Role", "Serial number", "Quantity", "Value", .. inEvidence ? ["Evidence"] : Array.Empty<string>()],
                         property.Select(x => (IReadOnlyList<string?>)[
                             $"{x.ItemNumber}. {ItemTitle(x)}",
                             pseudonyms.Text(Joined(x.Color, x.Description)),
                             (string.IsNullOrWhiteSpace(x.RoleLabel) ? "Role not recorded" : x.RoleLabel)
                                 + (x.InvolvedOn is { } on ? $", {ReportPrinter.Date(on)}" : ""),
-                            SerialText(x),
+                            OfVictim(x) ? PseudonymSubstitution.WithheldCell : SerialText(x),
                             x.Quantity?.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
-                            ValueText(x)]).ToList(),
+                            ValueText(x),
+                            .. inEvidence ? [string.Join("\n", evidence[x.ItemNumber].Select(EvidenceCell))]
+                                : Array.Empty<string?>()]).ToList(),
                         "No property on this report."),
+                    // Said whenever the column is there: an item with no tag beside it may be in evidence and out of the printing person's sight.
+                    .. inEvidence ? [new ReportNote(EvidenceNote)] : Array.Empty<ReportBlock>(),
                 ]));
                 printed.Add(PrintSections.Property);
             }
@@ -289,7 +337,7 @@ public sealed class PrintIncidentReportHandler(
                 narratives.Select(n => n.CreatedBy).Concat(approvals.Values.Select(a => a.By)), cancellationToken);
             // In the narratives' display order, as on the incident page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
-                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
+                $"{Narratives.NarrativeKindChoice.Heading(n.IsSupplement, n.Kind)}: {pseudonyms.Text(n.Title)}",
                 n.IsSupplement
                     ? $"Written by {authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}"
                       + SupplementStanding(n.SupplementReviewStatus, approvals.TryGetValue(n.Id, out var approval)
@@ -298,6 +346,17 @@ public sealed class PrintIncidentReportHandler(
                 pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
             printed.Add(PrintSections.Narratives);
+        }
+
+        if (sections.Contains(PrintSections.Attachments))
+        {
+            // Roadmap 1.8, D25: the incident's own files as an index, each withheld from a printer the pseudonym rule withholds
+            // it from (D12), removed ones left out; never a file itself.
+            var files = await AttachmentIndex.ReadAsync(sender, db, tenant.GetAgencyId(), AttachmentOwnerTypes.Incident, incident.Id, cancellationToken);
+            built.Add(AttachmentPrintSection.Build(files, p, pseudonyms));
+            attachedFiles = files.Count;
+            filesWithheld = files.Any(f => f.Withheld);
+            printed.Add(PrintSections.Attachments);
         }
 
         if (sections.Contains(PrintSections.Links))
@@ -312,10 +371,10 @@ public sealed class PrintIncidentReportHandler(
                     arrests.Select(a =>
                     {
                         // The exports' rule: either known date of birth, at the arrest, this incident or the arrest's
-                        // own primary incident (which may be another, earlier one).
-                        var isJuvenile = Export.ExportContext.WasJuvenile(
+                        // own primary incident (which may be another, earlier one); or restricted as a juvenile's.
+                        var isJuvenile = facts.IsRestrictedAsJuvenile(a.Id) || Export.ExportContext.WasJuvenile(
                             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
-                            [a.ArrestedAt.Date, occurredDate, facts.OccurredOnOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
+                            [a.ArrestedAt.Date, occurredDate, facts.ConductOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
                             (pseudonyms.NameCell(a.NameId, ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName), a.AtTimeOfName?.DateOfBirth ?? facts.BirthOf(a.NameId))
@@ -324,7 +383,7 @@ public sealed class PrintIncidentReportHandler(
                     }).ToList(), "No arrests linked."));
             }
             else
-                notIncluded.Add("Arrests (no permission)");
+                notIncluded.Add(ArrestsNotIncluded);
 
             if (p.Can(Permissions.CitationRead))
             {
@@ -344,7 +403,7 @@ public sealed class PrintIncidentReportHandler(
                     }).ToList(), "No citations linked."));
             }
             else
-                notIncluded.Add("Citations (no permission)");
+                notIncluded.Add(CitationsNotIncluded);
 
             if (blocks.Count > 0)
             {
@@ -375,18 +434,58 @@ public sealed class PrintIncidentReportHandler(
 
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
             built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
-        var reservation = await p.LogAsync(RecordOutputs.IncidentReport, "Incident", incident.Id, incident.RecordNumber,
-            printed, request.Recipient, cancellationToken);
-        var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);
-
-        return new RecordReport(header, "Incident report", $"Incident {number}",
+        return new RecordReportBody(RecordOutputs.IncidentReport, "Incident", incident.Id, incident.RecordNumber, "Incident report", $"Incident {number}",
             incident.IsVoided ? "VOID"
                 : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT"
                 : incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned
                     or ReviewStatuses.Reopened or ReviewStatuses.Amended ? "NOT APPROVED"
                 : null,
-            built, notIncluded);
+            built, printed, notIncluded, juvenile, attachedFiles, FilesWithheld: filesWithheld, AlsoNames: evidenceNamed);
     }
+
+    /// <summary>What the property section says beside the evidence tags (roadmap 1.11).</summary>
+    internal const string EvidenceNote = "Evidence: the tag, and where it stood when this was printed, of each item taken into evidence on this report that the printing person may see.";
+
+    /// <summary>
+    /// An item's tag and where it stands: one whose destruction still waits for its witness is not said to be in storage, nor one given back to its
+    /// owner to be disposed of, as the evidence screens would say it to those who know the word.
+    /// </summary>
+    private static string EvidenceCell(EvidenceItemListItemDto item) => EvidencePaper.OrReportedMissing($"{item.TagNumber}, " + item switch
+    {
+        { Status: EvidenceStatus.InStorage, DisposedKind: not null } => $"recorded as destroyed, {EvidencePaper.NotConfirmedYet}",
+        { Status: EvidenceStatus.Disposed } => "no longer in custody",
+        // None is told by its tag alone here: the list leaves those out where it is asked for a report's.
+        _ => EvidencePaper.StatusWord(item.Status!.Value).ToLowerInvariant(),
+    }, item.PendingMissingEventId is not null);
+
+    /// <summary>
+    /// The evidence taken in on the incident that the printer may see, by the item's number on the report (roadmap 1.11), as the incident page's
+    /// property section shows it: through the evidence list, so its permission, scope and agency apply. None without <c>evidence.read</c>, and the
+    /// print then says nothing of evidence: it is another module's.
+    /// </summary>
+    private async Task<ILookup<int, EvidenceItemListItemDto>> EvidenceAsync(Guid incidentId, CancellationToken cancellationToken)
+    {
+        var items = new List<EvidenceItemListItemDto>();
+        if (p.Can(Permissions.EvidenceRead))
+        {
+            PagedResult<EvidenceItemListItemDto> page;
+            var number = 1;
+            do
+            {
+                page = await sender.Send(new GetEvidenceItemsPageQuery(OwnerType: InvolvementOwnerTypes.Incident, OwnerId: incidentId,
+                    SortField: EvidenceListSortFields.Tag, SortDescending: false, PageNumber: number, PageSize: ListPaging.MaxPageSize), cancellationToken);
+                items.AddRange(page.Items);
+            }
+            while (number++ < page.TotalPages);
+        }
+        return items.Where(i => i.ReportItemNumber is not null).ToLookup(i => i.ReportItemNumber!.Value);
+    }
+
+    /// <summary>Named as left out for a printer who cannot read arrests, whether or not any is linked.</summary>
+    internal const string ArrestsNotIncluded = "Arrests (no permission)";
+
+    /// <summary>Named as left out for a printer who cannot read citations, whether or not any is linked.</summary>
+    internal const string CitationsNotIncluded = "Citations (no permission)";
 
     /// <summary>Who approved each approved supplement among <paramref name="narratives"/>, and when, from its link (1.1 PR 6).</summary>
     private async Task<IReadOnlyDictionary<Guid, (Guid By, DateTime At)>> SupplementApprovalsAsync(
@@ -455,7 +554,7 @@ public sealed class PrintIncidentReportHandler(
 
     private static string OrHash(string? number, long recordNumber) => string.IsNullOrWhiteSpace(number) ? $"#{recordNumber}" : number;
 
-    private static string? AgeText(ReportPersonDto x) =>
+    internal static string? AgeText(ReportPersonDto x) =>
         x.AgeAtTime is { } age ? age.ToString(System.Globalization.CultureInfo.InvariantCulture)
         : x.EstimatedAgeLow is { } low
             ? x.EstimatedAgeHigh is { } high && high != low ? $"{low}-{high} (est.)" : $"{low} (est.)"
@@ -477,8 +576,11 @@ public sealed class PrintIncidentReportHandler(
         if (await LiveIncidentLinks.Arrests(db).AnyAsync(l => l.IncidentId == incidentId && l.ReportAsArrestee, cancellationToken))
             return "Cleared by arrest";
         // An arrest a restriction hides from the printer (roadmap 1.3) may clear it: the print says neither that it is
-        // cleared nor that it is not, as CloseIncidentHandler words its refusal.
-        var arrestee = db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == incidentId && l.ReportAsArrestee).Select(l => l.ArrestId);
+        // cleared nor that it is not, as CloseIncidentHandler words its refusal. A sealed one is not one of them (3.3 D25): to
+        // whoever may not open it, it does not exist, so the report is printed as one that no arrest clears.
+        var sealedRecords = SealedRecords.Ids(db);
+        var arrestee = db.IncidentArrestLinks.AsNoTracking()
+            .Where(l => l.IncidentId == incidentId && l.ReportAsArrestee && !sealedRecords.Contains(l.ArrestId)).Select(l => l.ArrestId);
         return await db.Arrests.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.Visibility]).AsNoTracking()
                 .AnyAsync(a => arrestee.Contains(a.Id), cancellationToken)
             ? "Not shown"

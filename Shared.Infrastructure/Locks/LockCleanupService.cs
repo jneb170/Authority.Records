@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Persistence;
@@ -11,16 +11,13 @@ namespace Shared.Infrastructure.Locks;
 public sealed class LockCleanupService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly LockCleanupOptions _options;
     private readonly ILogger<LockCleanupService> _logger;
 
     public LockCleanupService(
         IServiceScopeFactory scopeFactory,
-        IOptions<LockCleanupOptions> options,
         ILogger<LockCleanupService> logger)
     {
         _scopeFactory = scopeFactory;
-        _options = options.Value;
         _logger = logger;
     }
 
@@ -30,25 +27,20 @@ public sealed class LockCleanupService
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTime.UtcNow;
 
-        // The lock timeout is configured per agency (ConfigurationKeys.LockTimeoutSeconds),
-        // so there is no single global cutoff. Load every agency's configured timeout, then
-        // collect all currently-held locks and decide expiry per record against its own
-        // agency's timeout. Agencies without a setting fall back to _options.LockTimeout
-        // (whose default mirrors ConfigurationKeys.DefaultLockTimeoutSeconds).
-        var timeouts = await LoadAgencyTimeoutsAsync(db, ct);
-        TimeSpan TimeoutFor(Guid agencyId) =>
-            timeouts.TryGetValue(agencyId, out var t) ? t : _options.LockTimeout;
+        // The lock timeout is configured per agency, so there is no single global cutoff: collect all
+        // currently-held locks and decide expiry per record against its own agency's timeout, resolved
+        // exactly as the lock's holder resolves it (LockTimeoutResolver), the default included. No
+        // tenant here, so every jurisdiction's agencies are read.
+        var settings = await AgencySettings.ReadEveryAgencyAsync(
+            db, [ConfigurationKeys.LockTimeoutSeconds, ConfigurationKeys.NarrativeLockTimeoutSeconds], anyJurisdiction: true, ct);
+        bool HasExpired(ExpiredLockRecord r, string timeoutKey) =>
+            r.LockedAtUtc.AddSeconds(settings.For(r.AgencyId).EffectiveInt(timeoutKey)) <= now;
 
-        bool IsExpired(ExpiredLockRecord r) => r.LockedAtUtc.Add(TimeoutFor(r.AgencyId)) <= now;
+        bool IsExpired(ExpiredLockRecord r) => HasExpired(r, ConfigurationKeys.LockTimeoutSeconds);
 
-        // Narratives use their own, much longer per-agency timeout (NarrativeLockTimeoutSeconds,
-        // default 4h) so a long-form composer isn't swept out mid-write.
-        var narrativeTimeouts = await LoadNarrativeTimeoutsAsync(db, ct);
-        var narrativeDefault = TimeSpan.FromSeconds(ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds);
-        TimeSpan NarrativeTimeoutFor(Guid agencyId) =>
-            narrativeTimeouts.TryGetValue(agencyId, out var t) ? t : narrativeDefault;
-        bool IsNarrativeExpired(ExpiredLockRecord r) =>
-            r.LockedAtUtc.Add(NarrativeTimeoutFor(r.AgencyId)) <= now;
+        // Narratives use their own, much longer per-agency timeout (default 4h) so a long-form
+        // composer isn't swept out mid-write.
+        bool IsNarrativeExpired(ExpiredLockRecord r) => HasExpired(r, ConfigurationKeys.NarrativeLockTimeoutSeconds);
 
         // Collect held locks (with audit data), then filter to the expired ones in memory.
         var expiredNames = (await CollectHeldNameLocksAsync(db, ct)).Where(IsExpired).ToList();
@@ -61,10 +53,11 @@ public sealed class LockCleanupService
         var expiredVehicles = (await CollectHeldVehicleLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredProtectionOrders = (await CollectHeldProtectionOrderLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredWarrants = (await CollectHeldWarrantLocksAsync(db, ct)).Where(IsExpired).ToList();
+        var expiredFieldContacts = (await CollectHeldFieldContactLocksAsync(db, ct)).Where(IsExpired).ToList();
 
         var total = expiredNames.Count + expiredIncidents.Count + expiredArrests.Count
             + expiredCitations.Count + expiredLocations.Count + expiredNarratives.Count + expiredPropertyItems.Count
-            + expiredVehicles.Count + expiredProtectionOrders.Count + expiredWarrants.Count;
+            + expiredVehicles.Count + expiredProtectionOrders.Count + expiredWarrants.Count + expiredFieldContacts.Count;
         if (total == 0)
             return;
 
@@ -79,6 +72,7 @@ public sealed class LockCleanupService
         await ReleaseEntityLocksAsync(db, expiredVehicles.Select(x => x.Id).ToList(), "Vehicles", ct);
         await ReleaseEntityLocksAsync(db, expiredProtectionOrders.Select(x => x.Id).ToList(), "ProtectionOrders", ct);
         await ReleaseEntityLocksAsync(db, expiredWarrants.Select(x => x.Id).ToList(), "Warrants", ct);
+        await ReleaseEntityLocksAsync(db, expiredFieldContacts.Select(x => x.Id).ToList(), "FieldContacts", ct);
         await ReleaseReadModelLocksAsync(
             db,
             expiredNames.Select(x => x.Id).ToList(),
@@ -114,6 +108,15 @@ public sealed class LockCleanupService
                     .SetProperty(r => r.IsLocked, false)
                     .SetProperty(r => r.LockedByUserId, (Guid?)null), ct);
 
+        var fieldContactIds = expiredFieldContacts.Select(x => x.Id).ToList();
+        if (fieldContactIds.Count > 0)
+            await db.FieldContactReadModels
+                .IgnoreQueryFilters()
+                .Where(r => fieldContactIds.Contains(r.Id))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.IsLocked, false)
+                    .SetProperty(r => r.LockedByUserId, (Guid?)null), ct);
+
         // Write one audit entry per released lock.
         var auditEntries = BuildAuditEntries(expiredNames, "Name", now)
             .Concat(BuildAuditEntries(expiredIncidents, "Incident", now))
@@ -124,52 +127,16 @@ public sealed class LockCleanupService
             .Concat(BuildAuditEntries(expiredPropertyItems, "PropertyItem", now))
             .Concat(BuildAuditEntries(expiredVehicles, "Vehicle", now))
             .Concat(BuildAuditEntries(expiredProtectionOrders, "ProtectionOrder", now))
-            .Concat(BuildAuditEntries(expiredWarrants, "Warrant", now));
+            .Concat(BuildAuditEntries(expiredWarrants, "Warrant", now))
+            .Concat(BuildAuditEntries(expiredFieldContacts, "FieldContact", now));
 
         db.AuditLogReadModels.AddRange(auditEntries);
         await db.SaveChangesAsync(ct);
 
         _logger.LogInformation(
-            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s), {Vehicles} vehicle(s), {ProtectionOrders} protection order(s), {Warrants} warrant(s).",
+            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s), {Vehicles} vehicle(s), {ProtectionOrders} protection order(s), {Warrants} warrant(s), {FieldContacts} field contact(s).",
             total, expiredNames.Count, expiredIncidents.Count, expiredArrests.Count, expiredCitations.Count, expiredLocations.Count, expiredNarratives.Count, expiredPropertyItems.Count,
-            expiredVehicles.Count, expiredProtectionOrders.Count, expiredWarrants.Count);
-    }
-
-    // -----------------------------------------------------------------------
-    // Per-agency timeout map. Read across all tenants (IgnoreQueryFilters, no
-    // HTTP context here), excluding soft-deleted config rows so a deleted
-    // setting reverts the agency to the default rather than a stale value.
-    // -----------------------------------------------------------------------
-
-    private static async Task<Dictionary<Guid, TimeSpan>> LoadAgencyTimeoutsAsync(
-        AppDbContext db, CancellationToken ct)
-    {
-        var rows = await db.AgencyConfigurations
-            .IgnoreQueryFilters()
-            .Where(c => c.Key == ConfigurationKeys.LockTimeoutSeconds && !c.IsDeleted)
-            .Select(c => new { c.AgencyId, c.Value })
-            .ToListAsync(ct);
-
-        var map = new Dictionary<Guid, TimeSpan>();
-        foreach (var row in rows)
-            map[row.AgencyId] = LockTimeout.FromConfigValue(row.Value);
-        return map;
-    }
-
-    private static async Task<Dictionary<Guid, TimeSpan>> LoadNarrativeTimeoutsAsync(
-        AppDbContext db, CancellationToken ct)
-    {
-        var rows = await db.AgencyConfigurations
-            .IgnoreQueryFilters()
-            .Where(c => c.Key == ConfigurationKeys.NarrativeLockTimeoutSeconds && !c.IsDeleted)
-            .Select(c => new { c.AgencyId, c.Value })
-            .ToListAsync(ct);
-
-        var map = new Dictionary<Guid, TimeSpan>();
-        foreach (var row in rows)
-            if (int.TryParse(row.Value, out var seconds) && seconds > 0)
-                map[row.AgencyId] = TimeSpan.FromSeconds(seconds);
-        return map;
+            expiredVehicles.Count, expiredProtectionOrders.Count, expiredWarrants.Count, expiredFieldContacts.Count);
     }
 
     // -----------------------------------------------------------------------
@@ -231,10 +198,18 @@ public sealed class LockCleanupService
             .Select(w => new ExpiredLockRecord(w.Id, w.AgencyId, w.JurisdictionId, w.LockedByUserId!.Value, w.LockedAtUtc!.Value, w.Version))
             .ToListAsync(ct);
 
+    private static async Task<List<ExpiredLockRecord>> CollectHeldFieldContactLocksAsync(
+        AppDbContext db, CancellationToken ct) =>
+        await db.FieldContacts
+            .IgnoreQueryFilters()
+            .Where(c => c.LockedAtUtc != null)
+            .Select(c => new ExpiredLockRecord(c.Id, c.AgencyId, c.JurisdictionId, c.LockedByUserId!.Value, c.LockedAtUtc!.Value, c.Version))
+            .ToListAsync(ct);
+
     // Location is the shared Master Location Index — jurisdiction-scoped, with no permanent AgencyId.
     // The lock owner's agency is captured on the lock (LockedByAgencyId) so its configured timeout
-    // governs expiry. A null (e.g. a lock taken before this column existed) maps to Guid.Empty, which
-    // is absent from the timeout map and therefore falls back to the system default.
+    // governs expiry. A null (e.g. a lock taken before this column existed) maps to Guid.Empty, no
+    // agency's id, and so has the default timeout.
     private static async Task<List<ExpiredLockRecord>> CollectHeldLocationLocksAsync(
         AppDbContext db, CancellationToken ct) =>
         await db.Locations
@@ -351,6 +326,13 @@ public sealed class LockCleanupService
                         .SetProperty(w => w.LockedByUserId, (Guid?)null)
                         .SetProperty(w => w.LockedAtUtc, (DateTime?)null), ct);
                 break;
+            case "FieldContacts":
+                await db.FieldContacts.IgnoreQueryFilters()
+                    .Where(c => ids.Contains(c.Id))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(c => c.LockedByUserId, (Guid?)null)
+                        .SetProperty(c => c.LockedAtUtc, (DateTime?)null), ct);
+                break;
             case "ProtectionOrders":
                 await db.ProtectionOrders.IgnoreQueryFilters()
                     .Where(o => ids.Contains(o.Id))
@@ -432,11 +414,11 @@ public sealed class LockCleanupService
                 expiredAtUtc,
                 r.LockedByUserId,
                 r.LockedAtUtc,
-                // Incidents, arrests, citations, protection orders and warrants are agency-owned (a warrant's row must
+                // Incidents, arrests, citations, protection orders, warrants and field contacts are agency-owned (a warrant's row must
                 // never reach another agency's log, 1.16 D1); name, location and property locks are on the shared
                 // master index, so their rows stay jurisdiction-wide (#118), except a property item that cannot be
                 // told apart, which is its agency's (1.10, D6).
-                agencyId: aggregateType is "Incident" or "Arrest" or "Citation" or "ProtectionOrder" or "Warrant" ? r.AgencyId : r.AuditAgencyId));
+                agencyId: aggregateType is "Incident" or "Arrest" or "Citation" or "ProtectionOrder" or "Warrant" or "FieldContact" ? r.AgencyId : r.AuditAgencyId));
 
     // -----------------------------------------------------------------------
     // Internal projection for query results

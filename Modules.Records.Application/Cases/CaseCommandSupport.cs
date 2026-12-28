@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Officers;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 
 using Modules.Records.Application.Common.Scopes;
+using Modules.Records.Application.Configurations.Settings;
 
 namespace Modules.Records.Application.Cases;
 
@@ -53,7 +55,7 @@ internal static class CaseCommandSupport
     {
         if (!await directory.CanHoldCasesAsync(userId, agencyId, cancellationToken))
             throw new InvalidOperationException(
-                "That user can't hold cases. Choose an active investigator, officer or supervisor in this agency.");
+                "That user can't hold cases. Choose somebody active in this agency whose role can work cases.");
     }
 
     public static async Task EnsureUnitAsync(
@@ -72,17 +74,8 @@ internal static class CaseCommandSupport
     }
 
     /// <summary>The agency's <see cref="ConfigurationKeys.CaseIntakeMode"/>, or the default when unset or unknown.</summary>
-    public static async Task<string> GetIntakeModeAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
-    {
-        var value = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CaseIntakeMode)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        value = value?.Trim();
-        return value is not null && CaseIntakeModes.All.Contains(value) ? value : CaseIntakeModes.Default;
-    }
+    public static async Task<string> GetIntakeModeAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).Effective(ConfigurationKeys.CaseIntakeMode)!;
 
     /// <summary>The agency's <see cref="ConfigurationKeys.CaseStalledAfterDays"/> (1 to 365), or the default.</summary>
     public static async Task<int> GetStalledAfterDaysAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
@@ -95,24 +88,13 @@ internal static class CaseCommandSupport
     public static async Task<CaseClock> GetClockAsync(
         IApplicationDbContext db, Guid agencyId, DateTime nowUtc, CancellationToken cancellationToken)
     {
-        string[] keys = [ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CaseSupplementIntervalDays, ConfigurationKeys.TimeZoneId, ConfigurationKeys.CaseFilingInCustodyDays];
-        var values = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
-
-        var stalled = int.TryParse(Value(ConfigurationKeys.CaseStalledAfterDays), out var s) && s is >= 1 and <= 365
-            ? s
-            : ConfigurationKeys.DefaultCaseStalledAfterDays;
-        var supplement = int.TryParse(Value(ConfigurationKeys.CaseSupplementIntervalDays), out var d) && d is >= 0 and <= 365
-            ? d
-            : ConfigurationKeys.DefaultCaseSupplementIntervalDays;
-
-        var custody = int.TryParse(Value(ConfigurationKeys.CaseFilingInCustodyDays), out var c) && c is >= 0 and <= 30 ? c : ConfigurationKeys.DefaultCaseFilingInCustodyDays;
-
-        return new CaseClock(nowUtc, AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)), stalled, supplement, custody);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return new CaseClock(
+            nowUtc,
+            AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
+            settings.EffectiveInt(ConfigurationKeys.CaseStalledAfterDays),
+            settings.EffectiveInt(ConfigurationKeys.CaseSupplementIntervalDays),
+            settings.EffectiveInt(ConfigurationKeys.CaseFilingInCustodyDays));
     }
 
     /// <summary>
@@ -193,11 +175,7 @@ internal static class CaseCommandSupport
         if (caseRecord.PrimaryInvestigatorUserId == userId || await SupervisesAsync(db, currentUser, caseRecord, cancellationToken))
             return;
 
-        var reportedBy = await db.Incidents.AsNoTracking()
-            .Where(i => i.Id == caseRecord.IncidentId)
-            .Select(i => (Guid?)i.CreatedBy)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (reportedBy == userId)
+        if (userId != Guid.Empty && await ReportWriters.OfAsync(db, caseRecord.IncidentId, cancellationToken) == userId)
             return;
 
         throw new UnauthorizedAccessException(
@@ -208,16 +186,10 @@ internal static class CaseCommandSupport
     public static async Task<CaseScreeningSettings> GetScreeningSettingsAsync(
         IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        string[] keys = [ConfigurationKeys.CaseSolvabilityWeights, ConfigurationKeys.CaseSolvabilityThreshold];
-        var values = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
-
-        var threshold = int.TryParse(Value(ConfigurationKeys.CaseSolvabilityThreshold), out var t) && t is >= 0 and <= 1000 ? t : ConfigurationKeys.DefaultCaseSolvabilityThreshold;
-        return new CaseScreeningSettings(SolvabilityWeights.FromConfigValue(Value(ConfigurationKeys.CaseSolvabilityWeights)), threshold);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return new CaseScreeningSettings(
+            SolvabilityWeights.FromConfigValue(settings.Effective(ConfigurationKeys.CaseSolvabilityWeights)),
+            settings.EffectiveInt(ConfigurationKeys.CaseSolvabilityThreshold));
     }
 
     /// <summary>
@@ -226,12 +198,8 @@ internal static class CaseCommandSupport
     /// </summary>
     public static async Task<bool> AllowsSelfApprovalAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        var value = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CaseClosureApproval)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        return !Roles.SeparationRules.IsOn(Roles.SeparationRules.ClosureRequesterApprover, value);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return !Roles.SeparationRules.IsOn(Roles.SeparationRules.ClosureRequesterApprover, settings);
     }
 
     /// <summary>

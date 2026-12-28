@@ -1,36 +1,67 @@
 import { createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
 
 /**
  * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
  * screen's "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
+ * A supervisor unless `role` says otherwise.
  */
-export async function signInAsVisitor(page: Page) {
+export async function signInAsVisitor(page: Page, role?: 'Patrol officer' | 'Records clerk') {
   await page.goto('/app/sign-in');
+  // The name beside the radio button, as a user would press it.
+  if (role) await page.getByRole('radiogroup', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await page.goto('/app/incidents');
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
 }
 
+/** Opens the menu's Administration group, which starts folded: until then its links are not on the page. */
+export async function openAdministration(page: Page) {
+  const heading = page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: /^Administration/ });
+  await heading.click();
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** The two reads of the home page's numbers (features/home/numbers.ts). */
+const homeNumberReads = /\/api\/v1\/(analytics\/summary|reports\/standard\/offenses-by-period-and-area\/run)(\?|$)/;
+
 /**
  * Fails the test on any console error, uncaught exception or CSP violation, except the 401 the browser logs for the
- * first /auth/me before anyone has signed in, the 404 of an incident with no case (the incident screen's case card), and the refusals a test provokes on purpose (`expectedStatuses`, such as
- * 409 for a lock someone else holds), which the browser also logs as console errors.
+ * first /auth/me before anyone has signed in, the 404 of an incident with no case (the incident screen's case card), the 503 of the
+ * home page's numbers while a new database's report figures are first built, and the refusals a test provokes on purpose (`expectedStatuses`, such as
+ * 409 for a lock someone else holds), which the browser also logs as console errors. `cutsConnection`: the test takes the
+ * browser offline, and the requests that fails are logged too.
  */
-export function watchForErrors(page: Page, expectedStatuses: number[] = []): () => void {
+export function watchForErrors(
+  page: Page,
+  expectedStatuses: number[] = [],
+  { cutsConnection = false } = {},
+): () => void {
   const errors: string[] = [];
   const expected = [401, ...expectedStatuses];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
+    if (cutsConnection && m.text().includes('ERR_INTERNET_DISCONNECTED')) return;
     if (expected.some((status) => m.text().includes(`status of ${status}`))) return;
     // An incident without a case: the API's documented answer to the case card's read (404), which the browser logs.
     if (m.text().includes('status of 404') && /\/incidents\/by-number\/\d+\/case$/.test(m.location().url)) return;
+    // The home page's numbers until the agency's report figures are first built, on a new database: the API's documented
+    // answer (503 report-facts-building), which the page words as "being prepared" and the browser logs. The console gives
+    // no code, so the answer itself is read below.
+    if (m.text().includes('status of 503') && homeNumberReads.test(m.location().url)) return;
     errors.push(`console: ${m.text()}`);
+  });
+  page.on('response', async (r) => {
+    if (r.status() !== 503 || !homeNumberReads.test(r.url()) || expected.includes(503)) return;
+    // Null when the page was left before the body could be read, which says nothing either way.
+    const body = await r.text().catch(() => null);
+    if (body !== null && !body.includes('"report-facts-building"'))
+      errors.push(`503 from ${r.url()}: ${body.slice(0, 200)}`);
   });
   void page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (e) =>
@@ -53,6 +84,29 @@ export async function openFreeIncident(page: Page, which = 0) {
     .nth(which)
     .click();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+}
+
+/**
+ * A part of the incident on screen, by its heading. One that holds nothing is folded into "Not on this report" (roadmap
+ * 4.13), so it is gone to from the Sections menu, which opens it; one that is there already just takes the focus.
+ */
+export async function openPart(page: Page, name: string): Promise<Locator> {
+  await page.getByRole('button', { name: 'Sections' }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+  await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeFocused();
+  return page.getByRole('region', { name, exact: true });
+}
+
+/**
+ * Opens a person, an item or a vehicle of a report that is being read: each is a short row there, which opens in place to
+ * the rest and to what may be done (roadmap 4.13), and so does the state report (region "NIBRS"), which is one line. What
+ * is open already, and a card of a report being edited, is left as it is.
+ */
+export async function openRow(row: Locator) {
+  await expect(row).toBeVisible();
+  const open = row.getByRole('button', { name: /^Open / });
+  if ((await open.count()) > 0) await open.click();
+  await expect(open).toHaveCount(0);
 }
 
 /**
@@ -90,35 +144,90 @@ const keyFileOf = (email: string) =>
     `${email.replace(/[^a-z0-9.-]/gi, '_')}-totp-key.txt`,
   );
 
-/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it, at `at` (now by default). */
-function totp(base32: string, at = Date.now()): string {
+/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it, for one 30-second step. */
+function totp(base32: string, step: number): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
   for (const c of base32.replace(/[\s=-]/g, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
+  counter.writeBigUInt64BE(BigInt(step));
   const h = createHmac('sha1', key).update(counter).digest();
   const o = (h[h.length - 1] ?? 0) & 0xf;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 
-/** The local administrator's two-step code at `at` (now by default), once `signInAsAdmin` has enrolled it. */
-export function adminTwoStepCode(at = Date.now()): string {
-  return totp(readFileSync(adminKeyFile, 'utf8').trim(), at);
+/**
+ * A two-step code of the key in `keyFile` that was not given before: the server accepts each code once (roadmap 1.5 PR 5a).
+ * The last step given is kept beside the key, where a11y.js keeps it too. The server takes the step ahead as well as the
+ * current one, so a second sign-in within half a minute does not wait; a third waits for the clock, and the test's time
+ * limit grows by as much.
+ */
+async function nextTwoStepCode(keyFile: string): Promise<string> {
+  const stepMs = 30_000;
+  const lastStepFile = `${keyFile}.last-step`;
+  const last = existsSync(lastStepFile) ? Number(readFileSync(lastStepFile, 'utf8')) : 0;
+  const step = Math.max(Math.floor(Date.now() / stepMs), last + 1);
+  const wait = (step - 1) * stepMs - Date.now();
+  if (wait > 0) {
+    test.setTimeout(test.info().timeout + wait + 250);
+    await new Promise((resolve) => setTimeout(resolve, wait + 250));
+  }
+  writeFileSync(lastStepFile, String(step));
+  return totp(readFileSync(keyFile, 'utf8').trim(), step);
+}
+
+/** A two-step code of the local administrator's that was not used yet, once `signInAsAdmin` has enrolled it. */
+export function adminTwoStepCode(): Promise<string> {
+  return nextTwoStepCode(adminKeyFile);
+}
+
+// The administrator's last sign-in, for the tests after it. Many tests sign the administrator in, and each code works once,
+// so a sign-in for every test would wait up to half a minute for its code. Kept for five minutes only, so a page still
+// meets a session as fresh as a test expects.
+const adminSessionFile = join(process.env.DEMO_WORK_DIR ?? '/tmp/authority-demo', 'e2e', 'admin-session.json');
+const adminSessionMs = 5 * 60_000;
+
+/** The administrator's next sign-in is a new one, for a test that leaves the session's times other than a sign-in does. */
+export function forgetAdminSession() {
+  rmSync(adminSessionFile, { force: true });
+}
+
+/** Carries on the administrator's last sign-in in this browser, on the page a sign-in lands on; false when it can't. */
+async function resumeAdminSession(page: Page): Promise<boolean> {
+  if (!existsSync(adminSessionFile)) return false;
+  const saved = JSON.parse(readFileSync(adminSessionFile, 'utf8')) as {
+    signedInAt: number;
+    cookies: Awaited<ReturnType<BrowserContext['cookies']>>;
+  };
+  if (Date.now() - saved.signedInAt > adminSessionMs) return false;
+  await page.context().addCookies(saved.cookies);
+  // A test may have signed it out or moved the server's clock, and a fresh database knows nothing of it.
+  const session = await page.request.get('/api/v1/auth/session');
+  if (session.ok() && ((await session.json()) as { state: string }).state === 'active') {
+    await page.goto('/');
+    await expect(page).not.toHaveURL(/\/account\//i);
+    return true;
+  }
+  await page.context().clearCookies();
+  return false;
 }
 
 /**
  * Signs in as the local demo's administrator (admin@demo.authorityrecords.dev, DEMO_ADMIN_PASSWORD) on the Razor
- * sign-in page, through the two-step sign-in: enrolling it on a fresh database, as the accessibility crawl does.
+ * sign-in page, through the two-step sign-in: enrolling it on a fresh database, as the accessibility crawl does. Within
+ * five minutes of the last one, that session is carried on instead.
  */
 export async function signInAsAdmin(page: Page) {
+  if (await resumeAdminSession(page)) return;
   await signInWithPassword(
     page,
     'admin@demo.authorityrecords.dev',
     process.env.DEMO_ADMIN_PASSWORD ?? 'Orchard-Signal-Basalt-3',
     adminKeyFile,
   );
+  mkdirSync(dirname(adminSessionFile), { recursive: true });
+  writeFileSync(adminSessionFile, JSON.stringify({ signedInAt: Date.now(), cookies: await page.context().cookies() }));
 }
 
 /**
@@ -144,11 +253,11 @@ export async function signInAsSuper(page: Page) {
   await signInWithPassword(page, superAccount.email, superAccount.bootstrapPassword, keyFile, superAccount.password);
 }
 
-/** The two-step code at `at` (now by default) of an account `signInWithPassword` has enrolled, such as the Super user. */
-export function twoStepCodeOf(email: string, at = Date.now()): string {
+/** A two-step code, not used yet, of an account `signInWithPassword` has enrolled, such as the Super user. */
+export async function twoStepCodeOf(email: string): Promise<string> {
   const keyFile = keyFileOf(email);
   if (!existsSync(keyFile)) throw new Error(`${email} needs a two-step code and ${keyFile} is missing.`);
-  return totp(readFileSync(keyFile, 'utf8').trim(), at);
+  return nextTwoStepCode(keyFile);
 }
 
 /**
@@ -175,7 +284,7 @@ async function submitPassword(page: Page, email: string, password: string): Prom
   await page.goto('/Account/Login');
   await page.fill('input[name="Input.Email"]', email);
   await page.fill('input[name="Input.Password"]', password);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForLoadState('load');
   return new URL(page.url()).pathname.toLowerCase().replace(/\/$/, '') !== '/account/login';
 }
@@ -196,12 +305,12 @@ async function finishSignIn(page: Page, email: string, password: string, keyFile
     const key = (await page.locator('code[aria-label="Setup key"]').innerText()).trim();
     mkdirSync(dirname(keyFile), { recursive: true });
     writeFileSync(keyFile, key);
-    await page.fill('input[name="Input.Code"]', totp(key));
+    await page.fill('input[name="Input.Code"]', await nextTwoStepCode(keyFile));
     await page.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
     await page.getByRole('link', { name: /I've saved my codes/ }).click();
   } else if (at().startsWith('/account/login-mfa')) {
     if (!existsSync(keyFile)) throw new Error(`${email} needs a two-step code and ${keyFile} is missing.`);
-    await page.fill('input[name="Input.Code"]', totp(readFileSync(keyFile, 'utf8').trim()));
+    await page.fill('input[name="Input.Code"]', await nextTwoStepCode(keyFile));
     await page.getByRole('button', { name: 'Verify' }).click();
   }
   await page.waitForLoadState('load');
@@ -216,7 +325,7 @@ export interface AgencySetting {
 }
 
 /** The headers an unsafe /api/v1 request needs: the antiforgery token for the signed-in user. */
-async function antiforgery(page: Page): Promise<Record<string, string>> {
+export async function antiforgery(page: Page): Promise<Record<string, string>> {
   const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
     headerName: string;
     requestToken: string;
@@ -273,7 +382,8 @@ export async function setModule(page: Page, key: string, enabled: boolean): Prom
   if (module.isSwitchedOn !== enabled) {
     const response = await page.request.put(`/api/v1/modules/${encodeURIComponent(key)}`, {
       headers: await antiforgery(page),
-      data: { enabled, expectedVersion: module.version },
+      // Switching one on gives back what it opens: confirmed here, as the screen asks (roadmap 1.3R, R10).
+      data: { enabled, expectedVersion: module.version, confirmRestrictedAccess: enabled },
     });
     expect(response.status(), await response.text()).toBe(200);
   }
@@ -289,7 +399,6 @@ export async function setModule(page: Page, key: string, enabled: boolean): Prom
 export async function focusInView(field: Locator): Promise<void> {
   await expect(field).toBeVisible();
   await field.evaluate(async (el) => {
-    const { top, left } = el.getBoundingClientRect();
     // `scrollend` follows the scroll event, whichever element scrolled. Two frames also do (a scroll's event is
     // dispatched in the next frame's rendering step, before its animation callbacks), so a missing `scrollend`
     // cannot hang the test.
@@ -297,10 +406,10 @@ export async function focusInView(field: Locator): Promise<void> {
       addEventListener('scrollend', () => resolve(), { once: true, capture: true }),
     );
     const frames = new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    // Instant, so the position has moved when it is read back below, whatever the page's scroll-behavior.
     el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-    const now = el.getBoundingClientRect();
-    if (now.top !== top || now.left !== left) await Promise.race([ended, frames]);
+    // Also when nothing moved: a page that puts the focus in the field itself has scrolled to it already, and that
+    // scroll's event may still be on its way.
+    await Promise.race([ended, frames]);
   });
   await field.focus();
 }
@@ -311,10 +420,12 @@ export interface NewUser {
   lastName: string;
   email: string;
   role: string;
+  /** A second role, for what no role holds alone. */
+  alsoRole?: string;
 }
 
 /**
- * Opens an account on the React Users screen as the signed-in administrator, in the demo agency with one role, and returns
+ * Opens an account on the React Users screen as the signed-in administrator, in the demo agency with its role, and returns
  * the temporary password the screen shows once (roadmap 1.5, D14), after pressing Done, which takes it off the screen.
  */
 export async function createUserOnUsersScreen(page: Page, user: NewUser): Promise<string> {
@@ -328,10 +439,12 @@ export async function createUserOnUsersScreen(page: Page, user: NewUser): Promis
   await dialog.getByRole('button', { name: /Primary agency/ }).click();
   await page.getByRole('option', { name: 'Demo Police Department', exact: true }).click();
   // A React Aria checkbox: Space on the box, as from the keyboard.
-  const role = dialog.getByRole('checkbox', { name: user.role, exact: true });
-  await role.focus();
-  await page.keyboard.press('Space');
-  await expect(role).toBeChecked();
+  for (const name of [user.role, user.alsoRole].filter((r) => r !== undefined)) {
+    const role = dialog.getByRole('checkbox', { name, exact: true });
+    await role.focus();
+    await page.keyboard.press('Space');
+    await expect(role).toBeChecked();
+  }
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('User created successfully.')).toBeVisible();
   const shown = page.getByRole('region', { name: `Temporary password for ${user.firstName} ${user.lastName}` });
@@ -340,6 +453,29 @@ export async function createUserOnUsersScreen(page: Page, user: NewUser): Promis
   await shown.getByRole('button', { name: 'Done' }).click();
   await expect(shown).toHaveCount(0);
   return password;
+}
+
+/**
+ * A draft arrest of the test's own, made through the API (the demo seeds only a few arrests, and tests that lock
+ * them would meet each other and the axe crawl). A visitor's create quota allows it.
+ */
+export async function createArrest(page: Page, also: object = {}): Promise<{ id: string; recordNumber: number }> {
+  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const names = (await (await page.request.get('/api/v1/names?NameType=Person&PageSize=50')).json()) as {
+    items: { id: string; dateOfBirth: string | null }[];
+  };
+  // An adult: the newest person may be a juvenile (the demo seeds one), whose arrest asks other custody questions.
+  const adult = names.items.find((n) => n.dateOfBirth && n.dateOfBirth < '2000');
+  expect(adult, 'an adult in the name index').toBeDefined();
+  const response = await page.request.post('/api/v1/arrests', {
+    headers: { [anti.headerName]: anti.requestToken },
+    data: { nameId: adult?.id, arrestedAt: '2026-11-20T14:30:00', ...also },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()) as { id: string; recordNumber: number };
 }
 
 /**
@@ -376,6 +512,43 @@ export async function createIncident(
     token,
     createAnswer,
   };
+}
+
+/**
+ * A draft of the test's own with everything submitting needs (a location, when it occurred, a narrative), written by
+ * `page`'s visitor over the API. Not a seeded draft: another spec or the crawl may hold a seeded report's lock (a
+ * release on closing the page can be lost on a busy runner), and a test that left a submission behind would block the
+ * next run.
+ */
+export async function createReadyDraft(page: Page): Promise<string> {
+  const headers = await antiforgery(page);
+  const send = async (method: 'post' | 'put' | 'delete', url: string, data?: object) => {
+    const response = await page.request[method](url, { headers, data });
+    expect(response.ok(), `${method.toUpperCase()} ${url}: ${response.status()} ${await response.text()}`).toBe(true);
+    return response;
+  };
+  const created = (await (
+    await send('post', '/api/v1/incidents', { description: `Review e2e ${Date.now()}` })
+  ).json()) as { id: string; version: string; details: { incidentNum: string } };
+  const location = (await (
+    await send('post', '/api/v1/locations', { streetAddress: `${Date.now()} Review Way`, city: 'Plano' })
+  ).json()) as { id: string };
+  await send('post', `/api/v1/incidents/${created.id}/lock`);
+  await send('put', `/api/v1/incidents/${created.id}`, {
+    incidentNum: created.details.incidentNum,
+    expectedVersion: created.version,
+    description: 'Damage to a parked car, reported by its owner.',
+    locationId: location.id,
+    occurredOn: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+  });
+  await send('post', `/api/v1/incidents/${created.id}/narratives`, { title: 'Initial', content: 'Officer arrived.' });
+  await send('delete', `/api/v1/incidents/${created.id}/lock`);
+  return created.id;
+}
+
+/** One step of an incident's supervisor review, over the API as `page`'s user. */
+export async function reviewStep(page: Page, id: string, step: 'submit' | 'withdraw' | 'approve', body: object) {
+  return page.request.post(`/api/v1/incidents/${id}/review/${step}`, { headers: await antiforgery(page), data: body });
 }
 
 /**

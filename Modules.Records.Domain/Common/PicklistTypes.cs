@@ -50,6 +50,9 @@ public static class PicklistTypes
     /// <summary>What a filing packet has to include beyond what the RMS generates: probable cause affidavit, lab results and so on.</summary>
     public const string FilingChecklistItem = "FilingChecklistItem";
 
+    /// <summary>What kind of narrative a text is: a report, an arrest narrative, a statement, a follow-up (post-MVP item 12).</summary>
+    public const string NarrativeKind = "NarrativeKind";
+
     // Master Name Index (MNI) picklist types
     public const string Race      = "Race";
     public const string Sex       = "Sex";
@@ -62,6 +65,14 @@ public static class PicklistTypes
     public const string Direction  = "Direction";   // Street pre/post direction: N, NE, E, SE, S, SW, W, NW
     public const string StreetType = "StreetType";  // St, Ave, Blvd, Dr, Ct, Ln, Pl, Rd, Way, Hwy, Pkwy
     public const string Country    = "Country";     // US, CA, MX, etc.
+
+    // Custody record picklist types (post-MVP item 5)
+    public const string BookingFacility = "BookingFacility";           // The jails the agency books into (agency-defined, no defaults)
+    public const string CustodyReleaseMethod = "CustodyReleaseMethod"; // How a person left custody: on bond, no charges filed
+
+    // A juvenile's custody (post-MVP item 6): both agency-defined, no defaults
+    public const string JuvenileProcessingOffice = "JuvenileProcessingOffice"; // The places the juvenile court or board has designated
+    public const string JuvenileFacility = "JuvenileFacility";                 // Juvenile detention and intake
 
     // Citation form picklist types (offense details printed on the citation; first used by the Texas UTC form)
     public const string ViolationSourceType = "ViolationSourceType";
@@ -96,6 +107,7 @@ public static class PicklistTypes
     // Master Location Index (phase 3)
     public const string PremiseType      = "PremiseType";      // NIBRS DE 9 Location Type
     public const string CoordinateSource = "CoordinateSource"; // Geocoder, GPS, manual pin
+    public const string PremiseHazard    = "PremiseHazard";    // Kinds of hazard note: dog, gate code, weapons history, ...
 
     // Master Vehicle Index (phase 4)
     public const string VehicleColor      = "VehicleColor";      // NCIC VCO
@@ -137,9 +149,17 @@ public static class PicklistTypes
     public const string EvidencePackaging       = "EvidencePackaging";
     public const string EvidenceExternalParty   = "EvidenceExternalParty";   // A laboratory, court or other party an item is handed to
     public const string EvidenceCheckoutPurpose = "EvidenceCheckoutPurpose";
+    public const string EvidenceDestructionMethod = "EvidenceDestructionMethod"; // How a disposition destroys an item (D16)
+    public const string DigitalEvidenceSystem   = "DigitalEvidenceSystem";   // The system that holds a recording an incident names (D22)
+    public const string DigitalEvidenceCategory = "DigitalEvidenceCategory"; // What the recording shows: an arrest, a traffic stop, an interview
 
     // Attachments (roadmap 1.8, D5): what a file on a record is, required by default (AttachmentTypeRequired).
     public const string AttachmentType = "AttachmentType";
+
+    // Field contacts (roadmap 1.17, D2, D4, D7). The four person roles cannot be switched off: rules and settings name them.
+    public const string FieldContactReason     = "FieldContactReason";
+    public const string FieldContactPersonRole = "FieldContactPersonRole"; // Labels for the fixed FieldContactPersonRole values
+    public const string FieldContactAction     = "FieldContactAction";
 
     /// <summary>All known picklist types in a consistent order for admin UIs.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -155,6 +175,10 @@ public static class PicklistTypes
         Direction,
         StreetType,
         Country,
+        BookingFacility,
+        CustodyReleaseMethod,
+        JuvenileProcessingOffice,
+        JuvenileFacility,
         ViolationSourceType,
         ViolationGroup,
         SpeedBand,
@@ -168,6 +192,7 @@ public static class PicklistTypes
         CaseActivityType,
         ProsecutorOffice,
         FilingChecklistItem,
+        NarrativeKind,
         NameInvolvementRole,
         LocationInvolvementRole,
         VehicleInvolvementRole,
@@ -180,6 +205,7 @@ public static class PicklistTypes
         ScarMarkTattooLocation,
         PremiseType,
         CoordinateSource,
+        PremiseHazard,
         VehicleColor,
         VehicleMake,
         VehicleStyle,
@@ -208,6 +234,12 @@ public static class PicklistTypes
         EvidencePackaging,
         EvidenceExternalParty,
         EvidenceCheckoutPurpose,
+        EvidenceDestructionMethod,
+        DigitalEvidenceSystem,
+        DigitalEvidenceCategory,
         AttachmentType,
+        FieldContactReason,
+        FieldContactPersonRole,
+        FieldContactAction,
     ];
 }

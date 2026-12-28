@@ -54,11 +54,12 @@ internal static class PublicStatistics
         var read = new PublicRead(db, settings.PublicStatisticsCountRestricted);
         var minimum = settings.PublicMinimumCellCount;
         var months = Months(from, to);
+        var areas = await PublicAreas.ReadAsync(db, settings, cancellationToken);
 
         (IReadOnlyList<PublicHeading> Columns, IReadOnlyList<PublicTableRow> Rows, PublicTableRow? Total, int Records) built = table.Key switch
         {
             PublicTables.OffensesByMonth => await OffensesByMonthAsync(read, from, to, months, cancellationToken),
-            PublicTables.OffensesByArea => await OffensesByAreaAsync(read, printer, settings, from, to, cancellationToken),
+            PublicTables.OffensesByArea => await OffensesByAreaAsync(read, printer, settings, areas, from, to, cancellationToken),
             PublicTables.ArrestsByMonth => await ArrestsByMonthAsync(read, from, to, months, cancellationToken),
             PublicTables.ClearancesByCategory => await ClearancesAsync(read, from, to, cancellationToken),
             PublicTables.VictimsBySex or PublicTables.VictimsByRace or PublicTables.VictimsByEthnicity or PublicTables.VictimsByAge =>
@@ -87,7 +88,7 @@ internal static class PublicStatistics
                 : "These figures leave out sealed, nondisclosure-restricted and internal records, so they differ from the agency's NIBRS submission.");
 
         return new PublicTableContent(table.Key, $"{table.Title}, {periodLabel}", period, from, to, table.Unit, table.RowHeading,
-            built.Columns, built.Rows, built.Total, settings.BlotterMarking?.Trim() ?? "", notes, table.Counting, minimum, built.Records);
+            built.Columns, built.Rows, built.Total, settings.BlotterMarking?.Trim() ?? "", notes, PublicTables.CountingBy(table, areas), minimum, built.Records);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -184,7 +185,7 @@ internal static class PublicStatistics
     }
 
     private static async Task<(IReadOnlyList<PublicHeading>, IReadOnlyList<PublicTableRow>, PublicTableRow?, int)> OffensesByAreaAsync(
-        PublicRead read, ReportPrinter printer, ReportSettings settings, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+        PublicRead read, ReportPrinter printer, ReportSettings settings, PublicAreas areas, DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
         var adultAge = printer.AdultCriminalAge;
         var all = (await OffensesAsync(read, from, to, cancellationToken)).Where(o => IsGroupA(o.OffenseCode)).ToList();
@@ -217,24 +218,24 @@ internal static class PublicStatistics
         // The owner's ruling of 6 December (ruling 1): only the incidents the media blotter places, as it decides them, so the
         // period's blotters less this table give back nothing they left out, dropped, reduced or printed without a place. It
         // takes in D43's agency-only offenses (every one reduces its rows), which are still left out above, offense by offense.
-        var placed = await MediaBlotter.PlacedIncidentsAsync(read.Db, printer, settings,
+        var placed = await MediaBlotter.PlacedIncidentsAsync(read.Db, printer, settings, areas,
             outsideAgencyOnly.Select(o => o.IncidentId).Distinct().ToList(), cancellationToken);
         var offenses = outsideAgencyOnly.Where(o => placed.Contains(o.IncidentId)).ToList();
 
-        var areas = offenses.Select(o => o.Zip).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
-            .Select(z => new PublicHeading(z, $"ZIP code {z}"))
-            .Append(new PublicHeading(NoneKey, "No ZIP code recorded"))
+        var areaOf = await areas.OfAsync(read.Db, offenses.Select(o => o.IncidentId).Distinct().ToList(), cancellationToken);
+        var columns = areas.InOrder(offenses.Select(o => areaOf(o.IncidentId, o.Zip)).OfType<string>())
+            .Select(a => new PublicHeading(a, areas.Label(a)))
+            .Append(new PublicHeading(NoneKey, areas.NoneLabel))
             .Append(new PublicHeading(TotalKey, "Total"))
             .ToList();
-        bool InArea(OffenseItem o, string column) =>
-            column == TotalKey || (column == NoneKey ? string.IsNullOrEmpty(o.Zip) : string.Equals(o.Zip, column, StringComparison.Ordinal));
+        bool InArea(OffenseItem o, string column) => column == TotalKey || (areaOf(o.IncidentId, o.Zip) ?? NoneKey) == column;
         // Incidents, as the blotter shows them: one in each category of its offenses, and once in the total.
         int Incidents(Func<OffenseItem, bool> match) => offenses.Where(match).Select(o => o.IncidentId).Distinct().Count();
-        var rows = Categories.Select(c => Row(c.Key, c.Label + AreaExclusion, areas,
+        var rows = Categories.Select(c => Row(c.Key, c.Label + AreaExclusion, columns,
                 column => Incidents(o => o.FbiCategory == c.Key && InArea(o, column))))
             .ToList();
-        var total = Row(TotalKey, "All incidents shown by place" + AreaExclusion, areas, column => Incidents(o => InArea(o, column)));
-        return (areas, rows, total, offenses.Select(o => o.IncidentId).Distinct().Count());
+        var total = Row(TotalKey, "All incidents shown by place" + AreaExclusion, columns, column => Incidents(o => InArea(o, column)));
+        return (columns, rows, total, offenses.Select(o => o.IncidentId).Distinct().Count());
     }
 
     private static async Task<(IReadOnlyList<PublicHeading>, IReadOnlyList<PublicTableRow>, PublicTableRow?, int)> ClearancesAsync(

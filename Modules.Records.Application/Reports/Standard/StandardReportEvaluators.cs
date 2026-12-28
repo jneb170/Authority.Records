@@ -43,31 +43,25 @@ internal static class StandardReportEvaluators
 
         var offenses = measure is M.Victims ? [] : await FactRows.OffensesAsync(run, ranges, basis, cancellationToken);
         var victims = measure is M.Victims or M.OffensesNibrsConvention ? await FactRows.VictimsAsync(run, ranges, basis, cancellationToken) : [];
-        var unreadable = UsesArea(choices)
-            ? await UnreadableLocationsAsync(run, offenses.Select(o => o.LocationId).Concat(victims.Select(v => v.LocationId)), cancellationToken)
-            : new HashSet<Guid>();
+        var areas = await ReportAreaRows.ReadAsync(
+            run, choices, offenses.Select(o => (o.IncidentId, o.LocationId)).Concat(victims.Select(v => (v.IncidentId, v.LocationId))), cancellationToken);
 
-        string Dimension(string dimension, string code, string category, string crimeAgainst, bool familyViolence, Guid? location, string? zip, string? city) => dimension switch
+        string Row(string code, string category, string crimeAgainst, bool familyViolence, Guid incident, Guid? location, string? zip, string? city) => choices.Rows switch
         {
             ReportDimensions.Category => category,
             ReportDimensions.Code => code,
             ReportDimensions.CrimeAgainst => crimeAgainst,
             ReportDimensions.FamilyViolence => IsFamilyViolenceOffense(familyViolence, code) ? ReportDimensions.FamilyViolence : "other",
-            ReportDimensions.Zip => AreaKey(location, zip, unreadable),
-            ReportDimensions.City => AreaKey(location, city, unreadable),
-            _ => string.Empty,
+            _ => areas.Of(choices.Rows, incident, location, zip, city),
         };
-        string? Column(OffenseRow o) => choices.Columns is ReportDimensions.Zip or ReportDimensions.City
-            ? Dimension(choices.Columns, o.OffenseCode, o.FbiCategory, o.CrimeAgainst, o.FamilyViolence, o.LocationId, o.AreaZip, o.AreaCity)
-            : null;
-        string? VictimColumn(VictimRow v) => choices.Columns is ReportDimensions.Zip or ReportDimensions.City
-            ? Dimension(choices.Columns, v.OffenseCode, v.FbiCategory, v.CrimeAgainst, v.FamilyViolence, v.LocationId, v.AreaZip, v.AreaCity)
-            : null;
+        var byArea = ReportAreaRows.Is(choices.Columns);
+        string? Column(OffenseRow o) => byArea ? areas.Of(choices.Columns, o.IncidentId, o.LocationId, o.AreaZip, o.AreaCity) : null;
+        string? VictimColumn(VictimRow v) => byArea ? areas.Of(choices.Columns, v.IncidentId, v.LocationId, v.AreaZip, v.AreaCity) : null;
 
         var items = new List<ReportItem>();
         foreach (var o in offenses.Where(o => IsGroupA(o.OffenseCode)))
         {
-            var row = Dimension(choices.Rows, o.OffenseCode, o.FbiCategory, o.CrimeAgainst, o.FamilyViolence, o.LocationId, o.AreaZip, o.AreaCity);
+            var row = Row(o.OffenseCode, o.FbiCategory, o.CrimeAgainst, o.FamilyViolence, o.IncidentId, o.LocationId, o.AreaZip, o.AreaCity);
             var record = Incident(o.IncidentId, o.RecordNumber);
             var incident = "incident:" + o.IncidentId;
             var detail = OffenseLabel(o.OffenseCode) + (o.Attempted ? " (attempted)" : string.Empty);
@@ -92,7 +86,7 @@ internal static class StandardReportEvaluators
         {
             if (measure == M.OffensesNibrsConvention && v.CrimeAgainst != "Person")
                 continue;
-            var row = Dimension(choices.Rows, v.OffenseCode, v.FbiCategory, v.CrimeAgainst, v.FamilyViolence, v.LocationId, v.AreaZip, v.AreaCity);
+            var row = Row(v.OffenseCode, v.FbiCategory, v.CrimeAgainst, v.FamilyViolence, v.IncidentId, v.LocationId, v.AreaZip, v.AreaCity);
             items.Add(new ReportItem(measure == M.Victims ? M.Victims : M.OffensesNibrsConvention, row, VictimColumn(v), v.Date,
                 Incident(v.IncidentId, v.RecordNumber), $"victim:{v.VictimId}:{v.OffenseCode}", Detail: OffenseLabel(v.OffenseCode) + ", a victim"));
         }
@@ -108,7 +102,7 @@ internal static class StandardReportEvaluators
                 new ReportHeading(ReportDimensions.FamilyViolence, "Family violence"),
                 new ReportHeading("other", "Not family violence"),
             ],
-            _ => Areas(rowKeys, choices.Rows),
+            _ => areas.Headings(choices.Rows, rowKeys),
         };
 
         var current = items.Where(i => run.Period.Current.Contains(i.Date!.Value)).ToList();
@@ -131,15 +125,13 @@ internal static class StandardReportEvaluators
                 Rows = rows,
                 ColumnKind = ColumnKindOf(choices.Columns),
                 Grouping = choices.Grouping ?? ReportPeriodGrouping.Month,
-                CategoricalColumns = choices.Columns is ReportDimensions.Zip or ReportDimensions.City
-                    ? Areas(items.Select(i => i.Column!), choices.Columns)
-                    : [],
+                CategoricalColumns = byArea ? areas.Headings(choices.Columns, items.Select(i => i.Column!)) : [],
                 Items = items,
             },
             Explained = measures,
             Captions = captions,
             // An incident with offenses in two categories is in both rows; a victim of two offenses too.
-            RowsOverlap = measure == M.IncidentsDistinct && choices.Rows is not (ReportDimensions.Zip or ReportDimensions.City),
+            RowsOverlap = measure == M.IncidentsDistinct && !ReportAreaRows.Is(choices.Rows),
             DateEstimated = estimated,
             WaitingForReview = waiting,
         };
@@ -158,9 +150,8 @@ internal static class StandardReportEvaluators
             : await FactRows.ArrestsAsync(run, ranges, cancellationToken);
         var split = choices.Split == ReportDimensions.JuvenileAdult;
         var juvenile = split ? await FactRows.JuvenileAsync(run, rowsRead.Select(r => r.ArrestId).Distinct().ToList(), cancellationToken) : new HashSet<Guid>();
-        var unreadable = UsesArea(choices)
-            ? await UnreadableLocationsAsync(run, rowsRead.Select(r => r.LocationId), cancellationToken)
-            : new HashSet<Guid>();
+        var areas = await ReportAreaRows.ReadAsync(run, choices, rowsRead.Select(r => (r.ArrestId, r.LocationId)), cancellationToken);
+        var byArea = ReportAreaRows.Is(choices.Columns);
 
         string Row(ArrestRow a) => choices.Rows switch
         {
@@ -171,12 +162,7 @@ internal static class StandardReportEvaluators
                 : "group-b",
             _ => a.NibrsArrestOffenseCode ?? NotRecorded,
         };
-        string? Column(ArrestRow a) => choices.Columns switch
-        {
-            ReportDimensions.Zip => AreaKey(a.LocationId, a.AreaZip, unreadable),
-            ReportDimensions.City => AreaKey(a.LocationId, a.AreaCity, unreadable),
-            _ => null,
-        };
+        string? Column(ArrestRow a) => byArea ? areas.Of(choices.Columns, a.ArrestId, a.LocationId, a.AreaZip, a.AreaCity) : null;
 
         // Every row names its charge in the drill-down, whatever the rows are.
         var chargeLabels = await ChargeLabelsAsync(run, rowsRead.Select(r => r.ChargeId), cancellationToken);
@@ -231,9 +217,7 @@ internal static class StandardReportEvaluators
                 Rows = rows,
                 ColumnKind = ColumnKindOf(choices.Columns),
                 Grouping = choices.Grouping ?? ReportPeriodGrouping.Month,
-                CategoricalColumns = choices.Columns is ReportDimensions.Zip or ReportDimensions.City
-                    ? Areas(items.Select(i => i.Column!), choices.Columns)
-                    : [],
+                CategoricalColumns = byArea ? areas.Headings(choices.Columns, items.Select(i => i.Column!)) : [],
                 Items = items,
             },
             Explained = measures,
@@ -636,13 +620,9 @@ internal static class StandardReportEvaluators
 
     // ---------------------------------------------------------------------------------------------
 
-    private static bool UsesArea(ReportChoices choices) =>
-        choices.Rows is ReportDimensions.Zip or ReportDimensions.City || choices.Columns is ReportDimensions.Zip or ReportDimensions.City;
-
     private static ReportColumnKind ColumnKindOf(string columns) => columns switch
     {
         ReportDimensions.Period => ReportColumnKind.Period,
-        ReportDimensions.Zip or ReportDimensions.City => ReportColumnKind.Categorical,
-        _ => ReportColumnKind.None,
+        _ => ReportAreaRows.Is(columns) ? ReportColumnKind.Categorical : ReportColumnKind.None,
     };
 }

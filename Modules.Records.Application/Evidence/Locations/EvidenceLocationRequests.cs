@@ -3,8 +3,10 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 
 namespace Modules.Records.Application.Evidence.Locations;
@@ -62,7 +64,7 @@ public sealed record UpdateEvidenceLocationCommand(
 
 /// <summary>
 /// Moves a location, with everything beneath it, under <paramref name="ParentId"/> or to the top (roadmap 1.11, D10). Refused
-/// while it or a location beneath it holds items. Returns the new version.
+/// while it or a location beneath it holds items, and while a count of it is open (D19). Returns the new version.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceManage)]
 [Audited(AuditKind.Admin)]
@@ -132,6 +134,7 @@ internal static class EvidenceLocationRules
 {
     internal const string ChangedMeanwhile = "Someone else changed this location at the same time. Reload the locations and try again.";
     internal const string CodeTakenCode = "evidence-location.code-taken";
+    internal const string BeingCountedCode = "evidence-location.being-counted";
 
     public static Guid RequireAgency(ITenantProvider tenant)
     {
@@ -149,7 +152,8 @@ internal static class EvidenceLocationRules
 
     /// <summary>
     /// Refuses a code another location of the agency already has, active or not, so a label never scans as two places (the
-    /// unique index holds it too).
+    /// unique index holds it too). Since a used code is never changed (<see cref="CodeUsedAsync"/>), that keeps it from every other
+    /// location for good.
     /// </summary>
     public static async Task EnsureCodeFreeAsync(
         IApplicationDbContext db, Guid agencyId, Guid? locationId, string code, CancellationToken cancellationToken)
@@ -214,6 +218,29 @@ internal static class EvidenceLocationRules
                         e.EvidenceItemId == i.Id && e.Id == i.PendingHandOffEventId
                         && e.FromLocationId != null && subtree.Contains(e.FromLocationId.Value)))),
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether something that lasts names the location by its code, after which the code is its own for good (owner, 8 December 2026;
+    /// <see cref="EvidenceStorageLocation.Update"/>): a label printed for it, or a custody event or a count whose recorded path holds
+    /// the code, its own or that of a location beneath it when the act was recorded. The path is read as text, since the tree may have
+    /// changed since: a name typed to look like a path can only make a code read as used.
+    /// </summary>
+    public static async Task<bool> CodeUsedAsync(
+        IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation location, CancellationToken cancellationToken)
+    {
+        // A path is "CODE Name / CODE Name" (EvidencePlace.Of): the code starts it, or follows a separator.
+        var first = location.Code + " ";
+        var further = EvidencePlace.PathSeparator + first;
+        return await db.RecordOutputSubjects.AnyAsync(s => s.AgencyId == agencyId
+                   && s.RecordType == RecordOutputSubject.EvidenceLocation && s.RecordId == location.Id, cancellationToken)
+               || await db.EvidenceCustodyEvents.AnyAsync(e => e.AgencyId == agencyId
+                   && ((e.ToLocationPath != null && (e.ToLocationPath.StartsWith(first) || e.ToLocationPath.Contains(further)))
+                       || (e.FromLocationPath != null && (e.FromLocationPath.StartsWith(first) || e.FromLocationPath.Contains(further)))), cancellationToken)
+               || await db.EvidenceInventories.AnyAsync(i => i.AgencyId == agencyId
+                   && (i.LocationPath.StartsWith(first) || i.LocationPath.Contains(further)), cancellationToken)
+               || await db.EvidenceInventoryLines.AnyAsync(l => l.AgencyId == agencyId && l.ScannedLocationPath != null
+                   && (l.ScannedLocationPath.StartsWith(first) || l.ScannedLocationPath.Contains(further)), cancellationToken);
     }
 
     /// <summary>The agency's locations beneath <paramref name="location"/> (by path), tracked so a move can rewrite their paths.</summary>
@@ -298,7 +325,18 @@ public sealed class UpdateEvidenceLocationHandler(IApplicationDbContext db, ITen
             throw new InvalidOperationException(EvidenceLocationRules.ChangedMeanwhile);
         await EvidenceLocationRules.EnsureCodeFreeAsync(db, agencyId, location.Id, request.Code, cancellationToken);
 
-        location.Update(request.Code, request.Name, request.Kind, request.IsTemporary, request.Address, request.SortOrder);
+        var codeUsed = false;
+        if (EvidenceStorageLocation.NormalizeCode(request.Code) is { } code && code != location.Code)
+        {
+            // An act that puts an item in this location, or in one beneath it, keeps a path with the code as it was, and writes the
+            // token of the location the item goes into (a correction, which must fit the acts around it, names no other for the first
+            // time); a scan in a count writes the scanned location's, and a label print those of the locations it prints. This writes
+            // them all, read before the check, so a code cannot be changed while it is being used for the first time.
+            foreach (var beneath in await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken))
+                db.TouchConcurrencyToken(beneath);
+            codeUsed = await EvidenceLocationRules.CodeUsedAsync(db, agencyId, location, cancellationToken);
+        }
+        location.Update(request.Code, request.Name, request.Kind, request.IsTemporary, request.Address, request.SortOrder, codeUsed);
         await EvidenceLocationRules.SaveWithCodeAsync(db, agencyId, location, cancellationToken);
         return location.Version;
     }
@@ -319,6 +357,18 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
         if (parent?.Id == location.ParentId)
             return location.Version;
 
+        // No location is moved out of, into or within the ones being counted while a count is open (D19); a new one can still be added
+        // beneath them, since it is empty and what is put there meanwhile is scanned there. A count writes the token of its location
+        // and of those above it as it opens, and this writes the tokens of those above the old place and the new one, read before
+        // the check, so the two at once conflict.
+        var aboveIds = location.AncestorsAndSelf().Concat(parent?.AncestorsAndSelf() ?? []).Where(id => id != location.Id && id != parent?.Id).ToList();
+        var above = await db.EvidenceStorageLocations.Where(l => l.AgencyId == agencyId && aboveIds.Contains(l.Id)).ToListAsync(cancellationToken);
+        var counted = await EvidenceInventoryRules.OpenSubtreesAsync(db, agencyId, cancellationToken);
+        if (counted.Any(root => EvidenceInventory.Overlap(root, location.Path)
+                || (parent is not null && parent.Path.StartsWith(root, StringComparison.Ordinal))))
+            throw new DomainException(EvidenceLocationRules.BeingCountedCode,
+                "This location, one above or beneath it, or the one it would go under, is being counted. Move it when the count is completed or cancelled.");
+
         var descendants = await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken);
         location.MoveTo(parent, descendants, await EvidenceLocationRules.HoldsItemsAsync(db, agencyId, location, cancellationToken));
         // The new parent is written too, so two moves that cross (X under Y while Y goes under X), each checked against the
@@ -326,6 +376,8 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
         // or move of the parent saved meanwhile conflicts instead of leaving a stale path.
         if (parent is not null)
             db.TouchConcurrencyToken(parent);
+        foreach (var one in above)
+            db.TouchConcurrencyToken(one);
         await EvidenceLocationRules.SaveAsync(db, cancellationToken);
         return location.Version;
     }

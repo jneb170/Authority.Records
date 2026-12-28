@@ -3,8 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 
@@ -31,6 +33,8 @@ public sealed class GetIncidentByRecordNumberHandler : IRequestHandler<GetIncide
         var incident = rm?.ToDto(_dbContext.Access);
         if (incident is not null)
             incident = incident with { Officers = await OfficersOfRecordReader.ForIncidentAsync(_dbContext, incident.Id, cancellationToken) };
+        if (incident is not null && !request.AsRecorded)
+            incident = incident with { Areas = await ReportAreaReader.OfReportAsync(_dbContext, RestrictableRecordTypes.Incident, incident.Id, cancellationToken) };
         // Victim pseudonyms (roadmap 1.27): the description and reasons as the caller may see them, and for one who sees the
         // true name, the description as corrected.
         return request.AsRecorded

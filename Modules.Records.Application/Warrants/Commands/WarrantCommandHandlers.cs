@@ -43,12 +43,14 @@ public sealed class UpdateWarrantHandler : IRequestHandler<UpdateWarrantCommand,
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenant;
     private readonly IModificationContext _modification;
+    private readonly ICurrentUserContext _user;
 
-    public UpdateWarrantHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification)
+    public UpdateWarrantHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user)
     {
         _db = db;
         _tenant = tenant;
         _modification = modification;
+        _user = user;
     }
 
     public async Task<IReadOnlyList<WarrantAdvisoryDto>> Handle(UpdateWarrantCommand request, CancellationToken cancellationToken)
@@ -56,7 +58,9 @@ public sealed class UpdateWarrantHandler : IRequestHandler<UpdateWarrantCommand,
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
         warrant.EnsureVersion(request.ExpectedVersion, "warrant");
         var agency = await WarrantAgency.ReadAsync(_db, warrant.AgencyId, cancellationToken);
-        var details = await WarrantRules.ResolveAsync(_db, _tenant, agency, request.Details, warrant, cancellationToken);
+        // Before anything is read of whom the caller names: what a victim's pseudonym kept from them stays as it is (roadmap 1.27).
+        var sent = await WarrantPseudonyms.KeepHiddenAsync(_db, _user, warrant, request.Details, cancellationToken);
+        var details = await WarrantRules.ResolveAsync(_db, _tenant, agency, sent, warrant, cancellationToken);
 
         warrant.Update(details, _modification, agency.Today(DateTime.UtcNow));
         await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
@@ -70,11 +74,13 @@ public sealed class LinkWarrantRecordsHandler : IRequestHandler<LinkWarrantRecor
 {
     private readonly IApplicationDbContext _db;
     private readonly IModificationContext _modification;
+    private readonly ICurrentUserContext _user;
 
-    public LinkWarrantRecordsHandler(IApplicationDbContext db, IModificationContext modification)
+    public LinkWarrantRecordsHandler(IApplicationDbContext db, IModificationContext modification, ICurrentUserContext user)
     {
         _db = db;
         _modification = modification;
+        _user = user;
     }
 
     public async Task Handle(LinkWarrantRecordsCommand request, CancellationToken cancellationToken)
@@ -86,6 +92,9 @@ public sealed class LinkWarrantRecordsHandler : IRequestHandler<LinkWarrantRecor
         // null. Judged as the warrant's read judges it (WarrantLinks), so what a screen sends back never erases what it
         // was not shown. A record named anew must be one the caller may read.
         var shown = await WarrantLinks.LoadAsync(_db, [warrant], cancellationToken);
+        // So is one that a victim's pseudonym hides (roadmap 1.27).
+        shown = await WarrantPseudonyms.LinksToChangeAsync(
+            _db, _user, warrant, shown, (request.IncidentId, request.CitationId, request.CaseId), cancellationToken);
         var incidentId = Kept(warrant.IncidentId, shown.Incidents, request.IncidentId, "Incident");
         var citationId = Kept(warrant.CitationId, shown.Citations, request.CitationId, "Citation");
         var caseId = Kept(warrant.CaseId, shown.Cases, request.CaseId, "Case");

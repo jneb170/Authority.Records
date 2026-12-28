@@ -3,7 +3,7 @@
 // server is the authority: each rule names what it mirrors, and a file that passes here can still be refused, with the
 // server's words on its field.
 import type { AgencySettings } from '../api/agency';
-import { attachmentKindTypes, kindOfType, type Attachment } from '../api/attachments';
+import { attachmentKindTypes, kindsOfType, type Attachment } from '../api/attachments';
 import { ApiProblem } from '../api/problems';
 import { resolveLocal, toLocalInput, toOffsetIso, utcInstant } from '../time/zonedTime';
 import { serverFieldKey } from './form';
@@ -150,10 +150,8 @@ export function checkFile(file: File, kinds: readonly string[], maxMegabytes: nu
   if (maxMegabytes > 0 && file.size > maxMegabytes * 1024 * 1024)
     return `This file is ${formatSize(file.size)}. This agency takes files of up to ${maxMegabytes} MB.`;
   if (kinds.length === 0) return 'This agency takes no files as attachments.';
-  if (file.type) {
-    const kind = kindOfType(file.type);
-    if (!kind || !kinds.includes(kind)) return `This agency takes ${kindsInWords(kinds)} as attachments.`;
-  }
+  if (file.type && !kindsOfType(file.type).some((k) => kinds.includes(k)))
+    return `This agency takes ${kindsInWords(kinds)} as attachments.`;
   return undefined;
 }
 

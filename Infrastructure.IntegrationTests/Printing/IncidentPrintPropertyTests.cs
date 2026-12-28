@@ -74,7 +74,8 @@ public sealed class IncidentPrintPropertyTests : MasterIndexHarness
 
         var report = await Send(new PrintIncidentReportCommand(incident));
 
-        Assert.Equal([PrintSections.Front, .. PrintSections.Incident], report.Sections.Select(s => s.Code));
+        // Nobody answered whether this is family violence, and nothing on it says that it might be.
+        Assert.Equal([PrintSections.Front, .. PrintSections.Incident.Where(s => s != PrintSections.FamilyViolence)], report.Sections.Select(s => s.Code));
         var table = PropertyTable(report);
         Assert.Equal(["Item", "Description", "Role", "Serial number", "Quantity", "Value"], table.Headers);
         var laptopLabel = NibrsCodes.PropertyDescription.MeaningOf("07");
@@ -202,7 +203,8 @@ public sealed class IncidentPrintPropertyTests : MasterIndexHarness
         var byDefault = await Send(new PrintIncidentReportCommand(incident));
         var asked = await Send(new PrintIncidentReportCommand(incident, Sections: [PrintSections.Narratives]));
 
-        Assert.Equal([PrintSections.Front, PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Links],
+        Assert.Equal([PrintSections.Front, PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Attachments,
+                PrintSections.Links],
             byDefault.Sections.Select(s => s.Code));
         Assert.Single(PropertyTable(byDefault).Rows);
         Assert.Equal([PrintSections.Front, PrintSections.Narratives], asked.Sections.Select(s => s.Code));

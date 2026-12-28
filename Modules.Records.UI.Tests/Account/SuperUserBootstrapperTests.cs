@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.UI.Setup;
 using Modules.Records.UI.Tests.Demo;
@@ -23,6 +23,7 @@ public sealed class SuperUserBootstrapperTests : IDisposable
     private static readonly DateTimeOffset Start = new(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
 
     private readonly Clock _clock = new(Start);
+    private readonly CapturedLog _log = new();
     private readonly IdentityTestHost _host;
 
     public SuperUserBootstrapperTests() =>
@@ -36,6 +37,7 @@ public sealed class SuperUserBootstrapperTests : IDisposable
         var super = await SuperAsync();
         Assert.Equal(PasswordChangeReasons.Temporary, super.PasswordChangeRequired);
         Assert.Equal((Start + TemporaryPasswords.Lifetime).UtcDateTime, super.TemporaryPasswordExpiresUtc);
+        Assert.DoesNotContain(_log.Messages, m => m.Contains("existed already", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -78,13 +80,30 @@ public sealed class SuperUserBootstrapperTests : IDisposable
         Assert.Null(after.TemporaryPasswordExpiresUtc);
     }
 
+    [Fact]
+    public async Task An_account_that_existed_already_is_named_in_a_warning_to_give_its_agencies_another_administrator()
+    {
+        // 1.3R, R14: a Super user is no agency's administrator, and a start-up step has nobody to refuse.
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var administrator = new ApplicationUser { UserName = Email, Email = Email, FirstName = "Avery", LastName = "Admin", AgencyId = Guid.NewGuid() };
+            Assert.True((await users.CreateAsync(administrator, IdentityTestHost.Password)).Succeeded);
+        }
+
+        await RunAsync(ConfiguredPassword);
+
+        await SuperAsync();
+        Assert.Single(_log.Messages, m => m.Contains("Make sure each agency they administered has another.", StringComparison.Ordinal));
+    }
+
     private Task RunAsync(string password) => SuperUserBootstrapper.RunAsync(_host.Provider,
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             [SuperUserBootstrapper.EmailConfigKey] = Email,
             [SuperUserBootstrapper.PasswordConfigKey] = password,
         }).Build(),
-        NullLogger.Instance);
+        _log);
 
     private async Task<ApplicationUser> SuperAsync()
     {
@@ -96,6 +115,18 @@ public sealed class SuperUserBootstrapperTests : IDisposable
     }
 
     public void Dispose() => _host.Dispose();
+
+    private sealed class CapturedLog : ILogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
+    }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {

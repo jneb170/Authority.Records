@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
+using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
@@ -54,6 +55,7 @@ public sealed class CanTakeOverRecordLockHandler(
         LockableRecord.ProtectionOrder => typeof(TakeOverProtectionOrderLockCommand),
         LockableRecord.Warrant => typeof(TakeOverWarrantLockCommand),
         LockableRecord.Vehicle => typeof(TakeOverVehicleLockCommand),
+        LockableRecord.FieldContact => typeof(TakeOverFieldContactLockCommand),
         _ => throw new ArgumentOutOfRangeException(nameof(record), record, null),
     };
 
@@ -64,6 +66,7 @@ public sealed class CanTakeOverRecordLockHandler(
         LockableRecord.Arrest => RecordTarget.Arrest(id),
         LockableRecord.Citation => RecordTarget.Citation(id),
         LockableRecord.Narrative => RecordTarget.Narrative(id),
+        LockableRecord.FieldContact => RecordTarget.FieldContact(id),
         _ => null,
     };
 
@@ -96,6 +99,9 @@ public sealed class CanTakeOverRecordLockHandler(
                 // As the takeover finds it (VehicleRules.FindAsync): in the jurisdiction, through the query filters, so another
                 // agency's unidentified vehicle is not there (1.9 D1).
                 LockableRecord.Vehicle => await AllowedAsync(await LockTakeover.FindAsync(db.Vehicles, id, tenant, cancellationToken)),
+                // As the takeover finds it (FieldContactRules.FindAsync): the caller's agency's, visible to them.
+                LockableRecord.FieldContact => await AllowedAsync(
+                    await db.FieldContacts.WhereVisibleTo(db.Access).FirstOrDefaultAsync(c => c.Id == id, cancellationToken)),
                 _ => false,
             };
         }

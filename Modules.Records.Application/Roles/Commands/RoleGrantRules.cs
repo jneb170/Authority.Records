@@ -15,7 +15,10 @@ internal static class RoleGrantRules
     private static readonly HashSet<string> AgencyPermissions = new(Permissions.Agency, StringComparer.Ordinal);
 
     /// <summary>Adds the rules to <paramref name="validator"/> for the grants <paramref name="grants"/> reads; none apply to no list.</summary>
-    public static void AddGrantRules<T>(this AbstractValidator<T> validator, Expression<Func<T, IEnumerable<RoleGrantInput>>> grants)
+    /// <param name="withRequirements">Whether a permission needs what it requires in the list. False for the preview (1.3R, R7),
+    /// which takes a list still being edited and says what is missing.</param>
+    public static void AddGrantRules<T>(
+        this AbstractValidator<T> validator, Expression<Func<T, IEnumerable<RoleGrantInput>>> grants, bool withRequirements = true)
     {
         var get = grants.Compile();
 
@@ -41,6 +44,9 @@ internal static class RoleGrantRules
             .Must(list => list.Where(g => g is not null).GroupBy(g => g.Permission, StringComparer.Ordinal).All(g => g.Count() == 1))
             .When(c => get(c) is not null)
             .WithMessage("A permission is granted once, at one scope.");
+
+        if (!withRequirements)
+            return;
 
         // A permission only with what it requires (roadmap 1.3, D34), at any scope, naming both.
         validator.RuleFor(grants)

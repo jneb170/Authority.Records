@@ -141,4 +141,4 @@ apply to all of them. The section names are unchanged.
   `Content-Type`; `.DisableAntiforgery()` leaves the check to `ApiAntiforgeryFilter`, which refuses a missing header
   before the body is read (1.8, A5).
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
-  `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route. The one exception is a value that changes with the clock: the maintenance notice (`GET /agency/maintenance-notice`, roadmap 2.9) has its own route so it can be read fresh on a short cache, not with the 5-minute client settings.
+  `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route. The one exception is a value that changes with the clock: a maintenance notice (`GET /agency/maintenance-notice`, roadmap 2.9; `GET /installation/maintenance-notice`, 1.6) has its own route so it can be read fresh on a short cache, not with the 5-minute client settings.

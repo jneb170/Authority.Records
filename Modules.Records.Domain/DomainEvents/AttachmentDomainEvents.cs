@@ -48,3 +48,36 @@ public sealed record AttachmentRestoredDomainEvent(
     Guid OwnerId,
     int Sequence,
     Guid UserId) : DomainEvent;
+
+/// <summary>
+/// A holder of <c>records.pseudonym</c> confirmed the file neither names nor shows a protected victim (roadmap 1.8, D13).
+/// </summary>
+public sealed record AttachmentClearedOfProtectedNamesDomainEvent(
+    Guid AttachmentId,
+    string OwnerType,
+    Guid OwnerId,
+    int Sequence,
+    Guid UserId) : DomainEvent;
+
+/// <summary>A clearance was taken back, with the reason given (D13): the file is withheld again where a pseudonym is in force.</summary>
+public sealed record AttachmentClearanceWithdrawnDomainEvent(
+    Guid AttachmentId,
+    string OwnerType,
+    Guid OwnerId,
+    int Sequence,
+    string WithdrawnReason,
+    Guid UserId) : DomainEvent;
+
+/// <summary>
+/// A name's file moved to another name record by a merge or its undoing (D35): its owner and sequence now, and before. Carries
+/// no title, description or file name: the row may be the file's agency's while another agency merged the names.
+/// </summary>
+public sealed record AttachmentMovedDomainEvent(
+    Guid AttachmentId,
+    string OwnerType,
+    Guid OwnerId,
+    int Sequence,
+    Guid PreviousOwnerId,
+    int PreviousSequence,
+    Guid MergeId,
+    Guid UserId) : DomainEvent;

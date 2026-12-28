@@ -1,26 +1,47 @@
-// The place and notes section: common place name, coordinates, the one-line full address and comments.
-// Lengths are CreateLocationCommandValidator's. Coordinates have no format rule on the server, so none here either
-// (the screen shows a hint when they do not read as latitude and longitude).
-import { maxLength } from './rules';
+// What the place is called and known by: its names (roadmap 1.12, D6: the first is the one shown first, at most ten), its description,
+// the one-line full address and the comments. Lengths are CreateLocationCommandValidator's and LocationRules'.
+import { z } from 'zod';
+import { maxLength, maxLengthShown } from './rules';
+
+const maxNames = 10;
+const nameLength = 250;
+
+/** One name a line, blank lines left out. */
+export const nameLines = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((n) => n.trim())
+    .filter(Boolean);
 
 export const placeSection = {
   id: 'place',
-  title: 'Place and notes',
   shape: {
-    commonPlaceName: maxLength(250),
-    coordinates: maxLength(100),
-    address: maxLength(500),
-    comments: maxLength(500),
+    commonPlaceName: maxLength(nameLength),
+    otherNames: z
+      .string()
+      .refine(
+        (v) => nameLines(v).length < maxNames,
+        `A location has at most ${maxNames} names, the place name included.`,
+      )
+      .refine(
+        (v) => nameLines(v).every((n) => n.length <= nameLength),
+        `Each name must be ${nameLength} characters or fewer.`,
+      ),
+    placeDescription: maxLengthShown(500),
+    address: maxLengthShown(500),
+    comments: maxLengthShown(500),
   },
   labels: {
-    commonPlaceName: 'Common place name',
-    coordinates: 'GPS coordinates',
+    commonPlaceName: 'Place name',
+    otherNames: 'Other names',
+    placeDescription: 'Description of the place',
     address: 'Full address',
     comments: 'Comments',
   },
   serverFields: {
     commonplacename: 'commonPlaceName',
-    coordinates: 'coordinates',
+    placenames: 'commonPlaceName',
+    placedescription: 'placeDescription',
     address: 'address',
     comments: 'comments',
   },

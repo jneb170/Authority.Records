@@ -8,6 +8,7 @@
 // window focus, none on mount while the answer is in the cache, and never on a timer. The user runs a report again
 // with "Run again" (a refetch), or by changing its filters and pressing Run.
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { reportCatalogKey } from '../../api/areaLayers';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -47,7 +48,7 @@ const runOnce = {
 
 export const reportKeys = {
   all: ['reports'] as const,
-  catalog: ['reports', 'catalog'] as const,
+  catalog: reportCatalogKey,
   run: (key: string, parameters: ReportParameters) => ['reports', 'run', key, parameters] as const,
   cellRows: (key: string, parameters: ReportParameters, cell: ReportCellReference, page: number, size: number) =>
     ['reports', 'cell-rows', key, parameters, cell, page, size] as const,

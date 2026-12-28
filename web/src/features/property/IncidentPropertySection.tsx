@@ -6,7 +6,7 @@
 // none); the report's status rules are the server's, mirrored in incidentRules.ts. The incident screen renders this
 // section only for a user who holds property.read: without it, the section is withheld, never shown empty.
 import { LinkedRecordsNote } from '../../components/LinkedRecordsNote';
-import { textWithheldHint } from '../../components/PseudonymNote';
+import { PersonInRowNote, textWithheldHint, vehicleWithheldHint } from '../../components/PseudonymNote';
 import { useEffect, useRef, useState } from 'react';
 import { useController, useFieldArray, useForm, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -43,6 +43,7 @@ import {
   unlinkProperty,
   type PicklistItem,
   type ReportProperty,
+  SerialStates,
 } from './api';
 import { itemTitle, serialText } from './display';
 import { ItemPicker, type ChosenItem } from './ItemPicker';
@@ -71,9 +72,12 @@ import {
   type LinkFormValues,
 } from './reportFacts';
 import styles from './property.module.css';
+import type { EvidenceListItem } from '../evidence/api';
 import { EvidenceTagLine, TakeIntoEvidenceForm, useReportEvidence } from '../evidence/TakeIntoEvidence';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { Dd, StandIn, isStandIn } from '../../components/Value';
+import { OpeningRow, RowFact, openingRowList, useOpenedRow } from '../../components/OpeningRow';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -91,6 +95,14 @@ export interface IncidentPropertySectionProps {
   onDraft?: ((hasInput: boolean) => void) | undefined;
   /** On an approved report: whether the user's amendment is open, and whether they may open one. */
   approval?: ApprovalState | undefined;
+  /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
+  startAdding?: boolean | undefined;
+  /**
+   * The reading layout (roadmap 4.13, D4): each entry is a short row that opens to what the card holds. Left out, the
+   * cards of the report being edited. The entries are the same elements either way, so a form open in one keeps what
+   * was typed when the layout changes.
+   */
+  rows?: boolean | undefined;
 }
 
 export function IncidentPropertySection({
@@ -99,6 +111,8 @@ export function IncidentPropertySection({
   headingId,
   onDraft,
   approval,
+  startAdding = false,
+  rows = false,
 }: IncidentPropertySectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -106,7 +120,7 @@ export function IncidentPropertySection({
   const rules = incidentPropertyRules(incident, user, approval);
   // The items this report has taken into evidence, by item number: an entry shows its tag instead of "Take into evidence".
   const evidence = useReportEvidence('Incident', incident.id);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [addHasInput, setAddHasInput] = useState(false);
   useEffect(() => {
     onDraft?.(addHasInput);
@@ -144,11 +158,12 @@ export function IncidentPropertySection({
       )}
       {entries && list.length === 0 && <p className={styles.muted}>No property is listed on this report.</p>}
       {list.length > 0 && (
-        <ul className={styles.entries} aria-labelledby={headingId}>
+        <ul className={rows ? openingRowList : styles.entries} aria-labelledby={headingId}>
           {list.map((entry) => (
             <EntryCard
               key={entry.involvementId}
               entry={entry}
+              rows={rows}
               incidentId={incident.id}
               rules={rules}
               today={today}
@@ -209,6 +224,7 @@ export function IncidentPropertySection({
 /** One entry: the report's copy of the item, its role and date, the report's facts, and what may be done with it. */
 function EntryCard({
   entry,
+  rows,
   incidentId,
   rules,
   today,
@@ -221,10 +237,12 @@ function EntryCard({
   onChanged,
 }: {
   entry: ReportProperty;
+  /** A short row that opens (the reading layout), not a card. */
+  rows: boolean;
   incidentId: string;
   settings: AgencySettings;
   /** The evidence item taken in from this entry's item on this report, where the user may see it. */
-  held: components['schemas']['EvidenceItemListItemDto'] | undefined;
+  held: EvidenceListItem | undefined;
   evidenceLoading: boolean;
   rules: IncidentPropertyRules;
   today: string;
@@ -260,20 +278,66 @@ function EntryCard({
   };
 
   const headingId = `property-entry-${entry.involvementId}`;
+  // A form, a question and a refusal are never behind a closed row.
+  const kept = mode !== 'view' || confirmUnlink || busy || problem !== undefined;
+  const [opened, setOpened] = useOpenedRow(headingId, rows && kept);
+  const closed = rows && !opened && !kept;
+  const serial = entry.itemWithheld
+    ? 'Withheld'
+    : serialText({ serialNumberState: entry.serialNumberState, serialNumber: entry.serialNumberAsMarked });
+  const value = formatValue(entry);
   return (
-    <li className={styles.entry} aria-labelledby={headingId}>
-      <div className={styles.entryHead}>
-        <h3 id={headingId} ref={headingRef} tabIndex={-1} className={styles.entryTitle}>
-          {heading}
-        </h3>
-        <span className={styles.badge}>{entry.roleLabel}</span>
-        {date && <span className={styles.muted}>{date}</span>}
-      </div>
+    <OpeningRow
+      headingId={headingId}
+      headingRef={headingRef}
+      heading={heading}
+      about={`${heading} (${entry.roleLabel})`}
+      opens={rows}
+      open={opened}
+      onOpenChange={setOpened}
+      held={kept}
+      cardClassName={styles.entry}
+      headClassName={styles.entryHead}
+      titleClassName={styles.entryTitle}
+      marks={
+        <>
+          <span className={styles.badge}>{entry.roleLabel}</span>
+          {date && <span className={styles.muted}>{date}</span>}
+        </>
+      }
+      // The serial number and the value, in the words the opened row uses. Without their terms only what was entered
+      // says something: "None", "Unknown" and a missing value are left to the opened row.
+      facts={
+        <>
+          {(entry.itemWithheld || (entry.serialNumberState === SerialStates.known && !isStandIn(serial))) && (
+            <RowFact mono standIn={entry.itemWithheld}>
+              {serial}
+            </RowFact>
+          )}
+          {value && !entry.isValueUnknown && <RowFact>{value}</RowFact>}
+        </>
+      }
+      // What never folds (D3): that the item's record or its owner's name is withheld, a pseudonym to use on what leaves,
+      // and the evidence tag. The opened row says each below.
+      always={
+        closed ? (
+          <>
+            {!entry.propertyItemId && <p className={styles.muted}>{vehicleWithheldHint}</p>}
+            <PersonInRowNote as="Owner" pseudonym={entry.ownerPseudonym} withheld={entry.ownerWithheld} />
+            {held && <EvidenceTagLine item={held} />}
+          </>
+        ) : undefined
+      }
+    >
       <Facts entry={entry} zone={zone} clock={clock} />
       <p className={styles.muted}>
-        <Link to="/property/$propertyId" params={{ propertyId: entry.propertyItemId }}>
-          Open property item No. {entry.itemRecordNumber}
-        </Link>
+        {entry.propertyItemId ? (
+          <Link to="/property/$propertyId" params={{ propertyId: entry.propertyItemId }}>
+            Open property item No. {entry.itemRecordNumber}
+          </Link>
+        ) : (
+          vehicleWithheldHint
+        )}
       </p>
       {held && <EvidenceTagLine item={held} />}
       {problem !== undefined && (
@@ -383,7 +447,7 @@ function EntryCard({
       >
         The entry is kept in the report’s history. The item stays in the property index.
       </ConfirmDialog>
-    </li>
+    </OpeningRow>
   );
 }
 
@@ -412,7 +476,9 @@ function Facts({ entry, zone, clock }: { entry: ReportProperty; zone: string; cl
   return (
     <dl className={styles.facts}>
       <Fact label="Serial number" mono>
-        {serialText({ serialNumberState: entry.serialNumberState, serialNumber: entry.serialNumberAsMarked })}
+        {entry.itemWithheld
+          ? 'Withheld'
+          : serialText({ serialNumberState: entry.serialNumberState, serialNumber: entry.serialNumberAsMarked })}
       </Fact>
       {entry.ownerAppliedNumberAsMarked && (
         <Fact label="Owner-applied number" mono>
@@ -430,7 +496,11 @@ function Facts({ entry, zone, clock }: { entry: ReportProperty; zone: string; cl
         </Fact>
       ) : (
         // Roadmap 1.27: an owner who is a victim with a pseudonym, whose name the user may not see.
-        entry.ownerWithheld && <Fact label="Owner">{`${entry.ownerPseudonym ?? 'Name withheld'} (pseudonym)`}</Fact>
+        entry.ownerWithheld && (
+          <Fact label="Owner">
+            <StandIn>{`${entry.ownerPseudonym ?? 'Name withheld'} (pseudonym)`}</StandIn>
+          </Fact>
+        )
       )}
       {entry.locationId && (
         <Fact label="Where">
@@ -475,7 +545,7 @@ function Fact({
   return (
     <div className={[styles.fact, wide ? styles.factWide : ''].join(' ')}>
       <dt>{label}</dt>
-      <dd className={mono ? styles.mono : undefined}>{children}</dd>
+      <Dd className={mono ? styles.mono : undefined}>{children}</Dd>
     </div>
   );
 }
@@ -495,9 +565,9 @@ const nameByIdQuery = (id: string) => ({
 
 function OwnerName({ id, canRead }: { id: string; canRead: boolean }) {
   const { data, error } = useQuery({ ...nameByIdQuery(id), enabled: canRead });
-  if (!canRead) return <>An owner is recorded; your role cannot read names.</>;
-  if (error) return <>An owner is recorded but could not be read.</>;
-  if (!data) return <>…</>;
+  if (!canRead) return <StandIn>An owner is recorded; your role cannot read names.</StandIn>;
+  if (error) return <StandIn>An owner is recorded but could not be read.</StandIn>;
+  if (!data) return <StandIn>…</StandIn>;
   return (
     <Link to="/names/$nameId" params={{ nameId: id }}>
       {nameLabel(data)}
@@ -507,9 +577,9 @@ function OwnerName({ id, canRead }: { id: string; canRead: boolean }) {
 
 function LocationName({ id, canRead }: { id: string; canRead: boolean }) {
   const { data, error } = useQuery({ ...locationQuery(id), enabled: canRead });
-  if (!canRead) return <>A place is recorded; your role cannot read locations.</>;
-  if (error) return <>A place is recorded but could not be read.</>;
-  if (!data) return <>…</>;
+  if (!canRead) return <StandIn>A place is recorded; your role cannot read locations.</StandIn>;
+  if (error) return <StandIn>A place is recorded but could not be read.</StandIn>;
+  if (!data) return <StandIn>…</StandIn>;
   return (
     <Link to="/locations/$locationId" params={{ locationId: id }}>
       {[locationLine(data), locationSub(data)].filter(Boolean).join(', ')}
@@ -1079,7 +1149,13 @@ function FactsForm({
   // opened while a victim's pseudonym was in force is refused (409 `concurrency`) once it is withdrawn rather than saving
   // the screened remarks, or the missing owner, over the ones recorded, and the report's save meanwhile, by this user or
   // another, does not refuse it.
-  const [opened] = useState(() => ({ facts: factsSnapshot(entry), version: entry.incidentVersion ?? null }));
+  // Whether the owner came withheld is the opened entry's too: the form holds none then, and a later read that shows them
+  // (their name record was corrected) would have the save take them off the report.
+  const [opened] = useState(() => ({
+    facts: factsSnapshot(entry),
+    version: entry.incidentVersion ?? null,
+    ownerWithheld: entry.ownerWithheld ?? false,
+  }));
   const queryClient = useQueryClient();
   const { control, handleSubmit, formState } = form;
   // Typed input counts as unsaved (classic B0, D17), with no prompt on leaving: the form never had one.
@@ -1100,7 +1176,7 @@ function FactsForm({
         await saveReportFacts(
           incidentId,
           entry.involvementId,
-          toFacts(v, entry.propertyDescriptionCode),
+          toFacts(v, entry.propertyDescriptionCode, opened.ownerWithheld),
           now && factsSnapshot(now) === opened.facts ? (now.incidentVersion ?? null) : opened.version,
         );
         await onSaved();

@@ -10,31 +10,59 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi, type MockInstance } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
+import { incomingCountsQuery } from '../api/incoming';
+import { mySettingsQuery, type MySettings } from '../api/mySettings';
+import { mySettingsOf } from '../test/mySettings';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
-import { maintenanceNoticeQuery, type MaintenanceNotice } from './maintenanceNotice';
+import { latestRecentQuery, type RecentRecord } from '../features/recent/api';
+import { useRecordField, useRecordFields } from '../features/recent/recordFields';
+import { DRAWER_QUERY } from './AppFrame';
+import {
+  installationNoticeQuery,
+  installationNoticeSettingQuery,
+  maintenanceNoticeQuery,
+  type InstallationNotice,
+  type MaintenanceNotice,
+} from './maintenanceNotice';
 
 vi.mock('../theme/preferences', () => ({
   usePreferences: () => ({ theme: 'system', density: 'auto' }),
   setTheme: vi.fn(),
   setDensity: vi.fn(),
+  setDefaults: vi.fn(),
 }));
 
 const { AppShell } = await import('./AppShell');
-const { setDensity } = await import('../theme/preferences');
+const { setDefaults, setDensity } = await import('../theme/preferences');
 
 function mountAt(
   initialPath: string,
-  permissions: string[] = ['records.read', 'name.read'],
+  permissions: string[] = ['records.read', 'name.read', 'config.read'],
   hotkeys?: Record<string, string>,
   notice: MaintenanceNotice | null = null,
   // The session as /auth/me describes it, over a user of one agency; `agencyReads: false` leaves the agency's settings
   // and maintenance notice out of the cache, so a read of either would go to the server.
-  { session = {}, agencyReads = true }: { session?: Partial<CurrentUser>; agencyReads?: boolean } = {},
+  {
+    session = {},
+    agencyReads = true,
+    installation = null,
+    installationSetting = null,
+    mine = { canSave: false, settings: [] },
+    page = <h1>Home</h1>,
+  }: {
+    session?: Partial<CurrentUser>;
+    agencyReads?: boolean;
+    installation?: MaintenanceNotice | null;
+    installationSetting?: InstallationNotice | null;
+    mine?: MySettings;
+    page?: ReactNode;
+  } = {},
 ) {
   const root = createRootRoute({
     component: () => (
@@ -43,7 +71,7 @@ function mountAt(
       </AppShell>
     ),
   });
-  const home = createRoute({ getParentRoute: () => root, path: '/', component: () => <h1>Home</h1> });
+  const home = createRoute({ getParentRoute: () => root, path: '/', component: () => page });
   const names = createRoute({ getParentRoute: () => root, path: '/names', component: () => <h1>Names</h1> });
   const incident = createRoute({
     getParentRoute: () => root,
@@ -68,6 +96,7 @@ function mountAt(
     email: 'demo@example.com',
     permissions,
     roles: ['Supervisor'],
+    roleNames: ['Shift supervisor'],
     isDemoUser: false,
     switchedOffModules: [],
     agencyId: 'agency-a',
@@ -85,7 +114,11 @@ function mountAt(
     } as never);
     client.setQueryData(maintenanceNoticeQuery.queryKey, notice);
   }
+  client.setQueryData(installationNoticeQuery.queryKey, installation);
+  client.setQueryData(installationNoticeSettingQuery.queryKey, installationSetting);
   client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
+  // Whatever agency the user works in, or none (roadmap 3.11 PR 8); its own tests are in DisplayPreferences.test.tsx.
+  client.setQueryData(mySettingsQuery.queryKey, mine);
   const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -93,6 +126,16 @@ function mountAt(
   );
   return { router, client, ...view };
 }
+
+describe('AppShell user', () => {
+  it("shows the user's roles by the names the agency gives them, not their keys (roadmap 1.3R, R12)", async () => {
+    mountAt('/app/', undefined, undefined, null, {
+      session: { roles: ['Supervisor', 'custom-abc123def456'], roleNames: ['Shift supervisor', 'Cold cases'] },
+    });
+    expect(await screen.findByText('Shift supervisor, Cold cases')).toBeInTheDocument();
+    expect(screen.queryByText(/custom-/)).not.toBeInTheDocument();
+  });
+});
 
 describe('AppShell navigation current-page indicator', () => {
   it('marks Home current on /app/ and clears it on another screen', async () => {
@@ -128,17 +171,91 @@ describe('AppShell navigation current-page indicator', () => {
   });
 });
 
-describe('AppShell classic-view markers', () => {
-  it('marks an entry that opens a classic page, and no entry that stays in this app', async () => {
+describe('AppShell Organizations entry', () => {
+  it('marks Organizations current on the Names list of organizations, not Names', async () => {
+    mountAt('/app/names?type=Business');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Names' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(nav).getByRole('link', { name: 'Organizations' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Names' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('marks Names current on the list of people', async () => {
+    mountAt('/app/names?type=Person');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Names' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(nav).getByRole('link', { name: 'Names' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Organizations' })).not.toHaveAttribute('aria-current');
+  });
+});
+
+describe('AppShell menu groups', () => {
+  const nav = () => within(screen.getByRole('navigation', { name: 'Primary' }));
+  const group = (name: string | RegExp) => nav().getByRole('button', { name });
+  const mine = ['records.read', 'incident.read', 'name.read', 'admin.org'];
+
+  afterEach(() => localStorage.clear());
+
+  it('folds a group and remembers it for that person alone', async () => {
+    const first = mountAt('/app/', mine);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(group('Daily work')).toHaveAttribute('aria-expanded', 'true');
+    expect(group('Administration')).toHaveAttribute('aria-expanded', 'false');
+    expect(nav().queryByRole('link', { name: 'Units' })).not.toBeInTheDocument();
+    await userEvent.click(group('Administration'));
+    await userEvent.click(group('Indexes'));
+    expect(nav().getByRole('heading', { level: 3, name: 'People and access' })).toBeInTheDocument();
+    expect(nav().getByRole('link', { name: 'Units' })).toBeInTheDocument();
+    expect(nav().queryByRole('link', { name: 'Names' })).not.toBeInTheDocument();
+    first.unmount();
+
+    const again = mountAt('/app/', mine);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(group('Administration')).toHaveAttribute('aria-expanded', 'true');
+    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'false');
+    again.unmount();
+
+    mountAt('/app/', mine, undefined, null, { session: { userId: 'somebody-else' } });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(group('Administration')).toHaveAttribute('aria-expanded', 'false');
+    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the entry of the page in view when its group is folded', async () => {
+    mountAt('/app/names', mine);
+    await screen.findByRole('heading', { level: 1, name: 'Names' });
+    await userEvent.click(group('Indexes'));
+    expect(nav().getByRole('link', { name: 'Names' })).toHaveAttribute('aria-current', 'page');
+    expect(nav().queryByRole('link', { name: 'Organizations' })).not.toBeInTheDocument();
+  });
+
+  it('shows beside a folded group how much waits in it', async () => {
+    const { client } = mountAt('/app/', [...mine, 'interface.review']);
+    act(() => client.setQueryData(incomingCountsQuery.queryKey, { open: 5, overdue: 2, processing: 0 } as never));
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(await nav().findByRole('link', { name: /^Incoming review.*5 waiting, 2 too long$/ })).toBeInTheDocument();
+    await userEvent.click(group('Daily work'));
+    expect(group(/^Daily work.*5 waiting, 2 too long$/)).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('starts as it should where what was kept can’t be read', async () => {
+    localStorage.setItem('ar.menu.somebody', '["x"');
+    mountAt('/app/', mine, undefined, null, { session: { userId: 'somebody' } });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(group('Daily work')).toHaveAttribute('aria-expanded', 'true');
+    expect(group('Administration')).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe("AppShell links to the host's pages", () => {
+  it('names an entry the same whether this app or the host serves its page, which shows this menu too', async () => {
     mountAt('/app/', ['records.read', 'name.read', 'name.merge', 'admin.name-index']);
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    const classic = within(nav).getByRole('link', { name: 'Nicknames (classic view)' });
-    expect(classic).toHaveAttribute('href', '/admin/nicknames');
-    expect(classic.querySelector('svg[aria-hidden="true"]:last-child')).not.toBeNull();
-    // A screen in this app has no marker: the possible duplicate queue is one since classic retirement B9.
-    expect(within(nav).getByRole('link', { name: 'Names' })).toBeInTheDocument();
-    expect(within(nav).queryByRole('link', { name: 'Names (classic view)' })).toBeNull();
+    await userEvent.click(within(nav).getByRole('button', { name: 'Administration' }));
+    const hosted = within(nav).getByRole('link', { name: 'Nicknames' });
+    expect(hosted).toHaveAttribute('href', '/admin/nicknames');
+    expect(hosted.querySelectorAll('svg')).toHaveLength(1);
     expect(within(nav).getByRole('link', { name: 'Possible duplicate names' })).toHaveAttribute(
       'href',
       '/app/names/duplicates',
@@ -155,6 +272,40 @@ describe('AppShell classic-view markers', () => {
   });
 });
 
+describe('Recent (roadmap 5.1)', () => {
+  it('is in the header of a user who reads records in an agency, and of nobody else', async () => {
+    const reader = mountAt('/app/');
+    expect(await screen.findByRole('button', { name: 'Recent' })).toBeInTheDocument();
+    reader.unmount();
+    const other = mountAt('/app/', ['config.read']);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByRole('button', { name: 'Recent' })).toBeNull();
+    other.unmount();
+    mountAt('/app/', undefined, undefined, null, { session: { agencyId: null }, agencyReads: false });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByRole('button', { name: 'Recent' })).toBeNull();
+  });
+
+  it('gives people to a form only for a role that finds every one of them without it: by "New name…" (name.write)', async () => {
+    function Form() {
+      const options = { enabled: true, value: null, take: () => undefined };
+      useRecordField({ ...options, kind: 'person', label: 'Arrestee' });
+      useRecordField({ ...options, kind: 'place', label: 'Location' });
+      const { state } = useRecordFields();
+      return <h1>{`Takes: ${state.fields.map(({ label }) => label).join()}`}</h1>;
+    }
+    const reads = ['records.read', 'name.read', 'records.pseudonym'];
+    for (const [permissions, takes] of [
+      [[...reads, 'name.write'], 'Arrestee,Location'],
+      [reads, 'Location'],
+    ] as const) {
+      const { unmount } = mountAt('/app/', [...permissions], undefined, null, { page: <Form /> });
+      expect(await screen.findByRole('heading', { level: 1, name: `Takes: ${takes}` })).toBeInTheDocument();
+      unmount();
+    }
+  });
+});
+
 describe('command palette', () => {
   it('opens with Ctrl+K, offers only the screens the sidebar shows, and jumps to one', async () => {
     const user = userEvent.setup();
@@ -164,7 +315,7 @@ describe('command palette', () => {
     const box = await screen.findByRole('combobox', { name: /Go to a screen/ });
     expect(box).toHaveFocus();
     const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Home', 'Search', 'Names']);
+    expect(options).toEqual(['Home', 'Search', 'Names', 'Organizations', 'My settings', 'Help']);
     await user.type(box, 'nam');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/names'));
@@ -204,6 +355,94 @@ describe('command palette', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/search'));
     expect(router.state.location.state.typedSearch?.search).toEqual({ term: 'Doyle', run: 1 });
     expect(router.state.location.href).not.toMatch(/doyle/i);
+  });
+
+  describe('before anything is typed (roadmap 5.1)', () => {
+    const recent = (recordId: string, identifier: string): RecentRecord => ({
+      recordType: 'Incident',
+      recordId,
+      recordNumber: 1,
+      identifier,
+      detail: null,
+      nameType: null,
+      fullName: null,
+      dateOfBirth: null,
+      status: 'Open',
+      pinned: false,
+      lastAtUtc: '2026-12-27T06:00:00Z',
+    });
+    const list = {
+      items: [recent('i1', '26-000001'), recent('i2', '26-000002')],
+      pinnedItems: [],
+      keptDays: 30,
+    };
+    const labels = () => screen.getAllByRole('option').map((o) => o.textContent);
+
+    it('leads with the records opened lately, the first of them chosen, and drops them for a typed word', async () => {
+      const user = userEvent.setup();
+      const { client, router } = mountAt('/app/', ['records.read', 'incident.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      client.setQueryData(latestRecentQuery(9).queryKey, list);
+      await user.keyboard('{Control>}k{/Control}');
+      const box = await screen.findByRole('combobox');
+      expect(within(screen.getByRole('group', { name: 'Recently opened' })).getAllByRole('option')).toHaveLength(2);
+      expect(labels().slice(0, 3)).toEqual([
+        'Incident 26-000001Report · Open',
+        'Incident 26-000002Report · Open',
+        'Home',
+      ]);
+      await user.type(box, 'inc');
+      expect(labels()).toEqual(['Incidents', 'Search all records for “inc”']);
+      await user.clear(box);
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i1'));
+    });
+
+    it('leaves out the record on the screen, so that Enter goes back to the one before it', async () => {
+      const user = userEvent.setup();
+      const { client, router } = mountAt('/app/incidents/i1', ['records.read', 'incident.read']);
+      await screen.findByRole('button', { name: 'Recent' });
+      client.setQueryData(latestRecentQuery(9).queryKey, list);
+      await user.keyboard('{Control>}k{/Control}');
+      await screen.findByRole('combobox');
+      expect(labels()[0]).toContain('26-000002');
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i2'));
+    });
+
+    it('waits, for an Enter pressed at once, until the server has said which record is the latest', async () => {
+      const user = userEvent.setup();
+      const { client, router } = mountAt('/app/', ['records.read', 'incident.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      // What the last Ctrl+K showed is old: another record was opened since.
+      client.setQueryData(latestRecentQuery(9).queryKey, { ...list, items: list.items.slice(1) }, { updatedAt: 1 });
+      let answer: (value: Response) => void = () => {};
+      const usual = fetch;
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        (input instanceof Request ? input.url : String(input)).includes('/me/recent')
+          ? new Promise<Response>((resolve) => (answer = resolve))
+          : usual(input, init),
+      );
+      await user.keyboard('{Control>}k{/Control}');
+      await screen.findByRole('combobox');
+      await user.keyboard('{Enter}');
+      expect(screen.getByRole('combobox')).toBeInTheDocument();
+      answer(new Response(JSON.stringify(list), { headers: { 'Content-Type': 'application/json' } }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i1'));
+    });
+
+    it('keeps the choice the user moved to when the records arrive above it', async () => {
+      const user = userEvent.setup();
+      const { client } = mountAt('/app/', ['records.read', 'incident.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      await user.keyboard('{Control>}k{/Control}');
+      await screen.findByRole('combobox');
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Search');
+      act(() => client.setQueryData(latestRecentQuery(9).queryKey, list));
+      expect(await screen.findByRole('group', { name: 'Recently opened' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Search');
+    });
   });
 
   it('leaves Ctrl+K to an agency hotkey bound to it', async () => {
@@ -261,6 +500,100 @@ describe('AppShell maintenance banner', () => {
     mountAt('/app/');
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(screen.queryByTestId('maintenance-banner')).toBeNull();
+    expect(screen.queryByTestId('installation-banner')).toBeNull();
+  });
+
+  // The notice for every agency (roadmap 1.6, D32) beside the agency's own, never in its place.
+  const forEveryAgency = { message: 'A new version tonight.', atUtc: '2099-12-08T09:07:00Z' };
+  const setBySuper = { ...forEveryAgency, setAtUtc: '2099-12-07T01:00:00Z', setBy: 'Super', version: 'v1' };
+
+  it('shows both notices, and dismissing one leaves the other', async () => {
+    const own = { message: 'Our own maintenance.', atUtc: '2099-12-07T09:07:00Z' };
+    mountAt('/app/', ['records.read', 'config.read'], undefined, own, { installation: forEveryAgency });
+    const every = await screen.findByTestId('installation-banner');
+    expect(every).toHaveTextContent('System maintenance. A new version tonight. (Dec 8, 2099, 03:07 CST)');
+    expect(screen.getByTestId('maintenance-banner')).toHaveTextContent('Our own maintenance.');
+    expect((await axe(every)).violations).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss the system maintenance notice' }));
+    expect(screen.queryByTestId('installation-banner')).toBeNull();
+    expect(screen.getByTestId('maintenance-banner')).toBeInTheDocument();
+  });
+
+  it('shows the notice for every agency, in UTC, to a session in no agency: a jurisdiction administrator and Super', async () => {
+    const nowhere = { agencyId: null, agencyName: null, homeAgencyId: null };
+    const admin = mountAt('/app/', ['records.read', 'config.read'], undefined, null, {
+      session: { ...nowhere, roles: ['Admin'] },
+      agencyReads: false,
+      installation: forEveryAgency,
+    });
+    expect(await screen.findByTestId('installation-banner')).toHaveTextContent('(Dec 8, 2099, 09:07 UTC)');
+    admin.unmount();
+
+    // Super reads it as set: the read everyone else makes needs config.read, which Super does not hold.
+    mountAt('/app/', ['super.jurisdictions'], undefined, null, {
+      session: { ...nowhere, roles: ['Super'] },
+      agencyReads: false,
+      installationSetting: setBySuper,
+    });
+    expect(await screen.findByTestId('installation-banner')).toHaveTextContent('A new version tonight.');
+  });
+
+  it('asks again when the user opens another page, once the answer is a minute old, and never for the page itself', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => undefined));
+    try {
+      const { client, router } = mountAt('/app/', ['records.read', 'name.read', 'config.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      const both = [maintenanceNoticeQuery.queryKey, installationNoticeQuery.queryKey];
+      const asking = () => both.map((queryKey) => client.getQueryState(queryKey)?.fetchStatus);
+
+      await act(() => router.navigate({ to: '/names' as never }));
+      await screen.findByRole('heading', { level: 1, name: 'Names' });
+      expect(asking()).toEqual(['idle', 'idle']); // read less than a minute ago
+
+      act(() => {
+        for (const queryKey of both) client.setQueryData(queryKey, null, { updatedAt: Date.now() - 61_000 });
+      });
+      expect(asking()).toEqual(['idle', 'idle']); // the user is still on the page: nothing asks on a timer
+      await act(() => router.navigate({ to: '/' as never }));
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      await waitFor(() => expect(asking()).toEqual(['fetching', 'fetching']));
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('asks for the agency’s own notice only of those who may read it', async () => {
+    const own = { message: 'Our own maintenance.', atUtc: '2099-12-07T09:07:00Z' };
+    const { client } = mountAt('/app/', ['records.read', 'name.read'], undefined, own);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByTestId('maintenance-banner')).toBeNull();
+    expect(client.getQueryCache().find({ queryKey: maintenanceNoticeQuery.queryKey, exact: true })?.isActive()).toBe(
+      false,
+    );
+  });
+
+  it('asks for the notice for every agency only where the server answers it', async () => {
+    const asked = (client: QueryClient, of: QueryKey) =>
+      client.getQueryCache().find({ queryKey: of, exact: true })?.isActive();
+    const reads = (client: QueryClient) => [
+      asked(client, installationNoticeQuery.queryKey),
+      asked(client, installationNoticeSettingQuery.queryKey),
+    ];
+    for (const [permissions, expected] of [
+      [
+        ['records.read', 'config.read'],
+        [true, false],
+      ],
+      [['super.jurisdictions'], [false, true]],
+      // An account with no agency left holds nothing: its pages are unavailable, and nothing is asked.
+      [[], [false, false]],
+    ] as const) {
+      const { client, unmount } = mountAt('/app/', [...permissions]);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      expect(reads(client)).toEqual(expected);
+      unmount();
+    }
   });
 });
 
@@ -357,5 +690,25 @@ describe('AppShell display preferences', () => {
     expect(options.map((o) => o.textContent)).toEqual(['Automatic', 'Standard', 'Touch', 'Compact']);
     await userEvent.click(options[1] as HTMLElement);
     expect(setDensity).toHaveBeenCalledWith('standard');
+  });
+
+  // Roadmap 3.11 PR 8: on a phone the controls are not on the page until the menu is opened.
+  it("puts the user's own theme and density in use while the navigation is a closed drawer", async () => {
+    vi.mocked(setDefaults).mockClear();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === DRAWER_QUERY,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      mountAt('/app/', undefined, undefined, null, {
+        mine: mySettingsOf({ Density: 'compact', Theme: 'dark' }),
+      });
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      expect(screen.queryByRole('group', { name: 'Display' })).not.toBeInTheDocument();
+      expect(setDefaults).toHaveBeenCalledWith('dark', 'compact');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

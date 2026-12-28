@@ -17,6 +17,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { typedSearchState, useTypedSearch } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { useRecordList, type Everything } from '../../lists/listSettings';
 import {
   WarrantSort,
   warrantListQuery,
@@ -37,6 +38,7 @@ export const subjectText = (w: Pick<WarrantListItem, 'subjectDisplayName' | 'sub
 
 export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams }) {
   const navigate = useNavigate({ from: '/warrants' });
+  const { hidden, everything } = useRecordList('warrants');
   const typed = readWarrantTyped(useTypedSearch(typedList));
   const params: WarrantListParams = { ...inUrl, q: typed.q?.trim() || undefined };
   const { data: page, error, isFetching } = useQuery(warrantListQuery(params));
@@ -69,7 +71,7 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
   }, [filtersJson]);
 
   /** A change of the list: `q` into the history entry's state (when it is part of the change), the rest into the URL. */
-  const update = (change: Partial<WarrantListParams>) => {
+  const update = (change: Partial<WarrantListParams> & Everything) => {
     const { q, ...inAddress } = change;
     void navigate({
       search: (prev: Partial<WarrantListParams>) => ({ ...prev, ...inAddress }),
@@ -81,15 +83,22 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 6,
       sortKey: WarrantSort.recordNumber,
       isRowHeader: true,
       phone: 'title',
       cell: (w) => <span className={styles.mono}>{w.recordNumber}</span>,
     },
-    { id: 'warrantNumber', header: 'Warrant #', cell: (w) => <span className={styles.mono}>{w.warrantNumber}</span> },
+    {
+      id: 'warrantNumber',
+      header: 'Warrant #',
+      width: 8,
+      cell: (w) => <span className={styles.mono}>{w.warrantNumber}</span>,
+    },
     {
       id: 'type',
       header: 'Type',
+      width: 8,
       cell: (w) => (
         <>
           {w.typeLabel ?? <span className={styles.muted}>Type not found</span>}
@@ -97,29 +106,35 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
         </>
       ),
     },
-    { id: 'subject', header: 'Subject', cell: (w) => subjectText(w) },
+    { id: 'subject', header: 'Subject', width: 9, cell: (w) => subjectText(w) },
     {
       id: 'cautions',
+      wraps: true,
       header: 'Cautions',
+      width: 8,
       cell: (w) =>
         w.cautions.length > 0 ? <CautionBadges cautions={w.cautions} /> : <span className={styles.muted}>None</span>,
     },
-    { id: 'received', header: 'Received', sortKey: WarrantSort.received, cell: (w) => w.receivedOn },
+    { id: 'received', header: 'Received', width: 6.5, sortKey: WarrantSort.received, cell: (w) => w.receivedOn },
     {
       id: 'validationDue',
       header: 'Validation due',
+      width: 6.5,
       cell: (w) => w.validationDueOn ?? <span className={styles.muted}>Not due</span>,
     },
     {
       id: 'status',
       header: 'Status',
+      width: 5.5,
       phone: 'badge',
       cell: (w) => <WarrantStatusBadge status={w.status} />,
     },
     {
       // Its own column, so on a phone the flags are a labelled line rather than crowding the record number.
       id: 'attention',
+      wraps: true,
       header: 'Needs',
+      width: 8,
       cell: (w) =>
         w.attention.length > 0 ? (
           <AttentionBadges codes={w.attention} />
@@ -163,7 +178,7 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
         types={options?.types ?? []}
         onApply={(f) => {
           applied.current = filterKey(f);
-          update({ ...f, page: 1 });
+          update({ ...f, everything: everything(hasFilters(f)), page: 1 });
         }}
       />
       {error ? (
@@ -173,6 +188,7 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
           <DataTable
             label="Warrants"
             columns={columns}
+            hidden={hidden}
             rows={items}
             rowKey={(w) => w.id}
             rowHref={(w) => `/app/warrants/${w.id}`}

@@ -18,6 +18,7 @@ using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Review.Supplements;
@@ -397,6 +398,71 @@ public sealed class CommandScopeTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task Records_check_lists_and_acts_only_on_the_reports_its_permission_reaches_and_the_clerk_may_see()
+    {
+        // Post-MVP item 14: the lists go through WhereVisibleTo and the scope of incident.records-check, and the commands
+        // through the same scope (ITargetsRecords).
+        var layout = await LayoutAsync(review: true);
+        await UnitsOnAsync();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.RecordsReviewFrom, "On"));
+        foreach (var (author, incident) in new[] { (OfficerA, layout.ByA), (OfficerA2, layout.ByA2), (OfficerA3, layout.ByA3) })
+        {
+            ActAs(author, AgencyA, RoleNames.Officer);
+            var reviewId = await Send(new SubmitIncidentForReviewCommand(incident));
+            AsAdminA();
+            await Send(new ApproveIncidentReportCommand(incident, reviewId));
+        }
+        // The South report is marked Sensitive, which a records clerk does not open by default.
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, layout.ByA2, RestrictionCategories.Sensitive, "Officer involved."));
+
+        // A clerk of the whole agency: the North and Vice reports, never the restricted one.
+        var clerk = Guid.NewGuid();
+        Directory.Add(clerk, AgencyA, "Rita Records", RoleNames.Records);
+        ActAs(clerk, AgencyA, RoleNames.Records);
+        var all = await Send(new GetReportsForRecordsCheckQuery(PageSize: 100));
+        Assert.Equal(new[] { layout.ByA, layout.ByA3 }.Order(), all.Items.Select(i => i.IncidentId).Order());
+        Assert.Equal(2, all.ToCheckCount);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetIncidentRecordsCheckQuery(layout.ByA2)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CheckIncidentForRecordsCommand(layout.ByA2, DateTime.UtcNow)));
+        // By unit, and by officer.
+        Assert.Equal(layout.ByA3, Assert.Single((await Send(new GetReportsForRecordsCheckQuery(UnitId: layout.Vice))).Items).IncidentId);
+        var byOfficer = await Send(new GetReportsForRecordsCheckQuery(OfficerUserId: OfficerA));
+        Assert.Equal(layout.ByA, Assert.Single(byOfficer.Items).IncidentId);
+        Assert.Equal((1, 1, 0), (byOfficer.TotalCount, byOfficer.ToCheckCount, byOfficer.WithOfficerCount));
+        Assert.Empty((await Send(new GetReportsForRecordsCheckQuery(ApprovedDaysAgo: 30))).Items);
+
+        // Records' check held for the clerk's units only: a clerk in North lists and checks the North report alone.
+        await RoleHoldsAtAsync(RoleNames.Records, PermissionScope.Unit, Permissions.IncidentRecordsCheck);
+        await AssignAsync(clerk, layout.North, Today.AddDays(-30));
+        ActAs(clerk, AgencyA, RoleNames.Records);
+        var north = await Send(new GetReportsForRecordsCheckQuery(PageSize: 100));
+        Assert.Equal(layout.ByA, Assert.Single(north.Items).IncidentId);
+        Assert.Equal(1, north.ToCheckCount);
+        var vice = await Send(new GetIncidentRecordsCheckQuery(layout.ByA3));
+        Assert.Equal(RecordsCheckStates.Due, vice.State);
+        Assert.False(vice.Actions.CanCheck);
+        Assert.False(vice.Actions.CanSendBack);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CheckIncidentForRecordsCommand(layout.ByA3, vice.BasisUtc!.Value)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SendIncidentBackFromRecordsCommand(layout.ByA3, vice.BasisUtc!.Value, "Note.")));
+
+        var mine = await Send(new GetIncidentRecordsCheckQuery(layout.ByA));
+        await Send(new SendIncidentBackFromRecordsCommand(layout.ByA, mine.BasisUtc!.Value, "The victim's date of birth is missing."));
+        Assert.Equal(layout.ByA, Assert.Single((await Send(new GetReportsForRecordsCheckQuery(RecordsCheckLists.WithOfficer))).Items).IncidentId);
+
+        // Its officer has it on their own list, whatever unit the clerk works in.
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Equal(layout.ByA, Assert.Single((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items).IncidentId);
+        ActAs(OfficerA3, AgencyA, RoleNames.Officer);
+        Assert.Empty((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
+
+        // Whose incident.write no longer reaches the report can neither correct nor answer it, so it is not on their list.
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Officer, RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite).ToList());
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Empty((await Send(new GetReportsSentBackByRecordsToMeQuery())).Items);
+    }
+
+    [Fact]
     public async Task A_supplement_is_owed_only_while_the_writers_records_write_reaches_its_report()
     {
         var layout = await LayoutAsync();
@@ -539,6 +605,34 @@ public sealed class CommandScopeTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task Why_a_record_is_marked_is_told_where_the_permission_that_opens_the_mark_reaches_the_record()
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        await RoleHoldsAtAsync(RoleNames.Supervisor, PermissionScope.Unit, Permissions.RestrictedSensitive);
+        ActAs(AdminA, AgencyA, RoleNames.InternalAffairs);
+        foreach (var marked in new[] { layout.ByA, layout.ByA3 })
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, marked, RestrictionCategories.Sensitive, "Names an informant."));
+        await GrantAsync(layout.ByA3, SupervisorA, RecordAccessReason.Contributor);
+
+        // North's supervisor opens North's marked records by their role, and Vice's only because they worked on it.
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        var reached = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, layout.ByA)))!;
+        Assert.Equal("Names an informant.", Assert.Single(reached.Ledger).Reason);
+        Assert.Equal(AdminA, Assert.Single(reached.Users).UserId);
+        Assert.False(reached.DetailsWithheld);
+        Assert.Equal([RestrictionCategories.Sensitive], reached.OpensByRole);
+        var tookPart = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, layout.ByA3)))!;
+        Assert.Equal([RestrictionCategories.Sensitive], tookPart.Categories);
+        Assert.Empty(tookPart.Ledger);
+        Assert.Empty(tookPart.Users);
+        Assert.True(tookPart.DetailsWithheld);
+        Assert.False(tookPart.CanRestrict);
+        Assert.Empty(tookPart.OpensByRole);
+        Assert.False((await Send(new GetRecordRestrictionMarksQuery(RestrictableRecordTypes.Incident, layout.ByA3)))!.CanRestrict);
+    }
+
+    [Fact]
     public async Task An_arrests_photos_need_arrest_write_covering_the_arrest_as_well_as_records_write()
     {
         // records.write agency-wide and arrest.write at own scope: the photo commands' own permission passes the pipeline, and
@@ -569,7 +663,7 @@ public sealed class CommandScopeTests : OrganizationHarness
     {
         ActAs(author, AgencyA, RoleNames.Officer);
         var nameId = (await Send(new GetNameByRecordNumberQuery((await Send(new CreateNameCommand(
-            "Person", "Smith" + Guid.NewGuid().ToString("N")[..6], "John", null, null, null, null, null, null, null, null, null, null,
+            "Person", NextSurname(), "John", null, null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, false, null))).RecordNumber)))!.Id;
         var record = await Send(new CreateArrestCommand(nameId, TestAgencyTime.Now.AddHours(-1), []));
         AsAdminA();

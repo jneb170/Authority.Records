@@ -34,12 +34,32 @@ public abstract class AggregateRoot : Entity
     protected void AddDomainEvent(IDomainEvent @event)
     {
         Version++;
+        AddEventWithoutChange(@event);
+    }
+
+    /// <summary>
+    /// Adds an event about the record that changes nothing of it, so <see cref="Version"/> stays and whoever has it open may still
+    /// save. The caller marks the row changed (<c>TouchConcurrencyToken</c>): only a saved row's events are stored.
+    /// </summary>
+    protected void AddEventWithoutChange(IDomainEvent @event)
+    {
         if (@event is DomainEvent domainEvent)
         {
             domainEvent.AggregateId = Id;
             domainEvent.AggregateVersion = Version;
         }
         _domainEvents.Add(@event);
+    }
+
+    /// <summary>
+    /// Completes the newest event of the change under way with something the caller could only learn once the change was made. It is still
+    /// that one change, so <see cref="Version"/> stays.
+    /// </summary>
+    protected void CompleteLastEvent(Func<IDomainEvent, IDomainEvent> complete)
+    {
+        if (_domainEvents.Count == 0)
+            throw new InvalidOperationException("There is no change under way to complete.");
+        _domainEvents[^1] = complete(_domainEvents[^1]);
     }
 
     public void ClearDomainEvents()

@@ -24,7 +24,8 @@ public static class ModuleApiEndpoints
         modules.MapPut("/{key}", SetAsync)
             .WithSummary("Switch a module on or off for the agency")
             .WithDescription("Core modules (names, locations, records, reference data, administration, audit) cannot be "
-                + "switched off. Answers the module's new version. A change based on an old version is refused (422, refused): reload and try again.");
+                + "switched off. Answers the module's new version. A change based on an old version is refused (422, refused): reload and try again. "
+                + ApiProblems.ConfirmationNote);
 
         return modules;
     }
@@ -32,7 +33,7 @@ public static class ModuleApiEndpoints
     private static async Task<SetAgencyModuleResponse> SetAsync(
         string key, SetAgencyModuleRequest request, ISender sender, CancellationToken ct)
     {
-        var version = await sender.Send(new SetAgencyModuleCommand(key, request.Enabled, request.ExpectedVersion), ct);
+        var version = await sender.Send(new SetAgencyModuleCommand(key, request.Enabled, request.ExpectedVersion, request.ConfirmRestrictedAccess), ct);
         return new SetAgencyModuleResponse(key, version);
     }
 }

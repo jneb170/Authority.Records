@@ -26,7 +26,14 @@ public static class ConfigurationApiEndpoints
         configuration.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAgencySettingsQuery(), ct))
             .WithSummary("Every setting the agency can change, by area, with its default, the agency's value and whether it changed it")
             .WithDescription("status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused "
-                + "(a stored value the rules now refuse; effectiveValue is what is used instead). canChange says whether the caller may change it. "
+                + "(a stored value the rules now refuse; effectiveValue is what is used instead). source says where effectiveValue came from: "
+                + "Agency (the agency's stored value), Region (its region's), State (the default or floor of the agency's state) or Default (the product's); "
+                + "atStateMinimum is true when effectiveValue is the state's floor, whoever set it. changedBy is the name of the account that last changed the stored value, "
+                + "null when it has no name of its own, is not one of the agency's users, or the caller holds neither admin.config nor audit.read. "
+                + "inheritedValue and inheritedSource are what the agency has with no value of its own, which a reset goes back to. regionLock is None, Fixed (the region's value is "
+                + "used whatever the agency stores) or Limit (the agency may be stricter than the region, never looser); storedValueLockedOut is true when the "
+                + "agency's own value is kept but not used because of it. "
+                + "canChange says whether the caller may change it. "
                 + "unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} "
                 + "refuses a key that is not a setting); an administrator removes them on the Agency Settings page.");
 
@@ -34,38 +41,52 @@ public static class ConfigurationApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Change one setting")
             .WithDescription("The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 "
-                + "with the reason under errors.Value, and an unknown key is a 400 under errors.Key. The change is audited with the old and new value.");
+                + "with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused "
+                + "the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; "
+                + "for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. A setting that names roles (LockTakeoverRoles, "
+                + "PublicOutputPreparerRoles) takes any active role of the agency, by key or by its name, and stores the key. The change is audited with the old and new value. "
+                + ScopeConfirmationNote);
 
         configuration.MapDelete("/settings/{key}", ResetAsync)
             .Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Reset one setting to its recommended default")
-            .WithDescription("Removes the agency's value, so the recommended default applies from then on. A required setting "
-                + "(required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.");
+            .WithSummary("Take the agency's own value of one setting away")
+            .WithDescription("Removes the agency's value, so its region's applies from then on, or the recommended default where the region has none. A required setting "
+                + "(required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited. "
+                + ScopeConfirmationNote);
 
         configuration.MapGet("/export", ExportAsync)
             .WithSummary("The agency's configuration as a file, to import into another agency")
             .WithDescription("Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective "
-                + "value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse "
-                + "is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, "
-                + "the roles the agency changed from their defaults. sections lists what the file holds. Holds no ids, users, records, System "
-                + "or jurisdiction settings, the settings that identify the agency, or secrets. Sent as an attachment.");
+                + "value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse "
+                + "is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, "
+                + "the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is). with admin.charges, chargeSearch: the agency's shorthand lines for charges (words, finds, enabled) and the charges it moved up in order, each named by the state's code or by its statute and name, never a count of use. sections lists what the file holds. inherited lists the values the agency "
+                + "has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System "
+                + "settings, the settings that identify the agency, or secrets. Sent as an attachment.");
 
         configuration.MapPost("/import/preview", PreviewAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
             .WithSummary("What importing a configuration file would change in the agency, without changing anything")
-            .WithDescription("Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file; for a role, back to its "
+            .WithDescription("Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, "
+                + "unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, "
+                + "and this agency would otherwise have another; for a default role, back to its "
                 + "defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or "
                 + "Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with "
                 + "changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code "
-                + "tables are never imported. A role is refused if it would gain a permission the caller does not hold. Picklists need "
-                + "admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). "
+                + "tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; "
+                + "regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this "
+                + "agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock "
+                + "is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one "
+                + "(Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, "
+                + "and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need "
+                + "admin.picklists, roles admin.roles and chargeSearch admin.charges, or they are skipped. chargeSearch is taken whole: a shorthand line of this agency's that the file leaves out is removed (ResetToDefault; a supplied shorthand is then as supplied again), the charges moved up take the file's order, and a line or charge named by a state code is Skipped where the agency's state publishes no code list. sections narrows the comparison (default: all the file lists). "
                 + "Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.");
 
         configuration.MapPost("/import", ImportAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
             .WithSummary("Apply a configuration file to the agency, as its preview showed")
-            .WithDescription("All or nothing. A 409 configuration-changed when the agency's configuration changed since the preview "
-                + "(preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then "
+            .WithDescription("All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview "
+                + "(preview again); a 409 last-administrator when what the file's roles grant would leave the agency with no administrator on a day, "
+                + "today or later, on which it has one, with date, the first such day; a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then "
                 + "picklists, in one save. Every change is audited.");
 
         configuration.MapGet("/print-logo", GetPrintLogoAsync)
@@ -111,15 +132,20 @@ public static class ConfigurationApiEndpoints
     private static Task<ConfigurationImportResult> ImportAsync(ImportConfigurationRequest body, ISender sender, CancellationToken ct) =>
         sender.Send(body.ToCommand(), ct);
 
+    // Roadmap 1.3R, R10: of the settings, only this one can open restricted access.
+    private const string ScopeConfirmationNote = "Taking OrganizationScope back to AgencyWide while a role holds restricted access, or a "
+        + "module limited to units, at unit or division scope is refused (422 confirmation-required; permissions names what it opens and "
+        + "opens describes each) until it is sent again with confirmRestrictedAccess true.";
+
     private static async Task<IResult> SetAsync(string key, SetSettingRequest body, ISender sender, CancellationToken ct)
     {
         await sender.Send(body.ToCommand(key), ct);
         return Results.NoContent();
     }
 
-    private static async Task<IResult> ResetAsync(string key, ISender sender, CancellationToken ct)
+    private static async Task<IResult> ResetAsync(string key, bool? confirmRestrictedAccess, ISender sender, CancellationToken ct)
     {
-        await sender.Send(new ResetAgencySettingCommand(key), ct);
+        await sender.Send(new ResetAgencySettingCommand(key, confirmRestrictedAccess ?? false), ct);
         return Results.NoContent();
     }
 

@@ -8,6 +8,7 @@ import { currentReturnPath } from '../auth/returnPath';
 import { sessionQuery, signInOptionsQuery } from '../auth/session';
 import { AboutDemoScreen } from '../features/auth/AboutDemoScreen';
 import { SignInScreen } from '../features/auth/SignInScreen';
+import { FeaturesScreen } from '../features/features-page/FeaturesScreen';
 import { AppShell } from '../layout/AppShell';
 import { NotFoundScreen, RootNotFoundScreen } from '../layout/NotFoundScreen';
 import { useFocusOnNavigate } from '../layout/useFocusOnNavigate';
@@ -47,12 +48,22 @@ export const signInRoute = createRoute({
 export const aboutRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/about',
-  beforeLoad: async ({ context }) => {
-    const options = await context.queryClient.ensureQueryData(signInOptionsQuery);
-    if (!options.demoSignIn) throw notFound();
-  },
+  beforeLoad: demoOnly,
   component: AboutDemoScreen,
 });
+
+/** The public features page: what the app does, shown with the demo's records, so it too exists only beside the demo. */
+export const featuresRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/features',
+  beforeLoad: demoOnly,
+  component: FeaturesScreen,
+});
+
+async function demoOnly({ context }: { context: RouterContext }) {
+  const options = await context.queryClient.ensureQueryData(signInOptionsQuery);
+  if (!options.demoSignIn) throw notFound();
+}
 
 /** Every signed-in screen: the session is checked first, and the layout wraps the screen. */
 export const signedInRoute = createRoute({

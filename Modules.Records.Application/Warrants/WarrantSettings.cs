@@ -46,11 +46,11 @@ internal sealed record WarrantAgency(
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         return new WarrantAgency(
             settings.State,
-            AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId)),
+            AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
             // Through the catalog (roadmap 1.26), so the readers and the settings page can never drift apart.
             WarrantSettings.FirstValidationDays(settings.Effective(ConfigurationKeys.WarrantFirstValidationDays)),
             WarrantSettings.ValidationMonths(settings.Effective(ConfigurationKeys.WarrantValidationMonths)),
             WarrantSettings.SealedNotice(settings.Effective(ConfigurationKeys.SealedWarrantNotice)),
-            settings.State.AdultCriminalAge(settings.StoredValue(ConfigurationKeys.AdultCriminalAge)));
+            settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge));
     }
 }

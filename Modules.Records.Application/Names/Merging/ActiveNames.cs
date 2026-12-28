@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Names.Merging;
 internal static class ActiveNames
 {
     /// <summary>The longest chain of merges followed (A into B, B into C ...).</summary>
-    private const int MaxChain = 10;
+    internal const int MaxChain = 10;
 
     /// <summary>
     /// The name, untracked, or the name it was merged into when it is retired; null when there is

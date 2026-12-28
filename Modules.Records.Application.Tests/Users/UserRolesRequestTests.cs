@@ -45,13 +45,13 @@ public sealed class UserRolesRequestTests
         f.Permissions.Set(North, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.CaseSupervise).ToArray());
 
     private static SetUserRolesHandler SetRoles(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Administrators());
 
     private static UpdateUserAccountHandler Update(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Days, f.Administrators());
 
     private static DeleteUserAccountHandler Delete(UserAdministrationFakes f) =>
-        new(f.Users, f.Roles, f.Assignment(), f.Permissions, f.AgencyNames);
+        new(f.Users, f.Roles, f.Assignment(), f.Administrators(), f.Templates);
 
     private static UpdateUserAccountCommand Save(Guid id, string[] roles, bool isActive = true, Guid[]? agencies = null) =>
         new(id, "Tara", "Get", "target@agency.example", isActive, North, roles, agencies ?? []);
@@ -206,7 +206,7 @@ public sealed class UserRolesRequestTests
         f.Account(Other, [RoleNames.Admin], [North]);
         await Update(f).Handle(Save(Target, [RoleNames.Admin], isActive: false), default);
         await Delete(f).Handle(new DeleteUserAccountCommand(Target), default);
-        Assert.Equal(["Update", "Delete"], f.Users.Calls);
+        Assert.Equal(["Update", "DeleteTemplates", "Delete"], f.Users.Calls);
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class UserRolesRequestTests
         var restricted = Fakes(targetRoles: [RoleNames.InternalAffairs]);
         await Update(restricted).Handle(Save(Target, [RoleNames.InternalAffairs], isActive: false), default);
         await Delete(restricted).Handle(new DeleteUserAccountCommand(Target), default);
-        Assert.Equal(["Update", "Delete"], restricted.Users.Calls);
+        Assert.Equal(["Update", "DeleteTemplates", "Delete"], restricted.Users.Calls);
     }
 
     [Fact]
@@ -359,7 +359,7 @@ public sealed class UserRolesRequestTests
         // account is missing): its second check refuses, and the account is removed again.
         f.Users.Calls.Clear();
         f.Users.OnCreate = id => f.Account(id, [], [North]);
-        var create = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Tenant);
+        var create = new CreateUserAccountHandler(f.Opening(), f.Assignment(), f.Administrators(), f.Tenant);
         await Assert.ThrowsAsync<DemoAccountRefusedException>(() => create.Handle(
             new CreateUserAccountCommand("Demo", "Account", "demo@agency.example", North, [RoleNames.Officer], []), default));
         Assert.Equal(["Create", "Delete"], f.Users.Calls);
@@ -426,7 +426,7 @@ public sealed class UserRolesRequestTests
         var f = Fakes();
         var created = f.Users.CreatedId;
         f.Users.OnCreate = id => f.Account(id, [], [North]);
-        var handler = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Tenant);
+        var handler = new CreateUserAccountHandler(f.Opening(), f.Assignment(), f.Administrators(), f.Tenant);
         var command = new CreateUserAccountCommand("Dana", "Rivera", "dana@agency.example", North, [RoleNames.InternalAffairs], []);
 
         // The warning row cannot be written: the account made is deleted again, and the refusal says nothing was made.
@@ -446,8 +446,8 @@ public sealed class UserRolesRequestTests
         f.Users.Calls.Clear();
         f.Permissions.Set(North, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).ToArray());
         f.Users.DeleteRefusals = [new UserAccountRefusal("ConcurrencyFailure", "Changed meanwhile.")];
-        var left = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.Handle(command, default));
-        Assert.Equal(CreateUserAccountHandler.AccountLeftWithoutRoles, left.Message);
+        var left = await Assert.ThrowsAsync<AccountLeftWithoutRolesException>(() => handler.Handle(command, default));
+        Assert.Equal((AccountLeftWithoutRolesException.Answer, f.Users.CreatedId), (left.Message, left.UserId));
         Assert.IsType<AuditUnavailableException>(left.InnerException);
         Assert.Equal(["Create", "Delete"], f.Users.Calls);
         f.Users.DeleteRefusals = [];

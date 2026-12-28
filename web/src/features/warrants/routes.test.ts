@@ -1,21 +1,26 @@
 // Every warrant route answers "Page not found" to a user who cannot read warrants (requireRead, layout/areas.ts), and
 // says the module is switched off where the agency has switched it off; entering a warrant also needs warrant.write and
 // name.read. An address that carries a typed number loses it at once. The server still refuses each request on its own.
+import type { QueryClient } from '@tanstack/react-query';
 import { createRootRoute, isNotFound, isRedirect } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../auth/session';
+import { clientWithMySettings } from '../../test/mySettings';
 
 vi.mock('../../routes/base', () => ({ signedInRoute: createRootRoute() }));
 const { warrantRoutes } = await import('./routes');
 
 const user = (permissions: string[], switchedOffModules: { key: string; name: string }[] = []) =>
   ({ userId: 'u', permissions, roles: [], switchedOffModules }) as unknown as CurrentUser;
-type Guarded = (a: { context: { user: CurrentUser }; location?: { pathname: string; search: object } }) => void;
+type Guarded = (a: {
+  context: { user: CurrentUser; queryClient: QueryClient };
+  location?: { pathname: string; search: object };
+}) => void;
 const guard =
   (route: (typeof warrantRoutes)[number], u: CurrentUser, search: object = {}) =>
   () =>
     (route.options.beforeLoad as unknown as Guarded)({
-      context: { user: u },
+      context: { user: u, queryClient: clientWithMySettings() },
       location: { pathname: path(route) ?? '/', search },
     });
 const thrownBy = (f: () => void) => {

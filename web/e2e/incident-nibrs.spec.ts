@@ -5,7 +5,7 @@
 // an offender linked from the report's own people (usability item 6), offered before any name index search.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { openPart, openRow, signInAsVisitor, watchForErrors } from './helpers';
 
 async function headers(page: Page): Promise<Record<string, string>> {
   const t = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
@@ -102,8 +102,46 @@ test('the NIBRS segments are added from the charges, given a victim and an offen
   await expect(nibrs.getByRole('button', { name: 'Nothing known (00)' })).toBeVisible();
 
   await page.getByRole('button', { name: /^Release/ }).click();
+  // Read, the section is one line (roadmap 4.13, D5): what the check still finds stands under it, unopened.
+  await expect(nibrs.getByRole('button', { name: 'Open NIBRS' })).toBeVisible();
+  await expect(nibrs.getByText(/^\d+ to fix$/)).toBeVisible();
+  await expect(check.getByText(/^FBI error \d+$/).first()).toBeVisible();
+  await expect(nibrs.getByRole('heading', { name: 'Victim 001' })).toHaveCount(0);
+  await openRow(nibrs);
+  await expect(nibrs.getByRole('heading', { name: 'Victim 001' })).toBeVisible();
   // Out of edit mode nothing changes here.
   await expect(nibrs.getByRole('button', { name: /Add offense|Add victim|Remove/ })).toHaveCount(0);
+  noErrors();
+});
+
+test('a report that passes says so on one line, which its button, the Sections menu and a link open', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // The seeded burglary, read only: approved, with nothing for the check to find.
+  await page.goto('/app/incidents/by-number/10000');
+  const nibrs = page.getByRole('region', { name: 'NIBRS', exact: true });
+  const victims = nibrs.getByRole('region', { name: 'NIBRS victims' });
+  await expect(nibrs.getByText('Passes the NIBRS check')).toBeVisible();
+  await expect(nibrs.getByText('Report status:')).toBeVisible();
+  await expect(victims).toHaveCount(0);
+
+  // The menu goes to the section, and opens it on the way.
+  await openPart(page, 'NIBRS');
+  await expect(victims).toBeVisible();
+  await expect(nibrs.getByRole('region', { name: 'NIBRS check' })).toBeVisible();
+  // Closed again by its button, which keeps the focus.
+  await nibrs.getByRole('button', { name: 'Close NIBRS' }).press('Enter');
+  await expect(victims).toHaveCount(0);
+  await expect(nibrs.getByRole('button', { name: 'Open NIBRS' })).toBeFocused();
+
+  // A link to a heading inside it, followed on the page and on arrival.
+  await page.evaluate(() => (window.location.hash = 'nibrs-report-status'));
+  await expect(nibrs.getByRole('heading', { name: 'Report status' })).toBeFocused();
+  await page.reload();
+  await expect(nibrs.getByRole('heading', { name: 'Report status' })).toBeFocused();
+  await expect(victims).toBeVisible();
   noErrors();
 });
 

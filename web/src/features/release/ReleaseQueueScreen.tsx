@@ -68,6 +68,7 @@ export function ReleaseQueueScreen({ params }: { params: ReleaseListParams }) {
     {
       id: 'number',
       header: 'Request #',
+      width: 8.5,
       isRowHeader: true,
       phone: 'title',
       cell: (r) => <span className={styles.mono}>{r.number}</span>,
@@ -75,6 +76,7 @@ export function ReleaseQueueScreen({ params }: { params: ReleaseListParams }) {
     {
       id: 'next',
       header: 'Next date',
+      width: 7,
       cell: (r) =>
         r.nextDate ? (
           <>
@@ -88,14 +90,21 @@ export function ReleaseQueueScreen({ params }: { params: ReleaseListParams }) {
     {
       id: 'left',
       header: 'Time left',
+      width: 9.5,
       cell: (r) => daysLeftText(r.businessDaysLeft) ?? <span className={styles.muted}>Nothing due</span>,
     },
-    { id: 'flag', header: 'Flag', phone: 'badge', cell: (r) => <FlagBadge flag={r.flag} /> },
-    { id: 'status', header: 'Status', cell: (r) => <RequestStatusBadge status={r.status} label={r.statusLabel} /> },
-    { id: 'received', header: 'Received', cell: (r) => formatWallDate(r.receivedOn) },
+    { id: 'flag', header: 'Flag', width: 7.5, phone: 'badge', cell: (r) => <FlagBadge flag={r.flag} /> },
+    {
+      id: 'status',
+      header: 'Status',
+      width: 7,
+      cell: (r) => <RequestStatusBadge status={r.status} label={r.statusLabel} />,
+    },
+    { id: 'received', header: 'Received', width: 6.5, cell: (r) => formatWallDate(r.receivedOn) },
     {
       id: 'assigned',
       header: 'Assigned to',
+      width: 8,
       cell: (r) =>
         r.assignedToUserId ? (
           (r.assignedToName ?? 'A user with no name set')

@@ -81,7 +81,10 @@ public sealed class ModuleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         }
         finally
         {
-            var on = await adminClient.PutAsync($"/api/v1/modules/{ModuleCatalog.Incidents}", new { enabled = true, expectedVersion = version });
+            // Incidents back on gives the records roles their check of approved reports (incident.records-check, restricted
+            // access; post-MVP item 14), so the switch is confirmed.
+            var on = await adminClient.PutAsync(
+                $"/api/v1/modules/{ModuleCatalog.Incidents}", new { enabled = true, expectedVersion = version, confirmRestrictedAccess = true });
             Assert.Equal(HttpStatusCode.OK, on.StatusCode);
         }
 

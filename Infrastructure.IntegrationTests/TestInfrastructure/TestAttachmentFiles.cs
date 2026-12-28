@@ -18,6 +18,9 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
     /// <summary>Run before a put stores its file (with its key); a test's way to race the upload.</summary>
     public Func<string, Task>? BeforePut { get; set; }
 
+    /// <summary>Run before a file is opened (with its key); a test's way to change something while files are being read.</summary>
+    public Func<string, Task>? BeforeOpen { get; set; }
+
     /// <summary>Run before a move (with the key it moves to); a test's way to race the upload's second try.</summary>
     public Func<string, Task>? BeforeMove { get; set; }
 
@@ -32,6 +35,9 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
 
     /// <summary>When set and it returns an exception for a key, opening that file throws it (a file there but unreadable).</summary>
     public Func<string, Exception?>? FailOpen { get; set; }
+
+    /// <summary>When set and it returns an exception for a key, deleting that file throws it (a file in use, a disk gone read-only).</summary>
+    public Func<string, Exception?>? FailDelete { get; set; }
 
     /// <summary>Hand out streams that cannot seek, as an object store's download stream cannot.</summary>
     public bool ForwardOnly { get; set; }
@@ -59,24 +65,28 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
             _files[key] = copy.ToArray();
     }
 
-    public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
+    public async Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
     {
+        if (BeforeOpen is { } hook)
+            await hook(key);
         if (FailOpen?.Invoke(key) is { } exception)
             throw exception;
         lock (_gate)
         {
             if (!_files.TryGetValue(key, out var bytes))
-                return Task.FromResult<Stream?>(null);
+                return null;
             Stream stream = FailReads ? new FailingReadStream(bytes)
                 : ForwardOnly ? new ForwardOnlyStream(bytes)
                 : new MemoryStream(bytes, writable: false);
             _opened.Add(stream);
-            return Task.FromResult<Stream?>(stream);
+            return stream;
         }
     }
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken)
     {
+        if (FailDelete?.Invoke(key) is { } exception)
+            throw exception;
         lock (_gate)
             _files.Remove(key);
         return Task.CompletedTask;
@@ -88,6 +98,8 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
             await hook(toKey);
         lock (_gate)
         {
+            if (_files.ContainsKey(key) && _files.ContainsKey(toKey))
+                throw new IOException($"The key '{toKey}' already holds a file.");
             if (!_files.Remove(key, out var bytes))
                 return false;
             _files[toKey] = bytes;
@@ -95,11 +107,15 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
         }
     }
 
+    /// <summary>How long ago a file was written, by its key; every file is new until a test says otherwise.</summary>
+    public Func<string, TimeSpan> AgeOf { get; set; } = _ => TimeSpan.Zero;
+
     public async IAsyncEnumerable<string> ListOlderThanAsync(
         string prefix, TimeSpan age, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await Task.CompletedTask;
-        yield break;
+        foreach (var key in Files.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal) && AgeOf(k) >= age))
+            yield return key;
     }
 }
 

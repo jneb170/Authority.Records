@@ -37,6 +37,12 @@ public static class Permissions
     public const string IncidentClear = "incident.clear";
     /// <summary>Correct a report's incident number, with a reason (the owner's ruling of 14 December 2026): read only otherwise.</summary>
     public const string IncidentCorrectNumber = "incident.correct-number";
+    /// <summary>
+    /// Check approved incident reports for Records, or send them back to the officer (post-MVP item 14,
+    /// <c>Documents/specs/records-review.md</c>), and see Records' lists of them. It opens no report: reading one is
+    /// <see cref="IncidentRead"/>, with its visibility and restrictions.
+    /// </summary>
+    public const string IncidentRecordsCheck = "incident.records-check";
 
     // Arrests
     public const string ArrestRead = "arrest.read";
@@ -143,6 +149,20 @@ public static class Permissions
     /// <summary>Delete and restore a warrant entered in error before anything was recorded on it (D25). Supervisory.</summary>
     public const string WarrantDelete = "warrant.delete";
 
+    // Field contacts (roadmap 1.17, D16): observations, consensual encounters, detentions and motor vehicle stops, kept apart
+    // from incident reports. Reading records in general is not enough to see one.
+    public const string FieldContactRead = "fieldcontact.read";
+    /// <summary>Record contacts and change one's own (D10); another officer's needs <see cref="FieldContactReview"/>.</summary>
+    public const string FieldContactWrite = "fieldcontact.write";
+    /// <summary>
+    /// The review queue, changes to others' drafts and to reviewed contacts, late links and the reporting officer (D8, D10, D11).
+    /// </summary>
+    public const string FieldContactReview = "fieldcontact.review";
+    /// <summary>Delete and restore a contact entered in error, and see deleted ones (D10). Supervisory.</summary>
+    public const string FieldContactDelete = "fieldcontact.delete";
+    /// <summary>Holds, the retention queue and disposal (D19, D20): a records duty.</summary>
+    public const string FieldContactManage = "fieldcontact.manage";
+
     // What hangs off any record: narratives, people on reports, mugshots, related records, and the home
     // page built from them. A later stage checks the owning record too.
     public const string RecordsRead = "records.read";
@@ -150,7 +170,7 @@ public static class Permissions
     /// <summary>Delete and restore narratives.</summary>
     public const string RecordsDelete = "records.delete";
     /// <summary>
-    /// Move an incident, arrest or citation to another unit (roadmap 1.3, D38). Supervisory once scopes apply: a move
+    /// Move an incident, arrest, citation or field contact to another unit (roadmap 1.3, D38). Supervisory once scopes apply: a move
     /// changes who sees and supervises the record under unit and division scope, so the mover's scope must cover both the
     /// record's unit and the new one. The record type's own write permission is needed as well.
     /// </summary>
@@ -212,6 +232,32 @@ public static class Permissions
     /// </summary>
     public const string NibrsSubmit = "nibrs.submit";
 
+    // The interface engine (roadmap 1G.0, D35; Documents/specs/1G.0-interface-engine.md, "Permissions, visibility and audit"):
+    // module "interfaces". Configure and activate are separate so an agency can require a second person.
+    /// <summary>See connections, their status and the monitor, without what a message carries.</summary>
+    public const string InterfaceRead = "interface.read";
+    /// <summary>Create and edit a connection, its mapping, crosswalks and rules, as drafts; change the interface settings.</summary>
+    public const string InterfaceConfigure = "interface.configure";
+    /// <summary>Turn a connection on, pause or retire it; put a mapping or a rule live.</summary>
+    public const string InterfaceActivate = "interface.activate";
+    /// <summary>Make, rotate and revoke a system's keys; set stored secrets (from PR 3).</summary>
+    public const string InterfaceKeys = "interface.keys";
+    /// <summary>Work the inbound review queue (from PR 5b). Accepting also needs the record's own permission.</summary>
+    public const string InterfaceReview = "interface.review";
+    /// <summary>Process a message again, send again (from PR 9).</summary>
+    public const string InterfaceReplay = "interface.replay";
+    /// <summary>Open what a message carries (from PR 2), with the reader's own access to every record it names (D32).</summary>
+    public const string InterfaceContent = "interface.content";
+    /// <summary>See and print what left the agency and what was withheld (from PR 12a).</summary>
+    public const string InterfaceAudit = "interface.audit";
+    /// <summary>See the calls for service list and a call; start a report from one, with the incident's own create permission (from PR 5a).</summary>
+    public const string CallRead = "call.read";
+    /// <summary>
+    /// See a call's remarks and its caller (D11, from PR 5a), as an audited view on the call's own page only. Restricted access:
+    /// dispatch remarks often hold query results, and a 9-1-1 caller's identity is confidential.
+    /// </summary>
+    public const string CallRemarks = "call.remarks";
+
     // Reports and statistics (roadmap 1.21 and 1.28, Documents/specs/1.21-reports.md, D27). Each run also needs the read
     // permission of every record type it counts, and counts only the records the reader may open (D10): none of these
     // widens what a user can see.
@@ -240,6 +286,18 @@ public static class Permissions
     /// <summary>See records marked Internal by a person, or by their owning unit's default (internal affairs, for example).</summary>
     public const string RestrictedInternal = "restricted.internal";
     /// <summary>
+    /// See records a court ordered restricted from the public (roadmap 1.20; 3.3 D15) in an agency whose <c>NondisclosureAccess</c>
+    /// setting is <c>PermissionOnly</c>: then only its holders do, the record's own writer included. At the setting's default,
+    /// <c>AllReaders</c>, it opens nothing more. Held agency-wide only.
+    /// </summary>
+    public const string RestrictedNondisclosure = "restricted.nondisclosure";
+    /// <summary>
+    /// Open a record a court sealed (roadmap 1.20; 3.3 D18): nothing else does, not the reader's part in it, a place on its access
+    /// list or any other permission. Held by one role alone, <see cref="RoleNames.CustodianOfRecords"/>
+    /// (<see cref="RolePermissions.HeldOnlyBy"/>), and agency-wide only.
+    /// </summary>
+    public const string RestrictedSealed = "restricted.sealed";
+    /// <summary>
     /// Apply Sensitive and Internal to a record one can see, with a reason, lift them, and edit its access list (PR 4c).
     /// Gives no sight of a record of its own (D37): lifting a category needs its own permission, and the list is set only
     /// by a holder of every category the record carries, and only while a person's restriction is on it.
@@ -267,7 +325,7 @@ public static class Permissions
     /// <summary>NCIC code tables and the conversion of legacy descriptor codes.</summary>
     public const string AdminCodeTables = "admin.code-tables";
     public const string AdminConfig = "admin.config";
-    /// <summary>Nickname list and name auto-linking settings.</summary>
+    /// <summary>The nickname list, and reading whether the region links names by itself (its choice: <see cref="JurisdictionSettings"/>).</summary>
     public const string AdminNameIndex = "admin.name-index";
     /// <summary>Rebuild the read models.</summary>
     public const string AdminMaintenance = "admin.maintenance";
@@ -277,6 +335,11 @@ public static class Permissions
     public const string AdminRoles = "admin.roles";
     /// <summary>Manage the agency's units, shifts and personnel assignments (roadmap 1.3).</summary>
     public const string AdminOrg = "admin.org";
+    /// <summary>
+    /// Load the agency's beats, districts and other area layers, and choose from which day each version of them applies (roadmap 1.12, D27).
+    /// Every report's area follows from it. Reading them takes <see cref="LocationRead"/> alone.
+    /// </summary>
+    public const string AdminGeofile = "admin.geofile";
 
     public const string AuditRead = "audit.read";
 
@@ -306,6 +369,13 @@ public static class Permissions
     public const string AgencySetUp = "jurisdiction.agency-setup";
 
     /// <summary>
+    /// Change the region's settings (roadmap 3.11, D15): a value every agency of the jurisdiction starts from, a lock on one,
+    /// name auto-linking and the Google Maps key. Held as <see cref="AgencySetUp"/> is, by a jurisdiction admin alone, and it
+    /// gives no access to any agency's records.
+    /// </summary>
+    public const string JurisdictionSettings = "jurisdiction.settings";
+
+    /// <summary>
     /// True for the jurisdiction-level powers (the Super role's, and a jurisdiction admin's), which no agency role can hold:
     /// they are decided by the user's own roles and home agency, never by the agency they are working in.
     /// </summary>
@@ -315,7 +385,7 @@ public static class Permissions
     /// <summary>Every permission, in catalogue order.</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid, IncidentApprove, IncidentClear, IncidentCorrectNumber,
+        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid, IncidentApprove, IncidentClear, IncidentCorrectNumber, IncidentRecordsCheck,
         ArrestRead, ArrestWrite, ArrestDelete, ArrestApprove,
         CitationRead, CitationWrite, CitationDelete,
         NameRead, NameWrite, NameDelete, NameMerge,
@@ -325,17 +395,20 @@ public static class Permissions
         VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         WarrantRead, WarrantServe, WarrantRecall, WarrantWrite, WarrantValidate, WarrantConfidential, WarrantDelete,
+        FieldContactRead, FieldContactWrite, FieldContactReview, FieldContactDelete, FieldContactManage,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsRoute, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
         NibrsReport, NibrsSubmit,
+        InterfaceRead, InterfaceConfigure, InterfaceActivate, InterfaceKeys, InterfaceReview, InterfaceReplay, InterfaceContent, InterfaceAudit,
+        CallRead, CallRemarks,
         ReportsRun, ReportsBuild, ReportsOfficer, ReportsPublic,
-        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RecordRestrict,
+        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RestrictedNondisclosure, RestrictedSealed, RecordRestrict,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
-        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
+        AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg, AdminGeofile,
         AuditRead, AuditManage,
-        SuperAuditRead, SuperAuditManage, SuperJurisdictions, AgencySetUp,
+        SuperAuditRead, SuperAuditManage, SuperJurisdictions, AgencySetUp, JurisdictionSettings,
     ];
 
     /// <summary>

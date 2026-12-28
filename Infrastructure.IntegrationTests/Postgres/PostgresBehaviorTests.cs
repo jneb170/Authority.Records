@@ -8,6 +8,7 @@ using Modules.Records.Application.Charges.Commands.CreateCharge;
 using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -107,6 +108,9 @@ public sealed class PostgresBehaviorTests : IDisposable
     private const string UnsentNibrsSubmission =
         "((\"Status\")::text = ANY ((ARRAY['Preparing'::character varying, 'Prepared'::character varying])::text[]))";
 
+    private const string OpenInterfaceRule =
+        "((\"Status\")::text = ANY ((ARRAY['Draft'::character varying, 'Live'::character varying])::text[]))";
+
     [PostgresFact]
     public void EachPartialIndex_CoversTheRowsItIsMeantTo()
     {
@@ -128,6 +132,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"IsDeleted\" = false)", predicates["IX_LocationInvolvements_OwnerType_OwnerId_LocationId_RoleId"]);
         // Incidents with no number yet are not compared with each other.
         Assert.Equal("(\"IncidentNum\" <> ''::text)", predicates["IX_Incidents_JurisdictionId_AgencyId_IncidentNum"]);
+        // The records whose number another record of their type had first: what the clerk's list looks for (roadmap 3.10).
+        Assert.Equal("(\"Occurrence\" > 1)", predicates["IX_RecordNumbersInUse_Shared"]);
         // At most one victim pseudonym in force per person on a report; withdrawn ones are kept beside it (roadmap 1.19).
         Assert.Equal("(\"WithdrawnAtUtc\" IS NULL)", predicates["IX_VictimPseudonyms_InvolvementId"]);
         // At most one request to reopen a closed report waits at a time; decided ones are kept beside it (roadmap 1.1 PR 8).
@@ -148,6 +154,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"RemovedAtUtc\" IS NULL)", predicates["IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live"]);
         // At most one active evidence item of an agency per property item; disposed ones are kept beside it (roadmap 1.11, D1).
         Assert.Equal("((\"Status\")::text <> 'Disposed'::text)", predicates["IX_EvidenceItems_AgencyId_PropertyItemId_Active"]);
+        // An item is on one open disposition request at a time; those it left are kept beside it (roadmap 1.11, D14).
+        Assert.Equal("((\"State\")::text = 'Open'::text)", predicates["IX_EvidenceDispositionItems_EvidenceItemId_Open"]);
         // One reporting officer per record; assisting officers are any number beside it (post-MVP item 1).
         Assert.Equal("((\"Role\")::text = 'Reporting'::text)", predicates["IX_OfficersOfRecord_OneReporting"]);
         // One arresting and one transporting officer per arrest; assisting officers are any number beside them (PR 2).
@@ -155,6 +163,35 @@ public sealed class PostgresBehaviorTests : IDisposable
             predicates["IX_OfficersOfRecord_OneArrestingOneTransporting"]);
         // A badge or ID number is one person's in the agency; people with none are any number (post-MVP item 1).
         Assert.Equal("(\"BadgeNumber\" IS NOT NULL)", predicates["IX_Personnel_OneBadge"]);
+        // A source's own message identifier is received once per connection and mode; messages from a source that gives none
+        // are any number (roadmap 1G.0, D8).
+        Assert.Equal("(\"SourceMessageId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Connection_Mode_SourceMessageId"]);
+        // The inbound worker reads only the messages waiting, oldest first; processed ones are kept beside them (roadmap 1G.0, D8).
+        Assert.Equal("((\"Outcome\")::text = 'Waiting'::text)", predicates["IX_InterfaceMessages_Waiting"]);
+        // The message monitor and its alert read the messages that need a person, of every connection; the rest are kept beside
+        // them (roadmap 1G.0 PR 9).
+        Assert.Equal("((\"Outcome\")::text = ANY ((ARRAY['Held'::character varying, 'Failed'::character varying])::text[]))", predicates["IX_InterfaceMessages_NeedsPerson"]);
+        // The messages of one uploaded file; one handed in on its own is in none (roadmap 1G.0 PR 5a).
+        Assert.Equal("(\"BatchId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Batch"]);
+        // One draft and one live version of a rule per connection and message type; earlier and discarded ones are kept
+        // beside them (roadmap 1G.0 PR 12b-1).
+        Assert.Equal(OpenInterfaceRule, predicates["IX_InterfaceRules_Connection_Type_Open"]);
+        // The delivery worker reads only the records that are due, oldest first; those with nothing to send are kept beside
+        // them (roadmap 1G.0 PR 12b-1).
+        Assert.Equal("(\"DueSinceUtc\" IS NOT NULL)", predicates["IX_InterfaceSendStates_Due"]);
+        // The draft worker reads only the suggestions it is to make a draft of, the one asked for first leading (roadmap 1G.0, D17).
+        Assert.Equal("(\"DraftDueUtc\" IS NOT NULL)", predicates["IX_InterfaceSuggestions_DraftDueUtc"]);
+        // A record that could not be sent and changed since waits again: it is no longer one that needs a person.
+        Assert.Equal("(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))", predicates["IX_InterfaceSendStates_Failed"]);
+        // Carried out with files still to delete: none or a few, and the after-commit service asks for them on every pass; an
+        // order whose work is finished has moved on to CarriedOut (roadmap 1.20 PR 4b).
+        Assert.Equal("((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))", predicates["IX_CourtOrders_CarriedOutAtUtc"]);
+        // One re-derive of a layer's areas waits at a time; those carried out, and the layer's first pass, are kept beside it
+        // (roadmap 1.12 PR 6a, D22).
+        Assert.Equal("(\"CompletedAtUtc\" IS NULL)", predicates["IX_AreaStampRuns_OneWaiting"]);
+        // Whether a field contact past its period is on hold is asked of every contact listed: only a hold not released can keep one; the
+        // released ones are kept beside them (roadmap 1.17 PR 6a, D19).
+        Assert.Equal("(\"ReleasedAtUtc\" IS NULL)", predicates["IX_FieldContactHolds_FieldContactId_ReviewOn"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -175,9 +212,22 @@ public sealed class PostgresBehaviorTests : IDisposable
             UnsentNibrsSubmission,
             "(\"RemovedAtUtc\" IS NULL)",
             "((\"Status\")::text <> 'Disposed'::text)",
+            "((\"State\")::text = 'Open'::text)",
             "((\"Role\")::text = 'Reporting'::text)",
             "((\"Role\")::text = ANY ((ARRAY['Arresting'::character varying, 'Transporting'::character varying])::text[]))",
             "(\"BadgeNumber\" IS NOT NULL)",
+            "((\"Outcome\")::text = ANY ((ARRAY['Held'::character varying, 'Failed'::character varying])::text[]))",
+            "(\"SourceMessageId\" IS NOT NULL)",
+            "((\"Outcome\")::text = 'Waiting'::text)",
+            "(\"BatchId\" IS NOT NULL)",
+            OpenInterfaceRule,
+            "(\"DueSinceUtc\" IS NOT NULL)",
+            "(\"DraftDueUtc\" IS NOT NULL)",
+            "(((\"Outcome\")::text = 'Failed'::text) AND (\"DueSinceUtc\" IS NULL))",
+            "((\"CarriedOutAtUtc\" IS NOT NULL) AND ((\"Status\")::text = 'Confirmed'::text))",
+            "(\"CompletedAtUtc\" IS NULL)",
+            "(\"ReleasedAtUtc\" IS NULL)",
+            "(\"Occurrence\" > 1)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
@@ -244,8 +294,10 @@ public sealed class PostgresBehaviorTests : IDisposable
         await using var duplicate = Database.CreateAppContext();
         duplicate.Incidents.Add(NewIncident(Database.AgencyId, "26-000001"));
 
-        var error = await Assert.ThrowsAsync<DbUpdateException>(() => duplicate.SaveChangesAsync());
-        Assert.Contains("IX_Incidents_JurisdictionId_AgencyId_IncidentNum", error.InnerException?.Message);
+        // The reports' own index stays beside the list of numbers in use (roadmap 3.10), for the image before it; it answers in the list's words.
+        var error = await Assert.ThrowsAsync<DomainException>(() => duplicate.SaveChangesAsync());
+        Assert.Equal("incident.number.taken", error.Code);
+        Assert.Contains("IX_Incidents_JurisdictionId_AgencyId_IncidentNum", error.InnerException?.InnerException?.Message);
     }
 
     [PostgresFact]

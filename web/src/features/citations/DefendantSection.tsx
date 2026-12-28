@@ -18,6 +18,8 @@ import { PicklistField } from '../arrests/PicklistField';
 import { snapshotFields } from '../arrests/arrestForm';
 import { NameTypeField, SsnField } from '../arrests/SnapshotSection';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
+import { recentLabel } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import { CitationPicklists, type NameSnapshot } from './api';
 import type { CitationFormValues } from './citationForm';
 import styles from './citations.module.css';
@@ -29,6 +31,7 @@ const personFields = [
   'sDateOfBirth',
   'sSexId',
   'sRaceId',
+  'sEthnicityId',
   'sHeight',
   'sWeightLbs',
   'sSsn',
@@ -75,6 +78,8 @@ export interface DefendantSectionProps {
   /** Whether the choice is staged, is the defendant already, or waits for the user's word (a dialog). */
   onChoose: (name: { id: string; label: string }) => 'staged' | 'same' | 'asking';
   onUndo: () => void;
+  /** What is staged now, to be put back by Undo after a person from the Recent panel took its place. */
+  keepStaged: () => () => void;
   /** Stages a copy from the name record; 'asking' when edits to the snapshot must be discarded first. */
   onCopy: () => 'staged' | 'asking';
   onUndoCopy: () => void;
@@ -105,6 +110,7 @@ export function DefendantSection({
   removeStaged,
   onChoose,
   onUndo,
+  keepStaged,
   onCopy,
   onUndoCopy,
   onRemove,
@@ -133,12 +139,36 @@ export function DefendantSection({
   // Required once the snapshot will be sent: the citation has one, or something is typed into it.
   const lastNameRequired = Boolean(snapshot) || snapshotFields.some((f) => (all[f] ?? '') !== loaded[f]);
 
-  const choose = (n: { id: string; label: string }) => {
+  /** What came of a choice, in words. One that asks first is said by its dialog. */
+  const stage = (n: { id: string; label: string }) => {
     const outcome = onChoose(n);
-    // A choice that asks first is said by its dialog.
-    if (outcome === 'same') say(`${n.label} is already the defendant.`);
-    else if (outcome === 'staged') say(`${n.label} will be the defendant on save.`);
+    if (outcome === 'asking') return undefined;
+    return outcome === 'same'
+      ? { staged: false, text: `${n.label} is already the defendant.` }
+      : { staged: true, text: `${n.label} will be the defendant on save.` };
   };
+  const noteUsed = useNoteUsed();
+  /** Chosen in the search, or just created. */
+  const choose = (n: { id: string; label: string }) => {
+    noteUsed('Name', n.id);
+    const said = stage(n);
+    if (said) say(said.text);
+  };
+  const recent = useRecordField({
+    kind: 'person',
+    label: 'Defendant',
+    hint: 'Drop here to make this person the defendant.',
+    enabled: editing && canReadNames,
+    value: staged?.id ?? (removeStaged ? undefined : defendant.id),
+    saved: defendant.id,
+    take: (record) => {
+      const putBack = keepStaged();
+      setNameTyped('');
+      const said = stage({ id: record.recordId, label: recentLabel(record) });
+      // The defendant as recorded, chosen again, is as after the field's own Undo: nothing is offered for that.
+      return said && { text: said.text, ...(said.staged && { undo: putBack, hasOwnUndo: true }) };
+    },
+  });
 
   const titleId = 'citation-defendant-title';
   // As the classic page's Clear Name: offered with or without name.read, as the server takes it either way.
@@ -175,11 +205,11 @@ export function DefendantSection({
         Defendant at the time of the citation
       </h2>
       <p className={styles.cardIntro}>
-        As recorded on this citation. Changes here do not change the name record.
+        Kept on this citation, apart from the name record.
         {lastRecorded && <> Last recorded {lastRecorded}.</>}
       </p>
 
-      <div className={styles.defendant}>
+      <div {...recent.fieldProps} className={`${styles.defendant} ${recent.fieldProps.className}`}>
         <p className={styles.linkRow}>
           {staged ? (
             <>
@@ -239,6 +269,7 @@ export function DefendantSection({
           <>
             <NameSearch
               id={defendantSearchId}
+              given={recent.given}
               label={defendant.id || staged ? 'Change the defendant' : 'Choose the defendant'}
               onActivity={onActivity}
               onTyped={setNameTyped}
@@ -277,6 +308,7 @@ export function DefendantSection({
             {defendant.id && !removeStaged && <div className={styles.linkRow}>{removeButton}</div>}
           </>
         )}
+        {recent.note}
       </div>
       {creatingName && (
         <NewNameDialog
@@ -372,6 +404,13 @@ export function DefendantSection({
                   label="Race"
                   picklist={CitationPicklists.race}
                   loadedId={loaded.sRaceId}
+                />
+                <PicklistField
+                  {...common}
+                  name="sEthnicityId"
+                  label="Ethnicity"
+                  picklist={CitationPicklists.ethnicity}
+                  loadedId={loaded.sEthnicityId}
                 />
                 <FormHeightField {...common} name="sHeight" />
                 <FormTextField

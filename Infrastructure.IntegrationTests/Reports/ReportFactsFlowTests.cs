@@ -14,6 +14,7 @@ using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -175,6 +176,19 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             Assert.False(fact.AllOffensesUnfounded);
             Assert.True(fact.FamilyViolence);
             Assert.True((await db.OffenseFacts.SingleAsync(f => f.IncidentId == plain && f.OffenseCode == "23H")).Unfounded);
+        }
+
+        // The family violence section's answer (post-MVP item 7), once the officer's own is taken back.
+        foreach (var (answer, expected) in new[] { ("Yes", true), ("Possible", false), ("No", false) })
+        {
+            await Send(new AcquireIncidentLockCommand(plain));
+            await Send(new SetTexasFamilyViolenceCommand(plain, null));
+            var version = (await Send(new GetFamilyViolenceQuery(plain)))!.Version;
+            await Send(new SaveFamilyViolenceCommand(plain, version, new(answer, Victims: [])));
+            await Send(new ReleaseIncidentLockCommand(plain));
+            await AssertRowsAreTheRebuildsAsync($"the family violence section answered {answer}");
+            await using var db = CreateDb();
+            Assert.Equal(expected, (await db.IncidentFacts.SingleAsync(f => f.IncidentId == plain)).FamilyViolence);
         }
 
         // Closed, then reopened while approval is required: counted, and waiting for review again (D2).
@@ -740,6 +754,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             ("author of the juvenile report", UserA, AgencyA, Officer),
             ("officer on the juvenile report's access list", granted, AgencyA, Officer),
             ("officer with restricted.sensitive", Guid.NewGuid(), AgencyA, Officer.Append(Permissions.RestrictedSensitive).ToHashSet()),
+            ("custodian of records", Guid.NewGuid(), AgencyA, Officer.Append(Permissions.RestrictedSealed).ToHashSet()),
             ("reader of incidents only", Guid.NewGuid(), AgencyA, new HashSet<string> { Permissions.IncidentRead }),
             ("officer of the other agency", Guid.NewGuid(), AgencyB, Officer),
         };
@@ -784,8 +799,8 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             Assert.Equal(reader.Who is "supervisor with restricted.juvenile" or "author of the juvenile report" or "officer on the juvenile report's access list",
                 counted.Contains(juvenileIncident));
             Assert.Equal(reader.Agency == AgencyB, counted.Contains(otherAgencyIncident));
-            // Sealed: for no permission, only for those who took part (its author, UserA).
-            Assert.Equal(reader.Agency == AgencyA && reader.User == UserA, counted.Contains(sealedIncident));
+            // Sealed: for the custodian alone, and not for its author, UserA (3.3 D18).
+            Assert.Equal(reader.Who is "custodian of records", counted.Contains(sealedIncident));
             Assert.Equal(reader.Agency == AgencyA, counted.Contains(agency.IncidentId));
             // Sensitive is for its holders and those who took part (the arrest's author, UserA); Internal only for those
             // who took part.
@@ -797,7 +812,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             Assert.Equal(reader.Agency == AgencyA && access.CanReadCitations && reader.User == UserA, citations.Contains(agency.CitationId));
         }
 
-        // The read models emptied, as the maintenance rebuild empties them: the counts do not move (D10).
+        // The read models emptied: the counts do not move (D10).
         ActAs(UserA, AgencyA);
         ActWith(Supervisor);
         List<Guid> before;
@@ -1114,6 +1129,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         await db.CitationFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.ViolationFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.CaseFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
+        await db.ReportFactAreas.IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.ReportFactsQueue.IgnoreQueryFilters().ExecuteDeleteAsync();
         await db.ReportFactsStates.IgnoreQueryFilters().ExecuteDeleteAsync();
     }

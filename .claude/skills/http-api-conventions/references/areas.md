@@ -72,15 +72,24 @@ The general rules in `SKILL.md` apply to all of them.
   resolves, and `POST /name-merges/{mergeId}/unmerge` with a `reason`. A merge moves every
   agency's records in the jurisdiction; a lock another user holds on one of them is the 409. A
   merge or possible duplicate in the route that is not there is a 404; a name or candidate in the
-  body, or a name of the merge since deleted, a 422.
+  body, or a name of the merge since deleted, a 422. While a pseudonym hides any victim's name in
+  the agency from the caller, all three answer 422 `name.merge.pseudonym`, whichever names or merge
+  they send, unknown ones included (`NameMergePseudonyms`).
 - **A name's merges** (`GET /names/{id}/merges`, `name.read`) and **its links**
   (`GET /names/{id}/links`, `name.merge` and `name.read`: your agency's records that point at
   it) read the name first, so an unknown one is a 404, not an empty list. The merges carry no
   count of what a merge moved: it spans every agency's records.
+- **When a name was last on a report** (`GET /names/{id}/last-report`, `name.read` and `records.read`; roadmap 4.13): the newest
+  incident, arrest or citation the caller may open, or null, with the `withheldReportTypes` of the role. One that shows the person by
+  a pseudonym to the caller is passed over, and nothing in the answer tells that a report was left out. Vehicles and property
+  give the same `lastReport` with their `/reports`.
 - **`POST /names/relink`** moves one of your agency's records (`recordType` as the links give it)
   from one name to another, with a `reason`. It needs `name.read` (403 for any record; the page
   offers it on the name's page) and is refused from a retired name (`name.merged`). Another
-  agency's record, or one not there, is a 422 `name.link.not-found`. Its audit row is filed under
+  agency's record, or one not there, is a 422 `name.link.not-found`. A caller without `records.pseudonym` moves
+  nothing on an incident that hides a victim from them, whichever names they send: 422 `name.link.pseudonym`, or
+  `name.link.withheld` for an arrest or a citation whose incident they cannot open, and for an order's party or a
+  warrant's subject (a field contact's person is moved as before). Its audit row is filed under
   the name moved from, and names the other name and the record.
 - **The duplicate queue**: `GET /names/duplicates?status=&page=&pageSize=` (Open by default; also
   Dismissed, Closed, Merged; 25 a page, at most 100; a page or size out of range is a 400)
@@ -140,7 +149,12 @@ The general rules in `SKILL.md` apply to all of them.
   not the record's `record.voided`, and the 422 names the incident (`incidentId`,
   `incidentRecordNumber`), so a screen puts the message on that link. A link it already has
   stays and the rest of the save goes through. Citations follow the same rule on their create,
-  save, link and unlink (1.25 slice D's PR).
+  save, link and unlink (1.25 slice D's PR). Nor is an arrest taken off an incident whose
+  pseudonym hides something of the arrest's from the caller: 422 `arrest.pseudonym` (a narrative, a
+  file, a review comment, an amendment's or lock takeover's reason, or a field contact or a warrant that goes with it;
+  any protection order that arose from it holds it too) or
+  `arrest.custody.pseudonym` (`ArrestPseudonyms`). A citation is refused so for a field contact or a warrant that goes with it alone:
+  422 `citation.pseudonym` (`CitationPseudonyms`).
 - **Delete:** only a draft arrest is deleted (422 `arrest.delete.not-draft`, in `Arrest.Delete`),
   as only a draft incident is (`incident.delete.not-draft`): the owner's rule, fixed, not a
   setting. A restore is not restricted. The citations session adds the same rule for a
@@ -203,11 +217,12 @@ The general rules in `SKILL.md` apply to all of them.
 
 ## Attachments (roadmap 1.8 PR 5)
 
-- **Routes.** Each report owner (`incidents`, `arrests`, `citations`, `cases`; the index records' come with PR 4c) has
+- **Routes.** Each owner (`incidents`, `arrests`, `citations`, `cases`, and since PR 4c `names`, `locations`, `property`, `vehicles`) has
   `GET /{owners}/{id}/attachments?includeRemoved=` and the multipart `POST` there; a file has `GET`, `PATCH` (the four
   details at `expectedVersion`, required) and `DELETE` (`{ reason }`) at `/attachments/{id}`, with `GET .../content`
-  (images inline), `POST .../download` (a numbered output) and `POST .../restore`. Every route only sends the request of
-  PR 4a or 4b. The specification's "As built: PR 5" has the rest.
+  (images inline), `POST .../download` (a numbered output) and `POST .../restore`, and `POST .../clear-protected-names`
+  (`{ pseudonymsRecordedUpToUtc, expectedVersion }`, both required) and `POST .../unclear-protected-names` (`{ reason }`), both 204 (PR 4c, D13). Every route only sends the request of PR 4a, 4b
+  or 4c. The specification's "As built: PR 5" and "As built: PR 4c" have the rest.
 - **The list answers `{ items, newFilesWithheld }`**, not a bare array: `newFilesWithheld` says a file the caller adds there
   now would be withheld from them at once (D12), for the upload dialog's warning before the file is sent.
 - **Serving.** Content and download set D17's headers (`no-store`, `nosniff`, `FileContentSecurityPolicy`,

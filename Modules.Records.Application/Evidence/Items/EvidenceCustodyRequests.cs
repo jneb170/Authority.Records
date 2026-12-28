@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -36,7 +37,7 @@ public sealed record EvidenceEndpointInput(Guid? LocationId = null, Guid? UserId
 /// <paramref name="DueOn"/> and for a party <paramref name="ExternalReference"/>), <c>CheckedIn</c> (with
 /// <paramref name="SealIntact"/>), <c>CheckoutExtended</c> (<paramref name="DueOn"/>), <c>Recounted</c> and <c>Resealed</c> (one
 /// item, <paramref name="Values"/> and a <paramref name="WitnessUserId"/> who confirms), <c>ReportedMissing</c> (with the reason)
-/// and <c>Found</c>.</item>
+/// and <c>Found</c>, also of an item written off.</item>
 /// <item><c>evidence.intake</c>, for what the person acts on themselves holds: <c>Resubmitted</c> (a rejected item, into a drop
 /// locker or to a custodian, <paramref name="UserId"/>, with its witness where the class needs one), <c>HandedOver</c> (to an
 /// agency user or an outside party), <c>Withdrawn</c> (the giver of a hand-off not yet received) and <c>ReturnedFromParty</c>.</item>
@@ -44,6 +45,8 @@ public sealed record EvidenceEndpointInput(Guid? LocationId = null, Guid? UserId
 /// </list>
 /// <para>Receiving and witnessing are <see cref="ConfirmEvidenceActCommand"/>; a correction, a reclassification and the notes have
 /// requests of their own.</para>
+/// <para>An item the caller is told of by its tag alone (<see cref="EvidenceItemDto.TagOnly"/>, roadmap 1.20) is moved and checked in, as of now;
+/// any other act on it, and whatever stands in the way of these two, is refused as under a legal hold, which says nothing of its state.</para>
 /// </remarks>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.Change)]
@@ -72,8 +75,9 @@ public sealed record RecordCustodyEventsCommand(
 
 /// <summary>
 /// The person an act names confirms it, in their own session (D5, D7): the receiver of a pending checkout or hand-over records
-/// receiving it, the witness of a submission, recount or reseal confirms it. <paramref name="EventId"/> is the act waiting for
-/// them (the item's pending hand-off or witnessed act).
+/// receiving it, the witness of a submission, recount, reseal or destruction confirms it. <paramref name="EventId"/> is the act waiting for
+/// them (the item's pending hand-off or witnessed act). A destruction is checked again as things are now, and ends the item's custody
+/// (<see cref="CarryOutEvidenceDispositionCommand"/>).
 /// </summary>
 [RequiresPermission(Permissions.EvidenceIntake)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceItem, SubjectKey = nameof(ItemId))]
@@ -82,7 +86,7 @@ public sealed record ConfirmEvidenceActCommand(Guid ItemId, Guid EventId, DateTi
 
 /// <summary>
 /// A custodian sets an earlier event of the item aside, with the reason, and where it moved the item possibly where it really came
-/// from and went to (D6). Refused for what may not be corrected (a disposal, an acceptance's values, what a second person
+/// from and went to (D6). Refused for what may not be corrected (a disposal that took effect, an acceptance's values, what a second person
 /// confirmed, a receipt or withdrawal, another person's hand-off) and unless the chain still replays with the correction in place;
 /// when the item would be left in a location no longer in use; and when it would leave the item waiting on someone who could not
 /// receive or accept it.
@@ -178,6 +182,26 @@ internal static class EvidenceBatchActs
             [EvidenceCustodyKind.Found] = (Permissions.EvidenceCustody, Field.Location),
         };
 
+    /// <summary>
+    /// The acts recorded on an item the caller is told of by its tag alone: what puts a thing that is in the room, or comes back to it, on a shelf.
+    /// Neither names anybody nor takes anything out.
+    /// </summary>
+    public static bool TakesTagOnly(EvidenceCustodyKind kind) => kind is EvidenceCustodyKind.Moved or EvidenceCustodyKind.CheckedIn;
+
+    /// <summary>
+    /// Why such an act on such an item was refused: about the place it was to go to as it is, and anything else, which would tell what state the
+    /// item is in, as the legal hold. That it is on that shelf already is what they are told of it, whatever else waits on the item.
+    /// </summary>
+    public static EvidenceBatchRefusal RefusedTagOnly(EvidenceItem item, EvidenceCustodyKind kind, Guid? toLocationId, DomainException refusal) =>
+        kind == EvidenceCustodyKind.Moved && item.LocationId is { } shelf && shelf == toLocationId
+            ? new(item.TagNumber, "evidence.move.same", "It is already in that location.")
+            : refusal.Code.StartsWith("evidence.location.", StringComparison.Ordinal)
+                ? new(item.TagNumber, refusal.Code, refusal.Message)
+                : EvidenceItemRules.OnLegalHold(item);
+
+    /// <summary>A time given for it is refused: whether it is before the item's last event would tell when that was.</summary>
+    public const string LegalHoldTimeCode = "evidence.legal-hold.time";
+
     public static bool Takes(EvidenceCustodyKind kind, Field field) => Acts.TryGetValue(kind, out var act) && act.Takes.HasFlag(field);
 
     /// <summary>The acts recorded through a request of their own, and where.</summary>
@@ -188,6 +212,7 @@ internal static class EvidenceBatchActs
         EvidenceCustodyKind.ReclassifyRequested or EvidenceCustodyKind.ReclassifyConfirmed or EvidenceCustodyKind.ReclassifyRefused =>
             "A reclassification is asked for and answered on the item.",
         EvidenceCustodyKind.Corrected => "A correction is recorded on the item.",
+        _ when EvidenceDisposals.CarriesOut(kind) => "A disposition is carried out on its request, once approved.",
         _ => "That is not a custody act a batch records.",
     };
 }
@@ -366,7 +391,8 @@ public sealed class RecordCustodyEventsHandler(
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
         var occurred = act.OccurredAtUtc ?? act.NowUtc;
-        var (named, refusals) = await ItemsAsync(agencyId, request, cancellationToken);
+        var (named, refusals, tagOnly) = await EvidenceItemRules.NamedAsync(
+            db, agencyId, request.ItemIds, request.Tags, EvidenceBatchActs.TakesTagOnly(request.Kind), cancellationToken);
 
         // What every item's act shares, checked once: a refusal here is the request's, not an item's.
         var people = new EvidencePeople(db, directory, roles, userAccess, agencyId);
@@ -400,12 +426,19 @@ public sealed class RecordCustodyEventsHandler(
             : [];
 
         var recorded = new List<(EvidenceItem Item, Guid? LocationBefore, EvidenceCustodyEvent Event)>();
-        var seenRefused = new List<Guid>();
+        var seenRefused = tagOnly.Keys.Except(named.Select(i => i.Id)).ToList();
         foreach (var item in named)
         {
             var before = item.LocationId;
             try
             {
+                if (request.OccurredAtUtc is not null && tagOnly.ContainsKey(item.Id))
+                {
+                    refusals.Add(new EvidenceBatchRefusal(item.TagNumber, EvidenceBatchActs.LegalHoldTimeCode,
+                        "The item is under a legal hold, so this is recorded as happening now. Leave the time out."));
+                    seenRefused.Add(item.Id);
+                    continue;
+                }
                 // A rejection sends the item back to its submitter, who alone can submit it again: refused when they cannot act on
                 // it (inactive, without the permissions, or unable to see an item from a restricted report), rather than leaving it
                 // with no one to take it on.
@@ -448,14 +481,16 @@ public sealed class RecordCustodyEventsHandler(
                     EvidenceCustodyKind.ReportedMissing => item.ReportMissing(act),
                     EvidenceCustodyKind.MissingConfirmed => item.ConfirmMissing(await PendingAsync(item, item.PendingMissingEventId,
                         "evidence.missing.nothing", "No missing report of this item waits for confirmation.", cancellationToken), act),
-                    EvidenceCustodyKind.Found => item.Found(place!, act),
+                    EvidenceCustodyKind.Found => await FoundAsync(item, place!, act, cancellationToken),
                     _ => throw new DomainException("evidence.batch.kind", EvidenceBatchActs.ElsewhereMessage(request.Kind)),
                 };
                 recorded.Add((item, before, e));
             }
             catch (DomainException refusal)
             {
-                refusals.Add(new EvidenceBatchRefusal(item.TagNumber, refusal.Code, refusal.Message));
+                refusals.Add(tagOnly.ContainsKey(item.Id)
+                    ? EvidenceBatchActs.RefusedTagOnly(item, request.Kind, request.LocationId, refusal)
+                    : new EvidenceBatchRefusal(item.TagNumber, refusal.Code, refusal.Message));
                 seenRefused.Add(item.Id);
             }
         }
@@ -468,38 +503,17 @@ public sealed class RecordCustodyEventsHandler(
         await EvidenceItemRules.TouchLocationsAsync(db, agencyId, recorded.Select(r => (r.Item, r.LocationBefore)), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return new EvidenceBatchRecorded(recorded
-            .Select(r => new EvidenceActRecorded(r.Item.Id, r.Item.TagNumber, r.Event.Id, r.Event.Sequence, r.Event.Kind, r.Item.Version))
+            .Select(r => new EvidenceActRecorded(r.Item.Id, r.Item.TagNumber, r.Event.Id, tagOnly.ContainsKey(r.Item.Id) ? null : r.Event.Sequence, r.Event.Kind,
+                tagOnly.ContainsKey(r.Item.Id) ? null : r.Item.Version))
             .ToList());
     }
 
-    /// <summary>
-    /// The items the request names, in its order (ids, then tags), each once, and a refusal for each it does not find among those
-    /// the caller sees (another agency's, an unseen one and an unknown one read alike) or names twice.
-    /// </summary>
-    private async Task<(List<EvidenceItem> Items, List<EvidenceBatchRefusal> Refusals)> ItemsAsync(
-        Guid agencyId, RecordCustodyEventsCommand request, CancellationToken cancellationToken)
+    private async Task<EvidenceCustodyEvent> FoundAsync(EvidenceItem item, EvidencePlace into, EvidenceAct act, CancellationToken cancellationToken)
     {
-        var ids = (request.ItemIds ?? []).ToList();
-        var tags = (request.Tags ?? []).Select(t => EvidenceTags.NormalizePrePrinted(t) ?? t.Trim()).ToList();
-        var visible = EvidenceItemRules.Visible(db, agencyId);
-        var found = await visible.Where(i => ids.Contains(i.Id) || tags.Contains(i.TagNumber)).ToListAsync(cancellationToken);
-        var byId = found.ToDictionary(i => i.Id);
-        var byTag = found.ToDictionary(i => i.TagNumber, StringComparer.Ordinal);
-
-        var items = new List<EvidenceItem>();
-        var refusals = new List<EvidenceBatchRefusal>();
-        var seen = new HashSet<Guid>();
-        foreach (var (label, item) in ids.Select(id => (id.ToString(), byId.GetValueOrDefault(id)))
-                     .Concat(tags.Select(tag => (tag, byTag.GetValueOrDefault(tag)))))
-        {
-            if (item is null)
-                refusals.Add(new EvidenceBatchRefusal(label, EvidenceItemRules.NotFoundCode, EvidenceItemRules.NotFoundMessage));
-            else if (!seen.Add(item.Id))
-                refusals.Add(new EvidenceBatchRefusal(item.TagNumber, "evidence.batch.twice", "The item is named more than once."));
-            else
-                items.Add(item);
-        }
-        return (items, refusals);
+        // Any other disposal is final, which the item says itself.
+        if (item.Status == EvidenceStatus.Disposed && item.DisposedKind == nameof(EvidenceCustodyKind.WrittenOff))
+            await EvidenceReportGuard.EnsureMayBeHeldAgainAsync(db, item, cancellationToken);
+        return item.Found(into, act);
     }
 
     private async Task<EvidenceCustodyEvent> PendingAsync(EvidenceItem item, Guid? pending, string code, string message,
@@ -513,7 +527,8 @@ public sealed class RecordCustodyEventsHandler(
 public sealed class ConfirmEvidenceActHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    IUserLookupService userNames) : IRequestHandler<ConfirmEvidenceActCommand, EvidenceActRecorded>
+    IUserLookupService userNames,
+    IAgencyTimeZoneProvider timeZones) : IRequestHandler<ConfirmEvidenceActCommand, EvidenceActRecorded>
 {
     public async Task<EvidenceActRecorded> Handle(ConfirmEvidenceActCommand request, CancellationToken cancellationToken)
     {
@@ -523,11 +538,15 @@ public sealed class ConfirmEvidenceActHandler(
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
         var before = item.LocationId;
         var waiting = await EvidenceItemRules.EventAsync(db, item, request.EventId, cancellationToken);
+        var destruction = waiting.Id == item.PendingWitnessEventId && item.AwaitsDestructionWitness
+            ? await EvidenceDestructionConfirmation.ReadAsync(db, timeZones, agencyId, item, waiting, cancellationToken)
+            : null;
         // A submission handed to a custodian is both the item's pending hand-off and, with a witness, its witnessed act: the
         // witness confirms it here, and the custodian answers it by accepting or rejecting it, not by receiving it.
         var e = waiting.Id == item.PendingWitnessEventId ? item.ConfirmWitness(waiting, act)
             : waiting.Id == item.PendingHandOffEventId ? item.Receive(waiting, act)
             : throw new DomainException("evidence.answer.nothing", "That is not what this item is waiting for.");
+        destruction?.CarryOut(waiting, e, act.NowUtc);
         db.EvidenceCustodyEvents.Add(e);
         await EvidenceItemRules.TouchLocationsAsync(db, agencyId, [(item, before)], cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -604,11 +623,7 @@ public sealed class RequestReclassificationHandler(
             "evidence.category", "Choose the item's category from the agency's evidence categories.", cancellationToken);
 
         var retentionClass = await ClassOfAsync(item, settings, category, EvidenceRetentionClasses.Find(request.RetentionClass), cancellationToken);
-        var stolenRoles = db.PicklistItems
-            .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.PropertyInvolvementRole && p.Value == NibrsCodes.LossStolen)
-            .Select(p => p.Id);
-        var recordedStolen = await db.PropertyInvolvements.AnyAsync(
-            x => x.AgencyId == agencyId && x.PropertyItemId == item.PropertyItemId && stolenRoles.Contains(x.RoleId), cancellationToken);
+        var recordedStolen = (await EvidenceStolenProperty.AmongAsync(db, agencyId, [item.PropertyItemId], cancellationToken)).Count > 0;
 
         var e = item.RequestReclassification(
             new EvidenceClassification(request.CustodyReason, category, retentionClass, request.SeizureBasis, request.IsFromPawnshop),
@@ -630,10 +645,9 @@ public sealed class RequestReclassificationHandler(
         CancellationToken cancellationToken)
     {
         var copy = item.IntakeCopy;
-        var mapping = EvidenceCategoryClasses.FromSetting(settings.Effective(ConfigurationKeys.EvidenceCategoryClasses));
         var hasDrugLines = await db.PropertyInvolvements.AnyAsync(x => x.OwnerType == item.OwnerType && x.OwnerId == item.OwnerId
             && x.PropertyItemId == item.PropertyItemId && x.DrugLines.Any(), cancellationToken);
-        return EvidenceRetentionClasses.AtIntake(named ?? EvidenceCategoryClasses.ClassOf(mapping, category), copy.PropertyDescriptionCode,
+        return EvidenceRetentionClasses.AtIntake(named ?? EvidenceCategoryClasses.ClassOf(settings.EvidenceCategoryMapping, category), copy.PropertyDescriptionCode,
             hasFirearmFields: copy.GunTypeCode is not null || copy.GunMakeCode is not null || copy.Caliber is not null || copy.BarrelLength is not null,
             hasDrugLines);
     }

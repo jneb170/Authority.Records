@@ -59,6 +59,8 @@ const person = (userId: string, isActive: boolean, primaryUnitId: string | null)
   roles: [],
   primaryUnitId,
   primaryUnitName: primaryUnitId,
+  unitEndsOn: null,
+  roleEndsOn: null,
 });
 
 const role = (name: string, displayName: string, scopes: string[]) =>

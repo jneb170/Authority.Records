@@ -25,13 +25,13 @@ export default defineConfig({
       // Roadmap 1.23 D6: the keyboard paths run at the laptop profile, and the field tests (taps) need a touch screen.
       testIgnore: /(keyboard-paths|field-.*)\.spec\.ts/,
     },
-    { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: /layout\.spec\.ts/ },
-    // Roadmap 1.23 (D6): a tablet held upright and a touch laptop, each with a touch screen, run the layout tests; the
-    // laptop also runs the keyboard paths (R6, R7).
+    // Roadmap 1.23 (D6): a phone, a tablet held upright and a touch laptop, each with a touch screen, run the layout
+    // tests; the phone and the tablet also run the field tests, the laptop the keyboard paths (R6, R7).
+    { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: /(layout|field-.*)\.spec\.ts/ },
     {
       name: 'tablet',
       use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 }, hasTouch: true },
-      testMatch: /layout\.spec\.ts/,
+      testMatch: /(layout|field-.*)\.spec\.ts/,
     },
     {
       name: 'laptop',

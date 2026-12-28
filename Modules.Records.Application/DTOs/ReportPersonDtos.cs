@@ -53,6 +53,13 @@ public sealed record ReportPersonDto(
     public bool DescriptionWithheld { get; init; }
 
     /// <summary>
+    /// For an organization, its type as the name record holds it now (roadmap 1.13, D2: one of <c>GET
+    /// /names/organization-types</c>' codes), so a screen that links it as a NIBRS victim can suggest the victim's type (D17);
+    /// null for a person, an organization whose type is not recorded, and a reader who may not read names or see the record.
+    /// </summary>
+    public string? OrganizationType { get; init; }
+
+    /// <summary>
     /// The version of the incident this entry was read with, null on an arrest's or a citation's (roadmap 1.27 follow-up):
     /// send it back as <c>expectedVersion</c> with the row's save, which is refused (409 <c>concurrency</c>) once the
     /// incident has moved on, as it does when a victim's pseudonym is withdrawn (<c>IncidentEntryVersions</c>).

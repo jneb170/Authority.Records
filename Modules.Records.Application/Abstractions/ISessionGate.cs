@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Abstractions;
 /// <remarks>
 /// The UI host's implementation (<c>Shared.Infrastructure.Identity.SessionGate</c>) asks the server's session rows, as
 /// <c>SessionStateMiddleware</c> does for every request; <see cref="NoSessionGate"/> is the default for hosts without
-/// sessions (the tests). PR 7b reads <see cref="SessionGateResult.LastAuthenticatedUtc"/> through it.
+/// sessions (the tests). <c>PrivilegedFunctionCheck</c> reads how recently the person gave their password through it (PR 7b, D19).
 /// </remarks>
 public interface ISessionGate
 {
@@ -39,6 +39,18 @@ public enum SessionGateStatus
 /// <param name="LastAuthenticatedUtc">The session's sign-in or latest re-authentication, for an open session; else null.</param>
 public sealed record SessionGateResult(SessionGateStatus Status, DateTime? LastAuthenticatedUtc = null)
 {
+    /// <summary>The open session, for what is kept about it; else null.</summary>
+    public string? SessionId { get; init; }
+
+    /// <summary>When the open session began, which <see cref="LastAuthenticatedUtc"/> equals until its first password check; else null.</summary>
+    public DateTime? SignedInUtc { get; init; }
+
+    /// <summary>
+    /// How recent <see cref="LastAuthenticatedUtc"/> must be for a privileged function (<c>PrivilegedReauthenticationMinutes</c>, the
+    /// strictest among the person's agencies; roadmap 1.5 PR 7b, D8, D19), zero meaning a check for each; null when it is not an open session.
+    /// </summary>
+    public TimeSpan? PrivilegedWindow { get; init; }
+
     public static readonly SessionGateResult NoSession = new(SessionGateStatus.NoSession);
 }
 

@@ -20,6 +20,15 @@ public static class PrintSections
     public const string Links = "links";
     public const string Case = "case";
 
+    /// <summary>The family violence section (post-MVP item 7), after the offenses. A report whose section is neither answered nor called for prints none.</summary>
+    public const string FamilyViolence = "family-violence";
+
+    /// <summary>
+    /// The record's files, listed as an index (roadmap 1.8, D25): in the incident, arrest and case reports, after the
+    /// narratives (the case's after its filings), never the files themselves.
+    /// </summary>
+    public const string Attachments = "attachments";
+
     // Arrest report (also Narratives)
     public const string Photo = "photo";
     public const string Charges = "charges";
@@ -34,15 +43,16 @@ public static class PrintSections
     /// <summary>The value that ticks no optional section.</summary>
     public const string None = "none";
 
-    public static readonly IReadOnlyList<string> Incident = [Persons, Offenses, Property, Narratives, Links, Case];
-    public static readonly IReadOnlyList<string> Arrest = [Photo, Charges, Incidents, Narratives];
-    public static readonly IReadOnlyList<string> CaseReport = [Screening, Activities, Tasks, Filings];
+    public static readonly IReadOnlyList<string> Incident = [Persons, Offenses, FamilyViolence, Property, Narratives, Attachments, Links, Case];
+    public static readonly IReadOnlyList<string> Arrest = [Photo, Charges, Incidents, Narratives, Attachments];
+    public static readonly IReadOnlyList<string> CaseReport = [Screening, Activities, Tasks, Filings, Attachments];
 
     public static string Label(string code) => code switch
     {
         Front => "Front page",
         Persons => "Persons",
         Offenses => "Offenses and charges",
+        FamilyViolence => "Family violence",
         Property => "Property",
         Narratives => "Narratives",
         Links => "Arrests and citations",
@@ -54,6 +64,7 @@ public static class PrintSections
         Activities => "Activity log",
         Tasks => "Tasks",
         Filings => "Prosecutor filings",
+        Attachments => "Attachments",
         _ => code,
     };
 

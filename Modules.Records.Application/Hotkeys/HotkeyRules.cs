@@ -100,6 +100,10 @@ public static class HotkeyRules
     private static bool IsTabSwitch(string normalized) =>
         normalized.StartsWith("Ctrl+", StringComparison.Ordinal) && normalized.Length == 6 && char.IsAsciiDigit(normalized[^1]);
 
+    /// <summary>Two shortcuts are the same keys when they normalise alike; ones that cannot be read compare as typed.</summary>
+    public static bool Same(string a, string b) =>
+        string.Equals(Normalize(a) ?? a, Normalize(b) ?? b, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The label an action goes by in a message.</summary>
     public static string Label(string action) => action switch
     {

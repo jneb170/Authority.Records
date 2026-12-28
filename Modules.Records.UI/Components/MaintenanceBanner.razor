@@ -1,9 +1,11 @@
-@* The maintenance notice (roadmap 2.9) on the classic pages: shown to every signed-in user until the maintenance time, in the agency's time zone (as the React banner shows it).
+@* The maintenance notice (roadmap 2.9) on the classic pages: shown to every signed-in user until the maintenance time, in the agency's time zone, as the React banner shows it. In no agency this shell has its clock's default zone and the React app has UTC, each with its name.
    Dismissed for the browser tab's session, in the same sessionStorage key and id the React app uses, so one dismissal
-   covers both. Read again on every navigation, so a notice scheduled while a circuit was open still reaches it. *@
+   covers both. Read again on every navigation, so a notice scheduled while a circuit was open still reaches it.
+   The layout shows two: the agency's own, and the one Super set for every agency (roadmap 1.6, D32), each dismissed on its own. *@
 @using MediatR
 @using Microsoft.JSInterop
 @using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice
+@using Modules.Records.Application.InstallationNotices.Queries
 @implements IDisposable
 @inject ISender Sender
 @inject IJSRuntime JS
@@ -15,16 +17,37 @@
 @if (_notice is not null && _dismissalRead && !_dismissed && _notice.AtUtc > Time.GetUtcNow().UtcDateTime)
 {
     <div class="alert alert-warning maintenance-banner d-flex align-items-start gap-2" role="status">
-        <span><i class="bi bi-tools me-1" aria-hidden="true"></i><strong>Maintenance.</strong>
+        <span><i class="bi bi-tools me-1" aria-hidden="true"></i><strong>@(IsInstallations ? "System maintenance." : "Maintenance.")</strong>
             @_notice.Message
             <time class="maintenance-banner-time" datetime="@_notice.AtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture)">(@Clock.Format(_notice.AtUtc, Clock.DateTimePattern, withZone: true))</time></span>
-        <button type="button" class="btn-close ms-auto" aria-label="Dismiss the maintenance notice" @onclick="DismissAsync"></button>
+        <button type="button" class="btn-close ms-auto" aria-label="@(IsInstallations ? "Dismiss the system maintenance notice" : "Dismiss the maintenance notice")" @onclick="DismissAsync"></button>
     </div>
 }
 
 @code {
     /// <summary>The key the React app uses too (web/src/layout/maintenanceNotice.ts).</summary>
     public const string DismissedKey = "authority.maintenanceNotice.dismissed";
+
+    /// <summary>The same for the installation's notice: dismissing one of the two leaves the other.</summary>
+    public const string InstallationDismissedKey = "authority.installationNotice.dismissed";
+
+    /// <summary>Whose notice a banner shows.</summary>
+    public enum NoticeOf
+    {
+        /// <summary>The one the agency's administrator scheduled.</summary>
+        Agency,
+
+        /// <summary>The one for every agency.</summary>
+        Installation,
+
+        /// <summary>The one for every agency, read as Super, who works in none and holds no agency's permission.</summary>
+        InstallationForSuper,
+    }
+
+    [Parameter] public NoticeOf Of { get; set; }
+
+    private bool IsInstallations => Of != NoticeOf.Agency;
+    private string StorageKey => IsInstallations ? InstallationDismissedKey : DismissedKey;
 
     private MaintenanceNoticeDto? _notice;
     private bool _dismissed;
@@ -66,7 +89,14 @@
     {
         try
         {
-            _notice = await Sender.Send(new GetMaintenanceNoticeQuery());
+            _notice = Of switch
+            {
+                NoticeOf.Installation => await Sender.Send(new GetInstallationNoticeQuery()),
+                NoticeOf.InstallationForSuper => await Sender.Send(new GetInstallationNoticeForSuperQuery()) is { } set
+                    ? new MaintenanceNoticeDto(set.Message, set.AtUtc)
+                    : null,
+                _ => await Sender.Send(new GetMaintenanceNoticeQuery()),
+            };
         }
         catch (Exception)
         {
@@ -84,7 +114,7 @@
         if (_notice is null) return;
         try
         {
-            _dismissed = await JS.InvokeAsync<string?>("sessionStorage.getItem", DismissedKey) == NoticeId(_notice);
+            _dismissed = await JS.InvokeAsync<string?>("sessionStorage.getItem", StorageKey) == NoticeId(_notice);
         }
         catch (Exception)
         {
@@ -97,7 +127,7 @@
         _dismissed = true;
         try
         {
-            await JS.InvokeVoidAsync("sessionStorage.setItem", DismissedKey, NoticeId(_notice!));
+            await JS.InvokeVoidAsync("sessionStorage.setItem", StorageKey, NoticeId(_notice!));
         }
         catch (Exception)
         {

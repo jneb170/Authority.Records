@@ -2,7 +2,7 @@
 // the facts, and one press that creates the arrest and saves what the create cannot take (createArrest.ts). From an
 // incident (?incident=), that incident is the primary, and Cancel and the save go back to it.
 import { useEffect, useRef, useState } from 'react';
-import { useController, useForm, useWatch } from 'react-hook-form';
+import { useController, useForm, useWatch, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -13,7 +13,6 @@ import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
-import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import {
   ErrorSummary,
@@ -32,7 +31,6 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { resolveLocal } from '../../time/zonedTime';
-import { useChargesInEffect } from '../../api/useChargesInEffect';
 import { typedSearchState } from '../../components/typedSearch';
 import { typedArrestList } from './listSearch';
 import {
@@ -43,13 +41,18 @@ import {
   picklistSettingQuery,
   postArrest,
   saveArrest,
+  saveArrestCustody,
 } from './api';
 import { NameSearch } from './ArresteePicker';
-import { NewNameDialog } from './NewNameDialog';
+import { NewNameDialog, type ChosenName } from './NewNameDialog';
 import { arrestTypeDraftWarning, arrestedAtChoices } from './arrestForm';
+import { arrestTypeHelp } from './arrestTypes';
 import {
   createArrest,
+  custodyAsks,
+  custodyDetails,
   droppedIncidents,
+  isJuvenileArrest,
   newArrestDefaults,
   nextArrestDefaults,
   newArrestLabels,
@@ -59,17 +62,46 @@ import {
   type NewArrestPicks,
   type NewArrestValues,
 } from './createArrest';
+import {
+  custodyAnswers,
+  custodyLabels,
+  custodyLimits,
+  juvenileCustodyAnswers,
+  noJails,
+  noJuvenileFacilities,
+  noProcessingOffices,
+  placeLabel,
+} from './custodyForm';
 import { handOver } from './handover';
 import { IncidentSearch } from './IncidentLinks';
-import { type IncidentRef, type StagedCharge } from './links';
+import { ArrestChargeLines } from './ArrestChargeLines';
+import type { ChargeLine } from './chargeLines';
+import { type IncidentRef } from './links';
+import { useChargeLineErrors } from './useChargeLineErrors';
 import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
-import { formatWallDate } from './wallClock';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
+import { StopQuestion } from '../field-contacts/StopQuestion';
+import { recentLabel } from '../recent/recentList';
+import { useNoteUsed, useRecordField } from '../recent/recordFields';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 const formId = 'new-arrest';
+/** The list each answer's place is chosen from: one form field, whose list goes with the answer. */
+const placeLists = {
+  facility: { label: 'facilityId', picklist: ArrestPicklists.bookingFacility, whenEmpty: noJails },
+  processingOffice: {
+    label: 'processingOfficeId',
+    picklist: ArrestPicklists.juvenileProcessingOffice,
+    whenEmpty: noProcessingOffices,
+  },
+  juvenileFacility: {
+    label: 'juvenileFacilityId',
+    picklist: ArrestPicklists.juvenileFacility,
+    whenEmpty: noJuvenileFacilities,
+  },
+} as const;
 const incidentLabel = (i: { incidentNum: string; recordNumber: number }) =>
   i.incidentNum || `Incident ${i.recordNumber}`;
 
@@ -130,6 +162,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const { field: location } = useController({ name: 'locationId', control });
   const { field: timeUnknown } = useController({ name: 'timeUnknown', control });
   const typedType = useWatch({ control, name: 'arrestTypeId' });
+  const { field: wentTo } = useController({ name: 'custodyAnswer', control });
 
   // From an incident: it is the primary, read for its number (its record number is what the create takes).
   const fromIncident = useQuery({
@@ -138,20 +171,42 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   });
   // Create waits for the incident, so an arrest started from one is never created without it unawares.
   const incidentPending = Boolean(incidentId) && can.incidents && fromIncident.isPending;
-  const [arrestee, setArrestee] = useState<{ id: string; label: string }>();
+  const [arrestee, setArrestee] = useState<ChosenName>();
   const [nameTyped, setNameTyped] = useState('');
   const [creatingName, setCreatingName] = useState(false);
   const [primary, setPrimary] = useState<IncidentRef>();
   const [others, setOthers] = useState<IncidentRef[]>([]);
-  const [charges, setCharges] = useState<StagedCharge[]>([]);
+  const [charges, setCharges] = useState<ChargeLine[]>([]);
+  // Another number for each arrest entered here, so the next one's charges start with an empty form.
+  const [chargesFor, setChargesFor] = useState(0);
   const [announcement, say] = useAnnouncement();
-  const chooseArrestee = (n: { id: string; label: string }) => {
+  const setArresteeTo = (n: ChosenName | undefined) => {
     setArrestee(n);
     // The search's words are not kept for a later "New name…" once someone is chosen.
     setNameTyped('');
-    setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    setValue('nameId', n?.id ?? '', { shouldDirty: true, shouldValidate: formState.isSubmitted });
+  };
+  const noteUsed = useNoteUsed();
+  const chooseArrestee = (n: ChosenName) => {
+    noteUsed('Name', n.id);
+    setArresteeTo(n);
     say(`${n.label} is the arrestee.`);
   };
+  const recentArrestee = useRecordField<HTMLElement>({
+    kind: 'person',
+    label: 'Arrestee',
+    hint: 'Drop here to make this person the arrestee.',
+    enabled: can.names,
+    named: true,
+    value: arrestee?.id,
+    take: (record) => {
+      if (arrestee?.id === record.recordId) return { text: `${arrestee.label} is already the arrestee.` };
+      const label = recentLabel(record);
+      // With the date of birth, as from the search: the custody answers below are a juvenile's or an adult's by it.
+      setArresteeTo({ id: record.recordId, label, dateOfBirth: record.dateOfBirth });
+      return { text: `${label} is the arrestee.`, undo: () => setArresteeTo(arrestee) };
+    },
+  });
   // A voided or archived incident cannot have an arrest linked (incident.link.voided, incident.link.archived): it is
   // not made the primary, and the section says why, before anything is filled in.
   const fromIncidentStatus = fromIncident.data?.status;
@@ -179,6 +234,24 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     Boolean(primary && primary.id !== incidentId) ||
     others.length > 0 ||
     charges.length > 0;
+
+  const typed = useWatch({ control, name: 'arrestedAt' });
+  const arrestedOn = /^\d{4}-\d{2}-\d{2}/.test(typed) ? typed.slice(0, 10) : undefined;
+  const lineCheck = useChargeLineErrors(picks.charges, arrestedOn);
+
+  // A juvenile goes to other places than an adult and never to jail: an answer the list lacks is neither shown nor sent.
+  // It is not cleared: while a date is being retyped the list can be the other one for a moment.
+  const juvenile = isJuvenileArrest(
+    arrestee?.dateOfBirth,
+    arrestedOn,
+    picks.charges.map((c) => c.offenseDate),
+    settings.juvenileCustodyUnderAge,
+  );
+  const answers: readonly { code: string; label: string }[] = juvenile ? juvenileCustodyAnswers : custodyAnswers;
+  const answerGone = wentTo.value !== '' && !answers.some((a) => a.code === wentTo.value);
+  const custodyAnswer = answerGone ? '' : wentTo.value;
+  const asksWhere = custodyAsks(custodyAnswer);
+  const placeList = asksWhere && asksWhere !== 'place' ? placeLists[asksWhere] : undefined;
 
   // Where Cancel and the save lead: back to the incident, or to the list.
   const back = () =>
@@ -228,7 +301,9 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     // The record shows the hand-over only when it is opened next; otherwise it would linger and show later.
     // From an incident too: the record says the arrest was created (the incident screen would say nothing) and links
     // back to the incident.
-    const openRecord = outcome.kind === 'partly-saved' || dropped.length > 0 || !saveAndNew.current;
+    const custodyFailed = outcome.custodyProblem !== undefined;
+    const incomplete = outcome.kind === 'partly-saved' || custodyFailed || dropped.length > 0;
+    const openRecord = incomplete || !saveAndNew.current;
     if (openRecord)
       handOver(queryClient, arrest.id, {
         recordNumber: arrest.recordNumber,
@@ -238,11 +313,19 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
           outcome.kind === 'partly-saved'
             ? { arrestTypeId: form.getValues('arrestTypeId'), charges: picks.charges, problem: outcome.problem }
             : undefined,
+        unsavedCustody: custodyFailed
+          ? {
+              answer: submitted.custodyAnswer,
+              ...custodyDetails(submitted),
+              problem: outcome.custodyProblem,
+            }
+          : undefined,
       });
     setLeaving(true);
-    if (outcome.kind === 'partly-saved' || dropped.length > 0) {
+    if (incomplete) {
       // The arrest exists: open it, which names the incidents it did not link; editing, with the type and charges
-      // staged again and the server's answer shown, when the second step failed.
+      // staged again and the server's answer shown, when the second step failed. Its custody section takes no lock, so it
+      // opens by itself when only that could not be saved.
       saveAndNew.current = false;
       void navigate({
         to: '/arrests/$arrestId',
@@ -256,6 +339,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       setArrestee(undefined);
       setOthers([]);
       setCharges([]);
+      setChargesFor((n) => n + 1);
+      lineCheck.clear();
       setLeaving(false);
       inFlight.current = false;
       const kept = 'The time, place and arrest type are kept from it: check them for this arrest.';
@@ -268,8 +353,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   };
 
   // handleSubmit is called when the form is submitted, not during render: the callback reads refs (inFlight).
-  const onValid = async (values: NewArrestValues) => {
+  const onValid = async (typedValues: NewArrestValues) => {
     {
+      const values = answerGone
+        ? { ...typedValues, custodyAnswer: '', custodyFacilityId: '', custodyPlace: '' }
+        : typedValues;
       if (inFlight.current || busy || uncertain || noId !== undefined || leaving) return;
       inFlight.current = true;
       let created = false;
@@ -278,7 +366,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       setUnplaced([]);
       setCreatedNote(undefined);
       try {
-        const outcome = await createArrest(values, picks, zone, settings, { create: postArrest, save: saveArrest });
+        const outcome = await createArrest(values, picks, zone, settings, {
+          create: postArrest,
+          save: saveArrest,
+          saveCustody: saveArrestCustody,
+        });
         created = true;
         await finish(outcome, values);
       } catch (e) {
@@ -304,7 +396,10 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   // Which press this is is set on every press, so a failed "Create and start another" does not carry over.
   const submit = (e?: React.BaseSyntheticEvent, andNew = false) => {
     if (!inFlight.current) saveAndNew.current = andNew;
-    return handleSubmit(onValid, () => setFailedSubmits((n) => n + 1))(e);
+    // The charges are held beside the form, so they are checked with it: every field that needs attention is said at once.
+    const linesOk = lineCheck.check();
+    const failed = () => setFailedSubmits((n) => n + 1);
+    return handleSubmit(async (values) => (linesOk ? onValid(values) : failed()), failed)(e);
   };
 
   // Escape with data entered asks first; Escape a picker or a dialog handles is left to it (layout/shortcuts.ts).
@@ -326,7 +421,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     beforeUnload: () => entered && !leavingNow.current && noId === undefined && !uncertain,
   });
 
-  const typed = useWatch({ control, name: 'arrestedAt' });
   // A retyped time drops the answer given for the time before it, as on the record (an old answer never applies to
   // another time).
   const answeredFor = useRef(typed);
@@ -337,12 +431,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   }, [typed, setValue]);
   const repeated = !timeUnknown.value && typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
   const askChoice = repeated && (settings.ambiguousLocalTime ?? 'Ask') === 'Ask';
-  const arrestedOn = /^\d{4}-\d{2}-\d{2}/.test(typed) ? typed.slice(0, 10) : undefined;
-  // The server says whether each charge was in effect on the arrest date; asked only where the charges are shown.
-  const chargeEffect = useChargesInEffect(
-    can.charges && can.followUp ? arrestedOn : undefined,
-    charges.map((c) => c.id),
-  );
   const onArrest = (id: string) => primary?.id === id || others.some((o) => o.id === id);
 
   const chooseIncident = (i: IncidentRef) => {
@@ -386,7 +474,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
           The server did not answer, so the arrest is not sent again.{' '}
           <Link
             to="/arrests"
-            search={{}}
+            // Not only what their starting filter shows: a draft it hides would be entered twice.
+            search={{ everything: true }}
             // The arrestee's last name in the history entry's state, never the URL (components/typedSearch.ts).
             state={typedSearchState(typedArrestList, { q: arrestee?.label.split(',')[0] })}
           >
@@ -405,8 +494,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       )}
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
-        labels={newArrestLabels}
+        errors={{ ...formState.errors, ...lineCheck.summary.errors } as FieldErrors<NewArrestValues>}
+        labels={{ ...newArrestLabels, ...lineCheck.summary.labels }}
         other={unplaced}
         submitCount={failedSubmits}
       />
@@ -415,7 +504,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       </p>
 
       <Form id={formId} label="New arrest" onSubmit={(e) => void submit(e)} className={styles.column}>
-        <section className={styles.card} aria-labelledby={`${formId}-sec-arrestee`}>
+        <section
+          {...recentArrestee.fieldProps}
+          className={`${styles.card} ${recentArrestee.fieldProps.className}`}
+          aria-labelledby={`${formId}-sec-arrestee`}
+        >
           <h2 id={`${formId}-sec-arrestee`} className={styles.cardTitle}>
             Arrestee
           </h2>
@@ -425,11 +518,13 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               <span className={styles.tag}>Details are copied from the name record when the arrest is created</span>
             </p>
           )}
+          {recentArrestee.taken}
           {can.names ? (
             <NameSearch
               id={fieldId(formId, 'nameId')}
               label={arrestee ? 'Choose another arrestee' : 'Arrestee (required)'}
               fieldError={formState.errors.nameId?.message}
+              given={recentArrestee.given}
               onTyped={setNameTyped}
               onChoose={chooseArrestee}
             />
@@ -455,6 +550,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               }}
             />
           )}
+          {recentArrestee.note}
         </section>
 
         {/* The arrestee's active warrants in this agency's file, once chosen (roadmap 1.16, D29); nothing for a role
@@ -474,7 +570,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 label="Arrested at"
                 type="date"
                 isRequired
-                description={`The date, in ${zone}. The time of day is recorded as unknown.`}
+                description="Time of day recorded as unknown."
               />
             ) : (
               <FormDateTimeField
@@ -484,7 +580,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 label="Arrested at"
                 timeZone={zone}
                 isRequired
-                description={`On the clock in ${zone}.`}
               />
             )}
             <CheckboxField
@@ -513,7 +608,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               label="Arrest number"
               maxLength={50}
               mono
-              description="Generated when left blank."
+              placeholder="Next number if blank"
             />
             {can.followUp && (
               <PicklistField
@@ -525,8 +620,10 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 isReadOnly={false}
                 loadedId=""
                 description={arrestTypeRequired && !typedType ? arrestTypeDraftWarning : undefined}
+                help={arrestTypeHelp}
               />
             )}
+            <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" className={styles.wide} />
           </div>
           {can.locations && (
             <LocationPicker
@@ -538,9 +635,69 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               canReadPicklists={hasPermission(user, Permissions.picklistRead)}
               agencyState={settings.state}
               error={formState.errors.locationId?.message}
+              takesRecent
             />
           )}
         </section>
+
+        {/* Known when the arrest is entered, and waited for by the message that tells a jail (arrest to court, D11). The rest
+            of the custody record comes later, on the arrest itself. A role that cannot read the arrest back has no id to save it to. */}
+        {can.followUp && (
+          <section className={styles.card} aria-labelledby={`${formId}-sec-custody`}>
+            <h2 id={`${formId}-sec-custody`} className={styles.cardTitle}>
+              Custody
+            </h2>
+            <div className={styles.custodyFields}>
+              <SelectField
+                id={fieldId(formId, 'custodyAnswer')}
+                label={newArrestLabels.custodyAnswer}
+                description={
+                  juvenile
+                    ? 'By the dates entered this is a juvenile’s arrest, so jail is not among the answers.'
+                    : undefined
+                }
+                help={
+                  juvenile
+                    ? 'Who was told, the processing office’s times and the release are recorded on the arrest once it is created.'
+                    : 'The booking, the magistrate and the release are recorded on the arrest once it is created.'
+                }
+                options={[{ id: '', label: 'Not known yet' }, ...answers.map((a) => ({ id: a.code, label: a.label }))]}
+                selectedKey={custodyAnswer}
+                onSelectionChange={(answer) => {
+                  // The answers share the two fields: the name or the item of the one is not the other's.
+                  if (answer !== wentTo.value) {
+                    setValue('custodyPlace', '');
+                    setValue('custodyFacilityId', '');
+                  }
+                  wentTo.onChange(answer);
+                }}
+              />
+              {placeList && (
+                <PicklistField
+                  key={placeList.picklist}
+                  formId={formId}
+                  control={control}
+                  name="custodyFacilityId"
+                  label={custodyLabels(custodyAnswer)[placeList.label]}
+                  picklist={placeList.picklist}
+                  isReadOnly={false}
+                  loadedId=""
+                  whenEmpty={placeList.whenEmpty}
+                />
+              )}
+              {asksWhere === 'place' && (
+                <FormTextField
+                  formId={formId}
+                  control={control}
+                  name="custodyPlace"
+                  label={placeLabel(custodyAnswer)}
+                  maxLength={custodyLimits.place}
+                  autoCapitalize="words"
+                />
+              )}
+            </div>
+          </section>
+        )}
 
         {can.incidents && (
           <section className={styles.card} aria-labelledby={`${formId}-sec-incidents`}>
@@ -619,57 +776,15 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
         )}
 
         {can.charges && can.followUp && (
-          <section className={styles.card} aria-labelledby={`${formId}-sec-charges`}>
-            <h2 id={`${formId}-sec-charges`} className={styles.cardTitle}>
-              Charges
-            </h2>
-            {chargeEffect.checkFailed && charges.length > 0 && (
-              <p className={styles.muted}>Could not check the charges against the arrest date.</p>
-            )}
-            {charges.length === 0 ? (
-              <p className={styles.muted}>No charges yet.</p>
-            ) : (
-              <ul className={styles.rows} aria-label="Charges the arrest will have">
-                {charges.map((c) => (
-                  <li key={c.id}>
-                    <span className={styles.rowTitle}>{c.offenseName}</span>
-                    <span className={styles.rowMeta}>
-                      {chargeSummary({ ...c, statuteCitation: c.statuteLabel || c.statuteCitation }) || '—'}
-                    </span>
-                    {chargeEffect.inEffect(c.id) === false && arrestedOn && (
-                      <span className={styles.rowMeta}>
-                        Not in effect on {formatWallDate(arrestedOn)}. Check the charge.
-                      </span>
-                    )}
-                    <span className={styles.linkRow}>
-                      <Button
-                        variant="quiet"
-                        onPress={() => {
-                          setCharges((cs) => cs.filter((x) => x.id !== c.id));
-                          say(`${c.offenseName} will not be added.`);
-                          focusWhenPresent(() => document.getElementById(`${formId}-charge-search`));
-                        }}
-                      >
-                        <Trash2 aria-hidden="true" />
-                        Remove {c.offenseName}
-                      </Button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <ChargePicker
-              id={`${formId}-charge-search`}
-              label="Add a charge"
-              effectiveOn={arrestedOn}
-              isChosen={(id) => charges.some((c) => c.id === id)}
-              onChoose={(charge) => {
-                if (charges.some((c) => c.id === charge.id)) return say(`${charge.offenseName} is already added.`);
-                setCharges((cs) => [...cs, charge]);
-                say(`${charge.offenseName} will be added.`);
-              }}
-            />
-          </section>
+          <ArrestChargeLines
+            key={chargesFor}
+            formId={formId}
+            lines={charges}
+            editing
+            onChange={setCharges}
+            arrestedOn={arrestedOn}
+            errors={lineCheck.errors}
+          />
         )}
 
         <div className={styles.linkRow}>

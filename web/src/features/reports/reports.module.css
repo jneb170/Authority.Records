@@ -185,6 +185,13 @@ a.barRow:hover .barLabel {
   overflow-wrap: anywhere;
 }
 
+/* What the figure needs beside it, under the label and quieter than it. */
+.barNote {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
 .barTrack {
   display: flex;
   align-items: center;
@@ -229,20 +236,9 @@ a.barRow:hover .barLabel {
 }
 
 /* The tables. */
-/* Positioned, so the screen-reader-only words in a wide table's cells (absolutely placed) stay inside its scroll box
-   rather than widening the page. */
-.tableScroll {
-  position: relative;
+/* A wide table scrolls sideways in a ScrollRegion (roadmap 1.23 D17); this only spaces one from what follows. */
+.tableRegion {
   margin: 0 0 var(--space-5);
-  overflow-x: auto;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.tableScroll:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-focus);
-  outline-offset: var(--focus-ring-offset);
 }
 
 .table {
@@ -311,6 +307,7 @@ a.barRow:hover .barLabel {
 
 .none {
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 /* How this is counted. */
@@ -363,4 +360,33 @@ a.barRow:hover .barLabel {
   color: var(--color-text);
   font-size: var(--font-size-200);
   font-weight: 600;
+}
+
+/* A layer's areas to tick, across the whole of the filters: beats are short, so many stand in a row. */
+.areaChoices {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.areaChoices legend {
+  padding: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.areaChoices > div {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-5);
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.areaError {
+  margin: var(--space-1) 0 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-200);
 }

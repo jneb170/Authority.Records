@@ -4,6 +4,7 @@ using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Areas;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
 
@@ -208,6 +209,21 @@ internal sealed class CaseFactConfiguration : IEntityTypeConfiguration<CaseFact>
         builder.HasIndex(x => x.IncidentId).IsUnique();
         builder.HasIndex(x => new { x.AgencyId, x.Status });
         builder.HasIndex(x => new { x.AgencyId, x.OpenedDate });
+    }
+}
+
+/// <summary>The area of each layer a record is in (roadmap 1.12, D24): a copy of its stamp, with no foreign key to the layer, as no fact has one.</summary>
+internal sealed class ReportFactAreaConfiguration : IEntityTypeConfiguration<ReportFactArea>
+{
+    public void Configure(EntityTypeBuilder<ReportFactArea> builder)
+    {
+        builder.ToTable("ReportFactAreas");
+        builder.HasKey(x => new { x.RecordId, x.LayerId });
+        builder.Property(x => x.RecordType).HasMaxLength(ReportFactRecordTypes.MaxLength).IsRequired();
+        builder.Property(x => x.AreaCode).HasMaxLength(Area.CodeMaxLength);
+        builder.Property(x => x.Method).HasMaxLength(20).IsRequired();
+        // A report on some of a layer's areas.
+        builder.HasIndex(x => new { x.LayerId, x.AreaCode });
     }
 }
 

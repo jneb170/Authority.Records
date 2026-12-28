@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -94,6 +95,33 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Contains(request.Copies!, c => c.Id == copyId && c.Status == ReleaseCopies.Issued);
         Assert.Equal("release.copy.not-draft", (await Assert.ThrowsAsync<DomainException>(() =>
             IssueAsync(copyId))).Code);
+    }
+
+    /// <summary>
+    /// Roadmap 1.12: an address the clerk had to read, because it has a word of a child's name in it, stands on the copy where every other
+    /// address does. Set apart from them, it would point at the word.
+    /// </summary>
+    [Fact]
+    public async Task An_address_with_a_word_of_a_protected_persons_name_is_printed_where_every_other_address_is()
+    {
+        var report = await ReportAsync(("Littlewren", "Austin", YearsAgo(10), "Victim"), ("Complainanta", "Rhea", Adult, "Witness"),
+            ("Bystandersen", "Odd", Adult, "Witness"));
+        await using (var db = CreateDb())
+        {
+            foreach (var (person, address) in new[] { (1, "12 Littlewren Ln, Dallas, TX 75201"), (2, "14 Marigold Ct, c/o Austin Littlewren, Dallas, TX 75201") })
+                db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[person])).Snapshot!)
+                    .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = address;
+            await db.SaveChangesAsync();
+        }
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId);
+        ActAs(UserB, AgencyA);
+        await IssueAsync(copyId);
+
+        // A field is a line of its label and its value; a text has its label on a line of its own.
+        var text = await IssuedTextAsync(copyId);
+        Assert.Contains("address and phone: 12 Littlewren Ln, Dallas, TX 75201", text);
+        Assert.Contains("address and phone: 14 Marigold Ct, c/o [Withheld: Gov't Code 552.101], Dallas, TX 75201", text);
     }
 
     [Fact]
@@ -243,5 +271,36 @@ public sealed partial class ReleaseCopyFlowTests
             Assert.Equal(1, await db.ReleaseCopyFiles.CountAsync(f => f.CopyId == copyId));
         }
         Assert.Contains("Complainanta", await IssuedTextAsync(copyId));
+    }
+
+    /// <summary>
+    /// An arrest that somebody restricted as sensitive is the clerk's to decide (D12), so a clerk who cannot open it cannot decide it, and the copy
+    /// must not go out without a word of it: whoever can open it prepares and issues the copy, as for any part that somebody cannot read.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_that_the_issuer_cannot_open_is_not_left_off_the_copy_without_a_word()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-SN1", "Heronwick", "Ada");
+        var opened = await ArrestAsync(report, Adult, "AR-26-SN2", "Bystandera", "Kim");
+        await MarkAsync(RestrictableRecordTypes.Arrest, arrestId, RecordRestrictions.Sensitive);
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId);
+        Assert.DoesNotContain((await WorkbenchAsync(copyId)).Sections.SelectMany(s => s.Elements), e => e.Protection == nameof(ReleaseProtection.Unreadable));
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSensitive])));
+        ActAs(UserB, AgencyA);
+        var copy = await WorkbenchAsync(copyId);
+        Assert.Empty(Of(copy, $"arrest.{arrestId}."));
+        Assert.NotEmpty(Of(copy, $"arrest.{opened}."));
+        Assert.Equal(nameof(ReleaseProtection.Unreadable), Element(copy, ReleaseCopies.ArrestsSection).Protection);
+        var shown = JsonSerializer.Serialize(copy);
+        Assert.DoesNotContain(arrestId.ToString(), shown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Heronwick", shown, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("release.unreadable", (await Assert.ThrowsAsync<DomainException>(() => IssueAsync(copyId))).Code);
+
+        ActWith(Clerk);
+        await IssueAsync(copyId);
+        Assert.Contains("Heronwick", await IssuedTextAsync(copyId));
     }
 }

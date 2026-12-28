@@ -12,7 +12,8 @@ namespace Modules.Records.Application.Roles.Queries.GetPermissionHolders;
 /// Who holds one agency permission in the agency the caller works in (roadmap 1.3, PR 7a;
 /// <c>GET /api/v1/permissions/{permission}/holders</c>): the roles that hold it there, with their scopes, and a page of the
 /// agency's users whose roles hold it, each with the roles it comes from and whether it reaches them today (a module switched
-/// off or limited to units, or a permission it needs missing, keeps it from them; D34). For the role editor and the CJIS
+/// off or limited to units, or a permission it needs missing, keeps it from them; D34), and those whom a role assigned from a later
+/// day will give it, dated (roadmap 1.3R PR 5b). For the role editor and the CJIS
 /// account review ("who can read juvenile records?"). Users are those of <see cref="IUserDirectory"/>: the demo visitor
 /// accounts and the shared demo sign-in account are left out. Every user on the page is named in the audit row.
 /// </summary>
@@ -49,7 +50,9 @@ public sealed record PermissionHoldersDto(
 public sealed record PermissionRoleHolderDto(string Role, string DisplayName, string Scope);
 
 /// <summary>
-/// A user whose roles hold the permission. <see cref="Scope"/> is the widest of <see cref="FromRoles"/>. <see cref="InEffect"/>
+/// A user whose roles hold the permission. <see cref="Scope"/> is the widest of <see cref="FromRoles"/>, their roles of today;
+/// <see cref="LaterRoles"/> are those assigned to them from a later day that hold it. A user only these give it is listed with no
+/// <see cref="FromRoles"/>, not in effect (<c>not-started</c>), at the widest of theirs. <see cref="InEffect"/>
 /// is what the server's check answers for them today, by their roles, the modules and their units (a deactivated account,
 /// <see cref="IsActive"/> false, signs in to nothing whatever it says); when it does, <see cref="EffectiveScope"/> is the scope as it applies
 /// (unit and division read as agency until the agency organises access by unit), and when it does not,
@@ -62,6 +65,7 @@ public sealed record PermissionUserHolderDto(
     bool IsActive,
     bool HasHomeAgency,
     IReadOnlyList<RoleSourceDto> FromRoles,
+    IReadOnlyList<RoleSourceDto> LaterRoles,
     string Scope,
     bool InEffect,
     string? EffectiveScope,
@@ -104,7 +108,7 @@ public sealed class GetPermissionHoldersHandler(
 
         var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
         var holders = (await AgencyUsers.ListAsync(users, tenant, cancellationToken))
-            .Select(u => (User: u, Held: reading.Read(agencyId, u.UserId, u.Roles.ToHashSet(StringComparer.Ordinal), permission)))
+            .Select(u => (User: u, Held: reading.Read(agencyId, u, permission)))
             .Where(x => x.Held is not null)
             .Select(x => new PermissionUserHolderDto(
                 x.User.UserId,
@@ -112,6 +116,7 @@ public sealed class GetPermissionHoldersHandler(
                 x.User.IsActive,
                 x.User.HasHomeAgency,
                 x.Held!.FromRoles,
+                x.Held.LaterRoles,
                 PermissionScopes.NameOf(x.Held.Scope),
                 x.Held.InEffect,
                 x.Held.EffectiveScope is { } effective ? PermissionScopes.NameOf(effective) : null,

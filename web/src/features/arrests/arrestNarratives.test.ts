@@ -18,6 +18,8 @@ describe('the arrest as a narrative owner', () => {
     });
     expect(all).toMatchObject({ mayWrite: true, mayDelete: true, isEditing: true, noun: 'arrest' });
     expect(all.list.queryKey).toEqual(['arrests', 'detail', 'a1', 'narratives']);
+    // They go with the filings of its report's case.
+    expect(all.alsoInvalidates).toEqual([['cases', 'detail']]);
     // Without arrest.write the narrative permissions are not enough: the guard asks for both.
     expect(
       arrestNarrativeOwner('a1', user('records.write', 'records.delete'), client, {

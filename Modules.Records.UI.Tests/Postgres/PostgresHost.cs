@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Modules.Records.UI.Tests.Api;
 using Npgsql;
+using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Tests.Postgres;
 
@@ -124,7 +126,6 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
         builder.UseSetting("ConnectionStrings:PostgresAuthConnection", ConnectionTo(AuthDatabase));
         builder.UseSetting("Demo:Enabled", "true");
         builder.UseSetting("About:Enabled", "false");
-        builder.UseSetting("Api:SignIn:PermitLimit", "10000");
         builder.UseSetting("Database:StartupWaitSeconds", "10");
         builder.UseSetting("Attachments:StoragePath", Path.Combine(_attachmentDirectory, "store"));
         builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
@@ -148,7 +149,17 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
         BaseAddress = new Uri("https://localhost"),
         AllowAutoRedirect = false,
         HandleCookies = true,
-    }));
+    }), NextCodeAsync);
+
+    /// <summary>As <see cref="ApiTestHost.NextCodeAsync"/>, for an account known by its email.</summary>
+    private async Task<string> NextCodeAsync(TestAccount account)
+    {
+        using var scope = Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users
+            .Where(u => u.Email == account.Email)
+            .ExecuteUpdateAsync(set => set.SetProperty(u => u.LastAuthenticatorStep, (long?)null));
+        return Totp.Code(account.AuthenticatorKey!);
+    }
 
     async Task IAsyncLifetime.DisposeAsync()
     {

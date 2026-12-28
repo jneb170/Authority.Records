@@ -80,6 +80,7 @@ describe('the report’s facts', () => {
       valueSourceId: null,
       locationId: null,
       ownerNameId: null,
+      ownerWithheld: false,
       remarks: null,
       drugLines: [{ drugTypeId: 't', quantity: 0.6, measurementId: 'm' }],
     });

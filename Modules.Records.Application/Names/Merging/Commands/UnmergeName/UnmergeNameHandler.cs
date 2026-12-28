@@ -1,6 +1,9 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Evidence.Dispositions;
+using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
@@ -18,16 +21,21 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public UnmergeNameHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public UnmergeNameHandler(
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<UnmergeNameResult> Handle(UnmergeNameCommand request, CancellationToken cancellationToken)
     {
+        await NameMergePseudonyms.EnsureNobodyIsHiddenAsync(_db, _currentUser, cancellationToken);
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _modificationContext.UserId;
 
@@ -48,8 +56,9 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         int movedBack = 0, kept = 0;
 
         // Every agency's links move back, but only those the user can see are counted (roadmap 1.3, D35): their agency's
-        // records of a type they can read. The names' own rows (detail rows, photos, employer rows) always count, but an
-        // organization contact row only where the user may see its contact and its organization (roadmap 1.13, D14).
+        // records of a type they can read. The names' own rows (detail rows, photos, employer rows) count, but a detail row or a
+        // photo not where a report closed to the user told of it (3.3 D18), and an organization contact row only where the user
+        // may see its contact and its organization (roadmap 1.13, D14).
         var view = await NameMergeLinkView.LoadAsync(_db, merge.Entries.Select(e => (e.Kind, e.ItemId, e.Detail)), cancellationToken);
 
         void Count(bool moved, bool seen = true)
@@ -136,6 +145,37 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 locks.Move(warrant.AgencyId, () => warrant.MoveSubject(survivorId, retiredId, merge.Id, userId, timeout));
                 await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
             }
+        }
+
+        // The people on field contacts (roadmap 1.17, D23) move back unless the contact has since been corrected so the person
+        // is gone or someone else, or already names the retired name. Left out of the counts the reviewer sees. (A contact
+        // disposed of since names nobody, so there is nothing on it to move: PR 6.)
+        var contactLineIds = Ids(merge, NameMergeEntryKinds.FieldContactPerson);
+        if (contactLineIds.Count > 0)
+        {
+            foreach (var contact in await _db.FieldContacts
+                         .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
+                         .Where(c => c.JurisdictionId == jurisdictionId && c.Persons.Any(p => contactLineIds.Contains(p.Id)))
+                         .ToListAsync(cancellationToken))
+            {
+                if (!contact.Persons.Any(p => contactLineIds.Contains(p.Id) && p.NameId == survivorId) || contact.Names(retiredId))
+                    continue;
+                var timeout = await locks.TimeoutForAsync(contact.AgencyId, cancellationToken);
+                locks.Move(contact.AgencyId, () => contact.MovePerson(survivorId, retiredId, merge.Id, null, userId, timeout));
+            }
+        }
+
+        // Whom evidence goes back to (roadmap 1.11, D17) moves back unless the request has been changed since to someone else, or to the
+        // survivor. Left out of the counts the reviewer sees.
+        var dispositionIds = Ids(merge, NameMergeEntryKinds.EvidenceRecipient);
+        if (dispositionIds.Count > 0)
+        {
+            var mergedIntoRetired = await EvidenceRecipients.MergedIntoAsync(_db, jurisdictionId, retiredId, cancellationToken);
+            foreach (var disposition in await _db.EvidenceDispositionRequests.Include(r => r.TermsVersions)
+                         .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                         .Where(r => r.JurisdictionId == jurisdictionId && dispositionIds.Contains(r.Id))
+                         .ToListAsync(cancellationToken))
+                disposition.MoveRecipientBack(survivorId, retiredId, mergedIntoRetired);
         }
 
         // An involvement unlinked since the merge stays as history with the survivor.
@@ -264,6 +304,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         var photos = await _db.MugshotLinks
             .Where(l => l.JurisdictionId == jurisdictionId && photoIds.Contains(l.Id))
             .ToListAsync(cancellationToken);
+        var hiddenPhotographs = await SealedMugshots.HiddenAsync(_db, photos.Select(l => l.MugshotId).ToList(), cancellationToken);
         foreach (var link in photos)
         {
             var moved = link.OwnerType == MugshotOwnerTypes.Name && link.OwnerId == survivorId;
@@ -272,9 +313,30 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var (wasPrimary, order) = PhotoPlacement(photoEntries[link.Id].Detail);
                 link.MoveToOwner(retiredId, wasPrimary, order, userId);
             }
-            Count(moved);
+            Count(moved, !hiddenPhotographs.Contains(link.MugshotId));
         }
         kept += photoIds.Count - photos.Count;
+
+        // The files the merge moved go back under the references they had (roadmap 1.8, D35), every agency's, and are counted
+        // nowhere, as the merge did not count them: a count could tell of another agency's files (D11), of a protected victim's
+        // name's files the user may not see (D12 b) or of removed ones. One moved on since (a later merge of the survivor) stays.
+        var fileEntries = merge.EntriesOf(NameMergeEntryKinds.Attachment).Where(e => e.ItemId is not null).ToList();
+        if (fileEntries.Count > 0)
+        {
+            var fileIds = fileEntries.Select(e => e.ItemId!.Value).ToList();
+            var files = await _db.Attachments
+                .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                .Where(a => a.JurisdictionId == jurisdictionId && fileIds.Contains(a.Id))
+                .ToListAsync(cancellationToken);
+            foreach (var entry in fileEntries)
+            {
+                var file = files.FirstOrDefault(a => a.Id == entry.ItemId);
+                var sequence = NameAttachmentSequences.OldSequence(entry.Detail);
+                var moved = file is { OwnerType: AttachmentOwnerTypes.Name } && file.OwnerId == survivorId && sequence > 0;
+                if (moved)
+                    file!.MoveToName(retiredId, sequence, merge.Id, userId);
+            }
+        }
 
         var employerEntries = merge.EntriesOf(NameMergeEntryKinds.EmployerReference).ToList();
         var ownerIds = employerEntries
@@ -328,18 +390,13 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             Count(moved, Guid.TryParse(entry.Detail, out var ownerId) && seenOwners.Contains(ownerId));
         }
 
-        // The organization's own contact rows the merge moved count only where the reviewer may see the contact (D14, D19),
-        // as the merge's result counted them: those given back, and those that stay.
-        var contactRowIds = merge.EntriesOf(NameMergeEntryKinds.ProfileItem)
-            .Where(e => e.Detail == NameProfileItemKinds.OrganizationContact && e.ItemId is not null)
-            .Select(e => e.ItemId!.Value)
-            .ToHashSet();
-        var givenBack = retired.OrganizationContacts.Where(c => contactRowIds.Contains(c.Id)).ToList();
-        var stayed = survivor.OrganizationContacts.Where(c => contactRowIds.Contains(c.Id)).ToList();
-        var seenContacts = await NameMergeLinkView.VisibleNamesAsync(
-            _db, givenBack.Concat(stayed).Select(c => c.ContactNameId), cancellationToken);
-        var hiddenGivenBack = givenBack.Count(c => !seenContacts.Contains(c.ContactNameId));
-        var hiddenStayed = stayed.Count(c => !seenContacts.Contains(c.ContactNameId));
+        // The detail rows the merge moved count only where the reviewer may see them (3.3 D18; a contact row: D14, D19), as the
+        // merge's result counted them: those given back, and those that stay.
+        var movedRowIds = Ids(merge, NameMergeEntryKinds.ProfileItem);
+        var givenBack = NameProfileItemKinds.All.SelectMany(retired.ProfileItems).Where(i => movedRowIds.Contains(i.Id)).ToList();
+        var stayed = NameProfileItemKinds.All.SelectMany(survivor.ProfileItems).Where(i => movedRowIds.Contains(i.Id)).ToList();
+        var hiddenGivenBack = givenBack.Count - await NameMergeLinkView.VisibleDetailRowsAsync(_db, givenBack, cancellationToken);
+        var hiddenStayed = stayed.Count - await NameMergeLinkView.VisibleDetailRowsAsync(_db, stayed, cancellationToken);
 
         var nowUtc = DateTime.UtcNow;
         var pairs = await _db.NameDuplicateCandidates

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Matching;
@@ -44,6 +45,7 @@ internal static class OrganizationIdentifierSearch
             .Where(n => n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.MergedIntoNameId == null)
             .SelectMany(n => n.Identifiers)
             .Where(i => i.RemovedAtUtc == null && EF.Functions.Like(i.Value.ToUpper(), pattern))
+            .WhereSourceAllows(db.Access, i => i.SourceOwnerId) // not one learned from a report closed to the reader (3.3 D18)
             .Select(i => new { i.NameId, i.Value })
             .ToListAsync(cancellationToken);
 

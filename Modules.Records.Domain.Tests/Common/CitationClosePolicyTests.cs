@@ -41,9 +41,22 @@ public sealed class CitationClosePolicyTests
         Assert.Throws<AggregateDomainException>(() => sut.ValidateCanClose(citation, isForced: false));
     }
 
+    [Fact]
+    public void ValidateCanClose_AsksForTheCitationsOwnJurisdictionAndAgency()
+    {
+        var citation = new Citation(Guid.NewGuid(), Guid.NewGuid(), "Speeding", new DateTime(2026, 11, 24, 20, 0, 0), "CT-1");
+        var sut = new CitationClosePolicy(new RulesOnFor(citation.JurisdictionId, citation.AgencyId), new CentralTimeZones(), new FixedClock(NowUtc));
+
+        var ex = Assert.Throws<AggregateDomainException>(() => sut.ValidateCanClose(citation, isForced: false));
+
+        // Pinned as it stands (roadmap 3.11 PR 4a): the rule refuses every citation, whatever charges it holds.
+        Assert.Equal("citation.close.invalid", Assert.Single(ex.Errors).Code);
+        Assert.Null(Record.Exception(() => sut.ValidateCanClose(citation, isForced: true)));
+    }
+
     private sealed class StubJurisdictionRules : IJurisdictionRulesService
     {
-        public bool MustCloseAllArrests(Guid jurisdictionId) => false;
-        public bool MustCloseAllCitations(Guid jurisdictionId) => false;
+        public bool MustCloseAllArrests(Guid jurisdictionId, Guid agencyId) => false;
+        public bool MustCloseAllCitations(Guid jurisdictionId, Guid agencyId) => false;
     }
 }

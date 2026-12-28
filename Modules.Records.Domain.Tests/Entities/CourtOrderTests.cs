@@ -181,7 +181,8 @@ public sealed class CourtOrderTests
             .ToList();
         Assert.True(events.Count >= 3);
         // No date: one counted from the receipt by the kind's rule would say which kind of order it is.
-        string[] own = ["OrderId", "Year", "Number", "Status", "What", "From", "To"];
+        // Carrying out says the effect (what the order did, never its kind) and how many records it had (D31).
+        string[] own = ["OrderId", "Year", "Number", "Status", "What", "From", "To", "Effect", "LineCount"];
         string[] inherited = typeof(DomainEvent).GetProperties().Select(p => p.Name).ToArray();
         Assert.All(events, e => Assert.All(e.GetProperties().Select(p => p.Name), name => Assert.Contains(name, own.Concat(inherited))));
     }
@@ -269,6 +270,11 @@ public sealed class CourtOrderTests
     [InlineData(CourtOrders.Seal, CourtOrders.ArrestRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
     [InlineData(CourtOrders.Seal, CourtOrders.NameRecord, false, new string[0])]
     [InlineData(CourtOrders.Remove, "Warrant", false, new string[0])]
+    [InlineData(CourtOrders.Seal, "Warrant", false, new string[0])]
+    [InlineData(CourtOrders.Seal, CourtOrders.FieldContactRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
+    [InlineData(CourtOrders.Remove, CourtOrders.FieldContactRecord, false, new string[0])]
+    [InlineData(CourtOrders.ReIdentify, CourtOrders.FieldContactRecord, false, new string[0])]
+    [InlineData(CourtOrders.Restrict, CourtOrders.FieldContactRecord, false, new string[0])]
     public void Each_effect_allows_its_own_dispositions_on_each_record_type(string effect, string recordType, bool returnOnly, string[] expected) =>
         Assert.Equal(expected, CourtOrders.AllowedDispositions(effect, recordType, returnOnly));
 
@@ -300,7 +306,10 @@ public sealed class CourtOrderTests
             order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, null, "A victim's report.", null, Clerk, Now)));
         Assert.Equal("court-order.note", Code(() =>
             order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, person, null, null, Clerk, Now)));
-        var lineId = order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, person, "It is also a victim's report.", null, Clerk, Now);
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() =>
+            order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, person, "It is also a victim's report.", null, Clerk, Now)));
+        var lineId = order.AddScopeLine(CourtOrders.IncidentRecord, incident, 9, CourtOrders.Obliterate, person, "It is also a victim's report.", null, Clerk, Now,
+            involvementIds: [Guid.NewGuid()]);
         var line = Assert.Single(order.ScopeLines);
         Assert.Equal(person, line.PersonNameId);
 
@@ -309,7 +318,59 @@ public sealed class CourtOrderTests
         order.ChangeScopeLine(lineId, CourtOrders.Remove, person, null, null);
         Assert.Null(Assert.Single(order.ScopeLines).PersonNameId); // a removed record names no person
         order.Update(Details(returnOnly: true), null, Today);
-        Assert.Equal("court-order.disposition", Code(() => order.ChangeScopeLine(lineId, CourtOrders.Obliterate, person, "Shared.", null)));
+        Assert.Equal("court-order.disposition", Code(() =>
+            order.ChangeScopeLine(lineId, CourtOrders.Obliterate, person, "Shared.", null, involvementIds: [Guid.NewGuid()])));
+    }
+
+    [Fact]
+    public void A_line_that_takes_a_person_out_of_a_report_names_which_of_their_entries_go_and_no_other_line_does()
+    {
+        var order = Log();
+        var (person, suspect, witness) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Guid Add(string recordType, string disposition, params Guid[]? entries) => order.AddScopeLine(
+            recordType, Guid.NewGuid(), 9, disposition, person, disposition == CourtOrders.Obliterate ? "Shared." : null, null, Clerk, Now, involvementIds: entries);
+        List<Guid> Of(Guid line) => order.ScopeLines.Single(l => l.Id == line).Involvements.Select(i => i.InvolvementId).ToList();
+
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() => Add(CourtOrders.IncidentRecord, CourtOrders.Obliterate, null)));
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() => Add(CourtOrders.IncidentRecord, CourtOrders.Obliterate, suspect, Guid.Empty)));
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() => Add(
+            CourtOrders.IncidentRecord, CourtOrders.Obliterate, [.. Enumerable.Range(0, CourtOrders.MaxLineInvolvements + 1).Select(_ => Guid.NewGuid())])));
+        Assert.Empty(order.ScopeLines);
+
+        var line = Add(CourtOrders.IncidentRecord, CourtOrders.Obliterate, suspect, suspect, witness);
+        Assert.Equal([suspect, witness], Of(line));
+        Assert.Empty(Of(Add(CourtOrders.IncidentRecord, CourtOrders.Obliterate))); // said, and not left out: the person has none on it
+        // A case has no entries of its own, and a record that goes whole goes with all of them.
+        Assert.Empty(Of(Add(CourtOrders.CaseRecord, CourtOrders.Obliterate, suspect)));
+        Assert.Empty(Of(Add(CourtOrders.IncidentRecord, CourtOrders.Remove, suspect)));
+
+        // What the line says is replaced whole, and a scope that says something else is another scope.
+        var (kept, scope) = (order.ScopeLines.Single(l => l.Id == line).Involvements[0], order.ScopeVersion);
+        order.ChangeScopeLine(line, CourtOrders.Obliterate, person, "Shared.", null, involvementIds: [suspect]);
+        Assert.Same(kept, Assert.Single(order.ScopeLines.Single(l => l.Id == line).Involvements));
+        Assert.NotEqual(scope, order.ScopeVersion);
+        order.ChangeScopeLine(line, CourtOrders.Remove, null, null, null);
+        Assert.Empty(Of(line));
+    }
+
+    [Fact]
+    public void An_order_that_took_a_person_out_of_a_report_is_carried_out_again_only_as_what_it_was()
+    {
+        var order = Scoped();
+        order.AddScopeLine(CourtOrders.IncidentRecord, Guid.NewGuid(), 9, CourtOrders.Obliterate, Guid.NewGuid(), "Shared.", null, Clerk, Now,
+            involvementIds: [Guid.NewGuid()]);
+        Ready(order);
+        var (arrest, report) = (LineOf(order, CourtOrders.ArrestRecord), LineOf(order, CourtOrders.IncidentRecord));
+
+        Assert.False(order.WasCarriedOutAs([arrest.Id])); // the journal would have the other line too
+        // Decided another way after the backup: the journal's order is not this one.
+        Assert.False(order.WasCarriedOutAs(new Dictionary<Guid, string> { [arrest.Id] = CourtOrders.Remove, [report.Id] = CourtOrders.Remove }));
+        Assert.True(order.WasCarriedOutAs(new Dictionary<Guid, string> { [arrest.Id] = CourtOrders.Remove, [report.Id] = CourtOrders.Obliterate }));
+
+        order.CarryOutAgain([arrest.Id, report.Id], Removed(arrest).Concat(Removed(report)).ToDictionary(), None, Now);
+
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+        Assert.All(order.ScopeLines, l => Assert.NotNull(l.JournalEntryId));
     }
 
     [Fact]
@@ -359,6 +420,207 @@ public sealed class CourtOrderTests
         Assert.Null(Assert.Single(order.ScopeLines).PersonNameId);
         Assert.Equal("court-order.disposition", Code(() =>
             order.AddScopeLine(CourtOrders.NameRecord, Guid.NewGuid(), 5, CourtOrders.Restrict, null, null, null, Clerk, Now)));
+    }
+
+    // ---- Mistaken identity (D17) ----
+
+    private static readonly CourtOrderIdentity GaveAName = new(CourtOrders.GivenFalsely);
+    private static readonly string Read = new('a', CourtOrders.DigestLength);
+
+    /// <summary>An order for mistaken identity with one line, on which <paramref name="person"/> was wrongly named.</summary>
+    private static (CourtOrder Order, CourtOrderScopeLine Line) Mistaken(
+        Guid person, CourtOrderIdentity? identity = null, string recordType = CourtOrders.ArrestRecord)
+    {
+        var order = Log(CourtOrderKinds.TexasExpunctionIdentity);
+        order.AddScopeLine(recordType, Guid.NewGuid(), 41, CourtOrders.ReIdentify, person, null, null, Clerk, Now,
+            involvementIds: recordType == CourtOrders.IncidentRecord ? [Guid.NewGuid()] : null, identity: identity ?? GaveAName);
+        return (order, Assert.Single(order.ScopeLines));
+    }
+
+    private static CourtOrderRowChoice Choice(Guid row, string decision, char read = 'a') => new(row, new string(read, CourtOrders.DigestLength), decision);
+
+    [Fact]
+    public void Taking_a_wrongly_named_person_off_a_record_says_whom_and_how_it_happened()
+    {
+        var order = Log(CourtOrderKinds.TexasExpunctionIdentity);
+        void Add(Guid? person, CourtOrderIdentity? identity) => order.AddScopeLine(
+            CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.ReIdentify, person, null, null, Clerk, Now, identity: identity);
+
+        Assert.Equal("court-order.person", Code(() => Add(null, GaveAName)));
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => Add(Guid.NewGuid(), null)));
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => Add(Guid.NewGuid(), new CourtOrderIdentity(null))));
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => Add(Guid.NewGuid(), new CourtOrderIdentity("Unknown"))));
+        Assert.Empty(order.ScopeLines);
+
+        foreach (var basis in CourtOrders.IdentityBases)
+            Add(Guid.NewGuid(), new CourtOrderIdentity(basis));
+        Assert.Equal(CourtOrders.IdentityBases, order.ScopeLines.Select(l => l.IdentityBasis));
+        Assert.All(order.ScopeLines, l => Assert.Null(l.SubstituteNameId)); // nobody knows who it was: the place is left empty
+    }
+
+    [Fact]
+    public void Whoever_takes_the_persons_place_is_somebody_else()
+    {
+        var person = Guid.NewGuid();
+        Assert.Equal(CourtOrders.SubstituteCode, Code(() => Mistaken(person, GaveAName with { SubstituteNameId = person })));
+        Assert.Equal(CourtOrders.SubstituteCode, Code(() => Mistaken(person, GaveAName with { SubstituteNameId = Guid.Empty })));
+
+        var substitute = Guid.NewGuid();
+        var (order, line) = Mistaken(person, GaveAName with { SubstituteNameId = substitute });
+        Assert.Equal(substitute, line.SubstituteNameId);
+        Assert.Equal(CourtOrders.SubstituteCode, Code(() => order.ChangeScopeLine(
+            line.Id, CourtOrders.ReIdentify, substitute, null, null, identity: GaveAName with { SubstituteNameId = substitute })));
+        Assert.Equal(person, line.PersonNameId);
+    }
+
+    [Fact]
+    public void A_name_record_the_order_removes_cannot_take_the_persons_place()
+    {
+        var (person, substitute) = (Guid.NewGuid(), Guid.NewGuid());
+        var (order, line) = Mistaken(person);
+        order.AddScopeLine(CourtOrders.NameRecord, substitute, 88, CourtOrders.Remove, null, null, null, Clerk, Now);
+
+        Assert.True(order.RemovesName(substitute));
+        Assert.False(order.RemovesName(person));
+        Assert.Equal(CourtOrders.SubstituteCode, Code(() => order.ChangeScopeLine(
+            line.Id, CourtOrders.ReIdentify, person, null, null, identity: GaveAName with { SubstituteNameId = substitute })));
+        Assert.Null(line.SubstituteNameId);
+    }
+
+    [Fact]
+    public void Only_an_arrest_says_whether_its_protection_order_named_the_wrong_person()
+    {
+        var said = GaveAName with { ProtectionOrderNamedWrongPerson = true };
+        Assert.True(Mistaken(Guid.NewGuid(), said).Line.ProtectionOrderNamedWrongPerson);
+        Assert.Null(Mistaken(Guid.NewGuid(), said, CourtOrders.CitationRecord).Line.ProtectionOrderNamedWrongPerson);
+        Assert.Null(Mistaken(Guid.NewGuid(), said, CourtOrders.IncidentRecord).Line.ProtectionOrderNamedWrongPerson);
+    }
+
+    [Fact]
+    public void Nothing_of_a_mistaken_identity_stays_on_a_line_of_another_disposition()
+    {
+        // No kind of today has both, so the line is one of another disposition from the start.
+        var order = Log();
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now,
+            identity: new CourtOrderIdentity(CourtOrders.ClericalError, Guid.NewGuid(), true));
+
+        var line = Assert.Single(order.ScopeLines);
+        Assert.Equal((null, null, null), (line.IdentityBasis, line.SubstituteNameId, line.ProtectionOrderNamedWrongPerson));
+        Assert.Equal(CourtOrders.RowsCode, Code(() => order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.KeepRow)])));
+    }
+
+    [Fact]
+    public void A_wrongly_named_person_is_taken_off_a_report_entry_by_entry()
+    {
+        var order = Log(CourtOrderKinds.TexasExpunctionIdentity);
+        Assert.Equal(CourtOrders.InvolvementCode, Code(() => order.AddScopeLine(
+            CourtOrders.IncidentRecord, Guid.NewGuid(), 9, CourtOrders.ReIdentify, Guid.NewGuid(), null, null, Clerk, Now, identity: GaveAName)));
+        var (entry, line) = (Guid.NewGuid(), Guid.Empty);
+        line = order.AddScopeLine(CourtOrders.IncidentRecord, Guid.NewGuid(), 9, CourtOrders.ReIdentify, Guid.NewGuid(), null, null, Clerk, Now,
+            involvementIds: [entry], identity: GaveAName);
+        Assert.Equal(entry, Assert.Single(order.ScopeLines.Single(l => l.Id == line).Involvements).InvolvementId);
+    }
+
+    [Fact]
+    public void Each_detail_is_named_once_with_what_was_read_and_moves_only_to_somebody()
+    {
+        var person = Guid.NewGuid();
+        var (order, line) = Mistaken(person);
+        var row = Guid.NewGuid();
+        void Refused(params CourtOrderRowChoice[] choices) => Assert.Equal(CourtOrders.RowsCode, Code(() => order.DecideRows(line.Id, choices)));
+
+        Refused();
+        Refused(Choice(Guid.Empty, CourtOrders.KeepRow));
+        Refused(new CourtOrderRowChoice(row, "abc", CourtOrders.KeepRow));
+        Refused(Choice(row, CourtOrders.KeepRow), Choice(row, CourtOrders.DeleteRow));
+        Refused(Choice(row, "Hide"));
+        Refused(Choice(row, CourtOrders.MoveRow)); // the line names nobody to move it to
+        Refused([.. Enumerable.Range(0, CourtOrders.MaxLineRows + 1).Select(_ => Choice(Guid.NewGuid(), CourtOrders.KeepRow))]);
+        Assert.Empty(line.RowDecisions);
+
+        order.ChangeScopeLine(line.Id, CourtOrders.ReIdentify, person, null, null, identity: GaveAName with { SubstituteNameId = Guid.NewGuid() });
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.MoveRow)]);
+        var decided = Assert.Single(line.RowDecisions);
+        Assert.Equal((line.Id, row, CourtOrders.MoveRow, Read), (decided.LineId, decided.RowId, decided.Decision, decided.Digest));
+
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.DeleteRow, read: 'b')]); // the last word holds, for the content it was given on
+        Assert.Same(decided, Assert.Single(line.RowDecisions));
+        Assert.Equal((CourtOrders.DeleteRow, 'b'), (decided.Decision, decided.Digest[0]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Deciding_a_detail_opens_a_scope_the_second_person_has_or_would_have_confirmed(bool confirmed)
+    {
+        var (order, line) = Mistaken(Guid.NewGuid());
+        var row = Guid.NewGuid();
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.KeepRow)]);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        if (confirmed)
+            order.Confirm(order.ScopeVersion, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0);
+        var (status, scope) = (order.Status, order.ScopeVersion);
+
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.KeepRow)]); // said already: nothing to confirm again
+        Assert.Equal((status, scope), (order.Status, order.ScopeVersion));
+
+        order.DecideRows(line.Id, [Choice(row, CourtOrders.DeleteRow)]);
+        Assert.Equal(CourtOrders.Received, order.Status);
+        Assert.NotEqual(scope, order.ScopeVersion);
+        Assert.Null(order.ConfirmedByUserId);
+    }
+
+    [Fact]
+    public void What_was_decided_about_the_details_holds_only_for_the_same_people_and_the_same_mistake()
+    {
+        var (person, substitute) = (Guid.NewGuid(), Guid.NewGuid());
+        var identity = GaveAName with { SubstituteNameId = substitute };
+
+        int LeftAfter(Guid thenPerson, CourtOrderIdentity thenIdentity, string? note = null)
+        {
+            var (order, line) = Mistaken(person, identity);
+            order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.MoveRow)]);
+            order.ChangeScopeLine(line.Id, CourtOrders.ReIdentify, thenPerson, note, null, identity: thenIdentity);
+            return line.RowDecisions.Count;
+        }
+
+        Assert.Equal(1, LeftAfter(person, identity, "Told the court clerk."));
+        Assert.Equal(1, LeftAfter(person, identity with { ProtectionOrderNamedWrongPerson = true }));
+        Assert.Equal(0, LeftAfter(Guid.NewGuid(), identity));
+        Assert.Equal(0, LeftAfter(person, identity with { Basis = CourtOrders.ClericalError }));
+        Assert.Equal(0, LeftAfter(person, identity with { SubstituteNameId = Guid.NewGuid() }));
+        Assert.Equal(0, LeftAfter(person, identity with { SubstituteNameId = null }));
+    }
+
+    [Fact]
+    public void A_line_from_before_the_question_was_asked_has_to_answer_it_before_anybody_approves_it()
+    {
+        var (order, line) = Mistaken(Guid.NewGuid());
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        Unsay(line);
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => order.Confirm(order.ScopeVersion, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0)));
+
+        order.ReopenScope();
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
+        // Nor is a detail decided before: the answer would clear it again.
+        Assert.Equal(CourtOrders.IdentityCode, Code(() => order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.KeepRow)])));
+        order.ChangeScopeLine(line.Id, CourtOrders.ReIdentify, line.PersonNameId, null, null, identity: GaveAName);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        Assert.Equal(CourtOrders.Scoped, order.Status);
+
+        // As the database holds a line of PR 2, which had no such column.
+        static void Unsay(CourtOrderScopeLine line) =>
+            typeof(CourtOrderScopeLine).GetProperty(nameof(CourtOrderScopeLine.IdentityBasis))!.SetValue(line, null);
+    }
+
+    [Fact]
+    public void A_closed_order_decides_no_more_details()
+    {
+        var (order, line) = Mistaken(Guid.NewGuid());
+        order.ProposeClose(CourtOrders.Withdrawn, "The court set it aside.", Clerk, Now, undecidedCandidates: 0);
+        order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0);
+
+        Assert.Equal("court-order.status", Code(() => order.DecideRows(line.Id, [Choice(Guid.NewGuid(), CourtOrders.KeepRow)])));
     }
 
     // ---- Two people (D6, D32) ----
@@ -511,6 +773,335 @@ public sealed class CourtOrderTests
         Assert.Equal("court-order.hold", Code(order.ReleaseHold));
     }
 
+    /// <summary>The texts of the records that stay are read once it is settled which records go, and not once they are gone (1.20 PR 5a).</summary>
+    [Fact]
+    public void Texts_are_read_for_the_confirmed_scope_only()
+    {
+        var order = Scoped();
+        Assert.Equal("court-order.status", Code(() => order.EnsureTextsCanBeReviewed()));
+
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        order.EnsureTextsCanBeReviewed(); // not final yet: the reading can begin
+        order.EnsureTextsCanBeReviewed(order.ScopeVersion);
+        Assert.Equal("court-order.scope.stale", Code(() => order.EnsureTextsCanBeReviewed(Guid.NewGuid())));
+
+        order.Hold(CourtOrders.AppealPending, null, Clerk, Now);
+        order.EnsureTextsCanBeReviewed(order.ScopeVersion); // reading changes no record
+
+        order.ReleaseHold();
+        order.AwaitRemovalAgain(order.ScopeLines.Select(l => l.Id).ToList(), Now);
+        Assert.Equal("court-order.status", Code(() => order.EnsureTextsCanBeReviewed()));
+    }
+
+    [Fact]
+    public void An_order_is_carried_out_only_once_confirmed_final_and_off_hold()
+    {
+        var final = new DateOnly(2026, 11, 20);
+        var order = Scoped();
+        Assert.Equal("court-order.status", Code(() => order.EnsureReadyToCarryOut(Today)));
+
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        Assert.Equal("court-order.date", Code(() => order.EnsureReadyToCarryOut(Today))); // no date it became final
+        order.Update(Details() with { FinalOn = final }, null, Today);
+        order.EnsureReadyToCarryOut(Today);
+        order.EnsureReadyToCarryOut(final); // on the day itself
+        Assert.Equal("court-order.date", Code(() => order.EnsureReadyToCarryOut(final.AddDays(-1))));
+
+        order.Hold(CourtOrders.AppealPending, null, Clerk, Now);
+        Assert.Equal("court-order.hold", Code(() => order.EnsureReadyToCarryOut(Today)));
+        order.ReleaseHold();
+        order.EnsureReadyToCarryOut(Today);
+    }
+
+    /// <summary>A confirmed, final order with one arrest to remove, and that line.</summary>
+    private static (CourtOrder Order, CourtOrderScopeLine Line) Ready()
+    {
+        var order = Ready(Scoped());
+        return (order, Assert.Single(order.ScopeLines));
+    }
+
+    private static CourtOrder Ready(CourtOrder order)
+    {
+        order.Update(Details() with { FinalOn = new DateOnly(2026, 11, 20) }, null, Today);
+        if (order.Status != CourtOrders.Scoped)
+            order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        return order;
+    }
+
+    private static Dictionary<Guid, CourtOrderLineRemoval> Removed(CourtOrderScopeLine line, bool wasRestricted = false) =>
+        new() { [line.Id] = new CourtOrderLineRemoval(Guid.NewGuid(), wasRestricted) };
+
+    [Fact]
+    public void Carrying_out_marks_every_line_done_with_its_journal_entry_and_raises_one_event_that_names_no_record()
+    {
+        var (order, line) = Ready();
+        order.ClearDomainEvents();
+        var removals = Removed(line, wasRestricted: true);
+
+        order.CarryOut(order.ScopeVersion, Today, removals, filesToDelete: false, Supervisor, Now);
+
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+        Assert.Equal((Now, Supervisor), (order.CarriedOutAtUtc, order.CarriedOutByUserId));
+        Assert.Equal(((DateTime?)Now, (Guid?)removals[line.Id].JournalEntryId, true), (line.DoneAtUtc, line.JournalEntryId, line.WasRestricted));
+        var said = Assert.IsType<CourtOrderCarriedOutDomainEvent>(Assert.Single(order.DomainEvents));
+        Assert.Equal((order.Id, order.Year, order.Number, CourtOrders.Remove, 1), (said.OrderId, said.Year, said.Number, said.Effect, said.LineCount));
+    }
+
+    [Fact]
+    public void An_order_a_restored_backup_brought_back_is_carried_out_again_on_the_day_the_journal_says_by_nobody_known()
+    {
+        var (order, line) = Ready();
+        order.ClearDomainEvents();
+        var removals = Removed(line);
+        Assert.True(order.WasCarriedOutAs([line.Id]));
+
+        order.CarryOutAgain([line.Id], removals, None, Now);
+
+        Assert.Equal((CourtOrders.CarriedOut, (DateTime?)Now, (Guid?)null), (order.Status, order.CarriedOutAtUtc, order.CarriedOutByUserId));
+        Assert.Equal(((DateTime?)Now, (Guid?)removals[line.Id].JournalEntryId), (line.DoneAtUtc, line.JournalEntryId));
+        Assert.IsType<CourtOrderChangedDomainEvent>(Assert.Single(order.DomainEvents));
+        // Once is enough: neither another check nor a person carries it out after that.
+        Assert.False(order.WasCarriedOutAs([line.Id]));
+        Assert.Throws<InvalidOperationException>(() => order.CarryOutAgain([line.Id], Removed(line), None, Now));
+        Assert.Throws<DomainException>(() => order.CarryOut(order.ScopeVersion, Today, Removed(line), filesToDelete: false, Supervisor, Now));
+    }
+
+    private static readonly IReadOnlySet<Guid> None = new HashSet<Guid>();
+
+    [Fact]
+    public void An_order_removed_again_a_part_at_a_time_keeps_what_the_first_part_found_and_is_carried_out_with_the_last()
+    {
+        var order = Scoped();
+        order.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 43, CourtOrders.Remove, null, null, null, Clerk, Now);
+        Ready(order);
+        var line = order.ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord);
+        var second = order.ScopeLines.Single(l => l.RecordType == CourtOrders.CitationRecord);
+        Guid[] all = [line.Id, second.Id];
+
+        order.CarryOutAgain(all, Removed(line, wasRestricted: true), new HashSet<Guid>(all), Now);
+
+        Assert.Equal((CourtOrders.Confirmed, (DateTime?)null, true), (order.Status, order.CarriedOutAtUtc, order.IsFinishedBySystem));
+        Assert.Equal((true, true), (line.DoneAtUtc is not null, line.WasRestricted));
+        Assert.Equal((false, true), (second.DoneAtUtc is not null, second.WasRestricted));
+        Assert.True(order.WasCarriedOutAs(all));
+
+        // By then the first record is gone, and says nothing about itself any more.
+        order.CarryOutAgain(all, Removed(line).Concat(Removed(second)).ToDictionary(), None, Now);
+
+        Assert.Equal((CourtOrders.CarriedOut, (DateTime?)Now, false), (order.Status, order.CarriedOutAtUtc, order.IsFinishedBySystem));
+        Assert.All(order.ScopeLines, l => Assert.True(l.WasRestricted && l.JournalEntryId is not null));
+    }
+
+    /// <summary>A confirmed, final order that removes an arrest and a citation, with one candidate set aside.</summary>
+    private static CourtOrder ReadyWithTwoLines()
+    {
+        var order = Scoped();
+        order.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 43, CourtOrders.Remove, null, null, null, Clerk, Now);
+        order.SetAside([Ref(number: 44)], CourtOrders.DifferentPerson, null, Clerk, Now);
+        return Ready(order);
+    }
+
+    private static CourtOrderScopeLine LineOf(CourtOrder order, string recordType) => order.ScopeLines.Single(l => l.RecordType == recordType);
+
+    /// <summary>The check after a restore removes the arrest again; something stands in the way of the citation.</summary>
+    private static void RemoveArrestAgain(CourtOrder order)
+    {
+        order.CarryOutAgain(order.ScopeLines.Select(l => l.Id).ToList(), Removed(LineOf(order, CourtOrders.ArrestRecord)), None, Now);
+    }
+
+    /// <summary>What a person can do to a confirmed order, by what they would call it.</summary>
+    private static readonly Dictionary<string, Action<CourtOrder>> StepsOfAPerson = new()
+    {
+        ["correct the details"] = o => o.Update(Details() with { FinalOn = new DateOnly(2026, 11, 20), County = "Hays" }, null, Today),
+        ["correct the receipt"] = o => o.CorrectReceipt(Receipt(new DateOnly(2026, 11, 17)), 30, Today),
+        ["set the date"] = o => o.SetDueOn(new DateOnly(2026, 12, 1), "Sooner."),
+        ["add a matter"] = o => o.AddMatter(new CourtOrderMatterDetails("Trespass", null, null, null, null, null), Today),
+        ["remove a matter"] = o => o.RemoveMatter(o.Matters[0].Id),
+        ["add a line"] = o => o.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 45, CourtOrders.Remove, null, null, null, Clerk, Now),
+        ["keep the record that waits"] = o => o.ChangeScopeLine(LineOf(o, CourtOrders.CitationRecord).Id, CourtOrders.Retain, null, "Kept.", retainClosed: false),
+        ["take off the line that waits"] = o => o.RemoveScopeLine(LineOf(o, CourtOrders.CitationRecord).Id),
+        ["take off the line that went"] = o => o.RemoveScopeLine(LineOf(o, CourtOrders.ArrestRecord).Id),
+        ["set a candidate aside"] = o => o.SetAside([Ref(number: 46)], CourtOrders.DifferentPerson, null, Clerk, Now),
+        ["take a set-aside back"] = o => o.RemoveSetAside(o.SetAsides[0].Id),
+        ["open the scope"] = o => o.ReopenScope(),
+        ["put it on hold"] = o => o.Hold(CourtOrders.AppealPending, null, Clerk, Now),
+        ["withdraw it"] = o => o.ProposeClose(CourtOrders.Withdrawn, "Reversed.", Clerk, Now, undecidedCandidates: 0),
+        ["print the return package"] = o => o.EnsureReadyToCarryOut(Today),
+        ["carry it out"] = o => o.CarryOut(
+            o.ScopeVersion, Today, o.ScopeLines.ToDictionary(l => l.Id, _ => new CourtOrderLineRemoval(Guid.NewGuid(), false)), filesToDelete: false, Supervisor, Now),
+    };
+
+    /// <summary>Each step, on an order of which a part was removed again and on one of which nothing could be yet.</summary>
+    public static TheoryData<string, bool> Steps()
+    {
+        var steps = new TheoryData<string, bool>();
+        foreach (var step in StepsOfAPerson.Keys)
+        {
+            steps.Add(step, true);
+            steps.Add(step, false);
+        }
+        return steps;
+    }
+
+    /// <summary>
+    /// The order was carried out once, so nothing a person decides now can be true of it: taking a line off the scope lost the
+    /// copies that left, a withdrawal said that nothing was done, and an order on hold was never finished.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public void While_the_system_finishes_an_order_after_a_restore_nobody_changes_holds_closes_or_carries_it_out(string step, bool partGone)
+    {
+        StepsOfAPerson[step](ReadyWithTwoLines()); // but for the restore, it is theirs to do
+        var order = ReadyWithTwoLines();
+        var lines = order.ScopeLines.Select(l => l.Id).ToList();
+        if (partGone)
+            RemoveArrestAgain(order);
+        else
+            order.AwaitRemovalAgain(lines, Now);
+        order.ClearDomainEvents();
+        var (version, scope) = (order.ContentVersion, order.ScopeVersion);
+
+        var refused = Assert.Throws<DomainException>(() => StepsOfAPerson[step](order));
+
+        Assert.Equal("court-order.status", refused.Code);
+        Assert.Contains("finishes the order by itself", refused.Message, StringComparison.Ordinal);
+        Assert.Equal((version, scope, CourtOrders.Confirmed), (order.ContentVersion, order.ScopeVersion, order.Status));
+        Assert.Empty(order.DomainEvents);
+
+        // What is left is still the system's to do, and it can.
+        order.CarryOutAgain(lines, order.ScopeLines.SelectMany(l => Removed(l)).ToDictionary(), None, Now);
+        Assert.Equal((CourtOrders.CarriedOut, false, (DateTime?)null), (order.Status, order.IsFinishedBySystem, order.RemovalAwaitedSinceUtc));
+    }
+
+    [Fact]
+    public void Only_an_order_as_it_was_carried_out_is_left_to_the_system_and_once()
+    {
+        var (order, line) = Ready();
+        Assert.Throws<InvalidOperationException>(() => order.AwaitRemovalAgain([line.Id, Guid.NewGuid()], Now));
+        Assert.False(order.IsFinishedBySystem);
+
+        order.AwaitRemovalAgain([line.Id], Now);
+
+        Assert.Equal((CourtOrders.Confirmed, (DateTime?)Now, true), (order.Status, order.RemovalAwaitedSinceUtc, order.IsFinishedBySystem));
+        Assert.Throws<InvalidOperationException>(() => order.AwaitRemovalAgain([line.Id], Now));
+    }
+
+    /// <summary>The backup can have a hold that was released, or a withdrawal that was taken back, before the order was carried out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_hold_and_a_proposed_close_in_the_backup_end_when_the_order_is_left_to_the_system(bool partGone)
+    {
+        var order = ReadyWithTwoLines();
+        order.Hold(CourtOrders.OtherHold, "Waiting for the clerk.", Clerk, Now);
+        order.ProposeClose(CourtOrders.Withdrawn, "Reversed.", Clerk, Now, undecidedCandidates: 0);
+
+        if (partGone)
+            RemoveArrestAgain(order);
+        else
+            order.AwaitRemovalAgain(order.ScopeLines.Select(l => l.Id).ToList(), Now);
+
+        Assert.Null(order.ProposedOutcome);
+        Assert.Equal((false, null, null, null), (order.IsOnHold, order.HoldNote, order.HeldAtUtc, order.HeldByUserId));
+        Assert.Equal("court-order.status", Code(() => order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now, undecidedCandidates: 0)));
+        Assert.Equal("court-order.status", Code(() => order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0)));
+        Assert.Equal(CourtOrders.Confirmed, order.Status);
+    }
+
+    [Theory]
+    [InlineData("nothing removed")]
+    [InlineData("a line it does not have")]
+    [InlineData("a line nobody removed")]
+    [InlineData("its scope open again")]
+    public void An_order_that_is_not_as_it_was_carried_out_is_left_to_a_person(string how)
+    {
+        var (order, line) = Ready();
+        Guid[] removed = [line.Id];
+        switch (how)
+        {
+            case "nothing removed": removed = []; break;
+            case "a line it does not have": removed = [line.Id, Guid.NewGuid()]; break;
+            case "a line nobody removed": removed = [Guid.NewGuid()]; break;
+            default: order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 42, CourtOrders.Remove, null, null, null, Clerk, Now); break;
+        }
+
+        Assert.False(order.WasCarriedOutAs(removed));
+        Assert.Throws<InvalidOperationException>(() =>
+            order.CarryOutAgain(removed, removed.ToDictionary(id => id, _ => new CourtOrderLineRemoval(Guid.NewGuid(), false)), None, Now));
+        Assert.Null(order.CarriedOutAtUtc);
+    }
+
+    [Fact]
+    public void An_order_with_files_left_to_delete_is_carried_out_only_when_the_last_is_gone_and_never_twice()
+    {
+        var (order, line) = Ready();
+        Assert.Equal("court-order.status", Code(order.FilesDeleted));
+        order.CarryOut(order.ScopeVersion, Today, Removed(line), filesToDelete: true, Supervisor, Now);
+        Assert.Equal(CourtOrders.Confirmed, order.Status);
+
+        // The records are gone: nothing about the order can be changed, held, taken back or done again meanwhile.
+        Assert.Equal("court-order.status", Code(() => order.CarryOut(order.ScopeVersion, Today, Removed(line), false, Supervisor, Now)));
+        Assert.Equal("court-order.status", Code(() => order.EnsureReadyToCarryOut(Today)));
+        Assert.Equal("court-order.status", Code(() => order.Hold(CourtOrders.AppealPending, null, Clerk, Now)));
+        Assert.Equal("court-order.status", Code(() => order.RemoveScopeLine(line.Id)));
+        Assert.Equal("court-order.status", Code(order.ReopenScope));
+        Assert.Equal("court-order.status", Code(() => order.ProposeClose(CourtOrders.Withdrawn, "Reversed.", Clerk, Now, undecidedCandidates: 0)));
+
+        order.FilesDeleted();
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+        Assert.Equal("court-order.status", Code(order.FilesDeleted));
+    }
+
+    [Fact]
+    public void Nothing_is_carried_out_on_a_scope_that_changed_or_without_a_journal_entry_for_each_removed_record()
+    {
+        var (order, line) = Ready();
+        Assert.Equal("court-order.scope.stale", Code(() => order.CarryOut(Guid.NewGuid(), Today, Removed(line), false, Supervisor, Now)));
+        Assert.Throws<InvalidOperationException>(() =>
+            order.CarryOut(order.ScopeVersion, Today, new Dictionary<Guid, CourtOrderLineRemoval>(), false, Supervisor, Now));
+        order.Hold(CourtOrders.AppealPending, null, Clerk, Now);
+        Assert.Equal("court-order.hold", Code(() => order.CarryOut(order.ScopeVersion, Today, Removed(line), false, Supervisor, Now)));
+        order.ReleaseHold();
+        Assert.Equal("court-order.date",
+            Code(() => order.CarryOut(order.ScopeVersion, new DateOnly(2026, 11, 19), Removed(line), false, Supervisor, Now)));
+
+        Assert.Equal((CourtOrders.Confirmed, null, null), (order.Status, order.CarriedOutAtUtc, line.DoneAtUtc));
+        Assert.DoesNotContain(order.DomainEvents, e => e is CourtOrderCarriedOutDomainEvent);
+    }
+
+    [Fact]
+    public void A_record_retained_in_ordinary_use_is_done_with_no_journal_entry()
+    {
+        var order = Log();
+        order.Update(Details() with { FinalOn = new DateOnly(2026, 11, 20) }, null, Today);
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Retain, null, "The order keeps it: paragraph 4.", false, Clerk, Now);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+
+        order.CarryOut(order.ScopeVersion, Today, new Dictionary<Guid, CourtOrderLineRemoval>(), false, Supervisor, Now);
+
+        var line = Assert.Single(order.ScopeLines);
+        Assert.Equal((Now, null, false), (line.DoneAtUtc, line.JournalEntryId, line.WasRestricted));
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+    }
+
+    [Theory]
+    [InlineData(CourtOrders.Remove, true)]
+    [InlineData(CourtOrders.ReIdentify, true)]
+    [InlineData(CourtOrders.Restrict, false)]
+    [InlineData(CourtOrders.Seal, false)]
+    public void Only_an_effect_that_cannot_be_undone_waits_for_the_order_to_be_final(string effect, bool waits) =>
+        Assert.Equal(waits, CourtOrders.NeedsFinalDate(effect));
+
+    [Fact]
+    public void Every_kind_of_copy_that_left_has_its_own_words()
+    {
+        var labels = CourtOrders.CopyKinds.Select(CourtOrders.CopyKindLabel).ToList();
+        Assert.Equal(CourtOrders.CopyKinds.Count, labels.Distinct().Count());
+        Assert.All(CourtOrders.CopyKinds.Where(k => k != CourtOrders.PrintedCopy), k => Assert.NotEqual(k, CourtOrders.CopyKindLabel(k)));
+    }
+
     [Fact]
     public void One_person_cannot_close_an_order_as_no_records()
     {
@@ -657,6 +1248,7 @@ public sealed class CourtOrderTests
         var order = Log();
         var warrant = Ref(CourtOrders.WarrantRecord, number: 7);
         var protectionOrder = Ref(CourtOrders.ProtectionOrderRecord, number: 8);
+        var contact = Ref(CourtOrders.FieldContactRecord, number: 70000);
 
         // Handled by hand is for a record no scope line can carry, and it says how and by whom.
         Assert.Equal("court-order.set-aside", Code(() => order.SetAside([Ref()], CourtOrders.HandledByHand, "Recalled by the court.", Clerk, Now)));
@@ -669,11 +1261,17 @@ public sealed class CourtOrderTests
 
         order.SetAside([warrant], CourtOrders.HandledByHand, "The records supervisor asks the court to recall it.", Clerk, Now);
         order.SetAside([protectionOrder], CourtOrders.DifferentPerson, null, Clerk, Now);
+        order.SetAside([contact], CourtOrders.NotCoveredByOrder, "The order lists the theft arrest only.", Clerk, Now);
         Assert.Equal(
-            [(CourtOrders.WarrantRecord, CourtOrders.HandledByHand), (CourtOrders.ProtectionOrderRecord, CourtOrders.DifferentPerson)],
+            [
+                (CourtOrders.WarrantRecord, CourtOrders.HandledByHand), (CourtOrders.ProtectionOrderRecord, CourtOrders.DifferentPerson),
+                (CourtOrders.FieldContactRecord, CourtOrders.NotCoveredByOrder),
+            ],
             order.SetAsides.Select(a => (a.RecordType, a.Reason)));
 
-        // Neither is ever a scope line.
+        // None is ever a scope line: a field contact is one under an order to seal alone.
+        Assert.Equal("court-order.disposition", Code(() =>
+            order.AddScopeLine(CourtOrders.FieldContactRecord, contact.RecordId, 70000, CourtOrders.Remove, null, null, null, Clerk, Now)));
         Assert.Equal("court-order.record", Code(() =>
             order.AddScopeLine(CourtOrders.WarrantRecord, warrant.RecordId, 7, CourtOrders.Remove, null, null, null, Clerk, Now)));
         Assert.Equal("court-order.record", Code(() =>
@@ -690,6 +1288,26 @@ public sealed class CourtOrderTests
         Assert.Equal("court-order.scope", Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
         order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.NoRecords, order.ProposedOutcome);
+    }
+
+    [Fact]
+    public void A_field_contact_is_sealed_or_exempt_by_a_line_under_an_order_to_seal_and_so_never_handled_by_hand()
+    {
+        var order = Log(CourtOrderKinds.TexasJuvenileSealing);
+        var contact = Ref(CourtOrders.FieldContactRecord, number: 70000);
+        var refused = Assert.Throws<DomainException>(() => order.SetAside([contact], CourtOrders.HandledByHand, "By the records supervisor.", Clerk, Now));
+        Assert.Equal("court-order.set-aside", refused.Code);
+        Assert.DoesNotContain("field contact", refused.Message);
+        order.SetAside([contact], CourtOrders.DifferentPerson, null, Clerk, Now);
+        order.AddScopeLine(CourtOrders.FieldContactRecord, contact.RecordId, 70000, CourtOrders.Seal, null, null, null, Clerk, Now);
+        Assert.Empty(order.SetAsides);
+        Assert.Equal("court-order.note", Code(() => order.AddScopeLine(
+            CourtOrders.FieldContactRecord, Guid.NewGuid(), 70001, CourtOrders.Exempt, null, null, null, Clerk, Now)));
+
+        Assert.True(CourtOrders.IsOtherRecord(CourtOrders.Remove, CourtOrders.FieldContactRecord));
+        Assert.False(CourtOrders.IsOtherRecord(CourtOrders.Seal, CourtOrders.FieldContactRecord));
+        Assert.True(CourtOrders.IsOtherRecord(CourtOrders.Seal, CourtOrders.WarrantRecord));
+        Assert.False(CourtOrders.IsOtherRecord(CourtOrders.Seal, CourtOrders.ArrestRecord));
     }
 
     [Fact]
@@ -830,16 +1448,16 @@ public sealed class CourtOrderTests
         const string why = "The report is also the victim's; removing it whole is impracticable.";
         var refused = Assert.Throws<DomainException>(() => order.AddScopeLine(
             CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), why, null, Clerk, Now,
-            CourtOrderKinds.TexasExpunctionJuvenileNote));
+            CourtOrderKinds.TexasExpunctionJuvenileNote, involvementIds: [Guid.NewGuid()]));
         Assert.Equal("court-order.instruction", refused.Code);
         Assert.Equal(CourtOrderKinds.TexasExpunctionJuvenileNote, refused.Message);
         // The disposition's own note is still asked first, and separately.
         Assert.Equal("court-order.note", Code(() => order.AddScopeLine(
             CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), null, null, Clerk, Now,
-            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: proceed.")));
+            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: proceed.", [Guid.NewGuid()])));
 
         order.AddScopeLine(CourtOrders.IncidentRecord, Guid.NewGuid(), 17, CourtOrders.Obliterate, Guid.NewGuid(), why, null, Clerk, Now,
-            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: the person was certified as an adult; proceed.");
+            CourtOrderKinds.TexasExpunctionJuvenileNote, "Adviser: the person was certified as an adult; proceed.", [Guid.NewGuid()]);
         Assert.Equal(why, order.ScopeLines[0].Note);
         Assert.Equal("Adviser: the person was certified as an adult; proceed.", order.ScopeLines[0].Instruction);
     }
@@ -851,13 +1469,16 @@ public sealed class CourtOrderTests
         {
             Assert.Equal(kind.Code == CourtOrderKinds.TexasExpunction, kind.JuvenileNote is not null);
             Assert.Equal(kind.Code == CourtOrderKinds.TexasJuvenileSealing, kind.ReachesPersonNote is not null);
+            Assert.Equal(kind.Code == CourtOrderKinds.TexasJuvenileSealing, kind.ExemptHelp is not null);
         }
         // An agency outside Texas is never shown a Texas statute: no juvenile warning, no note citing Family Code.
         Assert.All(new StateProfile("OK").CourtOrderKinds, k =>
         {
             Assert.Null(k.JuvenileNote);
             Assert.Null(k.ReachesPersonNote);
+            Assert.Null(k.ExemptHelp);
         });
+        Assert.DoesNotContain("Code", CourtOrders.OthersMatterNote);
         Assert.DoesNotContain("Code", CourtOrders.SharedReportNote);
         Assert.DoesNotContain("art.", CourtOrders.SharedReportNote);
     }

@@ -246,7 +246,7 @@ public sealed class SignInAuditTests : IDisposable
         Assert.True((await PasswordSignInAsync("officer@example.com", Password)).RequiresTwoFactor);
         var wrong = Totp.Code(key) == "000000" ? "111111" : "000000";
         Assert.False((await WithRequestAsync(s => s.TwoFactorAuthenticatorSignInAsync(wrong, false, false))).Succeeded);
-        Assert.True((await WithRequestAsync(s => s.TwoFactorAuthenticatorSignInAsync(Totp.Code(key), false, false))).Succeeded);
+        Assert.True((await WithRequestAsync(s => s.TwoFactorAuthenticatorSignInAsync(Totp.Next(key), false, false))).Succeeded);
 
         var rows = _audit.Entries;
         Assert.Equal(
@@ -330,7 +330,7 @@ public sealed class SignInAuditTests : IDisposable
         var row = Assert.Single(_audit.Entries);
         Assert.Equal(AuthenticationActions.SecondFactorFailed, row.ActionType);
         Assert.Null(row.UserId);
-        Assert.Equal("Sign-in refused: the second step came after the first had expired.", row.Message);
+        Assert.Equal("Sign-in refused: the second step came without the first, or after it had expired.", row.Message);
     }
 
     [Fact]
@@ -547,7 +547,7 @@ public sealed class SignInAuditTests : IDisposable
         var user = (await users.FindByEmailAsync(email))!;
         await users.ResetAuthenticatorKeyAsync(user);
         var key = (await users.GetAuthenticatorKeyAsync(user))!;
-        Assert.True(await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, Totp.Code(key)));
+        Assert.True(await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, Totp.Next(key)));
         await users.SetTwoFactorEnabledAsync(user, true);
         return key;
     }
@@ -605,11 +605,8 @@ public sealed class SignInAuditTests : IDisposable
                 ? AuthenticateResult.Success(ticket)
                 : AuthenticateResult.NoResult());
 
-        public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties)
-        {
-            _tickets[scheme!] = new AuthenticationTicket(principal, properties, scheme!);
-            return Task.CompletedTask;
-        }
+        public async Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties) =>
+            _tickets[scheme!] = await CookieTickets.IssueAsync(context, scheme!, principal, properties);
 
         public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
         {

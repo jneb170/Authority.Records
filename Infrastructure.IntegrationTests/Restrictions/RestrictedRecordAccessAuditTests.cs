@@ -17,6 +17,7 @@ using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
@@ -123,6 +124,40 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         var qualifiedBy = Payload(row).GetProperty("Records")[0].GetProperty("QualifiedBy").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Contains(nameof(RecordAccessReason.Author), qualifiedBy);
         Assert.DoesNotContain(Permissions.RestrictedJuvenile, qualifiedBy);
+    }
+
+    /// <summary>
+    /// 3.3 D15: opening a report under an order of nondisclosure is recorded with what let the reader in: the agency's setting, by
+    /// default, or the permission; and where the agency keeps such reports to the permission, its author is refused like anybody else.
+    /// </summary>
+    [Fact]
+    public async Task Opening_a_report_under_an_order_of_nondisclosure_is_recorded_with_the_setting_or_the_permission()
+    {
+        var (incidentId, _) = await IncidentWithSuspectAsync(35);
+        await RestrictFromPublicAsync(CourtOrders.IncidentRecord, incidentId);
+
+        async Task<string?> BasisAsync(Guid user, IReadOnlySet<string> permissions)
+        {
+            ActAs(user, AgencyA);
+            ActWith(permissions);
+            Assert.NotNull(await Send(new GetIncidentByIdQuery(incidentId)));
+            var record = Payload((await RowsAsync(IRestrictedRecordAccessLog.Opened)).Last(r => r.UserId == user)).GetProperty("Records")[0];
+            Assert.Equal(["Nondisclosed"], record.GetProperty("Restrictions").EnumerateArray().Select(e => e.GetString()));
+            return Assert.Single(record.GetProperty("QualifiedBy").EnumerateArray()).GetString();
+        }
+
+        Assert.Equal("NondisclosureAccess=AllReaders", await BasisAsync(Outsider, Officer));
+
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.NondisclosureAccess, NondisclosureAccesses.PermissionOnly));
+        Assert.Equal(Permissions.RestrictedNondisclosure, await BasisAsync(Holder, RolePermissions.For(RoleNames.Records)));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        Assert.Null(await Send(new GetIncidentByIdQuery(incidentId)));
+        var refused = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Refused));
+        Assert.Equal((incidentId, UserA), (refused.AggregateId, refused.UserId));
     }
 
     [Fact]
@@ -421,7 +456,7 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         await Assert.ThrowsAsync<AuditUnavailableException>(() =>
             log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Incident, incidentId)], CancellationToken.None));
         // An open of no record it could restrict asks nothing, and so cannot fail.
-        await log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid())], CancellationToken.None);
+        await log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid())], CancellationToken.None);
 
         // A refused attempt's check reads nothing while the request answers, so it is made even with the database gone;
         // deciding it later throws, so the drain keeps it and tries again.
@@ -440,20 +475,20 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
             nameof(GetIncidentByIdQuery), AuditKind.View, JurisdictionId, AgencyA, Outsider, AuditSources.Web, "203.0.113.9", "s-1", Guid.NewGuid());
         var log = new RestrictedRecordAccessLog(new UnreadableContexts(), new FailingWriter(), new AuditReadCoalescer(),
             user: new HeldPermissions(Officer, (Permissions.IncidentRead, PermissionScope.Unit)), tenant: new FixedActor(AgencyA, Outsider));
-        var asked = new[] { AuditSubject.ById(AuditSubjects.Incident, incidentId), AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid()) };
+        var asked = new[] { AuditSubject.ById(AuditSubjects.Incident, incidentId), AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid()) };
         var at = DateTime.UtcNow;
 
         var check = log.RefusalCheck(attempt, asked, at)!;
         Assert.Equal((JurisdictionId, AgencyA, Outsider, at), (check.JurisdictionId, check.AgencyId, check.UserId, check.OccurredOnUtc));
         Assert.Equal((nameof(GetIncidentByIdQuery), nameof(AuditKind.View), AuditSources.Web, "203.0.113.9", "s-1", attempt.CorrelationId),
             (check.RequestName, check.Kind, check.Source, check.ClientAddress, check.SessionId, check.CorrelationId));
-        // Only the restrictable records are kept; every permission held, at its scope.
+        // Only the records that can carry a restriction are kept (a name record can, held for a court order); every permission held, at its scope.
         Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, incidentId)], check.ReadSubjects());
         Assert.Contains("incident.read@unit", check.ReadGrants());
         Assert.Equal(Officer.Count, check.ReadGrants().Count);
 
         // No row can be due: a record that cannot be restricted, no user, or a signed-in user who is not the actor.
-        Assert.Null(log.RefusalCheck(attempt, [AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid())], at));
+        Assert.Null(log.RefusalCheck(attempt, [AuditSubject.ById(AuditSubjects.Vehicle, Guid.NewGuid())], at));
         Assert.Null(log.RefusalCheck(attempt with { UserId = null }, asked, at));
         Assert.Null(log.RefusalCheck(attempt with { JurisdictionId = null }, asked, at));
         Assert.Null(new RestrictedRecordAccessLog(new UnreadableContexts(), new FailingWriter(), new AuditReadCoalescer(),

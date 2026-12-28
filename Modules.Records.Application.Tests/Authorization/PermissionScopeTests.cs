@@ -91,6 +91,10 @@ public sealed class PermissionScopeTests
     [InlineData(Permissions.RecordsWrite)]
     [InlineData(Permissions.RecordsPrint)]
     [InlineData(Permissions.NibrsReport)]
+    [InlineData(Permissions.FieldContactRead)]
+    [InlineData(Permissions.FieldContactWrite)]
+    [InlineData(Permissions.FieldContactReview)]
+    [InlineData(Permissions.FieldContactDelete)]
     public void The_reads_and_the_commands_on_records_take_every_scope(string permission)
     {
         // PR 5: the reads join the visibility rule (first part); every request on a record checks its permission's scope
@@ -102,6 +106,7 @@ public sealed class PermissionScopeTests
     [Theory]
     [InlineData(Permissions.RecordsRead, true)]
     [InlineData(Permissions.RecordsExport, true)]
+    [InlineData(Permissions.FieldContactManage, true)]
     [InlineData(Permissions.NameRead, false)]
     [InlineData(Permissions.AdminRoles, false)]
     [InlineData(Permissions.AdminConfig, false)]
@@ -138,6 +143,14 @@ public sealed class PermissionScopeTests
         Assert.Null(PermissionScopes.Refusal(permission, PermissionScope.Division));
         Assert.Contains("part in it", PermissionScopes.Refusal(permission, PermissionScope.Own));
         Assert.NotNull(PermissionScopes.Refusal(permission, PermissionScope.Assigned));
+    }
+
+    [Fact]
+    public void Access_to_nondisclosed_records_is_held_agency_wide_or_not_at_all()
+    {
+        // 3.3 D15: the court's order does not depend on whose unit's record it is.
+        Assert.Equal(new[] { PermissionScope.Agency }, PermissionScopes.AllowedFor(Permissions.RestrictedNondisclosure));
+        Assert.NotNull(PermissionScopes.Refusal(Permissions.RestrictedNondisclosure, PermissionScope.Unit));
     }
 
     [Theory]
@@ -214,6 +227,23 @@ public sealed class PermissionScopeTests
                 new KeyValuePair<string, PermissionScope>(Permissions.IncidentRead, PermissionScope.Agency),
             },
             RoleGrants.Widened(before, after));
+    }
+
+    [Fact]
+    public void A_change_that_adds_what_a_kept_permission_needs_gives_that_one_as_well()
+    {
+        // Kept without its need, evidence.custody grants nothing (D34); name.write keeps lacking its own.
+        var before = new Dictionary<string, PermissionScope>
+        {
+            [Permissions.EvidenceCustody] = PermissionScope.Agency,
+            [Permissions.NameWrite] = PermissionScope.Agency,
+        };
+        var after = new Dictionary<string, PermissionScope>(before) { [Permissions.EvidenceRead] = PermissionScope.Own };
+
+        Assert.Equal([Permissions.EvidenceCustody, Permissions.EvidenceRead], RoleGrants.Widened(before, after).Select(g => g.Key));
+        // Held with its need already, it is given by nothing.
+        Assert.Empty(RoleGrants.Widened(after, after));
+        Assert.Empty(RoleGrants.Widened(after, before));
     }
 
     [Fact]

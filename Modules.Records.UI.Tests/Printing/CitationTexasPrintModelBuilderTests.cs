@@ -96,6 +96,25 @@ public class CitationTexasPrintModelBuilderTests
         Assert.Equal("Perez, Mary", model.FullName);
     }
 
+    /// <summary>A copied address can lead with a place's name or its coordinates (roadmap 1.12): the city line holds the city all the same.</summary>
+    [Theory]
+    [InlineData("901 Larkspur Ln, Austin, TX 78701", "901 Larkspur Ln", "Austin, TX 78701")]
+    [InlineData("Shady Pines, 901 Larkspur Ln, Austin, 78701", "Shady Pines, 901 Larkspur Ln", "Austin, 78701")]
+    [InlineData("12 Oak St, Copperas Cove, TX 76522", "12 Oak St", "Copperas Cove, TX 76522")]
+    [InlineData("30.2672, -97.7431", "30.2672, -97.7431", "")]
+    [InlineData(null, "", "")]
+    public async Task BuildAsync_PrintsTheDefendantsStreetAndCityOnTheirOwnLines(string? address, string street, string cityState)
+    {
+        var name = new NameSnapshotDto(
+            SourceNameId: null, SourceNameRecordNumber: null, NameType: NameTypes.Person, LastOrBusinessName: "Perez", FirstName: "Mary",
+            PrimaryAddress: new NameSnapshotAddressDto(null, null, address));
+
+        var (builder, recordNumber) = Build(NewCitation(name: name));
+        var model = await builder.BuildAsync(recordNumber);
+
+        Assert.Equal((street, cityState), (model!.AddressStreet, model.CityState));
+    }
+
     [Fact]
     public async Task BuildAsync_OnlyManualFlagsAreVisible_ChargeDerivedExcluded()
     {
@@ -505,5 +524,107 @@ public class CitationTexasPrintModelBuilderTests
 
         Assert.Equal(StateProfile.TexasCitationFineAlternativesNotice, model.FineAlternativesNotice);
         Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, model.FirearmAdmonishment);
+    }
+
+    [Fact]
+    public async Task ComplaintContacts_PrintTheOnesSet_InOrder()
+    {
+        var citation = NewCitation();
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation)
+            {
+                Notices = new(null, null, ComplaintPhone: " 972-555-0100 ", ComplaintEmail: "complaints@example.org"),
+            },
+            new FakePicklistService(new()),
+            new FakeLocationService());
+
+        var model = (await builder.BuildAsync(citation.RecordNumber))!;
+
+        Assert.Equal("Telephone 972-555-0100; e-mail complaints@example.org", model.ComplaintContacts);
+        Assert.True(model.HasNotices);
+    }
+
+    [Fact]
+    public void ComplaintContacts_AllThree_AndNone()
+    {
+        Assert.Equal(
+            "Telephone 311; mail PO Box 100, Example, TX 75000; e-mail complaints@example.org",
+            CitationTexasPrintModelBuilder.ComplaintContactsDisplay(
+                new(null, null, false, "311", "PO Box 100, Example, TX 75000", "complaints@example.org")));
+        Assert.Equal("Mail PO Box 100", CitationTexasPrintModelBuilder.ComplaintContactsDisplay(new(null, null, ComplaintMailingAddress: "PO Box 100")));
+        Assert.Equal(string.Empty, CitationTexasPrintModelBuilder.ComplaintContactsDisplay(new(null, null, ComplaintPhone: " ")));
+    }
+
+    [Fact]
+    public async Task ComplaintContacts_NotSet_PrintNothing()
+    {
+        var citation = NewCitation();
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation) { Notices = new(null, null) },
+            new FakePicklistService(new()),
+            new FakeLocationService());
+
+        var model = (await builder.BuildAsync(citation.RecordNumber))!;
+
+        Assert.Equal(string.Empty, model.ComplaintContacts);
+        Assert.False(model.HasNotices);
+    }
+
+    private static readonly Guid EthnicityId = Guid.NewGuid();
+
+    /// <summary>The RACE box of a citation whose defendant has the race and ethnicity given, as codes and labels.</summary>
+    private static async Task<string> RaceBoxAsync(bool combinedList, (string Code, string Label)? race, (string Code, string Label)? ethnicity)
+    {
+        var name = new NameSnapshotDto(
+            SourceNameId: null, SourceNameRecordNumber: null, NameType: NameTypes.Person, LastOrBusinessName: "Alvarez",
+            RaceId: race is null ? null : RaceId, EthnicityId: ethnicity is null ? null : EthnicityId);
+        var labels = new Dictionary<Guid, string>();
+        var codes = new Dictionary<Guid, string>();
+        if (race is { } r) (labels[RaceId], codes[RaceId]) = (r.Label, r.Code);
+        if (ethnicity is { } e) (labels[EthnicityId], codes[EthnicityId]) = (e.Label, e.Code);
+
+        var citation = NewCitation(name: name);
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation) { Notices = new(null, null, RaceOrEthnicityCategory: combinedList) },
+            new FakePicklistService(labels, codes),
+            new FakeLocationService());
+        return (await builder.BuildAsync(citation.RecordNumber))!.Race;
+    }
+
+    [Theory]
+    // Transportation Code 543.202(a): Hispanic or Latino whatever the race; otherwise the race's category.
+    [InlineData("W", "White", "H", "Hispanic or Latino", "Hispanic")]
+    [InlineData("B", "Black", "H", "Hispanic or Latino", "Hispanic")]
+    [InlineData("U", "Unknown", "H", "Hispanic or Latino", "Hispanic")]
+    [InlineData("W", "White", "N", "Not Hispanic or Latino", "White")]
+    [InlineData("B", "Black", "U", "Unknown", "Black")]
+    [InlineData("A", "Asian", "N", "Not Hispanic or Latino", "Asian/PI")]
+    [InlineData("P", "Native Hawaiian or Other Pacific Islander", "N", "Not Hispanic or Latino", "Asian/PI")]
+    [InlineData("I", "American Indian or Alaskan Native", "N", "Not Hispanic or Latino", "Am Ind/AK")]
+    // The agency relabelled White: the category is read from the code.
+    [InlineData("W", "Caucasian", "N", "Not Hispanic or Latino", "White")]
+    // Unknown gives no category: the box is left blank rather than printing "Unknown".
+    [InlineData("U", "Unknown", "N", "Not Hispanic or Latino", "")]
+    [InlineData("U", "Unknown", "U", "Unknown", "")]
+    // An item the agency added to its race list prints as its label, as before.
+    [InlineData("HI", "Hispanic", "N", "Not Hispanic or Latino", "Hispanic")]
+    [InlineData("M", "Middle Eastern", "N", "Not Hispanic or Latino", "Middle Easte")]
+    public async Task RaceBox_PrintsTheStatesCombinedCategory(string raceCode, string raceLabel, string ethnicityCode, string ethnicityLabel, string expected)
+        => Assert.Equal(expected, await RaceBoxAsync(combinedList: true, (raceCode, raceLabel), (ethnicityCode, ethnicityLabel)));
+
+    [Fact]
+    public async Task RaceBox_EthnicityAlone_OrNothing()
+    {
+        Assert.Equal("Hispanic", await RaceBoxAsync(combinedList: true, null, ("H", "Hispanic or Latino")));
+        Assert.Equal(string.Empty, await RaceBoxAsync(combinedList: true, null, ("N", "Not Hispanic or Latino")));
+        Assert.Equal(string.Empty, await RaceBoxAsync(combinedList: true, null, null));
+    }
+
+    [Fact]
+    public async Task RaceBox_WithoutTheStatesList_PrintsTheRaceLabelAsBefore()
+    {
+        // A state with no combined list on file: the race label, and the ethnicity is not read.
+        Assert.Equal("White", await RaceBoxAsync(combinedList: false, ("W", "White"), ("H", "Hispanic or Latino")));
+        Assert.Equal("Unknown", await RaceBoxAsync(combinedList: false, ("U", "Unknown"), null));
     }
 }

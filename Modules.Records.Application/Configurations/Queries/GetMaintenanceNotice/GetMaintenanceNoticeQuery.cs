@@ -12,8 +12,8 @@ namespace Modules.Records.Application.Configurations.Queries.GetMaintenanceNotic
 /// The maintenance notice the agency's administrator scheduled (roadmap 2.9), while it still applies: a message and the
 /// UTC instant the maintenance begins. Null once that time has passed, or when no message or time is set. Every signed-in
 /// user of the agency reads it, so it needs only <see cref="Permissions.ConfigRead"/>, which every role holds by default;
-/// the agency is the caller's own (the tenant provider). The notice is the agency's own setting: the platform has no
-/// all-agency notice yet.
+/// the agency is the caller's own (the tenant provider). The notice is the agency's own setting; the one for every agency, which
+/// Super sets, is <see cref="InstallationNotices.Queries.GetInstallationNoticeQuery"/>, and a user is shown both.
 /// </summary>
 [RequiresPermission(Permissions.ConfigRead)]
 [Audited(AuditKind.Reference)]

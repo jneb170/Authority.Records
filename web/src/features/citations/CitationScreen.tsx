@@ -15,11 +15,13 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Network, Printer } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
+import { locationQuery } from '../../api/lookups';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { LockBadge } from '../../components/LockBadge';
 import { NarrativesSection } from '../../components/NarrativesSection';
+import buttons from '../../components/Button.module.css';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { citationAttachmentOwner } from './citationAttachments';
 import { citationNibrsOwner } from './citationNibrs';
@@ -27,14 +29,17 @@ import { ArresteeNibrsSection, type NibrsDraft } from '../nibrs/arrestee/Arreste
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { RestrictionsPanel } from '../../components/RestrictionsPanel';
+import { sourceOf, type Source } from '../../components/sourceState';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { Form } from '../../components/form';
 import { FieldLink } from '../../components/ReadinessChecklist';
-import { formatWallClock, formatWallDate } from '../../time/wallClock';
+import { formatWallClock, formatWallDate, wallClockParts } from '../../time/wallClock';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   citationByNumberQuery,
+  citationChargesQuery,
   citationCorrectionsQuery,
   citationKeys,
   citationQuery,
@@ -43,21 +48,23 @@ import {
   issueCheckQuery,
   picklistLabelsQuery,
   violationFlagsQuery,
-  snapshotName,
   unlessDeleted,
   type Citation,
 } from './api';
 import { citationFormId, useCitationEditing } from './CitationEditing';
 import { citationNarrativeOwner } from './citationNarratives';
+import { citationSummary } from './citationSummary';
 import { CitationActions, type IssueProblem } from './CitationActions';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { issueTargets } from './issueTargets';
+import { StopOnRecord } from '../field-contacts/StopOnRecord';
 import { Facts, LocationFact, sections } from './CitationParts';
 import styles from './citations.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { Button } from '../../components/Button';
 import { requestHeadingFocus } from '../../layout/focusHeading';
 import { formatHeight } from '../names/nameDisplay';
+import { Dd } from '../../components/Value';
 
 /** The printed citation's sizes, as the classic header offers them. */
 const printSizes = [
@@ -204,13 +211,16 @@ function CitationRecord({
     citation.courtId,
     snapshot?.sexId,
     snapshot?.raceId,
+    snapshot?.ethnicityId,
     snapshot?.driversLicenseStateId,
     vehicle?.plateStateId,
     offense?.violationSourceTypeId,
     offense?.violationGroupId,
     offense?.speedBandId,
   ]);
-  const { data: labels } = useQuery({ ...labelsQuery, enabled: labelsQuery.enabled && may(Permissions.picklistRead) });
+  const readsLabels = may(Permissions.picklistRead);
+  const labelsRead = useQuery({ ...labelsQuery, enabled: labelsQuery.enabled && readsLabels });
+  const labels = labelsRead.data;
   const { data: fromIncident } = useQuery({
     ...fromIncidentQuery(incidentId ?? ''),
     enabled: Boolean(incidentId) && canReadIncidents,
@@ -221,6 +231,18 @@ function CitationRecord({
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
   const label = (id: string | null | undefined) => (id ? (labels?.[id] ?? 'Not available') : undefined);
   const holderName = who(citation.lockedByUserId);
+  // The header (roadmap 4.13) is composed from the parts' own reads, by the same keys and under the same conditions.
+  const charges = useQuery({
+    ...citationChargesQuery(citation.id),
+    enabled: () => canReadCharges && notDeleted(),
+  });
+  const location = useQuery({
+    ...locationQuery(citation.locationId ?? ''),
+    enabled: Boolean(citation.locationId) && canReadLocations,
+  });
+  const readLabels = sourceOf(labelsRead, readsLabels);
+  const court: Source<string> =
+    readLabels.status === 'read' ? { status: 'read', data: label(citation.courtId) ?? 'Not available' } : readLabels;
   // Stamped by the server on a copy from the name record and on a save of typed details alike: "recorded", not "copied".
   const lastRecorded = snapshot?.lastCopiedAtUtc
     ? [when(snapshot.lastCopiedAtUtc), who(snapshot.lastCopiedByUserId) && `by ${who(snapshot.lastCopiedByUserId)}`]
@@ -233,6 +255,10 @@ function CitationRecord({
   // Just created (CitationCreateScreen): said once on this history entry.
   const created = useRouterState({ select: (s) => s.location.state.citationCreated });
   const [createdShown, setCreatedShown] = useState(true);
+
+  const checklist = (
+    <IssueChecklist isIssued={citation.isIssued} check={check} error={checkError} refused={refusedNow} />
+  );
 
   return (
     <>
@@ -262,16 +288,29 @@ function CitationRecord({
         </ol>
       </nav>
       <PageHeader
-        eyebrow={`Citation · #${citation.recordNumber}`}
+        eyebrow="Citation"
         pin={{ recordType: 'Citation', recordId: citation.id }}
-        title={title}
+        title={citation.citationNum || `#${citation.recordNumber}`}
+        summary={citationSummary(
+          citation,
+          {
+            charges: sourceOf(charges, canReadCharges),
+            court: citation.courtId ? court : undefined,
+            location: citation.locationId ? sourceOf(location, canReadLocations) : undefined,
+          },
+          { issuedAt: issuedText, timeDisplayFormat: clock },
+        )}
         meta={
           <>
-            <span>{snapshotName(snapshot) ?? 'No defendant recorded'}</span>
-            <span>Issue date {issuedText}</span>
             <StatusBadge status={citation.isIssued ? 'Issued' : 'Pending'} />
             {citation.needsCorrection && <span className={styles.flag}>Needs correction</span>}
             {citation.isLocked && <LockBadge isYou={citation.lockedByUserId === user.userId} holder={holderName} />}
+            <RestrictionsPanel
+              type="citations"
+              id={citation.id}
+              noun="citation"
+              recordKey={citationKeys.detail(citation.id)}
+            />
           </>
         }
         actions={
@@ -284,7 +323,7 @@ function CitationRecord({
               printSizes.map(({ size, label }) => (
                 <a
                   key={size}
-                  className={styles.secondaryLink}
+                  className={`${buttons.button} ${buttons.secondary}`}
                   href={`/citations/${citation.recordNumber}/texas-pdf?size=${size}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -307,17 +346,25 @@ function CitationRecord({
             )}
           </>
         }
+        // Above the four cells, at full size, as on an incident: a lock is read before what the citation says.
+        notices={
+          <>
+            {refreshError !== undefined && refreshError !== null && (
+              <ProblemMessage error={refreshError} action="Could not read the newest version of this citation" />
+            )}
+            {created === citation.recordNumber && createdShown && (
+              <StatusMessage kind="success" dismissible onDismiss={() => setCreatedShown(false)}>
+                Citation #{citation.recordNumber} created.
+              </StatusMessage>
+            )}
+            {/* Issued without everything it must carry: a warning about the paper the defendant holds. */}
+            {citation.isIssued && checklist}
+            {edit.top}
+          </>
+        }
       />
-      {refreshError !== undefined && refreshError !== null && (
-        <ProblemMessage error={refreshError} action="Could not read the newest version of this citation" />
-      )}
-      {created === citation.recordNumber && createdShown && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setCreatedShown(false)}>
-          Citation #{citation.recordNumber} created.
-        </StatusMessage>
-      )}
-      <IssueChecklist isIssued={citation.isIssued} check={check} error={checkError} refused={refusedNow} />
-      {edit.top}
+      {!citation.isIssued && checklist}
+      {edit.errors}
       <CitationActions
         citation={citation}
         user={user}
@@ -360,7 +407,7 @@ function CitationRecord({
               <Card
                 id="citation-defendant"
                 title="Defendant at the time of the citation"
-                intro={`As recorded on this citation. Changes here do not change the name record.${lastRecorded ? ` Last recorded ${lastRecorded}.` : ''}`}
+                intro={`Kept on this citation, apart from the name record.${lastRecorded ? ` Last recorded ${lastRecorded}.` : ''}`}
               >
                 {snapshot ? (
                   <>
@@ -376,6 +423,7 @@ function CitationRecord({
                               ['Date of birth', snapshot.dateOfBirth ? formatWallDate(snapshot.dateOfBirth) : '—'],
                               ['Sex', label(snapshot.sexId) ?? '—'],
                               ['Race', label(snapshot.raceId) ?? '—'],
+                              ['Ethnicity', label(snapshot.ethnicityId) ?? '—'],
                               ['Height', formatHeight(snapshot.heightInches) ?? '—'],
                               ['Weight', snapshot.weightLbs ? `${snapshot.weightLbs} lb` : '—'],
                               // Masked by the server (***-**-1234); shown exactly as it came.
@@ -563,6 +611,41 @@ function CitationRecord({
             )}
           </Form>
 
+          {/* The motor vehicle stop it came from (roadmap 1.17, A5), where the agency's state asks for a stop's data. */}
+          {notDeleted() && (
+            <StopOnRecord
+              record={{
+                type: 'Citation',
+                id: citation.id,
+                fromMotorVehicleStop: citation.fromMotorVehicleStop ?? null,
+                stopDataMissing: citation.stopDataMissing ?? false,
+                needs: {
+                  time: citation.issuedAtTimeUnknown,
+                  place: !citation.locationId,
+                  // As the server reads a citation's vehicle (StopSource.VehicleAsync): a plate or a description.
+                  vehicle: ![
+                    vehicle?.plateNumber,
+                    vehicle?.modelYear,
+                    vehicle?.make,
+                    vehicle?.style,
+                    vehicle?.color,
+                  ].some(Boolean),
+                },
+                day: wallClockParts(citation.issueDate)?.date,
+                hasCharges: false,
+                officer: officer?.officerName || undefined,
+                blocked:
+                  snapshot?.nameType === 'Business'
+                    ? 'The citation names a business, which cannot be the driver of a stop.'
+                    : !snapshot && !citation.defendantNameId
+                      ? 'Add the defendant first: they are the stop’s driver.'
+                      : undefined,
+              }}
+              settings={settings}
+              isEditing={edit.editing}
+            />
+          )}
+
           {/* A citation not yet issued is edited, not corrected, so it has none. */}
           {citation.isIssued && (
             <CorrectionsSection citationId={citation.id} when={when} userId={user.userId} enabled={notDeleted} />
@@ -627,21 +710,21 @@ function CitationRecord({
           </h2>
           <dl className={styles.facts}>
             <dt>Record #</dt>
-            <dd className={styles.mono}>{citation.recordNumber}</dd>
+            <Dd className={styles.mono}>{citation.recordNumber}</Dd>
             <dt>Status</dt>
-            <dd>{citation.isIssued ? 'Issued' : 'Pending'}</dd>
+            <Dd>{citation.isIssued ? 'Issued' : 'Pending'}</Dd>
             <dt>Created</dt>
-            <dd>
+            <Dd>
               {when(citation.createdAtUtc)}
               {who(citation.createdBy) && <span className={styles.by}> by {who(citation.createdBy)}</span>}
-            </dd>
+            </Dd>
             {citation.modifiedBy && (
               <>
                 <dt>Updated</dt>
-                <dd>
+                <Dd>
                   {when(citation.updatedAtUtc)}
                   {who(citation.modifiedBy) && <span className={styles.by}> by {who(citation.modifiedBy)}</span>}
-                </dd>
+                </Dd>
               </>
             )}
           </dl>

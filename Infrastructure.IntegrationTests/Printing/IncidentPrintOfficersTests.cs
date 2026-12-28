@@ -1,6 +1,7 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -52,6 +53,44 @@ public sealed class IncidentPrintOfficersTests : MasterIndexHarness
         Assert.Equal("Pat Printer", front["Entered by"]);
         Assert.Equal("Not cleared", front["Clearance"]);
         Assert.False(front.ContainsKey("Approved by"));
+    }
+
+    /// <summary>
+    /// The front page says "Not shown" for the clearance when an arrest the printer may not open could clear the report (roadmap 1.3), but
+    /// never for a sealed one (roadmap 1.20; 3.3 D25): that would say that there is one. Its custodian of records reads what is so.
+    /// </summary>
+    [Fact]
+    public async Task A_report_with_a_sealed_arrest_prints_as_one_that_no_arrest_clears()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTOFF3");
+        var arrested = await CreateNameAsync("ARRESTED", "LEE", new DateTime(1980, 1, 1));
+        long number;
+        Guid arrestId;
+        await using (var db = CreateDb())
+            number = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
+        await Send(new CreateArrestCommand(arrested, new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Unspecified), [number], "AR-26-PRINT3"));
+        await using (var db = CreateDb())
+        {
+            arrestId = await db.Arrests.Where(a => a.NameId == arrested).Select(a => a.Id).SingleAsync();
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(arrestId, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        async Task<string?> ClearanceAsync() => Front(await PrintFrontAsync(incidentId))["Clearance"];
+        void AsPrinter()
+        {
+            ActAs(UserB, AgencyA);
+            ActWith(Permissions.All.Except([Permissions.RestrictedSensitive, Permissions.RestrictedSealed]).ToHashSet());
+        }
+        AsPrinter();
+        Assert.Equal("Not shown", await ClearanceAsync());
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId);
+        Assert.Equal("Not cleared", await ClearanceAsync());
+        ActWith(Permissions.All.ToHashSet());
+        Assert.Equal("Cleared by arrest", await ClearanceAsync());
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId, sealedNow: false);
+        AsPrinter();
+        Assert.Equal("Not shown", await ClearanceAsync());
     }
 
     [Fact]

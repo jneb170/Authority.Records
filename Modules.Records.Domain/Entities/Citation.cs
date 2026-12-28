@@ -39,6 +39,14 @@ namespace Modules.Records.Domain.Entities
         public string Description { get; private set; }
         public bool IsFinalized { get; private set; }
 
+        /// <summary>
+        /// When the citation was last closed (roadmap 1.11, PR 4b): what its evidence's retention counts from
+        /// (<see cref="ReportClosing.TimeAfter"/>). Null while it is neither closed nor archived.
+        /// </summary>
+        public DateTime? ClosedAtUtc { get; private set; }
+
+        protected override void OnStatusChanged(RecordStatus newStatus) => ClosedAtUtc = ReportClosing.TimeAfter(ClosedAtUtc, newStatus, Clock);
+
         /// <summary>When the citation was issued, as the wall-clock time in the citation's own zone (<see cref="TimeZoneId"/>). Kept beside the #134 columns until step 5 drops it; readers use <see cref="IssuedAtUtc"/> and its offset, which name the same time.</summary>
         public DateTime IssueDate { get; private set; }
 
@@ -435,6 +443,31 @@ namespace Modules.Records.Domain.Entities
 
             if (Status != RecordStatus.Draft)
                 EnsureUserOwnsLock(context.UserId);
+        }
+
+        /// <summary>
+        /// Whether the citation came from a motor vehicle stop (roadmap 1.17, amendment A4), asked where the state has stop data
+        /// recorded; null while nobody answered, as on every citation made before it was asked. It says that a stop's data is due,
+        /// and is no part of the printed citation.
+        /// </summary>
+        public bool? FromMotorVehicleStop { get; private set; }
+
+        /// <summary>
+        /// Answers <see cref="FromMotorVehicleStop"/>, under the citation's own edit rules. An answer can be corrected, not taken back.
+        /// </summary>
+        /// <returns>False when the citation already says so.</returns>
+        public bool AnswerFromMotorVehicleStop(bool answer, IModificationContext context)
+        {
+            EnsureCanModify(context);
+            if (Status != RecordStatus.Draft || IsIssued)
+                EnsureUserOwnsLock(context.UserId);
+            if (FromMotorVehicleStop == answer)
+                return false;
+
+            var previous = FromMotorVehicleStop;
+            FromMotorVehicleStop = answer;
+            AddDomainEvent(new CitationMotorVehicleStopAnsweredDomainEvent(Id, answer, previous, context.UserId));
+            return true;
         }
 
         /// <summary>

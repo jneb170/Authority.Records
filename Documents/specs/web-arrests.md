@@ -297,12 +297,12 @@ The header and the sections, on wide screens a two-column layout with a sticky s
 column:
 
 - **Header:**
-  - eyebrow "Arrest · #n";
-  - title: the arrestee's name from the snapshot, else `suspectName`, else "Arrest #n";
+  - who, what, when and where, since roadmap 4.13 PR 2 ([as built](4.13-record-screens.md#as-built-pr-2)): the heading is
+    "Arrest #n" and the charge, and the arrestee's name (from the snapshot, else `suspectName`) is under Who;
   - meta: arrest #, arrested at with zone, status, "Final" when finalized, and the lock badge;
   - actions: "Related records" (classic, for `records.read`) and "Open in the classic view" (gone with the classic page in
     classic retirement B11b).
-  - The primary mugshot is shown beside the title, read-only. Upload, make primary and remove are on the Photos card
+  - The primary mugshot is shown under Who, read-only. Upload, make primary and remove are on the Photos card
     since classic B11a.
 - **Details:**
   - Arrest number: text, at most 50 (the column; the validators have no rule, see [API gaps](#api-gaps)). Blank is
@@ -319,6 +319,9 @@ column:
 - **Charges** (`GET /arrests/{id}/charges`, needs `charge.read`):
   - Each row shows the offense, the server's own labels (`levelLabel`, `statuteLabel`, the DPS code when the charge
     has one, and `nibrsLabel`), "Citation eligible", "Inactive" (dimmed, with the word), and the date linked.
+  - Since [arrest to court PR 2](arrest-to-court.md#pr-2-the-screens-for-charges-and-tracking-numbers) each row is a line
+    with its counts, offense date and family violence answer, in the arrest's own order, and the save sends the whole
+    list. The section "Booking and tracking numbers" stands below it.
   - In edit mode (PR 3), Add opens the charge picker, filtered to the arrest date (`effectiveOn`). Remove stages the
     removal, shows it struck through with Undo, and sends it with the save.
   - When arrested at changes, each staged or linked charge not in effect on the new date (`effectiveFrom`,
@@ -383,9 +386,8 @@ arrest, using the incident branch's `withLatest` and `reset(latest, { keepDirtyV
   are chosen. Everything typed and staged is kept, and the refusal goes once the staged links change.
 - **The staged incident adds and removes are reconciled with the newest read.** An add that is already linked, or a
   remove that is no longer linked, is dropped. A remove of the incident that is now the primary is shown as a
-  conflict on that row and not sent. Nothing else is sent. **Charges are sent as staged:** the server treats an add
-  already linked, or a remove no longer linked, as nothing to do (`SaveArrestPageHandler`), and a staged change
-  someone else already made no longer counts as unsaved.
+  conflict on that row and not sent. Nothing else is sent. **Charges are sent as the whole ordered list** (`charges`),
+  or null when unchanged; charges someone else changed since the edit began are the version conflict.
 - **`expectedVersion`** is the version of the read the edit began from: the form's last reset (a newer read moves it
   only while nothing is typed or staged, since a staged arrestee, primary, link or charge dates from it too), or the
   last save under the same lock (a 204's version from the read after it; when that read fails, none is sent, which the server
@@ -399,8 +401,8 @@ When the API adds an expected version for saves, the conductor says so and it is
 
 ### Arrestee snapshot
 
-The snapshot is shown in its own section, "Arrestee at the time of arrest". Its description says "As recorded on this
-arrest. Changes here do not change the name record." It has a link to the name record, and to the name's current
+The snapshot is shown in its own section, "Arrestee at the time of arrest". Its description says "Kept on this
+arrest, apart from the name record." It has a link to the name record, and to the name's current
 details when `nameRecordNumber` is set.
 
 - **Fields:** the contract's, grouped as the classic card groups them.
@@ -481,7 +483,7 @@ what the create could not take.
      the new or matched name as the arrestee. The full name record is completed on the Names screens later. This keeps
      the officer in one form. If the React Names track has shipped its own create dialog by then, use theirs.
 2. **Arrested at** (required), defaulting to now, with "Time unknown".
-3. **Arrest number.** Optional, "Generated when left blank", as the server does.
+3. **Arrest number.** Optional; the empty box says "Next number if blank", as the server does.
 4. **Arrest type.** Where the agency's setting requires it, the field warns and the arrest is created without it (see
    [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts)).
 5. **Primary incident** and **other incidents**, by search.
@@ -500,7 +502,7 @@ incident, location and zone.
   created", and links to the list filtered by the arrestee.
 - **The second step.** The arrest type and the charges are not in the create contract. When either was entered, the
   screen then acquires the lock and `PUT`s, built from the create's 201 body: the fields as created, `arrestTypeId`,
-  `chargeIdsToAdd`, and `atTimeOfName` left out so the server keeps the snapshot. Then it releases the lock.
+  `charges` (the whole list), and `atTimeOfName` left out so the server keeps the snapshot. Then it releases the lock.
   - If that step fails, the arrest exists. The screen opens it in edit mode with the type and charges still staged and
     the server's message shown: "Arrest #n was created, but its arrest type and charges are not saved yet. Save to add
     them." It never creates the arrest twice.
@@ -723,10 +725,9 @@ Not in this item:
 - the NIBRS arrestee segment;
 - (printing is built: see the record header);
 - booking;
-- custody, magistration, bond and tracking-number fields, which the arrest model does not have yet (see the
-  `texas-arrest-to-court` skill, "Arrest additions");
-- a juvenile variant;
-- per-charge facts;
+- custody, magistration and bond fields, which the arrest model does not have yet
+  ([arrest to court](arrest-to-court.md), PRs 3 and 4);
+- a juvenile variant (built since: [juvenile custody](juvenile-custody.md));
 - mugshot management;
 - the relationships view in React (built later in classic retirement B3);
 - removing or changing the Blazor pages;

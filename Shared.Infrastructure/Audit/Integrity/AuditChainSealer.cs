@@ -177,6 +177,7 @@ public sealed class AuditChainSealer(
             return ids.Count;
         batch = batch.OrderBy(r => r.OccurredOnUtc).ThenBy(r => r.Id).ToList();
         var subjects = await AuditIntegrityReads.SubjectsAsync(db, batch.Select(r => r.Id).ToList(), cancellationToken);
+        var contents = await AuditRowContents.ReadAsync(db, keys, batch, subjects, cancellationToken);
 
         // A key another process made since this one last read the ring must not be taken for a forgery, which the seal
         // below would make permanent: one fresh read of the ring per batch that names a key this process has not seen.
@@ -203,7 +204,7 @@ public sealed class AuditChainSealer(
                 tails[chainId] = tail;
             }
 
-            var check = await CheckAsync(row, subjects.GetValueOrDefault(row.Id, []), key, cancellationToken);
+            var check = await CheckAsync(row, contents[row.Id], key, cancellationToken);
             var sequence = await NextFreeAsync(db, chainId, tail, cancellationToken);
             var hash = key.Mac(AuditCanonical.Chain(chainId, sequence, tail.Hash, check.Mac, check.MacKeyId, check.Flag, key.Id));
             seals.Add(new Seal(row.Id, chainId, sequence, tail.Hash, hash, key.Id, check.Flag,
@@ -248,7 +249,7 @@ public sealed class AuditChainSealer(
                     ? first.Detail
                     : $"{count} entries, from {first.Sequence} to {runOf[^1].Sequence}. The first: {first.Detail}";
                 await breaks.ReportAsync(first.ChainId, epoch.Number, first.Sequence, first.Kind, detail, cancellationToken,
-                    fingerprint: await AuditIntegrityReads.FingerprintAtAsync(db, first.ChainId, first.Sequence, cancellationToken));
+                    fingerprint: await AuditIntegrityReads.FingerprintAtAsync(db, keys, first.ChainId, first.Sequence, cancellationToken));
             }
         }
         return ids.Count;
@@ -313,9 +314,11 @@ public sealed class AuditChainSealer(
     /// epoch can read.
     /// </summary>
     private async Task<Check> CheckAsync(
-        AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, AuditIntegrityKey key, CancellationToken cancellationToken)
+        AuditLogReadModel row, AuditRowContent content, AuditIntegrityKey key, CancellationToken cancellationToken)
     {
-        var digest = AuditCanonical.Sha256(AuditCanonical.Content(row, subjects));
+        // What a row is MAC'd with again is its content as it stands; what it is checked by is what it was written with, which a
+        // row emptied by the application before it was sealed still names (1.20 PR 9).
+        var digest = content.Current;
         var remac = key.Mac(AuditCanonical.Row(row, digest, key.Id));
         if (row.RowMac is null)
             return new Check(AuditSealFlags.Unauthenticated, true, digest, remac, key.Id, AuditBreakKinds.UnauthenticatedInsert,
@@ -326,7 +329,7 @@ public sealed class AuditChainSealer(
             return new Check(AuditSealFlags.Unverified, true, digest, remac, key.Id, AuditBreakKinds.KeyUnavailable,
                 $"Entry {row.Id:D} was MAC'd with key {row.RowMacKeyId:D}, which cannot be read now, so it could not be checked (its MAC was {row.RowMac}).");
         if (state == AuditKeyState.Available
-            && AuditCanonical.Same(digest, row.ContentDigest)
+            && content.IsAsWritten(row)
             && rowKey!.Verifies(AuditCanonical.Row(row, row.ContentDigest!, row.RowMacKeyId!.Value), row.RowMac))
             // MAC'd when it was written, or at startup when it was there before integrity began (Legacy).
             return new Check(row.SealFlag == AuditSealFlags.Legacy ? AuditSealFlags.Legacy : null, false,

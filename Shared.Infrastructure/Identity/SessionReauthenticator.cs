@@ -97,8 +97,8 @@ public sealed class SessionReauthenticator(
             return null;
 
         var now = time.GetUtcNow().UtcDateTime;
-        var idle = await limits.IdleLockAsync(session.AgencyIds, cancellationToken);
-        var absolute = await limits.AbsoluteLimitAsync(session.AgencyIds, cancellationToken);
+        var idle = await limits.IdleLockAsync(session.LimitedBy, cancellationToken);
+        var absolute = await limits.AbsoluteLimitAsync(session.LimitedBy, cancellationToken);
         var needsCode = NeedsCode(session, now);
         var demo = IsDemoSession(session);
         bool canUnlock;

@@ -4,7 +4,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -14,7 +16,8 @@ namespace Modules.Records.Application.Common.Audit;
 /// Writes the access rows of roadmap 1.3's D22: <see cref="Opened"/> for every open of a restricted record (by id or
 /// number, a print, an export) and <see cref="Refused"/> for every attempt at one its user does not qualify for, who is
 /// told "not found" (D17). Called by <c>AuditBehavior</c> for the outermost request only, so a print's or an export's own
-/// reads are covered by its row (D4, D28).
+/// reads are covered by its row (D4, D28); and by the court order's return package and free-text review (1.20 PRs 4a and 5a,
+/// <c>CourtOrderRecordTrail</c>), whose own rows may not name the records they open.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -40,7 +43,7 @@ public interface IRestrictedRecordAccessLog
 {
     /// <summary>
     /// The request showed these records to its user: writes one <see cref="Opened"/> row naming the restricted ones among
-    /// them, if any. Throws <see cref="AuditUnavailableException"/> when it cannot read the restrictions or write the row,
+    /// them, if any, and another for those that a court has sealed (3.3 D25). Throws <see cref="AuditUnavailableException"/> when it cannot read the restrictions or write the row,
     /// so the open fails.
     /// </summary>
     Task RecordOpenedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> opened, CancellationToken cancellationToken);
@@ -97,13 +100,19 @@ public sealed class RestrictedRecordAccessLog(
 
     /// <summary>
     /// The record types an open can be of: the restrictable records; the case and its prosecutor filings, which follow its
-    /// incident; a release copy (roadmap 1.19), which is drawn from its record; and a file kept on a record (roadmap 1.8,
-    /// D24), whose content leaving the screen opens that record.
+    /// incident; a release copy (roadmap 1.19), which is drawn from its record; a file kept on a record (roadmap 1.8,
+    /// D24), whose content leaving the screen opens that record; and a name record, which can be held for a court order
+    /// (roadmap 1.20, D29), as a case can of its own.
     /// </summary>
     internal static readonly IReadOnlySet<string> Candidates = new HashSet<string>(StringComparer.Ordinal)
     {
-        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.Case, AuditSubjects.CaseFiling,
-        AuditSubjects.ReleaseCopy, AuditSubjects.Attachment,
+        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.FieldContact, AuditSubjects.Case, AuditSubjects.CaseFiling,
+        AuditSubjects.ReleaseCopy, AuditSubjects.Attachment, AuditSubjects.Name,
+    };
+
+    private static readonly IReadOnlySet<string> OpenACaseByItsIncident = new HashSet<string>(StringComparer.Ordinal)
+    {
+        nameof(GetCaseByIncidentQuery), nameof(PrintCaseReportCommand),
     };
 
     public async Task RecordOpenedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> opened, CancellationToken cancellationToken)
@@ -111,7 +120,6 @@ public sealed class RestrictedRecordAccessLog(
         if (!Applies(attempt, opened))
             return;
 
-        AuditAccessEntry? entry;
         try
         {
             // Not the request's token: a user who navigates away must not leave a shown record unrecorded.
@@ -119,19 +127,21 @@ public sealed class RestrictedRecordAccessLog(
             // Restrictions read for someone other than the request's actor cannot say what this open showed: fail closed.
             var found = await FindRestrictedAsync(attempt, opened, decidingAccess: null, timeout.Token)
                 ?? throw new InvalidOperationException("The signed-in user changed while the record was opened.");
-            entry = found.Count == 0 ? null : Entry(attempt, IRestrictedRecordAccessLog.Opened, AuditOutcomes.Succeeded, found);
-            if (entry is null)
-                return;
+            // The sealed ones on a row of their own: beside others, the row would tell whoever may know of those that a sealed one was there.
+            foreach (var records in found.GroupBy(r => r.Restrictions.HasFlag(RecordRestrictions.Sealed)).OrderBy(g => g.Key))
+            {
+                var entry = Entry(attempt, IRestrictedRecordAccessLog.Opened, AuditOutcomes.Succeeded, [.. records]);
 
-            // A Blazor page opens its record twice (prerender, then the circuit), as 1.4 coalesces a view (D18): one row per
-            // look. A print or an export is an act of the user's, each recorded, as its 1.4 row is.
-            var key = attempt.Kind == AuditKind.View ? CoalesceKey(entry) : null;
-            if (key is not null && coalescer.IsRecent(key))
-                return;
+                // A Blazor page opens its record twice (prerender, then the circuit), as 1.4 coalesces a view (D18): one row per
+                // look. A print or an export is an act of the user's, each recorded, as its 1.4 row is.
+                var key = attempt.Kind == AuditKind.View ? CoalesceKey(entry) : null;
+                if (key is not null && coalescer.IsRecent(key))
+                    continue;
 
-            await writer.WriteAsync(entry, timeout.Token);
-            if (key is not null)
-                coalescer.Remember(key);
+                await writer.WriteAsync(entry, timeout.Token);
+                if (key is not null)
+                    coalescer.Remember(key);
+            }
         }
         catch (Exception exception)
         {
@@ -210,7 +220,9 @@ public sealed class RestrictedRecordAccessLog(
             held.ContainsKey,
             organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors,
             permission => held.TryGetValue(permission, out var scope) ? scope : null,
-            organization is null ? null : () => CurrentRecordAccess.For(organization, agencyId, userId));
+            organization is null ? null : () => CurrentRecordAccess.For(organization, agencyId, userId),
+            organization is null ? null : () => organization.NondisclosureByPermissionOnly(agencyId),
+            organization is null ? null : () => organization.FieldContactCutoffs(agencyId));
     }
 
     private static Guid SignedIn(Func<Guid> read)
@@ -256,7 +268,7 @@ public sealed class RestrictedRecordAccessLog(
 
         // A file kept on a record (roadmap 1.8, D24) opens the record it is on, which the row names: each attachment is read as
         // its owner, in the user's agency, a removed one included (it keeps its record's restriction). An index record's file
-        // (PR 4c) names a record that carries no restriction, so it adds nothing below.
+        // (PR 4c) names a record that carries no restriction, so it adds nothing below, but a name record held for a court order.
         var attachmentIds = subjects.Where(s => s.RecordType == AuditSubjects.Attachment && s.RecordId is not null)
             .Select(s => s.RecordId!.Value).Distinct().ToList();
         if (attachmentIds.Count > 0)
@@ -270,10 +282,10 @@ public sealed class RestrictedRecordAccessLog(
 
         // Each subject resolved to the restrictable record its restriction is held on (a case's is its incident's), with, for a
         // case or one of its filings, the unit the case is assigned to, which covers it as its incident's unit does (owner, 6
-        // December 2026, 15:41 UTC).
-        var resolved = new List<(AuditSubject Subject, Guid RecordId, string RecordType, long? RecordNumber, Guid? CaseUnit)>();
+        // December 2026, 15:41 UTC). The case itself can carry one mark of its own, held for a court order (1.20, D29).
+        var resolved = new List<(AuditSubject Subject, Guid RecordId, string RecordType, long? RecordNumber, Guid? CaseUnit, Guid? CaseId)>();
 
-        foreach (var type in new[] { AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation })
+        foreach (var type in new[] { AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.FieldContact, AuditSubjects.Name })
         {
             var ids = subjects.Where(s => s.RecordType == type && s.RecordId is not null).Select(s => s.RecordId!.Value).Distinct().ToList();
             var numbers = subjects.Where(s => s.RecordType == type && s.RecordId is null && s.RecordNumber is not null)
@@ -289,12 +301,18 @@ public sealed class RestrictedRecordAccessLog(
                 AuditSubjects.Arrest => await db.Arrests.ReadToDecide(access)
                     .Where(x => ids.Contains(x.Id) || numbers.Contains(x.RecordNumber))
                     .Select(x => new { x.Id, x.RecordNumber }).ToListAsync(cancellationToken),
+                AuditSubjects.FieldContact => await db.FieldContacts.ReadToDecide(access)
+                    .Where(x => ids.Contains(x.Id) || numbers.Contains(x.RecordNumber))
+                    .Select(x => new { x.Id, x.RecordNumber }).ToListAsync(cancellationToken),
+                AuditSubjects.Name => await db.Names.ReadToDecide(access)
+                    .Where(x => ids.Contains(x.Id) || numbers.Contains(x.RecordNumber))
+                    .Select(x => new { x.Id, x.RecordNumber }).ToListAsync(cancellationToken),
                 _ => await db.Citations.ReadToDecide(access)
                     .Where(x => ids.Contains(x.Id) || numbers.Contains(x.RecordNumber))
                     .Select(x => new { x.Id, x.RecordNumber }).ToListAsync(cancellationToken),
             };
             foreach (var row in rows)
-                resolved.Add((new AuditSubject(type, row.Id, row.RecordNumber), row.Id, type, row.RecordNumber, null));
+                resolved.Add((new AuditSubject(type, row.Id, row.RecordNumber), row.Id, type, row.RecordNumber, null, null));
         }
 
         var caseIds = subjects.Where(s => s.RecordType == AuditSubjects.Case && s.RecordId is not null)
@@ -308,7 +326,15 @@ public sealed class RestrictedRecordAccessLog(
             // A case is named by its id, as its 1.4 row names it; the restriction is its incident's. Not by the incident's
             // number under the type Case: the audit viewer withholds a deleted incident's number by the row's record type.
             foreach (var c in cases)
-                resolved.Add((AuditSubject.ById(AuditSubjects.Case, c.Id), c.IncidentId, AuditSubjects.Incident, null, c.AssignedUnitId));
+                resolved.Add((AuditSubject.ById(AuditSubjects.Case, c.Id), c.IncidentId, AuditSubjects.Incident, null, c.AssignedUnitId, c.Id));
+        }
+
+        // A case asked for by its incident's number is named by the incident: its own mark, if it has one, is the case's.
+        if (OpenACaseByItsIncident.Contains(attempt.RequestName))
+        {
+            var incidentIds = resolved.Where(r => r.RecordType == AuditSubjects.Incident).Select(r => r.RecordId).ToList();
+            foreach (var id in await db.Cases.ReadToDecide(access).Where(c => incidentIds.Contains(c.IncidentId)).Select(c => c.Id).ToListAsync(cancellationToken))
+                resolved.Add((AuditSubject.ById(AuditSubjects.Case, id), id, AuditSubjects.Case, null, null, null));
         }
 
         var filingIds = subjects.Where(s => s.RecordType == AuditSubjects.CaseFiling && s.RecordId is not null)
@@ -316,7 +342,7 @@ public sealed class RestrictedRecordAccessLog(
         if (filingIds.Count > 0)
         {
             // A prosecutor filing is part of its case, so of its incident. Read to decide and to name it in the audit
-            // trail only, in the user's agency; it carries no restriction of its own.
+            // trail only, in the user's agency; it carries no restriction of its own but its case's.
             var filings = await db.CaseFilings.AsNoTracking()
                 .Where(f => f.AgencyId == agencyId && filingIds.Contains(f.Id))
                 .Select(f => new { f.Id, f.IncidentId, f.CaseId })
@@ -329,7 +355,7 @@ public sealed class RestrictedRecordAccessLog(
                 .ToDictionaryAsync(c => c.Id, c => c.AssignedUnitId, cancellationToken);
             foreach (var f in filings)
                 resolved.Add((AuditSubject.ById(AuditSubjects.CaseFiling, f.Id), f.IncidentId, AuditSubjects.Incident, null,
-                    caseUnits.GetValueOrDefault(f.CaseId)));
+                    caseUnits.GetValueOrDefault(f.CaseId), f.CaseId));
         }
 
         var copyIds = subjects.Where(s => s.RecordType == AuditSubjects.ReleaseCopy && s.RecordId is not null)
@@ -342,15 +368,19 @@ public sealed class RestrictedRecordAccessLog(
                 .Select(c => new { c.RecordType, c.RecordId, c.RecordNumber })
                 .ToListAsync(cancellationToken);
             foreach (var c in copies.Where(c => RestrictableRecordTypes.All.Contains(c.RecordType)))
-                resolved.Add((new AuditSubject(c.RecordType, c.RecordId, c.RecordNumber), c.RecordId, c.RecordType, c.RecordNumber, null));
+                resolved.Add((new AuditSubject(c.RecordType, c.RecordId, c.RecordNumber), c.RecordId, c.RecordType, c.RecordNumber, null, null));
         }
 
         if (resolved.Count == 0)
             return [];
 
-        var recordIds = resolved.Select(r => r.RecordId).Distinct().ToList();
+        var recordIds = resolved.Select(r => r.RecordId).Concat(resolved.Select(r => r.CaseId).OfType<Guid>()).Distinct().ToList();
+        // A name record is the jurisdiction's, whichever agency entered it. It is a restricted record itself only while it is held for an order: what
+        // else it is marked with says which of its records closed it (1.3 D15), as those records did, which are no reason to log a view of the name.
         var restrictedRows = await db.RestrictedRecords
-            .Where(r => r.AgencyId == agencyId && recordIds.Contains(r.RecordId) && r.Restrictions != 0)
+            .Where(r => recordIds.Contains(r.RecordId) && (r.RecordType == CourtOrders.NameRecord
+                ? (r.Restrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0
+                : r.AgencyId == agencyId && r.Restrictions != 0))
             .Select(r => new { r.RecordId, r.RecordType, r.Restrictions })
             .ToListAsync(cancellationToken);
         if (restrictedRows.Count == 0)
@@ -382,18 +412,28 @@ public sealed class RestrictedRecordAccessLog(
                 .ToLookup(l => l.RecordId, l => l.LimitedTo);
 
         var found = new List<Found>();
-        foreach (var (subject, recordId, _, _, caseUnit) in resolved.DistinctBy(r => (r.Subject.RecordType, r.Subject.RecordId)))
+        foreach (var (subject, recordId, _, _, caseUnit, caseId) in resolved.DistinctBy(r => (r.Subject.RecordType, r.Subject.RecordId)))
         {
-            if (!restrictions.TryGetValue(recordId, out var flags))
+            var flags = restrictions.GetValueOrDefault(recordId);
+            var ofTheCase = caseId is { } id ? restrictions.GetValueOrDefault(id) : RecordRestrictions.None;
+            if ((flags | ofTheCase) == RecordRestrictions.None)
                 continue;
             // A case, or a filing of one, is covered by the unit it is assigned to as well as by its incident's.
-            var lacking = caseUnit is null ? lackingOn[recordId] : access.UnqualifiedOnCase((int)flags, lackingOn[recordId], caseUnit);
+            var lacking = lackingOn.GetValueOrDefault(recordId);
+            if (caseUnit is not null)
+                lacking = access.UnqualifiedOnCase((int)flags, lacking, caseUnit);
+            if (caseId is { } own)
+                lacking |= lackingOn.GetValueOrDefault(own);
+            flags |= ofTheCase;
             var basis = new List<string>();
             if (lacking == 0)
                 basis.AddRange(QualifyingPermissions(flags, access));
-            var reasons = grants.TryGetValue(recordId, out var held) ? held.ToList() : [];
+            // A record held for a court order, sealed, or kept to the nondisclosure permission's holders, is closed to them whatever
+            // part they took in it (1.20, D29; 3.3 D15 and D18).
+            var closed = (lacking & access.HiddenWhateverTheirPart) != 0;
+            var reasons = !closed && grants.TryGetValue(recordId, out var held) ? held.ToList() : [];
             // A unit's default lists the unit for its own category only (PR 4c, third part).
-            if (listedOn[recordId].Any(only => only is not { } limited || (lacking & ~limited) == 0)
+            if (!closed && listedOn[recordId].Any(only => only is not { } limited || (lacking & ~limited) == 0)
                 && !reasons.Contains(RecordAccessReason.AccessList))
                 reasons.Add(RecordAccessReason.AccessList);
             basis.AddRange(reasons.Select(r => r.ToString()));
@@ -406,7 +446,8 @@ public sealed class RestrictedRecordAccessLog(
     /// The permissions that qualify a user for every category in <paramref name="flags"/>, each as the grant that did, at the
     /// reach it had (roadmap 1.3, PR 5, second part): the permission alone when it reached agency-wide (held at agency scope, or
     /// at unit or division scope while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c>), <c>permission@unit</c> or
-    /// <c>permission@division</c> when that reach qualified the user.
+    /// <c>permission@division</c> when that reach qualified the user. For a record under an order of nondisclosure (3.3 D15), the
+    /// agency's setting where it is what leaves the record open to every reader (<see cref="OpenToAllReaders"/>).
     /// </summary>
     private static IEnumerable<string> QualifyingPermissions(RecordRestrictions flags, RecordAccess access)
     {
@@ -417,10 +458,21 @@ public sealed class RestrictedRecordAccessLog(
         if (flags.HasFlag(RecordRestrictions.Juvenile)) yield return Grant(Abstractions.Permissions.RestrictedJuvenile, RecordRestrictions.Juvenile);
         if (flags.HasFlag(RecordRestrictions.Sensitive)) yield return Grant(Abstractions.Permissions.RestrictedSensitive, RecordRestrictions.Sensitive);
         if (flags.HasFlag(RecordRestrictions.Internal)) yield return Grant(Abstractions.Permissions.RestrictedInternal, RecordRestrictions.Internal);
+        if (flags.HasFlag(RecordRestrictions.Sealed)) yield return Grant(Abstractions.Permissions.RestrictedSealed, RecordRestrictions.Sealed);
+        if (flags.HasFlag(RecordRestrictions.HeldForCourtOrder))
+            yield return Grant(Abstractions.Permissions.CourtOrderCarryOut, RecordRestrictions.HeldForCourtOrder);
+        if (flags.HasFlag(RecordRestrictions.Nondisclosed))
+            yield return access.ScopeFor(Abstractions.Permissions.RestrictedNondisclosure) is not null ? Abstractions.Permissions.RestrictedNondisclosure : OpenToAllReaders;
     }
 
+    /// <summary>What qualified a user without <c>restricted.nondisclosure</c> for a record under an order of nondisclosure.</summary>
+    internal const string OpenToAllReaders = $"{ConfigurationKeys.NondisclosureAccess}={NondisclosureAccesses.AllReaders}";
+
     private static readonly RecordRestrictions[] Categories =
-        [RecordRestrictions.Juvenile, RecordRestrictions.Sealed, RecordRestrictions.Sensitive, RecordRestrictions.Internal];
+    [
+        RecordRestrictions.Juvenile, RecordRestrictions.Sealed, RecordRestrictions.Sensitive, RecordRestrictions.Internal,
+        RecordRestrictions.HeldForCourtOrder, RecordRestrictions.Nondisclosed,
+    ];
 
     private static IReadOnlyList<string> Names(RecordRestrictions flags) =>
         Categories.Where(c => flags.HasFlag(c)).Select(c => c.ToString()).ToList();
@@ -478,7 +530,7 @@ public sealed class RestrictedRecordAccessLog(
     };
 
     private static string Name(AuditSubject subject) =>
-        subject.RecordNumber is { } number ? $"{subject.RecordType.ToLowerInvariant()} {number}" : subject.RecordType.ToLowerInvariant();
+        subject.RecordNumber is { } number ? $"{RestrictableRecordTypes.Noun(subject.RecordType)} {number}" : RestrictableRecordTypes.Noun(subject.RecordType);
 
     /// <summary>
     /// What two rows of one look share (D28): the event, who asked from where, the request, the agency and the records. A

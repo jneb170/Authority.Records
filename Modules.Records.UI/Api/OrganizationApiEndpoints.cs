@@ -23,6 +23,8 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 public static class OrganizationApiEndpoints
 {
+    private const string StaleAssignments = "409, concurrency, when any assignment of the user's changed since expectedVersion: read them again. ";
+
     public static RouteGroupBuilder MapOrganizationApi(this RouteGroupBuilder api)
     {
         var units = api.MapGroup("/units").WithTags("Organization");
@@ -37,9 +39,11 @@ public static class OrganizationApiEndpoints
             .WithSummary("Add a unit, under a parent or at the top");
         units.MapPut("/{id:guid}", async (Guid id, UpdateOrgUnitRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new UpdateOrgUnitCommand(
-                    id, body.Name ?? "", body.Code, Required(body.Kind, "kind"), body.TypeLabel, body.ParentId, body.ExpectedVersion), ct)))
+                    id, body.Name ?? "", body.Code, Required(body.Kind, "kind"), body.TypeLabel, body.ParentId, body.ExpectedVersion,
+                    body.ConfirmRestrictedAccess), ct)))
             .WithSummary("Rename, recode, re-kind or move a unit")
-            .WithDescription("Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned.");
+            .WithDescription("Replaces every field. A parentId of null moves the unit to the top. Send back the version the list returned. "
+                + ApiProblems.ConfirmationNote);
         units.MapPost("/{id:guid}/deactivate", async (Guid id, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new DeactivateOrgUnitCommand(id), ct);
@@ -89,18 +93,23 @@ public static class OrganizationApiEndpoints
 
         var personnel = api.MapGroup("/personnel").WithTags("Organization");
         personnel.MapGet("/", (ISender sender, CancellationToken ct) => sender.Send(new GetPersonnelQuery(), ct))
-            .WithSummary("The agency's users with their primary unit today, unassigned users included");
+            .WithSummary("The agency's users with their primary unit today, unassigned users included")
+            .WithDescription("unitEndsOn is the nearest last day, today or later, of a unit assignment of theirs, and roleEndsOn that of a role "
+                + "given to them for dates; null when none ends. roles, roleEndsOn and email are given only to a reader who holds admin.users too.");
         personnel.MapGet("/{userId:guid}/assignments", (Guid userId, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetUserAssignmentsQuery(userId), ct))
-            .WithSummary("Every assignment of a user, cancelled ones included, newest first");
+            .WithSummary("Every assignment of a user, cancelled ones included, newest first")
+            .WithDescription("version is the same on each: that of all the user's assignments together. Send it back as expectedVersion to end or "
+                + "cancel one.");
         personnel.MapPost("/{userId:guid}/assignments", async (Guid userId, AssignUserRequest body, ISender sender, CancellationToken ct) =>
             {
                 var id = await sender.Send(new AssignUserCommand(
                     userId, body.UnitId, Required(body.Position, "position"), Required(body.Kind, "kind"), body.ShiftId,
-                    Required(body.StartsOn, "startsOn"), body.EndsOn), ct);
+                    Required(body.StartsOn, "startsOn"), body.EndsOn, body.ConfirmRestrictedAccess), ct);
                 return TypedResults.Created((string?)null, new CreatedIdResponse(id));
             })
-            .WithSummary("Assign a user to a unit from a date (nobody changes their own assignments)");
+            .WithSummary("Assign a user to a unit from a date (nobody changes their own assignments)")
+            .WithDescription(ApiProblems.ConfirmationNote);
         personnel.MapPut("/{userId:guid}/badge", async (Guid userId, SetBadgeNumberRequest body, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new SetBadgeNumberCommand(userId, body.BadgeNumber), ct);
@@ -114,38 +123,42 @@ public static class OrganizationApiEndpoints
         var assignments = api.MapGroup("/assignments").WithTags("Organization");
         assignments.MapPost("/{id:guid}/end", async (Guid id, EndAssignmentRequest body, ISender sender, CancellationToken ct) =>
             {
-                await sender.Send(new EndAssignmentCommand(id, Required(body.EndsOn, "endsOn")), ct);
+                await sender.Send(new EndAssignmentCommand(id, Required(body.EndsOn, "endsOn"), body.ExpectedVersion, body.ConfirmRestrictedAccess), ct);
                 return TypedResults.NoContent();
             })
-            .WithSummary("End an assignment on a date, its last day");
-        assignments.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
+            .WithSummary("End an assignment on a date, its last day")
+            .WithDescription("A later last day than it has now gives the days between. " + StaleAssignments + ApiProblems.ConfirmationNote);
+        assignments.MapDelete("/{id:guid}", async (Guid id, long expectedVersion, ISender sender, CancellationToken ct) =>
             {
-                await sender.Send(new CancelAssignmentCommand(id), ct);
+                await sender.Send(new CancelAssignmentCommand(id, expectedVersion), ct);
                 return TypedResults.NoContent();
             })
-            .WithSummary("Cancel an assignment that has not started (it stays in the history as cancelled)");
+            .WithSummary("Cancel an assignment that has not started (it stays in the history as cancelled)")
+            .WithDescription(StaleAssignments);
 
         api.MapPut("/modules/{key}/units", async (string key, SetModuleUnitsRequest body, ISender sender, CancellationToken ct) =>
                 new SetAgencyModuleResponse(key, await sender.Send(new SetAgencyModuleUnitsCommand(
                     // Limited with no unitIds is refused (400) rather than read as "no unit", which would hide the module.
-                    key, Required(body.Limited, "limited"), body.Limited == true ? body.UnitIds! : body.UnitIds ?? [], body.ExpectedVersion), ct)))
+                    key, Required(body.Limited, "limited"), body.Limited == true ? body.UnitIds! : body.UnitIds ?? [], body.ExpectedVersion,
+                    body.ConfirmRestrictedAccess), ct)))
             .WithTags("Modules")
             .WithSummary("Limit a module to members of some units, or lift the limit")
             .WithDescription("limited true with unitIds: only members of those units (and of units beneath them) hold the module's "
-                + "permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited.");
+                + "permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited. "
+                + ApiProblems.ConfirmationNote);
 
-        api.MapPut("/records/{type}/{id:guid}/owning-unit", (string type, Guid id, SetOwningUnitRequest body, ISender sender,
+        api.MapPut("/records/{type}/{id:guid}/owning-unit", async Task<IResult> (string type, Guid id, SetOwningUnitRequest body, ISender sender,
                 IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
             {
                 var recordType = OwningUnitRecordType(type);
+                var move = new SetRecordOwningUnitCommand(recordType, id, body.UnitId);
                 // A lock refusal is the lock routes' 409, naming who has the record open.
-                return ApiRecordWrites.SendAsync(new SetRecordOwningUnitCommand(recordType, id, body.UnitId),
-                    LockedOwner(recordType, id, sender), sender, users, user, ct);
+                return await ApiRecordWrites.SendAsync(move, LockedOwner(recordType, id, sender), sender, users, user, ct);
             })
             .WithTags("Organization")
             .Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Move an incident, arrest or citation to another of the agency's active units")
-            .WithDescription("type is incidents, arrests or citations. Needs records.route, at a scope that covers both the record and "
+            .WithSummary("Move an incident, arrest, citation or field contact to another of the agency's active units")
+            .WithDescription("type is incidents, arrests, citations or field-contacts. Needs records.route, at a scope that covers both the record and "
                 + "the new unit, and the record type's write permission; refused (409) while another user has the record open. "
                 + "Audited on the record.");
 
@@ -179,6 +192,7 @@ public static class OrganizationApiEndpoints
             await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest ? new LockState(arrest.IsLocked, arrest.LockedByUserId) : null),
         InvolvementOwnerTypes.Citation => new(LockableRecord.Citation, id, async ct =>
             await sender.Send(new GetCitationByIdQuery(id), ct) is { } citation ? new LockState(citation.IsLocked, citation.LockedByUserId) : null),
+        RestrictableRecordTypes.FieldContact => FieldContactApiEndpoints.Locked(id, sender),
         _ => new(LockableRecord.Incident, id, async ct =>
             await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident ? new LockState(incident.IsLocked, incident.LockedByUserId) : null),
     };
@@ -189,6 +203,7 @@ public static class OrganizationApiEndpoints
         "incidents" => InvolvementOwnerTypes.Incident,
         "arrests" => InvolvementOwnerTypes.Arrest,
         "citations" => InvolvementOwnerTypes.Citation,
+        "field-contacts" => RestrictableRecordTypes.FieldContact,
         _ => type,
     };
 }

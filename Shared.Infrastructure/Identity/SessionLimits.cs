@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
@@ -7,17 +6,24 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Identity;
 
 /// <summary>
-/// How long a session may last, and stay idle before it locks (roadmap 1.5): the strictest value among the agencies its
-/// account belongs to (D8), from the "Sign-in and sessions" settings. An account in no agency (Super) gets the catalog's
-/// default.
+/// How long a session may last, stay idle before it locks, and make administrator changes on one password check (roadmap 1.5): the strictest value among the agencies its
+/// account belongs to (D8), from the "Sign-in and sessions" settings. An agency's value is its own where its region lets it
+/// be, or its region's (roadmap 3.11, D8); an account of a region that belongs to no agency gets the region's. An account in
+/// neither (Super) gets the catalog's default.
 /// </summary>
 public interface ISessionLimits
 {
-    /// <summary>How long after its full sign-in a session of an account in <paramref name="agencyIds"/> ends (D6).</summary>
-    Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default);
+    /// <summary>How long after its full sign-in a session of an account in <paramref name="agencies"/> ends (D6).</summary>
+    Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default);
 
-    /// <summary>How long without activity a session of an account in <paramref name="agencyIds"/> stays unlocked (PR 3a, D5).</summary>
-    Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default);
+    /// <summary>How long without activity a session of an account in <paramref name="agencies"/> stays unlocked (PR 3a, D5).</summary>
+    Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// How recently somebody in <paramref name="agencies"/> must have given their password for a privileged function (PR 7b, D19);
+    /// zero asks for it each time.
+    /// </summary>
+    Task<TimeSpan> PrivilegedWindowAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The catalog's defaults, for a host with no records database (the identity tests).</summary>
@@ -27,15 +33,20 @@ public sealed class DefaultSessionLimits : ISessionLimits
 
     public static readonly TimeSpan IdleLock = TimeSpan.FromMinutes(ConfigurationKeys.DefaultSessionIdleLockMinutes);
 
-    public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+    public Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
         Task.FromResult(AbsoluteLimit);
 
-    public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default) =>
+    public static readonly TimeSpan PrivilegedWindow = TimeSpan.FromMinutes(ConfigurationKeys.DefaultPrivilegedReauthenticationMinutes);
+
+    public Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
         Task.FromResult(IdleLock);
+
+    public Task<TimeSpan> PrivilegedWindowAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default) =>
+        Task.FromResult(PrivilegedWindow);
 }
 
 /// <summary>
-/// The agencies' stored values, read across every agency and kept for <see cref="CacheLifetime"/>, so a change reaches
+/// The agencies' and the regions' stored values, read across every one and kept for <see cref="CacheLifetime"/>, so a change reaches
 /// open sessions at their next check, within a minute (D8), without a records query on every request.
 /// </summary>
 public sealed class AgencySessionLimits(IServiceScopeFactory scopes, TimeProvider time) : ISessionLimits
@@ -44,51 +55,48 @@ public sealed class AgencySessionLimits(IServiceScopeFactory scopes, TimeProvide
 
     private volatile Snapshot? _snapshot;
 
-    public async Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default)
+    public async Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default)
     {
-        var snapshot = await CurrentAsync(cancellationToken);
-        return TimeSpan.FromHours(Strictest(snapshot.AbsoluteLimitHours, agencyIds, ConfigurationKeys.DefaultSessionAbsoluteLimitHours));
+        var settings = await CurrentAsync(cancellationToken);
+        return TimeSpan.FromHours(Strictest(settings, ConfigurationKeys.SessionAbsoluteLimitHours, agencies, ConfigurationKeys.DefaultSessionAbsoluteLimitHours));
     }
 
-    public async Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default)
+    public async Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default)
     {
-        var snapshot = await CurrentAsync(cancellationToken);
-        return TimeSpan.FromMinutes(Strictest(snapshot.IdleLockMinutes, agencyIds, ConfigurationKeys.DefaultSessionIdleLockMinutes));
+        var settings = await CurrentAsync(cancellationToken);
+        return TimeSpan.FromMinutes(Strictest(settings, ConfigurationKeys.SessionIdleLockMinutes, agencies, ConfigurationKeys.DefaultSessionIdleLockMinutes));
     }
 
-    /// <summary>The smallest value among <paramref name="agencyIds"/>, each agency without one taking the default (D8).</summary>
-    private static int Strictest(IReadOnlyDictionary<Guid, int> values, IReadOnlyCollection<Guid> agencyIds, int fallback) =>
-        agencyIds.Count == 0 ? fallback : agencyIds.Min(a => values.GetValueOrDefault(a, fallback));
+    public async Task<TimeSpan> PrivilegedWindowAsync(IReadOnlyCollection<AgencyInRegion> agencies, CancellationToken cancellationToken = default)
+    {
+        var settings = await CurrentAsync(cancellationToken);
+        return TimeSpan.FromMinutes(Strictest(
+            settings, ConfigurationKeys.PrivilegedReauthenticationMinutes, agencies, ConfigurationKeys.DefaultPrivilegedReauthenticationMinutes));
+    }
 
-    private async Task<Snapshot> CurrentAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// The smallest value among <paramref name="agencies"/> (D8): each agency's as the catalog resolves it, so an agency that
+    /// stores none, or one outside the setting's bounds, counts with its region's, or the default. An account in no agency and
+    /// no region gets <paramref name="fallback"/>.
+    /// </summary>
+    private static int Strictest(AgencySettingsByAgency settings, string key, IReadOnlyCollection<AgencyInRegion> agencies, int fallback) =>
+        agencies.Count == 0 ? fallback : agencies.Min(a => settings.For(a.JurisdictionId, a.AgencyId).EffectiveInt(key));
+
+    private async Task<AgencySettingsByAgency> CurrentAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         if (_snapshot is { } current && current.Until > now)
-            return current;
+            return current.Settings;
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        // Every agency's row (no request's tenant applies), the deleted ones left out so a reset falls back to the default.
-        var rows = await db.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => (c.Key == ConfigurationKeys.SessionAbsoluteLimitHours || c.Key == ConfigurationKeys.SessionIdleLockMinutes)
-                && !c.IsDeleted)
-            .Select(c => new { c.AgencyId, c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-
-        var absolute = new Dictionary<Guid, int>();
-        var idle = new Dictionary<Guid, int>();
-        foreach (var row in rows)
-        {
-            // Resolved as the catalog resolves it: a value outside the setting's bounds is not used, the default is.
-            var settings = AgencySettings.From([new StoredSetting(row.Key, row.Value, null)]);
-            (row.Key == ConfigurationKeys.SessionAbsoluteLimitHours ? absolute : idle)[row.AgencyId] = settings.EffectiveInt(row.Key);
-        }
-
-        var snapshot = new Snapshot(absolute, idle, now + CacheLifetime);
-        _snapshot = snapshot;
-        return snapshot;
+        // Every jurisdiction's agencies: the sign-in and the session check run before any request's tenant applies.
+        var settings = await AgencySettings.ReadEveryAgencyAsync(
+            db, [ConfigurationKeys.SessionAbsoluteLimitHours, ConfigurationKeys.SessionIdleLockMinutes, ConfigurationKeys.PrivilegedReauthenticationMinutes],
+            anyJurisdiction: true, cancellationToken);
+        _snapshot = new Snapshot(settings, now + CacheLifetime);
+        return settings;
     }
 
-    private sealed record Snapshot(
-        IReadOnlyDictionary<Guid, int> AbsoluteLimitHours, IReadOnlyDictionary<Guid, int> IdleLockMinutes, DateTimeOffset Until);
+    private sealed record Snapshot(AgencySettingsByAgency Settings, DateTimeOffset Until);
 }

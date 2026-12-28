@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.DriversLicenseScan;
@@ -139,6 +141,37 @@ public sealed class DriversLicenseScanFlowTests : MasterIndexHarness
         Assert.True(elsewhere.LocationCreated);
         await using var db = CreateDb();
         Assert.Equal(2, await db.Locations.CountAsync());
+    }
+
+    [Fact]
+    public async Task LicenceAddress_IsFoundInTheIndex_HoweverItWasWritten_AndNeverWhereSomethingDiffers()
+    {
+        // Roadmap 1.12, D12: the location matcher's strong rule, with nobody to ask.
+        var name = await CreateNameAsync("Sample", "John");
+        await Send(new AcquireNameLockCommand(name));
+        var street = await RoleAsync(PicklistTypes.StreetType, "St");
+        async Task<bool> AddsAsync(string line, string? unit, string city, string? zip) =>
+            (await Send(new AddLicenseAddressToNameCommand(name, line, unit, city, null, zip, null, null))).LocationCreated;
+
+        await Send(new CreateLocationCommand("Main", "Austin", "123", StreetTypeId: street, Zip: "78701", AptSuite: "Apt 4"));
+        Assert.False(await AddsAsync("123 MAIN STREET", "#4", "AUSTIN", "78701-1234"));
+        Assert.False(await AddsAsync("123 Main St.", "4", "Austin", null));
+
+        // A place of another kind, another unit, another ZIP code, and the city that another town's name stands for.
+        await Send(new CreateLocationCommand("Elm St", "Austin", "9", Kind: LocationKinds.NamedPlace, PlaceNames: ["The Annex"]));
+        Assert.True(await AddsAsync("9 Elm St", null, "Austin", null));
+        Assert.True(await AddsAsync("123 Main St", null, "Austin", "78701"));
+        Assert.True(await AddsAsync("123 Main St", "Ste 4", "Austin", "78701"));
+        Assert.True(await AddsAsync("123 Main St", "Apt 4", "Austin", "78745"));
+        Assert.True(await AddsAsync("123 Main St", "Apt 4", "Rollingwood", "78701"));
+
+        // A deleted location is nobody's address, though this user could restore it.
+        await using (var db = CreateDb())
+        {
+            var gone = await db.Locations.Where(l => l.Zip == "78745").Select(l => l.Id).SingleAsync();
+            await Send(new SoftDeleteLocationCommand(gone));
+        }
+        Assert.True(await AddsAsync("123 Main St", "Apt 4", "Austin", "78745"));
     }
 
     [Fact]

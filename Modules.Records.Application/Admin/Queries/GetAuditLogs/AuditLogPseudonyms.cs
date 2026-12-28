@@ -3,9 +3,12 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 
@@ -26,6 +29,11 @@ internal sealed record AuditRowRecords(
 {
     public static readonly AuditRowRecords None = new(
         new Dictionary<Guid, HashSet<Guid>>(), new HashSet<Guid>(), new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>());
+
+    /// <summary>These, with <paramref name="records"/> named by none of <paramref name="rows"/>.</summary>
+    public AuditRowRecords Without(IReadOnlySet<Guid> records, IReadOnlySet<Guid> rows) => rows.Count == 0
+        ? this
+        : this with { Of = Of.ToDictionary(r => r.Key, r => rows.Contains(r.Key) ? r.Value.Except(records).ToHashSet() : r.Value) };
 }
 
 /// <summary>
@@ -40,33 +48,57 @@ internal sealed record AuditRowRecords(
 /// </summary>
 /// <remarks>
 /// A row is tied to an incident when it names it (as its subject, stamped on it, or by id in its payload), is about a part of
-/// it (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a victim's pseudonym on it), or is about
+/// it (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a victim's pseudonym on it), is about
 /// a part of an arrest linked to it (a person, a narrative or a vehicle on the arrest), which the screens show under the
-/// arrest's incidents. A name's own rows keep their text, and so do an arrest's and a citation's unless they name the
+/// arrest's incidents, or names a field contact linked to it, to such an arrest or to a citation on it (roadmap 1.17), whose own screen
+/// shows its texts and the reasons typed on it under the incident's pseudonyms. An arrest's and a citation's own rows keep their text unless they name the
 /// incident (an arrest created for it, a link to it), as their own screens keep the true name (the owner's rulings of
-/// 7 December 2026).
+/// 7 December 2026), but for an arrest's that hold an amendment reason (<see cref="ArrestReviewRows"/>), which its screens
+/// show under those incidents since the ruling of 24 December. The rows about name records are withheld together,
+/// whichever name they are about (<see cref="WithholdsNameRows"/>, <see cref="AuditLogNameRows"/>).
 /// The pseudonyms, the links, the cases and the copies are read past the tenant filters, only to decide, so the super-user's
 /// viewer, which has no agency, decides the same rows; a holder's grant covers only their own agency's incidents.
 /// </remarks>
 internal sealed class AuditLogPseudonyms
 {
     /// <summary>Nothing to withhold: no pseudonym is in force where the reader may not see the true name.</summary>
-    public static readonly AuditLogPseudonyms None = new(null, null, new HashSet<Guid>());
+    public static readonly AuditLogPseudonyms None = new(null, null, new HashSet<Guid>(), withholdsNameRows: false);
 
     /// <summary>The text shown instead of a row's own when it is tied to an incident with a pseudonym in force.</summary>
     public const string WithheldMessage =
         "A victim on this record has a pseudonym. The details are shown only to those who may see the victim's name.";
 
+    /// <summary>
+    /// The arrest's own rows that hold what was typed in its review: why an approved report was changed. A takeover's reason is an amendment's
+    /// too, on an approved report. No row holds what a reviewer wrote: the events of a decision leave it out, and the row of a refused request
+    /// to change a record keeps no criteria (<see cref="Common.Audit.AuditRequestRule.KeepsCriteria"/>).
+    /// </summary>
+    internal static readonly IReadOnlySet<string> ArrestReviewRows = new HashSet<string>(StringComparer.Ordinal)
+    {
+        AuditEventTypeFormatter.FromType(typeof(ArrestAmendmentStartedDomainEvent)),
+        AuditEventTypeFormatter.FromType(typeof(LockOverriddenDomainEvent<Arrest>)),
+    };
+
     private readonly RecordAccess? _reader;
     private readonly ICurrentUserContext? _user;
     private readonly IReadOnlySet<Guid> _agencies;
 
-    private AuditLogPseudonyms(RecordAccess? reader, ICurrentUserContext? user, IReadOnlySet<Guid> agencies)
+    private AuditLogPseudonyms(
+        RecordAccess? reader, ICurrentUserContext? user, IReadOnlySet<Guid> agencies, bool withholdsNameRows)
     {
         _reader = reader;
         _user = user;
         _agencies = agencies;
+        WithholdsNameRows = withholdsNameRows;
     }
+
+    /// <summary>
+    /// Whether the rows about name records, every one alike, are withheld from this reader (<see cref="AuditLogNameRows"/>):
+    /// their own agency's screens show pseudonyms, one is in force, and they do not hold
+    /// <see cref="Permissions.RecordsPseudonym"/> agency-wide. A narrowed grant does not lift it, as it does not for a file's
+    /// earlier reference (roadmap 1.8): lifting it for some names would mark the others.
+    /// </summary>
+    public bool WithholdsNameRows { get; }
 
     /// <summary>
     /// Whether any row may be withheld from this reader: a pseudonym is in force, in an agency whose screens show pseudonyms,
@@ -75,8 +107,14 @@ internal sealed class AuditLogPseudonyms
     public bool MayHide => _agencies.Count > 0;
 
     /// <param name="jurisdictionId">The jurisdiction the viewer reads; null for the super-user's viewer of every one.</param>
+    /// <param name="ownAgency">
+    /// True for an agency's viewer, false for the super-user's. Another agency's pseudonym does not withhold name rows from an
+    /// agency's reader, whose own name searches and screens show that person (roadmap 1.14, Risks); any agency's does from the
+    /// super-user's viewer.
+    /// </param>
     public static async Task<AuditLogPseudonyms> ForAsync(
-        IApplicationDbContext db, RecordAccess reader, ICurrentUserContext? user, Guid? jurisdictionId, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess reader, ICurrentUserContext? user, Guid? jurisdictionId, bool ownAgency,
+        CancellationToken cancellationToken)
     {
         var inForce = InForce(db, jurisdictionId);
         // A holder agency-wide sees every true name of their own agency; another agency's incident is not theirs to see.
@@ -90,7 +128,9 @@ internal sealed class AuditLogPseudonyms
         foreach (var agencyId in agencies)
             if (await ScreensShowPseudonymsAsync(db, agencyId, cancellationToken))
                 showing.Add(agencyId);
-        return showing.Count == 0 ? None : new AuditLogPseudonyms(reader, user, showing);
+        return showing.Count == 0
+            ? None
+            : new AuditLogPseudonyms(reader, user, showing, withholdsNameRows: !ownAgency || showing.Contains(reader.AgencyId));
     }
 
     /// <summary>
@@ -100,12 +140,8 @@ internal sealed class AuditLogPseudonyms
     /// </summary>
     private static async Task<bool> ScreensShowPseudonymsAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        var stored = await db.AgencyConfigurations.AsNoTracking()
-            .IgnoreQueryFilters([QueryFilterNames.Jurisdiction])
-            .Where(c => c.AgencyId == agencyId)
-            .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt))
-            .ToListAsync(cancellationToken);
-        return AgencySettings.From(stored).Effective(ConfigurationKeys.PseudonymOnScreens) == PseudonymScreens.On;
+        var settings = await AgencySettings.ReadAsync(db, agencyId, anyJurisdiction: true, cancellationToken);
+        return settings.Effective(ConfigurationKeys.PseudonymOnScreens) == PseudonymScreens.On;
     }
 
     /// <summary>
@@ -129,16 +165,22 @@ internal sealed class AuditLogPseudonyms
                 withheld.Add(row.Id);
 
         // Each row's incidents: those it names, and, for a row that is not an arrest's or a citation's own, the incidents of
-        // an arrest it names (a person, narrative or vehicle on the arrest is shown under them).
+        // an arrest it names (a person, narrative or vehicle on the arrest is shown under them) and of a field contact it names.
+        // So for an arrest's own row that holds what was typed in its review.
         var incidentsOf = rows.ToDictionary(r => r.Id, r => named.Of.TryGetValue(r.Id, out var ids) ? new HashSet<Guid>(ids) : []);
-        var partRows = rows.Where(r => r.RecordType != RestrictableRecordTypes.Arrest && r.RecordType != RestrictableRecordTypes.Citation).ToList();
-        var maybeArrests = partRows.SelectMany(r => incidentsOf[r.Id]).Distinct().ToList();
-        if (maybeArrests.Count > 0)
+        var partRows = rows.Where(r => r.RecordType != RestrictableRecordTypes.Arrest && r.RecordType != RestrictableRecordTypes.Citation
+            || ArrestReviewRows.Contains(AuditEventTypeFormatter.Format(r.EventType, r.RecordType))).ToList();
+        var maybeLinked = partRows.SelectMany(r => incidentsOf[r.Id]).Distinct().ToList();
+        if (maybeLinked.Count > 0)
         {
-            var arrestIncidents = await IncidentsOfArrestsAsync(db, maybeArrests, cancellationToken);
+            var arrestIncidents = await IncidentsOfArrestsAsync(db, maybeLinked, cancellationToken);
+            var contactIncidents = await IncidentsOfFieldContactsAsync(db, maybeLinked, cancellationToken);
             foreach (var row in partRows)
                 foreach (var id in incidentsOf[row.Id].ToList())
+                {
                     incidentsOf[row.Id].UnionWith(arrestIncidents[id]);
+                    incidentsOf[row.Id].UnionWith(contactIncidents[id]);
+                }
         }
 
         var candidates = incidentsOf.Values.SelectMany(v => v).Distinct().ToList();
@@ -210,5 +252,36 @@ internal sealed class AuditLogPseudonyms
         foreach (var link in primaries.Concat(links))
             result[link.Id].Add(link.IncidentId);
         return result;
+    }
+
+    /// <summary>
+    /// As <see cref="IncidentsOfArrestsAsync"/>, for the incidents each id is shown under as a field contact: those it is linked to, and
+    /// those of the arrests and citations it is linked to (<see cref="PrintPseudonyms.IncidentsOfLinksAsync"/>).
+    /// </summary>
+    private static async Task<ILookup<Guid, Guid>> IncidentsOfFieldContactsAsync(
+        IApplicationDbContext db, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        var links = await db.FieldContacts.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+            .Where(c => ids.Contains(c.Id))
+            .SelectMany(c => c.Links, (c, l) => new { c.Id, l.RecordType, l.RecordId })
+            .ToListAsync(cancellationToken);
+        List<Guid> To(string recordType) => links.Where(l => l.RecordType == recordType).Select(l => l.RecordId).Distinct().ToList();
+        var arrests = await IncidentsOfArrestsAsync(db, To(InvolvementOwnerTypes.Arrest), cancellationToken);
+        var cited = To(InvolvementOwnerTypes.Citation);
+        var citations = (await db.IncidentCitationLinks.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(l => cited.Contains(l.CitationId))
+                .Select(l => new { l.CitationId, l.IncidentId })
+                .ToListAsync(cancellationToken))
+            .ToLookup(l => l.CitationId, l => l.IncidentId);
+        return links.SelectMany(l => l.RecordType switch
+            {
+                InvolvementOwnerTypes.Incident => [l.RecordId],
+                InvolvementOwnerTypes.Arrest => arrests[l.RecordId],
+                InvolvementOwnerTypes.Citation => citations[l.RecordId],
+                _ => (IEnumerable<Guid>)[],
+            }, (l, incident) => (l.Id, incident))
+            .ToLookup(l => l.Id, l => l.incident);
     }
 }

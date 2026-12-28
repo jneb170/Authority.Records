@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -55,6 +56,26 @@ public static partial class AgencyRoleNames
         => CustomPrefix + RandomNumberGenerator.GetString(KeyAlphabet, 12);
 
     /// <summary>
+    /// The key of a custom role a configuration file brings to <paramref name="agencyId"/> under <paramref name="name"/> (R17): a new
+    /// one of the agency's, the same each time it is asked while <paramref name="taken"/> answers the same, so the preview shows the
+    /// key the import then makes. <paramref name="taken"/> says which keys the agency has used, a deleted role's included (R1).
+    /// </summary>
+    public static string NewCustomKeyFor(Guid agencyId, string name, Func<string, bool> taken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{agencyId:N}\n{name.Trim().ToUpperInvariant()}\n{attempt}"));
+            var key = CustomPrefix + string.Concat(hash.Take(12).Select(b => KeyAlphabet[b % KeyAlphabet.Length]));
+            if (!taken(key))
+                return key;
+        }
+    }
+
+    /// <summary>What an agency that has <see cref="MaxCustomRoles"/> custom roles is told when it would make another (R18).</summary>
+    internal static readonly string NoMoreRoles =
+        $"An agency has at most {MaxCustomRoles} roles of its own, retired ones included. Reuse a retired role instead.";
+
+    /// <summary>
     /// The names no role may be given but its own (R4), case ignored: every default role's key and its code display name, and
     /// <c>Super</c> and its name, whatever the agency renamed that default to, so a custom role can never pass for a default one
     /// in a screen or the log.
@@ -69,7 +90,7 @@ public static partial class AgencyRoleNames
     /// agency whose roles are <paramref name="agencyRows"/>, or null when it can (R4): 2 to 60 characters once trimmed, no
     /// double quote, nor a mark that reads as one, nor a control or formatting character (<see cref="AgencyRole.UnsafeCharacter"/>);
     /// no two spaces in a row, no space but the ordinary one and no typographic quotation mark or apostrophe; never a default role's key
-    /// or code name nor <c>Super</c> unless it is the role's own, and unique among the agency's roles, retired ones included,
+    /// or code name nor <c>Super</c> unless it is the role's own, never "None" nor what is shaped as a custom role's key, and unique among the agency's roles, retired ones included,
     /// case ignored. Compared in memory: an agency has at most <see cref="MaxCustomRoles"/> custom roles and the defaults.
     /// </summary>
     public static string? NameRefusal(string? name, string? key, IEnumerable<AgencyRole> agencyRows)
@@ -93,6 +114,9 @@ public static partial class AgencyRoleNames
         var own = IsDefaultKey(key) ? new[] { key!, RoleNames.DisplayName(key!) } : [];
         if (ReservedNames.Any(r => Same(r, trimmed)) && !own.Any(o => Same(o, trimmed)))
             return $"\"{trimmed}\" is the name of one of the code's roles. Choose another name.";
+        // A setting that lists roles reads these as no role and as a key (NamedRoles), never as this role's name.
+        if (Same(NamedRoles.None, trimmed) || IsCustomKey(trimmed))
+            return $"\"{trimmed}\" cannot be a role's name: a setting that lists roles reads it as {(IsCustomKey(trimmed) ? "a role's key" : "no role")}. Choose another name.";
 
         var taken = agencyRows
             .Where(r => Counts(r) && !string.Equals(r.RoleName, key, StringComparison.Ordinal))

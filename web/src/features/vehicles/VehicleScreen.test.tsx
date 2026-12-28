@@ -4,7 +4,7 @@
 // offered only under the lock; the people section is withheld without name.read; the reports name what is withheld.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
@@ -86,6 +86,9 @@ let record: Vehicle = base;
 let reports: unknown = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
 let statusEntries: unknown[] = [];
 let failReads = false;
+/** How many times the status history was read, and the reports. */
+let statusReads = 0;
+let reportReads = 0;
 
 const saveVehicle = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
@@ -97,6 +100,14 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => undefined,
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+// The files card is the shared section's, tested on its own (components/AttachmentsSection.test.tsx).
+vi.mock('../../components/AttachmentsSection', () => ({
+  AttachmentsSection: ({ owner }: { owner: { route: string; id: string; isEditing: boolean } }) => (
+    <p>
+      Files of {owner.route} {owner.id}, {owner.isEditing ? 'changeable' : 'read only'}
+    </p>
+  ),
+}));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
@@ -146,17 +157,22 @@ vi.mock('./api', async (original) => ({
   }),
   vehicleReportsQuery: (id: string) => ({
     queryKey: ['vehicles', 'detail', id, 'reports'],
-    queryFn: () => Promise.resolve(reports),
+    queryFn: () => {
+      reportReads += 1;
+      return Promise.resolve(reports);
+    },
   }),
   vehicleStatusQuery: (id: string) => ({
     queryKey: ['vehicles', 'detail', id, 'status'],
-    queryFn: () =>
-      Promise.resolve({
+    queryFn: () => {
+      statusReads += 1;
+      return Promise.resolve({
         vehicleId: id,
         recordNumber: 42,
         entries: statusEntries,
         notices: [{ status: 'STOLEN', statusLabel: 'Stolen', agencyName: 'Arlington PD' }],
-      }),
+      });
+    },
   }),
   saveVehicle: (...args: unknown[]) => saveVehicle(...args) as unknown,
 }));
@@ -179,6 +195,8 @@ describe('VehicleScreen', () => {
     reports = { involvements: [], propertyInvolvements: [], withheldReportTypes: [] };
     statusEntries = [];
     failReads = false;
+    statusReads = 0;
+    reportReads = 0;
     user.permissions = [
       'vehicle.read',
       'vehicle.write',
@@ -192,10 +210,80 @@ describe('VehicleScreen', () => {
 
   it('shows the vehicle, its plate, and another agency’s status notice, and passes axe', async () => {
     const { container } = show();
-    expect(await screen.findByRole('heading', { level: 1, name: '2003 Honda Accord' })).toBeInTheDocument();
-    expect(screen.getByText('ABC1234 (Texas)')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /2003 Honda Accord$/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'ABC1234 (Texas)' })).toBeInTheDocument();
     expect(await screen.findByText(/Stolen, Arlington PD/)).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says who, what and when in its header, asking for the status and the reports once, with a stolen notice above it (roadmap 4.13)', async () => {
+    record = { ...base, statusNotices: [{ status: 'STOLEN', statusLabel: 'Stolen', agencyName: 'Plano PD' }] };
+    statusEntries = [
+      {
+        id: 's',
+        statusId: 't',
+        statusLabel: 'Impounded',
+        effectiveDate: '2026-11-20T00:00:00',
+        recordedAtUtc: '2026-11-20T12:00:00',
+        isRemoved: false,
+      },
+    ];
+    reports = {
+      involvements: [],
+      propertyInvolvements: [],
+      withheldReportTypes: [],
+      lastReport: {
+        reportType: 'Arrest',
+        reportId: 'o',
+        recordNumber: 200,
+        reportNumber: 'AR-200',
+        date: '2026-12-02',
+        isVoided: false,
+      },
+    };
+    const { container } = show();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Vehicle No. 42 2003 Honda Accord' }),
+    ).toBeInTheDocument();
+    const cells = container.querySelector('[data-record-summary]') as HTMLElement;
+    expect(await within(cells).findByText('Impounded, Nov 20, 2026')).toBeInTheDocument();
+    expect(within(cells).getByText('Last on a report you can open: Arrest AR-200, Dec 2, 2026')).toBeInTheDocument();
+    expect(within(cells).getByText('ABC1234 (Texas)')).toBeInTheDocument();
+    expect(within(cells).getByText('No owner listed')).toBeInTheDocument();
+    expect(cells).not.toHaveTextContent(/stolen/i);
+    const notice = screen.getByText(/^Stolen, Plano PD\. Contact that agency before you act on it/);
+    expect(notice.compareDocumentPosition(cells) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(statusReads).toBe(1);
+    expect(reportReads).toBe(1);
+  });
+
+  it('says in its header that a role cannot read names, not that there is no owner', async () => {
+    record = { ...base, personLinks: null } as Vehicle;
+    const { container } = show();
+    await screen.findByRole('heading', { level: 1 });
+    expect(container.querySelector('[data-record-summary]')).toHaveTextContent('Your role cannot read names');
+  });
+
+  it('shows the files outside Modify too, unchangeable while another user holds the lock, and not without records.read (1.8 PR 6b)', async () => {
+    record = base;
+    show();
+    const files = await screen.findByRole('region', { name: 'Attachments' });
+    expect(files).toHaveTextContent(`Files of vehicles ${base.id}, changeable`);
+    cleanup();
+    record = { ...base, isLocked: true, lockedByUserId: 'someone-else' } as Vehicle;
+    show();
+    expect(await screen.findByText(/^Files of vehicles .*, read only$/)).toBeInTheDocument();
+    cleanup();
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'records.read');
+    try {
+      record = base;
+      show();
+      await screen.findByRole('heading', { level: 1 });
+      expect(screen.queryByRole('region', { name: 'Attachments' })).toBeNull();
+    } finally {
+      user.permissions = saved;
+    }
   });
 
   it('offers plates and person links only under the lock', async () => {

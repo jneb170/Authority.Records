@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Picklists.Region;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
@@ -20,7 +22,8 @@ public static class EvidenceDefaults
     public static readonly IReadOnlyList<string> Picklists =
     [
         PicklistTypes.EvidenceCategory, PicklistTypes.EvidencePackaging, PicklistTypes.EvidenceExternalParty,
-        PicklistTypes.EvidenceCheckoutPurpose,
+        PicklistTypes.EvidenceCheckoutPurpose, PicklistTypes.EvidenceDestructionMethod, PicklistTypes.DigitalEvidenceSystem,
+        PicklistTypes.DigitalEvidenceCategory,
     ];
 
     /// <summary>One starter location: its code, name and kind, whether it is temporary, and its parent's code (null: the top).</summary>
@@ -84,12 +87,13 @@ public static class EvidenceDefaults
                 .ToListAsync(cancellationToken))
             .ToHashSet(StringComparer.Ordinal);
         var seeded = new List<string>();
+        var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
         foreach (var type in Picklists.Where(t => !withItems.Contains(t)))
         {
-            var sortOrder = 0;
-            foreach (var (value, label) in PicklistDefaults.For(type))
-                db.PicklistItems.Add(new PicklistItem(jurisdictionId, agencyId, type, value, label, sortOrder++, isSystemDefault: true));
-            seeded.Add(type);
+            // The region's items where it publishes the list (roadmap 3.11, D31), else the defaults.
+            var region = await RegionPicklists.FindAsync(db, jurisdictionId, type, cancellationToken);
+            if (RegionPicklists.Start(db, jurisdictionId, agencyId, type, PicklistDefaults.For(type), state, region) > 0)
+                seeded.Add(type);
         }
         return new EvidenceDefaultsSeeded(locations, seeded);
     }

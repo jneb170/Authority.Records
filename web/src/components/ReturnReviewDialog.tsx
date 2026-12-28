@@ -8,7 +8,7 @@ import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from './Button';
 import { ProblemMessage } from './ProblemMessage';
 import { TextField } from './fields';
-import dialogStyles from './ConfirmDialog.module.css';
+import dialogStyles from './dialog.module.css';
 import { useReportUnsaved } from './useUnsavedGuard';
 
 /** The domain's limit on return comments (ReportReviewRules.MaxCommentsLength). */
@@ -47,6 +47,8 @@ export interface ReturnReviewDialogProps {
   requiredMessage?: string;
   /** The longest text the server takes. Default: the return comments' limit. */
   maxLength?: number;
+  /** What the field starts with: words typed before, when a refusal closed the dialog. Default: empty. */
+  initialText?: string;
   /** The confirm button, and its label while sending. Default: "Return", "Returning…". */
   confirmLabel?: string;
   busyLabel?: string;
@@ -69,10 +71,11 @@ export function ReturnReviewDialog({
   fieldName = 'comments',
   requiredMessage = commentsRequired,
   maxLength = reviewCommentsMax,
+  initialText = '',
   confirmLabel = 'Return',
   busyLabel = 'Returning…',
 }: ReturnReviewDialogProps) {
-  const [comments, setComments] = useState('');
+  const [comments, setComments] = useState(initialText);
   // Open only while shown: what is typed counts as unsaved input (classic B0, D17), with no prompt on leaving.
   useReportUnsaved(true);
   const [error, setError] = useState<string>();

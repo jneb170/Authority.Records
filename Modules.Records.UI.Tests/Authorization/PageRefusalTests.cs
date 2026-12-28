@@ -120,7 +120,7 @@ public sealed class PageRefusalTests
     {
         // Core modules cannot be switched off: whatever an agency switched off, the cause is the role. The name print page's
         // policies (name.read and records.print) are its address's since classic retirement B10.
-        foreach (var policies in new[] { PageRefusal.PoliciesOf(typeof(Pages.Admin.Roles)), Redirect("/names/{NameRecordNumber:long}/print") })
+        foreach (var policies in new[] { PageRefusal.PoliciesOf(typeof(Pages.Admin.Agencies)), Redirect("/names/{NameRecordNumber:long}/print") })
             Assert.Equal(PageRefusalKind.Role,
                 Decide(policies, new HashSet<string>(), ModuleCatalog.Incidents, ModuleCatalog.Citations).Kind);
     }

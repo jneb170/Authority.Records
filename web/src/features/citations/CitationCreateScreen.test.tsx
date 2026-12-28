@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { dateTimeValue, setDateTime } from '../../test/dateTime';
+import { recentForm, recentRecord } from '../../test/recentFields';
 
 const settings = {
   agencyId: 'a',
@@ -29,7 +30,11 @@ let courtRequired = false;
 let fromIncident: unknown;
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  Link: ({ children, search }: { children: ReactNode; search?: object }) => (
+    <a href="/app/x" data-search={JSON.stringify(search)}>
+      {children}
+    </a>
+  ),
   useBlocker: () => ({ status: 'idle' }),
   useNavigate: () => navigate,
 }));
@@ -65,11 +70,13 @@ vi.mock('./api', async (original) => ({
 const { CitationCreateScreen } = await import('./CitationCreateScreen');
 const { courtDraftWarning } = await import('./citationForm');
 
+let recent: ReturnType<typeof recentForm>;
 function mount(incidentId?: string) {
+  recent = recentForm();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <CitationCreateScreen incidentId={incidentId} />
+      {recent.around(<CitationCreateScreen incidentId={incidentId} />)}
     </QueryClientProvider>,
   );
 }
@@ -222,6 +229,11 @@ describe('a new citation', () => {
     mount();
     await create();
     expect(await screen.findByText('We could not tell whether the citation was created')).toBeInTheDocument();
+    // Whatever filter the user's list starts with.
+    expect(screen.getByRole('link', { name: 'Look for it in the citations list' })).toHaveAttribute(
+      'data-search',
+      '{"everything":true}',
+    );
     expect(screen.getByRole('button', { name: /^Create the citation/ })).toBeDisabled();
     expect(posted).toHaveLength(1);
   });
@@ -247,5 +259,43 @@ describe('a new citation', () => {
     mount();
     expect(screen.getByText('Your role cannot create citations.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Create the citation/ })).not.toBeInTheDocument();
+  });
+
+  it('takes the defendant and the location from the Recent panel, with Undo (roadmap 5.1)', async () => {
+    user = { ...user, permissions: [...user.permissions, 'name.read', 'name.write', 'location.read'] };
+    mount();
+    expect([recent.offers('person'), recent.offers('place'), recent.offers('vehicle')]).toEqual([
+      ['Defendant'],
+      ['Location'],
+      [],
+    ]);
+    await userEvent.type(screen.getByRole('combobox', { name: /^Defendant/ }), 'Di');
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    // What was typed in the search goes, as after a choice there.
+    expect(screen.getByRole('combobox', { name: 'Choose another defendant' })).toHaveValue('');
+    // The same person again changes nothing: Undo still takes them off.
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    recent.use(recentRecord('Location', 'loc-1', '100 Main St'), 'Location');
+    await create();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ defendantNameId: 'name2', locationId: 'loc-1' });
+  });
+
+  it('takes the defendant off again with Undo, and then asks for one as before', async () => {
+    user = { ...user, permissions: [...user.permissions, 'name.read', 'name.write'] };
+    mount();
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    recent.use(recentRecord('Name', 'name2', 'Diaz, Marco'), 'Defendant');
+    expect(screen.getAllByText('Diaz, Marco is the defendant.').length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await create();
+    expect((await screen.findAllByText('Choose the defendant.')).length).toBeGreaterThan(0);
+    expect(posted).toHaveLength(0);
+  });
+
+  it('offers no field to a role that cannot search names or places', () => {
+    mount();
+    expect([recent.offers('person'), recent.offers('place')]).toEqual([[], []]);
   });
 });

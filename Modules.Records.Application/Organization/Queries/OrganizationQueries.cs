@@ -28,7 +28,10 @@ public sealed record OrgUnitDto(
 /// <summary>One of the agency's shifts.</summary>
 public sealed record ShiftDto(Guid Id, string Name, TimeOnly StartsAt, TimeOnly EndsAt, bool CrossesMidnight, bool IsActive, long Version);
 
-/// <summary>One dated assignment, with its unit's and shift's names.</summary>
+/// <summary>
+/// One dated assignment, with its unit's and shift's names. <see cref="Version"/> is what ending or cancelling it sends back: that of
+/// all the person's assignments together, so any change of them since this was read is seen.
+/// </summary>
 public sealed record UnitAssignmentDto(
     Guid Id,
     Guid UserId,
@@ -41,13 +44,16 @@ public sealed record UnitAssignmentDto(
     DateOnly StartsOn,
     DateOnly? EndsOn,
     bool IsCancelled,
-    bool IsCurrent);
+    bool IsCurrent,
+    long Version);
 
 /// <summary>
 /// One of the agency's users with the unit of their primary assignment today, if any. <see cref="Email"/> and
 /// <see cref="Roles"/> are given only to a reader who also holds <c>admin.users</c>, as on the Users page: managing the
 /// structure does not need to know who holds which role. <see cref="BadgeNumber"/> is their badge or ID number in the
-/// agency (officers of record, post-MVP item 1), or null.
+/// agency (officers of record, post-MVP item 1), or null. <see cref="UnitEndsOn"/> is the nearest last day, today or later, of any
+/// unit assignment of theirs, one still to start included, and <see cref="RoleEndsOn"/> that of the roles assigned to them (the
+/// owner's ruling of 9 December, 1.3R); null when none ends, and the roles' for a reader without <c>admin.users</c> as well.
 /// </summary>
 public sealed record PersonnelDto(
     Guid UserId,
@@ -57,7 +63,9 @@ public sealed record PersonnelDto(
     IReadOnlyList<string> Roles,
     Guid? PrimaryUnitId,
     string? PrimaryUnitName,
-    string? BadgeNumber = null);
+    string? BadgeNumber = null,
+    DateOnly? UnitEndsOn = null,
+    DateOnly? RoleEndsOn = null);
 
 /// <summary>A member of a unit on a date.</summary>
 public sealed record UnitMemberDto(Guid UserId, string DisplayName, UnitAssignmentDto Assignment);
@@ -125,16 +133,20 @@ public sealed class GetPersonnelHandler(
         var unitNames = await db.OrgUnits.AsNoTracking().Where(u => u.AgencyId == agencyId)
             .ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
 
-        var badges = await db.Personnel.AsNoTracking().Where(p => p.AgencyId == agencyId && p.BadgeNumber != null)
-            .ToDictionaryAsync(p => p.UserId, p => p.BadgeNumber, cancellationToken);
+        var today = organization.TodayIn(agencyId);
+        var records = await db.Personnel.AsNoTracking().Where(p => p.AgencyId == agencyId)
+            .ToDictionaryAsync(p => p.UserId, cancellationToken);
 
         var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
         return people.Select(p =>
         {
             var primary = organization.For(agencyId, p.UserId).PrimaryUnitId;
             var name = OrganizationDtos.ShownName(p, managesUsers);
+            var record = records.GetValueOrDefault(p.UserId);
             return new PersonnelDto(p.UserId, name, managesUsers ? p.Email : null, p.IsActive, managesUsers ? p.Roles : [],
-                primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null, badges.GetValueOrDefault(p.UserId));
+                primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null, record?.BadgeNumber,
+                UnitEndsOn: record?.Assignments.Where(a => !a.IsCancelled && a.EndsOn >= today).Min(a => a.EndsOn),
+                RoleEndsOn: managesUsers ? p.HeldFromToday.Min(h => h.EndsOn) : null);
         }).ToList();
     }
 }
@@ -154,7 +166,7 @@ public sealed class GetUserAssignmentsHandler(IApplicationDbContext db, ITenantP
         var today = organization.TodayIn(agencyId);
         return personnel.Assignments
             .OrderByDescending(a => a.StartsOn).ThenBy(a => a.Kind)
-            .Select(a => OrganizationDtos.ToDto(personnel.UserId, a, names, today))
+            .Select(a => OrganizationDtos.ToDto(personnel, a, names, today))
             .ToList();
     }
 }
@@ -183,9 +195,9 @@ public sealed class GetUnitMembersHandler(
             .ToDictionary(u => u.UserId, u => OrganizationDtos.ShownName(u, managesUsers));
 
         return personnel
-            .SelectMany(p => p.Assignments.Where(a => unitIds.Contains(a.UnitId) && a.IsCurrentOn(on)).Select(a => (p.UserId, a)))
-            .Select(x => new UnitMemberDto(x.UserId, people.GetValueOrDefault(x.UserId) ?? "Unknown user",
-                OrganizationDtos.ToDto(x.UserId, x.a, names, organization.TodayIn(agencyId))))
+            .SelectMany(p => p.Assignments.Where(a => unitIds.Contains(a.UnitId) && a.IsCurrentOn(on)).Select(a => (Person: p, a)))
+            .Select(x => new UnitMemberDto(x.Person.UserId, people.GetValueOrDefault(x.Person.UserId) ?? "Unknown user",
+                OrganizationDtos.ToDto(x.Person, x.a, names, organization.TodayIn(agencyId))))
             .OrderByDescending(m => m.Assignment.Position).ThenBy(m => m.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -238,7 +250,7 @@ internal static class OrganizationDtos
     }
 
     public static UnitAssignmentDto ToDto(
-        Guid userId, UnitAssignment a, (IReadOnlyDictionary<Guid, string> Units, IReadOnlyDictionary<Guid, string> Shifts) names, DateOnly today)
-        => new(a.Id, userId, a.UnitId, names.Units.GetValueOrDefault(a.UnitId) ?? "Unknown unit", a.Position, a.Kind,
-            a.ShiftId, a.ShiftId is { } s ? names.Shifts.GetValueOrDefault(s) : null, a.StartsOn, a.EndsOn, a.IsCancelled, a.IsCurrentOn(today));
+        Personnel person, UnitAssignment a, (IReadOnlyDictionary<Guid, string> Units, IReadOnlyDictionary<Guid, string> Shifts) names, DateOnly today)
+        => new(a.Id, person.UserId, a.UnitId, names.Units.GetValueOrDefault(a.UnitId) ?? "Unknown unit", a.Position, a.Kind,
+            a.ShiftId, a.ShiftId is { } s ? names.Shifts.GetValueOrDefault(s) : null, a.StartsOn, a.EndsOn, a.IsCancelled, a.IsCurrentOn(today), person.Version);
 }

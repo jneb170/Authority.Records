@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.ValueObjects;
 using Modules.Records.Application.Charges;
@@ -18,6 +19,7 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ICurrentUserContext _currentUser;
     private readonly Application.Officers.OfficersOfRecordWriter? _officers;
+    private readonly TimeProvider _time;
 
     public SaveIncidentPageHandler(
         IApplicationDbContext dbContext,
@@ -25,9 +27,11 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
         IModificationContext modificationContext,
         ICurrentUserContext currentUser,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
-        Application.Officers.OfficersOfRecordWriter? officers = null)
+        Application.Officers.OfficersOfRecordWriter? officers = null,
+        TimeProvider? time = null)
     {
         _officers = officers;
+        _time = time ?? TimeProvider.System;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
@@ -56,6 +60,12 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
                 _dbContext, _currentUser, [incident.Id], incident.Description, request.Details.Description,
                 $"{nameof(request.Details)}.{nameof(IncidentDetails.Description)}", cancellationToken) ?? string.Empty,
         };
+
+        // Roadmap 1G.0, D15: a suggestion this save accepts is the user's own running accept, or nothing is changed.
+        var accepting = request.Suggestion is { Undo: false } step
+            ? await SuggestionCompletion.MarkedAsync(_dbContext, step.SuggestionId, userId, cancellationToken)
+            : null;
+        var fieldsBefore = SuggestedFieldsOfReport.Of(incident);
 
         var conductBefore = ConductDates(incident.OccurredOn, incident.OccurredOnOffsetMinutes);
         incident.SetLocation(request.LocationId, _modificationContext);
@@ -134,6 +144,12 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
         // The charges are saved with the incident, in their own table: changing them is a change to the incident.
         if (chargesChanged)
             incident.MarkContentChanged();
+
+        // The suggestion's answer and the source of what it wrote are kept with the change, or neither is.
+        if (accepting is not null)
+            SuggestionCompletion.Accept(_dbContext, accepting, incident, fieldsBefore.ChangesTo(SuggestedFieldsOfReport.Of(incident)), userId, _time.GetUtcNow().UtcDateTime);
+        else if (request.Suggestion is { Undo: true } undo)
+            await SuggestionCompletion.UndoAsync(_dbContext, undo.SuggestionId, incident, userId, _time.GetUtcNow().UtcDateTime, cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

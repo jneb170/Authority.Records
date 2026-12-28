@@ -64,6 +64,7 @@ export function PublicOutputsScreen() {
     {
       id: 'output',
       header: 'Output',
+      width: 8,
       isRowHeader: true,
       phone: 'title',
       cell: (p) => <span className={styles.recordLink}>{outputName(p, tables.data)}</span>,
@@ -71,16 +72,18 @@ export function PublicOutputsScreen() {
     {
       id: 'prepared',
       header: 'Prepared',
+      width: 7,
       cell: (p) => `${at(p.preparedAtUtc)} by ${p.preparedByYou ? 'you' : (p.preparedBy ?? 'a former user')}`,
     },
     {
       id: 'entries',
       header: 'Entries',
+      width: 6,
       align: 'end',
       cell: (p) =>
         `${p.entries.toLocaleString()} ${p.kind === mediaBlotter ? 'printed' : p.entries === 1 ? 'figure' : 'figures'}`,
     },
-    { id: 'issue', header: 'Issue', phone: 'badge', cell: (p) => issueState(p) },
+    { id: 'issue', header: 'Issue', width: 6, phone: 'badge', cell: (p) => issueState(p) },
   ];
 
   const byId = new Map((issued.data ?? []).map((i) => [i.id, i]));
@@ -88,20 +91,23 @@ export function PublicOutputsScreen() {
     {
       id: 'number',
       header: 'Output number',
+      width: 8,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => <span className={styles.recordLink}>{i.outputNumber}</span>,
     },
-    { id: 'output', header: 'Output', cell: (i) => outputName(i, tables.data) },
+    { id: 'output', header: 'Output', width: 8, cell: (i) => outputName(i, tables.data) },
     {
       id: 'issued',
       header: 'Issued',
+      width: 7,
       cell: (i) => `${at(i.issuedAtUtc)} by ${i.issuedBy ?? 'a former user'}`,
     },
-    { id: 'preparedBy', header: 'Prepared by', cell: (i) => i.preparedBy ?? 'A former user' },
+    { id: 'preparedBy', header: 'Prepared by', width: 8, cell: (i) => i.preparedBy ?? 'A former user' },
     {
       id: 'replaces',
       header: 'Replaces',
+      width: 7,
       cell: (i) => {
         if (!i.replacesId) return '—';
         const earlier = byId.get(i.replacesId);
@@ -113,11 +119,13 @@ export function PublicOutputsScreen() {
     {
       id: 'sha',
       header: 'SHA-256',
+      width: 7,
       cell: (i) => <code className={own.hash}>{i.sha256}</code>,
     },
     {
       id: 'actions',
       header: 'File and correction',
+      width: 11,
       cell: (i) => (
         <div className={own.rowActions}>
           <DownloadPdfButton

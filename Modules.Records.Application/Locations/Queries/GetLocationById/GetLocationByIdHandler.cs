@@ -11,11 +11,13 @@ public sealed class GetLocationByIdHandler : IRequestHandler<GetLocationByIdQuer
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetLocationByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetLocationByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<LocationDto?> Handle(GetLocationByIdQuery request, CancellationToken cancellationToken)
@@ -27,8 +29,10 @@ public sealed class GetLocationByIdHandler : IRequestHandler<GetLocationByIdQuer
                 l.JurisdictionId == _tenantProvider.GetJurisdictionId(),
                 cancellationToken);
 
-        return rm is null
-            ? null
-            : (await LocationAddressFormatter.ToDtosAsync(_dbContext, rm.JurisdictionId, [rm], cancellationToken))[0];
+        if (rm is null)
+            return null;
+        return (request.AsRecorded
+            ? await LocationAddressFormatter.AsRecordedAsync(_dbContext, rm.JurisdictionId, [rm], cancellationToken)
+            : await LocationAddressFormatter.ToDtosAsync(_dbContext, _currentUser, rm.JurisdictionId, [rm], cancellationToken))[0];
     }
 }

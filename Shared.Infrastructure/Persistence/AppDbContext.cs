@@ -17,6 +17,7 @@ using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
@@ -38,9 +39,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public Guid CurrentTenantId => _tenantProvider.GetJurisdictionId();
 
     /// <summary>
-    /// True when a signed-in user is executing this context's work, so agency-owned aggregates
-    /// are limited to <see cref="CurrentAgencyId"/>. False for background work with no user
-    /// (startup seeding, lock cleanup, the outbox processor), which is jurisdiction-wide.
+    /// True when a signed-in user is executing this context's work, or an outside system with its key
+    /// (<see cref="ITenantProvider.WorksForOneAgency"/>), so agency-owned aggregates are limited to
+    /// <see cref="CurrentAgencyId"/>. False for background work with no user (startup seeding, lock cleanup, the outbox
+    /// processor), which is jurisdiction-wide.
     /// </summary>
     public bool IsAgencyScoped => ResolveAgencyScope().IsScoped;
 
@@ -64,6 +66,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<LocationReadModel> LocationReadModels => Set<LocationReadModel>();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => Set<PropertyItemReadModel>();
     public DbSet<VehicleReadModel> VehicleReadModels => Set<VehicleReadModel>();
+    public DbSet<FieldContactReadModel> FieldContactReadModels => Set<FieldContactReadModel>();
     public DbSet<MugshotReadModel> MugshotReadModels => Set<MugshotReadModel>();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => Set<MugshotLinkReadModel>();
     public DbSet<NarrativeReadModel> NarrativeReadModels => Set<NarrativeReadModel>();
@@ -89,6 +92,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ViolationFact> ViolationFacts => Set<ViolationFact>();
     public DbSet<ClearanceFact> ClearanceFacts => Set<ClearanceFact>();
     public DbSet<CaseFact> CaseFacts => Set<CaseFact>();
+    public DbSet<ReportFactArea> ReportFactAreas => Set<ReportFactArea>();
     public DbSet<ReportFactsQueueEntry> ReportFactsQueue => Set<ReportFactsQueueEntry>();
     public DbSet<ReportFactsState> ReportFactsStates => Set<ReportFactsState>();
 
@@ -107,6 +111,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Charge> Charges => Set<Charge>();
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
+    public DbSet<LocationPlaceName> LocationPlaceNames => Set<LocationPlaceName>();
+    public DbSet<PremiseNote> PremiseNotes => Set<PremiseNote>();
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
@@ -115,6 +121,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CitationVehicleLink> CitationVehicleLinks => Set<CitationVehicleLink>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Warrant> Warrants => Set<Warrant>();
+    public DbSet<FieldContact> FieldContacts => Set<FieldContact>();
+    public DbSet<FieldContactHold> FieldContactHolds => Set<FieldContactHold>();
+    public DbSet<FieldContactDisposal> FieldContactDisposals => Set<FieldContactDisposal>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
@@ -123,6 +132,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<IncidentArrestLink> IncidentArrestLinks => Set<IncidentArrestLink>();
     public DbSet<IncidentCitationLink> IncidentCitationLinks => Set<IncidentCitationLink>();
     public DbSet<ArrestChargeLink> ArrestChargeLinks => Set<ArrestChargeLink>();
+    public DbSet<ArrestTracking> ArrestTrackings => Set<ArrestTracking>();
+    public DbSet<ArrestCustody> ArrestCustodies => Set<ArrestCustody>();
+    public DbSet<IncidentFamilyViolence> IncidentFamilyViolences => Set<IncidentFamilyViolence>();
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
     public DbSet<Case> Cases => Set<Case>();
@@ -133,6 +145,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseFilingPacket> CaseFilingPackets => Set<CaseFilingPacket>();
     public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
     public DbSet<RecordOutput> RecordOutputs => Set<RecordOutput>();
+    public DbSet<RecordOutputSubject> RecordOutputSubjects => Set<RecordOutputSubject>();
     public DbSet<NibrsReportState> NibrsReportStates => Set<NibrsReportState>();
     public DbSet<NibrsSubmission> NibrsSubmissions => Set<NibrsSubmission>();
     public DbSet<NibrsSubmissionStoredFile> NibrsSubmissionFiles => Set<NibrsSubmissionStoredFile>();
@@ -144,12 +157,39 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<SavedReport> SavedReports => Set<SavedReport>();
     public DbSet<NarrativeTemplate> NarrativeTemplates => Set<NarrativeTemplate>();
+    public DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => Set<LayerNarrativeTemplate>();
+    public DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => Set<HiddenNarrativeTemplate>();
+    public DbSet<AddedField> AddedFields => Set<AddedField>();
+    public DbSet<AddedFieldVersion> AddedFieldVersions => Set<AddedFieldVersion>();
+    public DbSet<ChargeSearchEntry> ChargeSearchEntries => Set<ChargeSearchEntry>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.AreaLayer> AreaLayers => Set<Modules.Records.Domain.Entities.Areas.AreaLayer>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.AreaLayerVersion> AreaLayerVersions
+        => Set<Modules.Records.Domain.Entities.Areas.AreaLayerVersion>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.Area> Areas => Set<Modules.Records.Domain.Entities.Areas.Area>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.AreaAddressRange> AreaAddressRanges
+        => Set<Modules.Records.Domain.Entities.Areas.AreaAddressRange>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment> LocationAreaAssignments
+        => Set<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment>();
+    public DbSet<Modules.Records.Application.Geofile.AreaWorkQueueEntry> AreaWorkQueue
+        => Set<Modules.Records.Application.Geofile.AreaWorkQueueEntry>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.ReportAreaStamp> ReportAreaStamps => Set<Modules.Records.Domain.Entities.Areas.ReportAreaStamp>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory> ReportAreaStampHistory
+        => Set<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory>();
+    public DbSet<Modules.Records.Domain.Entities.Areas.AreaStampRun> AreaStampRuns => Set<Modules.Records.Domain.Entities.Areas.AreaStampRun>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent> InterfaceMessageContents => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent>();
     public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
     public DbSet<PreparedPublicOutput> PreparedPublicOutputs => Set<PreparedPublicOutput>();
     public DbSet<IssuedPublicOutput> IssuedPublicOutputs => Set<IssuedPublicOutput>();
     public DbSet<IssuedPublicOutputFile> IssuedPublicOutputFiles => Set<IssuedPublicOutputFile>();
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
     public DbSet<CourtOrder> CourtOrders => Set<CourtOrder>();
+    public DbSet<CourtOrderStoreCount> CourtOrderStoreCounts => Set<CourtOrderStoreCount>();
+    public DbSet<CourtOrderTextReview> CourtOrderTextReviews => Set<CourtOrderTextReview>();
+    public DbSet<CourtOrderCopyLeft> CourtOrderCopiesLeft => Set<CourtOrderCopyLeft>();
+    public DbSet<CourtOrderPendingFile> CourtOrderPendingFiles => Set<CourtOrderPendingFile>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
@@ -161,7 +201,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
+    public DbSet<JurisdictionSetting> JurisdictionSettings => Set<JurisdictionSetting>();
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
+    public DbSet<AgencyRoleSetting> AgencyRoleSettings => Set<AgencyRoleSetting>();
     public DbSet<AgencyModule> AgencyModules => Set<AgencyModule>();
     public DbSet<PermissionConflict> PermissionConflicts => Set<PermissionConflict>();
     public DbSet<OrgUnit> OrgUnits => Set<OrgUnit>();
@@ -171,11 +213,35 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceItem>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventory> EvidenceInventories
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference> DigitalEvidenceReferences
+        => Set<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHold> EvidenceHolds
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceHold>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease> EvidenceHoldReleases
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest> EvidenceDispositionRequests
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem> EvidenceDispositionItems
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff> EvidenceSignOffs
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome> EvidenceDispositionOutcomes
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
+    public DbSet<RecordNumberInUse> RecordNumbersInUse => Set<RecordNumberInUse>();
+    // Read only to the application: the save hook below (RecordNumberList) is what writes it.
+    IQueryable<RecordNumberInUse> IApplicationDbContext.RecordNumbersInUse => RecordNumbersInUse;
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
+    public DbSet<IncidentRecordsCheck> IncidentRecordsChecks => Set<IncidentRecordsCheck>();
     public DbSet<OfficerOfRecord> OfficersOfRecord => Set<OfficerOfRecord>();
     public DbSet<ArrestContributor> ArrestContributors => Set<ArrestContributor>();
 
@@ -183,8 +249,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public IQueryable<UserRecordChange> UserRecordChanges => Set<UserRecordChange>();
 
     public DbSet<PinnedRecord> PinnedRecords => Set<PinnedRecord>();
+    public DbSet<RecentRecord> RecentRecords => Set<RecentRecord>();
+    public DbSet<WorkNotice> WorkNotices => Set<WorkNotice>();
 
-    public DbSet<UserHotkeyOverride> UserHotkeyOverrides => Set<UserHotkeyOverride>();
+    public DbSet<UserSetting> UserSettings => Set<UserSetting>();
 
     // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
     // anywhere in a query to the whole query, so a command's tracked record would stop being saved.
@@ -209,17 +277,35 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public IQueryable<JuvenileOnlyNameRecord> JuvenileOnlyNameRecords => Set<JuvenileOnlyNameRecord>();
 
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
+    public DbSet<JurisdictionPicklist> JurisdictionPicklists => Set<JurisdictionPicklist>();
+    public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => Set<JurisdictionPicklistCopy>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
     public void Detach<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Detached;
 
     /// <inheritdoc />
-    public void CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class
-        => Entry(target).CurrentValues.SetValues(source);
+    public bool CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class
+    {
+        var entry = Entry(target);
+        entry.CurrentValues.SetValues(source);
+        return entry.State == EntityState.Modified;
+    }
 
     /// <inheritdoc />
     public void DetachAllTracked() => ChangeTracker.Clear();
+
+    /// <inheritdoc />
+    public async Task SaveReportAreasAsync(
+        IReadOnlyCollection<(string OwnerType, Guid OwnerId)> reports,
+        Func<IReadOnlyCollection<(string OwnerType, Guid OwnerId)>, CancellationToken, Task> stage, CancellationToken cancellationToken)
+    {
+        await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+        await ReportAreaStamping.LockAsync(this, reports.Select(r => r.OwnerId), cancellationToken);
+        await stage(Database.IsNpgsql() ? await ReportRowLock.HoldThoseThereAsync(this, reports, cancellationToken) : reports, cancellationToken);
+        await SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
 
     /// <inheritdoc />
     public void SetCommandTimeout(TimeSpan timeout) => Database.SetCommandTimeout(timeout);
@@ -354,6 +440,109 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     private const string CustodySequenceIndex = "IX_EvidenceCustodyEvents_EvidenceItemId_Sequence";
 
     /// <summary>
+    /// True for two changes to one evidence count saved at once (roadmap 1.11, D19): the second's line takes a sequence number the
+    /// first's has just taken. A conflict to read again and retry, as <see cref="IsCustodySequenceRace"/> is.
+    /// </summary>
+    internal static bool IsInventorySequenceRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == InventorySequenceIndex,
+            Microsoft.Data.Sqlite.SqliteException lite =>
+                lite.Message.Contains("EvidenceInventoryLines.EvidenceInventoryId, EvidenceInventoryLines.Sequence", StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private const string InventorySequenceIndex = "IX_EvidenceInventoryLines_EvidenceInventoryId_Sequence";
+
+    /// <summary>
+    /// True for two people lifting one hold on evidence at once (roadmap 1.11, D11): a hold is lifted once, so the second meets the
+    /// first's row. A conflict to read again, as <see cref="IsCustodySequenceRace"/> is.
+    /// </summary>
+    internal static bool IsHoldLiftRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == HoldLiftIndex,
+            Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains("EvidenceHoldReleases.EvidenceHoldId", StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private const string HoldLiftIndex = "IX_EvidenceHoldReleases_EvidenceHoldId";
+
+    /// <summary>
+    /// True for two people at once on the disposition of evidence (roadmap 1.11, D14): two requests for one item, which is open on one at a
+    /// time, or two changes of one request's terms, each of which is a version of its own. EF writes the new rows before the request's update,
+    /// so the second shows as this collision rather than the stale row version, which catches two sign-offs or decisions at once. A conflict
+    /// to read again, as <see cref="IsCustodySequenceRace"/> is. By the table alone: of the rows saved together,
+    /// <see cref="DbUpdateException.Entries"/> names another on PostgreSQL.
+    /// </summary>
+    internal static bool IsDispositionRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException { TableName: { } table } => DispositionTables.Contains(table),
+            Microsoft.Data.Sqlite.SqliteException lite => DispositionTables.Any(t => lite.Message.Contains($"failed: {t}.", StringComparison.Ordinal)),
+            _ => false,
+        };
+
+    private static readonly string[] DispositionTables =
+        ["EvidenceDispositionItems", "EvidenceDispositionTerms", "EvidenceDispositionOutcomes"];
+
+    /// <summary>
+    /// True for two saves of one arrest's numbers at once (post-MVP item 5, D4): the second's first set of numbers, or a suffix the
+    /// first has just taken, or a suffix for a charge line another save has just taken off the arrest; and for two first saves of its
+    /// custody record. EF writes these rows before the
+    /// arrest's own update, so the second shows as this collision rather than the arrest's stale row version. A conflict to read again,
+    /// as <see cref="IsCustodySequenceRace"/> is; by the table alone, as <see cref="IsDispositionRace"/> is.
+    /// </summary>
+    internal static bool IsArrestTrackingRace(DbUpdateException ex) => ex.InnerException switch
+    {
+        Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation or Npgsql.PostgresErrorCodes.ForeignKeyViolation, TableName: { } table } =>
+            ArrestTrackingTables.Contains(table),
+        Microsoft.Data.Sqlite.SqliteException lite => IsUniqueViolation(lite)
+            && ArrestTrackingTables.Any(t => lite.Message.Contains($"failed: {t}.", StringComparison.Ordinal)),
+        _ => false,
+    };
+
+    private static readonly string[] ArrestTrackingTables = ["ArrestTrackings", "ArrestChargeSuffixes", "ArrestCustodies"];
+
+    /// <summary>
+    /// True for two first saves of one incident's family violence section at once (post-MVP item 7): EF writes the row before the incident's
+    /// own update, so the second shows as this collision rather than the incident's stale row version, as <see cref="IsArrestTrackingRace"/> does.
+    /// </summary>
+    internal static bool IsFamilyViolenceRace(DbUpdateException ex) => IsUniqueViolation(ex.InnerException) && ex.InnerException switch
+    {
+        Npgsql.PostgresException { TableName: { } table } => table == FamilyViolenceTable,
+        Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains($"failed: {FamilyViolenceTable}.", StringComparison.Ordinal),
+        _ => false,
+    };
+
+    private const string FamilyViolenceTable = "IncidentFamilyViolences";
+
+    /// <summary>
+    /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
+    /// the second's history row takes the connection version the first's has just taken. EF writes the history row before the
+    /// connection's update, so this shows as the collision rather than the stale row version; either is a conflict to read
+    /// again and retry, as <see cref="IsCustodySequenceRace"/> is.
+    /// </summary>
+    internal static bool IsInterfaceHistoryRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == InterfaceHistoryIndex,
+            Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains(
+                "InterfaceConnectionChanges.AgencyId, InterfaceConnectionChanges.ConnectionId, InterfaceConnectionChanges.ConnectionVersion",
+                StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private const string InterfaceHistoryIndex = "IX_InterfaceConnectionChanges_Agency_Connection_Version";
+
+    /// <summary>
     /// True when the unique violation names one of the restriction tables (PostgreSQL gives the table; SQLite names it in its
     /// message), or when the provider does not say which table, as before.
     /// </summary>
@@ -365,7 +554,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _ => true,
     };
 
-    private static bool IsUniqueViolation(Exception? inner) => inner switch
+    internal static bool IsUniqueViolation(Exception? inner) => inner switch
     {
         Npgsql.PostgresException pg => pg.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation,
         // SQLITE_CONSTRAINT_UNIQUE and SQLITE_CONSTRAINT_PRIMARYKEY.
@@ -379,7 +568,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// </summary>
     public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
         .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>(), Set<JuvenileOnlyNameRecord>(),
-            new RecordUnitSources(Set<IncidentReadModel>(), Set<ArrestReadModel>(), Set<CitationReadModel>()));
+            new RecordUnitSources(Set<IncidentReadModel>(), Set<ArrestReadModel>(), Set<CitationReadModel>(),
+                Set<FieldContactReadModel>()),
+            new FieldContactKeepingSources(Set<FieldContactHold>(), Set<FieldContactLiveLink>()));
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
     //
@@ -410,6 +601,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>The scope at which the user reads citations.</summary>
     public int VisibilityCitationScope => ReadScope(RestrictableRecordTypes.Citation);
+
+    /// <summary>The scope at which the user reads field contacts (roadmap 1.17, D18).</summary>
+    public int VisibilityFieldContactScope => ReadScope(RestrictableRecordTypes.FieldContact);
 
     /// <summary>The scope at which the user reads cases.</summary>
     public int VisibilityCaseScope => ReadScope(RecordAccess.CaseRecordType);
@@ -442,6 +636,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The restriction bits the current user does not qualify for.</summary>
     public int VisibilityUnqualified => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().UnqualifiedRestrictions;
 
+    /// <summary>The mark that hides a record from the user whatever their part in it (<see cref="RecordAccess.HiddenWhateverTheirPart"/>); 0 for none.</summary>
+    public int VisibilityHeld => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().HiddenWhateverTheirPart;
+
+    /// <summary>Of <see cref="VisibilityHeld"/>, the one mark that hides a case or a name by itself: held for a court order (roadmap 1.20, D29).</summary>
+    public int VisibilityHeldForOrder => VisibilityHeld & (int)RecordRestrictions.HeldForCourtOrder;
+
     /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
     public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
 
@@ -458,25 +658,48 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     // ---- The Visibility filter on names (roadmap 1.3, D15), read by EF Core on each query of the name index ----
     //
-    // A name that is only a juvenile subject is hidden from a user who does not qualify for Juvenile, unless they can see
-    // one of its records. As above, none of these asks for the user in system mode.
+    // A name every live record of which is closed to somebody (roadmap 1.20 widened it from a juvenile subject's: 3.3 D18) is
+    // hidden from a user to whom they are, unless they can see one of its records. As above, none of these asks for the user in
+    // system mode.
 
-    /// <summary>True in system mode, or for a user who qualifies for Juvenile: the name filter then lets every row through.</summary>
-    public bool NameVisibilityOff => SystemAccess.IsActive || _recordAccess is null || VisibilityAccess().QualifiesForJuvenile;
+    /// <summary>True in system mode: the name filter then lets every row through. A user's names are always tested, a custodian's too.</summary>
+    public bool NameVisibilityOff => SystemAccess.IsActive || _recordAccess is null;
+
+    /// <summary>The marks that close a record's names to the user (<see cref="RecordAccess.NameClosingRestrictions"/>).</summary>
+    public int NameVisibilityClosing => NameVisibilityOff ? 0 : VisibilityAccess().NameClosingRestrictions;
 
     /// <summary>The active agency: only its records can show a juvenile-only name to the user.</summary>
     public Guid NameVisibilityAgencyId => NameVisibilityOff ? Guid.Empty : VisibilityAccess().AgencyId;
 
     /// <summary>The record types the user can read, of which a juvenile-only name's record must be one.</summary>
-    public List<string> NameVisibilityTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().ReadableReportTypes];
+    public List<string> NameVisibilityTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().ReadableRestrictableTypes];
 
     /// <summary>The record types whose deleted records the user may see (D30).</summary>
-    public List<string> NameVisibilityDeletedTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().DeletedReportTypesSeen];
+    public List<string> NameVisibilityDeletedTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().DeletedRestrictableTypesSeen];
 
     /// <summary>The units whose place on a record's access list covers the user, read only when the name filter can use them.</summary>
     public List<Guid> NameVisibilityUnitIds => NameVisibilityOff ? NoUnits : [.. VisibilityAccess().CoveringUnitIds];
 
     private static readonly List<string> NoTypes = [];
+
+    // Which of the agency's field contacts are expired (roadmap 1.17, D19), so that they open no name: the cut-offs of WhereNotExpired.
+
+    /// <summary>False in system mode, and where nobody in particular reads: no contact is then past its period.</summary>
+    public bool NameVisibilityContactsExpire => ContactCutoffs != FieldContactCutoffs.Never;
+
+    /// <summary>A contact made from this instant on is within the period every contact has.</summary>
+    public DateTime NameVisibilityContactsFrom => ContactCutoffs.BeforeUtc;
+
+    /// <summary>The same for a juvenile's contact.</summary>
+    public DateTime NameVisibilityJuvenileContactsFrom => ContactCutoffs.JuvenileBeforeUtc;
+
+    /// <summary>Today on the agency's calendar, by which a hold stands or is over.</summary>
+    public DateOnly NameVisibilityToday => ContactCutoffs.Today;
+
+    /// <summary>The user is shown expired contacts, in the retention queue (<see cref="RecordAccess.ManagesFieldContactRetention"/>), and so who is on them.</summary>
+    public bool NameVisibilityExpiredContacts => !NameVisibilityOff && VisibilityAccess().ManagesFieldContactRetention;
+
+    private FieldContactCutoffs ContactCutoffs => NameVisibilityOff ? FieldContactCutoffs.Never : VisibilityAccess().FieldContactCutoffs;
 
     /// <summary>
     /// The current user's access, or, when it cannot be read (no user in scope, outside system mode), one that qualifies
@@ -544,6 +767,20 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     internal Task<int> SaveStampsAsync(CancellationToken cancellationToken) => WriteAsync(cancellationToken);
 
     /// <summary>
+    /// Saves field contacts a disposal has emptied (roadmap 1.17, D20), each with its concurrency token moved and checked, and nothing else a
+    /// save does: a notice, a change row or a stamp of theirs would write about them again what is being removed. Only
+    /// <c>FieldContactRemoval</c> calls it, in its transaction.
+    /// </summary>
+    internal Task<int> SaveDisposedAsync(CancellationToken cancellationToken)
+    {
+        if (ChangeTracker.Entries().FirstOrDefault(e => e.State is not EntityState.Unchanged && !e.Metadata.IsOwned()
+                && e.Entity is not FieldContact { DisposedAtUtc: not null }) is { } other)
+            throw new InvalidOperationException($"A disposal's save holds contacts that are disposed of, and nothing else; found a {other.Metadata.ClrType.Name}.");
+        UpdateRowVersions();
+        return WriteAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// EF Core's own save, with none of this context's steps: the write <see cref="SaveChangesAsync(CancellationToken)"/> ends in,
     /// and the stamps' save. It calls the base class's overload that takes <c>acceptAllChangesOnSuccess</c> directly, because
     /// <see cref="DbContext.SaveChangesAsync(CancellationToken)"/> reaches it through the override below, which refuses.
@@ -607,6 +844,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // Roadmap 1.11 (D6): the chain of custody is append-only and an evidence item is never deleted, in every save, with no
         // exemption, before anything else so a refused save writes nothing.
         var addedCustodyEvents = EvidenceAppendOnlyGuard.Apply(ChangeTracker);
+        // Roadmap 1G.0 (D24): no interface engine worker saves an incident, arrest, citation or case, or a part of a report.
+        InterfaceEngineSaveGuard.Apply(ChangeTracker);
 
         // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
         // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
@@ -618,12 +857,21 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         await ArrestReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
 
         var contentChanges = UpdateContentVersions();
+        // Roadmap 1.11 (D9, D11): a save that starts a hold on evidence moves the token of every active item it reaches, so a
+        // disposition completing at the same moment fails and checks its holds again. Before the row versions are written.
+        var heldItems = await EvidenceHoldTokens.ApplyAsync(this, cancellationToken);
+        // D14: and the open disposition request each is on is told, as it is of an item whose class changes.
+        await EvidenceDispositionMarks.ApplyAsync(this, heldItems, cancellationToken);
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
+        // Roadmap 3.10: the list of numbers in use, by which the database refuses a second use of an incident's, an arrest's or a citation's.
+        await RecordNumberList.ApplyAsync(this, cancellationToken);
         // Roadmap 1.3, PR 4c: a record created with a unit whose records are Sensitive or Internal from their creation
         // carries it from this save, through the ledger, with the unit on its access list (stamped below with the rest).
         await UnitDefaultRestrictions.ApplyAsync(this, TryGetCurrentUserId(), cancellationToken);
+        // Roadmap 1.12 (D19): the reports this save creates or moves, which are given their areas once they are written (below).
+        var reportsToStamp = await ReportAreaStamping.CollectAsync(this, TryGetCurrentTenantId(), cancellationToken);
         // Roadmap 2.2: note the records this save changes as the saving user's, for their "My recent work"; a new row is
         // written in this save, and the rest once it has succeeded (below).
         var notedChanges = await UserRecordChangeRecorder.NoteAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
@@ -724,12 +972,15 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // committed visible when it should be restricted. A save that touches none of their inputs needs no transaction
         // of its own; one inside the caller's transaction joins it.
         var restrictionsTouched = RecordRestrictionStamper.Collect(this, TryGetCurrentUserId() is not null);
-        var ownTransaction = restrictionsTouched.Any && Database.CurrentTransaction is null
+        // Roadmap 1.20 (D31): what is added about evidence holds the report it names, in the same transaction.
+        var evidenceReports = EvidenceReportLock.Collect(this);
+        var ownTransaction = (restrictionsTouched.Any || evidenceReports.Count > 0 || reportsToStamp.Count > 0) && Database.CurrentTransaction is null
             ? await Database.BeginTransactionAsync(cancellationToken)
             : null;
         int result;
         try
         {
+            await ReportRowLock.HoldAsync(this, evidenceReports, cancellationToken);
             result = await WriteAsync(cancellationToken);
             // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
             // restrictions and the commit complete it.
@@ -739,13 +990,46 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 await RecordRestrictionStamper.ApplyAsync(
                     this, restrictionsTouched, savingUserId, SavingUsersAccess(savingUserId), WriteAsync, CancellationToken.None);
             }
+            if (reportsToStamp.Count > 0)
+                await ReportAreaStamping.ApplyAsync(this, reportsToStamp, WriteAsync, CancellationToken.None);
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (RecordNumberList.RefusalOf(this, ex) is { } taken)
+        {
+            // Not a race to retry: another record has the number, and somebody has to choose another.
+            throw taken;
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsCustodySequenceRace(ex))
         {
             throw new DbUpdateConcurrencyException(
                 "Someone else recorded an act on this evidence item at the same moment. Read it again and retry.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInventorySequenceRace(ex))
+        {
+            throw new DbUpdateConcurrencyException(
+                "Someone else scanned or closed this count at the same moment. Read it again and retry.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsHoldLiftRace(ex))
+        {
+            throw new DbUpdateConcurrencyException("Someone else lifted this hold at the same moment. Read it again.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsDispositionRace(ex))
+        {
+            throw new DbUpdateConcurrencyException("Someone else acted on the disposition of one of these items at the same moment. Read it again.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsArrestTrackingRace(ex))
+        {
+            throw new DbUpdateConcurrencyException("Someone else changed this arrest's numbers, charges or custody record at the same moment. Read them again and retry.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsFamilyViolenceRace(ex))
+        {
+            throw new DbUpdateConcurrencyException("Someone else saved this incident's family violence section at the same moment. Read it again and retry.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
+        {
+            throw new DbUpdateConcurrencyException(
+                "Someone else changed this interface connection at the same moment. Read it again and retry.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsRestrictionRace(ex))
         {
@@ -763,8 +1047,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         if (notedChanges is not null)
             await CompleteNotedChangesAsync(notedChanges);
 
-        // A successful command that recorded its change needs no second, access row (D5).
-        if (changeRowsAdded)
+        // A successful command that recorded its change needs no second, access row (D5). Inside the caller's transaction
+        // nothing is committed yet: the caller marks it once it is (carrying out a court order, roadmap 1.20 PR 4b), so that
+        // the row of a request whose transaction was rolled back does not say that its change was saved.
+        if (changeRowsAdded && Database.CurrentTransaction is null)
             AuditScope.Current?.MarkChangeRowsWritten();
 
         // Clear events only after successful save
@@ -806,8 +1092,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>
     /// Moves the saving user's rows forward and prunes them (roadmap 2.2, <see cref="UserRecordChangeRecorder.CompleteAsync"/>)
     /// once the save has succeeded, so a save that failed changes none of them. The caller's token no longer stops it, as
-    /// for the dispatch below. Outside a transaction of the caller's (no command opens one), a failure is logged and the
-    /// committed change still returns: the rows are a convenience, and the user's next change puts them right.
+    /// for the dispatch below. Outside a transaction of the caller's (only carrying out a court order opens one), a failure
+    /// is logged and the committed change still returns: the rows are a convenience, and the user's next change puts them
+    /// right.
     /// </summary>
     private async Task CompleteNotedChangesAsync(UserRecordChangeRecorder.Noted noted)
     {
@@ -1062,7 +1349,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
         // Not cached until a user is known: a context created before sign-in state is
         // available must not stay unscoped for the rest of its life.
-        if (TryGetCurrentUserId() is null)
+        if (TryGetCurrentUserId() is null && !_tenantProvider.WorksForOneAgency)
             return (false, Guid.Empty);
 
         Guid agencyId;
@@ -1144,8 +1431,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// For the tests only (SQLite, roadmap 1.6D decision D2). SQLite has no identity column outside a key, so
     /// RecordNumber (an identity column on PostgreSQL) is assigned here for newly added aggregates. Mirrors the
     /// PostgreSQL start values in the entity configurations (10000 for most aggregates, 20000 for Location, 30000 for
-    /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant) and increments
-    /// by one, keeping the short, sequential, URL-friendly numbers users expect. No-op on PostgreSQL.
+    /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant, 70000 for
+    /// FieldContact, 80000 for EvidenceInventory, 90000 for EvidenceDispositionRequest) and increments by one, keeping the short, sequential, URL-friendly numbers
+    /// users expect. No-op on PostgreSQL.
     /// </summary>
     private void AssignSqliteRecordNumbers()
     {
@@ -1162,6 +1450,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Vehicle>(seed: 50000);
         AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
         AssignSqliteRecordNumbers<Warrant>(seed: 60000);
+        AssignSqliteRecordNumbers<FieldContact>(seed: 70000);
+        AssignSqliteRecordNumbers<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>(seed: 80000);
+        AssignSqliteRecordNumbers<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest>(seed: 90000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -1204,13 +1495,16 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <para>Returns a notice for each record of a type whose read model carries the version its content was copied
     /// with (<see cref="ContentChangedNotice"/>) that this save gives a new version, whoever moved it: this method, or
     /// a handler's own <c>MarkContentChanged</c>. The record's projection writes its row again on it, so the row never
-    /// keeps an older version than its record (which would refuse every save made from it).</para>
+    /// keeps an older version than its record (which would refuse every save made from it). And one for a mark a person put on an
+    /// arrest or lifted (roadmap 1G.0 PR 12b), which moves no version.</para>
     /// </summary>
     private List<(IDomainEvent Event, Guid JurisdictionId)> UpdateContentVersions()
     {
         var notices = new List<(IDomainEvent Event, Guid JurisdictionId)>();
         foreach (var entry in ChangeTracker.Entries())
         {
+            if (entry.Entity is RecordRestriction { RecordType: RestrictableRecordTypes.Arrest } mark && entry.State is EntityState.Added or EntityState.Modified)
+                notices.Add((new RecordRestrictionChangedDomainEvent(mark.RecordId, mark.RecordType), mark.JurisdictionId));
             if (entry.Entity is not IContentVersioned record || entry.Metadata.IsOwned())
                 continue;
 
@@ -1235,7 +1529,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// The notice for a record whose read model carries its content version: names, incidents, arrests, citations,
-    /// locations and narratives. Null for every other versioned record, whose answers take the version from the
+    /// locations, narratives and field contacts. Null for every other versioned record, whose answers take the version from the
     /// record itself (<c>RecordVersionBehavior</c>).
     /// </summary>
     private static (IDomainEvent Event, Guid JurisdictionId)? ContentChangedNotice(object record) => record switch
@@ -1246,6 +1540,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         Citation citation => (new RecordContentChangedDomainEvent<Citation>(citation.Id), citation.JurisdictionId),
         Location location => (new RecordContentChangedDomainEvent<Location>(location.Id), location.JurisdictionId),
         Narrative narrative => (new RecordContentChangedDomainEvent<Narrative>(narrative.Id), narrative.JurisdictionId),
+        // One being disposed of has no row to write again (roadmap 1.17, D20).
+        FieldContact { DisposedAtUtc: null } contact => (new RecordContentChangedDomainEvent<FieldContact>(contact.Id), contact.JurisdictionId),
         _ => null,
     };
 
@@ -1326,6 +1622,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Vehicle>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Warrant>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<FieldContact>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionRequest>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // The tests have always built this unique index without its filter, so at most one Incident per
         // (Jurisdiction, Agency) may have a blank IncidentNum there. PostgreSQL keeps the filter
@@ -1421,17 +1720,17 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
             builder.HasIndex(x => x.JurisdictionId)
                    .IsUnique();
-
-            builder.Property(x => x.MustCloseAllArrests)
-                   .IsRequired();
-
-            builder.Property(x => x.MustCloseAllCitations)
-                   .IsRequired();
         });
 
         // AgencySequenceCounter is not an AggregateRoot so the global filter doesn't apply; add tenant filter manually
         modelBuilder.Entity<AgencySequenceCounter>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // The list of numbers in use (roadmap 3.10): not an AggregateRoot, so its two filters by hand, named as theirs are.
+        modelBuilder.Entity<RecordNumberInUse>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, n => n.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<RecordNumberInUse>()
+            .HasQueryFilter(QueryFilterNames.Agency, n => !IsAgencyScoped || n.AgencyId == CurrentAgencyId);
 
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
@@ -1459,12 +1758,80 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<NibrsSubmissionResult>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
+        // A field contact's holds (roadmap 1.17, D19): rows of their own beside the contact and not AggregateRoots, the same.
+        modelBuilder.Entity<FieldContactHold>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<FieldContactHold>()
+            .HasQueryFilter(QueryFilterNames.Agency, h => !IsAgencyScoped || h.AgencyId == CurrentAgencyId);
+
+        // An outside system's key (roadmap 1G.0, D28): part of its connection and not an AggregateRoot, so the same by hand.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, k => k.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()
+            .HasQueryFilter(QueryFilterNames.Agency, k => !IsAgencyScoped || k.AgencyId == CurrentAgencyId);
+        // A mapping's sample (D32), the same: it holds a real item of the agency's, encrypted.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceMappingSample>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceMappingSample>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        // The ledger of what left and what was held back (D33), the same: rows of a connection's, not an AggregateRoot.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerEntry>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceLedgerEntry>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        // Whether a connection's other system answers, and what it was sent (D27, D32), the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionHealth>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionHealth>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceSentContent>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceSentContent>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        // The secret a connection signs what it sends with (D30), the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceSigningSecret>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceSigningSecret>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+
         // An evidence item's chain of custody (roadmap 1.11, D6): not an AggregateRoot (its rows are insert-only and move with
         // the item), so the jurisdiction and agency filters by hand. Another agency never sees an item or its chain (D24).
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+        // The lines of a count (D19): insert-only rows of an agency-owned aggregate, the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>()
+            .HasQueryFilter(QueryFilterNames.Agency, l => !IsAgencyScoped || l.AgencyId == CurrentAgencyId);
+        // What is on a disposition request (D14): rows of an agency-owned aggregate, the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTermsVersion>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, t => t.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionTermsVersion>()
+            .HasQueryFilter(QueryFilterNames.Agency, t => !IsAgencyScoped || t.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, i => i.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionItem>()
+            .HasQueryFilter(QueryFilterNames.Agency, i => !IsAgencyScoped || i.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, s => s.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>()
+            .HasQueryFilter(QueryFilterNames.Agency, s => !IsAgencyScoped || s.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, d => d.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>()
+            .HasQueryFilter(QueryFilterNames.Agency, d => !IsAgencyScoped || d.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, o => o.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>()
+            .HasQueryFilter(QueryFilterNames.Agency, o => !IsAgencyScoped || o.AgencyId == CurrentAgencyId);
+
+        // The records a print of several covers (1.11 PR 7a): insert-only rows of an agency-owned aggregate, the same.
+        modelBuilder.Entity<RecordOutputSubject>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, s => s.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<RecordOutputSubject>()
+            .HasQueryFilter(QueryFilterNames.Agency, s => !IsAgencyScoped || s.AgencyId == CurrentAgencyId);
 
         // The agencies queued for the NIBRS re-check after a setting change (roadmap 1.15 PR 5a): the same filters by hand.
         modelBuilder.Entity<Modules.Records.Application.Nibrs.Reports.NibrsRecheckQueueEntry>()
@@ -1483,6 +1850,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<IncidentContributor>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // Records' check of a report (post-MVP item 14): the same filters by hand, as for its contributors.
+        modelBuilder.Entity<IncidentRecordsCheck>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<IncidentRecordsCheck>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // The officers named on a report (post-MVP item 1): the same filters by hand, as for its contributors.
@@ -1510,11 +1883,67 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<PinnedRecord>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
-        // The shortcuts each user set for themselves (roadmap 5.3): the same filters by hand.
-        modelBuilder.Entity<UserHotkeyOverride>()
+        // The records each user opened or used lately (roadmap 5.1): the same.
+        modelBuilder.Entity<RecentRecord>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
-        modelBuilder.Entity<UserHotkeyOverride>()
+        modelBuilder.Entity<RecentRecord>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // What the home page tells each user (roadmap 4.4): the same.
+        modelBuilder.Entity<WorkNotice>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<WorkNotice>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // What each person chose for themselves (roadmap 3.11, D25): theirs in every agency, so the jurisdiction's filter alone.
+        modelBuilder.Entity<UserSetting>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+
+        // The narrative templates of a region, a role or a person, and which of them each hides (roadmap 3.11, D32): a region's
+        // and a person's are no one agency's, so the jurisdiction's filter alone; TemplateLayers asks for the rest.
+        modelBuilder.Entity<LayerNarrativeTemplate>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, t => t.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<HiddenNarrativeTemplate>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+
+        // An agency's shorthand for charges and the charges it moved up (post-MVP item 11): not an AggregateRoot, so by hand.
+        modelBuilder.Entity<ChargeSearchEntry>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, e => e.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ChargeSearchEntry>()
+            .HasQueryFilter(QueryFilterNames.Agency, e => !IsAgencyScoped || e.AgencyId == CurrentAgencyId);
+
+        // The wordings of the fields an agency added (roadmap 4.11): not an AggregateRoot, so the field's own filters by hand.
+        modelBuilder.Entity<AddedFieldVersion>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, v => v.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<AddedFieldVersion>()
+            .HasQueryFilter(QueryFilterNames.Agency, v => !IsAgencyScoped || v.AgencyId == CurrentAgencyId);
+
+        // What a boundary version holds (roadmap 1.12, D14): not AggregateRoots either, so the version's own filters by hand. An
+        // agency's beats are its own, though it shares its locations.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.Area>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, a => a.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.Area>()
+            .HasQueryFilter(QueryFilterNames.Agency, a => !IsAgencyScoped || a.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.AreaAddressRange>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, r => r.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.AreaAddressRange>()
+            .HasQueryFilter(QueryFilterNames.Agency, r => !IsAgencyScoped || r.AgencyId == CurrentAgencyId);
+        // Which of them a location is in (D18): on a row of the agency's own, because the location is every agency's.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, a => a.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.LocationAreaAssignment>()
+            .HasQueryFilter(QueryFilterNames.Agency, a => !IsAgencyScoped || a.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Application.Geofile.AreaWorkQueueEntry>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, q => q.JurisdictionId == CurrentTenantId);
+        // The areas each report is in and what they were before a re-derive (D19, D22). Who may see the report is asked of the report (D20).
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.ReportAreaStamp>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, s => s.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.ReportAreaStamp>()
+            .HasQueryFilter(QueryFilterNames.Agency, s => !IsAgencyScoped || s.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Areas.ReportAreaStampHistory>()
+            .HasQueryFilter(QueryFilterNames.Agency, h => !IsAgencyScoped || h.AgencyId == CurrentAgencyId);
 
         // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency
         // filters by hand, named as theirs are, so a projection switches the agency filter off as it does for the records.
@@ -1527,6 +1956,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         ApplyReportFactFilters<ViolationFact>(modelBuilder);
         ApplyReportFactFilters<ClearanceFact>(modelBuilder);
         ApplyReportFactFilters<CaseFact>(modelBuilder);
+        ApplyReportFactFilters<ReportFactArea>(modelBuilder);
         ApplyReportFactFilters<ReportFactsQueueEntry>(modelBuilder);
         ApplyReportFactFilters<ReportFactsState>(modelBuilder);
 
@@ -1558,7 +1988,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // A vehicle's plates are a child with no aggregate filters; they get the jurisdiction's by hand.
         modelBuilder.Entity<VehiclePlate>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
-        // So do its person links (D5).
+        // So do a location's names (1.12, D6).
+        modelBuilder.Entity<LocationPlaceName>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, n => n.JurisdictionId == CurrentTenantId);
+        // So do a vehicle's person links (D5).
         modelBuilder.Entity<VehiclePersonLink>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
         // The register of vehicle numbers on reports (D13) is not an aggregate either: it gets the jurisdiction and agency

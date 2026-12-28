@@ -1,7 +1,21 @@
 // Fixtures for the evidence screens' tests: an item as the API sends it, its list row, the agency's settings and locations,
 // and the people an act may name. Each test overrides only what it is about.
 import type { AgencySettings } from '../../api/agency';
-import type { CustodyEvent, EvidenceItem, EvidenceListItem, EvidenceLocation, EvidencePerson } from './api';
+import type {
+  Disposition,
+  DispositionItem,
+  DispositionListItem,
+  DispositionTerms,
+  TagOnlyDispositionItem,
+} from './dispositionApi';
+import type {
+  CustodyEvent,
+  EvidenceItem,
+  EvidenceListItem,
+  EvidenceLocation,
+  EvidencePerson,
+  TagOnlyItem,
+} from './api';
 
 export const settings = {
   timeZoneId: 'America/Chicago',
@@ -11,12 +25,14 @@ export const settings = {
   evidenceTagsPrePrinted: false,
   evidenceSeizureBases: ['WeaponOffense', 'EmergencyDetention', 'Other'],
   evidenceRecordsPawnshop: true,
+  evidenceTakesStateTerms: false,
   hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
 } as unknown as AgencySettings;
 
 export const anItem = (over: Partial<EvidenceItem> = {}): EvidenceItem => ({
   id: '11111111-1111-4111-8111-111111111111',
   tagNumber: 'E26-00042',
+  tagOnly: false,
   status: 'InStorage',
   categoryCode: 'GeneralEvidence',
   custodyReason: 'Evidence',
@@ -29,6 +45,8 @@ export const anItem = (over: Partial<EvidenceItem> = {}): EvidenceItem => ({
   weightUnit: null,
   seizureBasis: null,
   isFromPawnshop: null,
+  disposedKind: null,
+  reviewOn: null,
   locationId: 'loc-gen',
   locationPath: 'Main property room / General shelving',
   holderUserId: null,
@@ -85,7 +103,9 @@ export const aListItem = (over: Partial<EvidenceListItem> = {}): EvidenceListIte
   return {
     id: i.id,
     tagNumber: i.tagNumber,
+    tagOnly: false,
     status: i.status,
+    disposedKind: i.disposedKind,
     categoryCode: i.categoryCode,
     custodyReason: i.custodyReason,
     retentionClass: i.retentionClass,
@@ -99,6 +119,7 @@ export const aListItem = (over: Partial<EvidenceListItem> = {}): EvidenceListIte
     ownerType: i.ownerType,
     pendingReceiverUserId: null,
     pendingWitnessUserId: null,
+    pendingMissingEventId: i.pendingMissingEventId,
     propertyDescriptionCode: '13',
     reportItemNumber: i.reportItemNumber,
     submittedAtUtc: i.submittedAtUtc,
@@ -107,6 +128,19 @@ export const aListItem = (over: Partial<EvidenceListItem> = {}): EvidenceListIte
     ...over,
   };
 };
+
+const nullsOf = (whole: object) => Object.fromEntries(Object.keys(whole).map((key) => [key, null]));
+
+/** An item from a report sealed to the user, as the API sends it, on a list too: every field it leaves out is there, and null. */
+export const aTagOnlyItem = (over: Partial<TagOnlyItem> = {}): TagOnlyItem => ({
+  ...nullsOf(anItem()),
+  id: '22222222-2222-4222-8222-222222222222',
+  tagNumber: 'E26-00077',
+  tagOnly: true,
+  locationId: 'loc-gen',
+  locationPath: 'Main property room / General shelving',
+  ...over,
+});
 
 export const anEvent = (over: Partial<CustodyEvent> = {}): CustodyEvent => ({
   id: 'ev-1',
@@ -120,6 +154,15 @@ export const anEvent = (over: Partial<CustodyEvent> = {}): CustodyEvent => ({
   isLateEntry: false,
   correctedByEventId: null,
   correctsEventId: null,
+  attestations: [],
+  recipientName: null,
+  receivedByName: null,
+  identificationSeen: null,
+  recipientNotShown: false,
+  wordsWithheld: false,
+  dispositionRequestId: null,
+  reviewOn: null,
+  destructionMethodCode: null,
   refersToEventId: null,
   from: null,
   to: null,
@@ -181,3 +224,100 @@ export const people: EvidencePerson[] = [
   { userId: 'tech', name: 'Terry Technician', isCustodian: true },
   { userId: 'inv', name: 'Ivy Investigator', isCustodian: false },
 ];
+
+export const aRequestRow = (over: Partial<DispositionListItem> = {}): DispositionListItem => ({
+  id: 'd1',
+  recordNumber: 90001,
+  kind: 'Destroy',
+  status: 'Requested',
+  itemCount: 1,
+  requestedAtUtc: '2026-12-20T15:00:00Z',
+  requestedByUserId: 'tech',
+  requestedByName: 'Terry Technician',
+  ...over,
+});
+
+export const someTerms = (over: Partial<DispositionTerms> = {}): DispositionTerms => ({
+  version: 1,
+  reason: 'No longer needed',
+  partyCode: null,
+  partyReference: null,
+  destructionMethodCode: 'Incineration',
+  reviewOn: null,
+  courtOrderId: null,
+  orderDirectsDisposition: false,
+  orderCourt: null,
+  orderNumber: null,
+  state: null,
+  recipientNameId: null,
+  recipientName: null,
+  recipientNotShown: false,
+  recipientMergedSince: false,
+  orderCondition: null,
+  relinkReason: null,
+  recordedByUserId: 'tech',
+  recordedByName: 'Terry Technician',
+  recordedAtUtc: '2026-12-20T15:00:00Z',
+  ...over,
+});
+
+/** An item on a request that still needs both sign-offs, seen by someone who may take no step on it. */
+export const aRequestItem = (over: Partial<DispositionItem> = {}): DispositionItem => ({
+  itemId: 'item-1',
+  tagNumber: 'E26-00042',
+  tagOnly: false,
+  categoryCode: 'GeneralEvidence',
+  retentionClass: 'General',
+  status: 'InStorage',
+  locationPath: 'Main property room / General shelving',
+  state: 'Open',
+  endedAtUtc: null,
+  endedByName: null,
+  signOffsNeeded: ['CaseOfficer', 'Prosecutor'],
+  blockers: [],
+  mayGoOn: null,
+  prosecutorMustAttest: null,
+  attestationsNeeded: [],
+  isCaseOfficer: false,
+  callerMaySignAsCaseOfficer: false,
+  callerMayRecordProsecutor: false,
+  callerMayDecide: false,
+  callerMayCarryOut: false,
+  signOffs: [],
+  decisions: [],
+  outcome: null,
+  earlierDenials: [],
+  ...over,
+});
+
+/** An item still on a request, from a report sealed to the user, as the API sends it. */
+export const aTagOnlyRequestItem = (over: Partial<TagOnlyDispositionItem> = {}): TagOnlyDispositionItem => ({
+  ...aRequestItem({ signOffsNeeded: [] }),
+  ...{ categoryCode: null, retentionClass: null, status: null },
+  itemId: 'item-77',
+  tagNumber: 'E26-00077',
+  tagOnly: true,
+  ...over,
+});
+
+export const aRequest = (over: Partial<Disposition> = {}): Disposition => ({
+  id: 'd1d1d1d1-1111-4111-8111-111111111111',
+  recordNumber: 90001,
+  kind: 'Destroy',
+  status: 'Requested',
+  termsVersion: 1,
+  terms: someTerms(),
+  earlierTerms: [],
+  requestedByUserId: 'tech',
+  requestedByName: 'Terry Technician',
+  requestedAtUtc: '2026-12-20T15:00:00Z',
+  cancelledAtUtc: null,
+  cancelledByUserId: null,
+  cancelledByName: null,
+  cancelReason: null,
+  wordsWithheld: false,
+  partNotShown: false,
+  needsDestructionWitness: true,
+  items: [aRequestItem()],
+  ...over,
+});

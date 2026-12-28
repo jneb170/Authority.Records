@@ -345,6 +345,32 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         Assert.Null(await LimitAsync());
     }
 
+    [Fact]
+    public async Task Lifting_the_units_category_ends_its_place_so_the_list_does_not_name_a_mark_lifted_before()
+    {
+        var (vice, _) = await UnitsAsync();
+        await SetDefaultAsync(vice, RestrictionCategories.Internal, "Complaints against officers.", Supervisor, InternalAffairs);
+        var incidentId = await IncidentByAsync(Detective);
+        ActAs(Commander, AgencyA);
+        ActWith(InternalAffairs);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Names an informant."));
+        await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Internal, "Not a complaint."));
+
+        // A supervisor who opens Sensitive records, and never knew of the other mark, manages the list as it is now.
+        As(Guid.NewGuid(), RoleNames.Supervisor);
+        var told = (await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId)))!;
+        Assert.Equal(RestrictionCategories.Sensitive, Assert.Single(told.Ledger).Category);
+        Assert.Equal(Commander, Assert.Single(told.Users).UserId);
+        Assert.Empty(told.Units);
+        Assert.DoesNotContain("Internal", System.Text.Json.JsonSerializer.Serialize(told));
+
+        await using var db = CreateDb();
+        var ended = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == incidentId && a.EventType == "RecordAccessListChanged" && a.UserId == Commander).ToListAsync(),
+            a => a.Message.Contains("ended with it"));
+        Assert.Contains($"\"unitsRemoved\":[\"{vice}\"]", ended.Payload);
+    }
+
     /// <summary>Who is assigned where today: a primary unit, which new records are stamped with, and the units it covers.</summary>
     private sealed class Organizations : IUserOrganization
     {

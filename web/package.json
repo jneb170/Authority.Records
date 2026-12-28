@@ -16,6 +16,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "npm run gen:api && vitest run",
+    "menu": "vitest run src/layout/hostFrame.test.tsx --update",
     "shots:prototypes": "node scripts/prototype-screenshots.mjs",
     "build:prototypes": "vite build --mode prototypes",
     "gen:api": "openapi-typescript openapi/v1.json -o src/api/schema.gen.ts",

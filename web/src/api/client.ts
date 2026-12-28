@@ -6,6 +6,7 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.gen';
 import { ApiProblem, ProblemCodes, readProblem } from './problems';
+import { reauthentication } from '../auth/reauthentication';
 import { sessionEvents } from '../auth/sessionEvents';
 import { lockEvents } from '../locks/lockEvents';
 
@@ -94,29 +95,45 @@ interface Result<T> {
 }
 
 /**
- * Sends a request and returns its data, or throws an ApiProblem. `send` must be repeatable: after an `antiforgery`
- * refusal it is sent once more with a fresh token, but only if the signed-in user is still the same one
- * (another tab may have signed in as someone else; the action is never replayed as a different user).
+ * Sends a request and returns its data, or throws an ApiProblem. `send` must be repeatable; it is sent again after a refusal
+ * that did nothing on the server and that this client can put right:
+ *  - `antiforgery`: once, with a fresh token, but only if the signed-in user is still the same one (another tab may have
+ *    signed in as someone else; the action is never replayed as a different user);
+ *  - `reauthentication-required`: each time the person has confirmed their password (roadmap 1.5 PR 7b). The password goes to
+ *    its own request, never with this one, and that request is refused for a different user, so this one is never sent as one.
  */
 export async function unwrap<T>(send: () => Promise<Result<T>>): Promise<T> {
-  let result = await send();
-  if (!result.response.ok) {
-    let problem = await problemOf(result);
-    if (problem.code === ProblemCodes.antiforgery) {
+  let hadFreshToken = false;
+  for (;;) {
+    const result = await send();
+    if (result.response.ok) return result.data as T;
+
+    const problem = await problemOf(result);
+    if (problem.code === ProblemCodes.antiforgery && !hadFreshToken) {
+      hadFreshToken = true;
       forgetAntiforgeryToken();
-      if (await sessionEvents.sameUserStillSignedIn()) {
-        result = await send();
-        if (result.response.ok) return result.data as T;
-        problem = await problemOf(result);
-      }
+      if (await sessionEvents.sameUserStillSignedIn()) continue;
+    }
+    if (problem.code === ProblemCodes.reauthenticationRequired) {
+      const answer = await reauthentication.ask();
+      if (answer === 'confirmed') continue;
+      if (answer === 'cancelled') throw notConfirmed();
     }
     const url = result.url ?? result.response.url;
     sessionEvents.reportProblem(problem, url);
     lockEvents.reportProblem(problem, url);
     throw problem;
   }
-  return result.data as T;
 }
+
+/** What a screen shows when the person closed the question: that the change they asked for was not made. */
+const notConfirmed = () =>
+  new ApiProblem(401, {
+    status: 401,
+    code: ProblemCodes.reauthenticationCancelled,
+    title: 'Nothing was changed',
+    detail: 'This change needs your password, and you closed the question without giving it.',
+  });
 
 async function problemOf<T>(result: Result<T>): Promise<ApiProblem> {
   // openapi-fetch has already read the body into `error` (parsed JSON when it was JSON).

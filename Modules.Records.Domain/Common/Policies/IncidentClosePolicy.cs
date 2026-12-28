@@ -18,7 +18,7 @@ public sealed class IncidentClosePolicy : IClosePolicy<Incident>
     {
         if (isForced) return;
 
-        if (_jurisdictionRules.MustCloseAllArrests(aggregate.JurisdictionId))
+        if (_jurisdictionRules.MustCloseAllArrests(aggregate.JurisdictionId, aggregate.AgencyId))
         {
             var spec = new AllArrestsClosedSpecification();
             if (!spec.IsSatisfiedBy(aggregate))

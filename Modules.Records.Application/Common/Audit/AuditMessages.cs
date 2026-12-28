@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common.Audit;
 
@@ -11,9 +12,11 @@ public static class AuditMessages
     /// <summary>Added to the row of a request that failed or was cancelled after its change was saved.</summary>
     public const string ChangesCommitted = "Its change had already been saved.";
 
+    private const string ReceivedFromASystem = nameof(Interfaces.Systems.ReceiveInterfaceMessageCommand);
+
     /// <param name="exception">
-    /// What refused the request, when one did: a session locked for inactivity is said so, not "no permission" (roadmap 1.5
-    /// PR 3a).
+    /// What refused the request, when one did: a session locked for inactivity, and a privileged function whose password was not
+    /// confirmed, are said so, not "no permission" (roadmap 1.5 PR 3a and 7b).
     /// </param>
     public static string For(
         AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount, string outcome, Exception? exception = null)
@@ -24,6 +27,8 @@ public static class AuditMessages
             AuditOutcomes.Succeeded => what + ".",
             AuditOutcomes.Denied when exception is Exceptions.SessionLockedException => $"Refused (session locked): {Lower(what)}.",
             AuditOutcomes.Denied when exception is Exceptions.SessionEndedException => $"Refused (session ended): {Lower(what)}.",
+            AuditOutcomes.Denied when exception is Exceptions.ReauthenticationRequiredException =>
+                $"Refused (password not confirmed): {Lower(what)}.",
             AuditOutcomes.Denied => $"Refused (no permission): {Lower(what)}.",
             AuditOutcomes.NotFound => $"Not found: {Lower(what)}.",
             AuditOutcomes.Rejected => $"Rejected: {Lower(what)}.",
@@ -33,10 +38,16 @@ public static class AuditMessages
         };
     }
 
+    /// <summary>How the sentence of <see cref="Shown"/> begins, and no other: the audit log tells by it a row that names what it showed.</summary>
+    internal const string Showed = "Showed ";
+
     /// <summary>"Showed name 1001 and 2 more." for records a refusal showed the caller (the name duplicate check).</summary>
-    public static string Shown(IReadOnlyList<AuditSubject> subjects) =>
-        subjects.Count == 0 ? string.Empty
-        : $"Showed {Name(subjects[0])}{(subjects.Count > 1 ? $" and {subjects.Count - 1} more" : "")}.";
+    /// <param name="requestName">
+    /// An outside system's message is shown to nobody: the row that says it was received names it, and that is all (1G.0 PR 11).
+    /// </param>
+    public static string Shown(string requestName, IReadOnlyList<AuditSubject> subjects) =>
+        subjects.Count == 0 || requestName == ReceivedFromASystem ? string.Empty
+        : $"{Showed}{Name(subjects[0])}{(subjects.Count > 1 ? $" and {subjects.Count - 1} more" : "")}.";
 
     private static string Describe(AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount)
     {
@@ -65,14 +76,15 @@ public static class AuditMessages
             AuditKind.Admin => subject is null ? $"Administration ({request})" : $"Administration of {subject} ({request})",
             AuditKind.Reference => $"Reference lookup ({request})",
             AuditKind.Report => $"Ran a report ({request}){(resultCount is { } counted ? $": {counted} record{(counted == 1 ? "" : "s")} counted" : "")}",
+            _ when requestName == ReceivedFromASystem => $"Received a message from an outside system ({request})",
             _ => subject is null ? $"Change ({request})" : $"Change to {subject}{more} ({request})",
         };
     }
 
     private static string Name(AuditSubject subject) =>
         subject.RecordNumber is { } number
-            ? $"{subject.RecordType.ToLowerInvariant()} {number}"
-            : subject.RecordType.ToLowerInvariant();
+            ? $"{RestrictableRecordTypes.Noun(subject.RecordType)} {number}"
+            : RestrictableRecordTypes.Noun(subject.RecordType);
 
     private static string Humanize(string requestName)
     {

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Incidents;
@@ -24,6 +25,24 @@ internal static class LiveIncidentLinks
         from citation in db.Citations.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
         join link in db.IncidentCitationLinks.AsNoTracking() on citation.Id equals link.CitationId
         select link;
+
+    /// <summary>
+    /// Those of <see cref="Arrests"/> the report counts (<c>IncidentReadModel.ArrestCount</c>): not a sealed arrest, for anybody
+    /// (roadmap 1.20; 3.3 D25), since the count is one number in one row. When a seal goes on or comes off, the save that writes it
+    /// counts again (<see cref="SealedBesideReports"/>).
+    /// </summary>
+    public static IQueryable<IncidentArrestLink> CountedArrests(IApplicationDbContext db)
+    {
+        var sealedRecords = SealedRecords.Ids(db);
+        return Arrests(db).Where(l => !sealedRecords.Contains(l.ArrestId));
+    }
+
+    /// <summary>Those of <see cref="Citations"/> the report counts, as <see cref="CountedArrests"/>.</summary>
+    public static IQueryable<IncidentCitationLink> CountedCitations(IApplicationDbContext db)
+    {
+        var sealedRecords = SealedRecords.Ids(db);
+        return Citations(db).Where(l => !sealedRecords.Contains(l.CitationId));
+    }
 
     /// <summary>How many of <paramref name="incidentIds"/> name each incident, in one query.</summary>
     public static Task<Dictionary<Guid, int>> CountByIncidentAsync(IQueryable<Guid> incidentIds, CancellationToken cancellationToken) =>

@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Violations;
 using Modules.Records.UI.Services;
@@ -82,6 +83,14 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         var issueProblems = await _citationService.GetIssueProblemsAsync(citation.Id) ?? [];
         var notices = await _citationService.GetPrintNoticesAsync();
 
+        // The state's combined category is worked out from the codes, not the labels an agency may have changed.
+        var codeIds = new[] { name?.RaceId, name?.EthnicityId }.Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
+        var codes = notices.RaceOrEthnicityCategory && codeIds.Length > 0
+            ? await _picklistService.GetItemCodesByIdsAsync(codeIds)
+            : new Dictionary<Guid, string>();
+        var raceCode = name?.RaceId is Guid raceCodeId ? codes.GetValueOrDefault(raceCodeId) : null;
+        var ethnicityCode = name?.EthnicityId is Guid ethnicityCodeId ? codes.GetValueOrDefault(ethnicityCodeId) : null;
+
         // A blank section falls back to the linked charge's statute and section; its box comes from the
         // charge when the charge says (State Statute), otherwise from the officer's own tick. The issue rule
         // counts the same fallback, so what prints is what was checked.
@@ -92,6 +101,8 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         var sourceIsLocal = IsSource(violationSourceLabel, "local");
         if (chargeStatute is { IsStateStatute: true })
             (sourceIsState, sourceIsLocal) = (true, false);
+
+        var (street, cityState) = Modules.Records.Application.Locations.LocationAddressFormatter.StreetAndCity(name?.PrimaryAddress?.Address);
 
         return new CitationTexasPrintModel
         {
@@ -121,11 +132,11 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             Initial = string.IsNullOrWhiteSpace(name?.MiddleName) ? string.Empty : name!.MiddleName![0].ToString(),
             FullName = DisplayFullName(citation),
 
-            AddressStreet = CompactAddress(name?.PrimaryAddress?.Address, includeStreet: true),
-            CityState = CompactAddress(name?.PrimaryAddress?.Address, includeStreet: false),
+            AddressStreet = street,
+            CityState = cityState,
             Age = AgeDisplay(name?.DateOfBirth, citation.IssueDate),
             BirthDate = DateOnlyDisplay(name?.DateOfBirth),
-            Race = CompactRaceDisplay(raceLabel),
+            Race = RaceDisplay(notices.RaceOrEthnicityCategory, raceCode, raceLabel, ethnicityCode),
             Sex = Display(sexLabel),
             Height = name?.HeightInches?.ToString() ?? string.Empty,
             Weight = name?.WeightLbs?.ToString() ?? string.Empty,
@@ -183,6 +194,7 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
 
             FineAlternativesNotice = Display(notices.FineAlternatives),
             FirearmAdmonishment = Display(notices.FirearmAdmonishment),
+            ComplaintContacts = ComplaintContactsDisplay(notices),
 
             VisibleFlags = ComputeVisibleFlagKeys(citation.ViolationFlags),
         };
@@ -297,6 +309,25 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         return string.IsNullOrWhiteSpace(signature) ? $"#{badge}" : $"{signature}  #{badge}";
     }
 
+    /// <summary>
+    /// The RACE box. Where the state has a combined list for its citations (Texas, Transportation Code sec. 543.202(a)),
+    /// the category the race and ethnicity codes give, as the box prints it (<see cref="CitationRaceOrEthnicity.PrintedForm"/>);
+    /// blank when they give none, unless the race is an item the agency added to its list, which prints as its label.
+    /// Elsewhere, and for an agency's own race item, the race label as the form has always printed it.
+    /// </summary>
+    internal static string RaceDisplay(bool combinedList, string? raceCode, string? raceLabel, string? ethnicityCode)
+    {
+        if (combinedList)
+        {
+            if (CitationRaceOrEthnicity.Category(raceCode, ethnicityCode) is { } category)
+                return CitationRaceOrEthnicity.PrintedForm(category);
+            if (raceCode is null || CitationRaceOrEthnicity.IsNcicRace(raceCode))
+                return string.Empty;
+        }
+
+        return CompactRaceDisplay(raceLabel);
+    }
+
     private static string CompactRaceDisplay(string? raceLabel)
     {
         var race = raceLabel ?? string.Empty;
@@ -408,24 +439,6 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         return code;
     }
 
-    private static string CompactAddress(string? address, bool includeStreet)
-    {
-        if (string.IsNullOrWhiteSpace(address))
-            return string.Empty;
-
-        var parts = address.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0)
-            return address;
-
-        if (includeStreet)
-            return parts[0];
-
-        if (parts.Length == 1)
-            return parts[0];
-
-        return string.Join(", ", parts.Skip(1));
-    }
-
     // B-7: age is the defendant's age at the time of the offense (issue date), not the print date —
     // otherwise a reprint months later shows a different age than the citation was issued with.
     private static string AgeDisplay(DateTime? dob, DateTime issueDate)
@@ -439,6 +452,27 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             age--;
 
         return age.ToString();
+    }
+
+    /// <summary>
+    /// The agency's compliment and complaint contacts that are set (Texas: Code of Criminal Procedure art. 2B.0053(b)(4)),
+    /// each with what it is, in the order telephone, mail, e-mail: "Telephone 972-555-0100; mail PO Box 100, Example, TX
+    /// 75000; e-mail complaints@example.org". Empty when none is set, or the agency's state has no such duty.
+    /// </summary>
+    internal static string ComplaintContactsDisplay(CitationPrintNoticesDto notices)
+    {
+        var parts = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(notices.ComplaintPhone))
+            parts.Add("telephone " + notices.ComplaintPhone.Trim());
+        if (!string.IsNullOrWhiteSpace(notices.ComplaintMailingAddress))
+            parts.Add("mail " + notices.ComplaintMailingAddress.Trim());
+        if (!string.IsNullOrWhiteSpace(notices.ComplaintEmail))
+            parts.Add("e-mail " + notices.ComplaintEmail.Trim());
+        if (parts.Count == 0)
+            return string.Empty;
+        // No closing period: it would read as part of the e-mail address.
+        var line = string.Join("; ", parts);
+        return char.ToUpperInvariant(line[0]) + line[1..];
     }
 
     private static string Display(string? primary, string? fallback = null)
@@ -507,12 +541,17 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
     /// </summary>
     internal static string FormatLocation(LocationDto location)
     {
+        // A place that is not found by its street (roadmap 1.12) is named or described first, unless its address already says it.
+        var place = Modules.Records.Application.Locations.LocationAddressFormatter.PlaceText(location);
         if (!string.IsNullOrWhiteSpace(location.Address))
-            return TrimCountry(location.Address.Trim());
+        {
+            var address = TrimCountry(location.Address.Trim());
+            return place is null || address.StartsWith(place, StringComparison.OrdinalIgnoreCase) ? address : $"{place}, {address}";
+        }
 
         var street = Modules.Records.Application.Locations.LocationAddressFormatter.StreetLine(location); // #135
         if (!string.IsNullOrWhiteSpace(location.AptSuite))
-            street = $"{street} {location.AptSuite.Trim()}".Trim();
+            street = $"{street} {Modules.Records.Application.Locations.LocationAddressFormatter.Unit(location.UnitType, location.AptSuite)}".Trim();
 
         return string.Join(", ", new[] { street, location.City }.Where(p => !string.IsNullOrWhiteSpace(p)));
     }

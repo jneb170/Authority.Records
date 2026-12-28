@@ -55,6 +55,59 @@ public sealed class CourtOrderMatter
     }
 }
 
+/// <summary>One of the person's entries on a report that stays, which its line takes off it (<see cref="CourtOrders.NeedsInvolvements"/>).</summary>
+public sealed class CourtOrderLineInvolvement
+{
+    public Guid LineId { get; private set; }
+
+    /// <summary>The involvement. Its row is gone once the order is carried out, and nothing points at it then.</summary>
+    public Guid InvolvementId { get; private set; }
+
+    private CourtOrderLineInvolvement() { }
+
+    internal CourtOrderLineInvolvement(Guid lineId, Guid involvementId) => (LineId, InvolvementId) = (lineId, involvementId);
+}
+
+/// <summary>What a line of a mistaken identity says besides whom it concerns (D17).</summary>
+/// <param name="Basis">One of <see cref="CourtOrders.IdentityBases"/>.</param>
+/// <param name="SubstituteNameId">Who was really arrested or cited, or should have been; null when nobody knows.</param>
+/// <param name="ProtectionOrderNamedWrongPerson">Of an arrest: whether the protection order that arose from it named the wrong person too.</param>
+public sealed record CourtOrderIdentity(string? Basis, Guid? SubstituteNameId = null, bool? ProtectionOrderNamedWrongPerson = null);
+
+/// <summary>What was decided about one detail learned from a record (D17), and which content of it was read.</summary>
+/// <param name="Decision">One of <see cref="CourtOrders.RowDecisions"/>.</param>
+public sealed record CourtOrderRowChoice(Guid RowId, string Digest, string Decision);
+
+/// <summary>
+/// The decision about one detail of a name record, or one vehicle link, that was learned from the line's record and stands on the name
+/// record of somebody other than the wrongly named person (D17). It holds for the content that was read, whose digest it keeps: a row
+/// that was changed or moved since is undecided again.
+/// </summary>
+public sealed class CourtOrderLineRowDecision
+{
+    public Guid LineId { get; private set; }
+
+    /// <summary>The row, in whichever table of name details or vehicle links: only its own id is kept.</summary>
+    public Guid RowId { get; private set; }
+
+    /// <summary>One of <see cref="CourtOrders.RowDecisions"/>.</summary>
+    public string Decision { get; private set; } = string.Empty;
+
+    public string Digest { get; private set; } = string.Empty;
+
+    private CourtOrderLineRowDecision() { }
+
+    internal CourtOrderLineRowDecision(Guid lineId, Guid rowId) => (LineId, RowId) = (lineId, rowId);
+
+    internal bool Decide(string decision, string digest)
+    {
+        if (Decision == decision && Digest == digest)
+            return false;
+        (Decision, Digest) = (decision, digest);
+        return true;
+    }
+}
+
 /// <summary>
 /// One record a person decided the order covers, and what is to happen to it (decisions D8, D11). Carrying the order out
 /// is the carrying out of its lines; nothing happens to a record that is not on one.
@@ -78,6 +131,31 @@ public sealed class CourtOrderScopeLine
     /// <summary>The person the line concerns, where the record stays and holds other people (<see cref="CourtOrders.NeedsPerson"/>).</summary>
     public Guid? PersonNameId { get; private set; }
 
+    private readonly List<CourtOrderLineInvolvement> _involvements = [];
+
+    /// <summary>For <see cref="CourtOrders.ReIdentify"/>: how the person came to be named on the record, one of <see cref="CourtOrders.IdentityBases"/>.</summary>
+    public string? IdentityBasis { get; private set; }
+
+    /// <summary>
+    /// For <see cref="CourtOrders.ReIdentify"/>: the name record of whoever was really arrested or cited, who takes the person's place on the
+    /// record. Null when nobody knows: the place is then left empty.
+    /// </summary>
+    public Guid? SubstituteNameId { get; private set; }
+
+    /// <summary>
+    /// For <see cref="CourtOrders.ReIdentify"/> on an arrest: true when the clerk says that a protection order which arose from it named the
+    /// wrong person too, so that it no longer points at the arrest. It is the court's order, so left unsaid nothing of it changes.
+    /// </summary>
+    public bool? ProtectionOrderNamedWrongPerson { get; private set; }
+
+    private readonly List<CourtOrderLineRowDecision> _rowDecisions = [];
+
+    /// <summary>For <see cref="CourtOrders.ReIdentify"/>: what was decided about each detail learned from the record that is on somebody else's name record.</summary>
+    public IReadOnlyList<CourtOrderLineRowDecision> RowDecisions => _rowDecisions.AsReadOnly();
+
+    /// <summary>For an incident the person is taken out of: which of their entries on it go (<see cref="CourtOrders.NeedsInvolvements"/>). Empty otherwise.</summary>
+    public IReadOnlyList<CourtOrderLineInvolvement> Involvements => _involvements.AsReadOnly();
+
     /// <summary>
     /// The order's retention clause, why the record is exempt, or why removing it is impracticable (what the notice to the
     /// court says), as the disposition asks (<see cref="CourtOrders.NeedsNote"/>). Never in an event.
@@ -98,6 +176,27 @@ public sealed class CourtOrderScopeLine
     public Guid AddedByUserId { get; private set; }
     public DateTime AddedAtUtc { get; private set; }
 
+    /// <summary>
+    /// When the line was carried out: its record is gone, or the person is out of it, or it is marked, or it was left alone because the order keeps it in
+    /// ordinary use. Every line of an order is done together (D31).
+    /// </summary>
+    public DateTime? DoneAtUtc { get; private set; }
+
+    /// <summary>
+    /// The entry of the carried-out journal (D29) that says which rows went with this line, or that its record was marked. The journal is written before the
+    /// records are deleted for good, so only the entry named here was carried out: another entry of the same line was left by
+    /// an attempt that was rolled back, and nothing it names may be deleted on its word.
+    /// </summary>
+    public Guid? JournalEntryId { get; private set; }
+
+    /// <summary>
+    /// For a line whose record was removed: the record was restricted or deleted then, so not everyone who reads that kind of
+    /// record could open it. It can no longer be asked, and the line, with the copies that left, must stay closed to them (D8).
+    /// Known before the record goes when a restored backup's order is removed again a part at a time: what goes first can be
+    /// what said so.
+    /// </summary>
+    public bool WasRestricted { get; private set; }
+
     private CourtOrderScopeLine() { }
 
     internal CourtOrderScopeLine(Guid orderId, string recordType, Guid recordId, long? recordNumber, Guid byUserId, DateTime nowUtc)
@@ -111,14 +210,80 @@ public sealed class CourtOrderScopeLine
         AddedAtUtc = nowUtc;
     }
 
-    internal void Decide(string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction)
+    /// <summary>A line of an order that is written again after a restore (<see cref="CourtOrder.WriteAgain"/>), carried out as it was.</summary>
+    internal static CourtOrderScopeLine WrittenAgain(Guid orderId, CourtOrderMarkedLine line, DateTime carriedOutAtUtc) => new()
     {
+        Id = line.LineId, OrderId = orderId, RecordType = line.RecordType, RecordId = line.RecordId, Disposition = CourtOrders.Restrict,
+        PersonNameId = line.PersonNameId, AddedAtUtc = carriedOutAtUtc, DoneAtUtc = carriedOutAtUtc, JournalEntryId = line.Marked.JournalEntryId,
+        WasRestricted = line.Marked.WasRestricted,
+    };
+
+    /// <summary>As the carried-out journal has it, whatever a restored backup had decided of it (<see cref="CourtOrder.MarkAgain"/>).</summary>
+    internal void MarkedAgain(CourtOrderMarkedLine line, DateTime carriedOutAtUtc)
+    {
+        Decide(CourtOrders.Restrict, line.PersonNameId, Note, retainClosed: null, Instruction, [], identity: null);
+        (DoneAtUtc, JournalEntryId, WasRestricted) = (carriedOutAtUtc, line.Marked.JournalEntryId, line.Marked.WasRestricted);
+    }
+
+    internal void Decide(
+        string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction, IReadOnlyCollection<Guid> involvementIds,
+        CourtOrderIdentity? identity)
+    {
+        // Whose a detail is was judged for these people and this mistake: another of any is judged anew.
+        if (personNameId != PersonNameId || identity?.Basis != IdentityBasis || identity?.SubstituteNameId != SubstituteNameId)
+            _rowDecisions.Clear();
         Disposition = disposition;
         PersonNameId = personNameId;
+        IdentityBasis = identity?.Basis;
+        SubstituteNameId = identity?.SubstituteNameId;
+        ProtectionOrderNamedWrongPerson = identity?.ProtectionOrderNamedWrongPerson;
+        _involvements.RemoveAll(i => !involvementIds.Contains(i.InvolvementId));
+        _involvements.AddRange(involvementIds.Except(_involvements.Select(i => i.InvolvementId)).Select(id => new CourtOrderLineInvolvement(Id, id)));
         Note = note;
         RetainClosed = retainClosed;
         Instruction = instruction;
     }
+
+    /// <returns>False when each was decided so already.</returns>
+    internal bool DecideRows(IReadOnlyCollection<CourtOrderRowChoice> choices)
+    {
+        var changed = false;
+        foreach (var choice in choices)
+        {
+            var decision = _rowDecisions.FirstOrDefault(d => d.RowId == choice.RowId);
+            if (decision is null)
+                _rowDecisions.Add(decision = new CourtOrderLineRowDecision(Id, choice.RowId));
+            changed |= decision.Decide(choice.Decision, choice.Digest);
+        }
+        return changed;
+    }
+
+    internal void Done(CourtOrderLineRemoval? removal, DateTime nowUtc)
+    {
+        DoneAtUtc = nowUtc;
+        JournalEntryId = removal?.JournalEntryId;
+        WasRestricted = removal?.WasRestricted ?? false;
+        ForgetRows();
+    }
+
+    /// <summary>
+    /// The record of a line removed again after a restore (<see cref="CourtOrder.CarryOutAgain"/>). Whatever an earlier part found
+    /// restricted stays so: once the record is gone, asking again would find nothing that says it was.
+    /// </summary>
+    internal void DoneAgain(CourtOrderLineRemoval removal, DateTime atUtc)
+    {
+        DoneAtUtc = atUtc;
+        JournalEntryId = removal.JournalEntryId;
+        WasRestricted |= removal.WasRestricted;
+        ForgetRows();
+    }
+
+    /// <summary>
+    /// Each was dealt with as decided, so nothing is left to decide; and the digest of a short detail, such as a date of birth, can be guessed.
+    /// </summary>
+    private void ForgetRows() => _rowDecisions.Clear();
+
+    internal void FoundRestricted() => WasRestricted = true;
 }
 
 /// <summary>
@@ -133,7 +298,7 @@ public sealed class CourtOrderSetAside
 
     /// <summary>
     /// One of <see cref="CourtOrders.SetAsideRecordTypes"/>: a candidate (an arrest, a citation, an incident or a case) or one
-    /// of the person's other records (a warrant or a protection order), which is never a scope line.
+    /// of the person's other records (a warrant, a protection order or a field contact), which no scope line can carry (<see cref="CourtOrders.IsOtherRecord"/>).
     /// </summary>
     public string RecordType { get; private set; } = string.Empty;
 
@@ -189,7 +354,7 @@ public sealed record CourtOrderRecordRef(string RecordType, Guid RecordId, long?
 /// (<c>CO-2026-000012</c>). The register is itself a record about the person, so it holds the least that lets two people
 /// check the scope against the paper (D4), and its events carry numbers and statuses only (D25).
 /// </summary>
-public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, IContentVersioned
+public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, IContentVersioned
 {
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -273,6 +438,21 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     public Guid? ScopedByUserId { get; private set; }
     public DateTime? ConfirmedAtUtc { get; private set; }
     public Guid? ConfirmedByUserId { get; private set; }
+
+    /// <summary>
+    /// When the order was carried out: its records are deleted. The status follows once their files are gone too (D31), so an
+    /// order can be carried out and still <see cref="CourtOrders.Confirmed"/> for a moment, or for as long as a file cannot be
+    /// deleted.
+    /// </summary>
+    public DateTime? CarriedOutAtUtc { get; private set; }
+    public Guid? CarriedOutByUserId { get; private set; }
+
+    /// <summary>
+    /// Since when the system waits to remove the order's records again: a restored backup brought the order back as it was before it
+    /// was carried out, and something stands in the way of a record (<see cref="AwaitRemovalAgain"/>). Null once it is finished.
+    /// </summary>
+    public DateTime? RemovalAwaitedSinceUtc { get; private set; }
+
     public DateTime? ClosedAtUtc { get; private set; }
     public Guid? ClosedByUserId { get; private set; }
 
@@ -305,9 +485,13 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     public bool IsOpen => CourtOrders.IsOpen(Status);
 
-    /// <summary>True while the order's details and scope can still change: nothing has been carried out.</summary>
+    /// <summary>
+    /// True while the order's details and scope can still change: it was never carried out, not even before a restored backup
+    /// (<see cref="IsFinishedBySystem"/>).
+    /// </summary>
     public bool IsBeforeCarryOut =>
-        Status is CourtOrders.Noticed or CourtOrders.Received or CourtOrders.Scoped or CourtOrders.Confirmed;
+        CarriedOutAtUtc is null && !IsFinishedBySystem
+        && Status is CourtOrders.Noticed or CourtOrders.Received or CourtOrders.Scoped or CourtOrders.Confirmed;
 
     private CourtOrder() { } // EF Core materialization: must not raise events.
 
@@ -472,20 +656,30 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// does not hold.
     /// </param>
     /// <param name="instruction">The adviser's instruction (<see cref="CourtOrderScopeLine.Instruction"/>); kept when given.</param>
+    /// <param name="involvementIds">
+    /// The person's entries on the report that are taken off it (<see cref="CourtOrders.NeedsInvolvements"/>). The application checks that each
+    /// is theirs and on that report, which the aggregate does not hold.
+    /// </param>
+    /// <param name="identity">
+    /// For <see cref="CourtOrders.ReIdentify"/>: which mistake it was and who takes the person's place. The application checks that the
+    /// substitute is a standing name record of somebody else, which the aggregate does not hold.
+    /// </param>
     public Guid AddScopeLine(
         string recordType, Guid recordId, long? recordNumber, string disposition, Guid? personNameId, string? note,
-        bool? retainClosed, Guid byUserId, DateTime nowUtc, string? instructionNeededBecause = null, string? instruction = null)
+        bool? retainClosed, Guid byUserId, DateTime nowUtc, string? instructionNeededBecause = null, string? instruction = null,
+        IReadOnlyCollection<Guid>? involvementIds = null, CourtOrderIdentity? identity = null)
     {
         EnsureBeforeCarryOut();
         if (recordId == Guid.Empty || !CourtOrders.RecordTypes.Contains(recordType))
-            throw new DomainException("court-order.record", "Name the record: an arrest, a citation, an incident, a case or a name record.");
+            throw new DomainException("court-order.record",
+                "Name the record: an arrest, a citation, an incident, a case, a name record or, to seal it, a field contact.");
         if (_scopeLines.Any(l => l.RecordType == recordType && l.RecordId == recordId))
             throw new DomainException("court-order.record", "That record is already on this order.");
         if (_scopeLines.Count >= CourtOrders.MaxScopeLines)
             throw new DomainException("court-order.record", $"An order holds at most {CourtOrders.MaxScopeLines} records.");
 
         var line = new CourtOrderScopeLine(Id, recordType, recordId, recordNumber, byUserId, nowUtc);
-        Decide(line, disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause);
+        Decide(line, disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds, identity);
         _scopeLines.Add(line);
         // A candidate set aside and then put in the scope is decided once, the second way.
         _setAsides.RemoveAll(a => a.RecordType == recordType && a.RecordId == recordId);
@@ -495,13 +689,46 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     /// <param name="instructionNeededBecause">As for <see cref="AddScopeLine"/>.</param>
     /// <param name="instruction">As for <see cref="AddScopeLine"/>: the line's decision is replaced whole.</param>
+    /// <param name="involvementIds">As for <see cref="AddScopeLine"/>.</param>
+    /// <param name="identity">
+    /// As for <see cref="AddScopeLine"/>. What was decided about the details learned from the record is kept only while the person, the
+    /// mistake and the substitute stay the same.
+    /// </param>
     public void ChangeScopeLine(
         Guid lineId, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instructionNeededBecause = null,
-        string? instruction = null)
+        string? instruction = null, IReadOnlyCollection<Guid>? involvementIds = null, CourtOrderIdentity? identity = null)
     {
         EnsureBeforeCarryOut();
-        Decide(Line(lineId), disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause);
+        Decide(Line(lineId), disposition, personNameId, note, retainClosed, instruction, instructionNeededBecause, involvementIds, identity);
         ScopeChanged("scope line changed");
+    }
+
+    /// <summary>
+    /// Decides details learned from a line's record that are on somebody else's name record (D17): each stays, goes to the one who takes the
+    /// person's place, or is deleted as the wrongly named person's. It is part of the scope, so like any change to it, it opens a scope that
+    /// was declared or confirmed: the second person confirms these too (D32). The application checks that each is such a row, and that its
+    /// content is the one that was read, which the aggregate does not hold.
+    /// </summary>
+    public void DecideRows(Guid lineId, IReadOnlyCollection<CourtOrderRowChoice> choices)
+    {
+        EnsureBeforeCarryOut();
+        var line = Line(lineId);
+        if (line.Disposition != CourtOrders.ReIdentify)
+            throw new DomainException(CourtOrders.RowsCode, "Only on a record a wrongly named person is taken off are the details learned from it decided one by one.");
+        // Saying it later would clear what is decided here.
+        if (line.IdentityBasis is null)
+            throw new DomainException(CourtOrders.IdentityCode, IdentityUnsaid);
+        if (choices.Count == 0 || choices.Any(c => c.RowId == Guid.Empty || c.Digest.Length != CourtOrders.DigestLength)
+            || choices.DistinctBy(c => c.RowId).Count() != choices.Count)
+            throw new DomainException(CourtOrders.RowsCode, "Name each detail once, with what was read of it.");
+        if (choices.Any(c => !CourtOrders.RowDecisions.Contains(c.Decision)))
+            throw new DomainException(CourtOrders.RowsCode, $"Use one of: {string.Join(", ", CourtOrders.RowDecisions)}.");
+        if (line.SubstituteNameId is null && choices.Any(c => c.Decision == CourtOrders.MoveRow))
+            throw new DomainException(CourtOrders.RowsCode, "The line names nobody who takes the person's place, so there is no name record to move a detail to.");
+        if (line.RowDecisions.Select(d => d.RowId).Union(choices.Select(c => c.RowId)).Count() > CourtOrders.MaxLineRows)
+            throw new DomainException(CourtOrders.RowsCode, $"At most {CourtOrders.MaxLineRows} details are decided on one record.");
+        if (line.DecideRows(choices))
+            ScopeChanged("scope line changed");
     }
 
     public void RemoveScopeLine(Guid lineId)
@@ -536,11 +763,14 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         {
             if (record.RecordId == Guid.Empty || !CourtOrders.SetAsideRecordTypes.Contains(record.RecordType))
                 throw new DomainException("court-order.record",
-                    "Name the record: an arrest, a citation, an incident, a case, a warrant or a protection order.");
-            // Handled by hand is for a record no scope line can carry; a record the order covers through a line goes on one.
-            if (reason == CourtOrders.HandledByHand && !CourtOrders.IsOtherRecord(record.RecordType))
+                    "Name the record: an arrest, a citation, an incident, a case, a warrant, a protection order or a field contact.");
+            // Handled by hand is for a record no scope line can carry; a record the order covers through a line goes on one, a field
+            // contact under an order to seal among them.
+            if (reason == CourtOrders.HandledByHand && !CourtOrders.IsOtherRecord(Effect, record.RecordType))
                 throw new DomainException("court-order.set-aside",
-                    "Only a warrant or a protection order is handled by hand. Put a record the order covers in its scope.");
+                    Effect == CourtOrders.Seal
+                        ? "Only a warrant or a protection order is handled by hand under this order. Put a record the order covers in its scope."
+                        : "Only a warrant, a protection order or a field contact is handled by hand. Put a record the order covers in its scope.");
             if (_scopeLines.Any(l => l.RecordType == record.RecordType && l.RecordId == record.RecordId))
                 throw new DomainException("court-order.record", "A record is in this order's scope. Take it out of the scope before setting it aside.");
         }
@@ -585,6 +815,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (_matters.Count == 0)
             throw new DomainException("court-order.matter", "List the arrest or conduct the order covers before declaring its scope complete.");
         EnsureCandidatesDecided(undecidedCandidates);
+        EnsureIdentitiesSaid();
         SetStatus(CourtOrders.Scoped);
         ScopedAtUtc = nowUtc;
         ScopedByUserId = byUserId;
@@ -593,6 +824,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// <summary>Opens a scope that was declared complete, voiding its confirmation.</summary>
     public void ReopenScope()
     {
+        EnsureBeforeCarryOut();
         if (Status is not (CourtOrders.Scoped or CourtOrders.Confirmed))
             throw new DomainException("court-order.status", "The scope is not closed.");
         ClearScopeSteps();
@@ -615,9 +847,177 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (anotherUserRequired && byUserId == ScopedByUserId)
             throw new DomainException("court-order.second-person", "The scope must be confirmed by someone other than the person who declared it complete.");
         EnsureCandidatesDecided(undecidedCandidates);
+        EnsureIdentitiesSaid();
         SetStatus(CourtOrders.Confirmed);
         ConfirmedAtUtc = nowUtc;
         ConfirmedByUserId = byUserId;
+    }
+
+    /// <summary>
+    /// Refuses a step that acts on the confirmed scope before the order may be carried out: confirmed by the second person
+    /// (D6), not on hold (D7) and, where it takes a record or a person away for good, final on the agency's calendar (D5),
+    /// since a removal cannot be undone if the order is reversed.
+    /// </summary>
+    /// <param name="today">Today on the agency's calendar.</param>
+    public void EnsureReadyToCarryOut(DateOnly today)
+    {
+        if (CarriedOutAtUtc is not null)
+            throw new DomainException("court-order.status", "The order has already been carried out.");
+        EnsureNotFinishedBySystem();
+        if (Status != CourtOrders.Confirmed)
+            throw new DomainException("court-order.status", "Only an order whose scope is confirmed can be carried out.");
+        if (IsOnHold)
+            throw new DomainException("court-order.hold", "The order is on hold.");
+        if (!CourtOrders.NeedsFinalDate(Effect))
+            return;
+        if (FinalOn is not { } final)
+            throw new DomainException("court-order.date", "Record the date the order became final before it is carried out.");
+        if (final > today)
+            throw new DomainException("court-order.date", "The order is not final yet.");
+    }
+
+    /// <summary>
+    /// Refuses the review of the texts of records that stay (D23) unless the scope is confirmed and is the one shown: until then
+    /// nobody knows which records go, so nobody can say which texts are left to read. An order on hold may be read for: it changes nothing.
+    /// </summary>
+    public void EnsureTextsCanBeReviewed(Guid? scopeVersion = null)
+    {
+        if (CarriedOutAtUtc is not null)
+            throw new DomainException("court-order.status", "The order has already been carried out.");
+        EnsureNotFinishedBySystem();
+        if (Status != CourtOrders.Confirmed)
+            throw new DomainException("court-order.status", "The texts are read once the scope is confirmed.");
+        if (scopeVersion is { } shown)
+            EnsureScopeAsShown(shown);
+    }
+
+    /// <summary>
+    /// Records that every line was carried out, in the transaction that did it (D31): all of them or none. With files still to
+    /// delete the order stays <see cref="CourtOrders.Confirmed"/> until <see cref="FilesDeleted"/>. The one event says that the
+    /// order was carried out, its effect and how many lines it had, and names no record (D25).
+    /// </summary>
+    /// <param name="scopeVersion">The scope the person who carries it out was shown.</param>
+    /// <param name="today">Today on the agency's calendar.</param>
+    /// <param name="removals">For each line whose record was removed, what the executor says of it.</param>
+    /// <param name="filesToDelete">Whether files remain to be deleted once the transaction is committed.</param>
+    public void CarryOut(
+        Guid scopeVersion, DateOnly today, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> removals, bool filesToDelete, Guid byUserId,
+        DateTime nowUtc)
+    {
+        EnsureReadyToCarryOut(today);
+        EnsureScopeAsShown(scopeVersion);
+        if (_scopeLines.Any(l => l.Disposition != CourtOrders.Retain && !removals.ContainsKey(l.Id)))
+            throw new InvalidOperationException("A line that takes a record away, or a person out of one, or marks one, needs its journal entry.");
+        foreach (var line in _scopeLines)
+            line.Done(removals.GetValueOrDefault(line.Id), nowUtc);
+        ClearProposedClose();
+        CarriedOutAtUtc = nowUtc;
+        CarriedOutByUserId = byUserId;
+        if (!filesToDelete)
+            Status = CourtOrders.CarriedOut;
+        MarkContentChanged();
+        AddDomainEvent(new CourtOrderCarriedOutDomainEvent(Id, Year, Number, Effect, _scopeLines.Count));
+    }
+
+    /// <summary>
+    /// Whether this is an order as it stood just before it was carried out, by what the carried-out journal says went with it: its
+    /// lines that remove a record, or take a person out of one, are exactly <paramref name="removedLines"/>, and nothing else is left to do on it. A hold does not
+    /// count: the journal says that the order was carried out, so one in the backup had been released by then.
+    /// </summary>
+    public bool WasCarriedOutAs(IReadOnlyCollection<Guid> removedLines) =>
+        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && removedLines.Count > 0
+        && _scopeLines.All(l => l.Disposition == CourtOrders.Retain || (CourtOrders.TakesAway(l.Disposition) && removedLines.Contains(l.Id)))
+        && removedLines.All(id => _scopeLines.Any(l => l.Id == id));
+
+    /// <summary>
+    /// As above, and each line says what the journal says it did: a scope that was changed after the backup, to take a person out of a report
+    /// rather than remove it, is not the one that was carried out.
+    /// </summary>
+    public bool WasCarriedOutAs(IReadOnlyDictionary<Guid, string> removedLines) =>
+        WasCarriedOutAs(removedLines.Keys.ToList()) && _scopeLines.All(l => !removedLines.TryGetValue(l.Id, out var disposition) || disposition == l.Disposition);
+
+    /// <summary>
+    /// A restored backup brought the order back as it was before it was carried out, with its records, and the system removed
+    /// them again on the word of the carried-out journal (D29). Its dates are asked of nobody a second time: the journal is
+    /// written only for an order that met them. Who carried it out is not in the journal, so it is not known any more. While
+    /// something stands in the way of some lines, the others go first: the order says so of each line, and is carried out with the last.
+    /// </summary>
+    /// <param name="removedLines">Every line the journal says went with the order.</param>
+    /// <param name="removals">Those whose record is gone again now.</param>
+    /// <param name="restricted">Those of <paramref name="removedLines"/> whose record not everyone could open, just before this.</param>
+    /// <param name="carriedOutAtUtc">When the journal says it was carried out.</param>
+    public void CarryOutAgain(
+        IReadOnlyCollection<Guid> removedLines, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> removals, IReadOnlySet<Guid> restricted,
+        DateTime carriedOutAtUtc)
+    {
+        if (!WasCarriedOutAs(removedLines) || removals.Count == 0 || removals.Keys.Any(id => !removedLines.Contains(id)))
+            throw new InvalidOperationException("The order is not as it was when it was carried out.");
+        foreach (var line in _scopeLines.Where(l => restricted.Contains(l.Id)))
+            line.FoundRestricted();
+        foreach (var line in _scopeLines.Where(l => removals.ContainsKey(l.Id)))
+            line.DoneAgain(removals[line.Id], carriedOutAtUtc);
+        ClearHold();
+        ClearProposedClose();
+        MarkContentChanged();
+        if (_scopeLines.Any(l => removedLines.Contains(l.Id) && l.JournalEntryId is null))
+        {
+            AddDomainEvent(Changed("partly carried out again after a restored backup"));
+            return;
+        }
+        foreach (var line in _scopeLines.Where(l => !removedLines.Contains(l.Id)))
+            line.Done(null, carriedOutAtUtc);
+        CarriedOutAtUtc = carriedOutAtUtc;
+        RemovalAwaitedSinceUtc = null;
+        Status = CourtOrders.CarriedOut;
+        AddDomainEvent(Changed("carried out again after a restored backup"));
+    }
+
+    /// <summary>
+    /// The order was carried out before a restored backup brought its records back, and something stands in the way of removing one of
+    /// them, or all, again: from now on the order is the system's to finish (<see cref="IsFinishedBySystem"/>).
+    /// </summary>
+    /// <param name="removedLines">Every line the journal says went with the order.</param>
+    public void AwaitRemovalAgain(IReadOnlyCollection<Guid> removedLines, DateTime nowUtc)
+    {
+        if (!WasCarriedOutAs(removedLines) || RemovalAwaitedSinceUtc is not null)
+            throw new InvalidOperationException("The order is not as it was when it was carried out, or is waited for already.");
+        RemovalAwaitedSinceUtc = nowUtc;
+        ClearHold();
+        ClearProposedClose();
+        MarkContentChanged();
+        AddDomainEvent(Changed("left to the system after a restored backup"));
+    }
+
+    /// <summary>
+    /// The order was carried out once, and the system is removing its records again after a restore (<see cref="AwaitRemovalAgain"/>,
+    /// <see cref="CarryOutAgain"/>): nobody else changes or ends it. A change to its scope would lose which copies left, a close would say
+    /// that nothing was done and leave the records, and there is nothing left to hold.
+    /// </summary>
+    public bool IsFinishedBySystem =>
+        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && (RemovalAwaitedSinceUtc is not null || _scopeLines.Any(l => l.JournalEntryId is not null));
+
+    /// <summary>Refuses a step of a person's on an order that is the system's to finish (<see cref="IsFinishedBySystem"/>).</summary>
+    private void EnsureNotFinishedBySystem()
+    {
+        if (IsFinishedBySystem)
+            throw new DomainException("court-order.status",
+                "This order was carried out, and a restored backup brought its records back. The system removes them again and finishes the order "
+                + "by itself once nothing stands in the way. Until then the order cannot be changed, held, closed or carried out.");
+    }
+
+    /// <summary>Every file of the removed records is gone: the order is carried out (D31).</summary>
+    public void FilesDeleted()
+    {
+        if (CarriedOutAtUtc is null || Status != CourtOrders.Confirmed)
+            throw new DomainException("court-order.status", "The order has no files left to delete.");
+        SetStatus(CourtOrders.CarriedOut);
+    }
+
+    /// <summary>Refuses to act on a scope that changed since it was shown (D32).</summary>
+    public void EnsureScopeAsShown(Guid scopeVersion)
+    {
+        if (scopeVersion != ScopeVersion)
+            throw new DomainException("court-order.scope.stale", "The scope has changed since it was shown. Read it again before carrying the order out.");
     }
 
     /// <summary>Puts the order on hold (D7): it cannot be confirmed or carried out, and its date keeps counting.</summary>
@@ -625,6 +1025,9 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         if (!IsOpen)
             throw new DomainException("court-order.status", "The order is closed.");
+        if (CarriedOutAtUtc is not null)
+            throw new DomainException("court-order.status", "The order has been carried out, so there is nothing left to hold.");
+        EnsureNotFinishedBySystem();
         if (IsOnHold)
             throw new DomainException("court-order.hold", "The order is already on hold.");
         if (!CourtOrders.HoldReasons.Contains(reason))
@@ -645,10 +1048,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         if (!IsOnHold)
             throw new DomainException("court-order.hold", "The order is not on hold.");
-        HoldReason = null;
-        HoldNote = null;
-        HeldAtUtc = null;
-        HeldByUserId = null;
+        ClearHold();
         ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(Changed("hold released"));
@@ -669,6 +1069,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         if (!CourtOrders.ClosingOutcomes.Contains(outcome))
             throw new DomainException("court-order.status", $"Use one of: {string.Join(", ", CourtOrders.ClosingOutcomes)}.");
+        EnsureNotFinishedBySystem();
         var text = Clean(note, CourtOrders.NoteMaxLength, "court-order.note");
         if (outcome == CourtOrders.Withdrawn)
         {
@@ -765,8 +1166,13 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     private CourtOrderKind Kind() =>
         CourtOrderKinds.FindAny(KindCode) ?? throw new DomainException("court-order.kind", "The order's kind is not known.");
 
-    private void EnsureBeforeCarryOut()
+    /// <summary>
+    /// Refuses a change once the order is carried out, closed or the system's to finish. Asked before a request looks at a line or a record too: a line may be
+    /// hidden from the caller by then, and a refusal that turned on it would say which record it is on.
+    /// </summary>
+    public void EnsureBeforeCarryOut()
     {
+        EnsureNotFinishedBySystem();
         if (!IsBeforeCarryOut)
             throw new DomainException("court-order.status", "The order can no longer be changed.");
     }
@@ -774,6 +1180,15 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     private CourtOrderScopeLine Line(Guid lineId) =>
         _scopeLines.FirstOrDefault(l => l.Id == lineId)
         ?? throw new DomainException("court-order.record", "That record is not on this order.");
+
+    private const string IdentityUnsaid = "A line in this scope does not say how the person came to be named on the record. Change the line and say so.";
+
+    /// <summary>A line that was added before it was asked which mistake it is about has to say so before anybody approves it (D17).</summary>
+    public void EnsureIdentitiesSaid()
+    {
+        if (_scopeLines.Any(l => CourtOrders.NeedsIdentityBasis(l.Disposition) && l.IdentityBasis is null))
+            throw new DomainException(CourtOrders.IdentityCode, IdentityUnsaid);
+    }
 
     private CourtOrderSetAside SetAsideOf(Guid setAsideId) =>
         _setAsides.FirstOrDefault(a => a.Id == setAsideId)
@@ -794,15 +1209,20 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     private void CloseAs(string outcome, string? note, Guid byUserId, DateTime nowUtc)
     {
-        HoldReason = null;
-        HoldNote = null;
-        HeldAtUtc = null;
-        HeldByUserId = null;
+        ClearHold();
         ClearProposedClose();
         ClosedAtUtc = nowUtc;
         ClosedByUserId = byUserId;
         ClosedNote = note;
         SetStatus(outcome);
+    }
+
+    private void ClearHold()
+    {
+        HoldReason = null;
+        HoldNote = null;
+        HeldAtUtc = null;
+        HeldByUserId = null;
     }
 
     private void ClearProposedClose()
@@ -905,16 +1325,25 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         return matter;
     }
 
-    private void Decide(
-        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction,
-        string? instructionNeededBecause)
+    /// <summary>
+    /// Refuses a disposition that the order's effect does not allow on a record of this type. The application asks it before it looks at who is on
+    /// the record: what is refused anyway must not tell that on the way.
+    /// </summary>
+    public void EnsureDispositionAllowed(string recordType, string disposition)
     {
-        var allowed = CourtOrders.AllowedDispositions(Effect, line.RecordType, ReturnOnly);
+        var allowed = CourtOrders.AllowedDispositions(Effect, recordType, ReturnOnly);
         if (!allowed.Contains(disposition))
             throw new DomainException("court-order.disposition",
                 allowed.Count == 0
                     ? "This kind of order does not reach that kind of record."
                     : $"For this record, use one of: {string.Join(", ", allowed)}.");
+    }
+
+    private void Decide(
+        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? instruction,
+        string? instructionNeededBecause, IReadOnlyCollection<Guid>? involvementIds, CourtOrderIdentity? identity)
+    {
+        EnsureDispositionAllowed(line.RecordType, disposition);
 
         var needsPerson = CourtOrders.NeedsPerson(disposition, line.RecordType);
         if (needsPerson && (personNameId is null || personNameId == Guid.Empty))
@@ -938,8 +1367,39 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (disposition == CourtOrders.Retain && retainClosed is null)
             throw new DomainException("court-order.disposition", "Say whether the retained record is closed or stays in ordinary use.");
 
+        var needsInvolvements = CourtOrders.NeedsInvolvements(disposition, line.RecordType);
+        var involvements = needsInvolvements ? (involvementIds ?? []).Distinct().ToList() : [];
+        if (needsInvolvements && (involvementIds is null || involvements.Contains(Guid.Empty)))
+            throw new DomainException(CourtOrders.InvolvementCode, "Say which of the person's entries on the report are taken off it.");
+        if (involvements.Count > CourtOrders.MaxLineInvolvements)
+            throw new DomainException(CourtOrders.InvolvementCode, $"A line takes at most {CourtOrders.MaxLineInvolvements} entries off a report.");
+
+        var mistake = CourtOrders.NeedsIdentityBasis(disposition) ? Identity(line, personNameId!.Value, identity) : null;
+        if (mistake?.SubstituteNameId is { } substitute && RemovesName(substitute))
+            throw new DomainException(CourtOrders.SubstituteCode,
+                "This order removes the name record of whoever takes the person's place on a record. Pick another, or leave that name record out of the order.");
+
         line.Decide(disposition, needsPerson ? personNameId : null, text, disposition == CourtOrders.Retain ? retainClosed : null,
-            instructionText);
+            instructionText, involvements, mistake);
+    }
+
+    /// <summary>
+    /// Whether the order removes this name record, which then cannot take a wrongly named person's place on one of its lines (D17). A name record that is
+    /// put on the order after it was picked is not refused, since that would tell whoever adds it what a line says that they may not read: the
+    /// scope waits instead, as for a name record that was deleted.
+    /// </summary>
+    public bool RemovesName(Guid nameId) =>
+        _scopeLines.Any(l => l.RecordType == CourtOrders.NameRecord && l.RecordId == nameId && l.Disposition == CourtOrders.Remove);
+
+    /// <summary>D17: which mistake it was, always said; who takes the person's place, or that nobody knows; and of an arrest, whether a protection order is wrong too.</summary>
+    private static CourtOrderIdentity Identity(CourtOrderScopeLine line, Guid personNameId, CourtOrderIdentity? identity)
+    {
+        if (identity?.Basis is not { } basis || !CourtOrders.IdentityBases.Contains(basis))
+            throw new DomainException(CourtOrders.IdentityCode,
+                $"Say how the person came to be named on this record: {string.Join(", ", CourtOrders.IdentityBases)}.");
+        if (identity.SubstituteNameId == Guid.Empty || identity.SubstituteNameId == personNameId)
+            throw new DomainException(CourtOrders.SubstituteCode, CourtOrders.SamePersonNote);
+        return line.RecordType == CourtOrders.ArrestRecord ? identity : identity with { ProtectionOrderNamedWrongPerson = null };
     }
 
     private void ScopeChanged(string what)

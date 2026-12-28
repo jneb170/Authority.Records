@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Tests.ReadModels;
@@ -185,6 +186,32 @@ public sealed class GetAuditLogsHandlerTests
             Message = $"{category} row.",
         }, userDisplayName: null);
 
+    /// <summary>
+    /// The digest of a content that was removed (roadmap 1.20 PR 9) is for the checks of the chains: of an entry that said little more than a record's
+    /// number, trying them all would tell which it was.
+    /// </summary>
+    [Fact]
+    public async Task What_backs_a_removed_content_is_listed_without_its_digests()
+    {
+        await using var db = AuditLogTestDbContext.Create();
+        const string payload = """{"contentDigest":"5c1e"}""";
+        AuditLogReadModel Row(string action) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Integrity, ActionType = action, EventType = "AuditTombstoner", Outcome = AuditOutcomes.Succeeded, Severity = "Information",
+            OccurredOnUtc = DateTime.UtcNow, Source = AuditSources.System, Subjects = [AuditSubject.ById(AuditSubjects.AuditEntry, Guid.NewGuid())],
+            Message = "The content of an audit entry was removed.", Payload = payload,
+        }, null);
+        db.AuditLogReadModels.AddRange(Row(IntegrityActions.Redaction), Row(IntegrityActions.RetentionApplied));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var result = await new GetSuperAuditLogsHandler(db, new FakeUserLookupService(), new RolesUser(RoleNames.Super))
+            .Handle(new GetSuperAuditLogsQuery(new AuditLogSearchRequest()), CancellationToken.None);
+
+        Assert.Equal([(IntegrityActions.Redaction, string.Empty), (IntegrityActions.RetentionApplied, payload)],
+            result.Items.Select(i => (i.ActionType, i.Payload)).OrderBy(i => i.ActionType, StringComparer.Ordinal));
+        Assert.All(result.Items, i => Assert.Equal("The content of an audit entry was removed.", i.Message));
+    }
+
     private sealed class RolesUser(params string[] roles) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roles.Contains(roleName);
@@ -258,6 +285,8 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<Charge> Charges => throw new NotImplementedException();
         public DbSet<Name> Names => throw new NotImplementedException();
         public DbSet<Location> Locations => throw new NotImplementedException();
+        public DbSet<LocationPlaceName> LocationPlaceNames => throw new NotImplementedException();
+        public DbSet<PremiseNote> PremiseNotes => throw new NotImplementedException();
         public DbSet<Mugshot> Mugshots => throw new NotImplementedException();
         public DbSet<MugshotLink> MugshotLinks => throw new NotImplementedException();
         public DbSet<Attachment> Attachments => throw new NotImplementedException();
@@ -268,6 +297,9 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<IncidentArrestLink> IncidentArrestLinks => throw new NotImplementedException();
         public DbSet<IncidentCitationLink> IncidentCitationLinks => throw new NotImplementedException();
         public DbSet<ArrestChargeLink> ArrestChargeLinks => throw new NotImplementedException();
+        public DbSet<ArrestTracking> ArrestTrackings => throw new NotImplementedException();
+        public DbSet<ArrestCustody> ArrestCustodies => throw new NotImplementedException();
+        public DbSet<IncidentFamilyViolence> IncidentFamilyViolences => throw new NotImplementedException();
         public DbSet<CitationChargeLink> CitationChargeLinks => throw new NotImplementedException();
         public DbSet<IncidentChargeLink> IncidentChargeLinks => throw new NotImplementedException();
         public DbSet<Case> Cases => throw new NotImplementedException();
@@ -289,6 +321,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<IncidentReadModel> IncidentReadModels { get; set; } = null!;
         public DbSet<ArrestReadModel> ArrestReadModels { get; set; } = null!;
         public DbSet<CitationReadModel> CitationReadModels { get; set; } = null!;
+        public DbSet<FieldContactReadModel> FieldContactReadModels { get; set; } = null!;
         public DbSet<NameReadModel> NameReadModels { get; set; } = null!;
         public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
         public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
@@ -317,6 +350,8 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceItem> EvidenceItems => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventory> EvidenceInventories => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
@@ -325,10 +360,14 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<ArrestContributor> ArrestContributors => throw new NotImplementedException();
         public IQueryable<UserRecordChange> UserRecordChanges => Enumerable.Empty<UserRecordChange>().AsQueryable();
         public DbSet<PinnedRecord> PinnedRecords { get; set; } = null!;
-        public DbSet<UserHotkeyOverride> UserHotkeyOverrides { get; set; } = null!;
+        public DbSet<RecentRecord> RecentRecords { get; set; } = null!;
+        public DbSet<WorkNotice> WorkNotices { get; set; } = null!;
+        public DbSet<UserSetting> UserSettings { get; set; } = null!;
         public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
         public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklist> JurisdictionPicklists => throw new NotImplementedException();
+        public DbSet<JurisdictionPicklistCopy> JurisdictionPicklistCopies => throw new NotImplementedException();
         public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
         public DbSet<LocationInvolvement> LocationInvolvements => throw new NotImplementedException();
@@ -338,6 +377,8 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<NameDuplicateCandidate> NameDuplicateCandidates => throw new NotImplementedException();
         public DbSet<NameProposedUpdate> NameProposedUpdates => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Common.JurisdictionConfiguration> JurisdictionConfigurations => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.JurisdictionSetting> JurisdictionSettings => Set<Modules.Records.Domain.Entities.JurisdictionSetting>();
+        public DbSet<Modules.Records.Domain.Entities.AgencyRoleSetting> AgencyRoleSettings => Set<Modules.Records.Domain.Entities.AgencyRoleSetting>();
         public DbSet<NameDuplicateScanState> NameDuplicateScanStates => throw new NotImplementedException();
         public DbSet<NameMerge> NameMerges => throw new NotImplementedException();
 
@@ -353,10 +394,13 @@ public sealed class GetAuditLogsHandlerTests
             modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
             modelBuilder.Entity<VehicleInvolvement>().OwnsOne(x => x.Snapshot);
             modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceItem>().OwnsOne(x => x.IntakeCopy);
+            modelBuilder.Entity<CourtOrder>().OwnsOne(x => x.Lift);
 
             // Unused here, and its JSON-converted values need the production mapping.
 
             modelBuilder.Ignore<NameProposedUpdate>();
+            modelBuilder.Ignore<CourtOrderLineInvolvement>();
+            modelBuilder.Ignore<CourtOrderLineRowDecision>();
             modelBuilder.Entity<IncidentReadModel>(builder =>
             {
                 builder.HasKey(x => x.Id);

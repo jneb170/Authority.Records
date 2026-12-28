@@ -33,6 +33,8 @@ namespace Modules.Records.UI.Api;
 /// </remarks>
 internal static class NameIndexApiEndpoints
 {
+    private const string MergesHeld = "422 name.merge.pseudonym while a pseudonym hides any victim's name in your agency from you, whichever names are sent.";
+
     public static RouteGroupBuilder MapNameIndexApi(this RouteGroupBuilder api)
     {
         var names = api.MapGroup("/names").WithTags("Names");
@@ -43,29 +45,35 @@ internal static class NameIndexApiEndpoints
         names.MapGet("/{id:guid}/links", LinksAsync).Produces<IReadOnlyList<NameLinkDto>>()
             .WithSummary("Your agency's records that point at the name and can be moved to another name")
             .WithDescription("Arrests, citations, prosecutor filings, report involvements, NIBRS victims and offenders, property owners and "
-                + "protection order parties, each of a type you may read. Needs name.read (the name is read first) and name.merge.");
+                + "protection order parties, warrants' subjects, people of field contacts and the recipients of evidence, each of a type you may read. isFixed says that one cannot be moved any more. Needs name.read (the name is read first) and name.merge.");
 
         names.MapPost("/merge-preview", MergePreviewAsync).Produces<NameMergePreviewDto>()
             .WithSummary("Two names, by record number, compared for a merge")
             .WithDescription("Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, "
                 + "and anything that stops the merge. The SSN is masked. Both numbers are required (400); 404 when either is not a name "
-                + "in your jurisdiction.");
+                + "in your jurisdiction. " + MergesHeld);
         names.MapPost("/merge", MergeAsync).Produces<MergeNamesResult>()
             .WithSummary("Merge the retired name into the survivor, with a reason")
             .WithDescription("Every record that points at the retired name moves to the survivor, in every agency of the jurisdiction; "
                 + "the retired name is kept read only. fieldsFromRetired lists the fields (the preview's differences) where the retired "
-                + "name's value is kept. duplicateCandidateId closes the possible duplicate the merge resolves.");
+                + "name's value is kept. duplicateCandidateId closes the possible duplicate the merge resolves. " + MergesHeld);
         api.MapPost("/name-merges/{mergeId:guid}/unmerge", UnmergeAsync).Produces<UnmergeNameResult>()
             .WithTags("Names")
             .WithSummary("Undo a merge, with a reason")
             .WithDescription("The retired name returns with what the merge moved from it; what changed since stays where it is, and the "
-                + "result says how much.");
+                + "result says how much. " + MergesHeld);
         names.MapPost("/relink", RelinkAsync).Produces<RelinkNameRecordResult>()
             .WithSummary("Move one of your agency's records from one name to another, with a reason")
             .WithDescription("recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, "
-                + "IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty; a party also needs protection-order.write). "
+                + "IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty, WarrantSubject, FieldContactPerson, EvidenceRecipient; "
+                + "the last four also need protection-order.write, warrant.write, field-contact.write and evidence.custody). An EvidenceRecipient is moved on its disposition request: "
+                + "new terms, signed off and approved again (422 evidence.disposition.unseen without sight of all of it, evidence.disposition.terms-fixed once part was carried out). "
                 + "Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and "
-                + "ethnicity become the new person's. Not from a retired name (422 name.merged).");
+                + "ethnicity become the new person's. A business, financial institution, government, religious organization or other "
+                + "NIBRS victim moves only to another organization and takes nothing from it (422 name.link.organization); an "
+                + "individual or officer victim and an offender only to a person (422 name.link.person). Not from a retired name "
+                + "(422 name.merged), nor anything on an incident with a victim whose name is hidden from you by a pseudonym (422 name.link.pseudonym), "
+                + "nor an arrest or a citation that something kept from you is recorded with (422 name.link.withheld).");
 
         names.MapGet("/duplicates", DuplicatesAsync).Produces<NameDuplicatePageDto>()
             .WithSummary("A page of the possible duplicate queue, strongest first, with when the scan last ran")

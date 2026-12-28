@@ -16,6 +16,7 @@ using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
 using Modules.Records.Application.Roles.Commands.UpdateAgencyRole;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
+using Modules.Records.Application.Tests.Roles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -43,6 +44,7 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
     private readonly Actor _actor = new();
+    private readonly TestRecordsCustodians _custodians = new();
 
     public AgencyRoleRequestsTests()
     {
@@ -58,8 +60,10 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(Guid.NewGuid()));
         services.AddScoped<ICurrentUserContext, AgencyRoleUser>();
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IRecordsCustodians>(_custodians);
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddSingleton<IUserRoleStore>(_holders);
+        services.AddSingleton<IRoleAssignments, NoRoleAssignments>();
         services.AddApplication();
 
         _provider = services.BuildServiceProvider();
@@ -127,6 +131,27 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     }
 
     [Fact]
+    public async Task Somebody_who_holds_their_role_until_a_date_puts_nothing_into_one_and_may_still_take_out()
+    {
+        // 1.3R PR 5b (D37 over time, R13): a role keeps what is put into it, so an acting administrator would pass it on for good.
+        await StoreAsync(AgencyA, AgencyRole.CreateCustom(JurisdictionId, AgencyA, "custom-abcdef123456", "Front desk", null, null,
+            [Permissions.IncidentRead, Permissions.ConfigRead], null));
+        _actor.UntilADate = true;
+
+        var made = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new CreateAgencyRoleCommand("Second desk", null, "custom-abcdef123456", null, false)));
+        Assert.Contains(Permissions.IncidentRead, made.Message);
+        var widened = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRoleGrantsCommand("custom-abcdef123456",
+            [new(Permissions.IncidentRead, "agency"), new(Permissions.ConfigRead, "agency"), new(Permissions.AdminUsers, "agency")], 1, true)));
+        Assert.Contains(Permissions.AdminUsers, widened.Message);
+
+        // Taking out gives nobody anything, and an empty role holds nothing.
+        await Send(new SetAgencyRoleGrantsCommand("custom-abcdef123456", [new(Permissions.IncidentRead, "agency")], 1, false));
+        Assert.Equal(Permissions.IncidentRead, (await RowAsync("custom-abcdef123456")).Permissions);
+        Assert.Equal("", (await RowAsync((await Send(new CreateAgencyRoleCommand("Second desk", null, null, null, false))).Role)).Permissions ?? "");
+    }
+
+    [Fact]
     public async Task Restricted_access_in_a_new_role_needs_the_confirmation_and_its_row_names_it()
     {
         await AdminAlsoHoldsAsync(Permissions.RestrictedJuvenile);
@@ -184,7 +209,11 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CreateAgencyRoleCommand("deputy", null, null, null, false)));
         var stale = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateAgencyRoleCommand(RoleNames.Officer, "Patrol deputy", null, 0)));
         Assert.Equal(Modules.Records.Application.Roles.Commands.AgencyRoleWriter.ChangedMeanwhile, stale.Message);
-        await Send(new UpdateAgencyRoleCommand(RoleNames.Officer, null, null, version));
+        // Sent back as the code names and describes it, as a form shows it, it keeps nothing of its own either.
+        await Send(new UpdateAgencyRoleCommand(RoleNames.Officer, RoleNames.DisplayName(RoleNames.Officer), PermissionCatalog.DescribeRole(RoleNames.Officer), version));
+        row = await RowAsync(RoleNames.Officer);
+        Assert.Null(row.DisplayName);
+        Assert.Null(row.Description);
         Assert.Equal(RoleNames.DisplayName(RoleNames.Officer), Roles().NameOf(AgencyA, RoleNames.Officer));
 
         var messages = await RoleMessagesAsync("Renamed");
@@ -391,6 +420,26 @@ public sealed class AgencyRoleRequestsTests : IDisposable
             (await RoleMessagesAsync("PermissionsChanged")).Single());
     }
 
+    /// <summary>3.3 D18: one role alone opens a sealed record, so a copy of it goes back to the rest of its default.</summary>
+    [Fact]
+    public async Task A_copy_of_the_custodians_role_is_reset_without_what_that_role_alone_can_hold()
+    {
+        var custodians = RoleGrants.Held(RoleNames.CustodianOfRecords, null).Keys.ToList();
+        Assert.Contains(Permissions.RestrictedSealed, custodians);
+        var rest = custodians.Except([Permissions.RestrictedSealed]).ToArray();
+        await AdminAlsoHoldsAsync(rest);
+        // Copied as it is, it is refused with why, and not made with less than was asked for.
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new CreateAgencyRoleCommand("Court clerk", null, RoleNames.CustodianOfRecords, null, true)));
+        Assert.Contains($"Only the Custodian of records role can hold {Permissions.RestrictedSealed}", refused.Message);
+        var made = await Send(new CreateAgencyRoleCommand("Court clerk", null, RoleNames.CustodianOfRecords,
+            [new RoleGrantInput(Permissions.IncidentRead, "agency")], true));
+
+        await Send(new ResetAgencyRoleCommand(made.Role, made.Version, ConfirmRestrictedAccess: true));
+
+        Assert.Equal(rest.Order(), RoleGrants.Held(made.Role, await RowAsync(made.Role)).Keys.Order());
+    }
+
     private async Task AdminAlsoHoldsAsync(params string[] permissions)
     {
         var admin = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Admin);
@@ -462,6 +511,9 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     private sealed class Actor
     {
         public string Role { get; set; } = RoleNames.Admin;
+
+        /// <summary>Whether the role is held only until a date (roadmap 1.3R PR 5b).</summary>
+        public bool UntilADate { get; set; }
         public Guid AgencyId { get; set; } = AgencyA;
         public Guid UserId { get; } = Guid.NewGuid();
     }
@@ -477,6 +529,7 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     private sealed class AgencyRoleUser(Actor actor, IAgencyRolePermissions roles) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roleName == actor.Role;
+        public bool HoldsRoleForGood(string roleName) => IsInRole(roleName) && !actor.UntilADate;
         public bool HasPermission(string permission) => roles.IsGranted(actor.AgencyId, actor.UserId, permission, IsInRole);
         public bool IsDemoUser => false;
     }
@@ -501,7 +554,11 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         public Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UserRoleAccount>>([]);
 
-        public Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<AccountWithoutHomeAgency>> GetAccountsWithoutHomeAgencyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AccountWithoutHomeAgency>>([]);
+
+        public Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(
+            Guid agencyId, string role, DateOnly from, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<RoleHolder>>(agencyId == AgencyA && Holders.TryGetValue(role, out var names)
                 ? names.Select(n => new RoleHolder(Guid.NewGuid(), n)).ToList()
                 : []);
@@ -526,12 +583,16 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         Assert.Empty(roles.GrantsFor(AgencyA, RoleNames.Officer));
         Assert.Equal(RoleGrants.Defaults(RoleNames.Officer), roles.KeptGrantsFor(AgencyA, RoleNames.Officer));
 
-        bool Dispatcher(string role) => role == RoleNames.Dispatcher;
-        var refused = UserRoleAssignmentRule.Refusal(roles, Dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)]);
+        var dispatcher = new UserRoleAccount(Guid.NewGuid(), JurisdictionId, AgencyA, IsActive: true, [RoleNames.Dispatcher], [AgencyA]);
+        static RoleDays Days(Guid agency) => new(new DateOnly(2026, 12, 14), null);
+        var refused = UserRoleAssignmentRule.Refusal(roles, new AgencyDays(), dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)], Days);
         Assert.NotNull(refused);
         Assert.Contains($"The {RoleNames.Officer} role grants permissions you don't hold", refused);
         Assert.Equal([Permissions.RestrictedJuvenile],
-            UserRoleAssignmentRule.RestrictedAccessGiven(roles, Dispatcher, [(juvenile.RoleName, AgencyA)]));
+            UserRoleAssignmentRule.RestrictedAccessGiven(roles, dispatcher, [(juvenile.RoleName, AgencyA)], Days));
+        // A refusal or a warning names a role of the agency's own as people know it, never by its key.
+        Assert.Equal("Youth detective", UserRoleAssignmentRule.Named(roles, AgencyA, juvenile.RoleName));
+        Assert.Equal(RoleNames.Officer, UserRoleAssignmentRule.Named(roles, AgencyA, RoleNames.Officer));
     }
 
     [Fact]
@@ -545,17 +606,5 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         Assert.Contains("the Night sergeant role can't hold", refused.Message);
         Assert.DoesNotContain(AgencyRoleNames.CustomPrefix, refused.Message);
         Assert.Empty(await RoleMessagesAsync("Created"));
-    }
-
-    [Fact]
-    public async Task The_classic_roles_pages_save_takes_a_custom_role_through_the_same_writer()
-    {
-        var made = await Send(new CreateAgencyRoleCommand("Reserve officer", null, null, [new(Permissions.IncidentRead, "agency")], false));
-
-        var version = await Send(new Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand(
-            made.Role, [Permissions.IncidentRead, Permissions.NameRead], made.Version));
-
-        Assert.True(version > made.Version);
-        Assert.Contains(Permissions.NameRead, Roles().For(AgencyA, made.Role));
     }
 }

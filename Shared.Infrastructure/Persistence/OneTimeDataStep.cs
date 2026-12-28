@@ -14,15 +14,17 @@ namespace Shared.Infrastructure.Persistence;
 /// Runs a one-time data step at start-up through the application's context (the runbook's migration rule 7: the rows it
 /// writes, audit rows included, are written and MAC'd by the application, never by a migration's SQL), as
 /// <see cref="EditedAdminAuditManageGrant"/> does. In system mode; the step's changes and its <see cref="CompletedDataStep"/>
-/// row commit together, so a database whose step is done never runs it again. Best effort: a failure is logged, startup
-/// continues, nothing of the step is kept, and the next start tries again. No schema change, so the previous image runs on
-/// the result.
+/// row commit together, so a database whose step is done never runs it again. Best effort unless the step is required: a
+/// failure is logged, startup continues, nothing of the step is kept, and the next start tries again. No schema change, so
+/// the previous image runs on the result.
 /// </summary>
 internal static class OneTimeDataStep
 {
     /// <summary>
     /// Runs <paramref name="step"/> once. It returns the agencies whose roles it changed, whose cached roles are then
-    /// dropped. <paramref name="what"/> names the step in the log.
+    /// dropped. <paramref name="what"/> names the step in the log. <paramref name="required"/>: the application would act on
+    /// wrong values without it, so a failure stops the start (the deploy then rolls back by itself) instead of being logged
+    /// and passed over.
     /// </summary>
     public static async Task RunAsync(
         IServiceProvider services,
@@ -30,7 +32,8 @@ internal static class OneTimeDataStep
         string key,
         string what,
         Func<AppDbContext, ITenantProvider, CancellationToken, Task<IReadOnlyCollection<Guid>>> step,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool required = false)
     {
         try
         {
@@ -63,6 +66,11 @@ internal static class OneTimeDataStep
                 // Another start ran the step at the same time and won (a duplicate mark, or a row it changed first).
                 logger.LogInformation(ex, "Another start ran {Step} at the same time; nothing to do.", what);
                 return;
+            }
+            if (required)
+            {
+                logger.LogCritical(ex, "{Step} failed, and the application cannot run without it. Stopping; nothing of it was kept, and the next start tries again.", what);
+                throw;
             }
             logger.LogError(ex, "{Step} failed. Continuing startup; nothing of it was kept, and the next start tries again.", what);
         }

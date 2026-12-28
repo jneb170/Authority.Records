@@ -13,8 +13,15 @@ public interface IAuditOrigin
     /// <summary>The client's IP address, after the forwarded-headers middleware. Null when there is none.</summary>
     string? ClientAddress { get; }
 
-    /// <summary>The signed-in session's <c>sid</c> claim. Null for background work or a session issued before it existed.</summary>
+    /// <summary>The signed-in session's <c>sid</c> claim. For an outside
+    /// system's call its key's identifier (roadmap 1G.0). Null for background work or a session issued before it existed.</summary>
     string? SessionId { get; }
+
+    /// <summary>
+    /// The connection an outside system's call was let in for (roadmap 1G.0, D33), for the row's payload. Null for everything
+    /// else, and for a call whose key has not been accepted.
+    /// </summary>
+    Guid? InterfaceConnectionId => null;
 
     /// <summary>
     /// True once the caller has gone: a Blazor circuit that closed (its tab was closed or reloaded) while a page's request

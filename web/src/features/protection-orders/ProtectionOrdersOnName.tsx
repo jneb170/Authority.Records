@@ -47,7 +47,7 @@ export function ProtectionOrdersOnName({ nameId }: { nameId: string }) {
             ) : (
               <li key={o.id}>
                 <p className={styles.order}>
-                  <Link to="/protection-orders/$orderId" params={{ orderId: o.id }}>
+                  <Link className="standaloneLink" to="/protection-orders/$orderId" params={{ orderId: o.id }}>
                     Order #{o.recordNumber}
                   </Link>
                   <span>{o.typeLabel}</span>

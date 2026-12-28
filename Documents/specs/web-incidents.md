@@ -77,7 +77,8 @@ PRs 3 to 6 follow whichever endpoints merge first; the order above is the prefer
 | Narratives | `GET`/`POST /incidents/{id}/narratives`, and `/narratives/{id}` with its lock steps | on `master` (#241) |
 | Picklists | `GET /picklists/{type}` (active items); labels by id, inactive included, `GET /picklist-items?ids=` | on `master` (#241) |
 | Lifecycle, delete, restore, deleted list, readiness, duplicates, by number, lock takeover | 1.25 slice A | on `master` (#241) |
-| User display names (voided by, reopened by, narrative authors) | a small 1.25 PR after slice A | planned |
+| User display names (voided by, reopened by) | a small 1.25 PR after slice A | planned |
+| Narrative authors | post-MVP item 12 PR 1: the narrative's own answer names them (`Documents/specs/narrative-kinds.md`) | built |
 | Arrests, citations and their links to incidents | 1.25 slices B and C | planned |
 | Report persons | `/incidents/{id}/persons` (1.25 slice F, 13a) | on `master` (#387) |
 | Relationships, the map key | `/incidents/by-number/{n}/relationships` (1.25 PR 13); the map key in `/locations/map-settings` | on `master` (#698) |
@@ -181,7 +182,7 @@ Shown for `charge.read` (the search's permission). A combobox labelled "Add an o
 a code. It searches `GET /charges` with `effectiveOn` set to the occurred-on date in the field's own zone (the
 record's zone for an unchanged stored time, as the page's offense date is), and without it when no time is entered
 (the server then answers the charges in effect today). Each option shows the offense, level, statute and the codes
-the charge carries. The server lists the charges that cite a statute first; one that cites none (`citesStatute`
+the charge carries. The server finds and orders them ([charge-search](charge-search.md)); one that cites no statute (`citesStatute`
 false: no section recorded, or a DPS generic Class C code's `X CLASS C`) says "no statute". Enter adds the charge to the list and clears the box for the next one; a charge already on the
 report is marked and not added twice.
 
@@ -247,8 +248,8 @@ Workflow improvements over the page:
 
 ### Narratives (PR 4)
 
-The list in display order; each narrative shows its title, time and (once display names land) its author, and a
-"Supplement" badge where it is one. Outside the report's own edit, where the server says the user may write a
+The list in display order; each narrative shows its title, time and its author with their badge number, and a
+"Supplement" badge where it is one, then its kind where it has one (post-MVP item 12, `Documents/specs/narrative-kinds.md`). Outside the report's own edit, where the server says the user may write a
 supplement (`actions.canWriteSupplement` on the review read, by the agency's `SupplementWriting` setting), the card
 writes supplements and edits only the user's own (post-MVP item 3, `Documents/specs/supplements-from-the-incident.md`);
 before that they were written only on the case page. While the report is Draft or Open and being edited, a supplement can be changed or deleted like any narrative, as on the classic
@@ -349,7 +350,8 @@ As built (`features/incidents/nibrs/`):
     the findings about it; an arrestee from a record the reader cannot open shows its line without the record, as the
     API withholds it. The meanings of DE 44, DE 45 and DE 52 are the server's (`IncidentArresteeDto`'s
     `MultipleArresteeMeaning`, `ArrestOffenseLabel`, `TypeOfArrestMeaning`), so no list is held here. The section's
-    check lists the other findings, without those shown under an arrestee.
+    check lists the other findings, without those shown under an arrestee; while the section is one closed line (roadmap 4.13,
+    PR 5) no arrestee is drawn and it lists them all.
   - *Texas segments*, shown only when the view carries `texas` and the lists carry their Texas part: the family
     violence indicator (`FamilyViolencePanel.tsx`; the derived answer and its reason, and the override for an editor,
     with "clear the override" where only the override keeps Segment 8), sexual assault lines (Segment 9,
@@ -389,9 +391,8 @@ everywhere else.
   (`IncidentNumberCorrectionRules`, in the validator and the domain): required, no blank (error 115), only A to Z,
   0 to 9 and hyphens (117), at most 12 characters, and not the number the report has now. No other incident of the
   agency may have it, deleted and restricted ones included, in any letter case and with blanks around a stored number
-  ignored, as NIBRS sends it (`incident.number.taken`, a read to decide, so the refusal names no report). The agency's
-  unique index on the number catches only the same number in the same case saved at the same moment: the handler's
-  check is the real one. The reason is required, at most 500 characters.
+  ignored, as NIBRS sends it (`incident.number.taken`, so the refusal names no report). The list of numbers in use
+  (`3.10-record-numbers.md`) refuses the same at the save, so two corrections at the same moment can't both have it. The reason is required, at most 500 characters.
 - **When.** On a Draft, Open or Closed report, approved ones included, with no amendment and no return for
   re-approval: a records act, not authorship (`IncidentReviewFreeze` treats `IncidentNumberCorrectedDomainEvent` as a
   status change, so the corrector does not become an author). Refused on a deleted, voided or archived report, while
@@ -492,7 +493,8 @@ rule, permission or API changed.
   agency's `IncidentRequiredFields`): "Everything your agency requires is on the report", or "Missing, though your
   agency requires it:" with each item a link to the field that supplies it (the readiness panel's targets, one
   constant in `IncidentScreen.tsx`; an item with no field on the screen is text). Submitting already needs them, so a
-  waiting report lacks one only when the setting changed after it was submitted. On a draft, where approving opens the
+  waiting report lacks one only when the setting changed after it was submitted, or when the family violence section is asked for by
+  an arrest that the reviewer may see and the author may not (`Documents/specs/family-violence.md`, D9). On a draft, where approving opens the
   report and the approve command refuses one that lacks a required item, the line adds that approving is refused until
   it is added and the report should be returned. Approve is not held back on the client: the server decides.
 - **NIBRS.** The counts of the NIBRS view (`GET /incidents/{id}/nibrs`, the NIBRS card's own read and cache, so they

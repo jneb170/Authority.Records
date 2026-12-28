@@ -6,16 +6,26 @@
 // its field for a 400 `validation`, else whole, and what was typed stays. Save (and its shortcut) sends; Cancel, Escape
 // and Release ask first when something was changed, and so does leaving the page.
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { matchesBinding } from '../../layout/shortcuts';
-import { createUser, updateUser, type ManagedUser, type UserOptions } from './api';
+import {
+  createUser,
+  deleteLeftTemplates,
+  leftTemplatesQuery,
+  updateUser,
+  userKeys,
+  type ManagedUser,
+  type UserOptions,
+} from './api';
 import {
   checkUser,
   hasChanges,
@@ -308,6 +318,7 @@ export function UserDialog({
           {user && (
             <CheckboxField label="Active" isSelected={values.isActive} onChange={set('isActive')} isReadOnly={isSelf} />
           )}
+          {user && !isSelf && <LeftTemplates user={user} />}
           {user && isSelf && (
             <p className={styles.note}>
               You can't deactivate or delete your own account: another administrator does that.
@@ -369,7 +380,7 @@ export function UserDialog({
             onDelete(user);
           }}
         >
-          {`Permanently delete user "${user.fullName}"? This cannot be undone.`}
+          {`Permanently delete user "${user.fullName}"? This cannot be undone. Any narrative templates they kept for themselves are deleted too.`}
         </ConfirmDialog>
       )}
       <ConfirmDialog
@@ -383,5 +394,69 @@ export function UserDialog({
         The changes to {user ? user.fullName : 'the new user'} are not saved. Leaving discards them.
       </ConfirmDialog>
     </>
+  );
+}
+
+/**
+ * The narrative templates somebody who has left kept for themselves (roadmap 3.11 PR 13b): only they could read or delete them, so
+ * the administrator deletes them without being shown one. Nothing for somebody who still writes reports, or who left none.
+ */
+function LeftTemplates({ user }: { user: ManagedUser }) {
+  const queryClient = useQueryClient();
+  const { data, error } = useQuery(leftTemplatesQuery(user.id));
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [isDone, setIsDone] = useState(false);
+  const [problem, setProblem] = useState<unknown>();
+  const said = useRef<HTMLParagraphElement>(null);
+
+  const remove = async () => {
+    setAsking(false);
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await deleteLeftTemplates(user.id);
+      await queryClient.invalidateQueries({ queryKey: userKeys.templates(user.id) });
+      setIsDone(true);
+      // The button went with the templates.
+      focusAfterDialog(() => said.current);
+    } catch (e) {
+      setProblem(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error) return <ProblemMessage error={error} action="Could not check for narrative templates they left" />;
+  if (isDone)
+    return (
+      <p ref={said} tabIndex={-1} role="status" className={styles.note}>
+        Their narrative templates are deleted.
+      </p>
+    );
+  const count = data?.count ?? 0;
+  if (count === 0) return null;
+  return (
+    <div className={styles.group}>
+      <p className={styles.note}>
+        {user.firstName} {user.lastName} no longer writes reports and left {count} narrative{' '}
+        {count === 1 ? 'template' : 'templates'} of their own. Nobody else can read {count === 1 ? 'it' : 'them'}.
+      </p>
+      <div>
+        <Button variant="danger" onPress={() => setAsking(true)} isPending={busy}>
+          Delete their templates
+        </Button>
+      </div>
+      {problem !== undefined && <ProblemMessage error={problem} action="Could not delete their templates" />}
+      <ConfirmDialog
+        isOpen={asking}
+        title="Delete their narrative templates?"
+        confirmLabel="Delete"
+        onCancel={() => setAsking(false)}
+        onConfirm={() => void remove()}
+      >
+        {`${count === 1 ? 'The template' : `All ${count} templates`} ${user.fullName} kept for themselves ${count === 1 ? 'is' : 'are'} deleted for good, without being shown to you. If they may come back to writing reports, leave ${count === 1 ? 'it' : 'them'}.`}
+      </ConfirmDialog>
+    </div>
   );
 }

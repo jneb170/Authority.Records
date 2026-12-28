@@ -57,7 +57,7 @@
 
                 @if (Model.CanUnlock)
                 {
-                    <form method="post" class="ar-auth-form" asp-route-returnUrl="@Model.ReturnUrl">
+                    <form method="post" class="ar-auth-form" asp-route-returnUrl="@Model.ReturnUrl" data-submit-once>
                         <div asp-validation-summary="ModelOnly" class="ar-auth-validation" role="alert"></div>
                         @if (Model.Demo)
                         {
@@ -89,5 +89,6 @@
             </div>
         </section>
     </main>
+    <script src="/js/submitOnce.js"></script>
 </body>
 </html>

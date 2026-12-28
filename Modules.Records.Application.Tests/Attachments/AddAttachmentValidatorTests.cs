@@ -45,18 +45,24 @@ public sealed class AddAttachmentValidatorTests : IAsyncDisposable
             Assert.True((await ValidateAsync(ownerType: ownerType)).IsValid, ownerType);
     }
 
+    [Fact]
+    public async Task An_image_with_a_title_on_an_index_record_is_valid()
+    {
+        foreach (var ownerType in AttachmentOwnerTypes.IndexRecords)
+            Assert.True((await ValidateAsync(ownerType: ownerType)).IsValid, ownerType);
+    }
+
     [Theory]
-    [InlineData(AttachmentOwnerTypes.Name)]
-    [InlineData(AttachmentOwnerTypes.Location)]
-    [InlineData(AttachmentOwnerTypes.Property)]
-    [InlineData(AttachmentOwnerTypes.Vehicle)]
     [InlineData("Warrant")]
-    public async Task An_index_record_or_an_unknown_type_takes_no_file_yet(string ownerType)
+    [InlineData("EvidenceItem")]
+    [InlineData("name")]
+    [InlineData("")]
+    public async Task An_unknown_owner_type_takes_no_file(string ownerType)
     {
         var result = await ValidateAsync(ownerType: ownerType);
 
         Assert.Contains(result.Errors, e => e.PropertyName == nameof(AddAttachmentCommand.OwnerType)
-                                            && e.ErrorMessage.Contains("Files on this kind of record come later"));
+                                            && e.ErrorMessage == AttachmentOwnerRules.UnsupportedOwnerMessage);
     }
 
     [Theory]
@@ -165,6 +171,41 @@ public sealed class AddAttachmentValidatorTests : IAsyncDisposable
         var failure = Assert.Single((await ValidateAsync(content: "<html><script>alert(1)</script></html>"u8.ToArray(), fileName: "photo.jpg")).Errors);
 
         Assert.Equal(nameof(AddAttachmentCommand.Upload), failure.PropertyName);
+    }
+
+    [Fact]
+    public async Task A_document_is_refused_by_kind_until_the_agency_takes_it_and_then_for_what_it_holds()
+    {
+        var macro = OfficeSamples.Word().Data("word/vbaProject.bin", [1, 2, 3], "application/vnd.ms-office.vbaProject").Build();
+
+        // Not taken: the kind is what is wrong, whatever the file holds.
+        var kind = Assert.Single((await ValidateAsync(content: macro, fileName: "report.docx")).Errors);
+        Assert.Equal((AttachmentRefusalCodes.KindNotAllowed, "This agency does not take Word and Excel documents (DOCX, XLSX) as attachments."),
+            (kind.ErrorCode, kind.ErrorMessage));
+
+        await SetAsync(ConfigurationKeys.AttachmentFileKinds, "Image,OfficeDocument");
+        Assert.True((await ValidateAsync(content: OfficeSamples.Word().Build(), fileName: "report.docx")).IsValid);
+        var held = Assert.Single((await ValidateAsync(content: macro, fileName: "report.docx")).Errors);
+        Assert.NotEqual(AttachmentRefusalCodes.KindNotAllowed, held.ErrorCode);
+        Assert.Contains("macros", held.ErrorMessage);
+        // No kind at all: told what the agency takes, in its own words.
+        var none = Assert.Single((await ValidateAsync(content: [0, 1, 2, 3], fileName: "report.docx")).Errors);
+        Assert.Contains("This agency takes photos (JPEG, PNG, WebP, GIF, TIFF or HEIC) and Word and Excel documents (.docx or .xlsx).", none.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task An_answer_that_the_agency_does_not_take_the_kind_is_read_again_once_it_does()
+    {
+        var bytes = OfficeSamples.Word().Build();
+        var upload = await AttachmentUpload.TryBufferAsync(new MemoryStream(bytes), "report.docx", bytes.Length + 1L, _directory, CancellationToken.None);
+        _uploads.Add(upload!);
+
+        Assert.Equal(RecordFileRefusal.KindNotTaken, (await upload!.CheckAsync([RecordFileKinds.Image], CancellationToken.None)).Refusal);
+        var taken = await upload.CheckAsync(RecordFileKinds.All, CancellationToken.None);
+
+        Assert.True(taken.IsAccepted);
+        // An accepted answer stands: the caller checks the kind against the setting it reads.
+        Assert.Same(taken, await upload.CheckAsync([RecordFileKinds.Image], CancellationToken.None));
     }
 
     [Fact]

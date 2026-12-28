@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Narratives.Templates;
 using Modules.Records.Application.Roles;
 using Shared.Infrastructure.Identity;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -87,6 +88,8 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
             (HttpMethod.Put, $"/api/v1/users/{target.UserId}", Save(target, agency, [RoleNames.Officer])),
             (HttpMethod.Post, $"/api/v1/users/{target.UserId}/password-reset", null),
             (HttpMethod.Post, $"/api/v1/users/{target.UserId}/unlock", null),
+            (HttpMethod.Get, $"/api/v1/users/{target.UserId}/narrative-templates", null),
+            (HttpMethod.Delete, $"/api/v1/users/{target.UserId}/narrative-templates", null),
             (HttpMethod.Post, $"/api/v1/users/{target.UserId}/mfa-reset", null),
             (HttpMethod.Delete, $"/api/v1/users/{target.UserId}", null),
         };
@@ -117,6 +120,7 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
                      (HttpMethod.Post, "/api/v1/users"), (HttpMethod.Put, $"/api/v1/users/{target.UserId}"),
                      (HttpMethod.Post, $"/api/v1/users/{target.UserId}/password-reset"), (HttpMethod.Post, $"/api/v1/users/{target.UserId}/unlock"),
                      (HttpMethod.Post, $"/api/v1/users/{target.UserId}/mfa-reset"), (HttpMethod.Delete, $"/api/v1/users/{target.UserId}"),
+                     (HttpMethod.Delete, $"/api/v1/users/{target.UserId}/narrative-templates"),
                  })
         {
             var body = method == HttpMethod.Delete ? null : Save(target, agency, [RoleNames.Officer]);
@@ -215,6 +219,8 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
                          (HttpMethod.Post, $"/api/v1/users/{id}/password-reset", null),
                          (HttpMethod.Post, $"/api/v1/users/{id}/unlock", null),
                          (HttpMethod.Post, $"/api/v1/users/{id}/mfa-reset", null),
+                         (HttpMethod.Get, $"/api/v1/users/{id}/narrative-templates", null),
+                         (HttpMethod.Delete, $"/api/v1/users/{id}/narrative-templates", null),
                          (HttpMethod.Delete, $"/api/v1/users/{id}", null),
                      })
             {
@@ -654,6 +660,39 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
         await NotFoundAsync(await admin.GetAsync($"/api/v1/users/{officer.UserId}"));
     }
 
+    /// <summary>Roadmap 3.11 PR 13b: what somebody kept for themselves is theirs until they leave, then the administrator's to delete unread.</summary>
+    [Fact]
+    public async Task The_narrative_templates_of_somebody_who_has_left_are_counted_and_deleted_and_go_with_a_deleted_account()
+    {
+        var agency = await AgencyAsync("Left Police");
+        using var admin = await host.SignedInAsync(await UserAsync(RoleNames.Admin, agency));
+        var leaver = await UserAsync(RoleNames.Officer, agency);
+        var deleted = await UserAsync(RoleNames.Officer, agency);
+        foreach (var account in new[] { leaver, deleted })
+        {
+            using var theirs = await host.SignedInAsync(account);
+            await JsonAsync(await theirs.PostAsync("/api/v1/me/narrative-templates",
+                new { name = "Marker name", offenseCodes = Array.Empty<string>(), text = "Marker text" }), HttpStatusCode.Created);
+        }
+        var url = $"/api/v1/users/{leaver.UserId}/narrative-templates";
+
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await admin.GetAsync(url))).GetProperty("count").ValueKind);
+        Assert.Equal("narrative-template.still-writes",
+            Problem.Code(await Problem.ReadAsync(await admin.DeleteAsync(url), HttpStatusCode.UnprocessableEntity)));
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PutAsync($"/api/v1/users/{leaver.UserId}", Save(leaver, agency, [RoleNames.Officer], isActive: false))).StatusCode);
+        var answer = (await JsonAsync(await admin.GetAsync(url))).GetRawText();
+        Assert.Equal("""{"count":1}""", answer);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(url)).StatusCode);
+        Assert.Equal(0, (await JsonAsync(await admin.GetAsync(url))).GetProperty("count").GetInt32());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/users/{deleted.UserId}")).StatusCode);
+        using var scope = host.Services.CreateScope();
+        var templates = scope.ServiceProvider.GetRequiredService<IPeoplesOwnTemplates>();
+        Assert.Equal(0, await templates.CountAsync(deleted.UserId, default));
+    }
+
     [Fact]
     public async Task A_role_that_reads_wider_than_the_administrator_is_refused()
     {
@@ -724,7 +763,7 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
     [Fact]
     public async Task An_administrator_whose_roles_were_taken_away_cannot_go_on_giving_them_from_an_open_session()
     {
-        // D37 reads the caller's roles as stored, not as the session's cookie still carries them.
+        // The caller's roles are read as stored, not as the session's cookie still carries them.
         var agency = await AgencyAsync("Stale Police");
         var admin = await UserAsync(RoleNames.Admin, agency);
         var officer = await UserAsync(RoleNames.Officer, agency);
@@ -739,12 +778,12 @@ public sealed class UserAdministrationApiTests(ApiTestHost host) : IClassFixture
             await accounts.SaveChangesAsync();
         }
 
-        // Without Admin as stored they hold admin.users nowhere, so user administration reaches no agency of theirs (Q1 of
-        // 13 December): the officer is one "not found", on the account's route and the roles' alike, and nothing changes.
-        await NotFoundAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}",
-            Save(officer, agency, [RoleNames.Officer, RoleNames.Supervisor])));
-        await NotFoundAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}/roles",
-            new { roles = new[] { RoleNames.Officer, RoleNames.Supervisor } }));
+        // Without Admin as stored they hold admin.users nowhere, and every check asks the accounts (1.3R, R12): the request is
+        // refused as one of theirs is without the permission, on the account's route and the roles' alike, and nothing changes.
+        await Problem.ReadAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}",
+            Save(officer, agency, [RoleNames.Officer, RoleNames.Supervisor])), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await client.PutAsync($"/api/v1/users/{officer.UserId}/roles",
+            new { roles = new[] { RoleNames.Officer, RoleNames.Supervisor } }), HttpStatusCode.Forbidden);
         Assert.Equal([RoleNames.Officer], await RolesOfAsync(officer.UserId));
     }
 
@@ -862,12 +901,18 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
             Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountNotDeleted),
                 (Problem.Code(delete), delete.GetProperty("detail").GetString()));
 
+            // Nor marked agency or non-agency personnel (1.3R PR 5c): the accounts outlast the demo's reset.
+            var marked = await Problem.ReadAsync(await admin.PutAsync($"/api/v1/personnel/{id}/affiliation", new { affiliation = "Agency" }),
+                HttpStatusCode.Forbidden);
+            Assert.Equal(("DemoAccount", Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAffiliationNotChanged),
+                (Problem.Code(marked), marked.GetProperty("detail").GetString()));
+
             // Each refusal is recorded as one, naming the account, and changed nothing.
             var refusals = (await host.AuditRowsOfAsync(administrator.UserId))
                 .Where(r => r.AggregateId == id && r.RequestName is "ResetUserPasswordCommand" or "ResetUserAuthenticatorCommand"
-                    or "UpdateUserAccountCommand" or "DeleteUserAccountCommand")
+                    or "UpdateUserAccountCommand" or "DeleteUserAccountCommand" or "SetUserAffiliationCommand")
                 .ToList();
-            Assert.Equal(5, refusals.Count);
+            Assert.Equal(6, refusals.Count);
             Assert.All(refusals, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));
             using var scope = host.Services.CreateScope();
             var user = await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(id.ToString());
@@ -889,6 +934,7 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
         // with, and a visitor's are what the visit was given.
         var agency = Guid.NewGuid();
         await host.EnsureAgencyAsync(agency, name: "Demo Roles Police", code: "DRP");
+        var today = await host.AgencyTodayAsync(agency);
         var administrator = await host.CreateUserAsync(RoleNames.Admin, agency);
         using var admin = await host.SignedInAsync(administrator);
         var visitor = await host.CreateUserAsync(RoleNames.Officer, agency, demoVisitor: true);
@@ -910,6 +956,9 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
             {
                 () => admin.PutAsync($"/api/v1/users/{id}/roles", new { roles = given }),
                 () => admin.PutAsync($"/api/v1/users/{id}", Body(current, agency, isActive: true, roles: given)),
+                // Nor given one for dates (roadmap 1.3R PR 5b).
+                () => admin.PostAsync($"/api/v1/personnel/{id}/roles",
+                    new { role = given[^1], startsOn = today, endsOn = today, confirmRestrictedAccess = true }),
             };
             if (held.Length > 1)
             {
@@ -925,7 +974,7 @@ public sealed class UserAdministrationDemoApiTests(UserAdministrationDemoApiTest
 
             // Each refusal is recorded as one, naming the account, and changed nothing, the update's other fields included.
             var refusals = (await host.AuditRowsOfAsync(administrator.UserId))
-                .Where(r => r.AggregateId == id && r.RequestName is "SetUserRolesCommand" or "UpdateUserAccountCommand")
+                .Where(r => r.AggregateId == id && r.RequestName is "SetUserRolesCommand" or "UpdateUserAccountCommand" or "AssignRoleCommand")
                 .ToList();
             Assert.Equal(changes.Count, refusals.Count);
             Assert.All(refusals, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));

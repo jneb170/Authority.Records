@@ -12,6 +12,9 @@ public static class VehicleInvolvementRoles
     public const string Stolen = "Stolen";
     public const string Recovered = "Recovered";
 
+    /// <summary>The default role of a victim's own vehicle: what a report says of whose it is when it names no driver or owner.</summary>
+    public const string VictimVehicle = "VictimVehicle";
+
     /// <summary>The role values that are property losses, compared without regard to case.</summary>
     public static readonly IReadOnlySet<string> PropertyLossRoles =
         new HashSet<string>([Stolen, Recovered], StringComparer.OrdinalIgnoreCase);

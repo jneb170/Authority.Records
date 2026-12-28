@@ -31,6 +31,13 @@ import { ProblemMessage } from './ProblemMessage';
 import { StatusMessage } from './StatusMessage';
 import { TextField, type TextFieldProps } from './fields';
 import { NarrativeTemplatePicker } from './NarrativeTemplatePicker';
+import {
+  NarrativeKindField,
+  kindIdByValue,
+  useNarrativeKinds,
+  writtenLine,
+  type NarrativeKindItem,
+} from './NarrativeKind';
 import { serverFieldKey } from './form';
 import { matchesBinding } from '../layout/shortcuts';
 import { NewestReadNotSeen, TakeOverDialog } from '../locks/TakeOverDialog';
@@ -66,6 +73,22 @@ function sameText(a: NarrativeValues, b: NarrativeValues) {
   return a.title.trim() === b.title.trim() && a.content === b.content;
 }
 
+/** A narrative as the server has it: its text, and the kind that is saved with it (post-MVP item 12; '' for none). */
+interface StoredNarrative extends NarrativeValues {
+  kindId: string;
+  /** What the agency's list calls the kind, for one that is no longer offered. */
+  kind?: string | null | undefined;
+}
+
+const storedNarrative = (n: Narrative): StoredNarrative => ({
+  title: n.title,
+  content: n.content,
+  kindId: n.kindId ?? '',
+  kind: n.kind,
+});
+
+const sameStored = (a: StoredNarrative, b: StoredNarrative) => sameText(a, b) && a.kindId === b.kindId;
+
 /**
  * A supplement whose review holds its text (roadmap 1.1 PR 6): while it waits for review nobody changes or deletes it
  * (`supplement.review.pending`), and once approved it is fixed (`incident.supplement.approved`). The list's state is
@@ -78,13 +101,18 @@ export function reviewHoldsText(n: Pick<Narrative, 'isSupplement' | 'supplementR
 /** The narrative is no longer there (404): the owner's list is read again, and the editor's "deleted" banner says so. */
 class NarrativeGone extends Error {}
 
-/** A server validation error on its field (`Title`, `Content`); anything else stays a problem message. */
-function placeErrors(error: unknown): Partial<Record<keyof NarrativeValues, string>> | undefined {
+/** The fields of a narrative form that can hold an error: its text, and its kind (post-MVP item 12). */
+type NarrativeErrors = Partial<Record<keyof NarrativeValues | 'kindId', string>>;
+
+/** A server validation error on its field (`Title`, `Content`, `KindId`); anything else stays a problem message. */
+function placeErrors(error: unknown): NarrativeErrors | undefined {
   if (!(error instanceof ApiProblem) || error.code !== ProblemCodes.validation) return undefined;
-  const placed: Partial<Record<keyof NarrativeValues, string>> = {};
+  const placed: NarrativeErrors = {};
   for (const [name, messages] of Object.entries(error.problem.errors ?? {})) {
     const key = serverFieldKey(name);
     if (key === 'title' || key === 'content') placed[key] = messages.join(' ');
+    // serverFieldKey lower-cases the server's `KindId`.
+    else if (key === 'kindid') placed.kindId = messages.join(' ');
   }
   return Object.keys(placed).length ? placed : undefined;
 }
@@ -101,8 +129,16 @@ export interface NarrativeList {
 /** What a record that has narratives gives the section: everything that differs from one owner to another. */
 export interface NarrativeOwner {
   list: NarrativeList;
-  /** Adds a narrative to the owner (POST /{owner}/{id}/narratives), saved at once. */
-  add: (title: string, content: string) => Promise<unknown>;
+  /**
+   * Adds a narrative to the owner (POST /{owner}/{id}/narratives), saved at once. `kindId` is the kind chosen on the
+   * form, null for none.
+   */
+  add: (title: string, content: string, kindId: string | null) => Promise<unknown>;
+  /**
+   * The value of the kind a new narrative starts as (post-MVP item 12): "Report" on an incident, "Arrest narrative" on an
+   * arrest, "Follow-up" for a supplement, while the agency has that item switched on. Left out, none (a citation).
+   */
+  startKind?: string;
   /** Other queries a narrative change makes stale, such as the incident's readiness list. */
   alsoInvalidates?: readonly QueryKey[];
   /** The owner's write permission with records.write: add and edit. */
@@ -165,6 +201,14 @@ export interface NarrativesSectionProps {
   addTitleId: string;
   /** The section heading's id: the focus goes there after a narrative is deleted. */
   headingId: string;
+  /**
+   * The add form waits behind a button with this label until it is asked for (the incident's supplements while the report
+   * is read, roadmap 4.13 D4): an empty form takes no room on a report somebody only reads. A form that holds text is
+   * never folded. Left out, the form stands open whenever it may be used.
+   */
+  foldAddLabel?: string | undefined;
+  /** Opens with the add form showing, though it would be folded: its button on another part of the page was pressed. */
+  startAdding?: boolean | undefined;
 }
 
 /** After a narrative changes: the owner's list, and what else the owner says the change makes stale. */
@@ -173,7 +217,15 @@ async function refreshAfterChange(queryClient: QueryClient, owner: NarrativeOwne
   for (const queryKey of owner.alsoInvalidates ?? []) await queryClient.invalidateQueries({ queryKey });
 }
 
-export function NarrativesSection({ owner, user, settings, addTitleId, headingId }: NarrativesSectionProps) {
+export function NarrativesSection({
+  owner,
+  user,
+  settings,
+  addTitleId,
+  headingId,
+  foldAddLabel,
+  startAdding = false,
+}: NarrativesSectionProps) {
   const { isEditing, mayWrite, mayDelete, onActivity, noun } = owner;
   // GetNarrativesByOwnerQuery needs records.read; without it the card says so rather than show a refusal.
   const mayRead = hasPermission(user, Permissions.recordsRead);
@@ -196,6 +248,16 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
   const [addHasText, setAddHasText] = useState(false);
   const tellAddHasText = useEffectEvent((hasText: boolean) => owner.onAddHasText?.(hasText));
   useEffect(() => tellAddHasText(addHasText), [addHasText]);
+  // A folded add form (`foldAddLabel`) once asked for: it stays for the visit, or until it is cancelled.
+  // A form asked for that does not fold (the report's own narrative, in Modify) does not open the other one after it.
+  const [addOpen, setAddOpen] = useState(startAdding && foldAddLabel !== undefined);
+  const [askedToStart, setAskedToStart] = useState(startAdding);
+  if (startAdding !== askedToStart) {
+    setAskedToStart(startAdding);
+    if (startAdding && foldAddLabel !== undefined) setAddOpen(true);
+  }
+  const foldButton = useRef<HTMLButtonElement>(null);
+  const addFolded = foldAddLabel !== undefined && !addOpen && !addHasText;
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
 
   if (!mayRead) return <p className={styles.muted}>Your role cannot read narratives.</p>;
@@ -229,6 +291,7 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
                   owner={owner}
                   timeoutSeconds={settings.narrativeLockTimeoutSeconds}
                   hotkeys={settings.hotkeys}
+                  user={user}
                   onActivity={onActivity}
                   onDone={() => {
                     setEditing(undefined);
@@ -264,7 +327,21 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
           )}
         </ol>
       )}
-      {(isEditing || addHasText) && mayWrite && (
+      {(isEditing || addHasText) && mayWrite && addFolded && (
+        <div className={styles.formActions}>
+          <Button
+            ref={foldButton}
+            onPress={() => {
+              setAddOpen(true);
+              focusWhenPresent(() => document.getElementById(addTitleId));
+            }}
+          >
+            <Plus aria-hidden="true" />
+            {foldAddLabel}
+          </Button>
+        </div>
+      )}
+      {(isEditing || addHasText) && mayWrite && !addFolded && (
         <AddNarrative
           // A new form when the owner gives another kind of narrative (the incident's supplements outside Modify, its own
           // narratives in it), so the form starts from that kind's title; typed text keeps its owner (`onAddHasText`).
@@ -276,6 +353,14 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
           onHasText={setAddHasText}
           hotkeys={settings.hotkeys}
           user={user}
+          onClose={
+            foldAddLabel !== undefined
+              ? () => {
+                  setAddOpen(false);
+                  focusWhenPresent(() => foldButton.current);
+                }
+              : undefined
+          }
         />
       )}
     </>
@@ -341,12 +426,30 @@ function NarrativeView({
         <h3 id={headingId} ref={headingRef} tabIndex={-1} className={styles.narrativeTitle}>
           {narrative.title || 'Untitled'}
           {narrative.isSupplement && <span className={styles.tag}>Supplement</span>}
+          {/* What the narrative is (post-MVP item 12): after "Supplement", which is about the report, not the text. */}
+          {narrative.kind && <span className={styles.tag}>{narrative.kind}</span>}
           {heldByOther && <span className={styles.tag}>Being edited</span>}
         </h3>
-        <p className={styles.muted}>
-          Written {written}
-          {updated ? ` · changed ${updated}` : ''}
-        </p>
+        <p className={styles.muted}>{writtenLine(narrative, written, updated)}</p>
+        {/* On the title's line (roadmap 4.13, D4): below it there is only the text. */}
+        {(canEdit || canDelete) && (
+          <div className={styles.narrativeActions}>
+            {canEdit && (
+              // Not disabled by the list's lock flag: taking the lock decides, and its refusal says who holds it.
+              <Button ref={editRef} onPress={onEdit}>
+                <Pencil aria-hidden="true" />
+                Edit <span className="sr-only">{narrative.title}</span>
+              </Button>
+            )}
+            {canDelete && (
+              // The server's delete does not check the narrative's lock, so the screen keeps a writer's text safe here.
+              <Button variant="quiet" onPress={() => setConfirming(true)} isDisabled={heldByOther}>
+                <Trash2 aria-hidden="true" />
+                Delete <span className="sr-only">{narrative.title}</span>
+              </Button>
+            )}
+          </div>
+        )}
       </header>
       <p className={styles.narrativeText}>{narrative.content || '(no text)'}</p>
       {/* Roadmap 1.27: the server refuses a change to text it showed with a victim's details replaced. */}
@@ -365,24 +468,6 @@ function NarrativeView({
           action="Could not delete the narrative"
           onDismiss={() => setProblem(undefined)}
         />
-      )}
-      {(canEdit || canDelete) && (
-        <div className={styles.formActions}>
-          {canEdit && (
-            // Not disabled by the list's lock flag: taking the lock decides, and its refusal says who holds it.
-            <Button ref={editRef} onPress={onEdit}>
-              <Pencil aria-hidden="true" />
-              Edit <span className="sr-only">{narrative.title}</span>
-            </Button>
-          )}
-          {canDelete && (
-            // The server's delete does not check the narrative's lock, so the screen keeps a writer's text safe here.
-            <Button variant="quiet" onPress={() => setConfirming(true)} isDisabled={heldByOther}>
-              <Trash2 aria-hidden="true" />
-              Delete <span className="sr-only">{narrative.title}</span>
-            </Button>
-          )}
-        </div>
       )}
       <ConfirmDialog
         isOpen={confirming}
@@ -405,7 +490,10 @@ function AddNarrative({
   onHasText,
   hotkeys,
   user,
+  onClose,
 }: {
+  /** The form can be put away again (it was opened from a button): Cancel is offered, and asks first when text is typed. */
+  onClose?: (() => void) | undefined;
   user: CurrentUser;
   owner: NarrativeOwner;
   titleId: string;
@@ -418,7 +506,14 @@ function AddNarrative({
   const queryClient = useQueryClient();
   const defaultTitle = owner.defaultTitle ?? '';
   const [values, setValues] = useState<NarrativeValues>({ title: defaultTitle, content: '' });
-  const [errors, setErrors] = useState<Partial<Record<keyof NarrativeValues, string>>>({});
+  const [errors, setErrors] = useState<NarrativeErrors>({});
+  // The kind (post-MVP item 12). Until the writer chooses, the form starts as the owner's kind (`startKind`) where the
+  // agency has that item switched on, and a template that names a kind sets it; a kind the writer chose is never
+  // replaced.
+  const kinds = useNarrativeKinds(user);
+  const [kindChoice, setKindChoice] = useState<string>();
+  const [templateKind, setTemplateKind] = useState<string>();
+  const kindId = kindChoice ?? (kindIdByValue(kinds, templateKind) || kindIdByValue(kinds, owner.startKind));
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<string>();
@@ -446,9 +541,11 @@ function AddNarrative({
     setBusy(true);
     setProblem(undefined);
     try {
-      await owner.add(values.title.trim(), values.content);
+      await owner.add(values.title.trim(), values.content, kindId || null);
       setAdded(values.title.trim());
       setValues({ title: defaultTitle, content: '' });
+      setKindChoice(undefined);
+      setTemplateKind(undefined);
       await refreshAfterChange(queryClient, owner);
     } catch (e) {
       // The text stays in the box: nothing typed is lost to a refusal.
@@ -486,8 +583,14 @@ function AddNarrative({
         offenseCodes={owner.offenseCodes}
         contentRef={contentRef}
         content={values.content}
-        onInsert={(content, caret) => {
+        onInsert={(content, caret, kind) => {
           set('content')(content);
+          // A template that names a kind the agency offers gives the form that kind where it has none or still has the
+          // one it started as; a kind the writer chose stays. While the list is still on its way the kind is kept until it is here.
+          if (!kindChoice && kind && (!kinds || kindIdByValue(kinds, kind))) {
+            setTemplateKind(kind);
+            setKindChoice(undefined);
+          }
           // After React has put the text in the box, the cursor goes to the end of what was inserted.
           requestAnimationFrame(() => {
             contentRef.current?.focus();
@@ -502,7 +605,15 @@ function AddNarrative({
         values={values}
         errors={errors}
         set={set}
-        onKey={(e) => keepHotkeys(e, hotkeys, () => formRef.current?.requestSubmit())}
+        kinds={kinds}
+        kindId={kindId}
+        setKind={(id) => {
+          onActivity();
+          setKindChoice(id);
+          setErrors((e) => ({ ...e, kindId: undefined }));
+        }}
+        hotkeys={hotkeys}
+        onSaveKey={() => formRef.current?.requestSubmit()}
       />
       {problem !== undefined && (
         <ProblemMessage error={problem} action="Could not add the narrative" onDismiss={() => setProblem(undefined)} />
@@ -518,6 +629,12 @@ function AddNarrative({
             Discard
           </Button>
         )}
+        {isEditing && onClose && (
+          <Button variant="quiet" onPress={() => (dirty ? setConfirmDiscard(true) : onClose())} isDisabled={busy}>
+            <X aria-hidden="true" />
+            Cancel
+          </Button>
+        )}
       </div>
       <ConfirmDialog
         isOpen={confirmDiscard}
@@ -527,6 +644,9 @@ function AddNarrative({
         onConfirm={() => {
           setConfirmDiscard(false);
           setValues({ title: defaultTitle, content: '' });
+          setKindChoice(undefined);
+          setTemplateKind(undefined);
+          if (isEditing) onClose?.();
         }}
       >
         The narrative you typed is not saved and is lost.
@@ -541,6 +661,7 @@ function NarrativeEditor({
   owner,
   timeoutSeconds,
   hotkeys,
+  user,
   onActivity,
   onDone,
 }: {
@@ -550,6 +671,7 @@ function NarrativeEditor({
   owner: NarrativeOwner;
   timeoutSeconds: number;
   hotkeys: Hotkeys;
+  user: CurrentUser;
   onActivity: () => void;
   onDone: () => void;
 }) {
@@ -557,42 +679,58 @@ function NarrativeEditor({
   const refresh = () => void queryClient.invalidateQueries({ queryKey: owner.list.queryKey });
   const lock = useRecordLock(`narrative:${narrative.id}`, timeoutSeconds, narrativeLockRoutes(narrative.id), refresh);
   const [values, setValues] = useState<NarrativeValues>({ title: narrative.title, content: narrative.content });
-  const [saved, setSaved] = useState<NarrativeValues>({ title: narrative.title, content: narrative.content });
-  const [errors, setErrors] = useState<Partial<Record<keyof NarrativeValues, string>>>({});
+  const [saved, setSaved] = useState<StoredNarrative>(() => storedNarrative(narrative));
+  const [errors, setErrors] = useState<NarrativeErrors>({});
+  // The kind (post-MVP item 12), beside the text and saved with it: sent only when it was changed here, so a save of the
+  // text never undoes a kind somebody else gave the narrative meanwhile. `storedKind` is the one the narrative has, kept as
+  // a choice though it was switched off since. `kindNow` is what the form shows, for the reads that answer later.
+  const kinds = useNarrativeKinds(user);
+  const [kindId, setKindId] = useState(narrative.kindId ?? '');
+  const kindNow = useRef(kindId);
+  const showKind = (id: string) => {
+    kindNow.current = id;
+    setKindId(id);
+  };
+  const [storedKind, setStoredKind] = useState({ id: narrative.kindId ?? '', label: narrative.kind });
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [keptMessage, setKeptMessage] = useState(false);
   // A save refused as stale whose narrative, read again, still has the text the typing began from: said, and saved again
   // by the user, with the text kept.
-  const [notYetSaved, setNotYetSaved] = useState(false);
+  // `kind`: somebody gave it another kind meanwhile, which the form took over, since the user had not chosen one.
+  const [notYetSaved, setNotYetSaved] = useState<'text' | 'kind'>();
   // The narrative's own read answered 404: deleted meanwhile, said here even before the owner's list shows it gone.
   const [deletedHere, setDeletedHere] = useState(false);
   // Roadmap 1.27: for a user who may see a victim's name, the server's correction of the text the editor began from (the
   // victim's details replaced by the pseudonym), and that text, so it is offered only while the text is unchanged.
   const [correction, setCorrection] = useState<{ corrected: NarrativeValues; from: NarrativeValues }>();
-  const dirty = values.title !== saved.title || values.content !== saved.content;
+  const dirty = values.title !== saved.title || values.content !== saved.content || kindId !== saved.kindId;
   // Whether the user has typed here: until then a fresh read may replace what the editor shows.
   const typed = useRef(false);
   // A version someone saved since this editor's text began (another user while this one's lock had lapsed, or this
   // user in another tab), found when the lock was taken again or when a save was refused as stale: pointed out,
   // because a save replaces the whole text.
-  const [newer, setNewer] = useState<NarrativeValues & { version: string | undefined }>();
+  const [newer, setNewer] = useState<StoredNarrative & { version: string | undefined }>();
   // The version the editor's text began from (#278), sent with each save: a save over a version someone else saved
   // meanwhile is refused with `concurrency` rather than replacing their text. The list's version stands only until the
   // narrative's own read answers (`begin`): the list may have been read before someone saved, or from a copy of the
   // narrative that had not yet caught up with its last save, which hands out a version that matches nothing.
   const baseVersion = useRef(narrative.version);
-  // The text the editor's base version goes with: what a newer read is compared with. Two reads of the same text can
+  // The text and the kind the editor's base version goes with: what a newer read is compared with. Two reads of the same text can
   // carry different versions (a copy not yet caught up gets a new one on every read), so a version that differs is
   // never by itself taken for someone else's save.
-  const baseText = useRef<NarrativeValues>({ title: narrative.title, content: narrative.content });
+  const baseText = useRef<StoredNarrative>(storedNarrative(narrative));
   // The texts this editor's own saves replaced: a read that shows one of them is a copy of the narrative that has not
   // caught up with this editor's last save, not someone else's newer one.
-  const replacedByOwnSaves = useRef<NarrativeValues[]>([]);
+  const replacedByOwnSaves = useRef<StoredNarrative[]>([]);
+  // The version of the last such read: a copy not caught up gets a new one on every read, so the same one read twice is
+  // the narrative as it stands, given back by somebody else to what this editor had replaced.
+  const lastBehind = useRef<string>(undefined);
   /**
-   * What a read of the narrative is, against the text on screen began from: `same` (that text: nobody's change to
-   * keep), `behind` (a text this editor's own save replaced: a copy not yet caught up), or `newer` (someone else's).
+   * What a read of the narrative is, against the text on screen began from: `same` (that text and kind: nobody's change
+   * to keep), `behind` (what this editor's own save replaced: a copy not yet caught up), `kind` (that text under another
+   * kind, and the user chose none here: theirs is taken over, and what was typed stays), or `newer` (someone else's).
    */
   // The newer version on offer, for the reads that answer after it was set (the state an async step began with may be
   // older).
@@ -600,12 +738,25 @@ function NarrativeEditor({
   useEffect(() => {
     newerOnOffer.current = newer;
   }, [newer]);
-  const compareRead = (read: NarrativeValues): 'same' | 'behind' | 'newer' =>
-    sameText(read, baseText.current)
-      ? 'same'
-      : replacedByOwnSaves.current.some((t) => sameText(read, t))
-        ? 'behind'
-        : 'newer';
+  const compareRead = (read: StoredNarrative, version: string | undefined): 'same' | 'kind' | 'behind' | 'newer' => {
+    if (sameStored(read, baseText.current)) return 'same';
+    if (replacedByOwnSaves.current.some((t) => sameStored(read, t))) {
+      const settled = version !== undefined && version === lastBehind.current;
+      lastBehind.current = version;
+      if (!settled) return 'behind';
+    }
+    return sameText(read, baseText.current) && kindNow.current === baseText.current.kindId ? 'kind' : 'newer';
+  };
+  /** The version of a read whose text is the one the typing began from, and its kind where that is another. */
+  const takeVersion = (fresh: Narrative) => {
+    baseVersion.current = fresh.version;
+    const { kindId: theirs, kind } = storedNarrative(fresh);
+    if (theirs === baseText.current.kindId) return;
+    baseText.current = { ...baseText.current, kindId: theirs, kind };
+    showKind(theirs);
+    setStoredKind({ id: theirs, label: kind });
+    setSaved((v) => ({ ...v, kindId: theirs, kind }));
+  };
   const messageId = (which: 'newer' | 'not-saved' | 'gone') => `narrative-${narrative.id}-${which}`;
   const titleFieldId = `narrative-${narrative.id}-title`;
   useEffect(() => {
@@ -627,9 +778,19 @@ function NarrativeEditor({
       throw new NarrativeGone('This narrative was deleted. Cancel to return to the list.');
     }
   };
+  /** The form shows this text and this kind, and saves over this version. */
+  const startFromStored = (latest: StoredNarrative, version: string | undefined) => {
+    setValues({ title: latest.title, content: latest.content });
+    showKind(latest.kindId);
+    setStoredKind({ id: latest.kindId, label: latest.kind });
+    setSaved(latest);
+    baseVersion.current = version;
+    baseText.current = latest;
+    replacedByOwnSaves.current = [];
+  };
   /** Starts the editor's text, and the version it goes with, from a read. */
   const startFrom = (fresh: Narrative) => {
-    const latest = { title: fresh.title, content: fresh.content };
+    const latest = storedNarrative(fresh);
     setCorrection(
       fresh.titleWithPseudonym != null || fresh.contentWithPseudonym != null
         ? {
@@ -641,12 +802,8 @@ function NarrativeEditor({
           }
         : undefined,
     );
-    setValues(latest);
-    setSaved(latest);
-    baseVersion.current = fresh.version;
-    baseText.current = latest;
-    replacedByOwnSaves.current = [];
-    setNotYetSaved(false);
+    startFromStored(latest, fresh.version);
+    setNotYetSaved(undefined);
   };
   // After a take-over, the text starts from the newest version: the previous holder may have saved just before.
   const startFromNewest = async () => {
@@ -668,21 +825,21 @@ function NarrativeEditor({
     if (!(await lock.startEditing())) return;
     try {
       const fresh = await readNewest();
-      const latest = { title: fresh.title, content: fresh.content };
-      const read = compareRead(latest);
+      const latest = storedNarrative(fresh);
+      const read = compareRead(latest, fresh.version);
       if (!typed.current) {
         startFrom(fresh);
       } else if (read === 'newer') {
-        // Someone saved other text since the text on screen began: it stays, and the save would be refused until the
-        // user starts from the newest one.
+        // Someone saved other text, or another kind than the one chosen here, since the text on screen began: it stays,
+        // and the save would be refused until the user starts from the newest one.
         setNewer({ ...latest, version: fresh.version });
         setSaved(latest);
-        setNotYetSaved(false);
-      } else if (read === 'same' && !newerOnOffer.current) {
+        setNotYetSaved(undefined);
+      } else if (read !== 'behind' && !newerOnOffer.current) {
         // The same text the typing began from: nobody's change to keep. The version is the narrative's own read's,
         // which the list's may not have been. Not while a newer version is on offer: this read is then a copy not
         // caught up, and the offer stands.
-        baseVersion.current = fresh.version;
+        takeVersion(fresh);
       }
       // `behind`: a copy from before this editor's own last save, whose version matches nothing; the editor keeps the
       // version its save answered with.
@@ -716,20 +873,26 @@ function NarrativeEditor({
     if (Object.keys(found).length) return;
     setBusy(true);
     setProblem(undefined);
-    setNotYetSaved(false);
+    setNotYetSaved(undefined);
     setKeptMessage(false);
     try {
       const updated = await saveNarrative(narrative.id, {
         title: values.title.trim(),
         content: values.content,
         expectedVersion: baseVersion.current,
+        kindId: kindId || null,
+        changeKind: kindId !== baseText.current.kindId,
       });
       if (updated && typeof updated === 'object' && 'version' in updated) baseVersion.current = updated.version;
       // As the server stores it: the title trimmed. The text it replaced is this editor's own, not someone's newer one.
       const before = baseText.current;
-      if (!sameText(before, values)) replacedByOwnSaves.current = [...replacedByOwnSaves.current, before].slice(-10);
-      baseText.current = { title: values.title.trim(), content: values.content };
-      setSaved(values);
+      const kind = kindId === before.kindId ? before.kind : kinds?.find((k) => k.id === kindId)?.label;
+      const now = { title: values.title.trim(), content: values.content, kindId, kind };
+      if (!sameStored(before, now)) replacedByOwnSaves.current = [...replacedByOwnSaves.current, before].slice(-10);
+      baseText.current = now;
+      setSaved({ ...values, kindId, kind });
+      // One that is switched off and was replaced is not a choice any more.
+      setStoredKind({ id: kindId, label: kind });
       setNewer(undefined);
       // The correction was made from the text this save replaced.
       setCorrection(undefined);
@@ -769,8 +932,8 @@ function NarrativeEditor({
     }
     // The owner's list too, which may show the narrative as it is now.
     refresh();
-    const latest = { title: fresh.title, content: fresh.content };
-    const read = compareRead(latest);
+    const latest = storedNarrative(fresh);
+    const read = compareRead(latest, fresh.version);
     if (read !== 'newer' && newerOnOffer.current) {
       // A newer version is already on offer and this read is older than it (a copy not caught up): the offer stands,
       // with its version, and says again why the save was refused.
@@ -782,13 +945,13 @@ function NarrativeEditor({
       // read taken before the narrative's copy caught up with its last save), or one this editor's own save replaced
       // (a copy not caught up with that save). Nothing newer to show: the typed text stays and is saved again, with
       // the version just read where the text is the same (with its own save's otherwise). Never "Show the newest
-      // version", which would throw the typed text away for older text.
-      if (read === 'same') baseVersion.current = fresh.version;
-      setNotYetSaved(true);
+      // version", which would throw the typed text away for older text, or for another kind alone.
+      if (read !== 'behind') takeVersion(fresh);
+      setNotYetSaved(read === 'kind' ? 'kind' : 'text');
       focusWhenPresent(() => document.getElementById(messageId('not-saved')));
       return;
     }
-    setNotYetSaved(false);
+    setNotYetSaved(undefined);
     setNewer({ ...latest, version: fresh.version });
     setSaved(latest);
     focusWhenPresent(() => document.getElementById(messageId('newer')));
@@ -843,10 +1006,8 @@ function NarrativeEditor({
                 <Button
                   onPress={() => {
                     typed.current = false;
-                    setValues({ title: newer.title, content: newer.content });
-                    baseVersion.current = newer.version;
-                    baseText.current = { title: newer.title, content: newer.content };
-                    replacedByOwnSaves.current = [];
+                    const { version, ...latest } = newer;
+                    startFromStored(latest, version);
                     setNewer(undefined);
                     setKeptMessage(false);
                   }}
@@ -914,8 +1075,20 @@ function NarrativeEditor({
           values={values}
           errors={errors}
           set={set}
+          kinds={kinds}
+          kindId={kindId}
+          storedKind={storedKind}
+          setKind={(id) => {
+            typed.current = true;
+            lock.noteActivity();
+            onActivity();
+            showKind(id);
+            setErrors((e) => ({ ...e, kindId: undefined }));
+            setKeptMessage(false);
+          }}
           isReadOnly={!editing}
-          onKey={(e) => keepHotkeys(e, hotkeys, () => editing && void save(true))}
+          hotkeys={hotkeys}
+          onSaveKey={() => editing && void save(true)}
         />
         {problem !== undefined && (
           <ProblemMessage
@@ -931,14 +1104,14 @@ function NarrativeEditor({
               title="Your text is not saved yet"
               dismissible
               onDismiss={() => {
-                setNotYetSaved(false);
+                setNotYetSaved(undefined);
                 // The message had the focus: it goes back to the text, which is still to be saved.
                 focusWhenPresent(() => document.getElementById(`narrative-${narrative.id}-content`));
               }}
             >
-              The save was refused because the narrative's version moved on, but the narrative read back still has the
-              text yours began from, so there is no newer text to show. The server may not have finished recording its
-              last save. Your text is still here: save it again, and if it is refused again, wait a moment first.
+              {notYetSaved === 'kind'
+                ? 'Someone gave this narrative another kind after your text began, and the form now shows it. The text itself is the one yours began from. Your text is still here: save it again.'
+                : "The save was refused because the narrative's version moved on, but the narrative read back still has the text yours began from, so there is no newer text to show. The server may not have finished recording its last save. Your text is still here: save it again, and if it is refused again, wait a moment first."}
             </StatusMessage>
           </div>
         )}
@@ -997,19 +1170,32 @@ function NarrativeFields({
   errors,
   set,
   isReadOnly,
-  onKey,
+  hotkeys,
+  onSaveKey,
   contentRef,
+  kinds,
+  kindId,
+  storedKind,
+  setKind,
 }: {
-  onKey: NonNullable<TextFieldProps['onKeyDown']>;
+  /** The agency's kinds; undefined where the reader may not read picklists or the read failed: no kind is asked for then, and the one it has is shown. */
+  kinds: readonly NarrativeKindItem[] | undefined;
+  kindId: string;
+  storedKind?: { id: string; label: string | null | undefined };
+  setKind: (id: string) => void;
+  hotkeys: Hotkeys;
+  /** What the Save hotkey does in any of the fields. */
+  onSaveKey: () => void;
   /** The narrative box, for a template's insertion at its cursor. */
   contentRef?: Ref<HTMLTextAreaElement>;
   idPrefix: string;
   titleId?: string;
   values: NarrativeValues;
-  errors: Partial<Record<keyof NarrativeValues, string>>;
+  errors: NarrativeErrors;
   set: (field: keyof NarrativeValues) => (value: string) => void;
   isReadOnly?: boolean;
 }) {
+  const onKey: NonNullable<TextFieldProps['onKeyDown']> = (e) => keepHotkeys(e, hotkeys, onSaveKey);
   return (
     <>
       <TextField
@@ -1023,6 +1209,20 @@ function NarrativeFields({
         isReadOnly={isReadOnly}
         onKeyDown={onKey}
       />
+      {/* Offered where the list was read, or the narrative has a kind to show; a refusal of the kind is always said. */}
+      {(kinds !== undefined || storedKind?.id || errors.kindId) && (
+        <NarrativeKindField
+          id={`${idPrefix}-kind`}
+          items={kinds}
+          value={kindId}
+          onChange={setKind}
+          stored={storedKind}
+          isReadOnly={isReadOnly || kinds === undefined}
+          error={errors.kindId}
+          hotkeys={hotkeys}
+          onSaveKey={onSaveKey}
+        />
+      )}
       <TextField
         id={`${idPrefix}-content`}
         label="Narrative"

@@ -15,6 +15,7 @@ namespace Modules.Records.Application.Roles.Commands.ReinstateAgencyRole;
 /// loaded; returns the new one.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[PrivilegedFunction]
 [Audited(AuditKind.Admin)]
 public sealed record ReinstateAgencyRoleCommand(
     [property: AuditKeep] string RoleName,
@@ -41,9 +42,11 @@ public sealed class ReinstateAgencyRoleHandler(
     IAgencyModules modules,
     ICurrentUserContext currentUser,
     ISeparationOfDuties separation,
-    IUserRoleStore store) : IRequestHandler<ReinstateAgencyRoleCommand, long>
+    LastAdministratorRule administrators,
+    IUserRoleStore store,
+    IUserOrganization organization) : IRequestHandler<ReinstateAgencyRoleCommand, long>
 {
     public Task<long> Handle(ReinstateAgencyRoleCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.ReinstateAsync(db, tenant, roles, modules, currentUser, separation, store, request.RoleName,
-            request.ExpectedVersion, request.ConfirmRestrictedAccess, cancellationToken);
+        => AgencyRoleWriter.ReinstateAsync(db, tenant, roles, modules, currentUser, separation, administrators, store, organization,
+            request.RoleName, request.ExpectedVersion, request.ConfirmRestrictedAccess, cancellationToken);
 }

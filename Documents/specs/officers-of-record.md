@@ -81,7 +81,8 @@ recommendations stand under the project's rule, and the owner can change them:
   (when any), "Approved by" (name and time, when approved and review applies; "Last approved by … (changed since)" once
   the report has changed after that approval) and "Clearance" ("Cleared exceptionally: reason, date", "Cleared by
   arrest", "Not cleared", or "Not shown" to a printer who cannot read arrests or when an arrest a restriction hides from
-  them is linked as the arrestee), before "Entered by".
+  them is linked as the arrestee; a sealed arrest is not told of, so beside one alone it reads "Not cleared": 3.3, Progress,
+  "Before PR 7b, what stands beside a sealed record"), before "Entered by".
 - **Screen.** The incident editor has an "Officers" card after "When and where": read mode lists them; edit mode stages a
   reporting officer (from those who may report), assisting officers from the agency, or an officer of another agency by
   name, agency and badge, sent whole with the save (`officers.ts`, `OfficersSection.tsx`). The incident list has an
@@ -127,7 +128,8 @@ As built:
   officer must hold `arrest.write` and, on a restricted arrest, already qualify for it (`officers.arresting.cannot-act`,
   D21). An arrest's juvenile flag follows its date, its arrestee (and the birth date in its snapshot) and its linked
   reports, so a save that changes any of those names no other user the arresting officer
-  (`officers.arresting.date-changed`), whoever they are. A first copy of the same arrestee (an older arrest with none)
+  (`officers.arresting.date-changed`), whoever they are; nor does one that chooses another primary incident, linked already
+  or not, so that the answer does not tell of a hidden one it keeps the arrest on (the 1.27 follow-up of 24 December). A first copy of the same arrestee (an older arrest with none)
   is no change when its birth date is the name's, which the rule reads already; that is asked only for a user who may
   read the name, so for anyone else a first copy with a birth date counts as a change. `GET /api/v1/arrests/officer-choices`
   (`GetArrestOfficerChoicesQuery`, `arrest.write`) lists the agency's people with `canReport` meaning "may be the

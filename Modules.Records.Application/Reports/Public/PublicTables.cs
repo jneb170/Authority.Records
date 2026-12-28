@@ -44,11 +44,14 @@ public static class PublicTables
         "nonnegligent manslaughter, rape, sodomy, sexual assault with an object, robbery and aggravated assault; property crime is " +
         "burglary, larceny-theft, motor vehicle theft and arson.";
 
+    /// <summary>What <see cref="AreaCounting"/> says an area is, which an agency's own layer takes the place of (<see cref="CountingBy"/>).</summary>
+    private const string AreaIsTheZip = "The area is the ZIP code of the report's location.";
+
     private const string AreaCounting =
         "Incidents shown by place: each report that has passed review, is neither voided nor removed, and that the media blotter " +
         "shows in full with a place (its hundred block, or its area), by the month it occurred (the month it was reported where the " +
         "date it occurred is not known). A report counts once in each category of its NIBRS Group A offenses that are not unfounded, " +
-        "and once in the total. The area is the ZIP code of the report's location. Reports the blotter leaves out, reduces to the " +
+        "and once in the total. " + AreaIsTheZip + " Reports the blotter leaves out, reduces to the " +
         "kind of crime or prints without a place are not counted here: among them every report with a sexual, family violence, " +
         "hate crime or child-victim offense, which are counted only for the whole agency. So these figures are not the agency's " +
         "offense counts: the table of offenses by category and month gives those, as the agency submits them to NIBRS. Violent " +
@@ -86,6 +89,10 @@ public static class PublicTables
         new(ArrestsByEthnicity, "Arrests by ethnicity", "Arrests", "Ethnicity", YearOnly, ArrestReads, true, ArrestCounting),
         new(ArrestsByAge, "Arrests of juveniles and adults", "Arrests", "Age", YearOnly, ArrestReads, true, ArrestCounting),
     ];
+
+    /// <summary>How a table counts, with what its areas are where the agency's outputs go by a layer of its own (1.12, D24).</summary>
+    internal static string CountingBy(PublicTableDefinition table, PublicAreas areas) =>
+        areas.IsLayer ? table.Counting.Replace(AreaIsTheZip, areas.Explained, StringComparison.Ordinal) : table.Counting;
 
     public static PublicTableDefinition? Find(string? key) => All.FirstOrDefault(t => t.Key == key);
 

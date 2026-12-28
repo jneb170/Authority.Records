@@ -56,6 +56,7 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+        services.AddScoped<IUserLookupService>(_ => new TestUserNames(new Dictionary<Guid, string>()));
         services.AddApplication();
 
         _provider = services.BuildServiceProvider();
@@ -284,20 +285,31 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
         var notices = await Send(new GetCitationPrintNoticesQuery());
         Assert.Equal(StateProfile.TexasCitationFineAlternativesNotice, notices.FineAlternatives);
         Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, notices.FirearmAdmonishment);
+        // Transportation Code 543.202(a): the RACE box prints the combined list's category.
+        Assert.True(notices.RaceOrEthnicityCategory);
+        // CCP art. 2B.0053(b)(4): nothing printed until the agency sets its contacts.
+        Assert.Equal((null, null, null), (notices.ComplaintPhone, notices.ComplaintMailingAddress, notices.ComplaintEmail));
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "Ask the municipal court clerk about payment plans and community service."));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationComplaintPhone, " 972-555-0100 "));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationComplaintEmail, "complaints@example.org"));
         notices = await Send(new GetCitationPrintNoticesQuery());
         Assert.Equal("Ask the municipal court clerk about payment plans and community service.", notices.FineAlternatives);
         Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, notices.FirearmAdmonishment);
+        Assert.Equal(("972-555-0100", null, "complaints@example.org"), (notices.ComplaintPhone, notices.ComplaintMailingAddress, notices.ComplaintEmail));
     }
 
     [Fact]
     public async Task PrintNotices_OutsideTexas_AreNone()
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "Ask the clerk."));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationComplaintPhone, "972-555-0100"));
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
 
-        Assert.Equal(CitationPrintNoticesDto.None, await Send(new GetCitationPrintNoticesQuery()));
+        // No Texas notice, no combined race list and no complaint contact, even one stored while the agency was in Texas.
+        var notices = await Send(new GetCitationPrintNoticesQuery());
+        Assert.False(notices.RaceOrEthnicityCategory);
+        Assert.Equal(CitationPrintNoticesDto.None, notices);
     }
 
     [Theory]
@@ -336,13 +348,23 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
 
     // ---- Helpers ------------------------------------------------------------------------------
 
+    /// <summary>A number of its own for each citation, the same at every save, past those the agency's sequence gives here.</summary>
+    private string NumberOf(Guid citationId)
+    {
+        if (!_numbered.Contains(citationId))
+            _numbered.Add(citationId);
+        return $"CT-2026-{101 + _numbered.IndexOf(citationId):000000}";
+    }
+
+    private readonly List<Guid> _numbered = [];
+
     private SaveCitationPageCommand CompleteSave(Guid citationId) => Versioned(new SaveCitationPageCommand(
         CitationId: citationId,
         DefendantNameId: null,
         Description: "Open container of alcohol in a vehicle",
         IssueDate: IssuedAt,
         CourtId: _choices.CourtId,
-        CitationNum: "CT-2026-000006",
+        CitationNum: NumberOf(citationId),
         LocationId: _choices.LocationId,
         AtTimeOfName: new NameSnapshotInput(
             NameTypes.Person, "Doyle", "Kevin",

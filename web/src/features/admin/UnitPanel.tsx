@@ -35,6 +35,7 @@ import { describeUnit, unitPath } from './unitTree';
 import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import styles from './admin.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { Dd } from '../../components/Value';
 
 export function UnitPanel({
   unit,
@@ -87,15 +88,15 @@ export function UnitPanel({
       </h2>
       <dl className={styles.facts}>
         <dt>Kind</dt>
-        <dd>{describeUnit(unit)}</dd>
+        <Dd>{describeUnit(unit)}</Dd>
         <dt>Code</dt>
-        <dd>{unit.code ?? 'None'}</dd>
+        <Dd standIn={!unit.code}>{unit.code ?? 'None'}</Dd>
         <dt>Under</dt>
-        <dd>{unit.parentId ? unitPath(units, unit.parentId) : 'The top of the structure'}</dd>
+        <Dd>{unit.parentId ? unitPath(units, unit.parentId) : 'The top of the structure'}</Dd>
         <dt>State</dt>
-        <dd>{unit.isActive ? 'Active' : 'Inactive'}</dd>
+        <Dd>{unit.isActive ? 'Active' : 'Inactive'}</Dd>
         <dt>Records it owns</dt>
-        <dd>{unit.defaultRestriction ? `${unit.defaultRestriction} from their creation` : 'No restriction from their creation'}</dd>
+        <Dd>{unit.defaultRestriction ? `${unit.defaultRestriction} from their creation` : 'No restriction from their creation'}</Dd>
       </dl>
       <div className={styles.actions}>
         <Button onPress={() => setDialog({ kind: 'details', unit })}>
@@ -147,7 +148,7 @@ const categoryPermission: Record<string, string> = {
 };
 
 /**
- * The restriction the unit's new incidents, arrests and citations carry from their creation. Setting, changing or
+ * The restriction the unit's new incidents, arrests, citations and field contacts carry from their creation. Setting, changing or
  * clearing it needs record.restrict and the permission of each category it sets or lifts, so only those are offered;
  * a reason is required either way, and records already created keep what they carry.
  */
@@ -234,8 +235,8 @@ function DefaultRestriction({
     <section className={styles.subsection} aria-labelledby={headingId}>
       <h3 id={headingId}>Default restriction</h3>
       <p className={styles.note}>
-        Incidents, arrests and citations created afterwards with this unit as their owning unit carry it, with the unit on
-        their access list. Records already created keep what they carry.
+        New incidents, arrests, citations and field contacts this unit owns get it, with the unit on their access
+        list. Existing records don’t change.
       </p>
       <form
         ref={formRef}
@@ -313,7 +314,6 @@ function MembersOn({ unit, today }: { unit: OrgUnit; today: string }) {
         <TextField
           label="On"
           type="date"
-          description="A date in the agency's time zone."
           help="An assignment's end date is its last day."
           value={on}
           onChange={setOn}

@@ -31,6 +31,7 @@ using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Cases.Queries.GetCasesPage;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
@@ -38,9 +39,11 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
@@ -50,6 +53,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.Organization;
 
@@ -270,6 +274,45 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.Equal((true, true, true, true), await SeenAsync());
     }
 
+    /// <summary>
+    /// 3.3 D18: a detail in the shared index learned from another agency's restricted report, which no unit owns there. A unit or a division
+    /// is of the reader's own agency, so only an agency-wide grant opens it.
+    /// </summary>
+    [Fact]
+    public async Task A_detail_learned_from_another_agencys_restricted_report_needs_the_grant_agency_wide()
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        AsAdminA();
+        var made = await Send(new CreateNameCommand("Person", "Marlow", "Dexter", null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, false, null));
+        var nameId = (await Send(new GetNameByRecordNumberQuery(made.RecordNumber)))!.Id;
+        async Task LearnedFromAsync(Guid author, Guid agencyId, string role, string alias, Guid? report = null)
+        {
+            ActAs(author, agencyId, role);
+            var source = report ?? (await CreateIncidentAsync()).Id;
+            await Send(new SaveNameAliasCommand(nameId, null, null, alias, null, null, InvolvementOwnerTypes.Incident, source));
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, source, RestrictionCategories.Sensitive, "Officer-involved shooting."));
+        }
+        await LearnedFromAsync(OfficerB, AgencyB, RoleNames.Supervisor, "QUILLFEATHER");
+        await LearnedFromAsync(SupervisorA, AgencyA, RoleNames.Supervisor, "MARLOWE", layout.Unowned);
+
+        async Task<IEnumerable<string>> AliasesAsync()
+        {
+            ActAs(OfficerA, AgencyA, RoleNames.Officer);
+            return (await Send(new GetNameProfileQuery(nameId)))!.Aliases.Select(a => a.LastOrBusinessName).Order();
+        }
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, null);
+        Assert.Empty(await AliasesAsync());
+        foreach (var scope in new[] { PermissionScope.Unit, PermissionScope.Division })
+        {
+            await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope);
+            Assert.Equal(["MARLOWE"], await AliasesAsync());
+        }
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Agency);
+        Assert.Equal(["MARLOWE", "QUILLFEATHER"], await AliasesAsync());
+    }
+
     [Fact]
     public async Task A_case_follows_its_incidents_restriction_and_the_incidents_unit()
     {
@@ -355,6 +398,12 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => (long)i.RecordNumber).SingleAsync();
         }
         await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "Lab results in.", supplementId));
+        // Roadmap 1.8 PR 7a: a file on the case and one on its incident, for the case's print.
+        await using var uploads = new TestUploads();
+        await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, caseId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Canvass notes"));
+        await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, layout.ByA3,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "SECRETTITLE scene"));
         var asHolder = (await Send(new GetCaseByIdQuery(caseId)))!;
         Assert.False(asHolder.IncidentHidden);
         Assert.Equal("SECRETTITLE lab", Assert.Single(asHolder.Activities, a => a.Summary == "Lab results in.").NarrativeTitle);
@@ -373,7 +422,18 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.True(asUnit.IncidentHidden);
         var entry = Assert.Single(asUnit.Activities, a => a.Summary == "Lab results in.");
         Assert.Equal(((Guid?)null, (long?)null, (string?)null), (entry.NarrativeId, entry.NarrativeRecordNumber, entry.NarrativeTitle));
-        Assert.NotNull(await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(CaseId: caseId)));
+        var printed = await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(CaseId: caseId));
+        // Its attachments index (roadmap 1.8, D25) lists the case's own file only: the incident's are named as left out, and
+        // nothing of them prints.
+        var section = printed.Sections.Single(s => s.Code == PrintSections.Attachments);
+        var files = section.Blocks.OfType<Modules.Records.Application.Printing.Reports.ReportTable>().First();
+        Assert.Equal(["CASE-A1"], files.Rows.Select(r => r[0]));
+        // The section says so itself, on whatever page it falls.
+        Assert.Equal(new Modules.Records.Application.Printing.Reports.ReportNote(
+            Modules.Records.Application.Printing.Reports.AttachmentPrintSection.CaseFilesOnly), section.Blocks[0]);
+        Assert.Contains(Modules.Records.Application.Printing.Reports.PrintCaseReportHandler.IncidentFilesNotIncluded, printed.NotIncluded);
+        Assert.DoesNotContain(Infrastructure.IntegrationTests.Printing.RecordPrintFlowTests.AllText(printed),
+            t => t.Contains("SECRETTITLE", StringComparison.Ordinal) || t.Contains("INC-A", StringComparison.Ordinal));
         Assert.Null(await Send(new GetCaseByIncidentQuery(number)));
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(IncidentRecordNumber: number)));
@@ -383,6 +443,9 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         await using var check = CreateDb();
         Assert.False(await check.AuditLogReadModels.IgnoreQueryFilters().AnyAsync(a => a.UserId == OfficerA
             && a.EventType == IRestrictedRecordAccessLog.Opened && a.RecordType == AuditSubjects.Incident));
+        // Logged as it printed: the case's files only.
+        Assert.Contains($"{PrintSections.Attachments}:case", (await check.RecordOutputs.IgnoreQueryFilters()
+            .Where(o => o.ByUserId == OfficerA).Select(o => o.Sections).SingleAsync())!.Split(','));
     }
 
     [Fact]
@@ -502,7 +565,17 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.Equal(1, await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0500")));
         // A supplement since, which the prosecutor has not received.
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA3, "Lab supplement", "SECRETTITLE prints."));
+        // And a citation on the report (roadmap 1.8): which are on it is the report's to tell.
+        Guid citationId;
+        await using (var db = CreateDb())
+        {
+            var number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => i.RecordNumber).SingleAsync();
+            var cited = await Send(new CreateCitationCommand("Speeding", DateTime.UtcNow.Date.AddDays(-2), [number], "C-26-SEEN", DefendantNameId: defendantId));
+            citationId = await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == cited).Select(c => c.Id).SingleAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Citation, citationId, "Stop", "Drove off."));
         var asHolder = (await Send(new GetCaseFilingsQuery(caseId)))!;
+        Assert.Contains(asHolder.Filings.Single().Undisclosed, u => u.Label.Contains("C-26-SEEN"));
         Assert.Contains(asHolder.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
         Assert.Contains(asHolder.Defendants!, d => d.NameId == defendantId);
         await SensitiveAsync(layout.ByA3);
@@ -520,7 +593,10 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.Equal(filingId, Assert.Single(asUnit.Filings).Id);
         Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.ItemType == CaseFilings.NarrativeItem);
         Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("SECRETTITLE"));
-        Assert.Equal(asHolder.DisclosableCount - 2, asUnit.DisclosableCount);
+        await using (var db = CreateDb())
+            Assert.True(await db.Citations.AnyAsync(c => c.Id == citationId)); // they may open the citation itself
+        Assert.DoesNotContain(asUnit.Filings.Single().Undisclosed, u => u.Label.Contains("C-26-SEEN"));
+        Assert.Equal(asHolder.Filings.Single().DisclosableCount - 4, asUnit.Filings.Single().DisclosableCount);
         Assert.Empty(asUnit.Defendants!);
         // Nor may they name a person on the hidden report as a defendant: refused as any name not on the case is, so the
         // refusal tells nothing of who is on the report.
@@ -786,6 +862,56 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         AsAdminA();
     }
 
+    [Theory]
+    [InlineData(PermissionScope.Agency, true, true, true)]
+    [InlineData(PermissionScope.Division, true, false, true)]
+    [InlineData(PermissionScope.Unit, false, false, true)]
+    [InlineData(null, false, false, false)]
+    public async Task Field_contacts_the_names_only_on_them_and_their_audit_rows_follow_the_restricted_grants_scope(
+        PermissionScope? scope, bool sameDivision, bool otherDivision, bool unowned)
+    {
+        await LayoutAsync();
+        var bySouth = await JuvenileContactByAsync(OfficerA2);
+        var byVice = await JuvenileContactByAsync(OfficerA3);
+        var byNoUnit = await JuvenileContactByAsync(SupervisorA, RoleNames.Supervisor);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedJuvenile, scope, Permissions.AuditRead);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: "FieldContact", PageSize: 200)))).Items;
+        await using (var db = CreateDb())
+        {
+            foreach (var ((contactId, childId), seen) in new[] { (bySouth, sameDivision), (byVice, otherDivision), (byNoUnit, unowned) })
+            {
+                Assert.Equal(seen, await db.FieldContacts.AnyAsync(c => c.Id == contactId));
+                Assert.Equal(seen, await db.FieldContactReadModels.WhereVisibleTo(db.Access).AnyAsync(c => c.Id == contactId));
+                Assert.Equal(seen, await db.Names.AnyAsync(n => n.Id == childId));
+                Assert.Equal(seen, await db.NameReadModels.WhereVisibleTo(db.Access).AnyAsync(n => n.Id == childId));
+                var about = rows.Where(r => r.AggregateId == contactId).ToList();
+                Assert.NotEmpty(about);
+                Assert.All(about, r => Assert.Equal(!seen, r.RecordRestricted));
+            }
+        }
+        AsAdminA();
+    }
+
+    /// <summary>A contact <paramref name="author"/> records with a fifteen-year-old, whose name is on nothing else.</summary>
+    private async Task<(Guid ContactId, Guid ChildId)> JuvenileContactByAsync(Guid author, string role = RoleNames.Officer)
+    {
+        var childId = await NewNameAsync(DateTime.UtcNow.Date.AddYears(-15).AddDays(-10));
+        ActAs(author, AgencyA, role);
+        await using var db = CreateDb();
+        var child = await db.Names.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == childId);
+        var place = new LocationFactory().Create(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin", streetNumber: "100");
+        db.Locations.Add(place);
+        await db.SaveChangesAsync();
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place.Id, author, TestFieldContacts.Named(child, author));
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        AsAdminA();
+        return (contact.Id, childId);
+    }
+
     [Fact]
     public async Task A_units_default_restriction_and_a_unit_grant_together_let_a_member_past_both_categories()
     {
@@ -856,6 +982,8 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         AsAdminA();
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, layout.ByA3, retired, witness));
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, layout.ByA2, retired, witness));
+        // And on a report that is open: a name only on reports closed to the merger is one they do not find (3.3 D18).
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, layout.Unowned, retired, witness));
         await SensitiveAsync(layout.ByA2, layout.ByA3);
         await UnitsOnAsync();
         await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope, Permissions.NameMerge);
@@ -884,6 +1012,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         // record of the agency, even once the agency organises access by unit.
         var layout = await LayoutAsync();
         var (_, nameNumber) = await JuvenileSuspectOnAsync(layout.ByA3);
+        var (_, childNumber) = await JuvenileSuspectOnAsync(await IncidentByAsync(OfficerA2));
         await SensitiveAsync(layout.ByA2, layout.ByA3, layout.Unowned);
         await UnitsOnAsync();
         // The Supervisor as an agency stored it before PR 5: its own list, bare names, one permission taken away.
@@ -896,7 +1025,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         await AssignAsync(supervisor, layout.North, Today.AddDays(-30));
         await AssignAsync(records, layout.North, Today.AddDays(-30));
 
-        async Task<(int Incidents, bool Name)> SeenAsync(Guid user, string role)
+        async Task<(int Incidents, bool Name, bool Child)> SeenAsync(Guid user, string role)
         {
             ActAs(user, AgencyA, role);
             var ids = new[] { layout.ByA2, layout.ByA3, layout.Unowned };
@@ -907,16 +1036,18 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             var listed = (await Send(new GetIncidentsPageQuery(PageSize: 100))).Page.Items.Count(i => ids.Contains(i.Id));
             Assert.Equal(seen, listed);
             var name = await Send(new GetNameByRecordNumberQuery(nameNumber)) is not null;
+            var child = await Send(new GetNameByRecordNumberQuery(childNumber)) is not null;
             AsAdminA();
-            return (seen, name);
+            return (seen, name, child);
         }
 
-        // Supervisor: restricted.juvenile and restricted.sensitive agency-wide, as before: every record and the juvenile's name.
-        Assert.Equal((3, true), await SeenAsync(supervisor, RoleNames.Supervisor));
-        // Records: restricted.juvenile only: the juvenile record (also Sensitive) stays hidden, its name seen, as before.
-        Assert.Equal((0, true), await SeenAsync(records, RoleNames.Records));
+        // Supervisor: restricted.juvenile and restricted.sensitive agency-wide, as before: every record and the juveniles' names.
+        Assert.Equal((3, true, true), await SeenAsync(supervisor, RoleNames.Supervisor));
+        // Records: restricted.juvenile only: the name on a juvenile record is seen, as before. The one whose record is Sensitive too is
+        // hidden with it, since 3.3 (D18) widened D15 to every mark.
+        Assert.Equal((0, false, true), await SeenAsync(records, RoleNames.Records));
         // Officer: no restricted permission: neither, as before.
-        Assert.Equal((0, false), await SeenAsync(OfficerA, RoleNames.Officer));
+        Assert.Equal((0, false, false), await SeenAsync(OfficerA, RoleNames.Officer));
 
         ActAs(supervisor, AgencyA, RoleNames.Supervisor);
         Assert.Equal(PermissionScope.Agency, CurrentUserScopeOf(Permissions.RestrictedJuvenile));
@@ -930,7 +1061,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
     {
         AsAdminA();
         var record = (await Send(new CreateNameCommand(
-            "Person", "Smith" + Guid.NewGuid().ToString("N")[..6], "John", null, null, null, dateOfBirth, null, null, null, null, null, null,
+            "Person", NextSurname(), "John", null, null, null, dateOfBirth, null, null, null, null, null, null,
             null, null, null, null, null, false, null))).RecordNumber;
         return (await Send(new GetNameByRecordNumberQuery(record)))!.Id;
     }

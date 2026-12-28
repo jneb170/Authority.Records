@@ -44,6 +44,8 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     /// Null for a list export and a public release.
     /// </summary>
     public string? SubjectRecordType { get; private set; }
+
+    /// <summary>The record's id; null as well for a print of several records, which <see cref="Subjects"/> names.</summary>
     public Guid? SubjectId { get; private set; }
     public long? SubjectRecordNumber { get; private set; }
 
@@ -60,7 +62,10 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     /// </summary>
     public string? FilterDescription { get; private set; }
 
-    /// <summary>For an export: the rows in the file, or for a refused export the rows the filter matched.</summary>
+    /// <summary>
+    /// For an export: the rows in the file, or for a refused export the rows the filter matched. For a print of several records
+    /// (<see cref="PrintOfSeveral"/>): how many.
+    /// </summary>
     public int? RowCount { get; private set; }
 
     /// <summary>For an export: rows matched but left out of the file (juvenile rows).</summary>
@@ -68,6 +73,15 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
 
     public Guid ByUserId { get; private set; }
     public DateTime AtUtc { get; private set; }
+
+    private readonly List<RecordOutputSubject> _subjects = [];
+
+    /// <summary>
+    /// The records a print of several covers (<see cref="PrintOfSeveral"/>), so each is found from the record: the items or
+    /// locations labelled, the custody events a receipt was printed for. Empty for every other output, whose one record is
+    /// <see cref="SubjectId"/>.
+    /// </summary>
+    public IReadOnlyCollection<RecordOutputSubject> Subjects => _subjects;
 
     public string DisplayNumber => RecordOutputs.FormatNumber(Year, Number);
 
@@ -134,6 +148,50 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
         };
         output.Raise();
         return output;
+    }
+
+    /// <summary>
+    /// Records one print of several records at once (roadmap 1.11, D20 and D7): the labels of a batch of evidence items or storage
+    /// locations, or the receipt of a hand-off. One output and one number for the whole print, however many records it covers;
+    /// <paramref name="covers"/> names each, in <see cref="Subjects"/>.
+    /// </summary>
+    /// <param name="subjectRecordType">What was printed, e.g. "EvidenceItem".</param>
+    /// <param name="subjectIds">The records printed. When there is one, it is <see cref="SubjectId"/> as well, so its own history shows the print.</param>
+    /// <param name="covers">The rows to find the print by: the records printed themselves, or for a receipt the custody events it is for.</param>
+    /// <param name="prepared">True when the audit row that records the request confirms it (<see cref="RecordOutputs.Prepared"/>).</param>
+    public static RecordOutput PrintOfSeveral(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string outputType, string format,
+        string subjectRecordType, IReadOnlyCollection<Guid> subjectIds, IReadOnlyCollection<(string RecordType, Guid RecordId)> covers,
+        Guid byUserId, DateTime atUtc, bool prepared = false)
+    {
+        if (!RecordOutputs.SeveralPrintTypes.Contains(outputType))
+            throw new ArgumentException($"'{outputType}' is not a print of several records.", nameof(outputType));
+        if (format == RecordOutputs.File)
+            throw new ArgumentException("A print is not a file handed out as stored.", nameof(format));
+        if (string.IsNullOrWhiteSpace(subjectRecordType) || subjectRecordType.Length > RecordOutputs.SubjectRecordTypeMaxLength)
+            throw new ArgumentException("A print names the type of record printed.", nameof(subjectRecordType));
+        CheckNamed(subjectIds, id => id, nameof(subjectIds));
+        CheckNamed(covers, c => c.RecordId, nameof(covers));
+
+        var output = new RecordOutput(jurisdictionId, agencyId, year, number, RecordOutputs.Print,
+            prepared ? RecordOutputs.Prepared : RecordOutputs.Completed, outputType, format, byUserId, atUtc)
+        {
+            SubjectRecordType = subjectRecordType,
+            SubjectId = subjectIds.Count == 1 ? subjectIds.Single() : null,
+            RowCount = subjectIds.Count,
+        };
+        output._subjects.AddRange(covers.Select(c => new RecordOutputSubject(output, c.RecordType, c.RecordId)));
+        output.Raise();
+        return output;
+    }
+
+    private static void CheckNamed<T>(IReadOnlyCollection<T> records, Func<T, Guid> idOf, string parameter)
+    {
+        ArgumentNullException.ThrowIfNull(records, parameter);
+        if (records.Count is 0 or > RecordOutputs.MaxSubjects)
+            throw new ArgumentException($"A print of several records names 1 to {RecordOutputs.MaxSubjects} of them.", parameter);
+        if (records.Any(r => idOf(r) == Guid.Empty) || records.Distinct().Count() != records.Count)
+            throw new ArgumentException("A print of several records names each of them once.", parameter);
     }
 
     /// <summary>
@@ -299,4 +357,42 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     private void Raise() => AddDomainEvent(new RecordOutputRecordedDomainEvent(
         Id, Year, Number, Kind, Outcome, OutputType, Format, SubjectRecordType, SubjectId, SubjectRecordNumber,
         Sections, Recipient, FilterDescription, RowCount, WithheldCount, ByUserId));
+}
+
+/// <summary>
+/// One record a print of several covers (<see cref="RecordOutput.PrintOfSeveral"/>, roadmap 1.11): an evidence item or a storage
+/// location whose label was printed, or the custody event a receipt was printed for, so the receipt's output number is found from the
+/// hand-off (owner, 9 December 2026: the event itself carries none). Inserted with its output and never changed or deleted by the
+/// application. That a storage location's label was printed is also what fixes the location's code.
+/// </summary>
+public sealed class RecordOutputSubject : IMultiTenant, IAgencyOwned
+{
+    public const string EvidenceItem = "EvidenceItem";
+    public const string EvidenceLocation = "EvidenceLocation";
+    public const string EvidenceCustodyEvent = "EvidenceCustodyEvent";
+
+    public static readonly IReadOnlyList<string> RecordTypes = [EvidenceItem, EvidenceLocation, EvidenceCustodyEvent];
+
+    public Guid Id { get; private set; }
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+    public Guid RecordOutputId { get; private set; }
+
+    /// <summary>One of <see cref="RecordTypes"/>.</summary>
+    public string RecordType { get; private set; } = string.Empty;
+    public Guid RecordId { get; private set; }
+
+    private RecordOutputSubject() { } // EF Core materialization
+
+    internal RecordOutputSubject(RecordOutput output, string recordType, Guid recordId)
+    {
+        if (!RecordTypes.Contains(recordType))
+            throw new ArgumentException($"'{recordType}' is not a record a print of several names.", nameof(recordType));
+        Id = Guid.NewGuid();
+        JurisdictionId = output.JurisdictionId;
+        AgencyId = output.AgencyId;
+        RecordOutputId = output.Id;
+        RecordType = recordType;
+        RecordId = recordId;
+    }
 }

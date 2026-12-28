@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Nicknames;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Matching;
@@ -26,6 +27,8 @@ internal sealed class NameMatchFinder
 
     private readonly IApplicationDbContext _db;
     private readonly bool _wholeIndex;
+    private readonly bool _withoutSealedDetails;
+    private readonly bool _asCustodian;
     private readonly DateOnly _today;
 
     /// <param name="db">The caller's context.</param>
@@ -34,16 +37,27 @@ internal sealed class NameMatchFinder
     /// counts what the caller may not open without showing it (a court order's candidates, D8 of the 3.3 specification; the
     /// warrant and order checks on a name, <see cref="HiddenNameMatches"/>).
     /// </param>
+    /// <param name="withoutSealedDetails">
+    /// With <paramref name="wholeIndex"/>: leave out what a name was given by a record whose seal is closed to the caller, which such a search does not
+    /// count either (1.20 PR 7b-1a; 3.3 D25). A match on it would tell the caller of the seal.
+    /// </param>
+    /// <param name="asCustodian">
+    /// With <paramref name="withoutSealedDetails"/>: leave out only what is closed to a custodian of records of the caller's agency too, which is what a record
+    /// that another agency sealed gave.
+    /// </param>
     /// <param name="today">
     /// The agency's date, which an organization's premises row must not have ended before to count (roadmap 1.13, D7). Left
     /// out (the jurisdiction's duplicate scan, which has no agency), the day before today in UTC, the earliest date any
     /// agency can be on: a row that ended on the agency's yesterday may then count for some hours, which only shows a
     /// candidate, never hides one.
     /// </param>
-    public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false, DateOnly? today = null)
+    public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false, DateOnly? today = null, bool withoutSealedDetails = false,
+        bool asCustodian = false)
     {
         _db = db;
         _wholeIndex = wholeIndex;
+        _withoutSealedDetails = withoutSealedDetails;
+        _asCustodian = asCustodian;
         _today = today ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
     }
 
@@ -111,16 +125,30 @@ internal sealed class NameMatchFinder
         IReadOnlyCollection<Guid> otherIds,
         CancellationToken cancellationToken)
     {
-        var results = new List<(Guid, Guid, NameMatchResult)>();
         if (probeIds.Count == 0 || otherIds.Count == 0)
+            return [];
+        return await ScorePairsAsync(jurisdictionId,
+            probeIds.Distinct().SelectMany(probe => otherIds.Distinct().Select(other => (probe, other))).ToList(), cancellationToken);
+    }
+
+    /// <summary>
+    /// How the first name of each of <paramref name="pairs"/> scores against the second, as <see cref="ScorePairAsync"/> would score it,
+    /// read together. A pair with a name that is not in the index as this finder reads it, or is retired by a merge, is left out;
+    /// <paramref name="withRetired"/> scores one that a merge retired too, by what its own record still says.
+    /// </summary>
+    public async Task<IReadOnlyList<(Guid ProbeId, Guid OtherId, NameMatchResult Result)>> ScorePairsAsync(
+        Guid jurisdictionId, IReadOnlyCollection<(Guid ProbeId, Guid OtherId)> pairs, CancellationToken cancellationToken, bool withRetired = false)
+    {
+        var results = new List<(Guid, Guid, NameMatchResult)>();
+        if (pairs.Count == 0)
             return results;
-        var ids = probeIds.Concat(otherIds).Distinct().ToList();
+        var ids = pairs.SelectMany(p => new[] { p.ProbeId, p.OtherId }).Distinct().ToList();
         var names = await Names()
-            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && n.MergedIntoNameId == null)
+            .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && (withRetired || n.MergedIntoNameId == null))
             .ToListAsync(cancellationToken);
         var detail = await DetailKeysAsync(names.Select(n => n.Id).ToList(), cancellationToken);
         var profiles = names.ToDictionary(n => n.Id, n => ProfileOf(n, detail[n.Id]));
-        var probes = probeIds.Distinct().Where(profiles.ContainsKey).Select(id => (Id: id, Profile: profiles[id])).ToList();
+        var probes = pairs.Select(p => p.ProbeId).Distinct().Where(profiles.ContainsKey).Select(id => (Id: id, Profile: profiles[id])).ToList();
 
         // One table for every probe: it holds each pair touching a probe's first names or their roots, as each probe's own
         // table would, so it answers each probe as its own does (NicknameTable.AreEquivalent asks only those roots).
@@ -130,10 +158,9 @@ internal sealed class NameMatchFinder
             : await NicknameLookup.LoadForAsync(_db, jurisdictionId,
                 withNicknames.SelectMany(p => p.Profile.Aliases.Select(a => a.FirstName).Prepend(p.Profile.FirstName)), cancellationToken);
 
-        foreach (var (probeId, probe) in probes)
-            foreach (var otherId in otherIds.Distinct())
-                if (otherId != probeId && profiles.TryGetValue(otherId, out var other))
-                    results.Add((probeId, otherId, NameMatcher.Compare(probe, other, UsesNicknames(probe) ? nicknames : NicknameTable.Empty)));
+        foreach (var (probeId, otherId) in pairs)
+            if (otherId != probeId && profiles.TryGetValue(probeId, out var probe) && profiles.TryGetValue(otherId, out var other))
+                results.Add((probeId, otherId, NameMatcher.Compare(probe, other, UsesNicknames(probe) ? nicknames : NicknameTable.Empty)));
         return results;
     }
 
@@ -181,6 +208,15 @@ internal sealed class NameMatchFinder
             .AsNoTracking()
             .Where(k => nameIds.Contains(k.NameId) && k.KeySource != NameMatchKeyReadModel.PrimaryKeySource)
             .ToListAsync(cancellationToken);
+        // Not those of a detail closed to the caller (roadmap 1.20; 3.3 D18): the evidence would say what a sealed report says.
+        // A name found by such a key alone then has none, and is no candidate.
+        if ((!_wholeIndex || _withoutSealedDetails) && keys.Count > 0)
+        {
+            var closed = await ClosedNameDetails.IdsAsync(
+                _db, keys[0].JurisdictionId, nameIds, cancellationToken, bySealAlone: _wholeIndex, asCustodian: _asCustodian);
+            if (closed.Count > 0)
+                keys.RemoveAll(k => closed.Contains(k.SourceItemId));
+        }
         return keys.ToLookup(k => k.NameId);
     }
 

@@ -1,5 +1,5 @@
 /* The notice's two choices name both agencies, so they can be long: one above the other, full width, their text
-   wrapping rather than running out of the dialog (ConfirmDialog.module.css keeps the box). */
+   wrapping rather than running out of the dialog (dialog.module.css keeps the box). */
 .actions {
   flex-direction: column;
   align-items: stretch;

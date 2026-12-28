@@ -3,12 +3,14 @@
 // a new user's temporary password shown once, copied, kept in no cache and gone after Done; the agencies limited to those
 // the administrator may grant; and the server's refusals shown as they come, with what was typed kept.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { followAgencyChange, page as appPage, resetActiveAgencyForTests } from '../../auth/activeAgency';
 import type { CurrentUser } from '../../auth/session';
+import { expectSecretKeptNowhere, watchConsole } from '../../test/secretKeptNowhere';
 import type { ManagedUser, UserOptions } from './api';
 
 const ME = '0b5e4c1a-0000-4000-8000-000000000001';
@@ -23,6 +25,8 @@ const mock = vi.hoisted(() => ({
   unlock: vi.fn(),
   resetTwoStep: vi.fn(),
   remove: vi.fn(),
+  templates: vi.fn(),
+  removeTemplates: vi.fn(),
   navigate: vi.fn(),
   permissions: [] as string[],
 }));
@@ -54,9 +58,15 @@ vi.mock('./api', async (original) => ({
   unlockUser: (...args: unknown[]) => mock.unlock(...args) as unknown,
   resetTwoStep: (...args: unknown[]) => mock.resetTwoStep(...args) as unknown,
   deleteUser: (...args: unknown[]) => mock.remove(...args) as unknown,
+  leftTemplatesQuery: (id: string) => ({
+    queryKey: ['user-admin', 'templates', id],
+    queryFn: () => mock.templates(id) as unknown,
+  }),
+  deleteLeftTemplates: (...args: unknown[]) => mock.removeTemplates(...args) as unknown,
 }));
 
 const { UsersScreen } = await import('./UsersScreen');
+const { ReauthenticatePrompt } = await import('../../layout/ReauthenticatePrompt');
 
 const options: UserOptions = {
   roles: [
@@ -69,6 +79,7 @@ const options: UserOptions = {
     { id: 'a2', name: 'North Police', code: 'NOR', isActive: true, canGrant: true },
     { id: 'a3', name: 'County Sheriff', code: 'CSO', isActive: true, canGrant: false },
   ],
+  custodianNotice: null,
 };
 
 const person = (id: string, first: string, last: string, over: Partial<ManagedUser> = {}): ManagedUser => ({
@@ -114,36 +125,10 @@ function show() {
 const refusal = (status: number, code: string, detail: string) =>
   new ApiProblem(status, { title: status === 403 ? 'Forbidden' : 'Refused', status, code, detail });
 
-/**
- * The temporary password is in no query or mutation cache, browser storage, URL (the address or a navigation the screen
- * asked for) or console line: the screen's state is the one place that holds it.
- */
+/** The temporary password is kept nowhere but in the screen's state, nor in a navigation the screen asked for. */
 function expectPasswordKeptNowhere(client: QueryClient, consoleCalls: unknown[][]) {
-  const cached = JSON.stringify(
-    client
-      .getQueryCache()
-      .getAll()
-      .map((q) => [q.queryKey, q.state.data]),
-  );
-  expect(cached).not.toContain(PASSWORD);
-  expect(client.getMutationCache().getAll()).toEqual([]);
-  expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain(PASSWORD);
-  expect(window.location.href).not.toContain(PASSWORD);
+  expectSecretKeptNowhere(PASSWORD, client, consoleCalls);
   expect(JSON.stringify(mock.navigate.mock.calls)).not.toContain(PASSWORD);
-  expect(JSON.stringify(consoleCalls)).not.toContain(PASSWORD);
-}
-
-/** Every console call from now on, passed through as usual, for `expectPasswordKeptNowhere`. */
-function watchConsole(): unknown[][] {
-  const calls: unknown[][] = [];
-  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
-    const original = console[method].bind(console);
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      calls.push(args);
-      original(...args);
-    });
-  }
-  return calls;
 }
 
 const row = async (name: string) =>
@@ -159,6 +144,8 @@ beforeEach(() => {
   mock.unlock.mockReset().mockResolvedValue(undefined);
   mock.resetTwoStep.mockReset().mockResolvedValue(undefined);
   mock.remove.mockReset().mockResolvedValue(undefined);
+  mock.templates.mockReset().mockResolvedValue({ count: null });
+  mock.removeTemplates.mockReset().mockResolvedValue(undefined);
   mock.navigate.mockReset();
 });
 
@@ -185,6 +172,14 @@ describe('the users screen', () => {
     expect(screen.getByText('3 users')).toBeInTheDocument();
     expect(mock.list).toHaveBeenCalledWith(1, 50);
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says what stops while nobody is the custodian of records (roadmap 1.20 PR 7b)', async () => {
+    const custodianNotice =
+      'This agency holds records a court sealed, and nobody in it holds the Custodian of records role.';
+    mock.options.mockResolvedValue({ ...options, custodianNotice });
+    show();
+    expect(await screen.findByText(custodianNotice)).toBeInTheDocument();
   });
 
   it('says so when there is no user to manage', async () => {
@@ -348,8 +343,8 @@ describe('the users screen', () => {
     [
       'a reactivation of a user who holds more',
       'forbidden',
-      "This user's roles grant permissions you don't hold in their agencies, so you can't reactivate their account. " +
-        'Ask an administrator who holds them.',
+      "This user's roles grant permissions you don't hold in their agencies, or hold only until a date, so you can't " +
+        'reactivate their account. Ask an administrator who holds them.',
     ],
     ["a demo account's roles", 'DemoAccount', "A demo account's roles can't be changed while the demo is on."],
     // Roadmap 1.3 PR 7c: the separation of duties an agency enforces, and the owner's rulings of 13 December, about 16:09
@@ -386,6 +381,57 @@ describe('the users screen', () => {
     expect(await within(dialog).findByText(detail)).toBeInTheDocument();
     expect(email).toHaveValue('dana.r@agency.example');
     expect(screen.getByRole('dialog', { name: 'Edit Dana Rivera' })).toBeInTheDocument();
+  });
+
+  it('saves the user once the administrator has given their password again, with the change as it was (roadmap 1.5 PR 7b)', async () => {
+    // The screen's own request through the real client, to a server that wants the password first.
+    const { updateUser } = await vi.importActual<typeof import('./api')>('./api');
+    mock.update.mockImplementation((...args: Parameters<typeof updateUser>) => updateUser(...args));
+    const sent: { path: string; body: unknown }[] = [];
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'));
+        const path = new URL(request.url).pathname;
+        if (path === '/api/v1/auth/antiforgery')
+          return json(200, { headerName: 'RequestVerificationToken', requestToken: 't' });
+        sent.push({ path, body: await request.json() });
+        if (path === '/api/v1/auth/reauthenticate') return json(200, { state: 'active' });
+        return sent.length === 1
+          ? json(401, { status: 401, code: 'reauthentication-required', title: 'Password needed' })
+          : new Response(null, { status: 204 });
+      }),
+    );
+    try {
+      const u = userEvent.setup();
+      show();
+      render(
+        <ReauthenticatePrompt
+          user={{ userId: ME, email: 'avery@agency.example' } as CurrentUser}
+          page="/admin/users"
+        />,
+      );
+      await u.click(within(await row('Dana Rivera')).getByRole('button', { name: 'Edit Dana Rivera' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit Dana Rivera' });
+      await u.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
+      await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+      const prompt = await screen.findByRole('dialog', { name: 'Confirm it’s you' });
+      await u.type(within(prompt).getByLabelText(/Password/), 'the password{Enter}');
+      expect(await screen.findByText('User updated successfully.')).toBeInTheDocument();
+      expect(sent.map((r) => r.path)).toEqual([
+        '/api/v1/users/u-dana',
+        '/api/v1/auth/reauthenticate',
+        '/api/v1/users/u-dana',
+      ]);
+      expect(sent[2]).toEqual(sent[0]);
+      expect(sent[0]?.body).toMatchObject({ isActive: false });
+      expect(mock.update).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("shows the last-administrator refusal as the server words it, on the dialog's Save and for a delete", async () => {
@@ -465,6 +511,60 @@ describe('the users screen', () => {
     expect(mock.update).not.toHaveBeenCalled();
   });
 
+  it('deletes, unread and after asking, the narrative templates somebody who has left kept for themselves', async () => {
+    mock.templates.mockResolvedValue({ count: 3 });
+    const u = userEvent.setup();
+    const { container } = show();
+    await u.click(await screen.findByRole('button', { name: 'Edit Sam Ortiz' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      await within(dialog).findByText(/Sam Ortiz no longer writes reports and left 3 narrative templates/),
+    ).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+    await u.click(within(dialog).getByRole('button', { name: 'Delete their templates' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Delete their narrative templates?' });
+    expect(ask).toHaveTextContent('All 3 templates Sam Ortiz kept for themselves are deleted for good');
+    expect(mock.removeTemplates).not.toHaveBeenCalled();
+    await u.click(within(ask).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(mock.removeTemplates).toHaveBeenCalledWith('u-sam'));
+    const said = await screen.findByText('Their narrative templates are deleted.');
+    // The button is gone, so the focus goes to what replaced it, not to the page.
+    await waitFor(() => expect(said).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Delete their templates' })).not.toBeInTheDocument();
+    expect(mock.remove).not.toHaveBeenCalled();
+  });
+
+  it('shows a refused delete of their templates as the server words it, and offers it again', async () => {
+    mock.templates.mockResolvedValue({ count: 1 });
+    mock.removeTemplates.mockRejectedValue(refusal(403, 'forbidden', 'This user holds more than you do.'));
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Edit Sam Ortiz' }));
+    await u.click(await screen.findByRole('button', { name: 'Delete their templates' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Delete their narrative templates?' });
+    await u.click(within(ask).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('This user holds more than you do.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete their templates' })).toBeInTheDocument();
+  });
+
+  it("says nothing of templates for somebody who still writes, who left none, or on one's own row", async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: 'Edit Dana Rivera' }));
+    await waitFor(() => expect(mock.templates).toHaveBeenCalledWith('u-dana'));
+    expect(screen.queryByRole('button', { name: 'Delete their templates' })).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    mock.templates.mockClear().mockResolvedValue({ count: 0 });
+    await u.click(await screen.findByRole('button', { name: 'Edit Sam Ortiz' }));
+    await waitFor(() => expect(mock.templates).toHaveBeenCalledWith('u-sam'));
+    expect(screen.queryByRole('button', { name: 'Delete their templates' })).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    mock.templates.mockClear();
+    await u.click(await screen.findByRole('button', { name: 'Edit Avery Admin' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(mock.templates).not.toHaveBeenCalled();
+  });
+
   it("shows the administrator's own roles and active state but does not offer to change them, nor to delete the account", async () => {
     const u = userEvent.setup();
     show();
@@ -539,6 +639,57 @@ describe('the users screen', () => {
     expectPasswordKeptNowhere(client, consoleCalls);
     await u.click(within(shown).getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(PASSWORD)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a new user', 'Jo Park'],
+    ['a reset', 'Dana Rivera'],
+  ])("keeps %s's temporary password on screen when another tab switches agency, until Done", async (kind, name) => {
+    const load = vi.spyOn(appPage, 'load').mockImplementation(() => {});
+    const u = userEvent.setup();
+    const { client } = show();
+    if (kind === 'a reset') {
+      await u.click(within(await row(name)).getByRole('button', { name: `Reset password of ${name}` }));
+      await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset password' }));
+    } else {
+      await row('Dana Rivera');
+      await u.click(screen.getByRole('button', { name: /New user/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'New user' });
+      await u.type(within(dialog).getByRole('textbox', { name: /^First name/ }), 'Jo');
+      await u.type(within(dialog).getByRole('textbox', { name: /^Last name/ }), 'Park');
+      await u.type(within(dialog).getByRole('textbox', { name: /^Email/ }), 'jo.park@example.test');
+      await u.click(within(dialog).getByRole('button', { name: /Primary agency/ }));
+      await u.click(await screen.findByRole('option', { name: 'North Police' }));
+      await u.click(within(dialog).getByRole('checkbox', { name: 'Officer' }));
+      await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    }
+    const shown = await screen.findByRole('region', { name: `Temporary password for ${name}` });
+
+    act(() => followAgencyChange(client, '11111111-1111-4111-8111-111111111111'));
+    expect(load).not.toHaveBeenCalled();
+    expect(shown).toHaveTextContent(PASSWORD);
+
+    await u.click(within(shown).getByRole('button', { name: 'Done' }));
+    expect(load).toHaveBeenCalledExactlyOnceWith(window.location.href);
+    resetActiveAgencyForTests();
+  });
+
+  it('does not start afresh while a reset is still on its way', async () => {
+    const load = vi.spyOn(appPage, 'load').mockImplementation(() => {});
+    let answer: (value: { temporaryPassword: string }) => void = () => {};
+    mock.resetPassword.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const u = userEvent.setup();
+    const { client } = show();
+    await u.click(within(await row('Dana Rivera')).getByRole('button', { name: 'Reset password of Dana Rivera' }));
+    await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset password' }));
+
+    act(() => followAgencyChange(client, '11111111-1111-4111-8111-111111111111'));
+    expect(load).not.toHaveBeenCalled();
+
+    act(() => answer({ temporaryPassword: PASSWORD }));
+    expect(await screen.findByText(PASSWORD)).toBeInTheDocument();
+    expect(load).not.toHaveBeenCalled();
+    resetActiveAgencyForTests();
   });
 
   it('shows a refused reset as the server words it, and no password', async () => {

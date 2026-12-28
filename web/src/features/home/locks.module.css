@@ -31,6 +31,7 @@
 .when {
   flex: 1 1 12rem;
   color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .problem {

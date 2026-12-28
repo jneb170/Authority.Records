@@ -7,6 +7,7 @@
 @inject IAgencySetupService SetupService
 @inject ICurrentUserContext CurrentUser
 @inject AuthenticationStateProvider AuthStateProvider
+@using Modules.Records.Application.Configurations.Settings
 @using Modules.Records.Application.Configurations.Setup
 
 <AppPageTitle Title="Agencies" />
@@ -26,7 +27,7 @@
     <div class="alert alert-success" role="status">
         <p class="mb-1"><strong>@_setUp.Name (@_setUp.Code) is set up.</strong>
             Stored: @(_setUp.Defaults.SettingsWritten.Count == 0 ? "nothing" : string.Join(", ", _setUp.Defaults.SettingsWritten));
-            @_setUp.Defaults.PicklistsSeeded.Count picklists given their default items. Every other setting follows its default.</p>
+            @_setUp.Defaults.PicklistsSeeded.Count picklists given their default items. Every other setting follows @(_defaults?.FromRegion.Count > 0 ? "the region's value or its default" : "its default").</p>
         @if (_defaults is not null)
         {
             <p class="mb-1">Still to add:</p>
@@ -46,6 +47,8 @@
     <div class="alert alert-danger">@_error</div>
 }
 
+<PasswordNeeded @ref="_password" />
+
 @if (_showForm)
 {
     <div class="card mb-3">
@@ -62,7 +65,7 @@
                 </div>
             </div>
             <div class="mt-3">
-                <button class="btn btn-success btn-sm me-2" @onclick="SaveAsync"><i class="bi bi-floppy-fill me-1"></i>Save</button>
+                <button class="btn btn-success btn-sm me-2" @onclick="() => _password.RunAsync(SaveAsync)"><i class="bi bi-floppy-fill me-1"></i>Save</button>
                 <button class="btn btn-secondary btn-sm" @onclick="CancelForm">Cancel</button>
             </div>
         </div>
@@ -74,8 +77,18 @@
     <div class="card mb-3">
         <div class="card-header">Set up an agency</div>
         <div class="card-body">
-            <p class="text-muted small mb-2">The new agency starts on the recommended defaults. Change any of them later on its settings page.
+            <p class="text-muted small mb-2">The new agency starts on its region's values and the recommended defaults. What you choose here can be changed later on its settings page.
                 For a step-by-step setup with previews of the time and numbers, use the <a href="/app/agencies/setup">guided setup</a>.</p>
+            @if (_defaults.FromRegion.Count > 0)
+            {
+                <p class="small mb-1">It has these from the region from its first day:</p>
+                <ul class="small mb-2">
+                    @foreach (var r in _defaults.FromRegion)
+                    {
+                        <li>@r.Title: @r.Value (@FromRegionText(r))</li>
+                    }
+                </ul>
+            }
             @if (_setupErrors.Count > 0)
             {
                 <div class="alert alert-danger" role="alert">
@@ -134,7 +147,7 @@
                 }
             </div>
             <div class="mt-3">
-                <button class="btn btn-success btn-sm me-2" @onclick="SetUpAsync" disabled="@_busy"><i class="bi bi-check-lg me-1"></i>Set up</button>
+                <button class="btn btn-success btn-sm me-2" @onclick="() => _password.RunAsync(SetUpAsync)" disabled="@_busy"><i class="bi bi-check-lg me-1"></i>Set up</button>
                 <button class="btn btn-secondary btn-sm" @onclick="CancelSetup">Cancel</button>
             </div>
         </div>
@@ -182,7 +195,7 @@ else
 <ConfirmDialog Visible="_showDeleteConfirm"
                Title="Delete Agency"
                Message="@($"Are you sure you want to delete \"{_deleteTargetName}\"?")"
-               OnConfirm="ExecuteDeleteAsync"
+               OnConfirm="() => _password.RunAsync(ExecuteDeleteAsync)"
                OnCancel="() => _showDeleteConfirm = false" />
 
 @code {
@@ -197,6 +210,7 @@ else
     private Guid _deleteTargetId;
     private string _deleteTargetName = string.Empty;
     private bool _canSetUp;
+    private PasswordNeeded _password = null!;
     private bool _showSetup;
     private bool _busy;
     private AgencySetupDefaults? _defaults;
@@ -235,7 +249,20 @@ else
         _showSetup = true;
     }
 
-    private void CancelSetup() => _showSetup = false;
+    private void CancelSetup()
+    {
+        _showSetup = false;
+        _password.Clear();
+    }
+
+    /// <summary>What the region leaves the agency to choose, as the guided setup says it (web/src/features/agencies/setupForm.ts).</summary>
+    private static string FromRegionText(AgencySetupRegionValue value) => value switch
+    {
+        { RegionOnly: true } => "one value for the whole region",
+        { Lock: RegionLock.Fixed } => "locked: the agency can't choose its own",
+        { Lock: RegionLock.Limit } => "a limit: the agency may be stricter, never looser",
+        _ => "the agency may choose its own",
+    };
 
     private string? Value(string field) => _values.TryGetValue(field, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
 
@@ -276,7 +303,12 @@ else
         _showForm = true;
     }
 
-    private void CancelForm() { _showForm = false; _editId = null; }
+    private void CancelForm()
+    {
+        _showForm = false;
+        _editId = null;
+        _password.Clear();
+    }
 
     private async Task SaveAsync()
     {

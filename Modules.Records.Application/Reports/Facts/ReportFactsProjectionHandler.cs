@@ -33,6 +33,7 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<IncidentSoftDeletedDomainEvent>,
     INotificationHandler<IncidentRestoredDomainEvent>,
     INotificationHandler<IncidentNibrsSegmentChangedDomainEvent>,
+    INotificationHandler<IncidentFamilyViolenceUpdatedDomainEvent>,
     INotificationHandler<IncidentExceptionalClearanceChangedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<ArrestDetailsUpdatedDomainEvent>,
@@ -137,6 +138,10 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
         => IncidentAsync(notification.IncidentId, cancellationToken);
 
     public Task Handle(IncidentNibrsSegmentChangedDomainEvent notification, CancellationToken cancellationToken)
+        => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    // The family violence section's answer is what the figures count by (post-MVP item 7).
+    public Task Handle(IncidentFamilyViolenceUpdatedDomainEvent notification, CancellationToken cancellationToken)
         => IncidentAsync(notification.IncidentId, cancellationToken);
 
     // DE 4 and DE 5 are saved apart from the incident's content, so they raise no content notice.
@@ -393,7 +398,9 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
         var arrests = db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]);
         var citations = db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]);
         var locations = await db.Locations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(l => l.PreDirectionId == itemId || l.StreetTypeId == itemId || l.PostDirectionId == itemId)
+            .Where(l => l.PreDirectionId == itemId || l.StreetTypeId == itemId || l.PostDirectionId == itemId
+                // An intersection prints its cross street too (roadmap 1.12).
+                || l.CrossPreDirectionId == itemId || l.CrossStreetTypeId == itemId || l.CrossPostDirectionId == itemId)
             .Where(l => incidents.Any(i => i.LocationId == l.Id) || arrests.Any(a => a.LocationId == l.Id) || citations.Any(c => c.LocationId == l.Id))
             .Select(l => new { l.Id, l.JurisdictionId })
             .ToListAsync(cancellationToken);

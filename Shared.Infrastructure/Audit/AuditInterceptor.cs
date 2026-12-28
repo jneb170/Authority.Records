@@ -54,7 +54,9 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         entry.State == EntityState.Modified &&
         !IsLockOnlyChange(entry, IsAmendmentStart) &&
         !IsConcurrencyOnlyChange(entry) &&
-        !IsReopenRequestOnlyChange(entry);
+        !IsReopenRequestOnlyChange(entry) &&
+        !IsContactHoldOnlyChange(entry) &&
+        !IsVerificationOnlyChange(entry);
 
     /// <summary>
     /// The event of an approved report taken for editing with a reason: an incident's (1.1 PR 3) or an arrest's (the
@@ -72,6 +74,32 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         entry.Entity is Modules.Records.Domain.Entities.Incident incident
         && Shared.Infrastructure.Persistence.IncidentReviewFreeze.IsReopenRequestOnly(incident)
         && entry.Properties.Where(p => p.IsModified).All(p => ConcurrencyColumns.Contains(p.Metadata.Name));
+
+    /// <summary>
+    /// True when the save places or releases a hold on a field contact (roadmap 1.17, D19): the hold is a row of its own, and the
+    /// contact's row moves only its concurrency columns. It changes nothing the contact says, so it is no part in it either.
+    /// </summary>
+    internal static bool IsContactHoldOnlyChange(EntityEntry<AggregateRoot> entry) =>
+        entry.Entity is Modules.Records.Domain.Entities.FieldContact { DomainEvents.Count: > 0 } contact
+        && contact.DomainEvents.All(e => e is Modules.Records.Domain.DomainEvents.FieldContactHoldPlacedDomainEvent
+            or Modules.Records.Domain.DomainEvents.FieldContactHoldReleasedDomainEvent)
+        && MovesOnlyConcurrencyColumns(entry);
+
+    /// <summary>
+    /// True when the save only records that a person checked a location (roadmap 1.12, D8). It changes nothing the location says, so "modified by" keeps
+    /// naming the last to change that: every agency of the jurisdiction reads it on the location, which does not tell them who verified the place.
+    /// </summary>
+    private static bool IsVerificationOnlyChange(EntityEntry<AggregateRoot> entry) =>
+        entry.Entity is Modules.Records.Domain.Entities.Location { DomainEvents.Count: > 0 } location
+        && location.DomainEvents.All(e => e is Modules.Records.Domain.DomainEvents.LocationVerifiedDomainEvent)
+        && entry.Properties.Where(p => p.IsModified).All(p => VerificationColumns.Contains(p.Metadata.Name) || ConcurrencyColumns.Contains(p.Metadata.Name));
+
+    private static readonly HashSet<string> VerificationColumns =
+    [
+        nameof(Modules.Records.Domain.Entities.Location.VerificationStatus),
+        nameof(Modules.Records.Domain.Entities.Location.VerifiedAtUtc),
+        nameof(Modules.Records.Domain.Entities.Location.VerifiedByUserId),
+    ];
 
     // What a lock acquire, renew, release or takeover writes to the record's own row, besides the
     // concurrency columns every save moves.
@@ -115,8 +143,10 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// <summary>True when the save moves only the record's concurrency columns and raises nothing: another record's write
     /// holding this one as it read it (<c>TouchConcurrencyToken</c>).</summary>
     internal static bool IsConcurrencyOnlyChange(EntityEntry<AggregateRoot> entry) =>
-        entry.Entity.DomainEvents.Count == 0
-        && entry.Properties.Where(p => p.IsModified).All(p => ConcurrencyColumns.Contains(p.Metadata.Name))
+        entry.Entity.DomainEvents.Count == 0 && MovesOnlyConcurrencyColumns(entry);
+
+    private static bool MovesOnlyConcurrencyColumns(EntityEntry<AggregateRoot> entry) =>
+        entry.Properties.Where(p => p.IsModified).All(p => ConcurrencyColumns.Contains(p.Metadata.Name))
         && !entry.References.Any(r => r.TargetEntry is { State: EntityState.Added or EntityState.Modified or EntityState.Deleted });
 
     private static bool IsLockEvent(IDomainEvent domainEvent)

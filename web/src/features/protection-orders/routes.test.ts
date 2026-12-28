@@ -1,9 +1,11 @@
 // Every protection order route answers "Page not found" to a user who cannot read orders (requireRead,
 // layout/areas.ts), and says the module is switched off where the agency has switched it off; entering an order also
 // needs protection-order.write and name.read. The server still refuses each request on its own.
+import type { QueryClient } from '@tanstack/react-query';
 import { createRootRoute, isNotFound } from '@tanstack/react-router';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../auth/session';
+import { clientWithMySettings } from '../../test/mySettings';
 
 vi.mock('../../routes/base', () => ({ signedInRoute: createRootRoute() }));
 const { protectionOrderRoutes } = await import('./routes');
@@ -11,7 +13,9 @@ const { protectionOrderRoutes } = await import('./routes');
 const user = (permissions: string[], switchedOffModules: { key: string; name: string }[] = []) =>
   ({ userId: 'u', permissions, roles: [], switchedOffModules }) as unknown as CurrentUser;
 const guard = (route: (typeof protectionOrderRoutes)[number], u: CurrentUser) => () =>
-  (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser } }) => void)({ context: { user: u } });
+  (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser; queryClient: QueryClient } }) => void)({
+    context: { user: u, queryClient: clientWithMySettings() },
+  });
 const thrownBy = (f: () => void) => {
   try {
     f();

@@ -1,6 +1,7 @@
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.Abstractions;
 
@@ -22,7 +23,7 @@ namespace Modules.Records.Application.Abstractions;
 /// soft-deletable type and the permission that sees it; a case follows its incident.
 /// </para>
 /// <para>
-/// Record restrictions (D11 to D21): an incident, arrest or citation carrying a restriction (<see cref="RestrictedRecord"/>)
+/// Record restrictions (D11 to D21): an incident, arrest, citation or field contact carrying a restriction (<see cref="RestrictedRecord"/>)
 /// is visible only to a user who holds the permission for each of its categories at a scope that reaches the record (see
 /// "Restricted access at a scope" below), or who took part in it (a <see cref="RecordAccessGrant"/>); a case and the
 /// children of a record follow it. Anyone else gets "not
@@ -46,6 +47,19 @@ namespace Modules.Records.Application.Abstractions;
 /// while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c> (D8), so nothing narrows until an agency both organises by
 /// unit and gives a role a narrower restricted grant.
 /// </para>
+/// <para>
+/// Records under an order of nondisclosure (roadmap 1.20; 3.3 D15): <see cref="RecordRestrictions.Nondisclosed"/> closes no
+/// record to anyone in the agency while its <c>NondisclosureAccess</c> is <c>AllReaders</c>, the default: everyone qualifies for
+/// it. At <c>PermissionOnly</c> only a holder of <see cref="Permissions.RestrictedNondisclosure"/> does, and nobody's part in the
+/// record opens it (<see cref="HiddenWhateverTheirPart"/>). What leaves the agency does not ask this at all: it is closed for
+/// every reader (<c>PublicOutputRestrictions</c>).
+/// </para>
+/// <para>
+/// Sealed records (roadmap 1.20; 3.3 D18): <see cref="RecordRestrictions.Sealed"/> is qualified for by
+/// <see cref="Permissions.RestrictedSealed"/> alone, which one role can hold (<see cref="RolePermissions.HeldOnlyBy"/>), and nobody's
+/// part in the record opens it (<see cref="HiddenWhateverTheirPart"/>): not its writer's, an investigator's or a place on its access
+/// list. Each other mark the record carries still needs its own permission (D11), the custodian's as anybody's.
+/// </para>
 /// </remarks>
 public sealed class RecordAccess
 {
@@ -65,6 +79,8 @@ public sealed class RecordAccess
         bool sealedWarrants,
         bool courtOrders,
         bool vehicles,
+        bool calls,
+        bool fieldContacts,
         DeletedRecordTypes deleted,
         Lazy<RestrictedQualification>? qualifies = null,
         IQueryable<RestrictedRecord>? restrictedRecords = null,
@@ -75,7 +91,10 @@ public sealed class RecordAccess
         Lazy<ReadScopes>? readScopes = null,
         Lazy<ScopeUnits>? scopeUnits = null,
         RecordUnitSources? recordUnits = null,
-        Func<string, PermissionScope?>? scopeOf = null)
+        Func<string, PermissionScope?>? scopeOf = null,
+        bool everything = false,
+        Lazy<FieldContactCutoffs>? fieldContactCutoffs = null,
+        FieldContactKeepingSources? fieldContactKeeping = null)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -92,6 +111,8 @@ public sealed class RecordAccess
         CanReadSealedWarrants = warrants && sealedWarrants;
         CanReadCourtOrders = courtOrders;
         CanReadVehicles = vehicles;
+        CanReadCalls = calls;
+        CanReadFieldContacts = fieldContacts;
         _deleted = deleted;
         _qualifies = qualifies ?? QualifiesEverywhere;
         RestrictedRecords = restrictedRecords;
@@ -103,7 +124,17 @@ public sealed class RecordAccess
         _scopeUnits = scopeUnits ?? NoScopeUnits;
         RecordUnits = recordUnits;
         _scopeOf = scopeOf ?? HeldAgencyWide;
+        _everything = everything;
+        _fieldContactCutoffs = fieldContactCutoffs ?? UnknownCutoffs;
+        FieldContactKeeping = fieldContactKeeping;
     }
+
+    // Nobody in particular reads (AllOf): nothing is hidden, a name on another agency's sealed record included.
+    private readonly bool _everything;
+
+    private readonly Lazy<FieldContactCutoffs> _fieldContactCutoffs;
+    private static readonly Lazy<FieldContactCutoffs> UnknownCutoffs = new(FieldContactCutoffs.Unknown);
+    private static readonly Lazy<FieldContactCutoffs> NoCutoffs = new(FieldContactCutoffs.Never);
 
     // The scope at which the user's roles hold a permission, before OrganizationScope applies (PR 5, third part).
     private readonly Func<string, PermissionScope?> _scopeOf;
@@ -131,7 +162,7 @@ public sealed class RecordAccess
 
     /// <summary>
     /// The scope at which the user reads records of <paramref name="recordType"/> (<c>Incident</c>, <c>Arrest</c>,
-    /// <c>Citation</c> or <c>Case</c>), as it applies in the agency (roadmap 1.3, PR 5): unit and division become agency
+    /// <c>Citation</c>, <c>FieldContact</c> or <c>Case</c>), as it applies in the agency (roadmap 1.3, PR 5): unit and division become agency
     /// while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c> (D8). Agency for a type the user does not read at
     /// all (the type's read permission keeps them out of it) and for any other type.
     /// </summary>
@@ -140,6 +171,7 @@ public sealed class RecordAccess
         RestrictableRecordTypes.Incident => _readScopes.Value.Incident,
         RestrictableRecordTypes.Arrest => _readScopes.Value.Arrest,
         RestrictableRecordTypes.Citation => _readScopes.Value.Citation,
+        RestrictableRecordTypes.FieldContact => _readScopes.Value.FieldContact,
         CaseRecordType => _readScopes.Value.Case,
         _ => PermissionScope.Agency,
     };
@@ -167,14 +199,19 @@ public sealed class RecordAccess
     public RecordUnitSources? RecordUnits { get; }
 
     private const RecordRestrictions AllRestrictions =
-        RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal;
+        RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal
+        | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed;
+
+    /// <summary>The marks nobody's part in a record lets them past, all a court's: held for its order, under an order of nondisclosure, and sealed.</summary>
+    private const RecordRestrictions WhateverTheirPart =
+        RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed | RecordRestrictions.Sealed;
 
     /// <summary>
     /// The restriction categories the user sees on every record of the agency without taking part in it:
     /// <see cref="Permissions.RestrictedJuvenile"/>, <see cref="Permissions.RestrictedSensitive"/> and
     /// <see cref="Permissions.RestrictedInternal"/> held at agency scope (or at unit or division scope while the agency's
-    /// <c>OrganizationScope</c> is <c>AgencyWide</c>, D8). Sealed is never qualified for by a role (D11: inspection by court
-    /// order, roadmap 1.20). What does not decide record by record (a report's juvenile split, the protection-order mask, a
+    /// <c>OrganizationScope</c> is <c>AgencyWide</c>, D8), and Sealed for the custodian of records
+    /// (<see cref="Permissions.RestrictedSealed"/>, 3.3 D18). What does not decide record by record (a report's juvenile split, the protection-order mask, a
     /// public output) asks this, so a category held only for some units counts there as not held: it fails closed.
     /// </summary>
     public RecordRestrictions Qualifies => _qualifies.Value.Agency;
@@ -241,9 +278,8 @@ public sealed class RecordAccess
             : lackingOnIncident & UnqualifiedOn(restrictions, assigned);
 
     /// <summary>
-    /// True when no restricted record is hidden from the user: they qualify for every category a role can qualify for,
-    /// or the context has no restriction tables (design time, hand-built test contexts). Sealed records do not exist
-    /// before roadmap 1.20, which must close this short-cut before it applies one (see <see cref="QualifiesForEveryRestriction"/>).
+    /// True when no restricted record is hidden from the user: they qualify for every category, a sealed record's among them,
+    /// or the context has no restriction tables (design time, hand-built test contexts).
     /// </summary>
     public bool SeesEveryRestriction => RestrictedRecords is null || Grants is null || QualifiesForEveryRestriction;
 
@@ -262,8 +298,36 @@ public sealed class RecordAccess
     /// <summary>The access-list entries of the context this snapshot was taken from; null for a context without them.</summary>
     public IQueryable<RecordAccessListEntry>? AccessLists { get; }
 
-    /// <summary>True when the user holds the permission for every category a role can qualify for (Sealed is 1.20's).</summary>
-    public bool QualifiesForEveryRestriction => (UnqualifiedRestrictions & ~(int)RecordRestrictions.Sealed) == 0;
+    /// <summary>
+    /// True when the user holds the permission for every category, a sealed record's among them (only a custodian of records
+    /// does), and may open a record held for a court order.
+    /// </summary>
+    public bool QualifiesForEveryRestriction => UnqualifiedRestrictions == 0;
+
+    /// <summary>True when the user holds the permission for every category a person or the system marks a record with in ordinary use.</summary>
+    public bool QualifiesForEveryCategory =>
+        (UnqualifiedRestrictions & ~(int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder)) == 0;
+
+    /// <summary>
+    /// The marks that hide a record from the user whatever part they took in it: <see cref="RecordRestrictions.HeldForCourtOrder"/>
+    /// (roadmap 1.20, D29) for a user who may not open a held record, <see cref="RecordRestrictions.Nondisclosed"/> (3.3 D15)
+    /// for one without its permission in an agency that keeps such records to its holders, and <see cref="RecordRestrictions.Sealed"/>
+    /// (3.3 D18) for everyone but a custodian of records. 0 for a user none of them hides one from.
+    /// </summary>
+    public int HiddenWhateverTheirPart => UnqualifiedRestrictions & (int)WhateverTheirPart;
+
+    /// <summary>True when a record held for a court order (roadmap 1.20, D29), a case or a name among them, is closed to the user.</summary>
+    public bool HeldRecordsHidden => (UnqualifiedRestrictions & (int)RecordRestrictions.HeldForCourtOrder) != 0;
+
+    /// <summary>True when a record a court sealed (roadmap 1.20; 3.3 D18) is closed to the user: they are no custodian of records.</summary>
+    public bool SealedRecordsHidden => (UnqualifiedRestrictions & (int)RecordRestrictions.Sealed) != 0;
+
+    /// <summary>
+    /// True when no seal can close anything to the reader: nobody in particular reads, or the context has no such table (design time,
+    /// hand-built test contexts). Never for a user: the custodian of records of one agency is not another's, so what the shared index
+    /// took from a record another agency sealed is closed to them too (<see cref="AgencyScopeExtensions.SealsClosedTo"/>).
+    /// </summary>
+    public bool SeesEverySeal => _everything || RestrictedRecords is null;
 
     /// <summary>The restricted records of the context this snapshot was taken from; null for a context without them.</summary>
     public IQueryable<RestrictedRecord>? RestrictedRecords { get; }
@@ -272,8 +336,8 @@ public sealed class RecordAccess
     public IQueryable<RecordAccessGrant>? Grants { get; }
 
     /// <summary>
-    /// The names that are only a juvenile subject, with their records (D15), of the context this snapshot was taken from;
-    /// null for a context without them.
+    /// The names every live record of which is closed to somebody, with their records (D15; 3.3 D18), of the context this snapshot
+    /// was taken from; null for a context without them.
     /// </summary>
     public IQueryable<JuvenileOnlyNameRecord>? JuvenileOnlyNames { get; }
 
@@ -284,23 +348,18 @@ public sealed class RecordAccess
     public bool QualifiesForJuvenile => (Qualifies & RecordRestrictions.Juvenile) != 0;
 
     /// <summary>
-    /// True when no name of the index is hidden from the user by D15: they qualify for Juvenile, or the context has no
-    /// juvenile-only names or restriction tables to decide with (design time, hand-built test contexts).
+    /// True when no name of the index can be hidden from the user by D15, which 3.3 D18 widened to every restriction: nobody in
+    /// particular reads, or the context has no such names or restriction tables to decide with (design time, hand-built test
+    /// contexts). Never for a user: a name that is only on another agency's sealed record is hidden from a custodian too.
     /// </summary>
-    public bool SeesEveryName => QualifiesForJuvenile || JuvenileOnlyNames is null || RestrictedRecords is null || Grants is null;
+    public bool SeesEveryName => _everything || JuvenileOnlyNames is null || RestrictedRecords is null || Grants is null;
 
-    /// <summary>The agency-owned record types whose deleted records the user may see (D30), for an <c>IN</c> list in SQL.</summary>
-    public IReadOnlyList<string> DeletedReportTypesSeen
-    {
-        get
-        {
-            var types = new List<string>(3);
-            if (CanSeeDeletedIncidents) types.Add("Incident");
-            if (CanSeeDeletedArrests) types.Add("Arrest");
-            if (CanSeeDeletedCitations) types.Add("Citation");
-            return types;
-        }
-    }
+    /// <summary>
+    /// The marks that close a record's names (D15; 3.3 D18) to the user where they cannot open the record itself: the categories they do
+    /// not qualify for agency-wide, and always Sealed, since the custodian of one agency is not another's. A name on a record of
+    /// another agency, or of a type they do not read, that carries none of these stays visible, as the index is shared (D29).
+    /// </summary>
+    public int NameClosingRestrictions => UnqualifiedRestrictions | (int)RecordRestrictions.Sealed;
 
     /// <summary>
     /// This snapshot, checking restrictions against <paramref name="restrictedRecords"/> and <paramref name="grants"/>: the
@@ -311,11 +370,24 @@ public sealed class RecordAccess
         IQueryable<RecordAccessGrant> grants,
         IQueryable<RecordAccessListEntry>? accessLists = null,
         IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null,
-        RecordUnitSources? recordUnits = null) =>
+        RecordUnitSources? recordUnits = null,
+        FieldContactKeepingSources? fieldContactKeeping = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
-            CanReadVehicles, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
-            _readScopes, _scopeUnits, recordUnits, _scopeOf);
+            CanReadVehicles, CanReadCalls, CanReadFieldContacts, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists,
+            juvenileOnlyNames,
+            _readScopes, _scopeUnits, recordUnits, _scopeOf, _everything, _fieldContactCutoffs, fieldContactKeeping);
+
+    /// <summary>
+    /// This snapshot, with the agency's retention periods as its settings stand in the database now, not as they were read for everybody some
+    /// minutes ago: what a disposal is decided by, since it cannot be undone (roadmap 1.17, D20).
+    /// </summary>
+    public RecordAccess WithFieldContactCutoffs(FieldContactCutoffs cutoffs) =>
+        new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
+            CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
+            CanReadVehicles, CanReadCalls, CanReadFieldContacts, _deleted, _qualifies, RestrictedRecords, Grants, _coveringUnits, AccessLists,
+            JuvenileOnlyNames,
+            _readScopes, _scopeUnits, RecordUnits, _scopeOf, _everything, new Lazy<FieldContactCutoffs>(cutoffs), FieldContactKeeping);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -351,6 +423,21 @@ public sealed class RecordAccess
     /// <summary>The vehicle index and vehicles on reports (roadmap 1.9): <see cref="Permissions.VehicleRead"/> held.</summary>
     public bool CanReadVehicles { get; }
 
+    /// <summary>The calls for service dispatch sent (roadmap 1G.0, D11): the module switched on and <see cref="Permissions.CallRead"/> held.</summary>
+    public bool CanReadCalls { get; }
+
+    /// <summary>
+    /// True when the user sees a record about a child that no unit owns (a call for service, 1G.0 D11): <see cref="Permissions.RestrictedJuvenile"/>
+    /// at any scope, since a record of no unit is within every unit and division scope (D9).
+    /// </summary>
+    public bool QualifiesForUnownedJuvenile => ((Qualifies | QualifiesInUnitSubtree) & RecordRestrictions.Juvenile) != 0;
+
+    /// <summary>
+    /// The agency's field contacts (roadmap 1.17, D16): the module switched on and <see cref="Permissions.FieldContactRead"/>
+    /// held. <c>records.read</c> is not enough.
+    /// </summary>
+    public bool CanReadFieldContacts { get; }
+
     /// <summary>Deleted incidents, and the cases on them (D30): <see cref="Permissions.IncidentDelete"/> with the read.</summary>
     public bool CanSeeDeletedIncidents => (_deleted & DeletedRecordTypes.Incidents) != 0;
 
@@ -378,6 +465,26 @@ public sealed class RecordAccess
     /// <summary>Deleted property items, jurisdiction-wide (D29, D30): <see cref="Permissions.PropertyDelete"/> with the read.</summary>
     public bool CanSeeDeletedPropertyItems => (_deleted & DeletedRecordTypes.PropertyItems) != 0;
 
+    /// <summary>Deleted field contacts (D30; roadmap 1.17, D10): <see cref="Permissions.FieldContactDelete"/> with the read.</summary>
+    public bool CanSeeDeletedFieldContacts => (_deleted & DeletedRecordTypes.FieldContacts) != 0;
+
+    /// <summary>
+    /// When the agency's field contacts pass their retention period (roadmap 1.17, D19): one past it that nothing keeps is on no list,
+    /// search or page for anyone, whatever they hold (D17), but the retention queue (<c>AgencyScopeExtensions.ReadExpired</c>). Asked
+    /// only when contacts are read.
+    /// </summary>
+    public FieldContactCutoffs FieldContactCutoffs => _fieldContactCutoffs.Value;
+
+    /// <summary>
+    /// Whether the user answers for the retention of the agency's field contacts (roadmap 1.17, D17): <see cref="Permissions.FieldContactManage"/>
+    /// for the whole agency, the only scope a role may hold it at, beside the read. Only they are shown an expired contact.
+    /// </summary>
+    public bool ManagesFieldContactRetention =>
+        CanReadFieldContacts && AgencyId != Guid.Empty && ScopeFor(Permissions.FieldContactManage) == PermissionScope.Agency;
+
+    /// <summary>Where the holds and ties that keep a contact past its period are read; null outside a database context.</summary>
+    public FieldContactKeepingSources? FieldContactKeeping { get; }
+
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
     /// <param name="coveringUnits">See <see cref="CoveringUnitIds"/>, asked for on first use; none when null or when it answers null.</param>
     /// <param name="scopeOf">
@@ -390,15 +497,26 @@ public sealed class RecordAccess
     /// no unit: a read reaches only unowned records and those the user is assigned to, a restricted grant only unowned records
     /// (fails closed).
     /// </param>
+    /// <param name="nondisclosureByPermissionOnly">
+    /// Whether the agency's <c>NondisclosureAccess</c> is <c>PermissionOnly</c> (<see cref="IUserOrganization.NondisclosureByPermissionOnly"/>),
+    /// asked on first use and only for a user without <see cref="Permissions.RestrictedNondisclosure"/>. When null, the setting is
+    /// not known and such a record is closed to them (fails closed).
+    /// </param>
+    /// <param name="fieldContactCutoffs">
+    /// When the agency's field contacts pass their retention period now (<see cref="IUserOrganization.FieldContactCutoffs"/>), asked for
+    /// when contacts are first read. When null they are not known, and only a contact that a report or a court order keeps is read (fails closed).
+    /// </param>
     public static RecordAccess For(
         Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null,
-        Func<string, PermissionScope?>? scopeOf = null, Func<ScopeUnits?>? scopeUnits = null)
+        Func<string, PermissionScope?>? scopeOf = null, Func<ScopeUnits?>? scopeUnits = null, Func<bool>? nondisclosureByPermissionOnly = null,
+        Func<FieldContactCutoffs>? fieldContactCutoffs = null)
     {
         var incidents = hasPermission(Permissions.IncidentRead);
         var arrests = hasPermission(Permissions.ArrestRead);
         var citations = hasPermission(Permissions.CitationRead);
         var names = hasPermission(Permissions.NameRead);
         var locations = hasPermission(Permissions.LocationRead);
+        var fieldContacts = hasPermission(Permissions.FieldContactRead);
 
         // A type's delete permission sees its deleted records (D30), only beside its read: deleting is not reading.
         var deleted = DeletedRecordTypes.None;
@@ -409,6 +527,7 @@ public sealed class RecordAccess
         if (names && hasPermission(Permissions.NameDelete)) deleted |= DeletedRecordTypes.Names;
         if (locations && hasPermission(Permissions.LocationDelete)) deleted |= DeletedRecordTypes.Locations;
         if (hasPermission(Permissions.PropertyRead) && hasPermission(Permissions.PropertyDelete)) deleted |= DeletedRecordTypes.PropertyItems;
+        if (fieldContacts && hasPermission(Permissions.FieldContactDelete)) deleted |= DeletedRecordTypes.FieldContacts;
 
         // Read scopes (PR 5). A type the user does not read is left agency-wide here: its read permission keeps them out.
         // A permission held by the first answer but with no scope by the second (the roles changed between the two) is
@@ -424,6 +543,12 @@ public sealed class RecordAccess
                 (Permissions.RestrictedJuvenile, RecordRestrictions.Juvenile),
                 (Permissions.RestrictedSensitive, RecordRestrictions.Sensitive),
                 (Permissions.RestrictedInternal, RecordRestrictions.Internal),
+                // A record held for a court order (roadmap 1.20, D29) is for whoever can carry the order out.
+                (Permissions.CourtOrderCarryOut, RecordRestrictions.HeldForCourtOrder),
+                // A record under an order of nondisclosure (3.3 D15), where the agency's setting keeps it to the permission.
+                (Permissions.RestrictedNondisclosure, RecordRestrictions.Nondisclosed),
+                // A record a court sealed (3.3 D18): its custodian alone.
+                (Permissions.RestrictedSealed, RecordRestrictions.Sealed),
             }
             .Where(c => hasPermission(c.Item1))
             .Select(c => (Category: c.Item2, Scope: Held(c.Item1, true)))
@@ -433,7 +558,8 @@ public sealed class RecordAccess
             Held(Permissions.IncidentRead, incidents),
             Held(Permissions.ArrestRead, arrests),
             Held(Permissions.CitationRead, citations),
-            Held(Permissions.CaseRead, cases));
+            Held(Permissions.CaseRead, cases),
+            Held(Permissions.FieldContactRead, fieldContacts));
         var units = new Lazy<ScopeUnits>(() => scopeUnits?.Invoke() ?? ScopeUnits.Unknown);
         // Unit and division reach agency-wide until the agency organises access by unit (D8); the agency's setting is read
         // only for a user who holds a read at one of them.
@@ -442,7 +568,8 @@ public sealed class RecordAccess
         var readScopes = heldScopes == ReadScopes.AgencyWide
             ? AgencyWideScopes
             : new Lazy<ReadScopes>(() => new ReadScopes(
-                Effective(heldScopes.Incident), Effective(heldScopes.Arrest), Effective(heldScopes.Citation), Effective(heldScopes.Case)));
+                Effective(heldScopes.Incident), Effective(heldScopes.Arrest), Effective(heldScopes.Citation), Effective(heldScopes.Case),
+                Effective(heldScopes.FieldContact)));
 
         // Agency-wide restricted grants decide alone; the agency's setting is read only for a user who holds one at unit or
         // division scope, as for reads.
@@ -467,11 +594,13 @@ public sealed class RecordAccess
                         break;
                 }
             }
+            // Without the permission, everyone who reads the record qualifies while the agency's setting leaves it open to them.
+            if (!agency.HasFlag(RecordRestrictions.Nondisclosed) && nondisclosureByPermissionOnly?.Invoke() == false)
+                agency |= RecordRestrictions.Nondisclosed;
             return new RestrictedQualification(agency, unitSubtree, divisionSubtree);
         }
-        var qualifies = restrictedHeld.All(c => c.Scope == PermissionScope.Agency)
-            ? new Lazy<RestrictedQualification>(Qualification(scope => scope))
-            : new Lazy<RestrictedQualification>(() => Qualification(Effective));
+        var agencyWideOnly = restrictedHeld.All(c => c.Scope == PermissionScope.Agency);
+        var qualifies = new Lazy<RestrictedQualification>(() => Qualification(agencyWideOnly ? scope => scope : Effective));
 
         return new RecordAccess(
             agencyId,
@@ -489,13 +618,16 @@ public sealed class RecordAccess
             hasPermission(Permissions.WarrantConfidential),
             hasPermission(Permissions.CourtOrderRead),
             hasPermission(Permissions.VehicleRead),
+            hasPermission(Permissions.CallRead),
+            fieldContacts,
             deleted,
             qualifies,
             coveringUnits: coveringUnits is null ? null : new Lazy<IReadOnlyList<Guid>>(() => coveringUnits() is { } covering ? [.. covering] : []),
             readScopes: readScopes,
             scopeUnits: units,
             // Any permission's scope, for the checks a command's own permission takes (PR 5, third part); as Held above.
-            scopeOf: permission => hasPermission(permission) ? Held(permission, true) : null);
+            scopeOf: permission => hasPermission(permission) ? Held(permission, true) : null,
+            fieldContactCutoffs: fieldContactCutoffs is null ? null : new Lazy<FieldContactCutoffs>(fieldContactCutoffs));
     }
 
     /// <summary>
@@ -504,11 +636,8 @@ public sealed class RecordAccess
     /// without the permission.
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
-        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
-            AllQualified);
-
-    private static readonly Lazy<RestrictedQualification> AllQualified = new(() => new RestrictedQualification(
-        RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal, RecordRestrictions.None, RecordRestrictions.None));
+        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
+            QualifiesEverywhere, everything: true, fieldContactCutoffs: NoCutoffs);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,
@@ -526,6 +655,7 @@ public sealed class RecordAccess
         "Location" => CanReadLocations,
         "Property" => CanReadProperty,
         "Vehicle" => CanReadVehicles,
+        RestrictableRecordTypes.FieldContact => CanReadFieldContacts,
         _ => false,
     };
 
@@ -543,10 +673,14 @@ public sealed class RecordAccess
         "Name" => CanSeeDeletedNames,
         "Location" => CanSeeDeletedLocations,
         "Property" => CanSeeDeletedPropertyItems,
+        RestrictableRecordTypes.FieldContact => CanSeeDeletedFieldContacts,
         _ => false,
     };
 
-    /// <summary>The agency-owned owner types the user can read, for an <c>IN</c> list in SQL.</summary>
+    /// <summary>
+    /// The report types (incident, arrest, citation: what a narrative, mugshot or involvement hangs off) the user can read, for
+    /// an <c>IN</c> list in SQL. Every restrictable type, field contacts included, is <see cref="ReadableRestrictableTypes"/>.
+    /// </summary>
     public IReadOnlyList<string> ReadableReportTypes
     {
         get
@@ -558,6 +692,16 @@ public sealed class RecordAccess
             return types;
         }
     }
+
+    /// <summary>
+    /// The restrictable record types (<see cref="RestrictableRecordTypes.All"/>) the user can read, for an <c>IN</c> list in SQL:
+    /// what a record that names a juvenile (D15) or carries a restriction may be. Wider than <see cref="ReadableReportTypes"/>
+    /// by the field contact (roadmap 1.17, D18), which no narrative, mugshot or involvement hangs off.
+    /// </summary>
+    public IReadOnlyList<string> ReadableRestrictableTypes => [.. RestrictableRecordTypes.All.Where(CanReadOwner)];
+
+    /// <summary>The restrictable record types whose deleted records the user may see (D30), for an <c>IN</c> list in SQL.</summary>
+    public IReadOnlyList<string> DeletedRestrictableTypesSeen => [.. RestrictableRecordTypes.All.Where(CanSeeDeletedOwner)];
 
     [Flags]
     private enum DeletedRecordTypes
@@ -571,7 +715,8 @@ public sealed class RecordAccess
         Locations = 32,
         PropertyItems = 64,
         Attachments = 128,
-        All = Incidents | Arrests | Citations | Narratives | Names | Locations | PropertyItems | Attachments,
+        FieldContacts = 256,
+        All = Incidents | Arrests | Citations | Narratives | Names | Locations | PropertyItems | Attachments | FieldContacts,
     }
 }
 
@@ -579,11 +724,12 @@ public sealed class RecordAccess
 /// The scope at which a user reads each record type (roadmap 1.3, PR 5), as it applies in the agency: unit and division only
 /// where the agency's <c>OrganizationScope</c> is <c>Units</c>.
 /// </summary>
-public sealed record ReadScopes(PermissionScope Incident, PermissionScope Arrest, PermissionScope Citation, PermissionScope Case)
+public sealed record ReadScopes(
+    PermissionScope Incident, PermissionScope Arrest, PermissionScope Citation, PermissionScope Case, PermissionScope FieldContact)
 {
     /// <summary>Every type read agency-wide: what every user had before scopes.</summary>
     public static readonly ReadScopes AgencyWide =
-        new(PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency);
+        new(PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency);
 }
 
 /// <summary>
@@ -609,12 +755,19 @@ public sealed record ScopeUnits(bool ByUnit, IReadOnlyList<Guid> UnitSubtree, IR
 
 /// <summary>
 /// The read models of the context an access was taken from, in which a scope looks up the unit that owns an incident,
-/// arrest or citation when the row being filtered does not carry it (roadmap 1.3, PR 5).
+/// arrest, citation or field contact when the row being filtered does not carry it (roadmap 1.3, PR 5).
 /// </summary>
 public sealed record RecordUnitSources(
     IQueryable<IncidentReadModel> Incidents,
     IQueryable<ArrestReadModel> Arrests,
-    IQueryable<CitationReadModel> Citations);
+    IQueryable<CitationReadModel> Citations,
+    IQueryable<FieldContactReadModel> FieldContacts);
+
+/// <summary>
+/// What keeps a field contact past its retention period (roadmap 1.17, D19), in the context an access was taken from: the holds
+/// placed on contacts, and the contacts tied to a report that is not deleted.
+/// </summary>
+public sealed record FieldContactKeepingSources(IQueryable<FieldContactHold> Holds, IQueryable<FieldContactLiveLink> LiveLinks);
 
 /// <summary>Supplies the current user's <see cref="RecordAccess"/> to the database context.</summary>
 public interface IRecordAccessContext

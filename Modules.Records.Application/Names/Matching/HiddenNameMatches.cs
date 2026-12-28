@@ -23,7 +23,8 @@ internal static class HiddenNameMatches
 {
     /// <summary>
     /// For each of <paramref name="probes"/> the caller may see, the names among <paramref name="candidates"/> hidden from them
-    /// by D15 that match it as the duplicate check on create would stop on. Probes with none are left out.
+    /// by D15 that match it as the duplicate check on create would stop on. Probes with none are left out. A candidate held for a
+    /// court order (roadmap 1.20, D29) is not told of: the order removed that name, so nothing says that it is back.
     /// </summary>
     public static async Task<Dictionary<Guid, HashSet<Guid>>> FindAsync(
         IApplicationDbContext db,
@@ -38,6 +39,7 @@ internal static class HiddenNameMatches
             return found;
 
         var hidden = await AgencyScopeExtensions.HiddenNamesAsync(db.JuvenileOnlyNameRecords, access, candidates, cancellationToken);
+        hidden.ExceptWith(await AgencyScopeExtensions.HeldNamesAsync(access, candidates, cancellationToken));
         if (hidden.Count == 0)
             return found;
         var hiddenProbes = await AgencyScopeExtensions.HiddenNamesAsync(db.JuvenileOnlyNameRecords, access, probes, cancellationToken);

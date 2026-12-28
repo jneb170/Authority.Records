@@ -430,12 +430,15 @@ public sealed partial class CaseTests
         var preview = filing.RecordExport(null, DetectiveA, Now);
         Assert.Null(preview.DisclosureNumber);
         var exported = Assert.IsType<CaseFilingPacketExportedDomainEvent>(Assert.Single(preview.DomainEvents));
-        Assert.Equal((filing.Id, 1, (int?)null), (exported.FilingId, exported.FilingNumber, exported.DisclosureNumber));
+        Assert.Equal((filing.Id, 1, (int?)null, (int?)null), (exported.FilingId, exported.FilingNumber, exported.DisclosureNumber, exported.FileCount));
+        // A draft has sent nothing, so its preview goes out without files (roadmap 1.8, D26).
+        Assert.Equal("case.filing.preview-files", Assert.Throws<DomainException>(() => filing.RecordExport(null, DetectiveA, Now, 2)).Code);
 
         c.File(filing, CaseFilings.Portal, null, true, Report(), false, DetectiveA, Now);
         Assert.Equal("case.filing.preview-filed", Assert.Throws<DomainException>(() => filing.RecordExport(null, DetectiveA, Now)).Code);
         Assert.Equal("case.filing.no-disclosure", Assert.Throws<DomainException>(() => filing.RecordExport(2, DetectiveA, Now)).Code);
         Assert.Equal(1, filing.RecordExport(1, Sergeant, Now).DisclosureNumber);
+        Assert.Equal(2, Assert.IsType<CaseFilingPacketExportedDomainEvent>(Assert.Single(filing.RecordExport(1, Sergeant, Now, 2).DomainEvents)).FileCount);
 
         var packet = filing.StorePacket(1, "{}", Now);
         Assert.Equal((filing.Id, c.Id, 1), (packet.FilingId, packet.CaseId, packet.DisclosureNumber));

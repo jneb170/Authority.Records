@@ -67,7 +67,7 @@ holding `arrest.delete`, each grant audited), the same read, write and delete fo
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, the home page),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
-logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident, seeing the victim's true name where the screens show the pseudonym, each view audited, reading the audit log's rows tied to such an incident in full, and changing text that names the victim, which the screens offer to correct to the pseudonym (1.19 and 1.27, core), `release.read`, `release.write`,
+logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident, seeing the victim's true name where the screens show the pseudonym, each view audited, reading the audit log's rows tied to such an incident, and its rows about name records while a pseudonym is in force, in full, and changing text that names the victim, which the screens offer to correct to the pseudonym, and, beside `name.merge`, comparing, merging and unmerging names while a pseudonym hides any victim's name in the agency from the user (1.19 and 1.27, core), `release.read`, `release.write`,
 `release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
 Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `court-order.read`,
 `court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core
@@ -77,18 +77,34 @@ restricted access, because the register names people a court has ordered the age
 monthly NIBRS submission: prepare, download, send, load the state's responses; 1.15 PR 3; restricted access and
 agency-wide only, since the file carries every reported record's data whoever may open it; held by Records and the
 records supervisor, and given once to edited records roles holding `nibrs.report` by the start-up step
-`EditedRecordsRoleNibrsSubmitGrant`), `case.read`,
+`EditedRecordsRoleNibrsSubmitGrant`), the interface engine's `interface.read`, `.configure`, `.activate`, `.keys`,
+`.review`, `.replay`, `.content` and `.audit` and the calls' `call.read` and `call.remarks` (1G.0 PR 1, module
+`interfaces`, switchable: Admin holds every `interface.*` and `call.read`; Command, the records supervisor and the auditor
+read connections and what left; Records, the records supervisor and the patrol supervisor work the review queue; most
+roles read calls; `call.remarks`, a call's remarks and its caller, is restricted access, held by Records, the records
+supervisor, the patrol supervisor and the investigator; edited roles get what nobody could otherwise give them from the
+start-up step `EditedRoleInterfaceGrant`), the field contacts' `fieldcontact.read`, `.write`, `.review`, `.delete` and
+`.manage` (1.17 PR 2, module `field-contacts`, switchable: officers and investigators read and write; the patrol supervisor
+reviews and deletes as well; Records and the records supervisor hold contacts past their retention and dispose of them;
+Command and the analyst read; Admin holds all five; the dispatcher, the evidence technician, internal affairs and the auditor
+hold none; edited roles got the same as their default from the start-up step `EditedRoleFieldContactGrant`; since 1.17 PR 3
+a contact is a restrictable record like a report, and all but `.manage` take a scope; since PR 4a `.write` lets an officer
+write contacts and change their own until the review (since PR 5 also record the stop a citation or an arrest they can read came from), `.review` changes any draft, reviews, returns, and changes a reviewed one
+with a reason, `.delete` deletes and restores, and nothing asks `.manage` before the retention queue), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
-`admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
+`admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles, and since 1.12 PR 5a
+`admin.geofile`: the agency's beats, districts and other area layers; Admin only by default, requires `location.read`, given once
+to edited Admin roles holding it by the start-up step `EditedAdminGeofileGrant`),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
 only by default, not Command), `super.audit-read`, `super.audit-manage` (the same for the Super log)
 and `super.jurisdictions` for the Super role, and
-`jurisdiction.agency-setup` (1.26) for a jurisdiction admin: the Admin role of a user with no home agency,
+`jurisdiction.agency-setup` (1.26) and `jurisdiction.settings` (3.11: the region's own setting values and locks, the
+picklists it publishes to its agencies, its narrative templates, name auto-linking and the Google Maps key) for a jurisdiction admin: the Admin role of a user with no home agency,
 whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
 (`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.
 `RolePermissions` is the default role set: since 1.3 PR 6, thirteen agency roles (Admin, Command, Supervisor, Officer,
 Investigator, InvestigationsSupervisor, Dispatcher, Records, RecordsSupervisor, EvidenceTechnician, InternalAffairs,
-Analyst, Auditor), each with a display name (`RoleNames.DisplayName`) and some grants narrower than agency
+Analyst, Auditor) and, since 1.20 PR 7a, a fourteenth, CustodianOfRecords, each with a display name (`RoleNames.DisplayName`) and some grants narrower than agency
 (`RolePermissions.ScopeFor`: Officer writes `@own`, Investigator's incidents, arrests and citations `@assigned`, Supervisor's
 acts on records `@unit`, case work `@assigned`, the investigations supervisor's cases `@unit`). Cases are screened and supervised by the
 investigations supervisor, not the patrol supervisor; a dispatcher reads the indices but no report; internal affairs holds
@@ -97,10 +113,13 @@ Internal on a sensitive record (the owner's decision of 8 December 2026), while 
 nothing; the records supervisor decides a court order's sensitive and internal candidates (3.3 Q11); the auditor reads the
 audit log only, and evidence audits since 1.11; the evidence technician is the evidence custodian (1.11 PR 2: `evidence.read`,
 `intake`, `custody`, `manage`; see "Evidence custody" in `Documents/architecture/property-and-evidence.md` for every role's evidence grants, the three
-restricted-access ones and the officer's `evidence.read@own`). An agency that had data before PR 6 keeps each of
+restricted-access ones and the officer's `evidence.read@own`). The custodian of records (3.3 D18) holds
+`restricted.sealed` and the four `court-order.*` and reads no record type by itself, so it is given beside another role; it has
+no members by default, and no other role can hold `restricted.sealed` (`RolePermissions.HeldOnlyBy`: refused on every write of a
+role, dropped from a stored one). An agency that had data before PR 6 keeps each of
 its eight older roles it had not changed on the legacy basis (`AgencyRole.Basis` = `Legacy`, D26, set by the one-time
 start-up step `LegacyRoleBasis`): the role holds what it held by default then (`RolePermissions.Legacy`, frozen,
-agency-wide) together with its current default, and the Roles page shows it as changed until it is reset. A permission is
+agency-wide) together with its current default, and the role's screen shows it as changed until it is reset. A permission is
 held only with what it requires (`PermissionCatalog.Requires`, D34): every write, delete and act on a record needs its
 area's read, and the roles requests and the import refuse a role without. Before PR 6: for the six roles that predate
 permissions it reproduced exactly the access the old role lists gave (migration step 2); `Command` (the reads and
@@ -127,29 +146,59 @@ section the viewer may not see. `RequestPermissionBaselineTests` checks every re
 is a visible edit to that file.
 
 **Per-agency roles (migration step 4).** Each agency can change which permissions any of its roles
-holds on Administration > Roles (`Pages/Admin/Roles.razor`, `admin.roles`, Admin by default). A changed
-role is one `AgencyRole` row in the records database (`GetAgencyRolesQuery`, `SetAgencyRolePermissionsCommand`);
+holds on Administration > Roles (`/app/admin/roles`, React since 1.3R PR 6; `admin.roles`, Admin by default). A changed
+role is one `AgencyRole` row in the records database (`GetAgencyRolesQuery`, `SetAgencyRoleGrantsCommand`);
 a role never changed has no row, and a row whose `Permissions` is null (the agency chose the default
 again) follows the default, including permissions later added to it. Since 1.3R PR 3a's first part roles are data:
 a row has a `Kind` (`Default`, or `Custom` for a role the agency made, keyed `custom-` and twelve letters and digits,
 which always stores its grants and never follows a default), a name and description of the agency's own, a `BasedOn`
 default, `RetiredAtUtc` (a retired role grants nothing) and `DefaultsSeen`; the checks walk the agency's active roles
-(`IAgencyRolePermissions.ActiveRoles`), not `RoleNames.All`, and nobody holds a custom role until 1.3R PR 5b gives
-roles by assignment. The grants and reset requests over the API take custom roles and refuse a change that gives
-restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess` (R10; the Blazor
-page asks none). Since its second part an administrator creates a role (empty, or a copy, which is a grant held to D37,
+(`IAgencyRolePermissions.ActiveRoles`), not `RoleNames.All`. A custom role is held by a dated assignment only (1.3R PR 5b). The order of the roles (`RoleOrder`) and what an agency gives a role of the settings of how the product
+starts (`AgencyRoleSettings`, roadmap 3.11 PR 10) decide nothing about access: `SettingsTableAccessTests` lists who may read them. The grants and reset requests over the API take custom roles and refuse a change that gives
+restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess` (R10). Since its second part an administrator creates a role (empty, or a copy, which is a grant held to D37,
 the separation rules and R10), names and describes any role (R4: no default's key or code name nor `Super`, unique in
 the agency, no quote nor control character), retires one (never `Admin`, nor while anyone holds it or a setting names
 it) and reinstates it (a grant to whoever holds it), all through `AgencyRoleWriter`; the demo seeds "Reserve officer".
 `IAgencyRolePermissions` answers every check for the user's active agency from a cache that the command clears; the UI's
 `BlazorCurrentUserContext`, `HttpCurrentUserContext` and the page policies'
 `PermissionAuthorizationHandler` all ask it (`IsGrantedToUser`, which settles a jurisdiction-level permission
-from the user's home agency instead), so the screens and the server agree. Safeguards: `super.*` and
-`jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
-`admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
-Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the Roles page keeps each scope when it saves and
-shows it beside the permission, and `/api/v1/roles` sets them. Not yet: creating, renaming or retiring roles, per-agency or
-dated role assignments (a user's roles are still Identity roles, the same in every agency they belong to).
+from the user's home agency instead), so the screens and the server agree. Which roles the user holds there is
+`IUserAgencyRoles.RolesOf` (1.3R PR 5a): the account's roles as stored, in the agencies it belongs to, without the agency's
+retired ones, so a role given or taken counts at the next check of an open session; only `Super` and jurisdiction-level
+powers go by the sign-in's claims, and `RoleMembershipCoverageTests` fails for code that asks them for anything else.
+Safeguards: `super.*` and
+`jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users`,
+`admin.roles` and the `config.read` the last needs (`RolePermissions.LockedFor`); `admin.org` and `admin.roles` require
+`config.read` (1.3R PR 4a). Each change is audited with what was added and removed, and marked when the editor holds the role
+(1.3R PR 4b). Since 1.3R PR 4b a permission a release adds to a default shows as pending on a role the agency edited, and is
+accepted at the default's scope (`PendingDefaults`; the one exception to D37: outside restricted access, administration and
+audit, into a role the editor does not hold), and `POST /api/v1/roles/preview` says in plain words what a role can see and do.
+Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the role's screen sets
+them through `/api/v1/roles`, and creates, copies, renames, retires and reinstates roles, accepts what a default gained, and
+warns before taking away what the editor could not give back, naming who could (1.3R PR 6).
+
+**Role assignments with dates (1.3R PR 5b).** Beside a user's standing roles (Identity roles, the same in every agency
+they belong to), a role, default or the agency's own, can be given in one agency from today or a later day, until a last day or for
+good (`RoleAssignment` in the accounts database). `UserRoleAccount.RolesIn(agency, day)` holds both, and every check answers from it for
+the agency's own day (`IUserAgencyRoles`), so a role starts and ends by itself. It is ended (only nearer), revoked at once or
+cancelled before it starts; a role given or taken today also ends the person's sessions. Nobody gives what they do not hold on every
+day they give it for, nor puts into a role what they hold only until a date. Leaving an agency ends what was given there. Through the API until
+the person screen (PR 7). Not yet: standing roles are not per agency (PR 8a).
+
+**Agency or non-agency personnel (1.3R PR 5c, CJIS IA-4(4)).** Each agency marks each of its people as its own personnel or not
+(`IUserAffiliations`, `UserAgencyAttributes` in the accounts database; unset until somebody says). `admin.users` sets it through the API,
+never one's own; it shows with a person's roles and effective access. It decides nothing about access: do not read it in a check. It
+goes when the person leaves the agency.
+
+**The last administrator, over time (1.3R PR 5b).** An agency that has an administrator on a day, today or later, keeps one on it
+(`LastAdministratorRule`): whatever takes away a standing role, an assignment, an account, a membership or what a role grants asks it,
+a Super user's changes and the configuration import included, and is refused with the first day that would have none. Such changes take
+turns in each agency by a lock in the accounts database, so a new path that takes access away enters the turn (`EnterAsync`) before it
+reads what it compares. An assignment that reaches its last day asks nothing.
+
+**Reviewing who may do what.** With `audit.read` alone somebody reads the roles, who holds each, the agency's people, and each person's
+roles and effective access (`/api/v1/access-review`, 1.3R PR 5b), and changes none of it. The reads show a role given from a later day,
+with its days, as not in effect yet.
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
@@ -160,7 +209,7 @@ a module switched off, or one its module depends on (cases needs incidents), tak
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
 demo agency on each start, and a bad key stops the start; `DemoModules.WithoutScreens` (server-built modules whose screens
-have not merged; empty since warrants and reports gained their screens) are off whatever it says. A new permission area must join a module:
+have not merged: `field-contacts` now) are off whatever it says. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
@@ -218,7 +267,10 @@ units: the `InvestigativeUnit` picklist is retired, its items became top-level u
 `/app/admin/units` (the tree, a unit's panel, its default restriction for `record.restrict` holders, members on a date,
 the unit-scope readiness panel), `/app/admin/shifts`, `/app/admin/personnel` and a person's unit assignments
 (`/app/admin/personnel/{userId}`: add, end, cancel; read-only on one's own), on `admin.org`, and `/app/admin/modules`
-(switch, limit to units) on `admin.roles` (1.3R PR 2, `web/src/features/admin/`). Shared master-index records (names,
+(switch, limit to units) on `admin.roles` (1.3R PR 2, `web/src/features/admin/`). What the structure opens is confirmed as a
+role edit is (R10, 1.3R PR 4a, `StructureConfirmation`): a module switched on, its limit widened or lifted, a unit moved or
+a person assigned under a unit it is limited to, a later last day, and `OrganizationScope` back to `AgencyWide` are refused
+without `confirmRestrictedAccess` when they give restricted access or a limited module to somebody. Shared master-index records (names,
 locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
 
 **Restricted-access permissions (1.3, D27, D37).** A permission that opens records or details the rest of the agency
@@ -326,8 +378,8 @@ order's candidate search matches the whole index. The warrant and order checks o
 have held the name on are one restricted item on its warrant section, marker and order section, naming neither. Since 1.3 PR 5's first part a role's grant carries a scope (own, assigned,
 unit, division or agency; stored as `permission@scope`, the permission alone being agency, so every role stored before is
 agency-wide): `ICurrentUserContext.ScopeOf` answers the widest among the user's roles, and the read of incidents, arrests,
-citations and cases at a narrower scope narrows the `Visibility` filter and `WhereVisibleTo` record by record (own: an author
-or officer-of-record grant, the latter an incident's reporting or an arrest's arresting officer's since post-MVP item 1; assigned: those, or an
+citations, field contacts and cases at a narrower scope narrows the `Visibility` filter and `WhereVisibleTo` record by record (own: an author
+or officer-of-record grant, the latter an incident's or field contact's reporting or an arrest's arresting officer's since post-MVP item 1; assigned: those, or an
 investigator or task assignee grant; unit and division: those, or an owning unit in the user's
 unit or division subtree, or none, and only once `OrganizationScope` is `Units`). Since its second part `restricted.juvenile`,
 `restricted.sensitive` and `restricted.internal` take unit, division or agency scope (not own or assigned, which a part in the
@@ -338,7 +390,13 @@ is covered by its incident's unit or by the unit it is assigned to (`RecordAcces
 December 2026), its incident by its own unit only (a reader who sees the case but not its incident may not name
 themselves to it or a task on it, `CaseVisibility.EnsureNotSelfGrantedAsync`, owner's ruling of 7 December 2026), while
 whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile parts, the protection-order mask, a public
-output) still needs it agency-wide. Since its third part every other scopable permission but `records.read` and
+output) still needs it agency-wide. `restricted.nondisclosure` (1.20 PR 6a; Records and Records supervisor by default,
+agency scope only) opens a record a court ordered restricted from the public, and only where the agency's
+`NondisclosureAccess` setting is `PermissionOnly`: then nobody's part in the record opens it, its writer's included. At the
+default, `AllReaders`, everybody qualifies for the mark (`IUserOrganization.NondisclosureByPermissionOnly`). `restricted.sealed` (1.20 PR 7a; the custodian of
+records alone, agency scope only) opens a record a court sealed; nobody's part in the record, no access list and no other
+permission does, and what was learned from such a record (a name's details, a vehicle's people, its photographs) is hidden with
+it. Since its third part every other scopable permission but `records.read` and
 `records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing
 records implements `ITargetsRecords`, and `RecordScopeBehavior` refuses it unless the scope of its permission covers each
 record it names (a record the user cannot see is "not found" first), except the incident an arrest or citation is linked
@@ -376,7 +434,7 @@ so a sign-in on the React screen lands there too. The location
 addresses (`/locations`, `/locations/{n}` since A4 and `/locations/{n}/relationships`, to React routes that ask for
 `location.read`) and the name relationships address ask only for a signed-in user as well; the removed create forms' and the case list's
 addresses keep their pages' policies (`location.write`, `name.write`, `case.read` with `incident.read`).
-`NavMenu.razor` guards each link with the permission of the page it opens, or for those record pages
+The menu (`web/src/layout/navigation.tsx`, drawn by `NavMenu.razor` too) guards each link with the permission of the page it opens, or for those record pages
 with the area's read permission. `NavMenuAuthorizationTests` checks both ways: every role that sees a
 link can open its page, and every role a narrowed page admits sees its link.
 `PagePermissionBaselineTests` records the roles each page admits in `PageRolesBaseline.tsv`, as the
@@ -387,21 +445,23 @@ MediatR pipeline and enforces `[RequiresPermission(...)]` on request types (issu
 `ICurrentUserContext.HasPermission` (`demo.test-data` and the `[DemoOnly]` check went with the Test Data page, classic A3
 and A3b; `Permissions.Retired` keeps a retired name out of stored and imported roles). Every command and query carries
 `RequiresPermission`, and `CommandAuthorizationCoverageTests` fails the build's tests when a new one
-does not, names an unknown permission, or admits `Super` to agency records.
+does not, names an unknown permission, or admits `Super` to agency records. The exceptions, a closed list in that test,
+are a person's own theme, density, shortcuts, starting screen and lists (`GetMySettingsQuery`, `SetMySettingsCommand`): `[OwnAccountRequest]` asks only
+that somebody is signed in; and what an outside system sends with its connection's key (`PingInterfaceQuery`): `[InterfaceCallerRequest]`, which no person may send.
 
 `Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
-every records query. The record pages hide what the server would refuse, asking the same permission:
+every records query, their own theme, density, shortcuts, starting screen and lists aside. The record pages hide what the server would refuse, asking the same permission:
 `<AuthorizeView Policy="@Permissions.X">` in markup, and `ICurrentUserContext.HasPermission` (injected as
 `CurrentUser`) in code paths (shortcuts, `?autoModify`, the list actions column). Never ask the
-`ClaimsPrincipal` or `RolePermissions` directly in the UI: only the agency's roles give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a
+`ClaimsPrincipal` or `RolePermissions` directly: only the roles held in the agency (`ICurrentUserContext.Roles`, `IUserAgencyRoles`) give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a
 role name in a component or handler: case handlers ask `HasPermission(Permissions.CaseSupervise)`.
 
 Role names remain where a role, not a permission, is the subject: assigning users, the
-`LockTakeoverRoles` setting, `RoleNames.CaseHolders` (who can be made primary investigator), and the
-Super checks that choose the tenant context. Each is still bounded by the agency's roles: the takeover
-setting can only be saved with roles that hold `records.write` in the agency and the "Take over lock"
-button also needs the record's write permission; a case holder role offers its members as assignees
-only while it holds `case.work` in the agency.
+`LockTakeoverRoles` and `PublicOutputPreparerRoles` settings, and the Super checks that choose the tenant
+context. A setting names any active role of the agency, its own included, by key, shown by name (1.3R PR 3b),
+and is still bounded by the agency's roles: the takeover setting can only be saved with roles that hold
+`records.write` in the agency and the "Take over lock" button also needs the record's write permission.
+Who can be made primary investigator is no role name: anyone active in the agency who holds `case.work` there.
 
 **Aggregate policies (lifecycle, not identity).** `DefaultAuthorizationPolicy<T>` and its
 per-aggregate subclasses check lock ownership and record status. `IModificationContext`
@@ -440,14 +500,14 @@ settings (D20, CJIS AU-9(4)).
 
 | Gap | Consequence |
 |---|---|
-| Roles cannot be created, renamed or retired, and role assignments are not per agency or dated | An agency can retune the default roles but not add a "Reserve officer"; a multi-agency user has the same roles everywhere |
+| Standing roles are the same in every agency a user belongs to; only a role given for dates is one agency's | A multi-agency user has the same standing roles everywhere (1.3R PR 8a) |
 | Scopes set through the API only (1.3 PR 5) | Reads, restricted access and every command on a record take a scope, but the pages and React screens still offer most commands by permission alone (the server refuses one outside the user's scope), and there is no screen for roles and scopes until 1.3R |
 | No organisation structure | No routing of approvals, no unit queues |
 | Separation of duties is a catalogue, enforced where it is listed (1.3 PR 7c) | `SeparationRules` lists no-self-assignment (fixed), author versus approver and closure requester versus approver (the self-approval settings), user administration versus restricted access (Off, Warn, Enforce) and the agency's own permission pairs (`/api/v1/permission-conflicts`); there is no screen for them until 1.3R, and evidence custody (1.11) and release (1.19) pairs come with those items |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No alerting or audit search yet (1.4 PR 5e and 6) | Every request, refusal, sign-in and account change is recorded and MAC-chained, and access rows are kept for the agency's retention, but a break is found only in the logs and the Integrity rows, with no banner, alert or search screen yet |
 | `Admin` doubles as "sees everything" only where an agency lets it | The Admin default holds no restricted access, and `user-admin-restricted` lists (Warn) or refuses (Enforce) a role or user that administers users or roles and holds restricted access |
-| Evidence custody is partly built | 1.11 PR 2 added the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module and the storage locations; the evidence item, its chain and the separation rules of disposal (D15) come with its later PRs |
+| Evidence custody is built | 1.11 has the `evidence.*` permissions, the `EvidenceTechnician` role's custody grants, the `evidence` module, the evidence item with its chain, holds and retention, and a disposal asked for, signed off, approved and carried out with the separation rules of D15 (by user id, with no exception for a role: `EvidenceSeparation`, `EvidenceDispositionRequest.CarryOutProblems`), the state's rules and the return to the owner included; whoever may not see the person an item goes back to (`EvidenceRecipients`) neither changes, approves nor carries out the request. The screens offer only the steps the reader may take (`offeredSteps.ts`); the server decides |
 
 The demo signs visitors in as `Supervisor`. Any change here must keep the public demo
 usable: seed the demo role bundle with enough permissions to explore, and none of the

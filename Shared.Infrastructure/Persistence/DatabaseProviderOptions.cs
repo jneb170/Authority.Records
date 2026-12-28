@@ -1,5 +1,6 @@
 using System.Linq;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
 
 namespace Shared.Infrastructure.Persistence;
 
@@ -84,5 +85,19 @@ public static class DatabaseProviderResolver
                   ?? throw new System.InvalidOperationException(
                       $"Missing connection string '{key}' for SQLite provider.");
         return System.Environment.ExpandEnvironmentVariables(raw);
+    }
+
+    /// <summary>
+    /// The connection string with PostgreSQL's JIT compilation off for the application's sessions, unless its own <c>Options</c> say
+    /// something of <c>jit</c>. PostgreSQL costs the tests that say who may see a row once a row, so a list of a few thousand names
+    /// crosses the threshold at which it compiles the whole statement first: the count of 100,000 names took 2 to 4 seconds of
+    /// compiling and 40 ms of reading (1.17 PR 6a). Nothing the application asks runs long enough to earn that back.
+    /// </summary>
+    public static string WithoutJit(string connectionString)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        if (builder.Options?.Contains("jit", System.StringComparison.OrdinalIgnoreCase) != true)
+            builder.Options = $"{builder.Options} -c jit=off".TrimStart();
+        return builder.ConnectionString;
     }
 }

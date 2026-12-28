@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { isProblem, ProblemCodes } from '../../api/problems';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import { recordNumberPattern } from '../../layout/commandPalette';
+import { recordNumberPattern } from '../../layout/paletteItems';
 import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { nameByNumberQuery } from './api';
 

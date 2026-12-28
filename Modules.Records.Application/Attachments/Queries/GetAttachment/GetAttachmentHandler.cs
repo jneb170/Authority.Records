@@ -10,6 +10,6 @@ public sealed class GetAttachmentHandler(IApplicationDbContext db, ICurrentUserC
     public async Task<AttachmentDto> Handle(GetAttachmentQuery request, CancellationToken cancellationToken)
     {
         var (attachment, withholding) = await AttachmentReads.LoadAsync(db, currentUser, request.AttachmentId, tracked: false, cancellationToken);
-        return (await AttachmentReads.ToDtosAsync([attachment], withholding, users, cancellationToken))[0];
+        return (await AttachmentReads.ToDtosAsync(db, currentUser, [attachment], withholding, users, cancellationToken))[0];
     }
 }

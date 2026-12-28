@@ -16,17 +16,22 @@ import { api, unwrap } from '../../api/client';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { reportLabel, withheldReportsText } from '../../components/reportWords';
+import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
+import { FieldContactsOnVehicle } from '../field-contacts/ContactsOnIndex';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   crossReferencesQuery,
@@ -36,10 +41,11 @@ import {
   vehicleLockRoutes,
   vehicleQuery,
   vehicleReportsQuery,
+  vehicleStatusQuery,
   type Vehicle,
   type VehicleMatchCandidate,
 } from './api';
-import { calendarDate, noticesText, reportLabel, todayIn, vehicleTitle, withheldReportsText } from './display';
+import { calendarDate, noticesText, todayIn, vehicleTitle } from './display';
 import './notice';
 import { VehicleFields } from './VehicleFields';
 import {
@@ -61,9 +67,11 @@ import {
   type DuplicateReview,
   type VehicleFormValues,
 } from './vehicleForm';
+import { vehicleSummary } from './vehicleSummary';
 import { normalizeVin } from './vin';
 import styles from './vehicles.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Dd } from '../../components/Value';
 
 const formId = 'vehicle';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -364,6 +372,10 @@ function VehicleEditor({
     document.title = `${title} — Authority Records`;
   }, [title]);
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
+  // The Status part's own read, by the same key: asked for once.
+  const status = useQuery(vehicleStatusQuery(vehicle.id));
+  // The reports part's own read, in the same way. Its card needs no more than the vehicle's own permission.
+  const reports = useQuery(vehicleReportsQuery(vehicle.id));
   const notices = noticesText(vehicle.statusNotices ?? []);
   const vinNow = normalizeVin(watch('vin'));
   const checked = JSON.stringify(matchRequest(watch(), vehicle.id) ?? null);
@@ -385,9 +397,16 @@ function VehicleEditor({
         </ol>
       </nav>
       <PageHeader
-        eyebrow={`Vehicle · No. ${vehicle.recordNumber}`}
+        eyebrow="Vehicle"
         pin={{ recordType: 'Vehicle', recordId: vehicle.id }}
-        title={title}
+        title={`No. ${vehicle.recordNumber}`}
+        summary={vehicleSummary(vehicle, {
+          status: sourceOf(status),
+          reports: sourceOf(reports),
+          canReadProperty: hasPermission(user, Permissions.propertyRead),
+          switchedOffModules: user.switchedOffModules?.map((m) => m.key),
+          when,
+        })}
         meta={
           <span className={styles.headerMeta}>
             <span className={styles.badge}>{vehicle.isIdentified ? 'Shared index' : 'Your agency only'}</span>
@@ -403,111 +422,116 @@ function VehicleEditor({
             </Link>
           ) : undefined
         }
-      />
+        // Above the cells, at full size: another agency's stolen notice and a lock are read before what the vehicle is.
+        notices={
+          <>
+            {refreshError !== null && refreshError !== undefined && (
+              <ProblemMessage
+                error={refreshError}
+                action={
+                  isProblem(refreshError, ProblemCodes.notFound)
+                    ? 'This vehicle is no longer in your index (deleted, or out of your reach). What is on screen is the last copy read'
+                    : 'Could not refresh the vehicle. What is on screen is the last copy read'
+                }
+              />
+            )}
+            {notices && (
+              <StatusMessage kind="warning" title="Status reported by another agency">
+                {notices}. Contact {(vehicle.statusNotices ?? []).length === 1 ? 'that agency' : 'those agencies'}{' '}
+                before you act on it; the authoritative stolen check is the NCIC and state files.
+              </StatusMessage>
+            )}
+            <div ref={noticeRef} tabIndex={-1}>
+              {notice?.kind === 'created' && !saved && (
+                <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+                  Vehicle No. {vehicle.recordNumber} added.
+                  {notice.crossReferences.length > 0 &&
+                    ` ${notice.crossReferences.length} ${notice.crossReferences.length === 1 ? 'vehicle' : 'vehicles'} in the index may be the same vehicle: see the cross-references.`}
+                </StatusMessage>
+              )}
+              {notice?.kind === 'restored' && (
+                <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+                  Restored. While it was deleted the same vehicle may have been entered again: check the
+                  cross-references.
+                </StatusMessage>
+              )}
+            </div>
+            {saved && !editing && (
+              <StatusMessage kind="success" dismissible>
+                Saved.
+                {saved.crossReferences && saved.crossReferences.length > 0
+                  ? ` ${saved.crossReferences.length} ${saved.crossReferences.length === 1 ? 'vehicle' : 'vehicles'} in the index may be the same vehicle: see the cross-references.`
+                  : ''}
+              </StatusMessage>
+            )}
+            {saveError !== undefined && (
+              <ProblemMessage
+                error={saveError}
+                action="Could not save the vehicle"
+                onDismiss={() => setSaveError(undefined)}
+              />
+            )}
+            {deleteError !== undefined && (
+              <ProblemMessage
+                error={deleteError}
+                action="Could not delete the vehicle"
+                onDismiss={() => setDeleteError(undefined)}
+              />
+            )}
+            {!canEdit && <StatusMessage kind="info">You can read this vehicle but not change it.</StatusMessage>}
 
-      {refreshError !== null && refreshError !== undefined && (
-        <ProblemMessage
-          error={refreshError}
-          action={
-            isProblem(refreshError, ProblemCodes.notFound)
-              ? 'This vehicle is no longer in your index (deleted, or out of your reach). What is on screen is the last copy read'
-              : 'Could not refresh the vehicle. What is on screen is the last copy read'
-          }
-        />
-      )}
-      {notices && (
-        <StatusMessage kind="warning" title="Status reported by another agency">
-          {notices}. Contact {(vehicle.statusNotices ?? []).length === 1 ? 'that agency' : 'those agencies'} before you
-          act on it; the authoritative stolen check is the NCIC and state files.
-        </StatusMessage>
-      )}
-      <div ref={noticeRef} tabIndex={-1}>
-        {notice?.kind === 'created' && !saved && (
-          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-            Vehicle No. {vehicle.recordNumber} added.
-            {notice.crossReferences.length > 0 &&
-              ` ${notice.crossReferences.length} ${notice.crossReferences.length === 1 ? 'vehicle' : 'vehicles'} in the index may be the same vehicle: see the cross-references.`}
-          </StatusMessage>
-        )}
-        {notice?.kind === 'restored' && (
-          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
-            Restored. While it was deleted the same vehicle may have been entered again: check the cross-references.
-          </StatusMessage>
-        )}
-      </div>
-      {saved && !editing && (
-        <StatusMessage kind="success" dismissible>
-          Saved.
-          {saved.crossReferences && saved.crossReferences.length > 0
-            ? ` ${saved.crossReferences.length} ${saved.crossReferences.length === 1 ? 'vehicle' : 'vehicles'} in the index may be the same vehicle: see the cross-references.`
-            : ''}
-        </StatusMessage>
-      )}
-      {saveError !== undefined && (
-        <ProblemMessage
-          error={saveError}
-          action="Could not save the vehicle"
-          onDismiss={() => setSaveError(undefined)}
-        />
-      )}
-      {deleteError !== undefined && (
-        <ProblemMessage
-          error={deleteError}
-          action="Could not delete the vehicle"
-          onDismiss={() => setDeleteError(undefined)}
-        />
-      )}
-      {!canEdit && <StatusMessage kind="info">You can read this vehicle but not change it.</StatusMessage>}
+            <div ref={staleRef} tabIndex={-1}>
+              {stale && (
+                <StatusMessage
+                  kind="warning"
+                  title="Someone saved this vehicle meanwhile"
+                  actions={<Button onPress={() => setConfirmNewest(true)}>Show the newest version</Button>}
+                >
+                  Your changes were not saved. They stay on screen, read only, so you can copy what you need; Show the
+                  newest version discards them.
+                </StatusMessage>
+              )}
+            </div>
+            {newestError !== undefined && (
+              <ProblemMessage
+                error={newestError}
+                action="Could not read the newest version. Your changes are still on screen"
+                onDismiss={() => setNewestError(undefined)}
+              />
+            )}
+            <div ref={newestRef} tabIndex={-1}>
+              {newestShown && !stale && (
+                <StatusMessage kind="info" dismissible onDismiss={() => setNewestShown(false)}>
+                  The newest version of this vehicle is shown.
+                </StatusMessage>
+              )}
+            </div>
+            {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
+            {unsaved && !stale && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
+              <StatusMessage
+                kind="warning"
+                title="Your changes are not saved"
+                actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
+              >
+                They stay on screen, read only, until you take the lock again and save them, or discard them.
+              </StatusMessage>
+            )}
 
-      <div ref={staleRef} tabIndex={-1}>
-        {stale && (
-          <StatusMessage
-            kind="warning"
-            title="Someone saved this vehicle meanwhile"
-            actions={<Button onPress={() => setConfirmNewest(true)}>Show the newest version</Button>}
-          >
-            Your changes were not saved. They stay on screen, read only, so you can copy what you need; Show the newest
-            version discards them.
-          </StatusMessage>
-        )}
-      </div>
-      {newestError !== undefined && (
-        <ProblemMessage
-          error={newestError}
-          action="Could not read the newest version. Your changes are still on screen"
-          onDismiss={() => setNewestError(undefined)}
-        />
-      )}
-      <div ref={newestRef} tabIndex={-1}>
-        {newestShown && !stale && (
-          <StatusMessage kind="info" dismissible onDismiss={() => setNewestShown(false)}>
-            The newest version of this vehicle is shown.
-          </StatusMessage>
-        )}
-      </div>
-      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && !stale && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
-        <StatusMessage
-          kind="warning"
-          title="Your changes are not saved"
-          actions={<Button onPress={() => reset(defaults)}>Discard changes</Button>}
-        >
-          They stay on screen, read only, until you take the lock again and save them, or discard them.
-        </StatusMessage>
-      )}
-
-      <LockBanner
-        form={formId}
-        lock={lock}
-        holder={holder}
-        canEdit={canEdit && !stale}
-        isSaving={saving || formState.isSubmitting}
-        onRelease={() => void release()}
-        shortcuts={{
-          modify: showBinding(bindings?.modify),
-          save: showBinding(bindings?.save),
-          release: showBinding(bindings?.release),
-        }}
+            <LockBanner
+              form={formId}
+              lock={lock}
+              holder={holder}
+              canEdit={canEdit && !stale}
+              isSaving={saving || formState.isSubmitting}
+              onRelease={() => void release()}
+              shortcuts={{
+                modify: showBinding(bindings?.modify),
+                save: showBinding(bindings?.save),
+                release: showBinding(bindings?.release),
+              }}
+            />
+          </>
+        }
       />
 
       <ErrorSummary
@@ -588,6 +612,24 @@ function VehicleEditor({
           <CrossReferences id={vehicle.id} />
           {/* vehicle.read is all the reports query needs: it withholds each report type the user cannot read itself. */}
           <Reports id={vehicle.id} when={when} />
+          <FieldContactsOnVehicle vehicleId={vehicle.id} />
+          {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. */}
+          {canReadNames && (
+            <section className={styles.card} aria-labelledby="vehicle-attachments">
+              <h2 id="vehicle-attachments" tabIndex={-1} className={styles.cardTitle}>
+                Attachments
+              </h2>
+              <AttachmentsSection
+                owner={indexAttachmentOwner('vehicles', vehicle.id, user, {
+                  heldByOther,
+                  onActivity: () => lock.noteActivity(),
+                })}
+                user={user}
+                settings={settings}
+                headingId="vehicle-attachments"
+              />
+            </section>
+          )}
         </div>
 
         <aside className={styles.side} aria-label="About this record">
@@ -598,33 +640,33 @@ function VehicleEditor({
             <dl className={styles.facts}>
               <div className={styles.fact}>
                 <dt>Record number</dt>
-                <dd className={styles.mono}>{vehicle.recordNumber}</dd>
+                <Dd className={styles.mono}>{vehicle.recordNumber}</Dd>
               </div>
               <div className={styles.fact}>
                 <dt>Index</dt>
-                <dd>
+                <Dd>
                   {vehicle.isIdentified
                     ? 'Shared with the agencies of your jurisdiction'
                     : 'Your agency only: it has no VIN, plate or owner-applied number'}
-                </dd>
+                </Dd>
               </div>
               <div className={styles.fact}>
                 <dt>Entered</dt>
-                <dd>
+                <Dd>
                   {vehicle.enteredByYourAgency
                     ? vehicle.createdAtUtc
                       ? `${when(vehicle.createdAtUtc)}${vehicle.createdBy ? (vehicle.createdBy === user.userId ? ' by you' : ' by your agency') : ''}`
                       : 'By your agency'
                     : 'By another agency in your jurisdiction'}
-                </dd>
+                </Dd>
               </div>
               {vehicle.createdFromOwnerType && (
                 <div className={styles.fact}>
                   <dt>Created from</dt>
-                  <dd>
+                  <Dd>
                     {/^[aeiou]/i.test(vehicle.createdFromOwnerType) ? 'An' : 'A'}{' '}
                     {vehicle.createdFromOwnerType.toLowerCase()}
-                  </dd>
+                  </Dd>
                 </div>
               )}
             </dl>

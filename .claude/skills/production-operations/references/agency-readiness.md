@@ -22,9 +22,9 @@ and "Cloud responsibility for a SaaS RMS"). Quote that file, and behind it the p
 exact numbers. Texas DPS is the state CJIS Systems Agency and has the final say on what
 is acceptable in Texas.
 
-For a portfolio piece the honest position is: the demo is not CJIS compliant and does not
-need to be, because it holds only fictional data. The value is in showing that the gaps
-are known, ranked and designed for.
+The honest position for the demo is: it is not CJIS compliant and does not need to be,
+because it holds only fictional data. What matters is that the gaps are known, ranked and
+designed for.
 
 ## Deployment shapes
 
@@ -52,11 +52,11 @@ disagree, check the code and correct both.
 
 | Today | Agency needs |
 |---|---|
-| Done: authenticator-app (TOTP) MFA with recovery codes (`Pages/Account/Mfa`, `LoginMfa`). `Authentication:RequireMfa` (default true) confines a session without a second factor to enrollment (`MfaEnforcementMiddleware`); demo accounts are exempt. Admins reset a lost authenticator in Admin, Users. No phishing-resistant factor (FIDO2/WebAuthn, PIV) yet | MFA for every account (IA-2(1), IA-2(2)); PIV acceptance (IA-2(12)) only where the CSA asks |
-| Done: five consecutive failed password or code attempts lock the account until an admin unlocks it in Admin, Users (`Authentication:MaxFailedAccessAttempts`, `Authentication:LockoutMinutes`, 0 = admin release). The shared public demo account has lockout off | Lockout after consecutive failures, administrator release (AC-7) |
-| Done (roadmap 1.5 PR 6a): no composition rules; at least the primary agency's `PasswordMinimumLength` (8 to 64, default 12), at most 256 characters; refused, with the reason, when on the bundled banned list (refreshed quarterly, runbook) or containing the account's name, user name, e-mail name, agency name or code; the Pwned Passwords range check optional (`Authentication:PasswordRangeCheck`, off by default). Not yet: the list re-checked at sign-in, forced and expiring passwords (PR 6b) | Banned-password check on set and change (IA-5(1)(a)) |
-| Partly done (roadmap 1.5 PR 2): the session is a server-side row (`UserSessions`) that sign-out, revocation, replacement and the absolute limit end, so a copied cookie stops working; the limit is the agency's `SessionAbsoluteLimitHours` (default and maximum 12). PR 3a adds the idle lock (`SessionIdleLockMinutes`, default 30; unlock by password, and the second factor from 30 minutes), stops the cookie sliding (a 12-hour ticket, a backstop) and SC-10's hour for a circuit; PR 3b the React shell's lock screen over the whole page and the warnings before the lock and the end (a classic page leaves for `/account/unlock`); re-authentication for privileged functions (PR 7b) is still to come | Idle re-authentication and an absolute session limit enforced server-side |
-| No system-use notification before sign-in | A logon banner the user acknowledges |
+| Done: authenticator-app (TOTP) MFA with recovery codes (`Pages/Account/Mfa`, `LoginMfa`), each code accepted once (1.5 PR 5a). `Authentication:RequireMfa` (default true) confines a session without a second factor to enrollment (`MfaEnforcementMiddleware`); false holds only for a browser on the server itself, and demo accounts are exempt only while the demo is on (roadmap 1.5 PR 7a). Admins reset a lost authenticator in Admin, Users. No phishing-resistant factor (FIDO2/WebAuthn, PIV) yet | MFA for every account (IA-2(1), IA-2(2)); PIV acceptance (IA-2(12)) only where the CSA asks |
+| Done: five consecutive failed password or code attempts lock the account until an admin unlocks it in Admin, Users, or a Super user unlocks an administrator nobody else can (`Authentication:MaxFailedAccessAttempts`, `Authentication:LockoutMinutes`, 0 = admin release; looser values are ignored outside Development, roadmap 1.5 PR 7a). Before it, wrong tries from one address are limited (10 a minute for one account, 60 in all; a right password or code never counts), and wrong ones sent at the same moment all count toward the five. The shared public demo account has lockout off | Lockout after consecutive failures, administrator release (AC-7) |
+| Done (roadmap 1.5 PR 6a): no composition rules; at least the primary agency's `PasswordMinimumLength` (8 to 64, default 12), at most 256 characters; refused, with the reason, when on the bundled banned list (refreshed quarterly, runbook) or containing the account's name, user name, e-mail name, agency name or code; the Pwned Passwords range check optional (`Authentication:PasswordRangeCheck`, off by default); compared with the list again at a sign-in after a refresh or 90 days, and changed at least once a year (`PasswordMaxAgeDays`), each asked for before anything else (PR 6b) | Banned-password check on set and change (IA-5(1)(a)) |
+| Partly done (roadmap 1.5 PR 2): the session is a server-side row (`UserSessions`) that sign-out, revocation, replacement and the absolute limit end, so a copied cookie stops working; the limit is the agency's `SessionAbsoluteLimitHours` (default and maximum 12). PR 3a adds the idle lock (`SessionIdleLockMinutes`, default 30; unlock by password, and the second factor from 30 minutes), stops the cookie sliding (a 12-hour ticket, a backstop) and SC-10's hour for a circuit; PR 3b the React shell's lock screen over the whole page and the warnings before the lock and the end (a classic page leaves for `/account/unlock`); PR 7b asks for the password again before an administrator's change (`PrivilegedReauthenticationMinutes`, default 15), and so, since #1028, does replacing one's own authenticator app or recovery codes | Idle re-authentication and an absolute session limit enforced server-side |
+| Done (roadmap 1.5 PR 4): the four statements of AC-8 before every sign-in, on the sign-in page, the React screen and the API, with the installation's own paragraph (`Authentication:LogonNotice:Text`); selecting the button acknowledges it, or a tick where `Authentication:LogonNotice:Acknowledgement` is `Checkbox`; the sign-in's audit row names which text was acknowledged | A logon banner the user acknowledges (AC-8); the agency asks its CJIS Systems Agency whether it wants wording of its own or a separate tick |
 | No single sign-on | Larger agencies expect city SSO (OpenID Connect or SAML), which can also carry MFA |
 
 SSO is the efficient route for a large agency: delegating authentication to the city's
@@ -70,10 +70,11 @@ Covered by `agency-structure-and-permissions`
 (`references/authority-records-today.md`). In short: every command and query carries
 `[RequiresPermission(...)]`, which `AuthorizationBehavior` enforces first in the MediatR
 pipeline (issue #125, roadmap 1.3), and `CommandAuthorizationCoverageTests` fails when a new request
-lacks it. Permissions are a fixed catalogue (`Permissions`); each agency can change which permissions
-its roles hold (Administration > Roles), but cannot yet create its own roles, and there is no scope
-by unit or owner, and no record-level restrictions for juvenile, sealed or sensitive records, so
-every agency user can read every record in the agency.
+lacks it (a person's own theme, density, shortcuts, starting screen and lists, on its closed list, ask only for a signed-in user). Permissions are a fixed catalogue (`Permissions`); each agency can change which permissions
+its roles hold (Administration > Roles) and limit a module or a permission to a user's own or unit's
+records. Juvenile, sensitive and internal records are hidden from those who do not qualify (1.3 PR 4b
+and 4c, `Documents/architecture/record-restrictions.md`). Still to come: giving someone a role the
+agency made itself (1.3R PR 5b) and sealed records (roadmap 1.20).
 The audit trail records changes and, since roadmap 1.4 PR 3, every request: views,
 searches with their redacted criteria, lists, prints, exports and every refused or failed
 attempt, with the source, client address and session, and since PR 4a every sign-in, refused
@@ -83,7 +84,6 @@ a page or endpoint refused by its permission policy before any request runs.
 
 Additional operations-side audit gaps:
 
-- The web sign-in pages have no rate limit (the API's sign-in has one), so a flood of attempts writes one audit row each (roadmap 1.5).
 - Audit rows live in the records database beside the data they describe. Since roadmap 1.4 each row carries a
   MAC and a hash chain whose heads are in the accounts database, a verifier runs, and a failed write or a broken
   chain opens an alert shown to `audit.read` holders and posted to `Audit:AlertWebhookUrl` when the host sets one.
@@ -211,6 +211,10 @@ Smallest useful set, in order:
    cause.
 
 ## Readiness checklist
+
+The status of each CJIS control, with who answers for it, its evidence and what closes it, is the control matrix,
+`Documents/cjis-evidence/controls.yml` (`README.md` beside it explains the fields; `scripts/check-cjis-evidence.py`
+checks it). This list is the short form. Take a status from the matrix, not from here.
 
 Before real records go in:
 

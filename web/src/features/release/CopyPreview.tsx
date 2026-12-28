@@ -7,6 +7,7 @@ import { Button } from '../../components/Button';
 import type { ReleaseCopy } from './api';
 import { composePreview, type TextPart } from './copyText';
 import styles from './release.module.css';
+import { Dd } from '../../components/Value';
 
 export function CopyPreview({ copy }: { copy: ReleaseCopy }) {
   const [open, setOpen] = useState(false);
@@ -46,9 +47,9 @@ export function CopyPreview({ copy }: { copy: ReleaseCopy }) {
                       .map((b) => (
                         <div key={b.label} className={styles.previewRow}>
                           <dt>{b.label}</dt>
-                          <dd className={b.undecided ? styles.undecidedText : undefined}>
+                          <Dd className={b.undecided ? styles.undecidedText : undefined}>
                             {b.kind === 'field' && <Printed text={b.value} placeholder={b.placeholder} />}
-                          </dd>
+                          </Dd>
                         </div>
                       ))}
                   </dl>

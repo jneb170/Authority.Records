@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Pages.Account;
@@ -26,6 +27,7 @@ public class UnlockModel(
     SessionReauthenticator sessions,
     SignInManager<ApplicationUser> signInManager,
     IAntiforgery antiforgery,
+    SignInThrottle throttle,
     ILogger<UnlockModel> logger) : PageModel
 {
     public const string PagePath = "/account/unlock";
@@ -75,17 +77,32 @@ public class UnlockModel(
             return await ShowAsync() ? Page() : SignIn();
         }
 
-        ReauthenticationOutcome outcome;
-        try
+        // Before anything is checked, counted apart from sign-in, so a flood there never keeps a session locked (1.5 PR 7a, D17).
+        using var attempt = throttle.Begin(HttpContext, SignInTryKind.Reauthentication, User.FindFirstValue(ClaimTypes.NameIdentifier));
+        if (attempt.IsRefused)
         {
-            outcome = await sessions.ReauthenticateAsync(User, Input.Password, Input.Code, CancellationToken.None);
-        }
-        catch (AuditUnavailableException)
-        {
-            ModelState.AddModelError(string.Empty, "Your unlock could not be recorded, so it did not take effect. Try again in a moment.");
+            this.Refuse(attempt);
+            Input = new InputModel();
             return await ShowAsync() ? Page() : SignIn();
         }
 
+        // A code may be used up whatever follows, so the box is empty for the next one: a field shows what was posted while
+        // ModelState holds it.
+        ModelState.Remove(CodeField);
+        ReauthenticationOutcome outcome;
+        try
+        {
+            outcome = await attempt.WatchAsync(sessions.ReauthenticateAsync(User, Input.Password, Input.Code, CancellationToken.None));
+        }
+        catch (AuditUnavailableException)
+        {
+            ModelState.AddModelError(string.Empty, "Your unlock could not be recorded, so it did not take effect. Try again in a moment"
+                + (SecondFactorCodes.IsAuthenticatorCode(Input.Code ?? string.Empty) ? ", with the next code your app shows." : "."));
+            Input = new InputModel();
+            return await ShowAsync() ? Page() : SignIn();
+        }
+
+        attempt.GiveBackUnlessWrong(outcome);
         switch (outcome)
         {
             case ReauthenticationOutcome.Unlocked:
@@ -101,7 +118,7 @@ public class UnlockModel(
                 ModelState.AddModelError(CodeField, "Enter the code from your authenticator app, or a recovery code.");
                 break;
             case ReauthenticationOutcome.Refused:
-                ModelState.AddModelError(string.Empty, "That password or code was not accepted.");
+                ModelState.AddModelError(string.Empty, SecondFactorCodes.ReauthenticationRefused(Input.Code));
                 break;
             case ReauthenticationOutcome.CannotUnlock:
                 logger.LogInformation("A session that could not be unlocked was shown the way to sign in again.");
