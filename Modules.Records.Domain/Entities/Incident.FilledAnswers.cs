@@ -1,4 +1,5 @@
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.DomainEvents;
@@ -80,6 +81,19 @@ public static class FilledAnswerRules
     /// <summary>Whether that answer may be filled in as that kind with that value, whatever entry it is on.</summary>
     public static bool Allows(FillableAnswer rule, FilledAnswerKind kind, string? value) =>
         rule.Kinds.Contains(kind) && (rule.OnlyValue is null || string.Equals(rule.OnlyValue, value?.Trim(), StringComparison.Ordinal));
+
+    /// <summary>
+    /// Why a usual answer (E16) is not one on a report with that offender and those offenses, or null where it is, and for every
+    /// other answer: "not suspected of using" only where nobody saw anyone, "not a cargo theft" only beside an offense that asks it.
+    /// </summary>
+    public static string? WhyNotUsual(FillableAnswer rule, bool isOffenderUnknown, IEnumerable<string> offenseCodes) => rule.Answer switch
+    {
+        SuspectedOfUsing when !isOffenderUnknown =>
+            "\"Not suspected of using\" is filled in only on a report whose offender is unknown (00). Where someone was seen, it is asked.",
+        CargoTheft when !NibrsOffenseFields.UsesCargoTheft(offenseCodes) =>
+            "\"Not a cargo theft\" is filled in only on a report with an offense that asks about cargo theft.",
+        _ => null,
+    };
 }
 
 /// <summary>What became of one answer a follow was asked for (roadmap 4.13, entry by type, E13).</summary>
@@ -94,7 +108,7 @@ public enum FilledAnswerFollowOutcome
     /// <summary>The answer is not on the list: the officer chose or changed it, or it was never filled in. Nothing changed.</summary>
     NotListed,
 
-    /// <summary>The answer is listed and no longer holds the listed value. Nothing changed, and it stays listed.</summary>
+    /// <summary>The answer is listed and does not hold the listed value, which nothing in the application leaves. Nothing changed, and it stays listed.</summary>
     Differs,
 }
 
@@ -109,9 +123,10 @@ public sealed record FilledAnswerFollow(string Answer, Guid EntryId, FilledAnswe
 /// <b>A listed answer is one nobody chose, whether or not it still holds the listed value.</b> An answer leaves the list only
 /// when the officer's own save changes it, or when its entry leaves the report. Where the report itself changes a listed answer
 /// (a victim's offenses when an offense is removed or reclassified or the type changed, a victim's relationships when an
-/// offender is removed) the listed value goes with it. Anything that edits the stored rows without the report (a court order)
-/// leaves a row whose value no longer matches: it is still listed, so nothing reads it as the officer's own.
+/// offender is removed) the listed value goes with it, and so it does where a court order edits the stored rows without the report
+/// (<c>CourtOrderRemoval</c>). A row whose value did not match all the same would still be listed: nothing reads it as the officer's own.
 /// </para>
+/// <para>Two answers of several codes are the same answer in whatever order the codes were ticked (<see cref="IsSameAnswer"/>).</para>
 /// </summary>
 public sealed partial class Incident
 {
@@ -159,7 +174,7 @@ public sealed partial class Incident
 
     /// <summary>
     /// Lists an answer the entry page says it filled in (E13), only where it may be filled in at all (<see cref="FilledAnswerRules"/>)
-    /// and the report holds exactly that value: the page's word alone lists nothing. A charge's link is listed by the handler
+    /// and the report holds that value: the page's word alone lists nothing. A charge's link is listed by the handler
     /// that makes it (<see cref="NoteFilledAnswer"/>).
     /// </summary>
     public IncidentFilledAnswer ListFilledAnswer(string answer, Guid entryId, string value, FilledAnswerKind kind, IModificationContext context)
@@ -169,21 +184,21 @@ public sealed partial class Incident
         if (rule is null || rule.On == FilledAnswerEntry.ChargeLink || !FilledAnswerRules.Allows(rule, kind, value))
             throw new DomainException(FilledAnswerNotFillableCode,
                 $"\"{answer}\" is not an answer the entry page fills in as {kind}, or not with that value.");
-        // E16: the usual answer to "suspected of using" is given only where nobody saw anyone.
-        if (rule.Answer == FilledAnswerRules.SuspectedOfUsing && !_offenders.Any(o => o.IsUnknown))
-            throw new DomainException(FilledAnswerNotFillableCode,
-                "\"Not suspected of using\" is filled in only on a report whose offender is unknown (00). Where someone was seen, it is asked.");
-        if (!string.Equals(StoredAnswer(rule.Answer, entryId), value?.Trim(), StringComparison.Ordinal))
+        // E16: a usual answer is one only on the reports the ruling is about.
+        if (FilledAnswerRules.WhyNotUsual(rule, _offenders.Any(o => o.IsUnknown), _offenses.Select(o => o.OffenseCode)) is { } reason)
+            throw new DomainException(FilledAnswerNotFillableCode, reason);
+        if (StoredAnswer(rule.Answer, entryId) is not { } stored || !IsSameAnswer(stored, value?.Trim()))
             throw new DomainException(FilledAnswerDiffersCode,
                 $"The report does not hold that value for answer {rule.Answer} on that entry, so it is not listed as filled in.");
-        return NoteFilledAnswer(rule.Answer, entryId, value!, kind, context);
+        return NoteFilledAnswer(rule.Answer, entryId, stored, kind, context);
     }
 
     /// <summary>
     /// Keeps an untouched answer in step with a later entry on a draft (E13): compare and set. The answer changes only while it
     /// is listed and still holds the listed value; then it takes <paramref name="value"/> (null empties it), and the listed value
     /// goes with it, or the row goes where the answer is now empty. An answer the officer chose or changed is not listed and is
-    /// never changed here. A followed answer is one nobody has checked (E14).
+    /// never changed here. A followed answer is one nobody has checked (E14). It moves the report's version, unlike the segments' own
+    /// saves: an editor of the entry that was opened before still holds the old value, and its save would make that the officer's.
     /// </summary>
     public FilledAnswerFollow FollowFilledAnswer(string answer, Guid entryId, string? value, IModificationContext context)
     {
@@ -194,11 +209,11 @@ public sealed partial class Incident
         if (FindFilledAnswer(rule.Answer, entryId) is not { } listed)
             return new FilledAnswerFollow(rule.Answer, entryId, FilledAnswerFollowOutcome.NotListed);
         var stored = StoredAnswer(rule.Answer, entryId);
-        if (!string.Equals(stored, listed.Value, StringComparison.Ordinal))
+        if (!IsSameAnswer(stored, listed.Value))
             return new FilledAnswerFollow(rule.Answer, entryId, FilledAnswerFollowOutcome.Differs);
 
         var next = string.IsNullOrWhiteSpace(value) ? null : IncidentFilledAnswer.CheckValue(value).ToUpperInvariant();
-        if (string.Equals(next, stored, StringComparison.Ordinal))
+        if (IsSameAnswer(next, stored))
             return new FilledAnswerFollow(rule.Answer, entryId, FilledAnswerFollowOutcome.Unchanged, stored, stored);
         if (next is not null && !FilledAnswerRules.Allows(rule, listed.Kind, next))
             throw new DomainException(FilledAnswerNotFillableCode, $"Answer {rule.Answer} is never filled in with that value.");
@@ -209,8 +224,8 @@ public sealed partial class Incident
             _filledAnswers.Remove(listed);
         else
             listed.MoveTo(now);
-        StateAnswersCheckedOnUtc = null;
-        StateAnswersCheckedByUserId = null;
+        ForgetStateAnswersChecked();
+        MarkContentChanged();
         RaiseNibrsChanged(label.Segment, entryId, IncidentNibrsChanges.Updated, $"{label.Entry}: answer {rule.Answer} followed the entries", context);
         return new FilledAnswerFollow(rule.Answer, entryId, FilledAnswerFollowOutcome.Followed, stored, now);
     }
@@ -272,7 +287,7 @@ public sealed partial class Incident
     /// <summary>
     /// Runs the officer's own save of one entry, and takes off the list each answer on it that the save changed to something
     /// other than the value filled in: it is theirs now (E13). One the save left as it was stays listed, and so does one the
-    /// save set to the listed value.
+    /// save set to the listed value or wrote with the same codes in another order.
     /// </summary>
     private void ByTheOfficer(Guid entryId, Action save)
     {
@@ -281,7 +296,9 @@ public sealed partial class Incident
         foreach (var (answer, listed, stored) in before)
         {
             var now = StoredAnswer(answer, entryId);
-            if (!string.Equals(stored, now, StringComparison.Ordinal) && !string.Equals(listed, now, StringComparison.Ordinal))
+            if (now is not null && IsSameAnswer(listed, now))
+                FindFilledAnswer(answer, entryId)?.MoveTo(now);
+            else if (!IsSameAnswer(stored, now))
                 ForgetFilledAnswers(entryId, answer);
         }
     }
@@ -290,7 +307,8 @@ public sealed partial class Incident
     /// Changes an answer on every victim as a consequence of something else (an offense or an offender that went, a
     /// reclassification, a change of type), and moves each victim's listed value with it. Nobody chose the new value, so the
     /// answer stays listed with it; where the answer is now empty its row goes. A row that did not hold the answer's value
-    /// before is left as it is: still listed.
+    /// before is left as it is: still listed. On a draft the record of the check goes too: whoever submitted it saw another value
+    /// (E14). Past Draft it stays, with its time: the next submit records anew, and an agency that reviews no reports has none.
     /// </summary>
     private void OnVictimsByTheReport(string answer, Action<IncidentVictim> change)
     {
@@ -300,8 +318,10 @@ public sealed partial class Incident
             change(victim);
             var after = StoredAnswer(answer, victim.Id);
             if (string.Equals(before, after, StringComparison.Ordinal) || FindFilledAnswer(answer, victim.Id) is not { } listed
-                || !string.Equals(listed.Value, before, StringComparison.Ordinal))
+                || !IsSameAnswer(listed.Value, before))
                 continue;
+            if (Status == RecordStatus.Draft)
+                ForgetStateAnswersChecked();
             if (after is null)
                 _filledAnswers.Remove(listed);
             else
@@ -311,13 +331,30 @@ public sealed partial class Incident
 
     /// <summary>
     /// Records the check of the filled-in answers (E14): by the submit for review, or by the open of a draft where the agency
-    /// does not review incident reports. Who and when, once, for a report that lists any; nothing else writes the two columns.
+    /// does not review incident reports. Who and when, for a report that lists any, and again at each submit: a report that was
+    /// returned and is submitted again was checked by whoever submits it now. Nothing else writes the two columns.
     /// </summary>
     private void NoteStateAnswersChecked(Guid userId)
     {
-        if (_filledAnswers.Count == 0 || StateAnswersCheckedOnUtc is not null)
+        if (_filledAnswers.Count == 0)
             return;
         StateAnswersCheckedOnUtc = Clock.UtcNow;
         StateAnswersCheckedByUserId = userId;
     }
+
+    /// <summary>A filled-in answer now holds a value nobody has looked at, so the report is not a checked one (E14).</summary>
+    private void ForgetStateAnswersChecked()
+    {
+        StateAnswersCheckedOnUtc = null;
+        StateAnswersCheckedByUserId = null;
+    }
+
+    /// <summary>
+    /// Whether two stored answers are the same one: the same codes, in whatever order. An editor writes the codes as they were
+    /// ticked, and one unticked and ticked again changes no answer.
+    /// </summary>
+    private static bool IsSameAnswer(string? one, string? other) =>
+        string.Equals(one, other, StringComparison.Ordinal)
+        || (one is not null && other is not null && NibrsCodeRules.Split(one).Order(StringComparer.Ordinal)
+            .SequenceEqual(NibrsCodeRules.Split(other).Order(StringComparer.Ordinal), StringComparer.Ordinal));
 }

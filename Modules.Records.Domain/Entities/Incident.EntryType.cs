@@ -90,7 +90,7 @@ public sealed partial class Incident
     /// When the answers filled in for the state report were checked (E14): by the submit for review, or by the open where the
     /// agency does not review incident reports. Null while a report has filled-in answers nobody has checked, and for one that
     /// never had any. Written by the submit and the open alone (<c>NoteStateAnswersChecked</c>), and emptied when an answer is
-    /// listed or follows an entry.
+    /// listed or follows an entry, or a change to a draft moves a listed one.
     /// </summary>
     public DateTime? StateAnswersCheckedOnUtc { get; private set; }
 
@@ -144,8 +144,7 @@ public sealed partial class Incident
         var filled = new IncidentFilledAnswer(Id, name, entryId, value, kind, Clock.UtcNow);
         _filledAnswers.Add(filled);
         // A report with filled-in answers nobody has looked at since is not a checked one (E14).
-        StateAnswersCheckedOnUtc = null;
-        StateAnswersCheckedByUserId = null;
+        ForgetStateAnswersChecked();
         return filled;
     }
 
@@ -197,7 +196,7 @@ public sealed partial class Incident
         // chose that either, so each is listed again at the end with the value it then has.
         var listedConnections = _victims
             .Select(v => (Victim: v, Listed: FindFilledAnswer(FilledAnswerRules.VictimOffenses, v.Id)))
-            .Where(x => x.Listed is not null && string.Equals(x.Listed.Value, StoredAnswer(FilledAnswerRules.VictimOffenses, x.Victim.Id), StringComparison.Ordinal))
+            .Where(x => x.Listed is not null && IsSameAnswer(x.Listed.Value, StoredAnswer(FilledAnswerRules.VictimOffenses, x.Victim.Id)))
             .Select(x => (x.Victim, x.Listed!.Kind)).ToList();
         var kept = new List<Guid>();
         var leavers = new List<LeavingOffense>();
@@ -279,14 +278,12 @@ public sealed partial class Incident
     private sealed record LeavingOffense(Guid OffenseId, string OffenseCode, OfficersOffenseAnswers Answers, IReadOnlyList<IncidentVictim> Victims);
 
     /// <summary>
-    /// What the officer answered on an offense (E10, E13): each answer of its segment that is set, except one the entry page
-    /// filled in that still has the listed value. That one is not the officer's, and is never carried as if it were.
+    /// What the officer answered on an offense (E10, E13): each answer of its segment that is set and is not listed as filled
+    /// in. A listed one is not the officer's, whatever value the list has for it, and is never carried as if it were.
     /// </summary>
     private OfficersOffenseAnswers OfficersAnswersOn(IncidentOffense offense)
     {
-        bool Own(string element, string? stored) =>
-            !string.IsNullOrEmpty(stored)
-            && !(FindFilledAnswer(element, offense.Id) is { } filled && string.Equals(filled.Value, stored, StringComparison.Ordinal));
+        bool Own(string element, string? stored) => !string.IsNullOrEmpty(stored) && FindFilledAnswer(element, offense.Id) is null;
 
         return new OfficersOffenseAnswers(
             new IncidentOffenseDetails

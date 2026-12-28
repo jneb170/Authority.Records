@@ -211,7 +211,10 @@ public static class NibrsApiEndpoints
                 + "was.");
         incident.MapPut("/offenses/{offenseId:guid}", UpdateOffenseAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Replace a NIBRS offense; a different offenseCode reclassifies it")
-            .WithDescription("Needs incident.write. " + Locks + " Every field is replaced. An offense that is not on the incident is a 404.");
+            .WithDescription("Needs incident.write. " + Locks + " Every field is replaced. expectedVersion is the offense's incidentVersion as "
+                + "you read it: a save over a newer version of the incident (one where an answer the entry page filled in followed a "
+                + "later entry since, say) is a 409 concurrency; left out, it is not checked. An offense that is not on the incident "
+                + "is a 404.");
         incident.MapDelete("/offenses/{offenseId:guid}", RemoveOffenseAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Remove a NIBRS offense, disconnecting its victims")
             .WithDescription("Needs incident.write. " + Locks + " An offense that is not on the incident is a 404.");
@@ -341,7 +344,7 @@ public static class NibrsApiEndpoints
 
     private static Task<IResult> UpdateOffenseAsync(
         Guid id, Guid offenseId, SaveIncidentOffenseRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ChildWriteAsync(id, offenseId, c => sender.Send(new SaveIncidentOffenseCommand(id, offenseId, request.OffenseCode ?? string.Empty, request.Details!), c),
+        ChildWriteAsync(id, offenseId, c => sender.Send(new SaveIncidentOffenseCommand(id, offenseId, request.OffenseCode ?? string.Empty, request.Details!, request.ExpectedVersion), c),
             sender, users, user, ct);
 
     private static Task<IResult> RemoveOffenseAsync(Guid id, Guid offenseId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -599,7 +602,11 @@ public sealed record SetTexasFamilyViolenceRequest(bool? Override);
 /// <summary>A NIBRS offense (the Offense Segment), as <c>SaveIncidentOffenseCommand</c> takes it.</summary>
 /// <param name="OffenseCode">DE 6: a current Group A offense code (<c>120</c>, <c>13A</c>, <c>23H</c>). A different code on a PUT reclassifies the offense.</param>
 /// <param name="Details">DE 7 to DE 13. Required fields may be left blank: the incident's NIBRS check lists them.</param>
-public sealed record SaveIncidentOffenseRequest(string? OffenseCode, IncidentOffenseDetails? Details);
+/// <param name="ExpectedVersion">
+/// On a PUT, the offense's <c>incidentVersion</c> as you read it (optional). A save over a newer version of the incident is a 409
+/// <c>concurrency</c>: reload the offense and make the change again. An offense being added has none.
+/// </param>
+public sealed record SaveIncidentOffenseRequest(string? OffenseCode, IncidentOffenseDetails? Details, Guid? ExpectedVersion = null);
 
 /// <summary>The offense codes added from the incident's linked charges, none when nothing was.</summary>
 public sealed record NibrsOffensesAddedResponse(IReadOnlyList<string> Added);

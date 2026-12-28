@@ -476,12 +476,12 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
         var before = await RowsAsync(scene.Agency);
         async Task<Rows> NowAsync() => before with { Outbox = (await RowsAsync(scene.Agency)).Outbox };
-        object Request(object answer, bool unknownOffender = true, bool? cargoTheft = null) => new
+        object Request(object answer, bool unknownOffender = true, bool? cargoTheft = null, string code = "23F", Guid[]? chargeIds = null) => new
         {
             startKey = Guid.NewGuid(), description = "Car broken into", occurredOn = OccurredOn, occurredOnTimeZoneId = "America/Chicago",
             place = new { @new = new { streetAddress = $"200 {Unique("Aster")} Ln", city = "Plano" } },
             narrative = new { title = "Narrative", content = "The window was broken." },
-            offenses = new object[] { Offense("23F") }, unknownOffender, cargoTheft, filledAnswers = new[] { answer },
+            offenses = new object[] { Offense(code) }, chargeIds, unknownOffender, cargoTheft, filledAnswers = new[] { answer },
         };
 
         // An answer the entry page never fills in, and a kind an answer is never filled in as, are refused by the request's own rules.
@@ -495,6 +495,11 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
             var invalid = await Problem.ReadAsync(await client.PostAsync(Route, Request(never)), HttpStatusCode.BadRequest);
             Assert.Contains("FilledAnswers", invalid.GetProperty("errors").EnumerateObject().Select(e => e.Name).Single());
         }
+        // A charge is named by its id; a value that names another one is refused, not passed over.
+        var charge = Guid.NewGuid();
+        var other = await Problem.ReadAsync(await client.PostAsync(Route,
+            Request(new { answer = "charge", value = Guid.NewGuid().ToString(), kind = "FromType", chargeId = charge }, chargeIds: [charge])), HttpStatusCode.BadRequest);
+        Assert.Contains("chargeId", other.GetProperty("errors").EnumerateObject().Single().Value[0].GetString());
         Assert.Equal(before, await RowsAsync(scene.Agency));
 
         // The report holds "completed", so "attempted" is not listed as filled in: the whole request is refused, and nothing is saved.
@@ -515,6 +520,9 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
             await client.PostAsync(Route, Request(cargo, cargoTheft: false)), "filledAnswers[0]", scene.Agency, await NowAsync(), HttpStatusCode.UnprocessableEntity)));
 
         await host.SetAgencySettingAsync(scene.Agency, ConfigurationKeys.NibrsReportsCargoTheft, "Yes");
+        // And only beside an offense that asks it.
+        Assert.Equal(Incident.FilledAnswerNotFillableCode, Problem.Code(await RefusedAsync(
+            await client.PostAsync(Route, Request(cargo, cargoTheft: false, code: "13B")), "filledAnswers[0]", scene.Agency, await NowAsync(), HttpStatusCode.UnprocessableEntity)));
         var started = await ReadAsync(await client.PostAsync(Route, Request(cargo, cargoTheft: false)), HttpStatusCode.Created);
         var incident = await StoredAsync(started.GetProperty("incidentId").GetGuid());
         Assert.Equal(("2A", incident.Id, "N", FilledAnswerKind.Usual), Assert.Single(incident.FilledAnswers.Select(a => (a.Answer, a.EntryId, a.Value, a.Kind))));
@@ -537,6 +545,8 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         var offense = (await StoredAsync(id)).Offenses.Single();
         var path = $"/api/v1/incidents/{id}/filled-answers/follow";
         object Follow(string answer, string? value) => new { answers = new[] { new { answer, entryId = offense.Id, value } } };
+        var nibrs = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.OK);
+        var read = Assert.Single(nibrs.GetProperty("offenses").EnumerateArray()).GetProperty("incidentVersion").GetGuid();
 
         var followed = await ReadAsync(await client.PostAsync(path, Follow("7", "A")), HttpStatusCode.OK);
 
@@ -548,10 +558,19 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Equal("A", stored.FilledAnswers.Single(a => a.Answer == "7").Value);
         Assert.Equal(followed.GetProperty("version").GetGuid(), stored.ContentVersion);
 
+        // An editor that was open before still holds the old value: saved, it would be the officer's own though they never touched it.
+        var stale = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}/nibrs/offenses/{offense.Id}", new
+        {
+            offenseCode = "23F", expectedVersion = read,
+            details = new { attemptedCompleted = "C", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" }, locationType = "20" },
+        }), HttpStatusCode.Conflict);
+        Assert.Equal("concurrency", Problem.Code(stale));
+        Assert.Equal(["18", "A"], new[] { (await StoredAsync(id)).Offenses.Single() }.SelectMany(o => new[] { o.LocationType, o.AttemptedCompleted }));
+
         // The officer answers it themselves; from then on it is theirs, and no later entry changes it.
         var mine = await client.PutAsync($"/api/v1/incidents/{id}/nibrs/offenses/{offense.Id}", new
         {
-            offenseCode = "23F",
+            offenseCode = "23F", expectedVersion = followed.GetProperty("version").GetGuid(),
             details = new { attemptedCompleted = "C", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" }, locationType = "18" },
         });
         Assert.True(mine.IsSuccessStatusCode, await mine.Content.ReadAsStringAsync());

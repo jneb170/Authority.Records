@@ -24712,6 +24712,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "incidentVersion": {
+            "format": "uuid",
+            "type": "string"
+          },
           "offenseCode": {
             "type": "string"
           },
@@ -54582,6 +54586,13 @@
               }
             ]
           },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "offenseCode": {
             "type": [
               "null",
@@ -82954,7 +82965,7 @@
         ]
       },
       "put": {
-        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every field is replaced. An offense that is not on the incident is a 404.",
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every field is replaced. expectedVersion is the offense's incidentVersion as you read it: a save over a newer version of the incident (one where an answer the entry page filled in followed a later entry since, say) is a 409 concurrency; left out, it is not checked. An offense that is not on the incident is a 404.",
         "parameters": [
           {
             "in": "path",

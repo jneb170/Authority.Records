@@ -33,6 +33,8 @@ public sealed record FilledAnswersFollowedDto(Guid IncidentId, Guid Version, IRe
 /// listed value; an answer the officer chose or changed is never changed here, and the answer says so for each. A change to the
 /// report, so under its lock as any change to a draft is (refused while somebody else holds it) and the caller's scope, and
 /// refused once the report is past Draft. A followed answer is one nobody has checked: the record of the check is emptied (E14).
+/// It moves the report's version, so an editor of the entry opened before, which would save the old value as the officer's own, is
+/// refused as stale when it sends the version it was read with; the answer holds the new version.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]

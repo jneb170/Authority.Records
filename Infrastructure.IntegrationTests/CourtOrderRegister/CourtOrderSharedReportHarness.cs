@@ -78,6 +78,21 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
         return new SharedReport(r.IncidentId, r.IncidentNumber, r.ArrestId, r.NameId, other, arrest, victim, suspect, witness, victimEntry);
     }
 
+    /// <summary>The victim's relationships, and answers on that victim listed as the entry page filled them in (4.13 entry by type, E13).</summary>
+    /// <returns>The victim's id.</returns>
+    protected async Task<Guid> FilledInAsync(Guid incidentId, string relationships, params (string Answer, string Value)[] listed)
+    {
+        Guid victim;
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE \"IncidentVictims\" SET \"Relationships\" = {relationships} WHERE \"IncidentId\" = {incidentId} AND \"SequenceNumber\" = 1");
+            victim = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId)).Victims.Single(v => v.SequenceNumber == 1).Id;
+        }
+        foreach (var (answer, value) in listed)
+            await PlantAsync("IncidentFilledAnswers", ("IncidentId", incidentId), ("Answer", answer), ("EntryId", victim), ("Value", value), ("Kind", FilledAnswerKind.FromEntries));
+        return victim;
+    }
+
     /// <summary>The report as if one request had saved it whole (4.13 entry by type, E22): with the page's key and a digest of what was sent.</summary>
     protected async Task<Guid> SavedByOneRequestAsync(Guid incidentId)
     {

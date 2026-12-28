@@ -169,6 +169,21 @@ public sealed class IncidentFilledAnswerTests
     }
 
     [Fact]
+    public void Not_a_cargo_theft_is_a_usual_answer_only_beside_an_offense_that_asks_it()
+    {
+        var incident = NibrsTestIncident.Create();
+        incident.AddOffense("13B", NibrsTestIncident.Offense(), Context);
+        incident.SetCargoTheft(false, Context);
+
+        Assert.Equal(Incident.FilledAnswerNotFillableCode,
+            Assert.Throws<DomainException>(() => incident.ListFilledAnswer("2A", incident.Id, "N", FilledAnswerKind.Usual, Context)).Code);
+
+        incident.AddOffense("23H", NibrsTestIncident.Offense(), Context);
+        incident.ListFilledAnswer("2A", incident.Id, "N", FilledAnswerKind.Usual, Context);
+        Assert.Single(incident.FilledAnswers);
+    }
+
+    [Fact]
     public void A_charge_is_not_listed_through_the_reports_own_check()
     {
         var r = Report();
@@ -215,6 +230,21 @@ public sealed class IncidentFilledAnswerTests
 
         Assert.Null(Listed(r.Incident, "24", r.Victim.Id));
         Assert.Equal("I", Listed(r.Incident, "25", r.Victim.Id));
+    }
+
+    /// <summary>A code unticked and ticked again comes back last. The officer's save changed no answer, so none became theirs.</summary>
+    [Fact]
+    public void The_same_codes_in_another_order_are_the_same_answer()
+    {
+        var r = Report();
+        r.Incident.ListFilledAnswer("24", r.Victim.Id, "23H,220", FromEntries, Context);
+        Assert.Equal("220,23H", Listed(r.Incident, "24", r.Victim.Id)); // listed as the report stores it
+
+        r.Incident.UpdateVictim(r.Victim.Id, r.Victim.Details with { OffenseCodes = ["23H", "220"] }, Context);
+
+        Assert.Equal("23H,220", r.Victim.OffenseCodes);
+        Assert.Equal("23H,220", Listed(r.Incident, "24", r.Victim.Id));
+        Assert.Equal(FilledAnswerFollowOutcome.Followed, r.Incident.FollowFilledAnswer("24", r.Victim.Id, "220", Context).Outcome);
     }
 
     [Fact]
@@ -317,7 +347,7 @@ public sealed class IncidentFilledAnswerTests
     [Fact]
     public void A_listed_value_the_report_no_longer_holds_is_still_listed_and_never_the_officers_own()
     {
-        // What a court order's edit of the stored rows leaves (it removes an offender's relationships without the report).
+        // Nothing in the application leaves such a row. Were there one, it must not read as the officer's.
         var r = Report();
         r.Incident.NoteFilledAnswer("35", r.Victim.Id, "01ST,02AQ,03AQ", FromEntries, Context);
 
@@ -379,6 +409,7 @@ public sealed class IncidentFilledAnswerTests
     public void The_cargo_answer_goes_with_the_last_offense_that_asks_it()
     {
         var incident = NibrsTestIncident.Create();
+        incident.AddOffense("23H", NibrsTestIncident.Offense(), Context);
         incident.SetCargoTheft(false, Context);
         incident.ListFilledAnswer("2A", incident.Id, "N", FilledAnswerKind.Usual, Context);
 
@@ -458,6 +489,95 @@ public sealed class IncidentFilledAnswerTests
 
         Assert.Null(r.Incident.StateAnswersCheckedOnUtc);
         Assert.Null(r.Incident.StateAnswersCheckedByUserId);
+    }
+
+    /// <summary>A draft that was submitted, so its check is recorded, and returned.</summary>
+    private static (Incident Incident, IncidentOffense Burglary, IncidentOffense Theft, IncidentVictim Victim, IncidentOffender First, IncidentOffender Second) Returned(
+        params (string Answer, string Value)[] ofVictim)
+    {
+        var r = Report();
+        foreach (var (answer, value) in ofVictim)
+            r.Incident.ListFilledAnswer(answer, r.Victim.Id, value, FromEntries, Context);
+        var review = r.Incident.SubmitForReview(Context, 0, 0, TimeSpan.FromMinutes(15));
+        r.Incident.ReturnReport(review.Id, new Reviewer(), [Context.UserId], "Look at the offenses.");
+        Assert.Equal(Context.UserId, r.Incident.StateAnswersCheckedByUserId);
+        return r;
+    }
+
+    [Theory]
+    [InlineData("an offense removed")]
+    [InlineData("an offense reclassified")]
+    [InlineData("an offender removed")]
+    [InlineData("the type changed")]
+    public void A_listed_answer_the_report_changes_on_a_draft_is_one_nobody_has_checked(string change)
+    {
+        var r = Returned(("24", "220,23H"), ("35", "01ST,02AQ"));
+        if (change == "the type changed")
+            r.Incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, r.Theft.Id, "23H", FilledAnswerKind.FromType, Context);
+        var checkedAgain = r.Incident.SubmitForReview(Context, 0, 0, TimeSpan.FromMinutes(15));
+        r.Incident.ReturnReport(checkedAgain.Id, new Reviewer(), [Context.UserId], "Look again.");
+
+        switch (change)
+        {
+            case "an offense removed": r.Incident.RemoveOffense(r.Theft.Id, Context); break;
+            case "an offense reclassified": r.Incident.UpdateOffense(r.Theft.Id, "23D", NibrsTestIncident.Offense(), Context); break;
+            case "an offender removed": r.Incident.RemoveOffender(r.Second.Id, Context); break;
+            // A type that files no offense: the old type's goes and nothing is put on, so nothing is listed anew either.
+            default:
+                var information = ReportEntryType.Create(r.Incident.JurisdictionId, r.Incident.AgencyId, "own-information",
+                    EntryTypeContent.Of("Information only", null, null, EntryPatterns.Information, null, null, true), 0, [], true);
+                r.Incident.ChangeEntryType(information, [r.Theft.Id], [], r.Incident.ContentVersion, Context);
+                break;
+        }
+
+        Assert.Null(r.Incident.StateAnswersCheckedOnUtc);
+        Assert.Null(r.Incident.StateAnswersCheckedByUserId);
+    }
+
+    [Fact]
+    public void A_report_submitted_again_was_checked_by_whoever_submits_it_now()
+    {
+        var r = Returned(("24", "220,23H"));
+        var second = new Reviewer();
+
+        r.Incident.SubmitForReview(second, 0, 0, TimeSpan.FromMinutes(15));
+
+        Assert.Equal(second.UserId, r.Incident.StateAnswersCheckedByUserId);
+    }
+
+    /// <summary>Where no report is reviewed the open is the only check, and nothing after it could record another: it stays, with its time.</summary>
+    [Fact]
+    public void Past_Draft_a_listed_answer_the_report_changes_leaves_the_record_of_the_check()
+    {
+        var r = Report();
+        r.Incident.ListFilledAnswer("24", r.Victim.Id, "220,23H", FromEntries, Context);
+        r.Incident.Open(Context, Policy());
+        r.Incident.AcquireLock(Context, TimeSpan.FromMinutes(15));
+
+        r.Incident.RemoveOffense(r.Theft.Id, Context);
+
+        Assert.Equal("220", Listed(r.Incident, "24", r.Victim.Id));
+        Assert.Equal(Context.UserId, r.Incident.StateAnswersCheckedByUserId);
+    }
+
+    /// <summary>
+    /// A follow is a change under an editor that is open: the version it moves is what refuses that editor's save, which would make the
+    /// old filled-in value the officer's own. The record of the check moves none, so it refuses nobody's.
+    /// </summary>
+    [Fact]
+    public void A_follow_moves_the_reports_version_and_the_record_of_the_check_does_not()
+    {
+        var r = Report();
+        r.Incident.ListFilledAnswer("7", r.Burglary.Id, "C", FromEntries, Context);
+        var read = r.Incident.ContentVersion;
+
+        r.Incident.FollowFilledAnswer("7", r.Burglary.Id, "C", Context); // nothing to change
+        Assert.Equal(read, r.Incident.ContentVersion);
+        r.Incident.FollowFilledAnswer("7", r.Burglary.Id, "A", Context);
+
+        Assert.Throws<RecordVersionConflictException>(() => r.Incident.EnsureSegmentVersion(read, Context));
+        Assert.True(r.Incident.IsSavedSeparately(nameof(Incident.StateAnswersCheckedOnUtc)));
+        Assert.True(r.Incident.IsSavedSeparately(nameof(Incident.StateAnswersCheckedByUserId)));
     }
 
     [Fact]

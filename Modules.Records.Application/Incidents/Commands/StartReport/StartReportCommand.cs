@@ -255,11 +255,11 @@ public sealed record StartReportFamilyViolenceVictim(string PersonRef, Guid Role
 
 /// <summary>
 /// An answer the entry page filled in (E13). The save lists it only where the answer may be filled in at all
-/// (<see cref="FilledAnswerRules"/>) and the saved report holds exactly <paramref name="Value"/>.
+/// (<see cref="FilledAnswerRules"/>) and the saved report holds <paramref name="Value"/>.
 /// </summary>
 /// <param name="Answer">The NIBRS data element's number ("7", "9", "24"), or <c>offense</c> or <c>charge</c>.</param>
 /// <param name="Ref">The <c>ref</c> of the offense or victim the answer is on; null for the report's own answer (2A) and for the unknown offender (36).</param>
-/// <param name="Value">The value filled in, as the answer is stored: several codes joined with commas.</param>
+/// <param name="Value">The value filled in, as the answer is stored: several codes joined with commas, in any order. Not needed for <c>charge</c>.</param>
 /// <param name="ChargeId">For <c>charge</c>: the charge of <c>ChargeIds</c> the type put on.</param>
 public sealed record StartReportFilledAnswer(
     [property: AuditKeep] string Answer,

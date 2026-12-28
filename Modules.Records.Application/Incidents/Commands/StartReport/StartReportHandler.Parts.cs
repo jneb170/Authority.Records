@@ -189,11 +189,17 @@ public sealed partial class StartReportHandler
             });
         }
 
-        // The usual answer to cargo theft is filled in only where the agency reports cargo theft (ruling 1 of 27 December 2026).
+        // A usual answer is one only on the reports the ruling is about (E16; ruling 1 of 27 December 2026), and the one to cargo theft
+        // only where the agency reports cargo theft.
         var filled = request.FilledAnswers ?? [];
         for (var i = 0; i < filled.Count; i++)
         {
-            if (FilledAnswerRules.Find(filled[i].Answer)?.Answer != FilledAnswerRules.CargoTheft)
+            if (FilledAnswerRules.Find(filled[i].Answer) is not { } rule)
+                continue;
+            if (FilledAnswerRules.WhyNotUsual(rule, request.UnknownOffender,
+                    (request.Offenses ?? []).Select(o => o.OffenseCode?.Trim().ToUpperInvariant() ?? string.Empty)) is { } reason)
+                throw Refused(new DomainException(Incident.FilledAnswerNotFillableCode, reason), StartReportParts.FilledAnswer(i));
+            if (rule.Answer != FilledAnswerRules.CargoTheft)
                 continue;
             if (!(await AgencyNibrsSettings.GetAsync(db, where.AgencyId, cancellationToken)).ReportsCargoTheft)
                 throw Refused(new DomainException(Incident.FilledAnswerNotFillableCode,
@@ -378,8 +384,7 @@ public sealed partial class StartReportHandler
     /// <summary>
     /// The sends of the new parts, after the report has its date (a link's date is checked against it) and before the narrative:
     /// vehicles, then the items (one may name a vehicle), the offenses, the offenders, the victims (who name offenses and
-    /// offenders), each offense's property answer (which is refused while the report lists property for it), cargo theft, the
-    /// family violence section, and last the list of filled-in answers, checked against what the sends before it stored.
+    /// offenders), each offense's property answer, cargo theft, the family violence section, and last the list of filled-in answers, checked against what the sends before it stored.
     /// </summary>
     private async Task SavePartsAsync(
         ISharedSave save, StartReportCommand request, Guid incidentId, Made made, Things things, Where where, CancellationToken cancellationToken)
@@ -532,7 +537,7 @@ public sealed partial class StartReportHandler
     }
 
     /// <summary>
-    /// Lists the answers the entry page says it filled in (E13), each only where the report the sends just stored holds exactly
+    /// Lists the answers the entry page says it filled in (E13), each only where the report the sends just stored holds
     /// that value on that entry and the answer is one that may be filled in at all (<see cref="Incident.ListFilledAnswer"/>):
     /// the page's word alone lists nothing. A charge is listed on the link the save of the charges made.
     /// </summary>

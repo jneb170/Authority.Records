@@ -381,6 +381,18 @@ internal sealed partial class CourtOrderRemoval
 
     private static bool IsOneOf(IReadOnlySet<Guid> people, object? value) => value is not null && people.Contains(CourtOrderTables.ToGuid(value));
 
+    /// <summary>The table of the answers the entry page filled in on a report (4.13 entry by type, E13).</summary>
+    private const string FilledAnswers = "IncidentFilledAnswers";
+
+    /// <summary>A victim's relationships, as stored, without those to the offenders of these numbers; null when they name none of them.</summary>
+    private static string? WithoutOffenders(string? relationships, IReadOnlySet<int> numbers)
+    {
+        var all = NibrsCodeRules.Split(relationships).Select(NibrsRelationship.Parse).ToList();
+        return all.Exists(r => numbers.Contains(r.OffenderSequenceNumber))
+            ? NibrsCodeRules.Join(all.Where(r => !numbers.Contains(r.OffenderSequenceNumber)).Select(r => r.ToString()))
+            : null;
+    }
+
     /// <summary>
     /// What the report tells the state of them: their offender rows, with the number that a victim's relationship and a Texas line name them
     /// by; and their victim row, only where the entry as a victim goes too.
@@ -415,14 +427,31 @@ internal sealed partial class CourtOrderRemoval
         victimsGone.RemoveAll(v => _moves.ContainsKey(("IncidentVictims", v.Id)));
         foreach (var victim in victims.Except(victimsGone))
         {
-            var relationships = NibrsCodeRules.Split(victim.Relationships).Select(NibrsRelationship.Parse).ToList();
-            if (!relationships.Exists(r => numbers.Contains(r.OffenderSequenceNumber)))
+            if (WithoutOffenders(victim.Relationships, numbers) is not { } left)
                 continue;
-            var left = NibrsCodeRules.Join(relationships.Where(r => !numbers.Contains(r.OffenderSequenceNumber)).Select(r => r.ToString()));
             if (_moves.TryGetValue(("IncidentVictims", victim.Id), out var move))
+            {
                 move.Set["Relationships"] = left;
+                move.OffendersGone.UnionWith(numbers);
+            }
             else
                 found.Edits.Add(("IncidentVictims", victim.Id, new Dictionary<string, object?> { ["Relationships"] = left }));
+        }
+        // The list of what the entry page filled in (4.13 entry by type, E13) holds a victim's relationships too. Nobody chose what is left, so
+        // the answer stays listed with that, and where nothing is left the row goes. One of a victim who goes to somebody else goes with them.
+        if (numbers.Count > 0)
+        {
+            var filled = _tables[FilledAnswers];
+            foreach (var row in await _tables.SelectAsync(filled, filled.Column("IncidentId"), [report.Incident],
+                         [filled.Column(nameof(IncidentFilledAnswer.Answer)), filled.Column(nameof(IncidentFilledAnswer.Value))], cancellationToken))
+                if (row[1] as string == FilledAnswerRules.VictimRelationships && WithoutOffenders(row[2] as string, numbers) is { } left)
+                {
+                    var id = CourtOrderTables.ToGuid(row[0]);
+                    if (left.Length == 0)
+                        found.Rows.Add((FilledAnswers, id));
+                    else
+                        found.Edits.Add((FilledAnswers, id, new Dictionary<string, object?> { [nameof(IncidentFilledAnswer.Value)] = left }));
+                }
         }
 
         // What the family violence section says of whoever the suspect was (post-MVP item 7): of the person taken out, or, on a report of

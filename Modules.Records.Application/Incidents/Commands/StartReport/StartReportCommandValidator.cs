@@ -244,6 +244,10 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
             };
             if (problem is null && rule.On != FilledAnswerEntry.ChargeLink && string.IsNullOrWhiteSpace(answer.Value))
                 problem = "Give the value that was filled in.";
+            // A charge is named by chargeId, and its value is that id: another one names another charge.
+            if (problem is null && rule.On == FilledAnswerEntry.ChargeLink && !string.IsNullOrWhiteSpace(answer.Value)
+                && !(Guid.TryParse(answer.Value, out var named) && named == answer.ChargeId))
+                problem = "A charge is named in chargeId. Leave its value out, or give the same id.";
             if (problem is null && (answer.Value?.Length ?? 0) > IncidentFilledAnswer.ValueMaxLength)
                 problem = "That is not a value the answer takes.";
             if (problem is not null)

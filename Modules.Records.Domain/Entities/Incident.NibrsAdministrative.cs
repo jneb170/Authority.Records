@@ -38,8 +38,15 @@ public sealed partial class Incident
     private static readonly HashSet<string> ReviewColumns =
         [nameof(ReviewStatus), nameof(ApprovedAtUtc), nameof(ApprovedByUserId), nameof(ApprovalWasSelf)];
 
+    /// <summary>
+    /// Who checked the filled-in answers and when (roadmap 4.13, entry by type, E14): written by the submit and the open, and emptied by
+    /// a NIBRS change, neither of which may refuse the editor's own details save.
+    /// </summary>
+    private static readonly HashSet<string> CheckColumns = [nameof(StateAnswersCheckedOnUtc), nameof(StateAnswersCheckedByUserId)];
+
     /// <inheritdoc />
-    public override bool IsSavedSeparately(string column) => NibrsAdministrativeColumns.Contains(column) || ReviewColumns.Contains(column);
+    public override bool IsSavedSeparately(string column) =>
+        NibrsAdministrativeColumns.Contains(column) || ReviewColumns.Contains(column) || CheckColumns.Contains(column);
 
     /// <summary>DE 2A: whether the incident involved a cargo theft. Null until answered.</summary>
     public bool? CargoTheft { get; private set; }
