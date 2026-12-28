@@ -209,7 +209,7 @@
   gap: var(--space-3);
 }
 
-@media (max-width: 48rem) {
+@container page (max-width: 52rem) {
   .line {
     grid-template-columns: minmax(5rem, 7rem) minmax(0, 1fr) auto;
     padding-bottom: var(--space-3);
@@ -228,7 +228,9 @@
   .about {
     grid-column: 2 / -1;
   }
+}
 
+@media (max-width: 40rem) {
   /* On a phone a line of the table is its name with the amount beside it, the rest under them. */
   .table .rate {
     display: none;
