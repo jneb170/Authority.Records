@@ -498,7 +498,7 @@ function DraftAffidavit({
         </p>
       )}
       {mayWrite && mayPrint && (
-        <div className={styles.next}>
+        <div className={styles.steps}>
           <DownloadPdfButton
             inline
             isPrimary={written && toSign.length === 0}

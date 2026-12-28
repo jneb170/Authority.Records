@@ -64,6 +64,13 @@
   margin-left: auto;
 }
 
+/* With little room they stand beside or under the title, from the same edge. */
+@container page (max-width: 52rem) {
+  .actions {
+    margin-left: 0;
+  }
+}
+
 .text {
   max-width: 76ch;
   color: var(--color-value);
@@ -105,6 +112,18 @@
 }
 
 .next > * {
+  margin-block: 0;
+}
+
+/* Print, what came of it, then mark: one under the other, in the order they are done. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.steps > * {
   margin-block: 0;
 }
 
