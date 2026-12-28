@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -300,6 +301,115 @@ public sealed class CourtOrderSealLiftTests : CourtOrderSealHarness
         Assert.Equal("990315TX7", (await NameAsync(r.NameId)).FbiNumber);
         foreach (var orderId in orders)
             Assert.All((await OrderInDbAsync(orderId)).ScopeLines, l => Assert.Empty(l.NameFields));
+    }
+
+    /// <summary>An order of agency B that seals a field contact there of the same person: a name record is the jurisdiction's.</summary>
+    private async Task<(Guid OrderId, Guid ContactId)> SealedInAgencyBAsync(Guid nameId, bool clear = false)
+    {
+        var place = await CreateLocationAsync("Oak " + Guid.NewGuid().ToString("N")[..6]);
+        Guid contactId;
+        await using (var db = CreateDb())
+        {
+            var contact = TestFieldContacts.New(JurisdictionId, AgencyB, place, UserB, TestFieldContacts.Named(await NameAsync(nameId), UserB));
+            db.FieldContacts.Add(contact);
+            await db.SaveChangesAsync();
+            contactId = contact.Id;
+        }
+        ActAs(UserB, AgencyB);
+        var orderId = await SealingAsync((CourtOrders.FieldContactRecord, contactId));
+        if (clear)
+            await ClearEveryNameFieldAsync(orderId);
+        await CarryOutAsync(orderId);
+        AsCustodian();
+        return (orderId, contactId);
+    }
+
+    private async Task LiftInAgencyBAsync(Guid orderId)
+    {
+        ActAs(UserB, AgencyB);
+        await Send(new LiftCourtOrderCommand(orderId, null, VacatedSeal));
+        var version = Guid.Parse((await GetAsync(orderId)).Version);
+        ActAs(Supervisor, AgencyB);
+        await Send(new ConfirmCourtOrderLiftCommand(orderId, version));
+        AsCustodian();
+    }
+
+    /// <summary>
+    /// The agencies of a jurisdiction share the name records, so a number put back is read by all of them: while another agency's order seals a record of the
+    /// person, that order keeps it.
+    /// </summary>
+    [Fact]
+    public async Task What_a_lifted_order_kept_goes_to_another_agencys_order_that_still_seals_a_record_of_the_same_person()
+    {
+        var r = await ArrestAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        var ofA = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ClearEveryNameFieldAsync(ofA);
+        await CarryOutAsync(ofA);
+        var (ofB, contactId) = await SealedInAgencyBAsync(r.NameId);
+
+        await LiftSealAsync(ofA);
+
+        Assert.Equal((None, Sealed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contactId)));
+        Assert.Null((await NameAsync(r.NameId)).FbiNumber);
+        Assert.Equal(Fbi, Assert.Single(Assert.Single((await OrderInDbAsync(ofB)).ScopeLines).NameFields).Kept);
+        // What the lift wrote on agency B's order is in agency B's audit trail, and names nobody.
+        await using (var db = CreateDb())
+        {
+            var taken = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.AggregateId == ofB && a.Message!.Contains("took over")).ToListAsync());
+            Assert.Equal(AgencyB, taken.AgencyId);
+            Assert.DoesNotContain(Fbi, taken.Payload + taken.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(r.NameId.ToString(), taken.Payload + taken.Message, StringComparison.OrdinalIgnoreCase);
+        }
+
+        await LiftInAgencyBAsync(ofB);
+        Assert.Equal((Fbi, None), ((await NameAsync(r.NameId)).FbiNumber, await MarksOfAsync(contactId)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_what_two_agencies_orders_kept_of_one_field_the_later_goes_back_whichever_is_lifted_first(bool earlierFirst)
+    {
+        var r = await ArrestAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        var ofA = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ClearEveryNameFieldAsync(ofA);
+        await CarryOutAsync(ofA);
+        // Entered again since, and emptied by the custodian of agency B.
+        await SetNameFieldsAsync(r.NameId, "881200PA4");
+        var (ofB, _) = await SealedInAgencyBAsync(r.NameId, clear: true);
+
+        await (earlierFirst ? LiftSealAsync(ofA) : LiftInAgencyBAsync(ofB));
+        Assert.Null((await NameAsync(r.NameId)).FbiNumber);
+        await (earlierFirst ? LiftInAgencyBAsync(ofB) : LiftSealAsync(ofA));
+
+        Assert.Equal("881200PA4", (await NameAsync(r.NameId)).FbiNumber);
+    }
+
+    [Fact]
+    public async Task No_value_that_a_seal_took_off_a_name_is_in_the_audit_trail_the_outbox_or_the_journal()
+    {
+        var r = await ArrestAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi, local: "LOC-77812", method: "Pries rear doors with a tyre iron");
+        var contact = await ContactAsync(r.NameId);
+        var one = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ClearEveryNameFieldAsync(one);
+        await CarryOutAsync(one);
+        var two = await SealedAsync((CourtOrders.FieldContactRecord, contact));
+        await LiftSealAsync(one);
+        await LiftSealAsync(two);
+        Assert.Equal(Fbi, (await NameAsync(r.NameId)).FbiNumber);
+        await using var db = CreateDb();
+        var texts = (await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().ToListAsync()).Select(a => JsonSerializer.Serialize(a))
+            .Concat((await db.OutboxMessages.IgnoreQueryFilters().AsNoTracking().ToListAsync()).Select(m => JsonSerializer.Serialize(m)))
+            .Concat((await JournalAsync()).Select(j => j.Content)).ToList();
+        Assert.NotEmpty(texts);
+        foreach (var value in new[] { Fbi, "LOC-77812", "tyre iron" })
+            Assert.DoesNotContain(texts, t => t.Contains(value, StringComparison.OrdinalIgnoreCase));
+        var ofOrders = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(a => a.AggregateId == one || a.AggregateId == two).ToListAsync();
+        foreach (var id in new[] { r.ArrestId, contact, r.NameId })
+            Assert.DoesNotContain(ofOrders, a => JsonSerializer.Serialize(a).Contains(id.ToString(), StringComparison.OrdinalIgnoreCase));
     }
 
     // ---- The description a record gave (B11) ----

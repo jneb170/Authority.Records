@@ -211,9 +211,9 @@ public sealed record CourtOrderDto(
     int? TextsLeftAsTheyAre,
     string Version);
 
-/// <summary>The lift of a carried-out order of nondisclosure (D20).</summary>
+/// <summary>The lift of a carried-out order of nondisclosure (D20), or of one that sealed (B11).</summary>
 /// <param name="Authority">The later order, as typed. Null when a restored backup had lost it.</param>
-/// <param name="LiftedAtUtc">Null while it waits for its second person, and the records are still kept from the public.</param>
+/// <param name="LiftedAtUtc">Null while it waits for its second person, and the records are still kept from the public, or sealed.</param>
 /// <param name="Confirmed">Null as well for a lift that the system repeated after a restore: who confirmed it is not known any more.</param>
 /// <param name="CanBeConfirmedByCaller">False for whoever asked where a second person is required, and while the order holds a record the caller cannot open.</param>
 /// <param name="ToRepeat">

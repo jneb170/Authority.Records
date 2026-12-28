@@ -271,10 +271,10 @@ internal static class CourtOrderNameFieldReading
 
     /// <summary>
     /// What becomes of each value the lines of <paramref name="order"/> kept when the order is lifted (B7, B11). It goes back on its name where the field
-    /// holds nothing now. Not where a record that another order in force still seals names that person: a number that can tell of a booking is then that
-    /// order's to keep, on a line of its own, until it is lifted in turn. Of two values of one field the later stands, whichever order is lifted first: a
-    /// value the name got since, before one that was kept; and of two that were kept, the one of the order carried out later, which emptied a field that had
-    /// been filled in again. Asked in system mode with the names held: one answer for everybody.
+    /// holds nothing now. Not where a record that another order in force still seals, in any agency of the jurisdiction, names that person: a number that
+    /// can tell of a booking is then that order's to keep, on a line of its own, until it is lifted in turn. Of two values of one field the later stands,
+    /// whichever order is lifted first: a value the name got since, before one that was kept; and of two that were kept, the one of the order carried out
+    /// later, which emptied a field that had been filled in again. Asked in system mode with the names held: one answer for everybody.
     /// </summary>
     public static async Task<CourtOrderKeptFields> KeptAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
     {
@@ -298,12 +298,13 @@ internal static class CourtOrderNameFieldReading
         if (kept.Count == 0)
             return CourtOrderKeptFields.None;
 
-        // The lines of the agency's other orders that seal and are in force, and who is on the record of each.
-        var inForce = db.CourtOrders.AsNoTracking()
-            .Where(o => o.Id != order.Id && o.AgencyId == order.AgencyId && o.Effect == CourtOrders.Seal && o.CarriedOutAtUtc != null).WhereNotLifted();
+        // The lines of the other orders that seal and are in force, and who is on the record of each. Of every agency of the jurisdiction: they share the name
+        // records, and a number put back is read by all of them. What another agency's order takes over is on that order, for its own custodians.
+        var inForce = db.CourtOrders.IgnoreQueryFilters(PastAgencies).AsNoTracking()
+            .Where(o => o.Id != order.Id && o.JurisdictionId == order.JurisdictionId && o.Effect == CourtOrders.Seal && o.CarriedOutAtUtc != null).WhereNotLifted();
         var stillSealed = await inForce.SelectMany(o => o.ScopeLines, (o, l) => new { OrderId = o.Id, l.Disposition, l.RecordId })
             .Where(l => l.Disposition == CourtOrders.Seal).ToListAsync(cancellationToken);
-        var on = stillSealed.Count == 0 ? [] : await NamesOnAsync(db, stillSealed.Select(l => l.RecordId).Distinct().ToList(), cancellationToken);
+        var on = stillSealed.Count == 0 ? [] : await NamesOnAsync(db, stillSealed.Select(l => l.RecordId).Distinct().ToList(), cancellationToken, PastAgencies);
         // And those that keep something of one of these names, also where the record does not name it any more.
         var concerned = stillSealed.Where(l => on.GetValueOrDefault(l.RecordId)?.Overlaps(ids) == true).Select(l => l.OrderId)
             .Concat(await inForce.Where(o => o.ScopeLines.Any(l => l.NameFields.Any(f => ids.Contains(f.NameId)))).Select(o => o.Id).ToListAsync(cancellationToken))
@@ -311,7 +312,7 @@ internal static class CourtOrderNameFieldReading
         // The one carried out last first: what it keeps of a field is the latest that was kept.
         var orders = concerned.Count == 0
             ? []
-            : (await db.CourtOrders.Where(o => concerned.Contains(o.Id)).ToListAsync(cancellationToken)).OrderByDescending(o => o.CarriedOutAtUtc).ThenBy(o => o.Id).ToList();
+            : (await db.CourtOrders.IgnoreQueryFilters(PastAgencies).Where(o => concerned.Contains(o.Id)).ToListAsync(cancellationToken)).OrderByDescending(o => o.CarriedOutAtUtc).ThenBy(o => o.Id).ToList();
 
         var putBack = new List<CourtOrderKeptNameField>();
         var takenOver = new List<(CourtOrder Order, Guid LineId, CourtOrderKeptNameField Field)>();
@@ -336,6 +337,9 @@ internal static class CourtOrderNameFieldReading
     /// record to some readers, since what a seal clears is one answer for everybody. The jurisdiction and the agency stay as they are.
     /// </summary>
     private static readonly string[] PastDeletedAndMarks = [QueryFilterNames.SoftDelete, QueryFilterNames.Visibility];
+
+    /// <summary>And past the agency, for what a lift may put back on a name that every agency of the jurisdiction reads (<see cref="KeptAsync"/>).</summary>
+    private static readonly string[] PastAgencies = [.. PastDeletedAndMarks, QueryFilterNames.Agency];
 
     /// <summary>For each line, the fields that hold something on the names on its record. In system mode: the answer is for everybody.</summary>
     private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<CourtOrderNameFieldRead>>> ReadAsync(
@@ -373,10 +377,13 @@ internal static class CourtOrderNameFieldReading
     /// <summary>
     /// The names on each of <paramref name="recordIds"/> (reports, arrests, citations, field contacts), by every way a record names one, and the records merged
     /// with it: as the stamper finds them when it closes a name with its records (<c>JuvenileOnlyNames</c>), and by a removed entry too, which the stamper
-    /// does not count. A case names nobody by itself: its report, which the order seals with it, does. Read past deleted rows and marks, within the agency.
+    /// does not count. A case names nobody by itself: its report, which the order seals with it, does. Read past deleted rows and marks, within the
+    /// agency unless <paramref name="past"/> says otherwise.
     /// </summary>
-    private static async Task<Dictionary<Guid, HashSet<Guid>>> NamesOnAsync(IApplicationDbContext db, List<Guid> recordIds, CancellationToken cancellationToken)
+    private static async Task<Dictionary<Guid, HashSet<Guid>>> NamesOnAsync(
+        IApplicationDbContext db, List<Guid> recordIds, CancellationToken cancellationToken, string[]? past = null)
     {
+        past ??= PastDeletedAndMarks;
         var on = recordIds.Distinct().ToDictionary(id => id, _ => new HashSet<Guid>());
         void Add(Guid record, Guid? name)
         {
@@ -385,34 +392,34 @@ internal static class CourtOrderNameFieldReading
         }
         if (on.Count == 0)
             return on;
-        foreach (var i in await db.NameInvolvements.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(i => recordIds.Contains(i.OwnerId))
+        foreach (var i in await db.NameInvolvements.IgnoreQueryFilters(past).AsNoTracking().Where(i => recordIds.Contains(i.OwnerId))
                      .Select(i => new { i.OwnerId, i.NameId }).Distinct().ToListAsync(cancellationToken))
             Add(i.OwnerId, i.NameId);
-        foreach (var a in await db.Arrests.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(a => recordIds.Contains(a.Id)).Select(a => new { a.Id, a.NameId }).ToListAsync(cancellationToken))
+        foreach (var a in await db.Arrests.IgnoreQueryFilters(past).AsNoTracking().Where(a => recordIds.Contains(a.Id)).Select(a => new { a.Id, a.NameId }).ToListAsync(cancellationToken))
             Add(a.Id, a.NameId);
-        foreach (var c in await db.Citations.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(c => recordIds.Contains(c.Id))
+        foreach (var c in await db.Citations.IgnoreQueryFilters(past).AsNoTracking().Where(c => recordIds.Contains(c.Id))
                      .Select(c => new { c.Id, c.DefendantNameId }).ToListAsync(cancellationToken))
             Add(c.Id, c.DefendantNameId);
-        foreach (var o in await db.Incidents.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(i => recordIds.Contains(i.Id))
+        foreach (var o in await db.Incidents.IgnoreQueryFilters(past).AsNoTracking().Where(i => recordIds.Contains(i.Id))
                      .SelectMany(i => i.Offenders, (i, o) => new { i.Id, o.NameId }).ToListAsync(cancellationToken))
             Add(o.Id, o.NameId);
-        foreach (var v in await db.Incidents.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(i => recordIds.Contains(i.Id))
+        foreach (var v in await db.Incidents.IgnoreQueryFilters(past).AsNoTracking().Where(i => recordIds.Contains(i.Id))
                      .SelectMany(i => i.Victims, (i, v) => new { i.Id, v.NameId }).ToListAsync(cancellationToken))
             Add(v.Id, v.NameId);
-        foreach (var p in await db.FieldContacts.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(c => recordIds.Contains(c.Id))
+        foreach (var p in await db.FieldContacts.IgnoreQueryFilters(past).AsNoTracking().Where(c => recordIds.Contains(c.Id))
                      .SelectMany(c => c.Persons, (c, p) => new { c.Id, p.NameId }).ToListAsync(cancellationToken))
             Add(p.Id, p.NameId);
-        foreach (var p in await db.PropertyInvolvements.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(p => recordIds.Contains(p.OwnerId) && p.OwnerNameId != null)
+        foreach (var p in await db.PropertyInvolvements.IgnoreQueryFilters(past).AsNoTracking().Where(p => recordIds.Contains(p.OwnerId) && p.OwnerNameId != null)
                      .Select(p => new { p.OwnerId, p.OwnerNameId }).Distinct().ToListAsync(cancellationToken))
             Add(p.OwnerId, p.OwnerNameId);
-        foreach (var v in await db.VehicleInvolvements.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking()
+        foreach (var v in await db.VehicleInvolvements.IgnoreQueryFilters(past).AsNoTracking()
                      .Where(v => recordIds.Contains(v.OwnerId) && (v.DriverNameId != null || v.OwnerNameId != null))
                      .Select(v => new { v.OwnerId, v.DriverNameId, v.OwnerNameId }).ToListAsync(cancellationToken))
         {
             Add(v.OwnerId, v.DriverNameId);
             Add(v.OwnerId, v.OwnerNameId);
         }
-        foreach (var f in await db.CaseFilings.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking().Where(f => recordIds.Contains(f.IncidentId))
+        foreach (var f in await db.CaseFilings.IgnoreQueryFilters(past).AsNoTracking().Where(f => recordIds.Contains(f.IncidentId))
                      .Select(f => new { f.IncidentId, f.DefendantNameId }).Distinct().ToListAsync(cancellationToken))
             Add(f.IncidentId, f.DefendantNameId);
 

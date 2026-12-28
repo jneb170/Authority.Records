@@ -1,5 +1,6 @@
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
@@ -212,10 +213,6 @@ public sealed class CourtOrderSealRestoreTests : CourtOrderSealHarness
         Assert.False((await CheckAsync()).NeedsAttention);
     }
 
-    /// <summary>
-    /// A rebuild of the read models would write back what it read of the record before its seal (B15 h). While one runs the check seals nothing: it hides the
-    /// record from everybody but those who carry court orders out, and the next check seals it and takes that off.
-    /// </summary>
     /// <summary>The longest that is said of one order: all of it fits the row, and the checks after it find that it was said.</summary>
     [Fact]
     public async Task An_order_written_again_that_was_lifted_since_is_told_of_once_and_in_full()
@@ -243,6 +240,10 @@ public sealed class CourtOrderSealRestoreTests : CourtOrderSealHarness
         Assert.NotEqual((await OrderInDbAsync(another)).Number, (await OrderInDbAsync(orderId)).Number);
     }
 
+    /// <summary>
+    /// A rebuild of the read models would write back what it read of the record before its seal (B15 h). While one runs the check seals nothing: it hides the
+    /// record from everybody but those who carry court orders out, and the next check seals it and takes that off.
+    /// </summary>
     [Fact]
     public async Task While_the_read_models_are_rebuilt_the_record_is_hidden_and_the_next_check_seals_it()
     {
@@ -283,5 +284,131 @@ public sealed class CourtOrderSealRestoreTests : CourtOrderSealHarness
         Assert.Equal((0, 0, false), (report.Unresolved, report.MarksSet, report.NeedsAttention));
         Assert.Equal((Sealed, "999111AA2"), (await MarksOfAsync(r.ArrestId), (await NameAsync(r.NameId)).FbiNumber));
         Assert.Empty(await RowsOfTheCheckAsync());
+    }
+
+    // ---- Entries that cannot be relied on ----
+
+    /// <summary>Of two entries of an order, one cannot be relied on: the other record is sealed, that one hidden, and nothing is written on the order.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_order_that_sealed_with_an_entry_in_doubt_seals_what_it_can_hides_the_rest_and_is_told_once(bool isInBackup)
+    {
+        var r = await ArrestAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        if (!isInBackup)
+            BackUp();
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        await ClearEveryNameFieldAsync(orderId);
+        if (isInBackup)
+            BackUp();
+        await CarryOutAsync(orderId);
+        await RewriteAsync(format: 99, of: (await JournalAsync()).Single(e => e.Content.Contains(r.IncidentId.ToString(), StringComparison.OrdinalIgnoreCase)));
+        await RestoreAsync();
+
+        var report = await CheckAsync();
+
+        Assert.Equal((Sealed, RecordRestrictions.HeldForCourtOrder), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        await using (var db = CreateDb())
+        {
+            var order = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(o => o.Id == orderId);
+            Assert.Equal(isInBackup ? CourtOrders.Confirmed : null, order?.Status);
+        }
+        Assert.True(report.NeedsAttention);
+        var said = Assert.Single(await RowsOfTheCheckAsync(), a => a.ActionType == IntegrityActions.RestoredSealsSet);
+        Assert.Contains(isInBackup ? "not-carried-out,name-fields" : "not-in-register,name-fields", said.Payload, StringComparison.Ordinal);
+        var rows = (await RowsOfTheCheckAsync()).Count;
+        for (var i = 0; i < 2; i++)
+            Assert.True((await CheckAsync()).NeedsAttention);
+        Assert.Equal(rows, (await RowsOfTheCheckAsync()).Count);
+        Assert.Equal((Sealed, RecordRestrictions.HeldForCourtOrder), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+    }
+
+    /// <summary>The only entry of the seal cannot be relied on, with a sound lift or none: the record is hidden, somebody is told, and it settles.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Of_an_order_whose_only_entry_is_in_doubt_the_record_is_hidden_after_a_restore_and_nobody_loses_it_without_one(bool isInBackup, bool lifted)
+    {
+        var r = await ArrestAsync();
+        if (!isInBackup)
+            BackUp();
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        if (isInBackup)
+            BackUp();
+        await CarryOutAsync(orderId);
+        if (lifted)
+            await LiftSealAsync(orderId);
+        await RewriteAsync(format: 99, of: (await JournalAsync()).Single(e => e.Disposition != CourtOrderJournalEntry.Lifted));
+        // Without a restore nobody loses the record over the journal, lifted or not.
+        Assert.Equal(lifted ? None : Sealed, await MarksOfAsync(r.ArrestId));
+        await CheckAsync();
+        Assert.Equal(lifted ? None : Sealed, await MarksOfAsync(r.ArrestId));
+
+        await RestoreAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True((await CheckAsync()).NeedsAttention);
+            Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(r.ArrestId));
+        }
+        var rows = await RowsOfTheCheckAsync();
+        Assert.Equal(rows.Count, rows.Select(a => (a.ActionType, a.Message)).Distinct().Count());
+        Assert.InRange(rows.Count, 1, 2);
+    }
+
+    [Fact]
+    public async Task A_lift_in_doubt_of_an_order_that_sealed_leaves_it_sealed_and_is_told_once()
+    {
+        var r = await ArrestAsync();
+        var orderId = await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        BackUp();
+        await LiftSealAsync(orderId);
+        await RewriteAsync(format: 99, of: (await JournalAsync()).Single(e => e.Disposition == CourtOrderJournalEntry.Lifted));
+        Assert.False((await CheckAsync()).NeedsAttention); // the register says that it was lifted
+        await RestoreAsync();
+
+        for (var i = 0; i < 2; i++)
+            Assert.True((await CheckAsync()).NeedsAttention);
+
+        Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));
+        Assert.True((await OrderInDbAsync(orderId)) is { IsLifted: false });
+        var said = Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Contains("lift-in-doubt", said.Payload, StringComparison.Ordinal);
+        await LiftSealAsync(orderId);
+        Assert.False((await CheckAsync()).NeedsAttention);
+        Assert.Equal(None, await MarksOfAsync(r.ArrestId));
+    }
+
+    /// <summary>The value one order kept went to another at the lift; a backup from before both, and the check, and both lifted again.</summary>
+    [Fact]
+    public async Task From_before_two_orders_that_sealed_records_of_one_person_each_keeps_what_it_emptied_and_the_first_is_lifted_again()
+    {
+        var r = await ArrestAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        var contact = await ContactAsync(r.NameId);
+        BackUp();
+        var one = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ClearEveryNameFieldAsync(one);
+        await CarryOutAsync(one);
+        var two = await SealedAsync((CourtOrders.FieldContactRecord, contact));
+        await LiftSealAsync(one);
+        await RestoreAsync();
+
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.True((await CheckAsync()).NeedsAttention);
+            Assert.Equal((Sealed, Sealed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
+            Assert.Null((await NameAsync(r.NameId)).FbiNumber);
+        }
+        Assert.Equal(2, (await RowsOfTheCheckAsync()).Count);
+        await LiftSealAsync(one);
+        Assert.Null((await NameAsync(r.NameId)).FbiNumber);
+        Assert.False((await CheckAsync()).NeedsAttention);
+        await LiftSealAsync(two);
+        Assert.Equal(Fbi, (await NameAsync(r.NameId)).FbiNumber);
+        Assert.False((await CheckAsync()).NeedsAttention);
+        Assert.Equal((None, None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
     }
 }

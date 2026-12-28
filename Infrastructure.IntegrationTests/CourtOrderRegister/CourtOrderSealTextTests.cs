@@ -323,4 +323,28 @@ public sealed class CourtOrderSealTextTests : CourtOrderSealHarness
         await CarryOutAsync(orderId);
         Assert.Equal((Sealed, Sealed, 0), (await MarksOfAsync(r.IncidentId), await MarksOfAsync(contactId), (await GetAsync(orderId)).TextsLeftAsTheyAre));
     }
+
+    /// <summary>A report joins from a text, and its case with it: nothing else has to be decided before the scope is confirmed again.</summary>
+    [Fact]
+    public async Task A_texts_report_that_has_a_case_joins_with_nothing_more_to_decide_and_is_opened_again_by_the_lift()
+    {
+        var r = await ArrestAsync();
+        await OpenCaseAsync(r.IncidentId);
+        AnswersTexts = false;
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var review = await TextsAsync(orderId);
+        Assert.NotEmpty(review.Texts);
+        var text = review.Texts.First(t => t.Records.Any(x => x.Table == "Incidents" && x.Id == r.IncidentId));
+        await Send(new SealCourtOrderTextRecordCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion,
+            CourtOrders.IncidentRecord, r.IncidentId, "Adviser: seal the report too."));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(orderId, null));
+        ActAs(Supervisor, AgencyA);
+        await Send(new ConfirmCourtOrderScopeCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
+        AsCustodian();
+        Assert.Empty((await TextsAsync(orderId)).Texts);
+        await CarryOutAsync(orderId);
+        Assert.Equal((Sealed, Sealed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        await LiftSealAsync(orderId);
+        Assert.Equal((None, None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+    }
 }
