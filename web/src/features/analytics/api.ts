@@ -26,6 +26,7 @@ export const analyticsKeys = {
   all: ['analytics'] as const,
   summary: (period: AnalyticsPeriod) => ['analytics', 'summary', period] as const,
   map: (window: AnalyticsMapWindow) => ['analytics', 'map', window] as const,
+  allHotSpots: ['analytics', 'hot-spots'] as const,
   hotSpots: (includeArrests: boolean, includeCitations: boolean) =>
     ['analytics', 'hot-spots', includeArrests, includeCitations] as const,
 };

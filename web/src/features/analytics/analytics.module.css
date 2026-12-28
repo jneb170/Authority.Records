@@ -204,7 +204,7 @@
 }
 
 /* The map and its list, the last things on the page: at least a screen of them, so that while a long list gives way to
-   the squares' short one the page is never too short to stay where the reader is. */
+   the squares' short one, or to a refusal, the page is never too short to stay where the reader is. */
 .activity {
   min-height: 100svh;
 }

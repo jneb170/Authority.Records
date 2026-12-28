@@ -16,6 +16,7 @@ import type { Area } from '../geofile/api';
 import type { AnalyticsHotSpots, AnalyticsMap, AnalyticsSummary } from './api';
 import type { AnalyticsSearch } from './analyticsSearch';
 import type { ReportParameters, ReportResult } from './charts';
+import styles from './analytics.module.css';
 
 type Nav = { search: (prev: AnalyticsSearch) => AnalyticsSearch; resetScroll?: boolean };
 const navigate = vi.fn<(nav: Nav) => void>();
@@ -997,6 +998,36 @@ it('says the days were not counted when the heat map cannot be read', async () =
   await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
   expect(await screen.findByText(/Could not load the heat map/)).toBeInTheDocument();
   expect(screen.getByText('Window').closest('p')).toHaveTextContent('Window Not counted');
+  expect(screen.queryByText(/untick Arrests and Citations/)).toBeNull();
+  // A count refused for another kind may answer without it.
+  await user.click(screen.getByRole('checkbox', { name: 'Citations' }));
+  expect(await screen.findByText(/untick Arrests and Citations/)).toBeInTheDocument();
+});
+
+it('counts every choice of kinds anew after Refresh, so two of them are never of different moments', async () => {
+  const user = userEvent.setup();
+  mount();
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  const arrests = screen.getByRole('checkbox', { name: 'Arrests' });
+  await user.click(arrests);
+  await vi.waitFor(() => expect(hotAsked).toBe(2));
+  // A choice counted already is not asked again.
+  await user.click(arrests);
+  await user.click(arrests);
+  expect(hotAsked).toBe(2);
+  await user.click(screen.getAllByRole('button', { name: 'Refresh' }).at(-1) as HTMLElement);
+  await vi.waitFor(() => expect(hotAsked).toBe(3));
+  await user.click(arrests);
+  await vi.waitFor(() => expect(hotAsked).toBe(4));
+  expect(hotFlags.at(-1)).toEqual([false, false]);
+});
+
+it('keeps the height under the heat map box when the activity map is refused', async () => {
+  mapFails = true;
+  mount();
+  const refused = await screen.findByText(/Could not load the activity map/);
+  expect(refused.closest(`.${styles.activity}`)).not.toBeNull();
 });
 
 it("says a square's records cannot be listed where the days hold more than the map lists", async () => {

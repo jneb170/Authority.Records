@@ -115,7 +115,9 @@ test('the analytics page shows its figures with their reports, and the records o
 
   // A hot spot says how many incidents it held, and choosing it lists them with their links. Without the demo's year of
   // history one square just reaches the minimum, and another test's visitor may take a report out of it: then the page says so.
-  // The box pressed stays under the pointer: the page neither goes to its top nor moves as the squares come.
+  // The box pressed stays under the pointer: the page neither goes to its top nor moves as the squares come. The charts
+  // above it are waited for first: the test's browser does not hold its place when something above grows.
+  await expect(page.getByRole('region', { name: 'The last 12 months' })).not.toHaveAttribute('aria-busy');
   const heat = page.locator('label', { hasText: 'Heat map (hot spots)' });
   await heat.evaluate((label) => label.scrollIntoView({ block: 'center' }));
   const topOf = async (label: Locator) => (await label.boundingBox())?.y ?? Number.NaN;
