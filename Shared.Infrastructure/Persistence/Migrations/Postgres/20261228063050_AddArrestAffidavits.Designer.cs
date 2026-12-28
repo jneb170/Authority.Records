@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261228050836_AddArrestAffidavits")]
+    [Migration("20261228063050_AddArrestAffidavits")]
     partial class AddArrestAffidavits
     {
         /// <inheritdoc />
@@ -4426,8 +4426,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<string>("ChargeLineIds")
                         .IsRequired()
-                        .HasMaxLength(4000)
-                        .HasColumnType("character varying(4000)");
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("CorrectedAtUtc")
                         .HasColumnType("timestamp with time zone");

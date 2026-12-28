@@ -267,8 +267,9 @@ public sealed class ArrestAffidavit : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException(CodePrefix + "oath-title.length", $"The title must not exceed {MaxTitleLength} characters.");
         if (county is not null)
             throw new DomainException(CodePrefix + "oath.county", "A county is recorded for a declaration only.");
-        var sameUser = typed.OathGiverUserId is { } giver && affiantUserId == giver;
-        if (sameUser || SameName(name, affiantName))
+        // By who they are where both are the agency's people: two officers can have one name.
+        var isAffiant = typed.OathGiverUserId is { } giver && affiantUserId is { } affiant ? giver == affiant : SameName(name, affiantName);
+        if (isAffiant)
             throw new DomainException(CodePrefix + "oath-giver.affiant", "The affiant can't give their own oath. Enter the person it was sworn before.");
         return new AffidavitMarking(swornAt, typed.OathGiverUserId, name, title, null);
     }

@@ -15,8 +15,8 @@ internal sealed class ArrestAffidavitConfiguration : IEntityTypeConfiguration<Ar
     {
         builder.ToTable("ArrestAffidavits");
         builder.HasKey(x => x.Id);
-        // 36 characters and a comma for each charge line: room for more lines than an arrest has.
-        builder.Property(x => x.ChargeLineIds).HasMaxLength(4000).IsRequired();
+        // An id for each charge line, however many the arrest has: the request bounds what is sent, not the column.
+        builder.Property(x => x.ChargeLineIds).IsRequired();
         builder.Property(x => x.Form).HasMaxLength(AffidavitForms.MaxLength);
         builder.Property(x => x.SignedHow).HasMaxLength(AffidavitSignings.MaxLength);
         builder.Property(x => x.SwornForm).HasMaxLength(AffidavitForms.MaxLength);

@@ -199,7 +199,8 @@ the report.
 
 **Once sworn the text locks.** `IncidentNarrativeGuard.EnsureCanChangeAsync` refuses the lock, an edit, a delete and a restore of the
 statement of a sworn affidavit (`arrest.affidavit.sworn`), for everybody, and the restore of a replacement where another was written since.
-The marking writes the statement's row too, so an edit that saves at the same moment conflicts instead of changing what was sworn. `EnsureMayWriteArrestAsync` is the check the affidavit's own
+The marking writes the statement's row too, so an edit that saves at the same moment conflicts instead of changing what was sworn, and a print
+writes the affidavit's, so none is kept beside the signed one. What is printed and compared is the stored statement, not its copy for reading. `EnsureMayWriteArrestAsync` is the check the affidavit's own
 requests make: `arrest.write` at a scope that covers the arrest, which is not closed, archived, void or deleted.
 
 **The setting.** `AffidavitForm` (`SettingsCatalog`, Arrests): `Oath` (default) or `Declaration`, offered only where the state has a
@@ -232,16 +233,19 @@ the arrest, which is not closed, archived, void or deleted (`AffidavitAccess.Wri
 - `StartArrestAffidavitCommand`: the narrative (titled with the state's title and the number), its link and the row in one save, every
   charge of the arrest ticked. Refused on a juvenile's arrest (`arrest.affidavit.juvenile`), as printing and marking are: a birth date can
   be entered after one was started. It and the print count toward the demo visitor's limit. With `ReplacesAffidavitId` it starts from
-  the sworn one's statement and choices; one affidavit replaces a sworn one at a time (`arrest.affidavit.replaces.already`).
+  the sworn one's statement and choices; one affidavit replaces a sworn one at a time (`arrest.affidavit.replaces.already`). Of two started at
+  the same moment the second is a conflict to read again.
 - `SaveArrestAffidavitChoicesCommand`: the charge lines (each the arrest's), whether the writer is the affiant in place of the
   arresting officer, and the form where the agency's setting lets the writer choose. An arresting officer who writes it is its affiant as
-  the arresting officer, not as "the writer", so naming another arresting officer changes the affiant.
+  the arresting officer, not as "the writer", so naming another arresting officer changes the affiant. A ticked charge that was taken off the
+  arrest since is not read back, and the list of what is missing tells of it until the choices are saved again.
 - `PrintArrestAffidavitCommand` (also `records.print`, `arrest.read`, `name.read`, `charge.read`, and `incident.read` and
   `location.read` where the arrest has an incident or a place: printed whole or refused). Where the primary incident is one the caller may
-  not open it is refused without naming the incident, never printed as if the arrest had none.
+  not open it is refused without naming the incident, never printed as if the arrest had none. One that was deleted counts as none for everybody.
 - `MarkArrestAffidavitSwornCommand`, `CorrectArrestAffidavitMarkingCommand`: the marking and its correction.
 - `GetArrestAffidavitFileQuery` (`records.print` and what printing needs, the incident it was printed for included, audited as `Export`): the
-  kept PDF, byte for byte. `CanOpenPrints` in the read says whether the screen offers it.
+  kept PDF, byte for byte. `CanOpen` of each print in the read says whether the screen offers it. An incident deleted since closes no print to
+  whoever could open it before (`GetArrestAffidavitsHandler.OpenIncidentsAsync`).
 
 **The filled parts and the print** (`AffidavitDocumentBuilder`). Read through the queries the arrest's print uses, as recorded: the person
 as at the arrest (name, date of birth, sex, race, height, weight), the ticked charges (offense, statute, level, counts, offense date
@@ -260,7 +264,11 @@ affiant it is marked DRAFT and keeps no file. Any other print keeps its file (`A
 **Protected names.** The statement and the filled parts go through `PseudonymsAsync` for the arrest's incidents. An arrested person who
 is a protected victim of one is refused (`arrest.affidavit.protected-accused`), on the print, the marking and the read
 (`CannotPrint`), after every check of access, in words that name no victim to a caller who may not know of one; the audit log leaves these
-refusals out as it does the arrest's own (`AuditLogNameRows`). A place leaves out, for every printer, the name it has for anybody protected on another report
+refusals out, whatever kind of row they are, as it does the arrest's own (`AuditLogNameRows`). A pseudonym is shown only to who may open its
+incident (D26), so a print could read by who makes it. Where a protection of an incident that is closed to the caller bears on the words, or the
+writer typed a pseudonym that is recorded there, they print and mark nothing, as with a place they may not read; where none does, neither the words nor the note depend on
+it (`AffidavitDocumentBuilder.Protections`). The note about pseudonyms stands only on a print that has one. A victim of a deleted incident is
+"Name withheld" for everybody. A place leaves out, for every printer, the name it has for anybody protected on another report
 (`ScreenPseudonyms.ForFilingAsync`), so the kept file reads the same whoever opens it. A kept file is compared with a print of today by its
 statement and its places, never with the statement as it stands, which can have been put right since. Where either differs, it is opened only
 by a reader who sees the true names on the arrest's incidents and on the one it was printed for, and where a place differs, only by one from
@@ -275,7 +283,8 @@ fingerprint (`arrest.affidavit.changed`); then the files of the other prints are
 arrest's print names each affidavit with its state under Narratives (`AffidavitLines`); `ArrestReviewSupport.EnsureNoNarrativeBeingEditedAsync`
 does not count an affidavit's lock; the custody record's line and its read (`ArrestCustodyDto.SwornAffidavit`) say "Sworn" or "Declared" with
 the time and the number where one is signed, else what the box says. A filing packet lists the statement among the arrest's narratives
-under its title, with "Not sworn", "Sworn" or "Declared" where another narrative has its kind (`AffidavitLines.StatesAsync`).
+under its title, with "Not sworn", "Sworn" or "Declared" where another narrative has its kind (`AffidavitLines.StatesAsync`). The state is part of
+what was sent, so one sworn to after a disclosure waits for the next one, as a narrative given another kind does.
 `RecordOutputs.ProbableCauseAffidavit` is a print type ("Arrest affidavit").
 
 **History.** `ArrestAffidavitSwornDomainEvent` and `ArrestAffidavitMarkingCorrectedDomainEvent` give the arrest's history "AffidavitSworn"
@@ -331,7 +340,8 @@ None of these was put to the owner.
 6. A new affidavit starts with every charge of the arrest ticked; a replacement starts from the sworn one's statement and choices.
 7. The print's handling line is "For the court." in place of the agency's internal-copy marking.
 8. A sworn affidavit is never printed again: the print that was signed is opened. Printing or marking needs every permission a part needs,
-   `incident.read` and `location.read` among them where the arrest has an incident or a place.
+   `incident.read` and `location.read` among them where the arrest has an incident or a place. One that says something of a victim protected on
+   another incident of the arrest is printed and marked only by who may open that incident.
 9. Who gave the oath is typed on the screen (the server also takes one of the agency's people by id).
 10. The history says that an affidavit was marked or its marking corrected, and which parts; the name and the reason stay on the affidavit.
 11. A kept print whose statement or places read otherwise than today's is opened only by a user who may see the protected names it can hold.
@@ -345,4 +355,4 @@ None of these was put to the owner.
 19. The demo's affidavit is on the robbery's arrest, sworn before the sergeant in the minute the demo's data was made.
 20. What the marking first said is kept beside the correction, on the affidavit alone.
 21. Marking is not refused while somebody else edits the statement: the paper is signed already, so the editor's save is refused, with why.
-22. The filing packet sends a draft's statement as it sends every narrative of the arrest, marked "Not sworn".
+22. The filing packet sends a draft's statement as it sends every narrative of the arrest, marked "Not sworn", and again once it is sworn to.

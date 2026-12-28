@@ -783,6 +783,9 @@
       },
       "AffidavitPrintDto": {
         "properties": {
+          "canOpen": {
+            "type": "boolean"
+          },
           "fileId": {
             "format": "uuid",
             "type": "string"
@@ -812,7 +815,8 @@
           "printedAt",
           "printedBy",
           "form",
-          "isCurrent"
+          "isCurrent",
+          "canOpen"
         ],
         "type": "object"
       },
@@ -2640,9 +2644,6 @@
               "string"
             ]
           },
-          "canOpenPrints": {
-            "type": "boolean"
-          },
           "canWrite": {
             "type": "boolean"
           },
@@ -2688,7 +2689,6 @@
           "agencyForm",
           "oathGiverTitles",
           "oathNote",
-          "canOpenPrints",
           "chargeLines",
           "arrestingOfficer",
           "timeZoneId",

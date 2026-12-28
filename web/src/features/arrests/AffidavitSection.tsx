@@ -382,6 +382,7 @@ function DraftAffidavit({
   // Null where this reader may not print it, or some part of it.
   const mayPrint = affidavit.missing !== null;
   const toSign = affidavit.prints.filter((p) => p.isCurrent === true);
+  const toOpen = affidavit.prints.filter((p) => p.canOpen);
   const outdated = mayPrint && affidavit.prints.length > 0 && toSign.length === 0;
   const ticked = new Set(choices.chargeLineIds);
   const remove = async () => {
@@ -535,9 +536,9 @@ function DraftAffidavit({
           )}
         </div>
       )}
-      {affidavit.prints.length > 0 && data.canOpenPrints && (
+      {toOpen.length > 0 && (
         <ul className={styles.prints} aria-label="Prints">
-          {affidavit.prints.map((print) => (
+          {toOpen.map((print) => (
             <li key={print.fileId}>
               <span>
                 Print <span className={cards.mono}>{print.outputNumber}</span>,{' '}
@@ -617,14 +618,15 @@ function SwornAffidavit({
   const [correcting, setCorrecting] = useState(false);
   const { sworn } = affidavit;
   if (!sworn) return null;
+  const signed = affidavit.prints.find((p) => p.fileId === sworn.signedFileId);
   const time = (at: { at: string; zone: string }) => formatWallClock(at.at, at.zone, settings.timeDisplayFormat);
   const alleged = data.chargeLines.filter((l) => affidavit.chargeLineIds.includes(l.lineId));
   return (
     <article aria-labelledby={`affidavit-${affidavit.id}`} className={styles.affidavit}>
       <Title affidavit={affidavit}>
         {/* The PDF as it was printed: the signatures are on the paper alone. */}
-        {data.canOpenPrints && sworn.signedFileId && (
-          <OpenPrint arrestId={arrestId} fileId={sworn.signedFileId} label="Open the print that was signed" />
+        {signed?.canOpen && (
+          <OpenPrint arrestId={arrestId} fileId={signed.fileId} label="Open the print that was signed" />
         )}
       </Title>
       <dl className={cards.facts}>

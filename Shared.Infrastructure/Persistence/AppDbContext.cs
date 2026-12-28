@@ -496,7 +496,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>
     /// True for two saves of one arrest's numbers at once (post-MVP item 5, D4): the second's first set of numbers, or a suffix the
     /// first has just taken, or a suffix for a charge line another save has just taken off the arrest; and for two first saves of its
-    /// custody record. EF writes these rows before the
+    /// custody record, or two affidavits started with one number. EF writes these rows before the
     /// arrest's own update, so the second shows as this collision rather than the arrest's stale row version. A conflict to read again,
     /// as <see cref="IsCustodySequenceRace"/> is; by the table alone, as <see cref="IsDispositionRace"/> is.
     /// </summary>
@@ -509,7 +509,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _ => false,
     };
 
-    private static readonly string[] ArrestTrackingTables = ["ArrestTrackings", "ArrestChargeSuffixes", "ArrestCustodies"];
+    private static readonly string[] ArrestTrackingTables = ["ArrestTrackings", "ArrestChargeSuffixes", "ArrestCustodies", "ArrestAffidavits"];
 
     /// <summary>
     /// True for two first saves of one incident's family violence section at once (post-MVP item 7): EF writes the row before the incident's
@@ -1022,7 +1022,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsArrestTrackingRace(ex))
         {
-            throw new DbUpdateConcurrencyException("Someone else changed this arrest's numbers, charges or custody record at the same moment. Read them again and retry.", ex);
+            throw new DbUpdateConcurrencyException("Someone else changed this arrest's numbers, charges, custody record or affidavits at the same moment. Read them again and retry.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsFamilyViolenceRace(ex))
         {

@@ -180,11 +180,6 @@ internal static class AuditLogNameRows
     private const string RefusedToTakeAnArrestOff = "\"" + ArrestPseudonyms.HeldCode + "\"";
 
     /// <inheritdoc cref="RefusedToTakeAnArrestOff"/>
-    private const string RefusedToPrintAnAffidavit = "\"" + AffidavitDocumentBuilder.ProtectedAccusedCode + "\"";
-
-    /// <summary>A kept print of an affidavit was refused for a name or an address protected since (<see cref="GetArrestAffidavitFileHandler.PseudonymCode"/>).</summary>
-    private const string RefusedToOpenAnAffidavit = "\"" + GetArrestAffidavitFileHandler.PseudonymCode + "\"";
-
     private const string RefusedToTakeACustodyRecordOff = "\"" + JuvenileCustody.LinkHeldCode + "\"";
 
     /// <inheritdoc cref="RefusedToTakeAnArrestOff"/>
@@ -198,6 +193,15 @@ internal static class AuditLogNameRows
 
     /// <summary>As <see cref="RefusedToChangeAWarrant"/>, of a protection order.</summary>
     private const string RefusedToChangeAnOrder = "\"" + ProtectionOrderPseudonyms.HeldCode + "\"";
+
+    /// <summary>
+    /// How it says that an arrest's affidavit is not printed or marked because the arrested person is a protected victim (<see cref="AffidavitDocumentBuilder"/>). A
+    /// print's row is of its own category, not a command's.
+    /// </summary>
+    private const string RefusedToPrintAnAffidavit = "\"" + AffidavitDocumentBuilder.ProtectedAccusedCode + "\"";
+
+    /// <summary>How it says that a kept print of an affidavit, an export, was not opened for a name or an address protected since (<see cref="GetArrestAffidavitFileHandler"/>).</summary>
+    private const string RefusedToOpenAnAffidavit = "\"" + GetArrestAffidavitFileHandler.PseudonymCode + "\"";
 
     /// <summary>What whoever lost a lock is told, whose row names no record but the pseudonym behind which it showed a name.</summary>
     private const string TakeoverNotice = nameof(GetLockTakeoverNoticeQuery);
@@ -274,8 +278,8 @@ internal static class AuditLogNameRows
         return query.Where(x => !(x.Category == AuditCategories.Command && x.Outcome == AuditOutcomes.Rejected
                 && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames) || x.Payload.Contains(RefusedForAHiddenCustodyName)
                     || x.Payload.Contains(RefusedToTakeAnArrestOff) || x.Payload.Contains(RefusedToTakeACustodyRecordOff) || x.Payload.Contains(RefusedToTakeACitationOff)
-                    || x.Payload.Contains(RefusedToChangeAWarrant) || x.Payload.Contains(RefusedToChangeAnOrder)
-                    || x.Payload.Contains(RefusedToPrintAnAffidavit) || x.Payload.Contains(RefusedToOpenAnAffidavit)))
+                    || x.Payload.Contains(RefusedToChangeAWarrant) || x.Payload.Contains(RefusedToChangeAnOrder)))
+            && !(x.Outcome == AuditOutcomes.Rejected && (x.Payload.Contains(RefusedToPrintAnAffidavit) || x.Payload.Contains(RefusedToOpenAnAffidavit)))
             && !(x.EventType == TakeoverNotice && x.Outcome == AuditOutcomes.Succeeded)
             && !(
             (clearances.Contains(x.EventType)

@@ -22,7 +22,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     NarrativeId = table.Column<Guid>(type: "uuid", nullable: false),
                     Number = table.Column<int>(type: "integer", nullable: false),
                     ReplacesAffidavitId = table.Column<Guid>(type: "uuid", nullable: true),
-                    ChargeLineIds = table.Column<string>(type: "character varying(4000)", maxLength: 4000, nullable: false),
+                    ChargeLineIds = table.Column<string>(type: "text", nullable: false),
                     AffiantUserId = table.Column<Guid>(type: "uuid", nullable: true),
                     Form = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                     SignedHow = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),

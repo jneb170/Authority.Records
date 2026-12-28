@@ -127,6 +127,7 @@ const print = (over: Partial<ArrestAffidavit['prints'][number]> = {}) => ({
   printedBy: 'Rosa Morales',
   form: 'Oath',
   isCurrent: true,
+  canOpen: true,
   ...over,
 });
 const narrative = (over: Partial<Narrative> = {}) =>
@@ -199,7 +200,6 @@ const read = (affidavits: ArrestAffidavit[], over: Partial<ArrestAffidavits> = {
   agencyForm: 'Oath',
   oathGiverTitles: ['Magistrate', 'Judge', 'Peace Officer'],
   oathNote: 'A peace officer may give it only while on duty.',
-  canOpenPrints: true,
   chargeLines: [
     { lineId: 'l1', offense: 'Theft', statute: 'PC 31.03(e)(4)', level: 'State jail felony' },
     { lineId: 'l2', offense: 'Evading arrest', statute: 'PC 38.04', level: 'Class A' },
@@ -391,6 +391,13 @@ describe('one that is not sworn', () => {
     expect(screen.queryByRole('button', { name: 'Mark as sworn' })).toBeNull();
   });
 
+  it('lists only the prints that the reader may open', async () => {
+    const prints = [print({ fileId: 'f2', outputNumber: 'P-26-000013' }), print({ isCurrent: false, canOpen: false })];
+    show(read([draft({ statement: narrative(), prints })]));
+    expect(await button('Open print P-26-000013')).toBeInTheDocument();
+    expect(screen.queryByText(/P-26-000012/)).toBeNull();
+  });
+
   it('prints a draft where it has no statement, and says it is not one to sign', async () => {
     show(read([draft({ printsAsDraft: true, missing: ['The statement: nothing is written yet.'] })]));
     await userEvent.click(await button('Print a draft'));
@@ -497,7 +504,7 @@ describe('a sworn one', () => {
   });
 
   it('offers no print to a reader who may not open one, and says when the signed one is no longer kept', async () => {
-    const { unmount } = show(read([sworn()], { canOpenPrints: false }));
+    const { unmount } = show(read([sworn({ prints: [print({ canOpen: false })] })]));
     expect(await screen.findByText('Ana Whitfield, Magistrate')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Open/ })).toBeNull();
     expect(screen.queryByText(/no longer kept/)).toBeNull();

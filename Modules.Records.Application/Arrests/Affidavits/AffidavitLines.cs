@@ -13,12 +13,17 @@ internal static class AffidavitLines
     /// <summary>"Sworn" for an oath; a declaration under penalty of perjury is signed unsworn, so it is "declared".</summary>
     public static string SwornWord(string? form) => form == AffidavitForms.Declaration ? "declared" : "sworn";
 
+    private const string NotSworn = "Not sworn", Sworn = "Sworn", Declared = "Declared";
+
+    /// <summary>Everything that <see cref="StatesAsync"/> says of one.</summary>
+    internal static readonly IReadOnlyList<string> States = [NotSworn, Sworn, Declared];
+
     /// <summary>What stands before the statement of each of <paramref name="narrativeIds"/> that is an affidavit's, where narratives are sent to a prosecutor: their title does not say whether it was sworn.</summary>
     internal static async Task<IReadOnlyDictionary<Guid, string>> StatesAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> narrativeIds, CancellationToken cancellationToken) =>
         (await db.ArrestAffidavits.AsNoTracking().Where(a => narrativeIds.Contains(a.NarrativeId))
             .Select(a => new { a.NarrativeId, a.SignedHow, a.SwornForm }).ToListAsync(cancellationToken))
-        .ToDictionary(a => a.NarrativeId, a => a.SignedHow is null ? "Not sworn" : a.SwornForm == AffidavitForms.Declaration ? "Declared" : "Sworn");
+        .ToDictionary(a => a.NarrativeId, a => a.SignedHow is null ? NotSworn : a.SwornForm == AffidavitForms.Declaration ? Declared : Sworn);
 
     /// <summary>One line for each affidavit whose statement is not deleted, e.g. "Probable cause affidavit 1: sworn 12/27/2026 14:05.".</summary>
     /// <param name="title">What the state's law calls the document.</param>

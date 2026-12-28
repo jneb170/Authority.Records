@@ -123,6 +123,19 @@ public class ArrestAffidavitTests
             CodeOf(() => affidavit.MarkSworn(Print(affidavit), AffidavitSignings.Paper, Oath(name: "R. Morales", userId: Affiant), Marker, Now)));
     }
 
+    /// <summary>Two officers of one agency can have one name; a name typed by hand cannot say which of them it is.</summary>
+    [Fact]
+    public void AnotherOfficerOfTheSameName_GivesTheOath_WhereBothAreKnown()
+    {
+        var affidavit = New();
+        Assert.Equal("arrest.affidavit.oath-giver.affiant",
+            CodeOf(() => affidavit.MarkSworn(Print(affidavit), AffidavitSignings.Paper, Oath(name: "Rosa Morales"), Marker, Now)));
+
+        affidavit.MarkSworn(Print(affidavit), AffidavitSignings.Paper, Oath(name: "Rosa Morales", userId: Guid.NewGuid()), Marker, Now);
+
+        Assert.True(affidavit.IsSworn);
+    }
+
     [Fact]
     public void ADeclaration_AsksForTheCounty_AndNobodyElse()
     {

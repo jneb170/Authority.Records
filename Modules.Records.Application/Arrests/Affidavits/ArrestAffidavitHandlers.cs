@@ -116,7 +116,7 @@ public sealed class GetArrestAffidavitsHandler(
         var rows = (await db.ArrestAffidavits.AsNoTracking().Where(a => a.ArrestId == arrest.Id).OrderBy(a => a.Number).ToListAsync(cancellationToken))
             .Where(a => statements.ContainsKey(a.NarrativeId)).ToList();
         var files = rows.Count == 0 ? [] : await db.ArrestAffidavitFiles.AsNoTracking().Where(f => f.ArrestId == arrest.Id)
-            .Select(f => new { f.Id, f.AffidavitId, f.OutputNumber, f.Fingerprint, f.Form, f.CreatedAtUtc, f.PrintedByUserId })
+            .Select(f => new { f.Id, f.AffidavitId, f.OutputNumber, f.Fingerprint, f.Form, f.CreatedAtUtc, f.PrintedByUserId, f.IncidentId })
             .ToListAsync(cancellationToken);
 
         var mayPrint = AffidavitDocumentBuilder.MayPrint(currentUser);
@@ -135,6 +135,15 @@ public sealed class GetArrestAffidavitsHandler(
         static string? Named(string? name, string? badge) =>
             string.IsNullOrWhiteSpace(name) ? null : string.IsNullOrWhiteSpace(badge) ? name.Trim() : $"{name.Trim()}, badge {badge.Trim()}";
 
+        // What GetArrestAffidavitFileQuery asks before it opens a print, but for a name protected on a report that the reader may not open, or since it was made.
+        var open = await OpenIncidentsAsync(db, currentUser, [.. files.Select(f => f.IncidentId).Append(arrest.PrimaryIncidentId).OfType<Guid>()], cancellationToken);
+        var opensPrints = mayPrint && (arrest.LocationId is null && arrest.PrimaryIncidentId is null || currentUser.HasPermission(Permissions.LocationRead))
+            && (arrest.PrimaryIncidentId is not { } primary || open.Contains(primary)
+                // A deleted one is none to the print of today.
+                || await db.Incidents.AsNoTracking().ReadToDecide(db.Access).AnyAsync(i => i.Id == primary && i.IsDeleted, cancellationToken));
+
+        // A charge line that was taken off the arrest is ticked nowhere, so the next save is sent without it.
+        var ofArrest = await db.ArrestChargeLinks.AsNoTracking().Where(l => l.ArrestId == arrest.Id).Select(l => l.Id).ToHashSetAsync(cancellationToken);
         var juvenile = await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken);
         var writerChooses = AffidavitFormChoice.WriterMayChoose(setting);
         var affidavits = new List<ArrestAffidavitDto>();
@@ -158,7 +167,7 @@ public sealed class GetArrestAffidavitsHandler(
                 rows.FirstOrDefault(r => r.Id == a.ReplacesAffidavitId)?.Number,
                 replacement?.Number,
                 statements[a.NarrativeId],
-                a.ChargeLines,
+                a.IsSworn ? a.ChargeLines : [.. a.ChargeLines.Where(ofArrest.Contains)],
                 AffiantIsWriter: a.AffiantUserId is not null && (!a.IsSworn || a.AffiantUserId != arresting?.UserId),
                 a.AffiantUserId,
                 a.IsSworn ? Named(a.AffiantName, a.AffiantBadge)
@@ -171,7 +180,8 @@ public sealed class GetArrestAffidavitsHandler(
                 cannotPrint,
                 PrintsAsDraft: document?.IsDraft ?? false,
                 [.. kept.Select(f => new AffidavitPrintDto(f.Id, f.OutputNumber, Time(f.CreatedAtUtc), Person(f.PrintedByUserId), f.Form,
-                    a.IsSworn ? true : document is null ? null : !document.IsDraft && document.Fingerprints.Whole == f.Fingerprint && document.Form == f.Form))],
+                    a.IsSworn ? true : document is null ? null : !document.IsDraft && document.Fingerprints.Whole == f.Fingerprint && document.Form == f.Form,
+                    CanOpen: opensPrints && (f.IncidentId is not { } printedFor || open.Contains(printedFor))))],
                 !a.IsSworn ? null : new AffidavitSwornDto(
                     a.SignedHow!, Time(a.SwornAtUtc!.Value), a.OathGiverName, a.OathGiverTitle, a.DeclarationCounty,
                     files.Any(f => f.Id == a.SignedFileId) ? a.SignedFileId : null,
@@ -191,21 +201,29 @@ public sealed class GetArrestAffidavitsHandler(
             : [.. (await sender.Send(new GetChargesByArrestQuery(arrest.Id), cancellationToken)).Where(c => c.ArrestLine is not null)
                 .Select(c => new AffidavitChargeLineDto(c.ArrestLine!.LineId, c.OffenseName, c.StatuteLabel, c.LevelLabel))];
 
-        // What GetArrestAffidavitFileQuery asks before it opens one, but for a pseudonym recorded since.
-        var canOpen = mayPrint && (arrest.LocationId is null && arrest.PrimaryIncidentId is null || currentUser.HasPermission(Permissions.LocationRead))
-            && (arrest.PrimaryIncidentId is not { } incident || await IsIncidentOpenAsync(db, currentUser, incident, cancellationToken));
-
         return new ArrestAffidavitsDto(
             rules.Title, canWrite, juvenile ? rules.JuvenileNote : null, writerChooses,
-            AffidavitFormChoice.For(setting, null), rules.OathGiverTitles, rules.OathNote, canOpen, lines,
+            AffidavitFormChoice.For(setting, null), rules.OathGiverTitles, rules.OathNote, lines,
             Named(arresting?.Name, arresting?.BadgeNumber), AgencyTimeZone.IanaId(zone), affidavits);
     }
 
-    /// <summary>Whether the caller may read incidents, and this one.</summary>
-    internal static async Task<bool> IsIncidentOpenAsync(
-        IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken) =>
-        user.HasPermission(Permissions.IncidentRead)
-        && await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == incidentId, cancellationToken);
+    /// <summary>
+    /// Those of <paramref name="incidentIds"/>, each one that a kept print was made for, that the caller may read. One deleted since is asked about as
+    /// though it were not: who may open what was signed does not change with it, and nobody could open a sworn affidavit otherwise.
+    /// </summary>
+    internal static async Task<IReadOnlySet<Guid>> OpenIncidentsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        if (incidentIds.Count == 0 || !user.HasPermission(Permissions.IncidentRead) || !access.CanReadIncidents || access.AgencyId == Guid.Empty)
+            return new HashSet<Guid>();
+        // As WhereVisibleTo, but for the deletion.
+        return await db.Incidents.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(i => i.AgencyId == access.AgencyId && incidentIds.Contains(i.Id))
+            .WhereRestrictionsAllow(access, i => i.Id, i => i.OwningUnitId)
+            .WhereInReadScope(access, RestrictableRecordTypes.Incident, i => i.Id, i => i.OwningUnitId)
+            .Select(i => i.Id).ToHashSetAsync(cancellationToken);
+    }
 }
 
 public sealed class StartArrestAffidavitHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
@@ -331,6 +349,8 @@ public sealed class PrintArrestAffidavitHandler(
             file = ArrestAffidavitFile.For(affidavit, output.Id, reservation.DisplayNumber, content, document.Fingerprints, document.Form, document.IncidentId,
                 document.AffiantUserId, document.AffiantName!, document.AffiantBadge, reservation.UserId, reservation.AtUtc);
             db.ArrestAffidavitFiles.Add(file);
+            // Marking another print as the signed one removes the rest, and one that saves in between would leave this file beside it.
+            db.TouchConcurrencyToken(affidavit);
         }
         await db.SaveChangesAsync(cancellationToken);
         return new AffidavitFileDto(arrest.Id, affidavit.Id, file?.Id, report.FileName, content, reservation.DisplayNumber, file?.Sha256, document.IsDraft);
@@ -424,7 +444,8 @@ public sealed class GetArrestAffidavitFileHandler(
 
         // It holds what a print holds, so it is opened by whoever could print it: the build refuses for a part of today's, and the incident it
         // was printed for is asked about by itself, since the arrest can have another one now.
-        if (file.IncidentId is { } printedFor && !await GetArrestAffidavitsHandler.IsIncidentOpenAsync(db, currentUser, printedFor, cancellationToken))
+        if (file.IncidentId is { } printedFor
+            && !(await GetArrestAffidavitsHandler.OpenIncidentsAsync(db, currentUser, [printedFor], cancellationToken)).Contains(printedFor))
             throw new UnauthorizedAccessException(AffidavitDocumentBuilder.NotOpenMessage);
 
         // A print of today reads the same for everybody; this file reads as it did on its day, which can be before a victim had a pseudonym, or

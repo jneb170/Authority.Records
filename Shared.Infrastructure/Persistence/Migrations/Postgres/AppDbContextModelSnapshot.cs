@@ -4423,8 +4423,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<string>("ChargeLineIds")
                         .IsRequired()
-                        .HasMaxLength(4000)
-                        .HasColumnType("character varying(4000)");
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("CorrectedAtUtc")
                         .HasColumnType("timestamp with time zone");

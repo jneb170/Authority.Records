@@ -26,7 +26,6 @@ public sealed record GetArrestAffidavitsQuery(Guid ArrestId) : IRequest<ArrestAf
 /// <param name="AgencyForm">One of <see cref="AffidavitForms"/>: what a document prints with when it does not choose.</param>
 /// <param name="OathGiverTitles">The titles offered for who gave the oath; a title can also be typed.</param>
 /// <param name="OathNote">What whoever records an oath is told about who may give it; null where nothing is on file.</param>
-/// <param name="CanOpenPrints">The reader holds what opening a kept print needs.</param>
 /// <param name="ChargeLines">The arrest's charges to tick; empty for a reader who may not read charges.</param>
 /// <param name="ArrestingOfficer">The affiant unless the writer is: the arresting officer the arrest names, or null.</param>
 /// <param name="TimeZoneId">The zone the times are shown in, the arrest's own: a time sworn is typed in it.</param>
@@ -38,7 +37,6 @@ public sealed record ArrestAffidavitsDto(
     string AgencyForm,
     IReadOnlyList<string> OathGiverTitles,
     string? OathNote,
-    bool CanOpenPrints,
     IReadOnlyList<AffidavitChargeLineDto> ChargeLines,
     string? ArrestingOfficer,
     string TimeZoneId,
@@ -78,7 +76,9 @@ public sealed record ArrestAffidavitDto(
     AffidavitSwornDto? Sworn);
 
 /// <param name="IsCurrent">The affidavit still says what this print says, so it can be marked as the one signed; null when not known to this reader.</param>
-public sealed record AffidavitPrintDto(Guid FileId, string OutputNumber, CustodyTimeDto PrintedAt, string PrintedBy, string Form, bool? IsCurrent);
+/// <param name="CanOpen">The reader holds what opening it needs. It is refused all the same where it can hold a name that is hidden from them.</param>
+public sealed record AffidavitPrintDto(
+    Guid FileId, string OutputNumber, CustodyTimeDto PrintedAt, string PrintedBy, string Form, bool? IsCurrent, bool CanOpen);
 
 /// <param name="SignedHow">One of <see cref="AffidavitSignings"/>.</param>
 /// <param name="OathGiverName">Who gave the oath; null for a declaration.</param>

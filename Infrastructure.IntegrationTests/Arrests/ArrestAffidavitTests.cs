@@ -16,6 +16,7 @@ using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
@@ -257,6 +258,41 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
         await Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, lines, AffiantIsWriter: false));
         await SwearAsync(arrestId, id, print.FileId!.Value);
         Assert.Equal("Sworn", (await AffidavitAsync(arrestId, id)).State);
+    }
+
+    /// <summary>The narrative's copy for reading is written after the narrative: marking compares the text that it locks.</summary>
+    [Fact]
+    public async Task What_is_printed_and_marked_is_the_statement_as_it_is_stored_and_not_its_copy_for_reading()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        var print = await PrintAsync(arrestId, id);
+        await WriteAsync(arrestId, id, Facts + " And more.");
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.NarrativeReadModels.Where(n => n.Content == Facts + " And more.").ExecuteUpdateAsync(s => s.SetProperty(n => n.Content, Facts)));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => SwearAsync(arrestId, id, print.FileId!.Value));
+
+        Assert.Equal(MarkArrestAffidavitSwornHandler.ChangedCode, refused.Code);
+        Assert.Contains("And more.", TextOf(await PrintAsync(arrestId, id)));
+    }
+
+    /// <summary>The charge is told of until the writer saves the ticks again, which the charge does not stop.</summary>
+    [Fact]
+    public async Task A_ticked_charge_that_is_taken_off_the_arrest_is_told_of_and_keeps_no_choice_from_being_saved()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        var line = Assert.Single((await AffidavitAsync(arrestId, id)).ChargeLineIds);
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.ArrestChargeLinks.Where(l => l.Id == line).ExecuteDeleteAsync());
+
+        var read = await AffidavitAsync(arrestId, id);
+
+        Assert.Empty(read.ChargeLineIds);
+        Assert.Contains(read.Missing!, m => m.StartsWith("A charge that was ticked is no longer on the arrest", StringComparison.Ordinal));
+        await Send(new SaveArrestAffidavitChoicesCommand(arrestId, id, read.ChargeLineIds, AffiantIsWriter: false));
+        Assert.DoesNotContain((await AffidavitAsync(arrestId, id)).Missing!, m => m.StartsWith("A charge that was ticked", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -558,7 +594,103 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
         var other = await WrittenAsync(alone);
         ActWith(Everything.Except([Permissions.IncidentRead]).ToHashSet());
         Assert.NotNull((await PrintAsync(alone, other)).FileId);
-        Assert.True((await AffidavitsAsync(alone)).CanOpenPrints);
+        Assert.True(Assert.Single((await AffidavitAsync(alone, other)).Prints).CanOpen);
+    }
+
+    /// <summary>
+    /// A pseudonym is shown only to who may open its incident, so such a print would read by who makes it. It is made by those who may, and the
+    /// affidavit whose words none of it touches reads the same, note and all, for one who may not.
+    /// </summary>
+    [Fact]
+    public async Task A_name_protected_on_another_incident_closed_to_the_printer_stops_only_an_affidavit_that_has_it()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var closed = await LinkedWithVictimAsync(arrestId, "Pseudovictim", "Alma", "A.B.");
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, closed, RestrictionCategories.Sensitive, "Named in a pending inquiry."));
+        var id = await WrittenAsync(arrestId, "Alma Pseudovictim told me the accused struck her.");
+        var named = await PrintAsync(arrestId, id);
+        Assert.Contains("[A.B.] told me", TextOf(named));
+        Assert.Contains(ConfigurationKeys.PseudonymPrintLine, TextOf(named));
+
+        AsOneWhoMayNotOpenIt();
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PrintAsync(arrestId, id));
+        Assert.DoesNotContain("incident", refused.Message, StringComparison.OrdinalIgnoreCase);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, named.FileId!.Value)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SwearAsync(arrestId, id, named.FileId!.Value));
+        Assert.Null((await AffidavitAsync(arrestId, id)).Missing);
+
+        // The writer who typed the pseudonym in place of the name: the note says whose word it is, and only to those who may know.
+        ActAs(UserA, AgencyA);
+        ActWith(Everything);
+        await WriteAsync(arrestId, id, "A.B. told me the accused struck her.");
+        Assert.Contains(ConfigurationKeys.PseudonymPrintLine, TextOf(await PrintAsync(arrestId, id)));
+        AsOneWhoMayNotOpenIt();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PrintAsync(arrestId, id));
+
+        // Nothing of hers in it: the same words for both, no note, and what one printed the other marks.
+        ActAs(UserA, AgencyA);
+        ActWith(Everything);
+        await WriteAsync(arrestId, id, Facts);
+        var print = await PrintAsync(arrestId, id);
+        Assert.DoesNotContain(ConfigurationKeys.PseudonymPrintLine, TextOf(print));
+        AsOneWhoMayNotOpenIt();
+        Assert.Equal(true, (await AffidavitAsync(arrestId, id)).Prints.Single(p => p.FileId == print.FileId).IsCurrent);
+        await SwearAsync(arrestId, id, print.FileId!.Value);
+        Assert.Equal(print.Content, (await Send(new GetArrestAffidavitFileQuery(arrestId, print.FileId.Value))).Content);
+
+        void AsOneWhoMayNotOpenIt()
+        {
+            ActAs(UserB, AgencyA);
+            ActWith(Everything.Except([Permissions.RestrictedSensitive]).ToHashSet());
+        }
+    }
+
+    /// <summary>Who opens a print is asked of the incident it was made for: the arrest can have another one since.</summary>
+    [Fact]
+    public async Task Each_print_says_whether_the_reader_may_open_it_by_the_incident_it_was_made_for()
+    {
+        var arrestId = await ArrestWithOfficerAsync(linked: false);
+        var before = await PrimaryIncidentAsync(arrestId);
+        var id = await WrittenAsync(arrestId);
+        var first = await PrintAsync(arrestId, id);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, before, RestrictionCategories.Sensitive, "Named in a pending inquiry."));
+        await PrimaryIncidentAsync(arrestId);
+        var second = await PrintAsync(arrestId, id);
+
+        ActAs(UserB, AgencyA);
+        ActWith(Everything.Except([Permissions.RestrictedSensitive]).ToHashSet());
+
+        Assert.Equal([(second.FileId!.Value, true), (first.FileId!.Value, false)],
+            (await AffidavitAsync(arrestId, id)).Prints.OrderByDescending(p => p.CanOpen).Select(p => (p.FileId, p.CanOpen)));
+        Assert.Equal(second.Content, (await Send(new GetArrestAffidavitFileQuery(arrestId, second.FileId.Value))).Content);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, first.FileId.Value)));
+    }
+
+    /// <summary>What was sworn to can still be opened after its incident was deleted, by whoever could before; a new print has no incident.</summary>
+    [Fact]
+    public async Task A_deleted_incident_closes_no_print_and_counts_as_none_for_the_next()
+    {
+        var arrestId = await ArrestWithOfficerAsync(linked: false);
+        var incidentId = await PrimaryIncidentAsync(arrestId);
+        await OccurredAsync(incidentId);
+        var sworn = await WrittenAsync(arrestId);
+        var signed = await PrintAsync(arrestId, sworn);
+        await SwearAsync(arrestId, sworn, signed.FileId!.Value);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Named in a pending inquiry."));
+        await using (var db = CreateDb())
+            await db.Incidents.Where(i => i.Id == incidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.IsDeleted, true));
+
+        Assert.True(Assert.Single((await AffidavitAsync(arrestId, sworn)).Prints).CanOpen);
+        Assert.Equal(signed.Content, (await Send(new GetArrestAffidavitFileQuery(arrestId, signed.FileId.Value))).Content);
+        var next = await Send(new StartArrestAffidavitCommand(arrestId, sworn));
+        Assert.Contains("The date and place of the offense: the arrest has no incident on file.", (await AffidavitAsync(arrestId, next)).Missing!);
+        Assert.Contains("Place of offense: Not recorded", TextOf(await PrintAsync(arrestId, next)));
+
+        // Deleting it opened nothing to one it was closed to.
+        ActAs(UserB, AgencyA);
+        ActWith(Everything.Except([Permissions.RestrictedSensitive]).ToHashSet());
+        Assert.False(Assert.Single((await AffidavitAsync(arrestId, sworn)).Prints).CanOpen);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, signed.FileId.Value)));
     }
 
     // ---- What changed since it was started ----
@@ -622,6 +754,34 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
 
         open.MarkContentChanged();
         await Assert.ThrowsAnyAsync<DbUpdateConcurrencyException>(() => editing.SaveChangesAsync());
+    }
+
+    /// <summary>Marking keeps the signed print alone, so one saved in between would stay beside it: a file that nobody signed.</summary>
+    [Fact]
+    public async Task A_print_that_saves_while_another_is_marked_conflicts_with_the_marking()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        await using var marking = CreateDb();
+        var open = await marking.ArrestAffidavits.SingleAsync(a => a.Id == id);
+
+        Assert.NotNull((await PrintAsync(arrestId, id)).FileId);
+
+        Assert.True(open.SetChoices([], UserB, null));
+        await Assert.ThrowsAnyAsync<DbUpdateConcurrencyException>(() => marking.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task Two_affidavits_started_at_the_same_moment_do_not_take_one_number()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        await Send(new StartArrestAffidavitCommand(arrestId));
+        await using var other = CreateDb();
+        var narrative = new Narrative(JurisdictionId, "Probable cause affidavit 1", "");
+        other.Narratives.Add(narrative);
+        other.ArrestAffidavits.Add(new ArrestAffidavit(JurisdictionId, AgencyA, arrestId, narrative.Id, 1, null));
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => other.SaveChangesAsync());
     }
 
     [Fact]
