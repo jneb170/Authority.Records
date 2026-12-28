@@ -383,6 +383,13 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'h2:has-text("Incoming data") ~ ul li', as: 'connection incoming data' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'button[aria-label="Turn on Draft reports from calls"]'], waitFor: '[role="alertdialog"]', as: 'accept automatically question' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")'], waitFor: 'text=Nothing here reaches live records', as: 'connection in test' },
+    // Automatic acceptance's limits and its stop (roadmap 1G.0 PR 23). The limits are the live connection's own; a stop is answered
+    // here (`acceptanceStopped`), because nothing in the demo's data stops one: the connection's page with "Start again", the
+    // question behind it, the banner every page shows whoever may start it again, and the notification on Home.
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'form[aria-label="Limits of automatic acceptance"]', as: 'acceptance limits' },
+    { route: '/app/admin/interfaces', admin: true, acceptanceStopped: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'button:has-text("Start again")', as: 'acceptance stopped' },
+    { route: '/app/admin/interfaces', admin: true, acceptanceStopped: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'button:has-text("Start again")'], waitFor: '[role="alertdialog"]', as: 'start acceptance again question' },
+    { route: '/app/', admin: true, acceptanceStopped: true, waitFor: 'text=Automatic acceptance of incoming data stopped', as: 'home with acceptance stopped' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match fields")'], waitFor: 'h1:has-text("Match fields")', as: 'connection fields' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match codes")'], waitFor: 'h3:has-text("No answer yet")', as: 'connection codes' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'a:has-text("Manage its keys")'], waitFor: 'h2:has-text("Its keys")', as: 'connection keys' },
@@ -794,6 +801,71 @@ async function stopShowingNotices(page) {
   for (const url of NOTICE_ROUTES) await page.unroute(url);
 }
 
+// A live connection whose automatic acceptance stopped (roadmap 1G.0 PR 23), for `acceptanceStopped` entries: the demo's live
+// connection to dispatch as its page, the interfaces alert and the signed-in person's notifications would say it. Each answer is
+// the server's own with the stop added. Nothing is saved.
+const STOP_ROUTES = [/\/api\/v1\/interfaces\/connections\/[0-9a-f-]{36}\/acceptance$/, '**/api/v1/interfaces/alert', /\/api\/v1\/me\/notices(\?|$)/];
+async function showAcceptanceStopped(page) {
+  const stoppedUtc = new Date(Date.now() - 40 * 60 * 1000).toISOString();
+  const live = async (route) => {
+    const list = await (await page.request.get(new URL('/api/v1/interfaces/connections?includeRetired=false', route.request().url()).href)).json();
+    return (Array.isArray(list) ? list : list.items).find((c) => c.status === 'Live' && c.connectorName.includes('Northline'));
+  };
+  await page.route(STOP_ROUTES[0], async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const shown = await response.json();
+    return route.fulfill({
+      response,
+      json: {
+        ...shown, stopped: true, stoppedUtc,
+        stop: {
+          stoppedUtc, reason: 'TooMany', agreementDue: false, agreementReviewDue: null, leftWaiting: 4,
+          resumeReasons: [
+            { key: 'CauseFixed', words: 'what caused it was found and fixed' },
+            { key: 'VolumeWasRight', words: 'that much data was expected, and what was accepted is right' },
+            { key: 'DecisionsChecked', words: 'the latest decisions were read and are right' },
+          ],
+        },
+      },
+    });
+  });
+  await page.route(STOP_ROUTES[1], async (route) => {
+    const response = await route.fetch();
+    const alert = await response.json();
+    const connection = await live(route);
+    return route.fulfill({
+      response,
+      json: {
+        ...alert,
+        problems: [...alert.problems.filter((p) => p.connectionId !== connection.id), {
+          connectionId: connection.id, connectionName: connection.name, held: 0, failed: 0, notProcessed: 0, sinceUtc: stoppedUtc, latestUtc: stoppedUtc,
+          sendProblem: null, notSent: 0, sendLate: 0, sendNeeds: [], acceptanceStopped: true, acceptanceStopReason: 'TooMany',
+        }],
+      },
+    });
+  });
+  await page.route(STOP_ROUTES[2], async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const mine = await response.json();
+    const connection = await live(route);
+    return route.fulfill({
+      response,
+      json: {
+        ...mine, totalCount: mine.totalCount + 1,
+        items: [{
+          id: '00000000-0000-0000-0000-000000000023', kind: 'AcceptanceStopped', recordType: 'InterfaceConnection', recordId: connection.id,
+          recordNumber: 0, identifier: connection.name, byName: null, dueOn: null, happenedAtUtc: stoppedUtc,
+        }, ...mine.items],
+      },
+    });
+  });
+}
+async function stopShowingAcceptanceStopped(page) {
+  for (const url of STOP_ROUTES) await page.unroute(url);
+}
+
 // Records' check after approval, for `recordsCheck` entries: the setting the demo keeps off, the permission the crawl's
 // supervisor does not hold, and the lists and a report's check as the server sends them. Nothing is saved.
 const RECORDS_CHECK_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/settings', /\/api\/v1\/incidents\/records-check(\?|$)/,
@@ -1113,6 +1185,7 @@ async function runAxe(page) {
           }
           if (p.regionAdmin) await actAsRegionAdmin(t.page);
           if (p.notices) await showNotices(t.page);
+          if (p.acceptanceStopped) await showAcceptanceStopped(t.page);
           if (p.recordsCheck) await showRecordsCheck(t.page);
           if (p.affidavitDraft) await showAffidavitDraft(t.page);
           if (p.asksPassword) await askForPassword(t.page);
@@ -1155,6 +1228,7 @@ async function runAxe(page) {
           if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS);
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page);
           if (p.notices) await stopShowingNotices(t.page);
+          if (p.acceptanceStopped) await stopShowingAcceptanceStopped(t.page);
           if (p.recordsCheck) await stopShowingRecordsCheck(t.page);
           if (p.affidavitDraft) await t.page.unroute(AFFIDAVITS);
           if (p.modify) await leaveModify(t);
@@ -1168,6 +1242,7 @@ async function runAxe(page) {
           if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS).catch(() => {});
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page).catch(() => {});
           if (p.notices) await stopShowingNotices(t.page).catch(() => {});
+          if (p.acceptanceStopped) await stopShowingAcceptanceStopped(t.page).catch(() => {});
           if (p.recordsCheck) await stopShowingRecordsCheck(t.page).catch(() => {});
           if (p.affidavitDraft) await t.page.unroute(AFFIDAVITS).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
