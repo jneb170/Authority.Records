@@ -523,6 +523,55 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         await LeftAsync(report, InterfaceNoDraftReason.ReportLocked);
     }
 
+    [Fact]
+    public async Task Once_left_for_the_lock_the_same_proposal_is_looked_at_once_more_and_does_not_wait_again()
+    {
+        var (report, connection) = await ReportedAsync();
+        As(Officer);
+        await Send(new AcquireIncidentLockCommand(report));
+        AsAdmin();
+        await ImportAsync(connection, Second);
+        await LookUntilLeftAsync();
+
+        // Dispatch sends the call again, saying the same of the report: one look, and it waits for the person as before.
+        for (var again = 0; again < 3; again++)
+        {
+            AsAdmin();
+            await ImportAsync(connection, Second with { Seq = $"{3 + again}", Pri = again % 2 == 0 ? "3" : "1" });
+            Assert.NotNull((await StoredSuggestionAsync()).DraftDueUtc);
+            Assert.Equal(1, await LookUntilLeftAsync());
+        }
+
+        // Something new of dispatch's is waited for from the start.
+        AsAdmin();
+        await ImportAsync(connection, Second with { Seq = "9", Received = "12/20/2026 13:40" });
+        Assert.Equal(16, await LookUntilLeftAsync());
+
+        // And once the report is free, the same proposal sent again goes in.
+        As(Officer);
+        await Send(new ReleaseIncidentLockCommand(report));
+        AsAdmin();
+        await ImportAsync(connection, Second with { Seq = "10", Received = "12/20/2026 13:40", Pri = "3" });
+        await MakeDraftsAsync();
+        Assert.Equal(Corrected.AddMinutes(-5), (await ReportAsync(report)).ReportedOnUtc);
+
+        // How many times the engine looked, a minute apart, while the officer goes on editing.
+        async Task<int> LookUntilLeftAsync()
+        {
+            var looks = 0;
+            while ((await StoredSuggestionAsync()).DraftDueUtc is not null)
+            {
+                Assert.True(looks++ < 30, "The engine never stopped looking.");
+                await MakeDraftsAsync();
+                As(Officer);
+                await Send(new AcquireIncidentLockCommand(report));
+                Time.Advance(InterfaceSuggestion.DraftTryWait);
+            }
+            Assert.Equal(InterfaceNoDraftReason.ReportLocked, (await StoredSuggestionAsync()).Reason);
+            return looks;
+        }
+    }
+
     private async Task StatusAsync(InterfaceConnection connection, InterfaceConnectionStatus status)
     {
         await using var db = CreateDb();
@@ -605,6 +654,32 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
 
         await LeftAsync(report, InterfaceNoDraftReason.CallAboutChild);
         Assert.Equal(nameof(InterfaceNoDraftReason.CallAboutChild), (await StoredSuggestionAsync()).LeftReason);
+        // Who sees the suggestion sees its call, and is told why.
+        As(Supervisor);
+        Assert.Equal(InterfaceNoDraftReason.CallAboutChild, Assert.Single((await QueueAsync()).Items).NoDraft);
+    }
+
+    [Fact]
+    public async Task A_report_linked_to_another_call_about_a_child_takes_no_correction_of_its_general_call()
+    {
+        var (report, connection) = await ReportedAsync();
+        // The same event under a second number, of a type about a child: a supervisor says that the report is of that call too.
+        await ImportAsync(connection, new Row("26-0002") { Seq = "1", Nature = "RUNAWAY", Received = "12/20/2026 14:20" });
+        As(Supervisor);
+        await SaveAsync(report, d => d with { CFSNum = "26-0002" });
+        await Send(new LinkCallToReportCommand((await StoredCallAsync("26-0002")).Id, report));
+        await SaveAsync(report, d => d with { CFSNum = "26-0001" });
+        await SystemSendsAsync(connection, Second);
+
+        await MakeDraftsAsync();
+
+        await LeftAsync(report, InterfaceNoDraftReason.CallAboutChild);
+        // Said to who may see that other call; who may not reads the general words, which do not say that there is one.
+        As(Supervisor);
+        Assert.Equal(InterfaceNoDraftReason.CallAboutChild, Assert.Single((await QueueAsync()).Items, i => i.Kind == InterfaceSuggestionKind.ReportChange).NoDraft);
+        As(Investigator);
+        ActWith(RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.RestrictedJuvenile).ToHashSet(StringComparer.Ordinal));
+        Assert.Equal(InterfaceNoDraftReason.NotMade, Assert.Single((await QueueAsync()).Items, i => i.Kind == InterfaceSuggestionKind.ReportChange).NoDraft);
     }
 
     [Fact]
@@ -796,7 +871,6 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
 
         Assert.Equal(minutes + 1, looks);
         await LeftAsync(report, InterfaceNoDraftReason.ReportLocked);
-        Assert.Null((await StoredSuggestionAsync()).LockedSinceUtc);
         Assert.Equal((true, Officer), ((await ReportAsync(report)).IsLocked, (await ReportAsync(report)).LockedByUserId));
     }
 

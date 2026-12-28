@@ -163,7 +163,7 @@ public enum InterfaceNoDraftReason
     /// <summary>For a change, the report carries a restriction (juvenile, sensitive, internal): a person who may see it decides.</summary>
     ReportRestricted,
 
-    /// <summary>For a change, the call is one the agency's codes mark as about a child.</summary>
+    /// <summary>For a change, the call, or another call the report is linked to, is one the agency's codes mark as about a child, or do not answer.</summary>
     CallAboutChild,
 
     /// <summary>For a change, the corrected time is further from the report's than the connection's rule lets through: more often a wrong date than a correction.</summary>
@@ -207,9 +207,9 @@ public sealed record InterfaceProposedValue(string Field, string? Value, string?
 /// <summary>
 /// A suggestion (roadmap 1G.0 PR 5b, D13 to D17; <c>Documents/specs/1G.0-interface-engine.md</c>, "As built: PR 5b"): what a
 /// message proposes for the agency's own records, and nothing else until it is accepted, as a rule by a person as themselves. Made by the inbound
-/// worker in the message's own save; it changes no record. The engine itself answers one for a new report in an agency that has draft
-/// reports made from its calls (<see cref="AcceptAsDraft"/>), and either kind on a connection that accepts by itself
-/// (<see cref="AcceptAsChange"/>), where it can do so cleanly (D17).
+/// worker in the message's own save; it changes no record. On a connection whose rule for its kind is on, the engine itself answers one where
+/// it can do so cleanly (D17): a new report with its officer's draft (<see cref="AcceptAsDraft"/>), a change by writing it
+/// (<see cref="AcceptAsChange"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -329,8 +329,9 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public string? LeftReason { get; private set; }
 
     /// <summary>
-    /// Since when the engine has found the report of a change being edited, while it still tries again (PR 22); null otherwise. Cleared by
-    /// any other outcome, and when dispatch says something new.
+    /// Since when the engine has found the report of a change being edited (PR 22): while it still tries again, and once it left the change to a
+    /// person for that, so that a later message that proposes the same does not begin another wait. Null otherwise: cleared by any other
+    /// outcome, and when dispatch says something new.
     /// </summary>
     public DateTime? LockedSinceUtc { get; private set; }
 
@@ -433,10 +434,10 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
 
     /// <summary>
     /// The engine is to answer it itself (D17), with a draft or by changing the report: asked by each applied message of the call that proposes it,
-    /// in an agency that has drafts made or on a connection that accepts by itself, so one left to a person is looked at again once dispatch
-    /// says something new. Nothing changes while a person's accept of it runs, which a write here would end: that accept answers it, and if it
-    /// is refused, what was asked before still stands. A wait for a report's lock goes on counting (<see cref="LockedSinceUtc"/>): a message that
-    /// proposes the same is no reason to wait longer.
+    /// on a connection whose rule for its kind is on, so one left to a person is looked at again with the call's next message. Nothing changes
+    /// while a person's accept of it runs, which a write here would end: that accept answers it, and if it is refused, what was asked before
+    /// still stands. A wait for a report's lock goes on counting (<see cref="LockedSinceUtc"/>), also one that ended: a message that proposes the
+    /// same has the engine look once more, and is no reason to wait longer.
     /// </summary>
     /// <param name="saidBy">
     /// The message that asks. One the connected system sent itself stands behind what is proposed from then on, also where a file proposed the same
@@ -492,7 +493,8 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         if (reason is { } given && !Enum.IsDefined(given))
             throw new ArgumentOutOfRangeException(nameof(reason), reason, "Not a reason of the queue's list.");
         DraftDueUtc = null;
-        LockedSinceUtc = null;
+        if (reason != InterfaceNoDraftReason.ReportLocked)
+            LockedSinceUtc = null;
         // A26: a reason the release before PR 22 does not know never goes into the column it reads.
         var everyRelease = reason is null || InterfaceNoDraftReasons.ReadByEveryRelease(reason.Value);
         NoDraftReason = everyRelease ? reason : InterfaceNoDraftReason.NotMade;
@@ -511,13 +513,12 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         EnsureOpen();
         if (Kind != InterfaceSuggestionKind.ReportChange || !TryHasBegun)
             throw new InvalidOperationException("The engine waits for a report's lock in a try that began, for a change to that report.");
-        var since = LockedSinceUtc ?? nowUtc;
-        if (nowUtc - since >= wait)
+        LockedSinceUtc ??= nowUtc;
+        if (nowUtc - LockedSinceUtc >= wait)
         {
             LeaveToPerson(InterfaceNoDraftReason.ReportLocked);
             return false;
         }
-        LockedSinceUtc = since;
         DraftDueUtc = nowUtc + DraftTryWait;
         DraftTries = Math.Max(0, DraftTries - 1);
         return true;

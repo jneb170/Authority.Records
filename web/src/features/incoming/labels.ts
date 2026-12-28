@@ -111,7 +111,7 @@ const noDraftReasons: Record<NoDraft, string> = {
   ReportRestricted:
     'The report is restricted, so nothing from dispatch goes into it by itself. Someone who may see it decides.',
   CallAboutChild:
-    'The call’s type is about a child, or is not answered in the connection’s codes any more, so a person decides what goes into its report.',
+    'This call’s type, or that of another call its report is linked to, is about a child or is not answered in the connection’s codes any more, so a person decides what goes into the report.',
   LargeChange:
     'The corrected time is further from the report’s than this connection lets through by itself. That is more often a wrong date than a correction: check it before you accept.',
   NumberInUse:

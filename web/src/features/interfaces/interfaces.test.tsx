@@ -313,6 +313,73 @@ describe('a connection', () => {
     expect(unsavedChanges.any()).toBe(false);
   });
 
+  it('turns a kind on with the limit typed beside it, which the question names, and drops nothing typed', async () => {
+    acceptance = anAcceptance({ kinds: [correctionRule({ position: 'On', revision: 3 })] });
+    await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    const box = () => within(section).getByRole('textbox', { name: 'Largest change of a time (hours)' });
+    await userEvent.clear(box());
+    await userEvent.type(box(), '6');
+
+    // Turning it off sends nothing of the box, and leaves it as it was typed.
+    acceptance = anAcceptance({ kinds: [correctionRule({ position: 'Off', revision: 4 })] });
+    setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
+    await userEvent.click(within(section).getByRole('button', { name: `Turn off ${corrections}` }));
+    expect(setAcceptance).toHaveBeenLastCalledWith(connection.id, 'report-correction', 'Off', 3, undefined);
+    expect(await screen.findByText(`${corrections} is off.`)).toBeInTheDocument();
+    expect(box()).toHaveValue('6');
+    expect(unsavedChanges.any()).toBe(true);
+
+    // One the kind does not take holds the button until it is put right.
+    await userEvent.type(box(), '00');
+    expect(within(section).getByRole('button', { name: `Turn on ${corrections}` })).toBeDisabled();
+    await userEvent.clear(box());
+    await userEvent.type(box(), '6');
+    await userEvent.click(within(section).getByRole('button', { name: `Turn on ${corrections}` }));
+    const question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent('Largest change of a time: 6 hours. A larger change waits for a person.');
+    expect(question).not.toHaveTextContent('It replaces');
+    acceptance = anAcceptance({ kinds: [correctionRule({ position: 'On', revision: 5, options: [timeOption(6)] })] });
+    setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
+    await userEvent.click(within(question).getByRole('button', { name: 'Accept automatically' }));
+    expect(setAcceptance).toHaveBeenLastCalledWith(connection.id, 'report-correction', 'On', 4, {
+      'largest-time-change-hours': 6,
+    });
+    expect(await screen.findByText(`${corrections} is on.`)).toBeInTheDocument();
+    expect(box()).toHaveValue('6');
+    expect(unsavedChanges.any()).toBe(false);
+  });
+
+  it('says that turning a kind on replaces a limit that waits for its second person', async () => {
+    acceptance = anAcceptance({
+      secondPersonRequired: true,
+      kinds: [
+        correctionRule({
+          revision: 2,
+          proposal: {
+            position: 'Off',
+            options: [timeOption(48)],
+            proposedBy: 'Ada Admin',
+            proposedByMe: false,
+            proposedAtUtc: '2026-12-20T15:00:00Z',
+            lapsesUtc: '2026-12-27T15:00:00Z',
+            matchingChanged: false,
+          },
+        }),
+      ],
+    });
+    await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(section).toHaveTextContent('Waiting for a second person: set the largest change of a time 48 hours');
+    expect(section).toHaveTextContent('Any other change of this kind made before then replaces it.');
+    await userEvent.click(within(section).getByRole('button', { name: `Turn on ${corrections}` }));
+    const question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent('Largest change of a time: 24 hours.');
+    expect(question).toHaveTextContent(
+      'It replaces what waits for a second person now: set the largest change of a time 48 hours.',
+    );
+  });
+
   const waiting = (change: Partial<NonNullable<ReturnType<typeof draftRule>['proposal']>> = {}) =>
     anAcceptance({
       secondPersonRequired: true,

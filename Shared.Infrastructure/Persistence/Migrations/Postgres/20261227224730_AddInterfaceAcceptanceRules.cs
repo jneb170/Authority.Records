@@ -178,8 +178,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // The rules and the lines of history go with the table and are not put back as a checkbox or a setting: a rollback of the
-            // image never runs this (the release before runs on the schema as it is).
+            // The rules go with their table and are not put back as a checkbox or a setting; their lines in the connections' history stay.
+            // A rollback of the image never runs this (the release before runs on the schema as it is).
             migrationBuilder.DropTable(
                 name: "InterfaceConnectionAcceptances");
 

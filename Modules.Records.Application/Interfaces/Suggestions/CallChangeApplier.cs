@@ -25,7 +25,8 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// <item><b>What it leaves to a person</b>, the whole suggestion each time: a corrected address, whose place of the index is chosen by a person
 /// (D14); a report that is approved or once was, waits for its review, or is closed; one that says something else by now; one
 /// where a person has overruled dispatch before (<see cref="OverruledAsync"/>); a value the report cannot hold. Since PR 22 also: a report
-/// that carries any restriction, whoever sent the message; the report of a call about a child; a time moved further than the rule's option;
+/// that carries any restriction, whoever sent the message; the report of a call about a child, the corrected call or another one the report is
+/// linked to (<see cref="CallsAboutAChild"/>); a time moved further than the rule's option;
 /// a call number another call's report or another report has (<see cref="CallNumberHolders"/>); and the fourth correction of one report
 /// from one call in a day. The suggestion keeps why (<see cref="InterfaceSuggestion.Reason"/>). A report sealed, held for a court order
 /// or under a nondisclosure order is its custodian's, and nothing is said of it.</item>
@@ -86,12 +87,12 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
         // Any other restriction (juvenile, sensitive, internal): a person who may see the report decides, whoever sent the message.
         if (await IsMarkedAsync(db, report, ~ClosedByOrder, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportRestricted, cancellationToken);
-        // The engine sees every call, so the crosswalk is asked here: a type with any answer but "general", or none, is about a child.
+        // The engine sees every call, so the crosswalk is asked here, of each call the report is linked to and not only of the one corrected.
+        if (await CallsAboutAChild.Of(db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]), db, agencyId, suggestion.CallId, report.Id)
+                .AnyAsync(cancellationToken))
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.CallAboutChild, cancellationToken);
         var call = await db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .SingleAsync(c => c.Id == suggestion.CallId && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId, cancellationToken);
-        if (!await db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency])
-                .Where(c => c.Id == call.Id && c.AgencyId == agencyId).WhereTypeIsGeneral(db.GeneralCallTypes(agencyId)).AnyAsync(cancellationToken))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.CallAboutChild, cancellationToken);
 
         var before = SuggestedFieldsOfReport.Of(report);
         var toWrite = proposed.Where(v => !before.Says(v.Field, v.Value)).ToList();
@@ -263,6 +264,25 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
         Incident.FinishedForDispatchCode => InterfaceNoDraftReason.ReportFinished,
         _ => InterfaceNoDraftReason.ValueNotValid,
     };
+}
+
+/// <summary>
+/// The calls about a child a report stands on (roadmap 1G.0 PR 22, <see cref="InterfaceNoDraftReason.CallAboutChild"/>): one report can be
+/// linked to several calls, and any of them makes it the report of a call about a child.
+/// </summary>
+internal static class CallsAboutAChild
+{
+    /// <summary>
+    /// Of <paramref name="calls"/>, those whose type is not answered "general" today (<see cref="CallScopeExtensions.WhereTypeIsGeneral"/>: any
+    /// other answer, or none, counts as about a child) and that are <paramref name="callId"/> itself or linked to <paramref name="reportId"/>.
+    /// The engine gives every call; what tells a reader the reason gives those they may see.
+    /// </summary>
+    public static IQueryable<CallForService> Of(IQueryable<CallForService> calls, IApplicationDbContext db, Guid agencyId, Guid callId, Guid reportId)
+    {
+        var general = db.CallsForService.Where(c => c.AgencyId == agencyId).WhereTypeIsGeneral(db.GeneralCallTypes(agencyId)).Select(c => c.Id);
+        return calls.Where(c => c.AgencyId == agencyId && !general.Contains(c.Id)
+                                && (c.Id == callId || db.CallIncidentLinks.Any(l => l.CallId == c.Id && l.IncidentId == reportId && l.AgencyId == agencyId)));
+    }
 }
 
 /// <summary>

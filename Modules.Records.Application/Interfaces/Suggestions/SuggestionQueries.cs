@@ -244,8 +244,8 @@ internal static class SuggestionReading
             db, rows.Where(r => open.Contains(r.Id) && r.Reason == InterfaceNoDraftReason.ReportMayExist)
                 .Select(r => (r.CallId, calls[r.CallId].CallNumber, calls[r.CallId].CallReceivedUtc)).ToList(), cancellationToken);
         var otherShown = await OtherShownAsync(
-            db, rows.Where(r => open.Contains(r.Id) && r.Reason is InterfaceNoDraftReason.NumberInUse or InterfaceNoDraftReason.CallMayRepeat).ToList(),
-            cancellationToken);
+            db, rows.Where(r => open.Contains(r.Id) && r.Reason is InterfaceNoDraftReason.NumberInUse
+                or InterfaceNoDraftReason.CallMayRepeat or InterfaceNoDraftReason.CallAboutChild).ToList(), cancellationToken);
         var overdueAfter = await OverdueAfterAsync(db, rows[0].AgencyId, cancellationToken);
 
         return rows.Select(r =>
@@ -269,21 +269,23 @@ internal static class SuggestionReading
     /// Why the engine did not answer it, as the queue says it. What it says of a report a change is for is shown only to who may read that
     /// report, as the suggestion is. A report the reader may not see is not hinted at: it reads as an officer who could not
     /// start it, which is an everyday reason, and both as <see cref="InterfaceNoDraftReason.NotMade"/>, which says neither. So the queue
-    /// tells nothing of a colleague's access either. The same holds for a number another report has and for a call that may repeat another
-    /// (PR 22): each is said only to who may see that other report or call (<paramref name="otherShown"/>).
+    /// tells nothing of a colleague's access either. The same holds for a number another report has, for a call that may repeat another and for
+    /// a call about a child the report is linked to beside this one (PR 22): each is said only to who may see that other report or call
+    /// (<paramref name="otherShown"/>).
     /// </summary>
     private static InterfaceNoDraftReason? ShownReason(InterfaceNoDraftReason? reason, bool reportShown, bool otherShown) => reason switch
     {
         InterfaceNoDraftReason.OfficerCannotStart or InterfaceNoDraftReason.UploaderCannotChange => InterfaceNoDraftReason.NotMade,
         InterfaceNoDraftReason.ReportMayExist when !reportShown => InterfaceNoDraftReason.NotMade,
-        InterfaceNoDraftReason.NumberInUse or InterfaceNoDraftReason.CallMayRepeat when !otherShown => InterfaceNoDraftReason.NotMade,
+        InterfaceNoDraftReason.NumberInUse or InterfaceNoDraftReason.CallMayRepeat or InterfaceNoDraftReason.CallAboutChild when !otherShown =>
+            InterfaceNoDraftReason.NotMade,
         _ => reason,
     };
 
     /// <summary>
-    /// Of the suggestions the engine left because another report has the corrected number, or because the call may repeat another, those
-    /// of which the reader may see such a report or such a call, as things stand now. One they may not see is not hinted at. Few rows
-    /// carry either reason, so each is asked by itself.
+    /// Of the suggestions the engine left because another report has the corrected number, because the call may repeat another, or because
+    /// this call or another of the report's is about a child, those of which the reader may see such a report or such a call, as things
+    /// stand now. One they may not see is not hinted at. Few rows carry such a reason, so each is asked by itself.
     /// </summary>
     private static async Task<IReadOnlySet<Guid>> OtherShownAsync(
         IApplicationDbContext db, IReadOnlyList<InterfaceSuggestion> rows, CancellationToken cancellationToken)
@@ -298,6 +300,13 @@ internal static class SuggestionReading
             {
                 var others = call.OfficerUserId is { } officerId ? await CallDraftMaker.RepeatedCallsAsync(db, call, officerId, cancellationToken) : [];
                 if (others.Count > 0 && await db.CallsForService.AsNoTracking().WhereVisibleTo(db.Access, db).AnyAsync(c => others.Contains(c.Id), cancellationToken))
+                    shown.Add(row.Id);
+                continue;
+            }
+            if (row is { Reason: InterfaceNoDraftReason.CallAboutChild, RecordId: { } ofReport })
+            {
+                if (await CallsAboutAChild.Of(db.CallsForService.AsNoTracking().WhereVisibleTo(db.Access, db), db, db.Access.AgencyId, row.CallId, ofReport)
+                        .AnyAsync(cancellationToken))
                     shown.Add(row.Id);
                 continue;
             }

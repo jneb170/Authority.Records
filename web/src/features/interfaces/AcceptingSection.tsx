@@ -30,6 +30,15 @@ export type AcceptanceSend = () => Promise<{ acceptance: Acceptance; notice: str
 
 type Option = AcceptanceRule['options'][number];
 
+/** What stands in an option's box: whether it differs from what is stored, and its number where the kind takes it. */
+function readTyped(option: Option, text: string): { changed: boolean; value: number | undefined } {
+  const typed = /^\d+$/.test(text.trim()) ? Number(text.trim()) : undefined;
+  return {
+    changed: text.trim() !== String(option.value),
+    value: typed !== undefined && typed >= option.minimum && typed <= option.maximum ? typed : undefined,
+  };
+}
+
 const positionWords: Record<AcceptanceRule['position'], string> = {
   Off: 'Off: a person decides each one',
   Trial: 'On trial: nothing is accepted automatically',
@@ -73,8 +82,9 @@ export function AcceptingSection({
 }) {
   const user = useCurrentUser();
   const acceptance = useQuery(acceptanceQuery(connection.id));
-  // The rule as the question was opened on it: a change made meanwhile is refused, not confirmed unseen.
-  const [asking, setAsking] = useState<AcceptanceRule>();
+  // The rule as the question was opened on it, with what was typed in its boxes and not saved: a change made meanwhile is
+  // refused, not confirmed unseen.
+  const [asking, setAsking] = useState<{ rule: AcceptanceRule; typed?: Record<string, number> }>();
 
   if (acceptance.error)
     return (
@@ -96,7 +106,8 @@ export function AcceptingSection({
     onChange(
       async () => {
         const answer = await setAcceptance(id, rule.kind, position, rule.revision, options);
-        const what = options ? `${rule.name}: saved.` : `${rule.name} is ${position === 'On' ? 'on' : 'off'}.`;
+        const what =
+          position === rule.position ? `${rule.name}: saved.` : `${rule.name} is ${position === 'On' ? 'on' : 'off'}.`;
         return {
           acceptance: answer.acceptance,
           notice:
@@ -105,7 +116,7 @@ export function AcceptingSection({
               : what,
         };
       },
-      position === 'On' && !options ? `Could not turn on ${rule.name}` : `Could not change ${rule.name}`,
+      position === 'On' && rule.position !== 'On' ? `Could not turn on ${rule.name}` : `Could not change ${rule.name}`,
     );
 
   return (
@@ -181,13 +192,14 @@ export function AcceptingSection({
       <ul className={styles.rules}>
         {data.kinds.map((rule) => (
           <Rule
-            // A change of the rule starts the option's box again from what is stored.
-            key={`${rule.kind}:${rule.revision}`}
+            // An option stored or proposed starts its box again from what is stored. Any other change of the rule, such as
+            // turning it off, leaves what somebody is typing.
+            key={[rule.kind, ...rule.options.map((o) => o.value), rule.proposal?.proposedAtUtc].join(':')}
             rule={rule}
             canChange={canChange}
             isBusy={isBusy}
             when={when}
-            onTurnOn={() => setAsking(rule)}
+            onTurnOn={(typed) => setAsking({ rule, typed })}
             onTurnOff={() => set(rule, 'Off')}
             onOption={(key, value) => set(rule, rule.position, { [key]: value })}
             onConfirm={() =>
@@ -227,18 +239,24 @@ export function AcceptingSection({
       )}
       <ConfirmDialog
         isOpen={asking !== undefined}
-        title={`Accept ${asking?.name.toLowerCase() ?? 'them'} from ${connection.name} automatically?`}
+        title={`Accept ${asking?.rule.name.toLowerCase() ?? 'them'} from ${connection.name} automatically?`}
         confirmLabel={data.secondPersonRequired ? 'Propose it' : 'Accept automatically'}
         cancelLabel="Keep a person checking"
         confirmVariant="primary"
         announceBody
         onCancel={() => setAsking(undefined)}
         onConfirm={() => {
-          if (asking) set(asking, 'On');
+          if (asking) set(asking.rule, 'On', asking.typed);
           setAsking(undefined);
         }}
       >
-        <p>{asking?.sentence} No one checks them first. No report is approved by this.</p>
+        <p>{asking?.rule.sentence} No one checks them first. No report is approved by this.</p>
+        {asking?.rule.options.map((option) => (
+          <p key={option.key}>
+            {option.name}: <strong>{asking.typed?.[option.key] ?? option.value}</strong> {option.unit}. A larger change
+            waits for a person.
+          </p>
+        ))}
         <p>
           What cannot be accepted cleanly waits in Incoming review. What is there now stays until a person answers it or
           dispatch sends something new about the call. Each automatic change is logged and can be undone.
@@ -246,6 +264,7 @@ export function AcceptingSection({
         {data.secondPersonRequired && (
           <p>Your agency requires a second person: it takes effect when someone else confirms it, within 7 days.</p>
         )}
+        {asking?.rule.proposal && <p>It replaces what waits for a second person now: {proposed(asking.rule)}.</p>}
       </ConfirmDialog>
     </section>
   );
@@ -266,13 +285,22 @@ function Rule({
   canChange: boolean;
   isBusy: boolean;
   when: (utc: string) => string;
-  onTurnOn: () => void;
+  /** With what is typed in its boxes and not saved, or nothing where they stand as stored. */
+  onTurnOn: (typed?: Record<string, number>) => void;
   onTurnOff: () => void;
   onOption: (key: string, value: number) => void;
   onConfirm: () => void;
   onTakeBack: () => void;
 }) {
   const waiting = rule.proposal;
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const textOf = (option: Option) => texts[option.key] ?? String(option.value);
+  const unsaved = rule.options
+    .map((option) => ({ key: option.key, ...readTyped(option, textOf(option)) }))
+    .filter((o) => o.changed);
+  const doesNotFit = unsaved.some((o) => o.value === undefined);
+  const turnOn = () =>
+    onTurnOn(unsaved.length > 0 ? Object.fromEntries(unsaved.map((o) => [o.key, o.value as number])) : undefined);
   return (
     <li className={styles.rule}>
       <div className={styles.ruleHead}>
@@ -289,6 +317,8 @@ function Rule({
         <OptionBox
           key={option.key}
           option={option}
+          text={textOf(option)}
+          onText={(text) => setTexts((held) => ({ ...held, [option.key]: text }))}
           // A position this release cannot set (a trial, after a rollback) is not changed by the way: its option is shown only.
           canChange={canChange && rule.position !== 'Trial'}
           isBusy={isBusy}
@@ -299,7 +329,7 @@ function Rule({
         <div className={styles.actions}>
           {/* While turning it on waits for its second person, there is only that to confirm or take back. */}
           {rule.position !== 'On' && waiting?.position !== 'On' && (
-            <Button isDisabled={isBusy} onPress={onTurnOn} aria-label={`Turn on ${rule.name}`}>
+            <Button isDisabled={isBusy || doesNotFit} onPress={turnOn} aria-label={`Turn on ${rule.name}`}>
               Turn on
             </Button>
           )}
@@ -331,7 +361,8 @@ function Rule({
         >
           <p>
             Proposed by <strong>{waiting.proposedBy}</strong> on {when(waiting.proposedAtUtc)}. Until someone else
-            confirms it the kind stays as it is. Unconfirmed, it lapses on {when(waiting.lapsesUtc)}.
+            confirms it the kind stays as it is. Unconfirmed, it lapses on {when(waiting.lapsesUtc)}. Any other change
+            of this kind made before then replaces it.
           </p>
           {waiting.matchingChanged ? (
             <p>
@@ -350,17 +381,21 @@ function Rule({
 /** A number a kind is accepted within, such as how far a corrected time may move the report's. */
 function OptionBox({
   option,
+  text,
+  onText,
   canChange,
   isBusy,
   onSave,
 }: {
   option: Option;
+  /** What stands in the box. */
+  text: string;
+  onText: (text: string) => void;
   canChange: boolean;
   isBusy: boolean;
   onSave: (value: number) => void;
 }) {
-  const [text, setText] = useState(String(option.value));
-  const changed = text.trim() !== String(option.value);
+  const { changed, value } = readTyped(option, text);
   useReportUnsaved(canChange && changed);
   if (!canChange)
     return (
@@ -368,11 +403,9 @@ function OptionBox({
         {option.name}: <strong>{option.value}</strong> {option.unit}
       </p>
     );
-  const typed = /^\d+$/.test(text.trim()) ? Number(text.trim()) : undefined;
-  const fits = typed !== undefined && typed >= option.minimum && typed <= option.maximum;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!isBusy && changed && fits) onSave(typed);
+    if (!isBusy && changed && value !== undefined) onSave(value);
   };
   return (
     <form aria-label={option.name} className={styles.ruleOption} onSubmit={submit} noValidate>
@@ -380,13 +413,17 @@ function OptionBox({
         label={`${option.name} (${option.unit})`}
         description={`${option.minimum} to ${option.maximum}. ${option.default} unless changed. A larger change waits for a person.`}
         value={text}
-        onChange={setText}
+        onChange={onText}
         inputMode="numeric"
         maxLength={3}
         spellCheck={false}
-        error={changed && !fits ? `Enter a whole number from ${option.minimum} to ${option.maximum}.` : undefined}
+        error={
+          changed && value === undefined
+            ? `Enter a whole number from ${option.minimum} to ${option.maximum}.`
+            : undefined
+        }
       />
-      <Button type="submit" isDisabled={isBusy || !changed || !fits}>
+      <Button type="submit" isDisabled={isBusy || !changed || value === undefined}>
         Save
       </Button>
     </form>
