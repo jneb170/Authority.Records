@@ -26,4 +26,10 @@ public sealed class CreateIncidentRequest
 
     /// <summary>The report's place in the location index, when its writer chose one at once (an accepted suggestion, roadmap 1G.0, D15).</summary>
     public Guid? LocationId { get; init; }
+
+    /// <summary>
+    /// The "What happened?" type the report begins from (roadmap 4.13, entry by type, E5): one of the agency's that is switched
+    /// on. The report keeps its id and its pattern's name; null for a report started blank.
+    /// </summary>
+    public Entities.ReportEntryType? EntryType { get; init; }
 }

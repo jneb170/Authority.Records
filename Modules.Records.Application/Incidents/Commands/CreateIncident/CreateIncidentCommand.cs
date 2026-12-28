@@ -19,7 +19,12 @@ namespace Modules.Records.Application.Incidents.Commands.CreateIncident;
 /// <paramref name="ReportedOn"/> says. Nothing else of the call goes into the report: never its remarks or its caller (D11).
 /// </param>
 /// <param name="LocationId">The report's place in the location index, chosen by the user; it takes their permission to read locations.</param>
-public sealed record CreateIncidentCommand(IncidentDetails Details, DateTime? ReportedOn = null, Guid? FromCallId = null, Guid? LocationId = null)
+/// <param name="EntryTypeId">
+/// The type the report begins from (roadmap 4.13, entry by type, E5): one of the agency's that is on. The report keeps it and
+/// its pattern as an aid to entry while it is a draft; nothing else of the report follows from it.
+/// </param>
+public sealed record CreateIncidentCommand(
+    IncidentDetails Details, DateTime? ReportedOn = null, Guid? FromCallId = null, Guid? LocationId = null, Guid? EntryTypeId = null)
     : IRequest<long>, IRateLimitedCommand, IAuditSubjectSource
 {
     /// <summary>

@@ -72,7 +72,7 @@ export interface ChargePickerProps {
   /** The input's id, for links to it. */
   id: string;
   label?: string;
-  /** The date (yyyy-mm-dd, in the record's zone) the charges must be in effect on; none: today's charges. */
+  /** The date (yyyy-mm-dd, in the record's zone) the charges must be in effect on; none: those with no end date. */
   effectiveOn: string | undefined;
   /** Only citation-eligible charges (a citation's picker). */
   citationEligibleOnly?: boolean;
