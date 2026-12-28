@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Picklists.Ncic;
 using Modules.Records.Application.Picklists.Region;
@@ -35,6 +36,7 @@ internal sealed record ConfigurationTarget(
     IReadOnlyList<AgencyRole>? StoredRoles = null,
     IReadOnlySet<string>? UsedRoleKeys = null,
     IReadOnlyList<ChargeSearchEntry>? ChargeSearchEntries = null,
+    ConfigurationEntryTypes? StoredEntryTypes = null,
     IReadOnlyList<StoredLetterWording>? StoredLetterWordings = null)
 {
     /// <summary>The agency's shorthand lines, by their words.</summary>
@@ -44,6 +46,9 @@ internal sealed record ConfigurationTarget(
     /// <summary>The charges the agency moved up, first place first.</summary>
     public IReadOnlyList<ChargeSearchEntry> MovedUp { get; } =
         (ChargeSearchEntries ?? []).Where(e => e.Kind == ChargeSearchEntryKind.MovedUp).OrderBy(e => e.Place).ThenBy(e => e.Key, StringComparer.Ordinal).ToList();
+
+    /// <summary>The agency's "What happened?" list, and the catalog charges it and the file name (roadmap 4.13, entry by type, E6).</summary>
+    public ConfigurationEntryTypes EntryTypes { get; } = StoredEntryTypes ?? ConfigurationEntryTypes.None;
 
     /// <summary>The kinds of letter the agency wrote its own opening or closing for (roadmap 3.4), in the order of the kinds.</summary>
     public IReadOnlyList<StoredLetterWording> LetterWordings { get; } =
@@ -79,8 +84,11 @@ internal sealed record ConfigurationTarget(
 
     /// <param name="assignments">The agency's dated role assignments, whose keys count as used (<see cref="HasUsedKey"/>): given by an
     /// import and its preview, which may make roles; null for an export, which makes none.</param>
+    /// <param name="file">The file an import or its preview compares, whose entry types name charges to find in the agency's catalog.</param>
+    /// <param name="clock">Says which day it is: a type is given only charges in effect.</param>
     public static async Task<ConfigurationTarget> ReadAsync(
-        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken, IRoleAssignments? assignments = null)
+        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken, IRoleAssignments? assignments = null,
+        AgencyConfigurationDocument? file = null, TimeProvider? clock = null)
     {
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var items = await db.PicklistItems.AsNoTracking()
@@ -124,6 +132,7 @@ internal sealed record ConfigurationTarget(
             rows,
             usedKeys,
             await db.ChargeSearchEntries.AsNoTracking().Where(e => e.AgencyId == agencyId).ToListAsync(cancellationToken),
+            await ConfigurationEntryTypes.ReadAsync(db, agencyId, file, EntryTypeCharges.Today(settings, clock), cancellationToken),
             await db.ReleaseLetterWordings.AsNoTracking().Where(w => w.AgencyId == agencyId)
                 .Select(w => new StoredLetterWording(w.Kind, w.Opening, w.Closing)).ToListAsync(cancellationToken));
     }
@@ -193,6 +202,8 @@ internal sealed record ConfigurationTarget(
             Part("shorthand", line.Key, line.Words, line.Finds, line.IsEnabled);
         foreach (var charge in MovedUp)
             Part("moved-up", charge.Key, charge.Place);
+        foreach (var part in EntryTypes.FingerprintParts())
+            Part(part);
 
         Part("file");
         foreach (var section in sections.Order(StringComparer.Ordinal))
@@ -221,6 +232,8 @@ internal sealed record ConfigurationTarget(
             foreach (var charge in chargeSearch.MovedUp ?? [])
                 Part("moved-up", charge?.StateCode, charge?.StatuteCode, charge?.StatuteCitation, charge?.OffenseName);
         }
+        foreach (var part in ConfigurationEntryTypes.FingerprintParts(document?.EntryTypes))
+            Part(part);
         foreach (var letter in (document?.Letters ?? []).OrderBy(l => l.Kind, StringComparer.Ordinal))
             Part("letter", letter.Kind, letter.Opening, letter.Closing);
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");

@@ -39,6 +39,7 @@ internal sealed record ConfigurationPlan(
     IReadOnlyList<RoleChange> Roles,
     IReadOnlyList<PicklistChange> Picklists,
     IReadOnlyList<PicklistRequiredChange> PicklistRequired,
+    IReadOnlyList<EntryTypeChange> EntryTypes,
     IReadOnlyList<LetterWordingChange> Letters,
     ChargeSearchChanges? ChargeSearch = null);
 

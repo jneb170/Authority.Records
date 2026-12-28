@@ -278,6 +278,12 @@ const DEFAULT_PAGES = [
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("Hide by role")'], waitFor: '[role="dialog"]', as: 'narrative template roles dialog' },
+    // Entry types (roadmap 4.13, entry by type): the "What happened?" list, the add dialog, a default type's form with its
+    // state's usual charges, and the order. The first type of the list, whichever it is: a test may have added others.
+    { route: '/app/entry-types', waitFor: 'ul[aria-label="What happened?"]' },
+    { route: '/app/entry-types', clicks: ['button:has-text("Add a type")'], waitFor: '[role="dialog"]', as: 'entry type dialog' },
+    { route: '/app/entry-types', clicks: ['ul[aria-label="What happened?"] > li:first-child button:has-text("Change")'], waitFor: '[role="dialog"]', as: 'entry type change dialog' },
+    { route: '/app/entry-types', clicks: ['button:has-text("Change the order")'], waitFor: '[role="dialog"]', as: 'entry type order dialog' },
     // Added fields (roadmap 4.11), as the demo admin (admin.config): the list, the add dialog and the seeded field's
     // preview.
     { route: '/app/admin/added-fields', admin: true },
