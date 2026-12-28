@@ -12259,6 +12259,13 @@
               "string"
             ]
           },
+          "kindId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "title": {
             "type": [
               "null",
@@ -12432,6 +12439,13 @@
       "CreateRecordNarrativeRequest": {
         "properties": {
           "content": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -13335,6 +13349,81 @@
           "key",
           "name",
           "description"
+        ],
+        "type": "object"
+      },
+      "DemoVisitDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastActiveUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "region": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "type": "string"
+          },
+          "startedUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "startedUtc",
+          "lastActiveUtc",
+          "roles",
+          "address",
+          "city",
+          "region",
+          "country"
+        ],
+        "type": "object"
+      },
+      "DemoVisitsDto": {
+        "properties": {
+          "automaticChecks": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "visitorsLastSevenDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "visits": {
+            "$ref": "#/components/schemas/PagedResultOfDemoVisitDto"
+          }
+        },
+        "required": [
+          "visits",
+          "visitorsLastSevenDays",
+          "automaticChecks"
         ],
         "type": "object"
       },
@@ -21235,6 +21324,12 @@
           },
           "id": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
             "type": [
               "null",
               "string"
@@ -31183,6 +31278,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lastChangedUtc": {
             "format": "date-time",
             "type": "string"
@@ -34433,6 +34534,16 @@
       },
       "NarrativeDto": {
         "properties": {
+          "changedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NarrativeWriterDto"
+              }
+            ]
+          },
           "content": {
             "type": "string"
           },
@@ -34464,6 +34575,19 @@
           "jurisdictionId": {
             "format": "uuid",
             "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lockedByUserId": {
             "format": "uuid",
@@ -34508,6 +34632,16 @@
           "version": {
             "format": "uuid",
             "type": "string"
+          },
+          "writtenBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NarrativeWriterDto"
+              }
+            ]
           }
         },
         "required": [
@@ -34533,6 +34667,12 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "name": {
             "type": "string"
@@ -34587,6 +34727,12 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lastChangedUtc": {
             "format": "date-time",
@@ -34657,6 +34803,31 @@
         "required": [
           "role",
           "name"
+        ],
+        "type": "object"
+      },
+      "NarrativeWriterDto": {
+        "properties": {
+          "automatic": {
+            "default": false,
+            "type": "boolean"
+          },
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "badgeNumber"
         ],
         "type": "object"
       },
@@ -38014,6 +38185,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfDemoVisitDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DemoVisitDto"
             },
             "type": "array"
           },
@@ -46145,6 +46357,12 @@
           "isActive": {
             "type": "boolean"
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lastChangedUtc": {
             "format": "date-time",
             "type": "string"
@@ -51752,6 +51970,12 @@
               "integer"
             ]
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "type": [
               "null",
@@ -51854,6 +52078,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "name": {
@@ -57275,6 +57505,10 @@
       },
       "UpdateNarrativeRequest": {
         "properties": {
+          "changeKind": {
+            "default": false,
+            "type": "boolean"
+          },
           "content": {
             "type": [
               "null",
@@ -57282,6 +57516,13 @@
             ]
           },
           "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
             "format": "uuid",
             "type": [
               "null",
@@ -80389,6 +80630,55 @@
         ]
       }
     },
+    "/api/v1/installation/demo-visits": {
+      "get": {
+        "description": "Needs super.audit-read (the Super role), which no agency role and so no visitor of the demo holds. Each visit: when it began, when its visitor was last active, the roles they took, the address they came from and roughly where that is (city, region and country, each null when not known or not looked up yet). Never what they opened. automatic=true lists the project's own checks of the site instead. Kept a year, through every reset of the demo's data. Empty on a server that never offered the demo. Audited.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "automatic",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoVisitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Super: who has tried the public demo, the newest first",
+        "tags": [
+          "Installation"
+        ]
+      }
+    },
     "/api/v1/installation/former-administrators/narrative-templates": {
       "get": {
         "description": "Needs super.jurisdictions. The accounts with no home agency, in every jurisdiction, that still have templates and no longer write reports: the account is not active, or no role of theirs grants records.write. No template's name or text is ever part of it. jurisdiction is null when it is gone. The people of an agency are its administrator's to manage (GET /users/{id}/narrative-templates) and are not listed.",
@@ -88537,7 +88827,7 @@
         ]
       },
       "put": {
-        "description": "Replaces both. The title is required; text left out is cleared.",
+        "description": "Replaces the title and the text. The title is required; text left out is cleared. The kind changes only where changeKind is true: to kindId, an active item of the agency's Narrative Kind list, or to none. A kind that is not offered is a 400 validation naming KindId.",
         "parameters": [
           {
             "in": "path",
@@ -88574,7 +88864,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Save the narrative's title and text (requires the lock while someone else may hold it)",
+        "summary": "Save the narrative's title and text, and its kind where asked (requires the lock while someone else may hold it)",
         "tags": [
           "Narratives"
         ]

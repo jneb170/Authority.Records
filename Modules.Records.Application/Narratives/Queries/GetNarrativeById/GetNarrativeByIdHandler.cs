@@ -13,12 +13,15 @@ public sealed class GetNarrativeByIdHandler : IRequestHandler<GetNarrativeByIdQu
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IUserLookupService _users;
 
-    public GetNarrativeByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    public GetNarrativeByIdHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IUserLookupService users)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
         _currentUser    = currentUser;
+        _users          = users;
     }
 
     public async Task<NarrativeDto?> Handle(GetNarrativeByIdQuery request, CancellationToken cancellationToken)
@@ -36,6 +39,10 @@ public sealed class GetNarrativeByIdHandler : IRequestHandler<GetNarrativeByIdQu
         // Victim pseudonyms (roadmap 1.27): the text as the caller may see it, on every record the narrative is on.
         var incidents = await ScreenPseudonyms.IncidentsOfNarrativeAsync(_dbContext, rm.Id, cancellationToken);
         var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
-        return rm.ToDto().Screened(screen);
+        // Its kind by name and its writers (post-MVP item 12), by the badges of the agency whose record it is on.
+        var agencies = await NarrativeKindChoice.AgenciesOfNarrativeAsync(_dbContext, rm.Id, cancellationToken);
+        return (await NarrativeDescriptions.DescribeAsync(
+            _dbContext, _users, rm.JurisdictionId, agencies.Count > 0 ? agencies[0] : null, [rm.ToDto().Screened(screen)], withWriters: true,
+            cancellationToken))[0];
     }
 }

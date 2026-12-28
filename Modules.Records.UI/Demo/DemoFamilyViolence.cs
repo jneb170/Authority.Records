@@ -99,7 +99,8 @@ internal static class DemoFamilyViolence
             $"husband, {SuspectFirstName} {LastName}, came home angry, pushed her against the kitchen wall and held her by the neck with one hand for " +
             "several seconds. She said she could not breathe while he did. I saw red marks on both sides of her neck. She refused medical care.\n\n" +
             $"Their son, 6, was in the next room and heard it. {SuspectFirstName} {LastName} left on foot before I arrived and was not found in the area. " +
-            $"{VictimFirstName} {LastName} said that he had pushed her once before, last spring, and that she did not report it."));
+            $"{VictimFirstName} {LastName} said that he had pushed her once before, last spring, and that she did not report it.",
+            KindId: await DemoNarrativeKinds.ForAsync(db, NarrativeOwnerTypes.Incident, incident.Id)));
 
         var victimName = await DemoRelease.NameAsync(sender, db, jurisdictionId, agencyId, LastName, VictimFirstName, "Joy", "F", new DateTime(1991, 2, 8), null);
         var suspectName = await DemoRelease.NameAsync(sender, db, jurisdictionId, agencyId, LastName, SuspectFirstName, "Alan", "M", new DateTime(1989, 10, 27), null);

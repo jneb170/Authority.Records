@@ -22,6 +22,14 @@ public sealed class NarrativeTemplate : AggregateRoot, IMultiTenant, IAgencyOwne
     public string Codes { get; private set; } = string.Empty;
 
     public string Text { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// The kind of narrative it starts (post-MVP item 12): the <c>Value</c> of an item of the <see cref="PicklistTypes.NarrativeKind"/>
+    /// list, never its id; null for none. Using the template fills an empty kind with the agency's active item of that value, and
+    /// does nothing where the agency has none.
+    /// </summary>
+    public string? KindValue { get; private set; }
+
     public bool IsActive { get; private set; }
 
     private NarrativeTemplate() { } // EF Core materialization: must not raise events.
@@ -29,7 +37,7 @@ public sealed class NarrativeTemplate : AggregateRoot, IMultiTenant, IAgencyOwne
     public IReadOnlyList<string> CodeList => NarrativeTemplateContent.CodesOf(Codes);
 
     public static NarrativeTemplate Create(
-        Guid jurisdictionId, Guid agencyId, string name, IEnumerable<string>? codes, string text)
+        Guid jurisdictionId, Guid agencyId, string name, IEnumerable<string>? codes, string text, string? kind = null)
     {
         if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty)
             throw new ArgumentException("A narrative template belongs to an agency.");
@@ -40,21 +48,21 @@ public sealed class NarrativeTemplate : AggregateRoot, IMultiTenant, IAgencyOwne
             AgencyId = agencyId,
             IsActive = true,
         };
-        template.Apply(name, codes, text);
+        template.Apply(name, codes, text, kind);
         template.AddDomainEvent(new NarrativeTemplateSavedDomainEvent(
             template.Id, agencyId, template.Name, template.CodeList.Count, Created: true, TextChanged: true));
         return template;
     }
 
-    /// <summary>Changes the name, codes and text. A save that changes nothing records nothing.</summary>
-    public void Update(string name, IEnumerable<string>? codes, string text)
+    /// <summary>Changes the name, codes, text and kind. A save that changes nothing records nothing.</summary>
+    public void Update(string name, IEnumerable<string>? codes, string text, string? kind = null)
     {
-        var before = (Name, Codes, Text);
-        Apply(name, codes, text);
-        if (before == (Name, Codes, Text))
+        var before = (Name, Codes, Text, KindValue);
+        Apply(name, codes, text, kind);
+        if (before == (Name, Codes, Text, KindValue))
             return;
         AddDomainEvent(new NarrativeTemplateSavedDomainEvent(
-            Id, AgencyId, Name, CodeList.Count, Created: false, TextChanged: before.Text != Text));
+            Id, AgencyId, Name, CodeList.Count, Created: false, TextChanged: before.Text != Text, KindChanged: before.KindValue != KindValue));
     }
 
     public void SetActive(bool isActive)
@@ -65,6 +73,6 @@ public sealed class NarrativeTemplate : AggregateRoot, IMultiTenant, IAgencyOwne
         AddDomainEvent(new NarrativeTemplateActiveChangedDomainEvent(Id, AgencyId, Name, isActive));
     }
 
-    private void Apply(string name, IEnumerable<string>? codes, string text) =>
-        (Name, Codes, Text) = NarrativeTemplateContent.Of(name, codes, text);
+    private void Apply(string name, IEnumerable<string>? codes, string text, string? kind) =>
+        (Name, Codes, Text, KindValue) = NarrativeTemplateContent.Of(name, codes, text, kind);
 }
