@@ -489,6 +489,17 @@ public sealed class SettingsCatalogTests
     /// <summary>Keys read for a person by their role (roadmap 3.11, D20 to D22): <c>MySettingsTests</c> and <c>RoleOrderTests</c>.</summary>
     private static readonly string[] RoleKeys = [ConfigurationKeys.StartingScreen, ConfigurationKeys.RoleOrder];
 
+    /// <summary>
+    /// Keys the server has no reader of: the web app's home page reads them from the person's own settings and arranges itself
+    /// (<c>web/src/features/home/layout.ts</c>, tested in <c>layout.test.ts</c>). The values it knows are held to the catalog's
+    /// by <c>HomeSettingsTests</c>.
+    /// </summary>
+    private static readonly string[] HomeKeys =
+    [
+        ConfigurationKeys.HomeReviewWork, ConfigurationKeys.HomeCaseQueues, ConfigurationKeys.HomeRecordsWork,
+        ConfigurationKeys.HomeNewButtons, ConfigurationKeys.HomeNumbers,
+    ];
+
     [Fact]
     public void Every_setting_has_a_reader_test()
     {
@@ -498,6 +509,7 @@ public sealed class SettingsCatalogTests
             .Concat(RegionKeys)
             .Concat(PersonKeys)
             .Concat(RoleKeys)
+            .Concat(HomeKeys)
             .ToHashSet(StringComparer.Ordinal);
         var missing = SettingsCatalog.All.Where(d => d.Scope != SettingScope.System && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
         Assert.True(missing.Count == 0,

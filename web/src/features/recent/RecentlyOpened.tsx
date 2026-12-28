@@ -1,5 +1,5 @@
 // "Recently opened" for the home page (roadmap 5.1): the latest five, each a link to its record, and the way to the whole list.
-// It stands by itself, after the pinned records: it reads its own data, and folds to one line with nothing opened yet. Beside
+// It stands by itself, after the pinned records: it reads its own data, and takes no room with nothing opened yet. Beside
 // the open Recent panel, which starts with the same records, it is not there and asks for nothing.
 import { useQuery } from '@tanstack/react-query';
 import { useAgencySettings } from '../../api/agency';
@@ -22,9 +22,10 @@ export function RecentlyOpened() {
   if (inPanel || !settings || (!list.data && !list.error)) return null;
   const zone = { timeZone: settings.timeZoneId, clock: settings.timeDisplayFormat };
   const items = list.data?.items ?? [];
-  const folded = list.data !== undefined && items.length === 0;
+  // Nothing opened yet: no room taken. The Recent panel is where the list lives.
+  if (list.data !== undefined && items.length === 0) return null;
   return (
-    <section className={folded ? home.sectionFolded : home.section} aria-labelledby="home-recent-title">
+    <section className={home.section} aria-labelledby="home-recent-title">
       <div className={styles.homeHead}>
         <div className={home.sectionHeader}>
           <span className={home.kicker}>Recent</span>
@@ -39,7 +40,6 @@ export function RecentlyOpened() {
         )}
       </div>
       {list.error && <ProblemMessage error={list.error} action="Could not load your recent records" />}
-      {folded && <p className={home.muted}>Nothing here yet. A record shows up as soon as you open it.</p>}
       {items.length > 0 && (
         <ul className={`${styles.rows} ${styles.homeRows}`}>
           {items.map((item) => (

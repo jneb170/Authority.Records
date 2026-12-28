@@ -123,7 +123,7 @@ export const reportsForRecordsQuery = queryOptions({
 
 /**
  * The reports Records sent back to this person for a correction, each with Records' note (incident.read, and only those
- * their incident.write reaches). The card and the list further down ("Reports needing you") read it once between them.
+ * their incident.write reaches). The card and the list it opens read it once between them.
  */
 export const sentBackByRecordsQuery = queryOptions({
   queryKey: homeWorkKeys.recordsSentBack,

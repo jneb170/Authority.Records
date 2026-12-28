@@ -1,5 +1,5 @@
 // My settings (roadmap 3.11 PR 9a, D25 to D30): what the signed-in user chose for themselves, the same in every agency they
-// work in: the theme and density a device starts with, the screen they start on, what their record lists show and start with, their keyboard shortcuts, and the narrative
+// work in: the theme and density a device starts with, the screen they start on, what their home page shows, what their record lists show and start with, their keyboard shortcuts, and the narrative
 // templates they keep for themselves. The server is the authority on each.
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { DisplaySection } from './DisplaySection';
+import { HomeSection } from './HomeSection';
 import { ListsSection } from './ListsSection';
 import { ShortcutsSection } from './ShortcutsSection';
 import { SignInSection } from './SignInSection';
@@ -37,6 +38,7 @@ export function MySettingsScreen() {
             )}
             <DisplaySection mine={data} />
             <StartingScreenSection mine={data} />
+            <HomeSection mine={data} />
             <ListsSection mine={data} />
             <ShortcutsSection mine={data} />
             <TemplatesSection />

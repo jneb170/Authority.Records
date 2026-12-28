@@ -47,6 +47,12 @@
   grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
 }
 
+/* The home page's choices: side by side where there is room, each as wide as its neighbour. */
+.home {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+}
+
 .device {
   display: grid;
   gap: var(--space-2);
