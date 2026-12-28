@@ -335,6 +335,21 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         Changed(ReleaseRequests.EntryLabel(kind, StateProfile.Unknown).ToLowerInvariant());
     }
 
+    /// <summary>
+    /// Saves the address a clerk typed on a letter as the requester's contact (roadmap 3.4): a correction of that one field, with
+    /// its entry, so the next letter starts from it.
+    /// </summary>
+    public void CorrectRequesterContact(string? contact, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNotClosed();
+        var trimmed = Trim(contact, ReleaseRequests.RequesterContactMaxLength);
+        if (trimmed == RequesterContact)
+            return;
+        RequesterContact = trimmed;
+        AddEntry(ReleaseRequests.Corrected, null, null, byUserId, nowUtc);
+        Changed("details corrected");
+    }
+
     /// <summary>Notes on the request that a release copy was issued under it (written by the issue command).</summary>
     public void RecordCopyIssued(int copySequence, string outputNumber, DateOnly today, Guid byUserId, DateTime nowUtc)
     {

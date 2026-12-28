@@ -16,6 +16,7 @@ import { regionRoutes } from './features/region/routes';
 import { mySettingsRoutes } from './features/mySettings/routes';
 import { addedFieldRoutes } from './features/added-fields/routes';
 import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
+import { entryTypeRoutes } from './features/entry-types/routes';
 import { picklistRoutes } from './features/picklists/routes';
 import { chargeRoutes } from './features/charges/routes';
 import { arrestRoutes } from './features/arrests/routes';
@@ -40,6 +41,7 @@ import { releaseRoutes } from './features/release/routes';
 import { searchRoutes } from './features/search/routes';
 import { userRoutes } from './features/users/routes';
 import { geofileRoutes } from './features/geofile/routes';
+import { followScreens } from './features/help/cameFrom';
 import { helpRoutes } from './features/help/routes';
 import { fieldContactRoutes } from './features/field-contacts/routes';
 import { warrantRoutes } from './features/warrants/routes';
@@ -93,6 +95,7 @@ const routeTree = rootRoute.addChildren([
     ...mySettingsRoutes,
     ...helpRoutes,
     ...narrativeTemplateRoutes,
+    ...entryTypeRoutes,
     ...addedFieldRoutes,
     ...picklistRoutes,
     ...chargeRoutes,
@@ -112,13 +115,16 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {
-  return createRouter({
+  const router = createRouter({
     routeTree,
     basepath: '/app',
     context: { queryClient },
     defaultPreload: 'intent',
     scrollRestoration: true,
   });
+  // Help offers first the tasks of the screen the person came from (features/help/cameFrom.ts).
+  followScreens(router);
+  return router;
 }
 
 declare module '@tanstack/react-router' {

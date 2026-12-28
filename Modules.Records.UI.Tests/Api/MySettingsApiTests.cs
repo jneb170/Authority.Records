@@ -44,13 +44,19 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var mine = await ReadAsync(officer);
 
         Assert.True(mine.GetProperty("canSave").GetBoolean());
-        string[] known = ["Density", "HotkeyModify", "HotkeyNew", "HotkeyRelease", "HotkeySave", "StartingScreen", "Theme"];
+        string[] known =
+        [
+            "Density", "HomeCaseQueues", "HomeNewButtons", "HomeNumbers", "HomeRecordsWork", "HomeReviewWork",
+            "HotkeyModify", "HotkeyNew", "HotkeyRelease", "HotkeySave", "StartingScreen", "Theme",
+        ];
         Assert.Equal(
             known.Concat(ListSettings.All.SelectMany(l => new[] { l.ColumnsKey, l.FilterKey }).OfType<string>()).Order(StringComparer.Ordinal),
             mine.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(("system", "Default"), Setting(mine, ConfigurationKeys.Theme));
         Assert.Equal(("auto", "Default"), Setting(mine, ConfigurationKeys.Density));
         Assert.Equal(("Alt+S", "Default"), Setting(mine, ConfigurationKeys.HotkeySave));
+        // The home page goes by the person's roles until somebody chooses (Documents/specs/web-home.md).
+        Assert.Equal((HomeWork.Automatic, "Default"), Setting(mine, ConfigurationKeys.HomeReviewWork));
     }
 
     /// <summary>What a person chose is what the screens are given to listen for, and nobody else's.</summary>

@@ -86,10 +86,16 @@ public static class RecordOutputs
     /// </summary>
     public const string InterfaceLedger = "InterfaceLedger";
 
+    /// <summary>
+    /// A letter to the requester of a public records request, made final (roadmap 3.4). Its subject is the request, never a
+    /// report: the letter names none.
+    /// </summary>
+    public const string ReleaseLetter = "ReleaseLetter";
+
     public static readonly IReadOnlyList<string> PrintTypes =
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
-        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger,
+        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger, ReleaseLetter,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -181,6 +187,7 @@ public static class RecordOutputs
         EvidenceDiscrepancies => "Evidence discrepancy report",
         CourtOrderReturnPackage => "Court order return package",
         InterfaceLedger => "List of what was sent to other systems",
+        ReleaseLetter => "Letter to a requester",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
         CitationList => "Citation list",

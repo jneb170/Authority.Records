@@ -5,14 +5,14 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
 
 /**
- * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
- * screen's "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
+ * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the first page's
+ * "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
  * A supervisor unless `role` says otherwise.
  */
 export async function signInAsVisitor(page: Page, role?: 'Patrol officer' | 'Records clerk') {
-  await page.goto('/app/sign-in');
+  await page.goto('/account/login');
   // The name beside the radio button, as a user would press it.
-  if (role) await page.getByRole('radiogroup', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
+  if (role) await page.getByRole('group', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await page.goto('/app/incidents');
@@ -24,6 +24,25 @@ export async function openAdministration(page: Page) {
   const heading = page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: /^Administration/ });
   await heading.click();
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
+ * The menu with every group of it open. Most start folded, by the person's job (web/src/layout/dailyWork.ts), and a folded
+ * group's links are not on the page: so also before saying that an entry is NOT offered.
+ */
+export async function openWholeMenu(page: Page): Promise<Locator> {
+  const menu = page.getByRole('navigation', { name: 'Primary' });
+  await expect(menu.getByRole('link').first()).toBeVisible();
+  // A heading's own button: the theme and density under the last one are buttons too.
+  const folded = menu.locator('h2 button[aria-expanded="false"]');
+  while ((await folded.count()) > 0) await folded.first().click();
+  return menu;
+}
+
+/** Opens a screen from the menu by its entry's exact name, wherever the person's menu has it. */
+export async function followMenu(page: Page, entry: string) {
+  const menu = await openWholeMenu(page);
+  await menu.getByRole('link', { name: entry, exact: true }).click();
 }
 
 /** The two reads of the home page's numbers (features/home/numbers.ts). */
@@ -596,4 +615,9 @@ export async function fillDateTime(scope: Page | Locator, label: string, value: 
   const timePart = scope.getByRole('textbox', { name: `${label}, time`, exact: true });
   await timePart.fill(time);
   await timePart.blur();
+}
+
+/** Waits until the part has finished moving, so that a place measured on it is where the mouse or the finger then meets it. */
+export async function standsStill(part: Locator): Promise<void> {
+  await part.evaluate((el) => Promise.all(el.getAnimations().map((move) => move.finished)));
 }

@@ -1,5 +1,6 @@
 // Settings by role and the starting screen (roadmap 3.11 PR 11, D20 to D22): the administrator gives the role of the demo's
 // visitors a starting screen, a visitor who signs in starts there and may choose their own, and a page asked for still opens.
+// The same with a Home setting: the records queues join the visitors' home page, until one of them chooses otherwise.
 // Then the order of the roles, by the buttons and by keyboard. What a test changes for the agency it puts back.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
@@ -8,7 +9,8 @@ import { signInAsAdmin, watchForErrors } from './helpers';
 /** The role every demo visitor holds. */
 const visitors = 'Patrol supervisor';
 
-const byRole = (page: Page) => page.getByRole('list', { name: 'Starting screen by role' });
+const byRole = (page: Page, setting = 'Starting screen') =>
+  page.getByRole('list', { name: `${setting} by role`, exact: true });
 const h1 = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 
 async function openSettingsByRole(page: Page) {
@@ -16,16 +18,21 @@ async function openSettingsByRole(page: Page) {
   await expect(byRole(page)).toBeVisible();
 }
 
-async function give(page: Page, role: string, value: string) {
-  await page.getByRole('button', { name: `Change for ${role}`, exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: `Starting screen for ${role}` });
+async function give(page: Page, role: string, value: string, setting = 'Starting screen') {
+  // The roles with nothing of their own are one line of the list until they are asked for.
+  const change = byRole(page, setting).getByRole('button', { name: `Change for ${role}`, exact: true });
+  if ((await change.count()) === 0)
+    await page.getByRole('button', { name: new RegExp(`^Show all roles ?: ${setting}$`) }).click();
+  await expect(change).toBeVisible();
+  await change.click();
+  const dialog = page.getByRole('dialog', { name: `${setting} for ${role}` });
   await dialog.getByRole('button', { name: /Value/ }).click();
   await page.getByRole('option', { name: value, exact: true }).click();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
 }
 
-async function exploreTheDemo(page: Page, from = '/app/sign-in') {
+async function exploreTheDemo(page: Page, from = '/account/login') {
   await page.goto(from);
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
 }
@@ -73,13 +80,56 @@ test('a role’s people start on the screen it was given, unless they choose the
 
     const other = await browser.newContext();
     const asked = await other.newPage();
-    await exploreTheDemo(asked, `/app/sign-in?returnTo=${encodeURIComponent('/app/names')}`);
+    await exploreTheDemo(asked, `/account/login?returnUrl=${encodeURIComponent('/app/names')}`);
     await expect(h1(asked, 'Names')).toBeVisible();
     await other.close();
   } finally {
     await give(page, visitors, 'The same as everyone');
   }
   await expect(page.getByText(`Starting screen: ${visitors} has the same as everyone again.`)).toBeVisible();
+  noErrors();
+});
+
+test('a role’s people get the home page it was given, unless they choose their own', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const setting = 'Home page: records queues';
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  await openSettingsByRole(page);
+  await give(page, visitors, 'Shown', setting);
+  await expect(page.getByText(`${setting} for ${visitors}: Shown.`)).toBeVisible();
+  try {
+    const context = await browser.newContext();
+    const visitor = await context.newPage();
+    const visitorHasNoErrors = watchForErrors(visitor);
+    await exploreTheDemo(visitor);
+    await expect(h1(visitor, 'Home')).toBeVisible();
+    const waiting = visitor.getByRole('region', { name: 'Waiting for you' });
+    await expect(waiting.getByRole('list', { name: 'Records' })).toBeVisible();
+    await expect(waiting.getByRole('list', { name: 'Review' })).toBeVisible();
+    // Nothing the visitor may work is left out now, so the line at the foot is gone.
+    const other = visitor.getByRole('region', { name: 'Other work you can do' });
+    await expect(other).toHaveCount(0);
+
+    await visitor.goto('/app/settings');
+    const choice = visitor.getByRole('button', { name: /Records queues/ });
+    await expect(choice).toContainText('What my agency gives me: Shown');
+    // Past the demo's hourly cap of visitor accounts, sign-ins share one, which keeps nothing (the run-demo skill).
+    if (await choice.isEnabled()) {
+      await choice.click();
+      await visitor.getByRole('option', { name: 'Not shown', exact: true }).click();
+      // Saved, not only chosen: opening another page would cut the request off.
+      await expect(visitor.getByText('Your home page is saved.')).toBeVisible();
+      await visitor.goto('/app/');
+      await expect(waiting.getByRole('list', { name: 'Review' })).toBeVisible();
+      await expect(waiting.getByRole('list', { name: 'Records' })).toHaveCount(0);
+      await expect(other).toContainText('You can also work the records queues.');
+    }
+    visitorHasNoErrors();
+    await context.close();
+  } finally {
+    await give(page, visitors, 'The same as everyone', setting);
+  }
   noErrors();
 });
 

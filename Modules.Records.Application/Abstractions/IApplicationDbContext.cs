@@ -111,6 +111,12 @@ public interface IApplicationDbContext
     DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
     /// <summary>An agency's shorthand for charges and the charges it moved up (post-MVP item 11): no record, no person.</summary>
     DbSet<ChargeSearchEntry> ChargeSearchEntries => throw new NotSupportedException("This context has no charge search entries.");
+
+    /// <summary>
+    /// An agency's "What happened?" list (roadmap 4.13, entry by type). An aid to entry and nothing else (E5): only the files listed
+    /// in <c>EntryTypeAccessTests</c> read it.
+    /// </summary>
+    DbSet<ReportEntryType> ReportEntryTypes => throw new NotSupportedException("This context has no entry types.");
     /// <summary>The fields an agency added to its reports (roadmap 4.11): their definitions, never an answer.</summary>
     DbSet<AddedField> AddedFields => throw new NotSupportedException("This context has no added fields.");
     /// <summary>Each added field's wordings, written only by the field's own methods.</summary>
@@ -213,6 +219,12 @@ public interface IApplicationDbContext
     DbSet<ReleaseCopy> ReleaseCopies { get; }
     /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
     DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
+    /// <summary>Letters to a records request's requester (roadmap 3.4): drafts, final letters and what became of them.</summary>
+    DbSet<ReleaseLetter> ReleaseLetters => throw new NotSupportedException("This context has no release letters.");
+    /// <summary>Final letters' files, stored as drawn.</summary>
+    DbSet<ReleaseLetterFile> ReleaseLetterFiles => throw new NotSupportedException("This context has no release letters.");
+    /// <summary>Each agency's own wording of a kind of letter, and its attorney's review of it.</summary>
+    DbSet<ReleaseLetterWording> ReleaseLetterWordings => throw new NotSupportedException("This context has no release letters.");
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }

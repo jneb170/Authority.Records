@@ -6,6 +6,8 @@ import {
   agencySetting,
   antiforgery,
   createReadyDraft,
+  followMenu,
+  openWholeMenu,
   restoreAgencySetting,
   reviewStep,
   setAgencySetting,
@@ -43,7 +45,7 @@ test('Records sends an approved report back, its officer answers, and Records ch
     // The clerk finds it from the menu, and sends it back with what to correct.
     const clerkErrors = watchForErrors(clerk);
     await signInAsVisitor(clerk, 'Records clerk');
-    await clerk.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Reports to check' }).click();
+    await followMenu(clerk, 'Reports to check');
     await expect(clerk.getByRole('heading', { level: 1, name: 'Reports for Records to check' })).toBeVisible();
     const row = clerk.getByRole('row').filter({ hasText: number });
     await expect(row).toContainText('New');
@@ -74,10 +76,22 @@ test('Records sends an approved report back, its officer answers, and Records ch
     // Its officer finds the note on Home, opens the report from there and answers.
     const officerErrors = watchForErrors(officer);
     await officer.goto('/app/');
-    const list = officer.getByRole('grid', { name: 'Reports sent back by Records' });
-    await expect(list.getByRole('row').filter({ hasText: number })).toContainText(note);
-    await expect(officer.getByRole('link', { name: new RegExp(`^${number}: Say which side`) })).toBeVisible();
-    await list.getByRole('row').filter({ hasText: number }).click();
+    // On the card of what came back to them: one alone is named on the card with the note, more open their list.
+    const waiting = officer.getByRole('region', { name: 'Waiting for you' });
+    const named = waiting.getByRole('link', { name: new RegExp(`^${number}: Say which side`) });
+    const sentBack = officer
+      .getByRole('grid', { name: 'Reports sent back by Records' })
+      .getByRole('row')
+      .filter({ hasText: number });
+    await expect(async () => {
+      const showAll = waiting.getByRole('button', { name: /^Show all \d+ ?: (Sent back by Records|Returned to you)/ });
+      if ((await showAll.count()) > 0) await showAll.click({ timeout: 2000 });
+      await expect(named.or(sentBack).first()).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    if ((await sentBack.count()) > 0) {
+      await expect(sentBack).toContainText(note);
+      await sentBack.click();
+    } else await named.click();
     const officerBox = officer.getByRole('region', { name: /^Records check/ });
     await expect(officerBox.getByText(note).first()).toBeVisible();
     await expect(officerBox.getByRole('button', { name: 'Records checked' })).toHaveCount(0);
@@ -120,7 +134,7 @@ test('Records sends an approved report back, its officer answers, and Records ch
   if (before.effectiveValue === 'Off') {
     const later = await asSomebodyElse();
     await signInAsVisitor(later, 'Records clerk');
-    const menu = later.getByRole('navigation', { name: 'Primary' });
+    const menu = await openWholeMenu(later);
     await expect(menu.getByRole('link', { name: 'Incidents', exact: true })).toBeVisible();
     await expect(menu.getByRole('link', { name: 'Reports to check' })).toHaveCount(0);
     await later.context().close();

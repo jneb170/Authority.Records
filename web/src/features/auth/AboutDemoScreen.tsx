@@ -69,13 +69,13 @@ export function AboutDemoScreen() {
           <li>
             {offersRoles ? (
               <>
-                Choose your role on the sign-in page and press <strong>Explore the live demo</strong>. Each press starts a
-                new visitor at a fictional agency. <strong>Switch role</strong>, at the top of every page, shows the same
-                agency with another role's menu and actions.
+                Choose your role on the first page and press <strong>Explore the live demo</strong>. Each press starts a
+                new visitor at a fictional agency. <strong>Switch role</strong>, at the top of every page, shows the
+                same agency with another role's menu and actions.
               </>
             ) : (
               <>
-                Press <strong>Explore the live demo</strong> on the sign-in page. Each press starts a new visitor at a
+                Press <strong>Explore the live demo</strong> on the first page. Each press starts a new visitor at a
                 fictional agency.
               </>
             )}
@@ -86,9 +86,9 @@ export function AboutDemoScreen() {
             no fixed day.
           </li>
         </ul>
-        <Link className={styles.primaryLink} to="/sign-in">
-          Go to sign-in
-        </Link>
+        <a className={styles.primaryLink} href="/account/login">
+          Go to the first page
+        </a>
 
         <h2>How it is built</h2>
         <p>

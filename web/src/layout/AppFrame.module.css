@@ -31,14 +31,14 @@
   top: 0;
   max-height: 100vh;
   overflow-y: auto;
-  padding: var(--space-4) var(--space-3);
+  padding: var(--space-4) var(--space-3) var(--space-2);
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-2) var(--space-5);
+  padding: 0 var(--space-2) var(--space-3);
 }
 
 .brandMark {
@@ -65,7 +65,8 @@
   margin-top: var(--space-5);
 }
 
-.navGroup + .navGroup {
+/* Folded groups stand together, one line each; the group after an open one stands clear of its entries. */
+.navGroup:has(> .navTitle > [aria-expanded='true']) + .navGroup {
   margin-top: var(--space-2);
 }
 
@@ -92,7 +93,7 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  min-height: var(--touch-target);
+  min-height: var(--menu-row);
   padding: 0 var(--space-3) 0 var(--space-2);
   border: 0;
   border-radius: var(--nav-item-radius);
@@ -142,7 +143,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: var(--touch-target);
+  min-height: var(--menu-row);
   padding: 0 var(--space-3);
   border-radius: var(--nav-item-radius);
   border-left: var(--nav-indicator-width) solid transparent;
@@ -234,6 +235,8 @@
 }
 
 .drawer {
+  /* The drawer is a phone's and an upright tablet's menu: a control's height, under Standard too (Compact is smaller). */
+  --menu-row: var(--touch-target);
   position: fixed;
   inset: 0 auto 0 0;
   width: min(20rem, 100%);
@@ -274,6 +277,8 @@
 }
 
 .agency {
+  flex: none;
+  max-width: 16rem;
   display: flex;
   flex-direction: column;
   line-height: 1.2;
@@ -334,10 +339,13 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  /* The initials and 5 rem of the name. */
+  min-width: 7.75rem;
 }
 
 .avatar {
   display: grid;
+  flex: none;
   place-items: center;
   width: 2.25rem;
   height: 2.25rem;
@@ -351,7 +359,16 @@
 .userText {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   line-height: 1.2;
+}
+
+/* Several roles, or a long name, end in dots before they take the room of "Go to" beside them. */
+.userName,
+.userRole {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .userName {
@@ -425,6 +442,21 @@
   margin-block: 0;
 }
 
+/* The initials alone where the name would be two letters and dots: My settings says who is signed in. */
+@media (max-width: 64rem) {
+  .user {
+    min-width: 2.25rem;
+  }
+
+  .agency {
+    flex-shrink: 1;
+  }
+
+  .userText {
+    display: none;
+  }
+}
+
 @media (max-width: 52rem) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
@@ -443,12 +475,14 @@
     display: none;
   }
 
+  /* The agency's name, or the choice of it, before the "Go to" box beside it. */
   .agency {
-    flex: 1;
+    flex: 2 1 12rem;
+    max-width: none;
   }
 
-  .userText {
-    display: none;
+  .user {
+    flex: none;
   }
 
   .main {

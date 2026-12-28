@@ -4,7 +4,7 @@
 // and the old name kept as a prior name on a rename.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 /** The headers an unsafe /api/v1 request needs: the antiforgery token for the signed-in user. */
 async function antiforgery(page: Page): Promise<Record<string, string>> {
@@ -24,12 +24,11 @@ test('a new organization asks its type first, its premises find the seeded pharm
   // The strong match on create is a 409 the screen shows as the review.
   const noErrors = watchForErrors(page, [409]);
   await signInAsVisitor(page);
-  await page
-    .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'Organizations', exact: true })
-    .click();
+  await followMenu(page, 'Organizations');
   await expect(page.getByRole('heading', { level: 1, name: 'Organizations' })).toBeVisible();
-  await expect(page.locator('[role="row"][data-href]').filter({ hasText: 'Cottonbell Pharmacy' }).first()).toBeVisible();
+  await expect(
+    page.locator('[role="row"][data-href]').filter({ hasText: 'Cottonbell Pharmacy' }).first(),
+  ).toBeVisible();
 
   await page.getByRole('link', { name: /New name/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
@@ -96,7 +95,9 @@ test('the seeded pharmacy shows its key holder on its profile and on its locatio
   await signInAsVisitor(page);
   await page.goto('/app/names?type=Business');
   await page.locator('[role="row"][data-href]').filter({ hasText: 'Cottonbell Pharmacy' }).first().click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Organization No\. \d+ Cottonbell Pharmacy/ })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: /^Organization No\. \d+ Cottonbell Pharmacy/ }),
+  ).toBeVisible();
   const contacts = page.getByRole('region', { name: /^Contacts/ });
   await expect(contacts.getByRole('link', { name: /Ybarra, Marisol/ })).toBeVisible();
   // The emergency contact recorded fourteen months ago is due for review (D13), said in words.

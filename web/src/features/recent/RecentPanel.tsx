@@ -1,14 +1,16 @@
-// The Recent panel (roadmap 5.1): the records the user opened lately, the pinned ones first, each one press from its page. Where
-// there is room it is a column of the frame beside the page, which makes room for it and covers nothing; where the page would
-// get too narrow it lies over its right edge; on a phone it is a sheet over the whole screen. Beside a page it is no dialog: it
-// stays open, from page to page, until the button, its Close or Escape inside it shuts it. On a phone it shuts when a record is
-// opened or the user goes Back, since the page would otherwise be behind it.
+// The Recent panel (roadmap 5.1): the records the user opened lately, the pinned ones first, each one press from its page. It
+// slides out of the right edge, where its tab is (RecentButton.tsx). Where there is room it is a column of the frame beside the
+// page, which makes room for it and covers nothing; where the page would get too narrow it lies over its right edge; on a phone
+// it is a sheet from the right, with a strip of the page left beside it, as the menu is from the left. Beside a page it is no
+// dialog: it stays open, from page to page, until its Close or Escape inside it shuts it. On a phone it shuts when a record is
+// opened, the strip is pressed or the user goes Back, since the page would otherwise be behind it.
 // While a form is edited (PR 2) it is where the form's people, places and vehicles come from: its rows of a kind the form has a
 // field for are dragged there, or put there with "Use" (PanelRow.tsx, recordFields.tsx).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import { X } from 'lucide-react';
+import { ChevronsRight, X } from 'lucide-react';
 import { Dialog, Modal, ToggleButton, ToggleButtonGroup } from 'react-aria-components';
 import { useAgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
@@ -16,9 +18,9 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { afterDialog, focusAfterDialog } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { ModalOverlay } from '../../layout/actionSlot';
-import { DRAWER_QUERY, useMediaQuery } from '../../layout/AppFrame';
 import { clearRecent, forgetRecent, recentPanelQuery, removeRecent, withoutRecent, type RecentRecord } from './api';
 import { recentFilters, recentGroups, zoneName, type RecentFilter } from './recentList';
+import { RecentTab } from './RecentButton';
 import { recentButtonId, recentPanelId, useRecentPanel } from './RecentProvider';
 import { PanelRow } from './PanelRow';
 import { recordKind, useRecordFields, type RecordKind } from './recordFields';
@@ -27,22 +29,28 @@ import styles from './recent.module.css';
 const button = () => document.getElementById(recentButtonId);
 const panelElement = () => document.getElementById(recentPanelId);
 
-/**
- * Where the panel has a column of its own: the menu (15 rem) and the panel (24 rem) leave the page at least the 37 rem it has
- * beside the menu at the narrowest desk layout (52 rem). The screens lay themselves out by the page's room, not the window's
- * (`container: page`, AppFrame.module.css), so beside the panel they are as in that narrower window.
- */
-export const RECENT_COLUMN_QUERY = '(min-width: 76rem)';
-
+/** What stands at the frame's right edge: the panel's tab, or the panel. */
 export function RecentPanel() {
   const panel = useRecentPanel();
-  const sheet = useMediaQuery(DRAWER_QUERY);
-  const column = useMediaQuery(RECENT_COLUMN_QUERY);
-  if (!panel?.isOpen) return null;
-  return sheet ? <Sheet close={panel.close} /> : <SidePanel column={column} close={panel.close} />;
+  if (!panel) return null;
+  if (panel.place === 'sheet') return panel.isOpen && <Sheet close={panel.close} />;
+  return (
+    <>
+      <RecentTab />
+      {panel.isOpen && (
+        <SidePanel
+          // Not one panel that moves: beside the page and over it are told apart by how it came to be open.
+          key={panel.place}
+          column={panel.place === 'column'}
+          byHand={panel.byHand}
+          close={panel.close}
+        />
+      )}
+    </>
+  );
 }
 
-/** Over the whole screen, so it shuts when the page behind it changes: a record opened, or the phone's Back. */
+/** Over the page, so it shuts when the page behind it changes: a record opened, or the phone's Back. */
 function Sheet({ close }: { close: () => void }) {
   const path = useLocation({ select: (location) => location.pathname });
   const openedAt = useRef(path);
@@ -55,7 +63,7 @@ function Sheet({ close }: { close: () => void }) {
     focusAfterDialog(button);
   };
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} className={styles.sheetOverlay}>
+    <ModalOverlay isOpen isDismissable onOpenChange={(open) => !open && dismiss()} className={styles.sheetOverlay}>
       <Modal className={styles.sheet}>
         <Dialog id={recentPanelId} className={styles.panel} aria-labelledby="recent-title">
           <PanelBody
@@ -79,9 +87,24 @@ function Sheet({ close }: { close: () => void }) {
  * the page or the banners above it (a press or a Tab into them, or the page a record opened), and nothing with the focus is
  * ever under it.
  */
-function SidePanel({ column, close }: { column: boolean; close: () => void }) {
-  // The keyboard goes on in the panel, which comes after the whole page in the document.
-  useEffect(() => panelElement()?.focus(), []);
+function SidePanel({ column, byHand, close }: { column: boolean; byHand: boolean; close: () => void }) {
+  // The keyboard goes on in the panel, which comes after the whole page in the document; not in one that was open when the page
+  // loaded, which takes nothing from the page.
+  const [opened] = useState(byHand);
+  useEffect(() => {
+    if (opened) panelElement()?.focus();
+  }, [opened]);
+  // Gone without being closed here (the window made narrower, or shut from another tab), it leaves the focus to its tab, not to
+  // nothing: the focus was in it, or in the question it was asking.
+  useLayoutEffect(
+    () => () => {
+      if (document.activeElement === document.body) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) button()?.focus();
+      });
+    },
+    [],
+  );
   const { state } = useRecordFields();
   const dragging = state.drag !== undefined;
   useEffect(() => {
@@ -97,10 +120,11 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
     return () => document.removeEventListener('focusin', onFocus);
   }, [column, dragging, close]);
   const dismiss = () => {
-    close();
+    // The tab is back once the panel has gone: at once, for what the form may ask next to give the focus back to.
+    flushSync(close);
     button()?.focus();
   };
-  return (
+  const panel = (
     // Not a control: the keys act on the links inside it.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <aside
@@ -110,6 +134,7 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
       className={`${styles.panel} ${column ? styles.column : styles.over}`}
       // Over the page it would hide what a row can be dropped on.
       data-dragging={dragging || undefined}
+      data-slides={opened || undefined}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node))
           return;
@@ -119,6 +144,7 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
     >
       <PanelBody
         onClose={dismiss}
+        beside
         canDrag
         use={(put) => {
           // The pressed "Use" goes with the panel: a question the form asks first gives the focus back to what opened it.
@@ -128,17 +154,20 @@ function SidePanel({ column, close }: { column: boolean; close: () => void }) {
       />
     </aside>
   );
+  return column ? <div className={styles.columnRoom}>{panel}</div> : panel;
 }
 
 interface PanelBodyProps {
   onClose: () => void;
+  /** At the page's right edge, where it goes back to its tab; not a dialog, which is closed. */
+  beside?: boolean;
   onOpenRecord?: () => void;
   canDrag: boolean;
   /** Puts a record in the form, with the panel out of the way first where it covers the form. */
   use: (put: () => void) => void;
 }
 
-function PanelBody({ onClose, onOpenRecord, canDrag, use }: PanelBodyProps) {
+function PanelBody({ onClose, beside, onOpenRecord, canDrag, use }: PanelBodyProps) {
   const queryClient = useQueryClient();
   const list = useQuery(recentPanelQuery);
   // An open panel goes along from page to page. What it shows is asked for again on the way when it is a minute old, so that a
@@ -194,7 +223,7 @@ function PanelBody({ onClose, onOpenRecord, canDrag, use }: PanelBodyProps) {
           Recent
         </h2>
         <Button variant="quiet" aria-label="Close Recent" onPress={onClose}>
-          <X aria-hidden="true" />
+          {beside ? <ChevronsRight aria-hidden="true" /> : <X aria-hidden="true" />}
         </Button>
       </div>
       <p className={styles.hint}>
