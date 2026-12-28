@@ -228,6 +228,12 @@ internal static partial class ConfigurationImportPlan
             }
         }
 
+        // The agency's "What happened?" list (roadmap 4.13, entry by type, E6), its charges found in the state the agency will be in.
+        var entryTypeChanges = new List<EntryTypeChange>();
+        if (chosen.Contains(ConfigurationSections.EntryTypes))
+            rows.AddRange(MaySection(ConfigurationSections.EntryTypes, currentUser)
+                ?? configuration.EntryTypes.Plan(document.EntryTypes ?? [], state, entryTypeChanges));
+
         var currentTimeZone = target.Effective(ConfigurationKeys.TimeZoneId);
         var incomingTimeZone = chosen.Contains(ConfigurationSections.Settings) ? Incoming(ConfigurationKeys.TimeZoneId) : null;
         if (!chosen.Contains(ConfigurationSections.Settings))
@@ -257,6 +263,7 @@ internal static partial class ConfigurationImportPlan
             plannedRoles.Values.ToList(),
             picklistChanges.Items,
             picklistChanges.Required,
+            entryTypeChanges,
             chargeSearch);
     }
 
@@ -309,6 +316,11 @@ internal static partial class ConfigurationImportPlan
             rows[at] = rows[at] with { Kind = ImportRowKind.Skipped, Reason = $"{why} This one is left as it is.", Locked = null };
         }
     }
+
+    /// <summary>Whether the import compares the file's <paramref name="section"/>: it is chosen, and the caller may change it.</summary>
+    internal static bool Compares(
+        string section, AgencyConfigurationDocument document, IReadOnlyCollection<string>? sections, ICurrentUserContext? currentUser) =>
+        document.Sections?.Contains(section) == true && sections?.Contains(section) != false && MaySection(section, currentUser) is null;
 
     /// <summary>One Skipped row for a section the caller may not change, or null when they may.</summary>
     private static ImportRow[]? MaySection(string section, ICurrentUserContext? currentUser) =>

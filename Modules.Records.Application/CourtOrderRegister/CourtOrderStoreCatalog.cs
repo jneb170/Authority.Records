@@ -192,6 +192,10 @@ public static class CourtOrderStoreCatalog
         Row("IncidentVictims", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId").RefersTo("NameId"),
         Row("IncidentOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentChargeLinks", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        // The answers the entry page filled in on the report (4.13 entry by type, E13): codes and ids, no text anyone typed.
+        // A row goes with the entry its answer is on too: an order can take one person's segment out of a report that stays.
+        Row("IncidentFilledAnswers", CourtOrderStoreClass.PartOf, Incidents)
+            .GoesWith("IncidentId").GoesWith("EntryId", "IncidentOffenders", "IncidentVictims", "IncidentOffenses", "IncidentChargeLinks"),
         Row("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
@@ -566,6 +570,8 @@ public static class CourtOrderStoreCatalog
         new("ReportCodeGroups", CourtOrderStoreClass.NoPersonData),
         // An agency's narrative templates (2.4): headings and prompts an administrator types, never facts of a record.
         new("NarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        // An agency's "What happened?" list (4.13 entry by type): an administrator's words on a list of choices, no fact of a record.
+        new("ReportEntryTypes", CourtOrderStoreClass.NoPersonData),
         // A region's, a role's and a person's (3.11, D32), under the same rule, and which of them each hides (ids alone).
         new("LayerNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
         new("HiddenNarrativeTemplates", CourtOrderStoreClass.NoPersonData),

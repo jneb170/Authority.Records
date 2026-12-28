@@ -159,6 +159,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NarrativeTemplate> NarrativeTemplates => Set<NarrativeTemplate>();
     public DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => Set<LayerNarrativeTemplate>();
     public DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => Set<HiddenNarrativeTemplate>();
+    public DbSet<ReportEntryType> ReportEntryTypes => Set<ReportEntryType>();
     public DbSet<AddedField> AddedFields => Set<AddedField>();
     public DbSet<AddedFieldVersion> AddedFieldVersions => Set<AddedFieldVersion>();
     public DbSet<ChargeSearchEntry> ChargeSearchEntries => Set<ChargeSearchEntry>();
