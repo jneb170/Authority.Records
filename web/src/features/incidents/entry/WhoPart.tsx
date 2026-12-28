@@ -314,6 +314,7 @@ export function WhoPart({
             // Enter in one of these must not reach the page's form either: caught here, but for the description's own lines.
             <div
               role="presentation"
+              className={own.described}
               onKeyDownCapture={(e) => {
                 if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
                   e.stopPropagation();

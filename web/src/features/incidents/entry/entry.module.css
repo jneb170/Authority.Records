@@ -133,12 +133,22 @@
   gap: var(--space-1);
 }
 
+.newPerson,
+.described {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .newPerson {
   width: 100%;
   margin: 0;
   padding: var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);
+}
+
+.newPerson > p {
+  margin: 0;
 }
 
 .newPersonFields {

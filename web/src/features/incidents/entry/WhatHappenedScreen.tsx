@@ -153,13 +153,13 @@ export function WhatHappenedScreen({ callId }: { callId?: string | undefined }) 
       {listed.length === 0 && <StatusMessage kind="info">Nothing on the list fits “{typed.trim()}”.</StatusMessage>}
       <ul className={own.others}>
         <li>
-          <Link to="/incidents/new" search={search}>
+          <Link className="standaloneLink" to="/incidents/new" search={search}>
             Start with a blank report
           </Link>
         </li>
         {!callId && hasPermission(user, Permissions.callRead) && (
           <li>
-            <Link to="/calls" search={{}}>
+            <Link className="standaloneLink" to="/calls" search={{}}>
               Start from a call
             </Link>
           </li>

@@ -135,7 +135,14 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         header={
           <>
             <AgencySwitcher user={user} />
-            <CommandPalette sections={sections} inAgency={inAgency} recent={recent} />
+            <CommandPalette
+              sections={sections}
+              inAgency={inAgency}
+              recent={recent}
+              startsReports={
+                inAgency && hasPermission(user, Permissions.incidentRead) && hasPermission(user, Permissions.incidentWrite)
+              }
+            />
             <div className={`${frameStyles.user} ${styles.user}`}>
               <span className={frameStyles.avatar} aria-hidden="true">
                 {initials}

@@ -52,9 +52,11 @@ export interface CommandPaletteProps {
   inAgency: boolean;
   /** Whether the user has a list of recent records. */
   recent: boolean;
+  /** Whether the user may start an incident report. */
+  startsReports: boolean;
 }
 
-export function CommandPalette({ sections, inAgency, recent }: CommandPaletteProps) {
+export function CommandPalette({ sections, inAgency, recent, startsReports }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLButtonElement>(null);
   const place = usePlaceOf(box, open);
@@ -93,7 +95,13 @@ export function CommandPalette({ sections, inAgency, recent }: CommandPalettePro
       <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className={styles.overlay}>
         <Modal className={styles.modal} style={place}>
           <Dialog className={styles.dialog} data-palette aria-label="Go to">
-            <PaletteBody sections={sections} recent={recent} onClose={() => setOpen(false)} hint={hint} />
+            <PaletteBody
+              sections={sections}
+              recent={recent}
+              startsReports={startsReports}
+              onClose={() => setOpen(false)}
+              hint={hint}
+            />
           </Dialog>
         </Modal>
       </ModalOverlay>
@@ -155,11 +163,13 @@ const groupTitles: Partial<Record<PaletteItem['kind'], string>> = {
 function PaletteBody({
   sections,
   recent,
+  startsReports,
   onClose,
   hint,
 }: {
   sections: readonly NavSection[];
   recent: boolean;
+  startsReports: boolean;
   onClose: () => void;
   hint: string;
 }) {
@@ -172,7 +182,7 @@ function PaletteBody({
   // The open screen's sections as they are now: the palette covers it, so they stay.
   const [onThisScreen] = useState(sectionsOnScreen);
   const { records, asking } = useLatestRecords(recent);
-  const items = paletteItems(sections, text, onThisScreen, records);
+  const items = paletteItems(sections, text, onThisScreen, records, startsReports);
   const current = Math.max(
     items.findIndex((i) => i.key === active),
     0,
