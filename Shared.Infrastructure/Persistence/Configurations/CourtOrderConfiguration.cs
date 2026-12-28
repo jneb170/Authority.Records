@@ -93,6 +93,21 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
                 d.Property(x => x.Digest).HasMaxLength(CourtOrders.DigestLength).IsRequired();
             });
             l.Navigation(x => x.RowDecisions).UsePropertyAccessMode(PropertyAccessMode.Field);
+            // What a custodian decided of the own fields of the names on a record that is sealed, and what the cleared ones held (B7). The order is a
+            // custodian's alone once it is carried out (D21), and nothing reads a value here before that: there is none.
+            l.OwnsMany(x => x.NameFields, f =>
+            {
+                f.ToTable("CourtOrderLineNameFields");
+                f.WithOwner().HasForeignKey(x => x.LineId);
+                f.HasKey(x => new { x.LineId, x.NameId, x.Field });
+                f.Property(x => x.NameId).ValueGeneratedNever();
+                f.Property(x => x.Field).HasMaxLength(30).IsRequired();
+                f.Property(x => x.Digest).HasMaxLength(CourtOrders.DigestLength).IsRequired();
+                f.Property(x => x.Kept).HasMaxLength(Name.ModusOperandiMaxLength);
+                // "Which lines kept something of this name", for the order that removes the name.
+                f.HasIndex(x => x.NameId);
+            });
+            l.Navigation(x => x.NameFields).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         builder.Navigation(x => x.ScopeLines).UsePropertyAccessMode(PropertyAccessMode.Field);
 

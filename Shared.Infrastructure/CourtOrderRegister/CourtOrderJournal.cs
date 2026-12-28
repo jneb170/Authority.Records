@@ -41,6 +41,13 @@ public sealed class CourtOrderJournalEntry
     public const int FormatOfMark = 4;
 
     /// <summary>
+    /// The form of a line that sealed its record (PR 7b-1b, D18): <see cref="CourtOrderJournalContent.Mark"/> with the order's number and kind, and in
+    /// <see cref="CourtOrderJournalContent.Emptied"/> the fields of the names on the record that the seal cleared (B7), by column and name record. Nothing
+    /// went. A version that does not know it hides the record until somebody has dealt with it (A4), which keeps a sealed record closed.
+    /// </summary>
+    public const int FormatOfSeal = 5;
+
+    /// <summary>
     /// The <see cref="Disposition"/> of the entry that says that an order of nondisclosure was lifted (D20). It is about the whole order, so
     /// <see cref="LineId"/> is the order's id.
     /// </summary>
@@ -84,7 +91,8 @@ public sealed class CourtOrderJournalEntry
         LineId = lineId;
         Disposition = disposition;
         RecordsEpoch = recordsEpoch;
-        Format = content.Mark is not null ? FormatOfMark
+        Format = disposition == CourtOrders.Seal ? FormatOfSeal
+            : content.Mark is not null ? FormatOfMark
             : content.Identity is not null ? FormatWithIdentity
             : content.Texts is null ? FormatOfRows : FormatWithTexts;
         Content = JsonSerializer.Serialize(content, CourtOrderJournalFileStore.Json);
@@ -141,6 +149,10 @@ public sealed record CourtOrderJournalContent(
 {
     public static CourtOrderJournalContent OfMark(string recordType, Guid recordId, CourtOrderJournalMark mark) =>
         new(recordType, recordId, new Dictionary<string, IReadOnlyList<string>>(), [], [], Mark: mark);
+
+    /// <summary>A line that sealed its record: the mark, and what it emptied on the name records that stay in use (B7).</summary>
+    public static CourtOrderJournalContent OfSeal(string recordType, Guid recordId, CourtOrderJournalMark mark, IReadOnlyList<CourtOrderJournalEmptied> emptied) =>
+        new(recordType, recordId, new Dictionary<string, IReadOnlyList<string>>(), emptied, [], Mark: mark);
 }
 
 /// <summary>

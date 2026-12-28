@@ -55,9 +55,9 @@ public sealed class UpdatePropertyInvolvementHandler : IRequestHandler<UpdatePro
     {
         PropertyReportRules.EnsureCanReadProperty(_currentUser);
         // Through the agency filter: another agency's involvement is not found.
-        var involvement = await _dbContext.PropertyInvolvements
-            .Include(x => x.DrugLines)
-            .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
+        var involvement = await InvolvementRules.OpenAsync(_dbContext, await _dbContext.PropertyInvolvements
+                .Include(x => x.DrugLines)
+                .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken), cancellationToken)
             ?? throw new InvalidOperationException("The property is not on this report.");
 
         var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, involvement.RoleId, cancellationToken);

@@ -30,11 +30,12 @@ public static class CaseFilingSupport
 
     /// <summary>
     /// Loads a filing and its case for change. The Agency and Jurisdiction query filters hide another
-    /// agency's filings, so "not found" also covers "not yours".
+    /// agency's filings, so "not found" also covers "not yours", and a filing whose arrest a court sealed, to anybody but a custodian of
+    /// records (3.3 B15 g): of that one nothing is said, not even that it names an arrest.
     /// </summary>
     public static async Task<(Case Case, CaseFiling Filing)> LoadAsync(IApplicationDbContext db, Guid filingId, CancellationToken cancellationToken)
     {
-        var filing = await db.CaseFilings.FirstOrDefaultAsync(f => f.Id == filingId, cancellationToken)
+        var filing = await db.CaseFilings.WhereArrestOpenTo(db.Access).FirstOrDefaultAsync(f => f.Id == filingId, cancellationToken)
                      ?? throw new InvalidOperationException("Filing not found.");
         var caseRecord = await CaseCommandSupport.LoadAsync(db, filing.CaseId, cancellationToken, "Filing not found.");
         return (caseRecord, filing);
@@ -403,15 +404,20 @@ public static class CaseFilingSupport
         return result;
     }
 
-    /// <summary>Filings on the case still a draft or waiting for the prosecutor: they keep it from being suspended or closed.</summary>
+    /// <summary>
+    /// Filings on the case still a draft or waiting for the prosecutor: they keep it from being suspended or closed. One whose arrest a court sealed is
+    /// left out for everybody (3.3 B15 g): a refusal that counted it would tell of it.
+    /// </summary>
     public static Task<int> CountOpenFilingsAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
-        => db.CaseFilings.CountAsync(f => f.CaseId == caseId && (f.Status == CaseFilings.Draft || f.Status == CaseFilings.Filed), cancellationToken);
+        => db.CaseFilings.WhereArrestNotSealed(db)
+            .CountAsync(f => f.CaseId == caseId && (f.Status == CaseFilings.Draft || f.Status == CaseFilings.Filed), cancellationToken);
 
     public static Task<bool> OtherFilingsWithProsecutorAsync(IApplicationDbContext db, CaseFiling filing, CancellationToken cancellationToken)
-        => db.CaseFilings.AnyAsync(f =>
+        => db.CaseFilings.WhereArrestNotSealed(db).AnyAsync(f =>
             f.CaseId == filing.CaseId && f.Id != filing.Id &&
             (f.Status == CaseFilings.Filed || f.Status == CaseFilings.Accepted), cancellationToken);
 
+    /// <summary>The next number on the case. Every filing counts, one closed with a sealed arrest too: its number is not given again.</summary>
     public static async Task<int> NextNumberAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
         => (await db.CaseFilings.Where(f => f.CaseId == caseId).MaxAsync(f => (int?)f.Number, cancellationToken) ?? 0) + 1;
 

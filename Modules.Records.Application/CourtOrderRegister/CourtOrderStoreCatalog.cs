@@ -536,6 +536,9 @@ public static class CourtOrderStoreCatalog
         new("CourtOrderLineInvolvements", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
         // What was decided of each detail learned from a record a wrongly named person is taken off (PR 8a): the row's id, the decision and a digest.
         new("CourtOrderLineRowDecisions", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
+        // What a sealing order cleared from a name that others still see, kept for its lift (B7): the person's own number or words. It goes with the
+        // name record when an order removes that, whichever order's line holds it.
+        Row("CourtOrderLineNameFields", CourtOrderStoreClass.Register, "CourtOrderScopeLines").GoesWith("NameId", Names).By(CourtOrderStoreEffect.Deleted),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderLifts", CourtOrderStoreClass.Register, "CourtOrders"),
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the

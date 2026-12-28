@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -31,11 +32,13 @@ internal static class NameMergeLoading
         CancellationToken cancellationToken)
     {
         var jurisdictionId = tenantProvider.GetJurisdictionId();
-        return await db.Names
+        var name = await db.Names
             .Where(n => n.Id == nameId && n.JurisdictionId == jurisdictionId)
             .WithAllDetail()
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new DomainException("name.merge.not-found", "One of the names was not found. It may have been deleted.");
+        await NameProfileRules.SetSealedSourcesAsync(db, name, newSource: null, cancellationToken);
+        return name;
     }
 
     /// <summary>Evidence catalogue entries from stored codes; a code no longer in the catalogue is left out.</summary>

@@ -35,7 +35,9 @@ public sealed record CaseFilingState(
 /// </summary>
 /// <remarks>
 /// A sealed arrest is left out for everybody (roadmap 1.20; 3.3 D25): the row in the case list is one for all, and there is
-/// nothing left to file. The save that seals or lifts a seal works the row out again (<c>SealedBesideReports</c>).
+/// nothing left to file. So is the filing that names it (B15 g, <see cref="CaseFilingSeals"/>): it would count among the case's drafts and
+/// filings, be its latest status, and stand as the filing of the same person's other arrests on the report. The save that seals or lifts a seal
+/// works the row out again (<c>SealedBesideReports</c>).
 /// </remarks>
 internal static class CaseFilingClock
 {
@@ -47,7 +49,7 @@ internal static class CaseFilingClock
 
     public static async Task<CaseFilingState> ReadAsync(IApplicationDbContext db, Case source, CancellationToken cancellationToken)
     {
-        var filings = await db.CaseFilings.AsNoTracking()
+        var filings = await db.CaseFilings.AsNoTracking().WhereArrestNotSealed(db)
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(f => f.CaseId == source.Id)
             .Select(f => new FilingRow(f.Id, f.CaseId, f.Number, f.Status, f.DefendantNameId, f.ArrestId, f.CustodyStatus, f.RefilesFilingId))
@@ -86,7 +88,7 @@ internal static class CaseFilingClock
         IApplicationDbContext db, IReadOnlyCollection<CaseKey> cases, Expression<Func<CaseFiling, bool>> filingsOf,
         Expression<Func<IncidentArrestLink, bool>> linksOf, bool anyJurisdiction, CancellationToken cancellationToken)
     {
-        var filings = (await db.CaseFilings.AsNoTracking()
+        var filings = (await db.CaseFilings.AsNoTracking().WhereArrestNotSealed(db)
                 .IgnoreQueryFilters(Lifted(anyJurisdiction))
                 .Where(filingsOf)
                 .Select(f => new FilingRow(f.Id, f.CaseId, f.Number, f.Status, f.DefendantNameId, f.ArrestId, f.CustodyStatus, f.RefilesFilingId))

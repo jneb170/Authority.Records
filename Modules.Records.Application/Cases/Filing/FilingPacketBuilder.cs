@@ -322,8 +322,9 @@ public static class FilingPacketBuilder
             statement = new FilingPacketStatement(text, officer, Local(disclosure.DisclosedAtUtc), state.FilingStatementAuthority);
         }
 
+        // A packet is read outside the agency: it does not name the filing before it where a court has sealed that one's arrest since (3.3 B15 g).
         var refiles = filing.RefilesFilingId is { } refId
-            ? await db.CaseFilings.AsNoTracking().Where(f => f.Id == refId).Select(f => (int?)f.Number).FirstOrDefaultAsync(cancellationToken)
+            ? await db.CaseFilings.AsNoTracking().WhereArrestNotSealed(db).Where(f => f.Id == refId).Select(f => (int?)f.Number).FirstOrDefaultAsync(cancellationToken)
             : null;
 
         var title = disclosure switch

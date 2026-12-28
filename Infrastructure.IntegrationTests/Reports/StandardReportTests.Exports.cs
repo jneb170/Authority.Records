@@ -214,6 +214,31 @@ public sealed partial class StandardReportTests
         Assert.Equal([f.I5], pdf.Records.Select(r => r.RecordId));
     }
 
+    /// <summary>A custodian of records has a sealed record on the screen. The file has no row of it and does not say that one was left out (roadmap 1.20; 3.3 B9).</summary>
+    [Fact]
+    public async Task The_daily_activity_file_has_no_row_of_a_sealed_record_the_custodians_either_and_says_nothing_of_it()
+    {
+        var f = await FixtureAsync();
+        ActWith(new HashSet<string>(Supervisor) { Permissions.RestrictedSealed });
+        var march5 = new DateOnly(2026, 3, 5);
+        Assert.Equal((1, 0), ((await Send(ExportDay(march5, ReportFileFormat.Csv))) is var before ? (before.RowCount, before.WithheldCount) : default));
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(f.A1, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(f.A1, Assert.Single((await Send(new GetDailyActivityQuery(march5))).Arrests!).ArrestId);
+        foreach (var format in new[] { ReportFileFormat.Csv, ReportFileFormat.Pdf })
+        {
+            var file = await Send(ExportDay(march5, format));
+            Assert.Equal((0, 0), (file.RowCount, file.WithheldCount));
+            Assert.DoesNotContain(file.Records, r => r.RecordId == f.A1);
+        }
+        var csv = Lines(await Send(ExportDay(march5, ReportFileFormat.Csv)));
+        Assert.DoesNotContain(csv, l => l.StartsWith("Arrest,", StringComparison.Ordinal) || l.Contains("ealed", StringComparison.Ordinal) || l.Contains("withheld", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task The_daily_activity_csv_lists_an_adults_arrest_and_withholds_a_juveniles_by_age_with_no_restriction()
     {

@@ -322,6 +322,22 @@ public sealed class CourtOrderApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal(HttpStatusCode.Forbidden, (await clerk.GetAsync($"/api/v1/court-orders/{id}/closes-with")).StatusCode);
         await Problem.ReadAsync(await custodian.GetAsync($"/api/v1/court-orders/{Guid.NewGuid()}/closes-with"), HttpStatusCode.NotFound);
 
+        // What the names on a record that is to be sealed keep is the custodian's to read and to decide (PR 7b-1b, B7).
+        var lineId = scoped.GetProperty("scopeLines").EnumerateArray().First().GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Forbidden, (await clerk.GetAsync($"/api/v1/court-orders/{id}/scope/{lineId}/name-fields")).StatusCode);
+        await Problem.ReadAsync(await custodian.GetAsync($"/api/v1/court-orders/{Guid.NewGuid()}/scope/{lineId}/name-fields"), HttpStatusCode.NotFound);
+        var nameFields = await JsonAsync(await custodian.GetAsync($"/api/v1/court-orders/{id}/scope/{lineId}/name-fields"));
+        Assert.Empty(nameFields.GetProperty("fields").EnumerateArray()); // the person holds no number of a booking
+        Assert.Equal(0, nameFields.GetProperty("hidden").GetInt32());
+        var decision = new { expectedVersion = nameFields.GetProperty("version").GetString(), fields = new[] { new { nameId = Guid.NewGuid(), field = "FbiNumber", digest = new string('0', 64), clear = true } } };
+        var notShown = await custodian.PostAsync($"/api/v1/court-orders/{id}/scope/{lineId}/name-fields", decision);
+        Assert.Equal("court-order.name-fields", Problem.Code(await Problem.ReadAsync(notShown, HttpStatusCode.UnprocessableEntity)));
+        // A decision that does not say whether the field is cleared is none: it is not taken for one to keep it.
+        var silent = new { decision.expectedVersion, fields = new[] { new { nameId = Guid.NewGuid(), field = "FbiNumber", digest = new string('0', 64) } } };
+        Assert.Contains("cleared or kept", (await Problem.ReadAsync(await custodian.PostAsync($"/api/v1/court-orders/{id}/scope/{lineId}/name-fields", silent), HttpStatusCode.BadRequest)).ToString());
+        var notACustodian = await clerk.PostAsync($"/api/v1/court-orders/{id}/scope/{lineId}/name-fields", decision);
+        Assert.Equal("court-order.custodian", Problem.Code(await Problem.ReadAsync(notACustodian, HttpStatusCode.UnprocessableEntity)));
+
         var closes = await JsonAsync(await custodian.GetAsync($"/api/v1/court-orders/{id}/closes-with"));
         var report = Assert.Single(closes.GetProperty("reports").EnumerateArray());
         Assert.Equal(incident, report.GetProperty("incidentId").GetGuid());
