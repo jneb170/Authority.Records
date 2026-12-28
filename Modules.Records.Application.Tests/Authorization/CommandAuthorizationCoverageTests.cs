@@ -58,7 +58,7 @@ public sealed class CommandAuthorizationCoverageTests
         ["GetSuperAuditLogsQuery", "GetSuperAuditStatusQuery", "AcknowledgeSuperAuditAlertCommand", "ResetAgencyRoleAsSuperCommand",
          "GetInstallationNoticeForSuperQuery", "SetInstallationNoticeCommand", "ClearInstallationNoticeCommand",
          "GetFormerAdministratorTemplatesQuery", "DeleteFormerAdministratorTemplatesCommand",
-         "GetLockedOutAdministratorsQuery", "UnlockLockedOutAdministratorCommand"];
+         "GetLockedOutAdministratorsQuery", "UnlockLockedOutAdministratorCommand", "GetDemoVisitsQuery"];
 
     [Theory]
     [MemberData(nameof(Queries))]
