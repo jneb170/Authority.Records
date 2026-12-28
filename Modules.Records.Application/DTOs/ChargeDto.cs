@@ -26,6 +26,28 @@ public sealed record ChargeDto(
     string? NibrsCandidateCodes = null,
     string State = "")
 {
+    /// <summary>
+    /// A name easier to read than the state's literal ("Burglary of a vehicle" for BURGLARY OF VEHICLES), where the state's
+    /// list of shorthand gives one (post-MVP item 11). A picker shows it above the literal; <see cref="OffenseName"/> stays
+    /// what the record, its prints, a filing and a state report say. Only a picker's search fills it.
+    /// </summary>
+    public string? ReadableName { get; init; }
+
+    /// <summary>
+    /// The value typed with the search ("theft 450"), on the row that grades that value by value alone. A suggestion: the
+    /// statute grades some cases without regard to value, and nothing compares what the officer picks with it.
+    /// </summary>
+    public decimal? SuggestedForValue { get; init; }
+
+    /// <summary>
+    /// The value typed with the search, on a row of another grade where no charge the picker offers is for that value: "theft 450"
+    /// on a citation, which takes Class C alone. The charge stays listed and says that it is not for the value.
+    /// </summary>
+    public decimal? NotForValue { get; init; }
+
+    /// <summary>The row is one step of a ladder by value, so typing the value with the words shows its grade.</summary>
+    public bool GradedByValue { get; init; }
+
     public bool IsAgencyDefined => DpsListVersion is null;
 
     /// <summary>"Felony, 2nd degree", "Class B misdemeanor", or the legacy level text.</summary>

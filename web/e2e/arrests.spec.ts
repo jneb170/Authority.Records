@@ -278,7 +278,8 @@ test('adds a charge and sets the location in Modify, saved together and read bac
   await page.getByRole('button', { name: /^Save/ }).first().click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await page.reload();
-  await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  // By its line: a charge that may go on a citation has a tag beside its name.
+  await expect(list.getByRole('listitem').filter({ hasText: charge?.offenseName ?? '' })).toBeVisible();
   await expect(list.getByText('3 counts · Offense date Nov 18, 2026 · Not family violence')).toBeVisible();
   await expect(page.getByRole('link', { name: location?.streetLine ?? '' })).toBeVisible();
   noErrors();
@@ -525,7 +526,8 @@ test('a new arrest from the keyboard: the arrestee, a charge, Create, and the re
   await expect(page.locator('[data-record-summary]')).toContainText('Reyes');
   await expect(page.getByRole('region', { name: 'Custody' }).getByText('Allen Police Department')).toBeVisible();
   const list = page.getByRole('list', { name: 'Charges on this arrest' });
-  await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  // By its line: a charge that may go on a citation has a tag beside its name.
+  await expect(list.getByRole('listitem').filter({ hasText: charge?.offenseName ?? '' })).toBeVisible();
   noErrors();
 });
 

@@ -103,9 +103,10 @@ public sealed class ReadToDecideCoverageTests
             ["Names/Profile/ClosedNameDetails.cs"] = ([Open],
                 "The jurisdiction's names as a query, reduced in the same method to the ids of the detail rows learned from a report closed to "
                 + "the reader, which the search and the matcher then leave out (roadmap 1.20; 3.3 D18); nothing of them is shown."),
-            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open],
+            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open, "whole rows: ToList", "whole rows: ToList"],
                 "Deleted names and the arrest and citation name snapshots, kept as queries and reduced in the next statement to ids "
-                + "and a match profile (Snapshot) for the order's subject; nothing of them is shown."),
+                + "and a match profile (Snapshot) for the order's subject; nothing of them is shown. And the reports whose crime data names the "
+                + "person, reduced in the join's own result (SelectMany) to the report's id and the name's."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = ([Open, Open, Open],
                 "The agency's pseudonyms in force and incident involvements, kept as queries (the pseudonyms narrowed to the incidents a "
                 + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids, and in "
@@ -261,10 +262,11 @@ public sealed class ReadToDecideCoverageTests
             ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = (1, "Which named arrests exist but are hidden from the reader: their id and custody flag are blanked."),
 
             // Court orders (roadmap 1.20).
-            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (36,
+            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (38,
                 "Every record an order may reach, past the clerk's reach (D8): numbers and dates go out only for records the clerk "
                 + "may open, and only with name.read (CourtOrderQueries); the rest are counted. Two say whether a warrant or a protection order names "
-                + "somebody whose other records are all sealed, who is then matched to the order's subject."),
+                + "somebody whose other records are all sealed, who is then matched to the order's subject. Two find the reports whose crime data names "
+                + "the person as an offender or a victim, reduced to the report's and the person's ids."),
             ["CourtOrderRegister/CourtOrderQueries.cs"] = (6, "Which shown candidates are deleted: their dates are withheld (D30)."),
             ["CourtOrderRegister/CourtOrderCommands.cs"] = (1,
                 "Whether a case on an order that restricts is of a report the order does not name: the order is refused, and nothing of either goes out."),
@@ -283,11 +285,12 @@ public sealed class ReadToDecideCoverageTests
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
             ["CourtOrderRegister/CourtOrderEvidence.cs"] = (2,
                 "Which incident a case on the order is about, and which one an arrest on it was made on: whether evidence is held refuses the order, and nothing of either goes out."),
-            ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (4,
+            ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (5,
                 "The person's entries on a report the clerk can open, and which name records are the person: "
                 + "which entries a line takes off it, or that it is refused. Only the ids of the person's own entries are kept, on the line. And which "
                 + "report a case is of: whether a victim on it is kept from the clerk, so that they decide nothing about it, and whether they can open the report a copy "
-                + "that left is of. And the cases of a report that an order took a person out of: what was decided on them is hidden from the clerk with it."),
+                + "that left is of. And the cases of a report that an order took a person out of: what was decided on them is hidden from the clerk with it. "
+                + "And who an arrest lists: whether one of them is somebody its own page shows the clerk by a pseudonym, so that the order says nothing of the arrest to them."),
             ["CourtOrderRegister/CourtOrderIdentities.cs"] = (6,
                 "Whether the person a line names is on its arrest or citation, still when the scope is declared or confirmed, and whether the name record to take "
                 + "their place still stands and is a person: the line is refused, or a line where either changed since is counted. No value of a name goes out."),

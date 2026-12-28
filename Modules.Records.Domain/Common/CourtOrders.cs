@@ -240,9 +240,14 @@ public static class CourtOrders
     /// they are involved in, a warrant on them, a protection order naming them).
     /// </summary>
     public const string MatchedPersonInvolved = "PersonInvolved";
+    /// <summary>
+    /// The report's crime data names a matched person as an offender or a victim. Those rows point at a name record of their own, which can be on the
+    /// report in no other way: its list of people then does not show the person.
+    /// </summary>
+    public const string MatchedCrimeData = "CrimeData";
 
     public static readonly IReadOnlyList<string> MatchReasons =
-        [MatchedName, MatchedRecordedName, MatchedDateOfBirth, MatchedMatterDate, MatchedLinked, MatchedPersonInvolved];
+        [MatchedName, MatchedRecordedName, MatchedDateOfBirth, MatchedMatterDate, MatchedLinked, MatchedPersonInvolved, MatchedCrimeData];
 
     // ---- The second-person setting (D32) ----
 

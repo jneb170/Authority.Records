@@ -3,9 +3,12 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 
@@ -21,11 +24,20 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
 
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ChargeUseCache _uses;
+    private readonly TimeProvider _clock;
 
-    public SearchChargesHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    /// <param name="uses">
+    /// The application's one cache of each agency's use of its charges. Left out, the handler works the use out for itself,
+    /// as a test that builds one handler per search does.
+    /// </param>
+    public SearchChargesHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ChargeUseCache? uses = null, TimeProvider? clock = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _uses = uses ?? new ChargeUseCache();
+        _clock = clock ?? TimeProvider.System;
     }
 
     public async Task<IReadOnlyList<ChargeDto>> Handle(SearchChargesQuery request, CancellationToken cancellationToken)
@@ -39,10 +51,15 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
             .AsNoTracking()
             .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId);
 
+        // The admin catalog needs the agency's settings only to leave other states' rows out; a picker also for the state's
+        // list of shorthand and the agency's day.
+        var settings = request.StatuteFirst || !request.IncludeOtherStates
+            ? await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken)
+            : null;
         if (!request.IncludeOtherStates)
         {
             // Only the agency's own state's rows can be linked (ChargeAvailability), so pickers offer only those.
-            var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State.Code;
+            var state = settings!.State.Code;
             catalog = catalog.Where(c => c.State == state);
         }
 
@@ -66,6 +83,10 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
             query = query.Where(c => c.EffectiveTo == null);
 
         var term = request.Term?.Trim() ?? string.Empty;
+        if (request.StatuteFirst)
+            return await RankedAsync(query, term, agencyId, settings!, cancellationToken);
+
+        // The admin catalog: its search and its order by name stay as they were.
         var statute = StatuteTerm().Match(term);
         if (statute.Success)
         {
@@ -77,7 +98,7 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
             var byStatute = query.Where(c => c.StatuteCode == code &&
                                              EF.Functions.Like(c.StatuteCitation!.ToLower(), section, SearchText.Escape));
             if (await byStatute.AnyAsync(cancellationToken))
-                return await ToListAsync(byStatute, request.StatuteFirst, cancellationToken);
+                return await ByNameAsync(byStatute, MaxResults, cancellationToken);
         }
 
         foreach (var word in term.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -93,29 +114,72 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
                 (c.NibrsCandidateCodes != null && EF.Functions.Like(c.NibrsCandidateCodes.ToLower(), pattern, SearchText.Escape)));
         }
 
-        return await ToListAsync(query, request.StatuteFirst, cancellationToken);
+        return await ByNameAsync(query, MaxResults, cancellationToken);
     }
 
-    private static async Task<IReadOnlyList<ChargeDto>> ToListAsync(
-        IQueryable<Domain.Entities.Charge> query, bool statuteFirst, CancellationToken cancellationToken)
+    /// <summary>
+    /// A picker's answer (post-MVP item 11): the rows the filters above left, read light and ranked in memory by
+    /// <see cref="ChargeRanking"/> (an agency's catalog is under 3,000 rows), then the first <see cref="MaxResults"/> read
+    /// whole. One read of the catalog whatever is typed, so no query per word; the agency's shorthand and the charges it
+    /// moved up are one small read, and its use is worked out once a day (<see cref="ChargeUseCache"/>).
+    /// </summary>
+    private async Task<IReadOnlyList<ChargeDto>> RankedAsync(
+        IQueryable<Charge> query, string term, Guid agencyId, AgencySettings settings, CancellationToken cancellationToken)
     {
-        if (!statuteFirst)
-            return await ByNameAsync(query, MaxResults, cancellationToken); // the admin catalog (SearchChargesQuery.StatuteFirst)
+        var rows = (await query
+                .Select(c => new
+                {
+                    c.Id, c.OffenseName, c.StatuteCode, c.StatuteCitation, c.DpsOffenseCode, c.UcrCode, c.ChargeLevel, c.CrimeAgainst,
+                    c.NibrsCandidateCodes,
+                })
+                .ToListAsync(cancellationToken))
+            .Select(c => new ChargeRankRow(c.Id, c.OffenseName, c.StatuteCode, c.StatuteCitation, c.DpsOffenseCode,
+                // Found by, never ordered by: ChargeRankRow.OtherText.
+                string.Join('\n', c.UcrCode, c.ChargeLevel, c.CrimeAgainst, c.NibrsCandidateCodes)))
+            .ToList();
 
-        // For a picker, the rows that cite a statute first, so "burglary" offers Burglary of Habitation (PC 30.02) above
-        // the generic Burglary row a report would carry with no statute (ChargeStatutes), then the rows that cite none.
-        // Those keep up to NoStatuteReserve places under the cap: "theft" matches more than MaxResults DPS rows with a
-        // statute, and the rows without one include the only Class C theft codes (THEFT CLASS C, the seed's Theft Under
-        // $100), which must stay reachable from the incident and arrest pickers.
-        var cited = await ByNameAsync(query.Where(ChargeStatutes.Cited), MaxResults, cancellationToken);
-        var notCited = await ByNameAsync(
-            query.Where(ChargeStatutes.NotCited), MaxResults - Math.Min(cited.Count, MaxResults - NoStatuteReserve), cancellationToken);
+        var profile = settings.State.ChargeSearch;
+        var entries = await _dbContext.ChargeSearchEntries.AsNoTracking()
+            .Where(e => e.AgencyId == agencyId)
+            .ToListAsync(cancellationToken);
+        var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(_clock.GetUtcNow().UtcDateTime, zone));
+        var uses = await _uses.GetAsync(agencyId, today,
+            () => ChargeUse.StepsAsync(_dbContext, agencyId, today, zone, cancellationToken));
 
-        return cited.Take(MaxResults - notCited.Count).Concat(notCited).ToList();
+        // By place, and by key where two were moved up at the same moment and share one: as the Charges page lists them.
+        var movedUp = entries
+            .Where(e => e.Kind == ChargeSearchEntryKind.MovedUp)
+            .OrderBy(e => e.Place)
+            .ThenBy(e => e.Key, StringComparer.Ordinal)
+            .Select((e, i) => (e.Key, Place: i + 1))
+            .ToDictionary(e => e.Key, e => e.Place, StringComparer.Ordinal);
+
+        var ranked = ChargeRanking.Rank(
+            term, rows,
+            new ChargeRankContext(
+                profile,
+                ChargeRankContext.InForce(profile, entries),
+                movedUp,
+                uses),
+            MaxResults, NoStatuteReserve);
+
+        var ids = ranked.Select(r => r.Id).ToList();
+        var whole = await query.Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, cancellationToken);
+        return ranked
+            .Where(r => whole.ContainsKey(r.Id))
+            .Select(r => whole[r.Id].ToDto() with
+            {
+                ReadableName = r.ReadableName,
+                SuggestedForValue = r.SuggestedForValue,
+                NotForValue = r.NotForValue,
+                GradedByValue = r.GradedByValue,
+            })
+            .ToList();
     }
 
     private static async Task<List<ChargeDto>> ByNameAsync(
-        IQueryable<Domain.Entities.Charge> query, int take, CancellationToken cancellationToken)
+        IQueryable<Charge> query, int take, CancellationToken cancellationToken)
     {
         var charges = await query
             .OrderBy(c => c.OffenseName)

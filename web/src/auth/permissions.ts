@@ -9,6 +9,8 @@ export const Permissions = {
   incidentArchive: 'incident.archive',
   incidentVoid: 'incident.void',
   incidentApprove: 'incident.approve',
+  // Records' own check of an approved report (post-MVP item 14), where the agency has it on.
+  incidentRecordsCheck: 'incident.records-check',
   incidentClear: 'incident.clear',
   // Correcting a report's incident number, with a reason (owner, 14 Dec): read only on every edit otherwise.
   incidentCorrectNumber: 'incident.correct-number',

@@ -1,6 +1,6 @@
 # Rulings: finding a charge (post-MVP item 11)
 
-Format: see [README.md](README.md). Packet: [post-mvp-11-pr1](../build-packets/post-mvp-11-pr1.md); its PR writes the specification.
+Format: see [README.md](README.md). Specification: [charge-search](../specs/charge-search.md), written by the PR that built the item.
 
 ## Owner decisions (24 December, about 23:12 UTC)
 

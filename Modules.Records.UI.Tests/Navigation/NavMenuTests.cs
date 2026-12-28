@@ -5,6 +5,7 @@ using MediatR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.UI.Shared;
@@ -96,6 +97,28 @@ public sealed class NavMenuTests : IDisposable
         Assert.Equal(offered, Labels(Render(offered)).Contains("Added fields"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Shows_an_entry_that_waits_for_a_setting_only_while_the_agency_has_it_on(bool on)
+    {
+        _auth.SetPolicies(Permissions.IncidentRead, Permissions.IncidentRecordsCheck);
+        _counts.RecordsReviewOn = on;
+
+        Assert.Equal(on, Labels(Render()).Contains("Reports to check"));
+        Assert.Equal([typeof(GetClientSettingsQuery)], _counts.Asked);
+    }
+
+    [Fact]
+    public void Nobody_who_may_not_open_such_an_entry_has_the_setting_read_for_it()
+    {
+        _auth.SetPolicies(Permissions.IncidentRead);
+        _counts.RecordsReviewOn = true;
+
+        Assert.DoesNotContain("Reports to check", Labels(Render()));
+        Assert.Empty(_counts.Asked);
+    }
+
     [Fact]
     public void A_React_screen_is_left_to_the_browser_and_the_page_shown_is_marked()
     {
@@ -152,6 +175,7 @@ public sealed class NavMenuTests : IDisposable
     private sealed class Counts : ISender
     {
         public bool Fails { get; set; }
+        public bool RecordsReviewOn { get; set; }
         public List<Type> Asked { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -163,6 +187,8 @@ public sealed class NavMenuTests : IDisposable
                 GetSuggestionCountsQuery => new SuggestionCountsDto(5, 2, 0),
                 GetInterfaceAlertQuery => new InterfaceAlertDto([
                     new InterfaceProblemDto(Guid.NewGuid(), "Dispatch", 1, 0, 0, DateTime.UnixEpoch, DateTime.UnixEpoch, null, 0, 0, [])]),
+                GetClientSettingsQuery => new ClientSettingsDto(Guid.NewGuid(), null, "America/Chicago", "TX", "24h", "", "", 0, 0, [],
+                    ClientHotkeysDto.Default, true, false, false, [], 0, false, false, [], false, false, [], false, false, false, 17, RecordsReviewOn),
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
             return Task.FromResult((TResponse)answer);
