@@ -211,8 +211,11 @@ export interface NarrativesSectionProps {
   startAdding?: boolean | undefined;
 }
 
+/** What the editor of one narrative needs of its owner. */
+export type NarrativeEditorOwner = Pick<NarrativeOwner, 'list' | 'alsoInvalidates' | 'noun' | 'offenseCodes'>;
+
 /** After a narrative changes: the owner's list, and what else the owner says the change makes stale. */
-async function refreshAfterChange(queryClient: QueryClient, owner: NarrativeOwner) {
+async function refreshAfterChange(queryClient: QueryClient, owner: NarrativeEditorOwner) {
   await queryClient.invalidateQueries({ queryKey: owner.list.queryKey });
   for (const queryKey of owner.alsoInvalidates ?? []) await queryClient.invalidateQueries({ queryKey });
 }
@@ -655,7 +658,11 @@ function AddNarrative({
   );
 }
 
-function NarrativeEditor({
+/**
+ * Edits one narrative under its own lock. The section above opens it from a narrative's Edit; an arrest's affidavit
+ * (features/arrests/AffidavitSection.tsx) opens it for the statement alone (`textLabel`).
+ */
+export function NarrativeEditor({
   narrative,
   gone,
   owner,
@@ -664,11 +671,17 @@ function NarrativeEditor({
   user,
   onActivity,
   onDone,
+  textLabel,
 }: {
+  /**
+   * Only the text is asked, under this label: a document whose title and kind are not the writer's (an affidavit's
+   * statement). The owner's templates are then offered here, since no Add form comes before it.
+   */
+  textLabel?: string | undefined;
   narrative: Narrative;
   /** The list no longer has this narrative (deleted meanwhile): the text stays, to be copied. */
   gone: boolean;
-  owner: NarrativeOwner;
+  owner: NarrativeEditorOwner;
   timeoutSeconds: number;
   hotkeys: Hotkeys;
   user: CurrentUser;
@@ -758,10 +771,11 @@ function NarrativeEditor({
     setSaved((v) => ({ ...v, kindId: theirs, kind }));
   };
   const messageId = (which: 'newer' | 'not-saved' | 'gone') => `narrative-${narrative.id}-${which}`;
-  const titleFieldId = `narrative-${narrative.id}-title`;
+  const firstFieldId = `narrative-${narrative.id}-${textLabel ? 'content' : 'title'}`;
   useEffect(() => {
-    document.getElementById(titleFieldId)?.focus();
-  }, [titleFieldId]);
+    document.getElementById(firstFieldId)?.focus();
+  }, [firstFieldId]);
+  const contentRef = useRef<HTMLTextAreaElement>(null);
 
   // Take the narrative's lock, then read the narrative again: the list may predate another user's save, and saving
   // that older text would undo it (as NarrativesSection.BeginEditAsync reloads on the classic page). The refusal
@@ -986,7 +1000,9 @@ function NarrativeEditor({
         aria-label={`Edit the narrative ${narrative.title}`}
         className={styles.narrativeForm}
       >
-        <h3 className={styles.subTitle}>Edit “{narrative.title || 'Untitled'}”</h3>
+        <h3 className={styles.subTitle}>
+          {textLabel ? `${narrative.title}: ${textLabel.toLowerCase()}` : `Edit “${narrative.title || 'Untitled'}”`}
+        </h3>
         <LeaveGuard dirty={dirty} />
         {lock.mode === 'acquiring' && <p aria-busy="true">Taking the narrative's lock…</p>}
         {(gone || deletedHere) && (
@@ -1070,8 +1086,25 @@ function NarrativeEditor({
             }}
           />
         )}
+        {textLabel && editing && (
+          <NarrativeTemplatePicker
+            user={user}
+            offenseCodes={owner.offenseCodes}
+            contentRef={contentRef}
+            content={values.content}
+            onInsert={(content, caret) => {
+              set('content')(content);
+              requestAnimationFrame(() => {
+                contentRef.current?.focus();
+                contentRef.current?.setSelectionRange(caret, caret);
+              });
+            }}
+          />
+        )}
         <NarrativeFields
           idPrefix={`narrative-${narrative.id}`}
+          textLabel={textLabel}
+          contentRef={contentRef}
           values={values}
           errors={errors}
           set={set}
@@ -1150,7 +1183,7 @@ function NarrativeEditor({
           onConfirm={(reason, holderId) => takeOver(reason, holderId, startFromNewest)}
           onDone={() => {
             setTakeOverFrom(undefined);
-            focusAfterDialog(() => document.getElementById(titleFieldId));
+            focusAfterDialog(() => document.getElementById(firstFieldId));
           }}
           onRefused={() => {
             // The offer goes with the refusal: the focus goes to the message that says why, as in LockBanner.
@@ -1177,7 +1210,10 @@ function NarrativeFields({
   kindId,
   storedKind,
   setKind,
+  textLabel,
 }: {
+  /** Only the text is asked, under this label: neither a title nor a kind (NarrativeEditor). */
+  textLabel?: string | undefined;
   /** The agency's kinds; undefined where the reader may not read picklists or the read failed: no kind is asked for then, and the one it has is shown. */
   kinds: readonly NarrativeKindItem[] | undefined;
   kindId: string;
@@ -1198,19 +1234,21 @@ function NarrativeFields({
   const onKey: NonNullable<TextFieldProps['onKeyDown']> = (e) => keepHotkeys(e, hotkeys, onSaveKey);
   return (
     <>
-      <TextField
-        id={titleId ?? `${idPrefix}-title`}
-        label="Title"
-        isRequired
-        value={values.title}
-        onChange={set('title')}
-        error={errors.title}
-        maxLength={narrativeLimits.title}
-        isReadOnly={isReadOnly}
-        onKeyDown={onKey}
-      />
+      {!textLabel && (
+        <TextField
+          id={titleId ?? `${idPrefix}-title`}
+          label="Title"
+          isRequired
+          value={values.title}
+          onChange={set('title')}
+          error={errors.title}
+          maxLength={narrativeLimits.title}
+          isReadOnly={isReadOnly}
+          onKeyDown={onKey}
+        />
+      )}
       {/* Offered where the list was read, or the narrative has a kind to show; a refusal of the kind is always said. */}
-      {(kinds !== undefined || storedKind?.id || errors.kindId) && (
+      {!textLabel && (kinds !== undefined || storedKind?.id || errors.kindId) && (
         <NarrativeKindField
           id={`${idPrefix}-kind`}
           items={kinds}
@@ -1225,7 +1263,7 @@ function NarrativeFields({
       )}
       <TextField
         id={`${idPrefix}-content`}
-        label="Narrative"
+        label={textLabel ?? 'Narrative'}
         inputRef={contentRef as TextFieldProps['inputRef']}
         multiline
         rows={12}

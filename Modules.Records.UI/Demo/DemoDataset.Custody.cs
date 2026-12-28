@@ -1,5 +1,9 @@
 using MediatR;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Custody;
+using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.UI.Demo;
@@ -61,6 +65,21 @@ internal static partial class DemoDataset
 
     private const string ArrestTypeCited = "Summons";
 
+    /// <summary>
+    /// The demo's one sworn affidavit (post-MVP item 12, PR 2): the robbery's, whose person was arrested without a warrant and has not
+    /// seen a magistrate yet, so it is what the magistrate will be handed.
+    /// </summary>
+    internal const string SwornAffidavitArrest = "reyes-robbery";
+
+    /// <summary>What its officer swore to: the facts of the robbery's report, without the clerk's name.</summary>
+    internal const string SwornStatement =
+        "I am a peace officer of the State of Texas. I was dispatched to a robbery that had just occurred at Redbud Corner Store, 3601 E Dovetail St. " +
+        "The clerk told me that a man came to the counter with one hand in his jacket pocket, said he had a gun and demanded the money in the register. " +
+        "She was afraid of being shot and handed him about $180 in cash. He left on foot, westbound.\n\n" +
+        "I found a man who matched the clerk's description two blocks west of the store. I was in uniform. I ordered him to stop, and he ran. I detained him after a short foot pursuit " +
+        "and identified him as Anthony Reyes.\n\n" +
+        "I found $180 in mixed bills in his jacket pocket. I found no weapon. The clerk was brought to where he was detained and identified him as the man who had robbed her.";
+
     private sealed partial class Seeder
     {
         private Task RecordCustodyAsync(ISender sender, Guid arrestId, CustodySeed s, TimeSpan arrestedAgo)
@@ -85,6 +104,27 @@ internal static partial class DemoDataset
                 ReleaseMethodId: Pick(PicklistTypes.CustodyReleaseMethod, s.ReleaseMethod),
                 AffidavitWritten: s.Affidavit,
                 ForeignNational: false,
+                EntryTimeZoneId: DemoZoneId));
+        }
+
+        /// <summary>
+        /// Writes the affidavit as its officer does, prints it, and marks that print as sworn to before the sergeant, in the minute it
+        /// is printed: a time before the print's own could not be.
+        /// </summary>
+        private async Task SwearAffidavitAsync(ISender sender, Guid arrestId)
+        {
+            var id = await sender.Send(new StartArrestAffidavitCommand(arrestId));
+            var statement = (await sender.Send(new GetArrestAffidavitsQuery(arrestId)))!.Affidavits.Single(a => a.Id == id).Statement;
+            await sender.Send(new AcquireNarrativeLockCommand(statement.Id));
+            await sender.Send(new UpdateNarrativeContentCommand(statement.Id, statement.Title, SwornStatement, statement.Version));
+            await sender.Send(new ReleaseNarrativeLockCommand(statement.Id));
+
+            var print = await sender.Send(new PrintArrestAffidavitCommand(arrestId, id));
+            var now = AgencyLocalTime.FromUtc(DateTime.UtcNow, DemoZone);
+            await sender.Send(new MarkArrestAffidavitSwornCommand(
+                arrestId, id, print.FileId ?? throw new InvalidOperationException("The demo's affidavit printed as a draft."),
+                new CustodyTime(now.Local.Date + new TimeSpan(now.Local.Hour, now.Local.Minute, 0), now.ChoiceIn(DemoZone)),
+                OathGiverName: $"Sgt. {DemoOfficers.Thompson.FirstName} {DemoOfficers.Thompson.LastName}", OathGiverTitle: "Peace Officer",
                 EntryTimeZoneId: DemoZoneId));
         }
     }

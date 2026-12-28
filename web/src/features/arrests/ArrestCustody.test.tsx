@@ -87,6 +87,21 @@ beforeEach(() => {
 });
 
 describe('the custody record', () => {
+  it('says when the affidavit was sworn, and that the box changes nothing then', async () => {
+    stored = custodyRecord({
+      version: 'v1',
+      answer: 'Jail',
+      affidavitWritten: false,
+      swornAffidavit: { number: 2, swornAt: at('2026-11-20T18:05') },
+    });
+    mount();
+    expect(await screen.findByText('Yes, sworn Nov 20, 2026, 18:05 CST (affidavit 2)')).toBeInTheDocument();
+    await edit();
+    expect(screen.getByRole('checkbox', { name: 'Probable cause affidavit written' })).toHaveAccessibleDescription(
+      'Affidavit 2 is sworn, so it counts as written either way.',
+    );
+  });
+
   it('asks only where the person went until that is answered, then what a jail asks, and saves the whole record', async () => {
     const { container } = mount();
     expect(await screen.findByText('Not recorded')).toBeInTheDocument();

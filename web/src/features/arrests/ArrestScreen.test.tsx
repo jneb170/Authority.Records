@@ -106,6 +106,10 @@ vi.mock('./api', async (original) => ({
     queryFn: async () => (await import('./custodyFixtures')).custodyRecord(),
   }),
   saveArrestCustody: () => Promise.resolve(undefined),
+  arrestAffidavitsQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'affidavits'],
+    queryFn: () => Promise.resolve({ title: 'Probable cause affidavit', canWrite: false, affidavits: [] }),
+  }),
   arrestSendingQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'sending'],
     queryFn: () => Promise.resolve({ destinations: [], courtOrdersLeftOut: true }),

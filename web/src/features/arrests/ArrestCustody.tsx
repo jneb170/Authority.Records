@@ -237,7 +237,16 @@ function CustodyFacts({ record, timeDisplayFormat }: { record: ArrestCustodyReco
     ['magistrateName', record.magistrateName],
     ['releasedAt', time('releasedAt'), true],
     ['releaseMethodId', item(record.releaseMethodId)],
-    ['affidavitWritten', record.affidavitWritten ? 'Yes' : 'No', true],
+    [
+      'affidavitWritten',
+      // A sworn affidavit is written, whatever the box says (post-MVP item 12).
+      record.swornAffidavit
+        ? `Yes, sworn ${clockTime(record.swornAffidavit.swornAt) ?? ''} (affidavit ${record.swornAffidavit.number})`
+        : record.affidavitWritten
+          ? 'Yes'
+          : 'No',
+      true,
+    ],
     ['foreignNational', yesNo.find((a) => a.id === typed.foreignNational)?.label ?? 'Not answered', true],
     ['countryId', item(record.countryId), true],
     ['consularRightsAt', time('consularRightsAt'), true],
@@ -664,6 +673,11 @@ function CustodyForm({
             <CheckboxField
               id={fieldId(formId, 'affidavitWritten')}
               label={labels.affidavitWritten}
+              description={
+                base.swornAffidavit
+                  ? `Affidavit ${base.swornAffidavit.number} is sworn, so it counts as written either way.`
+                  : undefined
+              }
               isSelected={typed.affidavitWritten}
               onChange={set('affidavitWritten')}
               isDisabled={conflict}
