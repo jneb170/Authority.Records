@@ -45,6 +45,13 @@ public static class InterfaceAcceptanceResumeReasons
     };
 }
 
+/// <summary>What a change did to a connection's automatic acceptance as a whole: said on the change's event, which the home page's notifications hear (A18).</summary>
+public enum InterfaceAcceptanceTurn
+{
+    Stopped = 1,
+    StartedAgain = 2,
+}
+
 /// <summary>A change of the two limits that waits for a second person (A13, A16).</summary>
 public sealed record InterfaceAcceptanceLimitsProposal(int HourlyLimit, int OverruledLimit, Guid ProposedByUserId, DateTime ProposedAtUtc, DateTime LapsesUtc);
 
@@ -103,7 +110,12 @@ public sealed partial class InterfaceConnection
     /// stopped already or retired.
     /// </summary>
     /// <param name="found">What was found, in words that finish "Automatic acceptance stopped:" and name no record.</param>
-    public bool StopAcceptance(IReadOnlyCollection<InterfaceConnectionAcceptance> rules, string reason, string found, DateTime atUtc)
+    /// <param name="followedRequestOf">
+    /// The person whose request had the stop follow (a new matching put live), who needs no notification of it; nobody when the engine
+    /// found a limit reached. The history line and the audit row are the system's either way.
+    /// </param>
+    public bool StopAcceptance(
+        IReadOnlyCollection<InterfaceConnectionAcceptance> rules, string reason, string found, DateTime atUtc, Guid? followedRequestOf = null)
     {
         ArgumentNullException.ThrowIfNull(rules);
         if (!InterfaceAcceptanceStopReasons.All.Contains(reason))
@@ -113,7 +125,8 @@ public sealed partial class InterfaceConnection
         AcceptanceStoppedUtc = atUtc;
         AcceptanceStopReason = reason;
         KeepTheCheckboxTrue(rules);
-        Say($"automatic acceptance stopped: {found}. Incoming data waits for a person until someone starts it again", InterfaceConnectionChange.TheSystem, atUtc);
+        Say($"automatic acceptance stopped: {found}. Incoming data waits for a person until someone starts it again", InterfaceConnectionChange.TheSystem, atUtc,
+            InterfaceAcceptanceTurn.Stopped, followedRequestOf);
         return true;
     }
 
@@ -139,7 +152,7 @@ public sealed partial class InterfaceConnection
         AcceptanceStopReason = null;
         AcceptanceCountedFromUtc = atUtc;
         KeepTheCheckboxTrue(rules);
-        Say($"automatic acceptance started again: {why}", byUserId, atUtc);
+        Say($"automatic acceptance started again: {why}", byUserId, atUtc, InterfaceAcceptanceTurn.StartedAgain);
     }
 
     /// <summary>True when the agreement's review date is recorded and past on the agency's day (D3): acceptance stops, and is not started again, while it is.</summary>

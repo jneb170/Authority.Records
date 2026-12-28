@@ -1,7 +1,8 @@
 // The in-app alert of the interface engine (roadmap 1G.0 PR 9): the live connections with a problem that has lasted the
-// agency's minutes. A count beside "Interfaces" in the menu for who may see the connections, and a banner for who can also
-// have messages processed again. It wakes nobody: it shows in the application only. Dismissing the banner lasts until the
-// page is loaded again, or until a connection has a newer problem.
+// agency's minutes, and those whose automatic acceptance stopped (PR 23), from the moment it stops. A count beside
+// "Interfaces" in the menu for who may see the connections, and a banner for who can do something about it: have messages
+// processed again, or start acceptance again. It wakes nobody: it shows in the application only. Dismissing the banner lasts
+// until the page is loaded again, or until a connection has a newer problem.
 import { useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { AlertTriangle, X } from 'lucide-react';
@@ -32,10 +33,21 @@ export function InterfaceAlertCount() {
 }
 
 export function InterfaceAlertBanner({ user }: { user: CurrentUser }) {
-  return hasPermission(user, Permissions.interfaceReplay) && hasPermission(user, Permissions.interfaceRead) ? (
-    <Banner />
-  ) : null;
+  if (!hasPermission(user, Permissions.interfaceRead)) return null;
+  const canReplay = hasPermission(user, Permissions.interfaceReplay);
+  const canStartAgain = hasPermission(user, Permissions.interfaceActivate);
+  return canReplay || canStartAgain ? <Banner canReplay={canReplay} canStartAgain={canStartAgain} /> : null;
 }
+
+/** Something of the connection's messages or its sending is wrong, beside or without a stop of its acceptance. */
+const hasTraffic = (p: InterfaceProblem) =>
+  p.held > 0 ||
+  p.failed > 0 ||
+  p.notProcessed > 0 ||
+  p.notSent > 0 ||
+  p.sendLate > 0 ||
+  !!p.sendProblem ||
+  p.sendNeeds.length > 0;
 
 /** What identifies the problems on show: another connection, or a newer problem of one, is news. */
 const newsOf = (problems: InterfaceProblem[]) => problems.map((p) => [p.connectionId, p.latestUtc] as const);
@@ -43,21 +55,30 @@ const newsOf = (problems: InterfaceProblem[]) => problems.map((p) => [p.connecti
 /** The newest problem of each connection that was dismissed, for as long as the page is loaded. */
 const dismissed = new Map<string, string>();
 
-function Banner() {
+function Banner({ canReplay, canStartAgain }: { canReplay: boolean; canStartAgain: boolean }) {
   const alert = useReadOnPage(interfaceAlertQuery);
-  // The page the banner leads to says it all itself.
-  const isThere = useRouterState({ select: (s) => s.location.pathname }).endsWith(messagesPage);
+  const path = useRouterState({ select: (s) => s.location.pathname });
   const [, shownAgain] = useState(0);
-  const problems = (alert?.problems ?? []).filter((p) => (dismissed.get(p.connectionId) ?? '') < p.latestUtc);
-  if (isThere || problems.length === 0) return null;
+  // Each reader is shown what they can do something about: a stop to who may start acceptance again, the rest to who may
+  // have messages processed again.
+  const problems = (alert?.problems ?? [])
+    .map((p) => ({ ...p, stopped: !!p.acceptanceStopped && canStartAgain, traffic: hasTraffic(p) && canReplay }))
+    .filter((p) => p.stopped || p.traffic)
+    .filter((p) => (dismissed.get(p.connectionId) ?? '') < p.latestUtc);
   const only = problems.length === 1 ? problems[0] : undefined;
+  // A stop alone is answered on the connection's own page, under "Incoming data"; anything else in the messages.
+  const stopAlone = only && !only.traffic ? only : undefined;
+  // The page the banner leads to says it all itself.
+  const leadsTo = stopAlone ? `/admin/interfaces/connections/${stopAlone.connectionId}` : messagesPage;
+  if (path.endsWith(leadsTo) || problems.length === 0) return null;
   return (
     <div className={styles.banner} role="status" data-testid="interface-alert">
       <AlertTriangle aria-hidden="true" className={styles.icon} />
       <p className={styles.text}>
         {only ? (
           <>
-            <strong>{only.connectionName} needs attention.</strong> {problemText(only)}
+            <strong>{only.connectionName} needs attention.</strong>{' '}
+            {[only.stopped ? stopText(only) : '', only.traffic ? problemText(only) : ''].filter(Boolean).join(' ')}
           </>
         ) : (
           <>
@@ -65,9 +86,15 @@ function Banner() {
             {problems.map((p) => p.connectionName).join(', ')}.
           </>
         )}{' '}
-        <Link to={messagesPage} search={only ? { connection: only.connectionId } : {}}>
-          See the messages
-        </Link>
+        {stopAlone ? (
+          <Link to="/admin/interfaces/connections/$connectionId" params={{ connectionId: stopAlone.connectionId }}>
+            Open the connection
+          </Link>
+        ) : (
+          <Link to={messagesPage} search={only ? { connection: only.connectionId } : {}}>
+            See the messages
+          </Link>
+        )}
       </p>
       <Button
         variant="quiet"
@@ -83,6 +110,21 @@ function Banner() {
       </Button>
     </div>
   );
+}
+
+/** Why acceptance stopped, in a few words. A word a later version stored says nothing here: the stop holds all the same. */
+const stoppedBy: Record<string, string> = {
+  TooMany: 'more arrived within an hour than it may accept',
+  OftenOverruled: 'people undid or overruled too many of its latest changes',
+  OurErrors: 'several tries to accept a change failed on our side',
+  MappingChanged: 'a new version of its field matching was put live',
+  AgreementDue: 'the review date of its agreement has passed',
+};
+
+/** "Automatic acceptance stopped: more arrived within an hour than it may accept. What it brings waits for a person." */
+export function stopText({ acceptanceStopReason }: Pick<InterfaceProblem, 'acceptanceStopReason'>): string {
+  const why = acceptanceStopReason ? stoppedBy[acceptanceStopReason] : undefined;
+  return `Automatic acceptance stopped${why ? `: ${why}` : ''}. What it brings waits for a person in Incoming review.`;
 }
 
 const messages = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'message' : 'messages'}`;

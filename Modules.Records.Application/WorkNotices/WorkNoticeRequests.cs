@@ -9,6 +9,7 @@ using Modules.Records.Application.OwnRecords;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Modules.Records.Application.WorkNotices;
 
@@ -25,7 +26,8 @@ public sealed record GetMyNoticesQuery(int? Take = null) : IRequest<MyNoticesDto
 /// <summary>Something that happened to the user's work.</summary>
 /// <param name="Kind">One of <see cref="WorkNoticeKinds"/>: the screen has the words.</param>
 /// <param name="RecordType">One of <see cref="WorkNoticeRecordTypes"/>.</param>
-/// <param name="Identifier">The record's number as the agency writes it.</param>
+/// <param name="RecordNumber">The record's number; 0 for an interface connection, which has none.</param>
+/// <param name="Identifier">The record's number as the agency writes it; an interface connection's name.</param>
 /// <param name="ByName">
 /// Who did it, as the record's own page names them; null where it names nobody (who returned a field contact) or the account has no
 /// name. For a task the user was given it is who the case says gave it.
@@ -42,9 +44,11 @@ public sealed record WorkNoticeDto(
     DateOnly? DueOn,
     DateTime HappenedAtUtc) : IAuditSubject
 {
-    // A case's number is its incident's, so a case is named by its id alone, as everywhere else in the audit trail.
+    // A case's number is its incident's, so a case is named by its id alone, as everywhere else in the audit trail. A connection has no number.
     public AuditSubject GetAuditSubject() =>
-        RecordType == PinnedRecordTypes.Case ? AuditSubject.ById(RecordType, RecordId) : new(RecordType, RecordId, RecordNumber);
+        RecordType is PinnedRecordTypes.Case or WorkNoticeRecordTypes.InterfaceConnection
+            ? AuditSubject.ById(RecordType, RecordId)
+            : new(RecordType, RecordId, RecordNumber);
 }
 
 /// <param name="TotalCount">How many the user could read, <paramref name="Items"/> among them.</param>
@@ -126,7 +130,7 @@ public sealed class GetMyNoticesHandler(
         // Whoever the record's page names for it. A returned contact keeps no reviewer, and a task handed on still names who gave it.
         Guid? By(WorkNotice n) => n switch
         {
-            { RecordType: RestrictableRecordTypes.FieldContact } => null,
+            { RecordType: RestrictableRecordTypes.FieldContact or WorkNoticeRecordTypes.InterfaceConnection } => null,
             { Kind: WorkNoticeKinds.TaskAssigned } => tasks[n.AboutId].By is var giver && giver != me ? giver : null,
             _ => n.ByUserId,
         };
@@ -144,6 +148,8 @@ public sealed class GetMyNoticesHandler(
     private async Task<Dictionary<Guid, OwnRecordLabels.Visible>> VisibleAsync(
         string recordType, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
     {
+        if (recordType == WorkNoticeRecordTypes.InterfaceConnection)
+            return await StoppedConnectionsAsync(ids, cancellationToken);
         if (recordType != RestrictableRecordTypes.FieldContact)
             return await OwnRecordLabels.VisibleAsync(db, tenant, user, recordType, ids, cancellationToken);
         // A field contact has no pin, so OwnRecordLabels does not know it: read as its own list reads it.
@@ -152,6 +158,24 @@ public sealed class GetMyNoticesHandler(
                 .Where(c => c.JurisdictionId == jurisdictionId && !c.IsDeleted && ids.Contains(c.Id))
                 .Select(c => new { c.Id, c.RecordNumber }).ToListAsync(cancellationToken))
             .ToDictionary(c => c.Id, c => new OwnRecordLabels.Visible(c.RecordNumber, $"#{c.RecordNumber}", null));
+    }
+
+    /// <summary>
+    /// The connections whose automatic acceptance is still stopped (roadmap 1G.0 PR 23, A18), by name, for a reader who may open a
+    /// connection's page and start its acceptance again now. A stop somebody answered, a retired connection and a reader who lost either
+    /// permission since leave nothing.
+    /// </summary>
+    private async Task<Dictionary<Guid, OwnRecordLabels.Visible>> StoppedConnectionsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        if (!user.HasPermission(Permissions.InterfaceRead) || !user.HasPermission(Permissions.InterfaceActivate))
+            return [];
+        var agencyId = tenant.GetAgencyId();
+        return (await db.InterfaceConnections.AsNoTracking()
+                .Where(c => c.AgencyId == agencyId && ids.Contains(c.Id) && c.Status != InterfaceConnectionStatus.Retired
+                            && (c.AcceptanceStoppedUtc != null || c.AcceptanceStopReason != null))
+                .Select(c => new { c.Id, c.Name }).ToListAsync(cancellationToken))
+            .ToDictionary(c => c.Id, c => new OwnRecordLabels.Visible(0, c.Name, null));
     }
 
     /// <summary>The supplements told of that are still on their report.</summary>

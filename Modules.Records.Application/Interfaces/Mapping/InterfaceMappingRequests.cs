@@ -515,7 +515,8 @@ public sealed class PutInterfaceMappingLiveHandler(
             if (rules.Exists(r => r.IsOn && InterfaceAcceptanceRegistry.Find(r.Kind) is { } kind && InterfaceAcceptanceRegistry.MessageTypeOf(kind) == type.Key))
                 connection.StopAcceptance(
                     rules, InterfaceAcceptanceStopReasons.MappingChanged,
-                    $"a new matching of {type.Name} was put live, and nobody said that acceptance goes on under it", now);
+                    $"a new matching of {type.Name} was put live, and nobody said that acceptance goes on under it", now,
+                    followedRequestOf: tenant.GetUserId());
         }
 
         await db.SaveChangesAsync(cancellationToken);

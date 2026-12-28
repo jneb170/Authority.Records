@@ -64,6 +64,7 @@ namespace Modules.Records.Application
             services.AddTransient<Roles.LastAdministratorRule>();
             // Whom a Super user may unlock: an administrator nobody else can (roadmap 1.5).
             services.AddTransient<Users.LockedOutAdministratorRule>();
+            services.AddTransient<Roles.PermissionHolders>();
 
             // Roadmap 1.5 PR 3a: hosts with browser sessions replace it (Shared.Infrastructure's SessionGate).
             services.TryAddScoped<ISessionGate, NoSessionGate>();

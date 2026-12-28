@@ -3,7 +3,7 @@
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Briefcase, CircleCheck, CircleHelp, ClipboardList, RefreshCw, Undo2, X } from 'lucide-react';
+import { Briefcase, CircleCheck, CircleHelp, ClipboardList, OctagonPause, RefreshCw, Undo2, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -42,6 +42,7 @@ const icons: Record<string, ReactNode> = {
   TaskDone: <CircleCheck aria-hidden="true" />,
   CaseAssigned: <Briefcase aria-hidden="true" />,
   TaskAssigned: <ClipboardList aria-hidden="true" />,
+  AcceptanceStopped: <OctagonPause aria-hidden="true" />,
 };
 
 const clearing = ['me', 'notices', 'clear'] as const;

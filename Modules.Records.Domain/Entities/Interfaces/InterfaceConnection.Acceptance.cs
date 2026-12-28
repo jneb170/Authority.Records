@@ -183,9 +183,11 @@ public sealed partial class InterfaceConnection
     }
 
     /// <summary>One change of a rule: the audit row and the history line say the same, the line with a capital and a full stop.</summary>
-    private void Say(string what, Guid byUserId, DateTime atUtc)
+    /// <param name="turn">Set by a stop and by a start again, which the home page's notifications hear.</param>
+    /// <param name="stoppedFor">Whose request a stop followed, when it followed one.</param>
+    private void Say(string what, Guid byUserId, DateTime atUtc, InterfaceAcceptanceTurn? turn = null, Guid? stoppedFor = null)
     {
-        AddDomainEvent(new InterfaceConnectionChangedDomainEvent(Id, AgencyId, Name, what));
+        AddDomainEvent(new InterfaceConnectionChangedDomainEvent(Id, AgencyId, Name, what, turn, stoppedFor));
         Record(InterfaceConnectionChangeKinds.AutomaticAcceptance, char.ToUpperInvariant(what[0]) + what[1..] + ".", byUserId, atUtc);
     }
 
