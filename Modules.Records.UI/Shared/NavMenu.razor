@@ -86,25 +86,33 @@
         </div>
     }
     @* The same choices the React app stores, so one made here is in use there too; js/theme.js applies them. *@
-    <div class="menu-display" role="group" aria-label="Display">
-        <div>
-            <label for="theme-selector">Theme</label>
-            <select id="theme-selector">
-                <option value="system">System</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-            </select>
+    <div class="menu-group">
+        <h2 class="menu-title">
+            <button type="button" class="menu-fold" data-group="Display" aria-controls="menu-group-Display" aria-expanded="false">
+                <span>Display</span>
+                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </button>
+        </h2>
+        <div class="menu-display" role="group" aria-label="Display" id="menu-group-Display">
+            <div>
+                <label for="theme-selector">Theme</label>
+                <select id="theme-selector">
+                    <option value="system">System</option>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                </select>
+            </div>
+            <div>
+                <label for="density-selector">Density</label>
+                <select id="density-selector">
+                    <option value="auto">Automatic</option>
+                    <option value="standard">Standard</option>
+                    <option value="comfortable">Touch</option>
+                    <option value="compact">Compact</option>
+                </select>
+            </div>
+            <p>A change here stays on this device. My settings has your default.</p>
         </div>
-        <div>
-            <label for="density-selector">Density</label>
-            <select id="density-selector">
-                <option value="auto">Automatic</option>
-                <option value="standard">Standard</option>
-                <option value="comfortable">Touch</option>
-                <option value="compact">Compact</option>
-            </select>
-        </div>
-        <p>A change here stays on this device. My settings has your default.</p>
     </div>
 </nav>
 
@@ -114,6 +122,9 @@
 
     /// <summary>The menu is open as a drawer over the page (52 rem and below).</summary>
     [Parameter] public bool IsOpen { get; set; }
+
+    /// <summary>The roles the user holds in the agency they work in, by their keys: the menu opens with the places those jobs use.</summary>
+    [Parameter] public IReadOnlyList<string> Roles { get; set; } = [];
 
     /// <summary>The user may change their own password and second factor: anybody but a demo visitor.</summary>
     [Parameter] public bool HasOwnAccount { get; set; }
@@ -160,7 +171,11 @@
             if (entries.Count > 0)
                 sections.Add(section with { Entries = entries });
         }
-        _groups = HostMenu.Groups(sections);
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var permission in HostMenu.DailyPermissions)
+            if (await HoldsAnyAsync(user, [permission]))
+                held.Add(permission);
+        _groups = HostMenu.Groups(sections, HostMenu.DailyPlaces(Roles, held));
         _userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
     }
 

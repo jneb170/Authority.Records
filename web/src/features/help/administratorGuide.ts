@@ -5,7 +5,7 @@ import type { Guide } from './guides';
 
 export const administratorGuide: Guide = {
   id: 'administrator',
-  note: 'These screens are under **Administration** in the menu, which starts folded: choose its name to open it. Your changes are recorded in the audit log. Before a change to accounts, roles, agencies or sign-in settings you are asked for your password again if a few minutes have passed, or every time where an agency you belong to is set up that way.',
+  note: 'An administrator’s menu opens with the screens used most, under **Daily work**. The rest are under **Administration**: choose its name to open it. Your changes are recorded in the audit log. Before a change to accounts, roles, agencies or sign-in settings you are asked for your password again if a few minutes have passed, or every time where an agency you belong to is set up that way.',
   tasks: [
     {
       id: 'add-a-user',

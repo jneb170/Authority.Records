@@ -115,6 +115,18 @@
   font-size: var(--font-size-200);
 }
 
+/* A tile still being read holds its room with its name alone to see. */
+.tilePending > :not(.tileHead),
+.tilePending .tileLink {
+  visibility: hidden;
+}
+
+/* Where the summary of "How this is counted" will stand, at its size. */
+.howCountedPlace {
+  padding: var(--space-2) 0;
+  min-height: var(--touch-target);
+}
+
 .howCounted summary {
   display: list-item;
   padding: var(--space-2) 0;
@@ -326,6 +338,19 @@
 }
 
 .chartNotes a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+
+/* The notes under charts still being read hold their room unseen. */
+.unseen {
+  visibility: hidden;
+}
+
+/* Where a link under a chart will stand, at its size. */
+.linkPlace {
   display: inline-flex;
   align-items: center;
   min-width: var(--touch-target);
