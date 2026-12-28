@@ -113,13 +113,15 @@ public class CourtOrderInspectionTests
     {
         var order = Logged(Details(endsOn: Today.AddDays(3)));
         order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Inspect, null, null, null, Custodian, Now);
+        order.SetDueOn(Today.AddDays(2), "The hearing is that week.");
         var logged = order.DueOn;
         // Until it is opened, the date to act by is the one every order gets.
         order.SetInspection(Details(endsOn: Today.AddDays(4)));
         Assert.Equal(logged, order.DueOn);
 
         order.OpenInspection(order.ScopeVersion, Today, Custodian, Now);
-        Assert.Equal((Today.AddDays(4), CourtOrders.InspectionEndBasis), (order.DueOn, order.DueBasis));
+        // The day somebody set by hand was the day to open it by, and so was what they said of it.
+        Assert.Equal((Today.AddDays(4), CourtOrders.InspectionEndBasis, false, (string?)null), (order.DueOn, order.DueBasis, order.DueSetByHand, order.DueNote));
         order.SetInspection(Details(endsOn: Today.AddDays(12)));
         Assert.Equal(Today.AddDays(12), order.DueOn);
     }
@@ -213,8 +215,11 @@ public class CourtOrderInspectionTests
         var another = Guid.NewGuid();
         var listed = order.ScopeLines.Single().RecordId;
 
+        var shown = order.ContentVersion;
         Assert.False(order.SealLifted(new HashSet<Guid> { listed, another }, Custodian, Now));
         Assert.True(order.IsOpen);
+        // It stays open, and changes all the same: a print begun before the lift is refused with it.
+        Assert.NotEqual(shown, order.ContentVersion);
         Assert.True(order.SealLifted(new HashSet<Guid> { another }, Custodian, Now));
         Assert.Equal((CourtOrders.Verified, CourtOrders.InspectionSealLiftedNote), (order.Status, order.ClosedNote));
         Assert.False(order.SealLifted(NothingSealed, Custodian, Now));

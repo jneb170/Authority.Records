@@ -204,7 +204,7 @@ public sealed class PrintCourtOrderReturnPackageHandler(
                 Add(CourtOrders.CaseRecord, id);
         }
 
-        var deleted = await DeletedAsync(access, records, cancellationToken);
+        var deleted = await DeletedAsync(db, access, records, cancellationToken);
         if (deleted > 0)
             throw new DomainException("court-order.deleted", deleted == 1
                 ? "A record this order removes is deleted, so it cannot be printed. Restore it, print the package, then carry out the order."
@@ -267,7 +267,8 @@ public sealed class PrintCourtOrderReturnPackageHandler(
     }
 
     /// <summary>How many of <paramref name="records"/> are deleted; a case is deleted with its incident.</summary>
-    private async Task<int> DeletedAsync(RecordAccess access, IReadOnlyList<(string Type, Guid Id)> records, CancellationToken cancellationToken)
+    internal static async Task<int> DeletedAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<(string Type, Guid Id)> records, CancellationToken cancellationToken)
     {
         var ids = records.ToLookup(r => r.Type, r => r.Id);
         List<Guid> arrests = [.. ids[CourtOrders.ArrestRecord]], citations = [.. ids[CourtOrders.CitationRecord]],
@@ -311,16 +312,23 @@ public sealed class PrintCourtOrderReturnPackageHandler(
             _ => throw new DomainException("court-order.record", "The order holds a record the return package cannot print."),
         };
         body = await new RecordRemainderBuilder(sender, db, tenant, currentUser, p).CompleteAsync(body, cancellationToken);
-        if (body.FilesWithheld || body.NamesWithheld || body.NotIncluded.Any(left => !left.EndsWith(NoPermission, StringComparison.Ordinal)))
+        if (IsShort(body))
             throw Unreadable();
         return body;
     }
+
+    /// <summary>
+    /// Whether the report leaves something of its record out for this reader, who holds every one of <see cref="Needs"/>: a file or a name that could tell who a
+    /// protected victim or a child's relative is, or a part that could not be read. A part whose module is switched off is not: nobody can read it.
+    /// </summary>
+    internal static bool IsShort(RecordReportBody body) =>
+        body.FilesWithheld || body.NamesWithheld || body.NotIncluded.Any(left => !left.EndsWith(NoPermission, StringComparison.Ordinal));
 
     /// <summary>What a report says of a part left out for want of a permission. Every one the caller could hold, they hold.</summary>
     private const string NoPermission = "(no permission)";
 
     /// <summary>A part of a report whose module the agency switched off: nobody can read it, and the court is told so.</summary>
-    private static IReadOnlyList<string> NotIncluded(IEnumerable<RecordReportBody> bodies) =>
+    internal static IReadOnlyList<string> NotIncluded(IEnumerable<RecordReportBody> bodies) =>
         bodies.SelectMany(b => b.NotIncluded.Select(left =>
             $"{b.RecordLabel}: {left.Replace(NoPermission, "(switched off at the agency)", StringComparison.Ordinal)}")).ToList();
 

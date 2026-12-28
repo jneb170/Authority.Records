@@ -199,8 +199,14 @@ public sealed partial class CourtOrder
     /// <returns>Whether the order closed.</returns>
     public bool SealLifted(IReadOnlySet<Guid> stillSealed, Guid byUserId, DateTime nowUtc)
     {
-        if (!IsInspection || !IsOpen || _scopeLines.Count == 0 || _scopeLines.Any(l => stillSealed.Contains(l.RecordId)))
+        if (!IsInspection || !IsOpen || _scopeLines.Count == 0)
             return false;
+        if (_scopeLines.Any(l => stillSealed.Contains(l.RecordId)))
+        {
+            // Whatever is being done with the order now was begun while the record was sealed: an opening or a print of it is refused with the lift.
+            MarkContentChanged();
+            return false;
+        }
         CloseAs(Status == CourtOrders.CarriedOut ? CourtOrders.Verified : CourtOrders.Withdrawn, CourtOrders.InspectionSealLiftedNote, byUserId, nowUtc);
         return true;
     }
@@ -210,6 +216,8 @@ public sealed partial class CourtOrder
     {
         DueOn = InspectionEndsOn;
         DueBasis = CourtOrders.InspectionEndBasis;
+        DueSetByHand = false;
+        DueNote = null;
     }
 
     private void EnsureInspection()

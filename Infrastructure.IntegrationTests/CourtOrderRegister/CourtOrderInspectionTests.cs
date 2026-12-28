@@ -2,12 +2,17 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.RestoreArrest;
+using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -242,6 +247,10 @@ public sealed class CourtOrderInspectionTests : CourtOrderSealHarness
         // The case is a record of its own on the order, printed by its own line: the report's print does not summarise it.
         Assert.DoesNotContain(incident.Sections, s => s.Code == PrintSections.Case);
         Assert.Contains(incident.Sections, s => s.Code == PrintSections.Persons);
+        // Its first page says what the paper leaves out; the others' leave out nothing of the kind.
+        const string notPart = "The custody of evidence, and a case opened on a report, are not part of an incident's print.";
+        Assert.Contains(notPart, Printed(incident), StringComparison.Ordinal);
+        Assert.DoesNotContain(notPart, Printed(ofCase) + Printed(ofCitation), StringComparison.Ordinal);
         Assert.StartsWith("Case", ofCase.RecordLabel, StringComparison.Ordinal);
         Assert.StartsWith("Citation ", ofCitation.RecordLabel, StringComparison.Ordinal);
         Assert.All(new[] { incident, ofCase, ofCitation }, p => Assert.StartsWith("Sealed by court order. Printed for inspection by", p.Header.Marking, StringComparison.Ordinal));
@@ -340,6 +349,112 @@ public sealed class CourtOrderInspectionTests : CourtOrderSealHarness
         await Assert.ThrowsAnyAsync<Exception>(() => printing.SaveChangesAsync());
         await using var read = CreateDb();
         Assert.Empty((await read.CourtOrders.AsNoTracking().SingleAsync(o => o.Id == orderId)).InspectionPrints);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_print_and_a_lift_made_at_the_same_moment_do_not_both_stand(bool listsAnother)
+    {
+        var r = await ArrestAsync();
+        var citation = await CitationAsync(r.NameId, "CT-26-IN3");
+        var seal = await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await SealedAsync((CourtOrders.CitationRecord, citation));
+        var orderId = listsAnother
+            ? await OpenedAsync(null, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citation))
+            : await OpenedAsync(null, (CourtOrders.ArrestRecord, r.ArrestId));
+        var lineId = await LineOfAsync(orderId, r.ArrestId);
+
+        // The print found the record sealed; the seal is lifted before it saves. With another record still sealed the order stays open.
+        await using var printing = CreateDb();
+        (await printing.CourtOrders.SingleAsync(o => o.Id == orderId)).AddInspectionPrint(lineId, Guid.NewGuid(), Today);
+        await LiftSealAsync(seal);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => printing.SaveChangesAsync());
+        var order = await GetAsync(orderId);
+        Assert.Equal(listsAnother ? CourtOrders.CarriedOut : CourtOrders.Verified, order.Status);
+        Assert.Empty((await OrderInDbAsync(orderId)).InspectionPrints);
+    }
+
+    [Fact]
+    public async Task Somebody_elses_sealed_record_is_offered_as_theirs_and_suggested_for_nothing()
+    {
+        var r = await ArrestAsync();
+        var other = await ArrestAsync("AR-26-CO2", "Brackenridge", "Ottoline", new DateTime(1985, 1, 1));
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await SealedAsync((CourtOrders.ArrestRecord, other.ArrestId));
+        var orderId = await LogInspectionAsync();
+        // The day of a matter finds every arrest of that day, whoever was arrested.
+        await Send(new AddCourtOrderMatterCommand(orderId, null, new CourtOrderMatterInput(
+            "Theft of property", DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-30)), null, null, null, null)));
+
+        var candidates = (await Send(new GetCourtOrderCandidatesQuery(orderId)))!.Candidates;
+
+        Assert.Equal((true, (string?)CourtOrders.Inspect, (bool?)false), Of(r.ArrestId));
+        Assert.Equal((true, (string?)null, (bool?)true), Of(other.ArrestId));
+
+        (bool, string?, bool?) Of(Guid recordId) =>
+            Assert.Single(candidates, c => c.RecordId == recordId) is var c ? (c.IsSealed, c.SuggestedDisposition, c.ConcernsOthers) : default;
+    }
+
+    [Fact]
+    public async Task A_deleted_record_is_restored_before_the_order_is_opened_or_prints_it()
+    {
+        var r = await ArrestAsync();
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        var opened = await OpenedAsync(null, (CourtOrders.ArrestRecord, r.ArrestId));
+        var waiting = await LogInspectionAsync();
+        await ListAsync(waiting, CourtOrders.ArrestRecord, r.ArrestId);
+        var ofReport = await OpenedAsync(null, (CourtOrders.IncidentRecord, r.IncidentId));
+        Assert.Equal(1, Assert.Single((await GetAsync(ofReport)).Inspection!.LeftOut).Records);
+        await Send(new SoftDeleteArrestCommand(r.ArrestId));
+
+        Assert.Equal("court-order.deleted", await CodeAsync(() => PrintAsync(opened, r.ArrestId)));
+        Assert.Equal("court-order.deleted", await CodeAsync(() => OpenAsync(waiting)));
+        // No report lists a deleted arrest, so none is counted as left out of one.
+        Assert.Empty((await GetAsync(ofReport)).Inspection!.LeftOut);
+        Assert.DoesNotContain("AR-26-CO1", Printed(await PrintAsync(ofReport, r.IncidentId)), StringComparison.Ordinal);
+
+        await Send(new RestoreArrestCommand(r.ArrestId));
+        await PrintAsync(opened, r.ArrestId);
+        await OpenAsync(waiting);
+    }
+
+    [Fact]
+    public async Task A_print_that_would_withhold_something_from_its_reader_is_not_made()
+    {
+        // A protected victim is on the arrest's report, so a file of the arrest could name them (1.27).
+        var r = await ArrestAsync();
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await AddFileAsync(AttachmentOwnerTypes.Arrest, r.ArrestId);
+        // And another was a child's by the custody record, whose relatives are named there, though an adult by the dates on file (post-MVP item 6, D11).
+        var other = await ArrestAsync("AR-26-CO2", "Brackenridge", "Ottoline");
+        var held = new DateTime(2026, 1, 11, 18, 0, 0, DateTimeKind.Utc);
+        var custody = new ArrestCustody(JurisdictionId, AgencyA, other.ArrestId);
+        custody.Set(new ArrestCustodyEntry(ArrestCustodyAnswers.ProcessingOffice,
+            Juvenile: new(ParentName: "Quillon Parentname", ParentRelation: JuvenileAdults.Parent, ParentToldAtUtc: held.AddMinutes(1))), held, held.AddDays(1), UserA, juvenile: true);
+        await using (var db = CreateDb())
+        {
+            db.Add(custody);
+            await db.SaveChangesAsync();
+        }
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.ArrestRecord, other.ArrestId));
+        var orderId = await OpenedAsync(null, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.ArrestRecord, other.ArrestId));
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
+        Assert.Equal("court-order.scope.unreadable", await CodeAsync(() => PrintAsync(orderId, r.ArrestId)));
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedJuvenile])));
+        Assert.Equal("court-order.scope.unreadable", await CodeAsync(() => PrintAsync(orderId, other.ArrestId)));
+
+        AsCustodian();
+        Assert.Empty((await GetAsync(orderId)).Inspection!.Prints);
+        await using (var db = CreateDb())
+            Assert.False(await db.RecordOutputs.IgnoreQueryFilters().AnyAsync(o => o.OutputType == RecordOutputs.InspectionCopy));
+        await PrintAsync(orderId, r.ArrestId);
+        Assert.Contains("Quillon Parentname", Printed(await PrintAsync(orderId, other.ArrestId)), StringComparison.Ordinal);
     }
 
     [Fact]

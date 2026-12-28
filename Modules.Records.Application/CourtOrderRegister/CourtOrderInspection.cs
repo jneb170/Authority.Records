@@ -140,12 +140,21 @@ internal static class CourtOrderInspections
             throw new DomainException(CourtOrders.InspectionNotSealedCode, NotSealedMessage);
     }
 
+    /// <summary>Refuses the opening, or a print, where a record is deleted: it has no report to print until somebody restores it.</summary>
+    public static async Task RequireNotDeletedAsync(IApplicationDbContext db, IReadOnlyList<CourtOrderScopeLine> lines, CancellationToken cancellationToken)
+    {
+        if (await PrintCourtOrderReturnPackageHandler.DeletedAsync(db, db.Access, lines.Select(l => (l.RecordType, l.RecordId)).ToList(), cancellationToken) > 0)
+            throw new DomainException("court-order.deleted",
+                "A record this order lists is deleted, so it cannot be printed. Restore it, or take it off the order before the order is opened.");
+    }
+
     /// <summary>
     /// The sealed records linked to each record the order lists that the order does not list: another person's arrest on a listed report, the report of a
     /// listed arrest, the arrest a listed case's filing names. An order that lets somebody see some sealed records opens no other, so the print of the listed
-    /// one says nothing of them (D19).
+    /// one says nothing of them (D19). For the count the custodian is told, without those that are deleted, which no report lists.
     /// </summary>
-    public static async Task<ILookup<Guid, Guid>> SealedBesideAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
+    public static async Task<ILookup<Guid, Guid>> SealedBesideAsync(
+        IApplicationDbContext db, CourtOrder order, bool withDeleted, CancellationToken cancellationToken)
     {
         List<Guid> Listed(string recordType) => order.ScopeLines.Where(l => l.RecordType == recordType).Select(l => l.RecordId).ToList();
         List<Guid> arrests = Listed(CourtOrders.ArrestRecord), citations = Listed(CourtOrders.CitationRecord),
@@ -165,6 +174,11 @@ internal static class CourtOrderInspections
         var asked = beside.Select(b => b.Beside).Where(id => !listed.Contains(id)).Distinct().ToList();
         var closed = asked.Count == 0 ? []
             : (await SealedRecords.Ids(db).Where(id => asked.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
+        if (closed.Count > 0 && !withDeleted)
+            closed.ExceptWith(await db.Arrests.ReadToDecide(db.Access).Where(x => x.IsDeleted && closed.Contains(x.Id)).Select(x => x.Id)
+                .Concat(db.Citations.ReadToDecide(db.Access).Where(x => x.IsDeleted && closed.Contains(x.Id)).Select(x => x.Id))
+                .Concat(db.Incidents.ReadToDecide(db.Access).Where(x => x.IsDeleted && closed.Contains(x.Id)).Select(x => x.Id))
+                .ToListAsync(cancellationToken));
         return beside.Where(b => closed.Contains(b.Beside)).Distinct().ToLookup(b => b.Listed, b => b.Beside);
     }
 
@@ -226,7 +240,7 @@ internal static class CourtOrderInspections
             .OrderBy(o => o.AtUtc).ThenBy(o => o.Number)
             .Select(o => new { o.Id, o.Year, o.Number, o.AtUtc, o.ByUserId })
             .ToListAsync(cancellationToken);
-        var beside = order.IsOpen ? await SealedBesideAsync(db, order, cancellationToken) : null;
+        var beside = order.IsOpen ? await SealedBesideAsync(db, order, withDeleted: false, cancellationToken) : null;
         return new CourtOrderInspectionDto(
             kindCode, Label(kindCode), !order.InspectionCopyIsPrivate, order.InspectorName ?? string.Empty, order.InspectionPurpose ?? string.Empty,
             ends, ends < today, order.InspectionReleasedTo, step(order.CarriedOutAtUtc, order.CarriedOutByUserId),
@@ -317,6 +331,7 @@ public sealed class OpenCourtOrderInspectionHandler(
         if ((await SealedMarking.SealedAmongAsync(db, listed, cancellationToken)).Count != listed.Count)
             throw new DomainException(CourtOrders.InspectionNotSealedCode,
                 "A record this order lists is not sealed any more. Take it off the order: an inspection order lists sealed records only.");
+        await CourtOrderInspections.RequireNotDeletedAsync(db, order.ScopeLines, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -365,7 +380,8 @@ public sealed class PrintSealedRecordForInspectionHandler(
             throw Unreadable();
         // B12: once the seal is lifted or the record is gone, nothing is printed under the order.
         await CourtOrderInspections.RequireSealedAsync(db, line.RecordId, cancellationToken);
-        var leftOut = (await CourtOrderInspections.SealedBesideAsync(db, order, cancellationToken))[line.RecordId].ToHashSet();
+        await CourtOrderInspections.RequireNotDeletedAsync(db, [line], cancellationToken);
+        var leftOut = (await CourtOrderInspections.SealedBesideAsync(db, order, withDeleted: true, cancellationToken))[line.RecordId].ToHashSet();
         await PrintCourtOrderReturnPackageHandler.RequireLinkedAsync(
             db, currentUser, access, [(line.RecordType, line.RecordId)], leftOut, Unreadable, cancellationToken);
 
@@ -377,6 +393,9 @@ public sealed class PrintSealedRecordForInspectionHandler(
         RecordReportBody body;
         using (AuditScope.Enter(scope))
             body = await new CourtOrderInspectionCopy(sender, db, tenant, currentUser, p).BuildAsync(order, line, cancellationToken);
+        // What this reader's own print withholds would be withheld from the person the order names, and the order lets them see the whole.
+        if (PrintCourtOrderReturnPackageHandler.IsShort(body))
+            throw Unreadable();
         await trail.RecordOpenAsync(AuditSubject.ById(body.RecordType, body.RecordId),
             PrintCourtOrderReturnPackageHandler.OpenedAs(body.RecordType), scope, cancellationToken);
 
@@ -391,7 +410,7 @@ public sealed class PrintSealedRecordForInspectionHandler(
         var header = await p.HeaderAsync(reservation, CourtOrderInspectionCopy.PrintedFor(order), body.ContainsJuvenile, cancellationToken,
             CourtOrderInspectionCopy.Marking(order));
         return new RecordReport(header, Title, body.RecordLabel, body.Watermark,
-            [CourtOrderInspectionCopy.Cover(order, body), .. body.Sections], body.NotIncluded);
+            [CourtOrderInspectionCopy.Cover(order, body), .. body.Sections], PrintCourtOrderReturnPackageHandler.NotIncluded([body]));
     }
 
     private static DomainException Unreadable() => new("court-order.scope.unreadable",
@@ -462,7 +481,10 @@ internal sealed class CourtOrderInspectionCopy(
             new ReportNote(order.InspectionReleasedTo is null
                 ? "This record is sealed by court order. It was printed for the person named above to inspect under that order, and for no other use."
                 : "This record is sealed by court order. The court ordered it released to the person named above after an inspection under that order."),
-            new ReportNote("Attached files and further photos are listed or counted here, not printed."),
+            new ReportNote("The record is printed as its own report prints it. Attached files and further photos are listed or counted here, not printed."),
+            .. body.RecordType == AuditSubjects.Incident
+                ? [new ReportNote("The custody of evidence, and a case opened on a report, are not part of an incident's print.")]
+                : Array.Empty<ReportBlock>(),
         ]);
     }
 }

@@ -293,7 +293,7 @@ public sealed record CourtOrderCandidatePersonDto(
 /// <param name="SuggestionNote">Under an order to seal: why nothing is suggested for this record; null otherwise.</param>
 /// <param name="AllowedDispositions">What this order may do to this record.</param>
 /// <param name="Juvenile">Under a kind with a <c>juvenileNote</c>: the record's subject was under the adult criminal age at the time, so its line needs the adviser's instruction, whatever its disposition.</param>
-/// <param name="ConcernsOthers">Under an order to destroy records: an incident or case that concerns someone besides the person, or an arrest or citation of someone else (not a name the index matches to the subject), so removing it needs the adviser's instruction; null under any other effect.</param>
+/// <param name="ConcernsOthers">Under an order to destroy records: an incident or case that concerns someone besides the person, or an arrest or citation of someone else (not a name the index matches to the subject), so removing it needs the adviser's instruction. Under an order that lets somebody see sealed records: an arrest or citation of someone else; null for its other records and under any other effect.</param>
 /// <param name="CarriesOthersMatter">Under an order to seal: an incident or case that carries somebody else's criminal matter as well, so sealing it needs the adviser's instruction (B5); null under any other effect.</param>
 /// <param name="IsSealed">A court sealed the record already. Only a custodian of records is shown one.</param>
 /// <param name="Decision">InScope, SetAside or Undecided.</param>
@@ -643,7 +643,8 @@ public sealed class GetCourtOrderCandidatesHandler(
             var isDateWithheld = deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType);
             var line = order.ScopeLines.FirstOrDefault(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId);
             var setAside = line is null ? order.SetAsides.FirstOrDefault(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId) : null;
-            bool? concerns = removing ? concernsOthers.Contains(c.RecordId) : null;
+            bool? concerns = removing || (order.IsInspection && c.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord)
+                ? concernsOthers.Contains(c.RecordId) : null;
             var start = starts?[(c.RecordType, c.RecordId)];
             var allowed = CourtOrders.AllowedDispositions(order.Effect, c.RecordType, order.ReturnOnly);
             return new CourtOrderCandidateDto(
@@ -654,7 +655,7 @@ public sealed class GetCourtOrderCandidatesHandler(
                 shownPersons is null ? null : c.PersonNameIds.Where(shownPersons.Contains).ToList(),
                 start is not null ? start.Disposition
                     // B12: only a sealed record goes on an order that lets somebody see sealed records.
-                    : order.IsInspection ? c.IsSealed ? allowed.FirstOrDefault() : null
+                    : order.IsInspection && !c.IsSealed ? null
                     : Suggested(order, c.RecordType, concernsOthers.Contains(c.RecordId)),
                 start?.Note,
                 order.IsInspection && !c.IsSealed ? [] : allowed,
@@ -712,6 +713,7 @@ public sealed class GetCourtOrderCandidatesHandler(
         CourtOrders.Remove => concernsOthers && !order.ReturnOnly ? CourtOrders.Obliterate : CourtOrders.Remove,
         CourtOrders.ReIdentify => CourtOrders.ReIdentify,
         CourtOrders.Restrict => CourtOrders.Restrict,
+        CourtOrders.Inspect => CourtOrders.AllowedDispositions(order.Effect, recordType, order.ReturnOnly).FirstOrDefault(),
         _ => null,
     };
 
