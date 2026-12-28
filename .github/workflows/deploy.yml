@@ -40,8 +40,9 @@ env:
 # fork that edits these files: remove the runners before making the repository public.
 # A self-hosted machine needs, for each runner, a Linux user of its own (own HOME, NuGet and browser caches) with
 # passwordless sudo and Docker, and in the runner's .env file its own DEMO_PORT, E2E_BASE
-# (http://127.0.0.1:<DEMO_PORT>), TEST_REGISTRY_PORT (deploy-script.yml) and DOTNET_INSTALL_DIR. PostgreSQL, python3-yaml
-# and Playwright's system libraries are installed once by hand. The test shards build their own test project there
+# (http://127.0.0.1:<DEMO_PORT>), TEST_REGISTRY_PORT (deploy-script.yml), DOTNET_INSTALL_DIR and TMPDIR (some tests
+# write fixed file names to the temporary folder). PostgreSQL, the gh CLI, python3-yaml and Playwright's system
+# libraries are installed once by hand. The test shards build their own test project there
 # instead of downloading it: the built files name the folders of the runner that built them, and two runners on one
 # machine have different folders.
 jobs:
