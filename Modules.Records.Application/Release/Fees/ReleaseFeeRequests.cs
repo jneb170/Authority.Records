@@ -88,10 +88,12 @@ public sealed record AskReleaseDepositCommand(Guid RequestId, Guid Id, Guid? Exp
 /// Asks for a deposit for amounts the requester left unpaid on earlier requests (Texas: Gov't Code 552.263(c)), with the
 /// clerk's confirmation that the statements for them were sent and accepted.
 /// </summary>
+/// <param name="ExpectedVersion">The request's version as read: the same step sent twice is refused, not written down twice.</param>
 [RequiresPermission(Permissions.ReleaseWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
 public sealed record AskReleaseEarlierUnpaidDepositCommand(
-    Guid RequestId, long AmountCents, [property: AuditRedact(AuditMask.Omit)] string Reason, bool StatementsAccepted, DateOnly AskedOn)
+    Guid RequestId, long AmountCents, [property: AuditRedact(AuditMask.Omit)] string Reason, bool StatementsAccepted, DateOnly AskedOn,
+    Guid? ExpectedVersion)
     : IRequest<Guid>, IRateLimitedCommand;
 
 /// <summary>
@@ -101,6 +103,7 @@ public sealed record AskReleaseEarlierUnpaidDepositCommand(
 /// </summary>
 /// <param name="Kind">One of <see cref="ReleasePayments.Kinds"/>.</param>
 /// <param name="StatementId">For a deposit: the statement it was asked on.</param>
+/// <param name="ExpectedVersion">The request's version as read: the same payment sent twice is refused, not written down twice.</param>
 [RequiresPermission(Permissions.ReleaseWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
 public sealed record RecordReleasePaymentCommand(
@@ -110,7 +113,8 @@ public sealed record RecordReleasePaymentCommand(
     long AmountCents,
     DateOnly PaidOn,
     string Method,
-    string? ReceiptNumber = null,
+    Guid? ExpectedVersion,
+    [property: AuditRedact(AuditMask.Omit)] string? ReceiptNumber = null,
     [property: AuditRedact(AuditMask.Omit)] string? PayerName = null,
     [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest<Guid>, IRateLimitedCommand;
 
@@ -133,10 +137,11 @@ public sealed record WaiveReleaseFeeCommand(
 /// </summary>
 /// <param name="Id">The estimate the deposit was asked on.</param>
 /// <param name="ReceivedAtUtc">When the written change arrived; now when left out.</param>
+/// <param name="ExpectedVersion">The request's version as read.</param>
 [RequiresPermission(Permissions.ReleaseWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
 public sealed record LogChangedReleaseRequestCommand(
-    Guid RequestId, Guid Id, [property: AuditRedact(AuditMask.Omit)] string Description, string ReceivedVia, DateTime? ReceivedAtUtc = null)
+    Guid RequestId, Guid Id, [property: AuditRedact(AuditMask.Omit)] string Description, string ReceivedVia, Guid? ExpectedVersion, DateTime? ReceivedAtUtc = null)
     : IRequest<LoggedReleaseRequest>, IRateLimitedCommand;
 
 internal static class FeeValidation
@@ -145,7 +150,7 @@ internal static class FeeValidation
     {
         v.RuleFor(lines).NotNull().Must(l => l is null || l.Count() is > 0 and <= ReleaseFees.MaxLines)
             .WithMessage($"Add at least one line, and at most {ReleaseFees.MaxLines}.");
-        v.RuleForEach(lines).ChildRules(line =>
+        v.RuleForEach(lines).NotNull().ChildRules(line =>
         {
             line.RuleFor(l => l.Kind).Must(k => ReleaseFees.LineKinds.Contains(k)).WithMessage($"Use one of: {string.Join(", ", ReleaseFees.LineKinds)}.");
             line.RuleFor(l => l.Quantity).InclusiveBetween(0, ReleaseFees.MaxQuantity);
@@ -244,6 +249,7 @@ public sealed class AskReleaseEarlierUnpaidDepositValidator : AbstractValidator<
     public AskReleaseEarlierUnpaidDepositValidator()
     {
         RuleFor(x => x.RequestId).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the request's version as you read it.");
         RuleFor(x => x.AmountCents).InclusiveBetween(1, ReleaseFees.MaxCostCents);
         RuleFor(x => x.Reason).NotEmpty().MaximumLength(ReleaseFeeStatements.TextMaxLength);
     }
@@ -254,6 +260,7 @@ public sealed class RecordReleasePaymentValidator : AbstractValidator<RecordRele
     public RecordReleasePaymentValidator()
     {
         RuleFor(x => x.RequestId).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the request's version as you read it.");
         RuleFor(x => x.Kind).Must(k => ReleasePayments.Kinds.Contains(k)).WithMessage($"Use one of: {string.Join(", ", ReleasePayments.Kinds)}.");
         RuleFor(x => x.Method).Must(m => ReleasePayments.Methods.Contains(m)).WithMessage($"Use one of: {string.Join(", ", ReleasePayments.Methods)}.");
         RuleFor(x => x.AmountCents).InclusiveBetween(1, ReleaseFees.MaxCostCents);
@@ -294,6 +301,7 @@ public sealed class LogChangedReleaseRequestValidator : AbstractValidator<LogCha
     {
         RuleFor(x => x.RequestId).NotEmpty();
         RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the request's version as you read it.");
         RuleFor(x => x.Description).NotEmpty().MaximumLength(ReleaseRequests.DescriptionMaxLength);
         RuleFor(x => x.ReceivedVia).Must(v => ReleaseRequests.ReceivedVia.Contains(v))
             .WithMessage($"Use one of: {string.Join(", ", ReleaseRequests.ReceivedVia)}.");
@@ -388,7 +396,8 @@ public sealed class TellReleaseFeeHandler(IApplicationDbContext db, ITenantProvi
         var c = await FeeContext.ReadAsync(db, tenant, zones, request.RequestId, cancellationToken);
         var statement = FeeRules.Find(c.Statements, request.Id);
         statement.EnsureVersion(request.ExpectedVersion);
-        statement.MarkSent(c.Request, c.Settings.Policy, request.SentOn, request.Method, null, c.Limit, c.Today, c.UserId, c.NowUtc);
+        statement.MarkSent(c.Request, c.Settings.Policy, request.SentOn, request.Method, null, c.Limit, c.Today, c.UserId, c.NowUtc,
+            statement.Kind == ReleaseFeeStatements.FinalCharge ? ReleaseFeeStatement.StandingCharge(c.Statements) : null);
         await db.SaveChangesAsync(cancellationToken);
         return statement.ContentVersion.ToString();
     }
@@ -451,7 +460,8 @@ public sealed class AskReleaseDepositHandler(IApplicationDbContext db, ITenantPr
         if (c.Rules is { } rules && c.Settings.LargeStaff is null)
             throw new DomainException("release.deposit.staff",
                 $"Say first, in the records release settings, whether the agency has more than 15 full-time employees: the amount over which a deposit may be asked for depends on it ({rules.DepositCitation}).");
-        statement.AskForDeposit(c.Request, request.AmountCents, request.AskedOn, c.Settings.LargeStaff ?? false, c.Settings.Policy, c.Today, c.UserId, c.NowUtc);
+        statement.AskForDeposit(c.Request, request.AmountCents, request.AskedOn, c.Settings.LargeStaff ?? false, c.Settings.Policy, c.Statements,
+            c.Today, c.UserId, c.NowUtc);
         await db.SaveChangesAsync(cancellationToken);
         return statement.ContentVersion.ToString();
     }
@@ -463,6 +473,7 @@ public sealed class AskReleaseEarlierUnpaidDepositHandler(IApplicationDbContext 
     public async Task<Guid> Handle(AskReleaseEarlierUnpaidDepositCommand request, CancellationToken cancellationToken)
     {
         var c = await FeeContext.ReadAsync(db, tenant, zones, request.RequestId, cancellationToken);
+        c.Request.EnsureVersion(request.ExpectedVersion);
         var sequence = (c.Statements.Count == 0 ? 0 : c.Statements.Max(s => s.Sequence)) + 1;
         var statement = ReleaseFeeStatement.AskForEarlierUnpaid(
             c.Request, sequence, request.AmountCents, request.Reason, request.StatementsAccepted, c.State, request.AskedOn, c.Today, c.UserId, c.NowUtc);
@@ -478,6 +489,7 @@ public sealed class RecordReleasePaymentHandler(IApplicationDbContext db, ITenan
     public async Task<Guid> Handle(RecordReleasePaymentCommand request, CancellationToken cancellationToken)
     {
         var c = await FeeContext.ReadAsync(db, tenant, zones, request.RequestId, cancellationToken);
+        c.Request.EnsureVersion(request.ExpectedVersion);
         var payments = await FeeRules.Payments(db).Where(p => p.RequestId == c.Request.Id).ToListAsync(cancellationToken);
         var sequence = (payments.Count == 0 ? 0 : payments.Max(p => p.Sequence)) + 1;
 
@@ -486,7 +498,7 @@ public sealed class RecordReleasePaymentHandler(IApplicationDbContext db, ITenan
         {
             askedOn = FeeRules.Find(c.Statements, request.StatementId ?? Guid.Empty);
         }
-        else if (request.Kind == ReleasePayments.Refund && request.AmountCents > payments.Sum(p => p.SignedCents))
+        else if (request.Kind == ReleasePayments.Refund && request.AmountCents > ReleaseFeeLists.Received(c.Statements, payments).Own)
         {
             throw new DomainException("release.payment.refund", "A refund cannot be more than what was received on this request.");
         }
@@ -517,11 +529,13 @@ public sealed class ReverseReleasePaymentHandler(IApplicationDbContext db, ITena
     public async Task Handle(ReverseReleasePaymentCommand request, CancellationToken cancellationToken)
     {
         var c = await FeeContext.ReadAsync(db, tenant, zones, request.RequestId, cancellationToken);
-        var payment = await FeeRules.Payments(db).FirstOrDefaultAsync(p => p.Id == request.Id && p.RequestId == c.Request.Id, cancellationToken)
-            ?? throw new InvalidOperationException(FeeRules.PaymentNotFound);
+        var payments = await FeeRules.Payments(db).Where(p => p.RequestId == c.Request.Id).ToListAsync(cancellationToken);
+        var payment = payments.FirstOrDefault(p => p.Id == request.Id) ?? throw new InvalidOperationException(FeeRules.PaymentNotFound);
         payment.Reverse(c.Request, request.Reason, c.Today, c.UserId, c.NowUtc);
+        if (ReleaseFeeLists.Received(c.Statements, payments).Own < 0)
+            throw new DomainException("release.payment.refunded", "Money was given back against this entry. Reverse the refund first.");
         if (payment.Kind == ReleasePayments.Deposit && c.Statements.FirstOrDefault(s => s.Id == payment.StatementId) is { DepositReceivedOn: not null } statement)
-            statement.ReverseDepositReceived(c.Request, payment.AmountCents, request.Reason, c.Settings.Policy, c.UserId, c.NowUtc);
+            statement.ReverseDepositReceived(c.Request, payment.AmountCents, request.Reason, c.Settings.Policy, c.Statements, c.UserId, c.NowUtc);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -534,7 +548,7 @@ public sealed class WaiveReleaseFeeHandler(IApplicationDbContext db, ITenantProv
         var c = await FeeContext.ReadAsync(db, tenant, zones, request.RequestId, cancellationToken);
         var statement = FeeRules.Find(c.Statements, request.Id);
         statement.EnsureVersion(request.ExpectedVersion);
-        statement.Waive(c.Request, request.Ground, request.ToCents, request.Reason, c.Today, c.UserId, c.NowUtc);
+        statement.Waive(c.Request, request.Ground, request.ToCents, request.Reason, c.Statements, c.Today, c.UserId, c.NowUtc);
         await db.SaveChangesAsync(cancellationToken);
         return statement.ContentVersion.ToString();
     }
@@ -551,8 +565,11 @@ public sealed class LogChangedReleaseRequestHandler(IApplicationDbContext db, IT
             || statement.DepositReceivedOn is not null)
             throw new DomainException("release.fees.changed-request",
                 "Only a change the requester makes in answer to a deposit request that is still unpaid is logged as a new request. A change in answer to the statement stays this request: write an updated estimate.");
+        c.Request.EnsureVersion(request.ExpectedVersion);
         if (c.Request.IsClosed)
             throw new DomainException("release.closed", "The request is closed. Reopen it first.");
+        if (c.Request.WasChangedIntoNewRequest)
+            throw new DomainException("release.fees.changed-request", "The change was already logged as a new request: this one's steps name it.");
 
         var receivedAt = request.ReceivedAtUtc is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : c.NowUtc;
         var receivedOn = RequestRules.LocalDate(zones, c.AgencyId, receivedAt);

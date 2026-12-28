@@ -119,7 +119,7 @@ export function FeeStatementForm({
           name="lessCostlyWay"
           control={control}
           label="A less costly way to see the records"
-          help="Printed on the statement letter, which must name one where there is one: looking at the records in the office, or a copy by e-mail."
+          help="Printed on the statement letter, such as looking at the records in the office or a copy by e-mail. Left empty, the letter says that the office knows of none."
           placeholder="Looking at them in the office"
           maxLength={500}
         />

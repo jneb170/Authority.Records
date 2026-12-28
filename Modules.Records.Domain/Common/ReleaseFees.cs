@@ -210,8 +210,9 @@ public sealed record ReleaseFeeStatementFacts(
     long TotalCents, string? LessCostlyWay = null, string? ReplacesNumber = null, DateOnly? ReplacesSentOn = null, long? ReplacesCents = null);
 
 /// <summary>One line as worked out. <paramref name="Rule"/> says in words why the law changed it, where it did.</summary>
+/// <param name="CostCents">What the clerk typed for a line at cost, kept where the law charges nothing for it.</param>
 public sealed record ReleaseFeeLineResult(
-    string Kind, string? Purpose, long Quantity, long? RateCents, long AmountCents, string? Rule, string? Note);
+    string Kind, string? Purpose, long Quantity, long? RateCents, long AmountCents, string? Rule, string? Note, long? CostCents = null);
 
 /// <summary>An estimate or a final charge worked out: its lines in the order they print, and the total.</summary>
 public sealed record ReleaseFeeResult(IReadOnlyList<ReleaseFeeLineResult> Lines, long TotalCents, bool PageRuleApplied);
@@ -382,7 +383,7 @@ public static class ReleaseFees
             var purpose = line.Kind == Labor ? line.Purpose ?? LocateAndCopy : null;
             if (pageRule && !KeptByPageRule.Contains(line.Kind))
             {
-                results.Add(new(line.Kind, purpose, line.Quantity, RateOf(line.Kind, rates), 0, pageRuleWords, note));
+                results.Add(new(line.Kind, purpose, line.Quantity, RateOf(line.Kind, rates), 0, pageRuleWords, note, CostOf(line)));
                 continue;
             }
             if (rules is not null && purpose is DecideOrRuling or RedactChosen)
@@ -404,7 +405,7 @@ public static class ReleaseFees
             };
             if (Hours.Contains(line.Kind))
                 laborCharged += amount;
-            results.Add(new(line.Kind, purpose, line.Quantity, rate, amount, null, note));
+            results.Add(new(line.Kind, purpose, line.Quantity, rate, amount, null, note, CostOf(line)));
         }
 
         // The overhead is a percent of the labor and programming actually charged, so there is none without them
@@ -459,13 +460,14 @@ public static class ReleaseFees
 
     /// <summary>
     /// What a Texas itemized statement of estimated charges must tell the requester, as the provision and words of it that
-    /// <see cref="StatementParagraphs"/> prints (Gov't Code 552.2615(a) to (d), read 28 December 2026). A test checks each,
-    /// so a change of the wording fails until the law is read again.
+    /// <see cref="StatementParagraphs"/> prints (Gov't Code 552.2615(a) to (d) and 1 Tex. Admin. Code 70.7(a), read 28 December
+    /// 2026). A test checks each, so a change of the wording fails until the law is read again.
     /// </summary>
     public static readonly IReadOnlyList<(string Statute, string Phrase)> TexasStatementRequirements =
     [
         ("552.2615(a)", "itemized"),
         ("552.2615(a)", "you may contact this office regarding that method"),
+        ("70.7(a)(2)", "no less costly or no-cost way of viewing the information"),
         ("552.2615(a)(1)", "a mailing, facsimile transmission, or electronic mail address"),
         ("552.2615(a)(1)", "your choice which type of address to provide"),
         ("552.2615(a)(2)", "considered automatically withdrawn if you do not respond in writing"),
@@ -476,7 +478,8 @@ public static class ReleaseFees
         ("552.2615(b)(3)", "you have sent to the Attorney General a complaint alleging that you have been overcharged"),
         ("552.2615(a)(3)", "by mail, in person, by facsimile transmission if this office is capable of receiving documents transmitted in that manner, or by electronic mail if this office has an electronic mail address"),
         ("552.2615(c)", "exceed this estimate by 20 percent or more"),
-        ("552.2615(d)", "If the actual charges exceed $40.00, they may not exceed"),
+        ("552.2615(d)(1)", "If the actual charges exceed $40.00, they may not exceed the amount estimated in this updated itemized statement"),
+        ("552.2615(d)(2)", "If the actual charges exceed $40.00, they may not exceed the amount estimated in an updated itemized statement"),
     ];
 
     /// <summary>
@@ -502,9 +505,11 @@ public static class ReleaseFees
                          : ""));
         body.Add($"The charges for providing the copies you requested are estimated at {Money(facts.TotalCents)}, itemized above " +
                  "(Government Code section 552.2615(a)).");
-        if (!string.IsNullOrWhiteSpace(facts.LessCostlyWay))
-            body.Add($"A less costly method of viewing the records is available: {facts.LessCostlyWay.Trim().TrimEnd('.')}. " +
-                     "If you wish, you may contact this office regarding that method.");
+        // The rule wants the statement to say whether there is one, so it speaks also when there is none (70.7(a)(2)).
+        body.Add(!string.IsNullOrWhiteSpace(facts.LessCostlyWay)
+            ? $"A less costly method of viewing the records is available: {facts.LessCostlyWay.Trim().TrimEnd('.')}. " +
+              "If you wish, you may contact this office regarding that method."
+            : "This office knows of no less costly or no-cost way of viewing the information.");
         body.Add("You must provide this office with a mailing, facsimile transmission, or electronic mail address to receive this itemized " +
                  "statement. It is your choice which type of address to provide.");
         body.Add("Your request is considered automatically withdrawn if you do not respond in writing to this itemized statement, and to any " +
@@ -514,41 +519,47 @@ public static class ReleaseFees
                  "overcharged for being provided with a copy of the public information (Government Code section 552.2615(b)).");
         body.Add("You may deliver your written response to this office by mail, in person, by facsimile transmission if this office is capable " +
                  "of receiving documents transmitted in that manner, or by electronic mail if this office has an electronic mail address.");
-        body.Add($"If this office later determines, before it makes the copies available, that the charges will exceed this estimate by " +
-                 $"{rules.UpdatedStatementPercent} percent or more, it will send you an updated itemized statement, and the same rule about responding in " +
-                 $"writing applies to it. If the actual charges exceed {over}, they may not exceed the amount estimated in an updated itemized " +
-                 $"statement or, if none is sent, an amount that exceeds this estimate by {rules.UpdatedStatementPercent} percent or more " +
-                 "(Government Code section 552.2615(c), (d)).");
+        // After an updated statement the charge may not pass it at all, not even by less than 20 percent (552.2615(d)(1)).
+        body.Add(facts.ReplacesNumber is not null
+            ? $"If the actual charges exceed {over}, they may not exceed the amount estimated in this updated itemized statement. If this office " +
+              "later determines, before it makes the copies available, that they will, it will send you another updated itemized statement, and the " +
+              "same rule about responding in writing applies to it (Government Code section 552.2615(c), (d))."
+            : $"If this office later determines, before it makes the copies available, that the charges will exceed this estimate by " +
+              $"{rules.UpdatedStatementPercent} percent or more, it will send you an updated itemized statement, and the same rule about responding in " +
+              $"writing applies to it. If the actual charges exceed {over}, they may not exceed the amount estimated in an updated itemized " +
+              $"statement or, if none is sent, an amount that exceeds this estimate by {rules.UpdatedStatementPercent} percent or more " +
+              "(Government Code section 552.2615(c), (d)).");
         return body;
     }
 
     /// <summary>
-    /// True when a text holds 13 or more digits in a row, spaces and hyphens between digits aside: it may be a card or
-    /// account number, which the system neither asks for nor keeps.
+    /// True when a text holds 13 or more digits in a row, up to three spaces, dashes or dots between two digits aside (a
+    /// number pasted from a web page or a mail has any of these): it may be a card or account number, which the system
+    /// neither asks for nor keeps.
     /// </summary>
     public static bool LooksLikeCardNumber(string? text)
     {
         if (string.IsNullOrEmpty(text))
             return false;
         var run = 0;
-        var gap = false;
+        var gap = 0;
         foreach (var c in text)
         {
             if (char.IsDigit(c))
             {
                 run++;
-                gap = false;
+                gap = 0;
                 if (run >= 13)
                     return true;
             }
-            else if (run > 0 && !gap && c is ' ' or '-')
+            else if (gap < 3 && (char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == UnicodeCategory.DashPunctuation || c is '.' or '\u00B7' or '\u2212'))
             {
-                gap = true; // one space or hyphen inside a number as it is printed on a card
+                gap++;
             }
             else
             {
                 run = 0;
-                gap = false;
+                gap = 0;
             }
         }
         return false;
@@ -586,6 +597,8 @@ public static class ReleaseFees
     /// <summary>What a line is, as it prints: its kind and, for labor, what the labor was for.</summary>
     public static string LineText(string kind, string? purpose) =>
         kind == Labor && LaborPurposeLabel(purpose) is { Length: > 0 } what ? $"{LineLabel(kind)}: {char.ToLowerInvariant(what[0])}{what[1..]}" : LineLabel(kind);
+
+    private static long? CostOf(ReleaseFeeLineInput line) => AtCost.Contains(line.Kind) ? line.CostCents : null;
 
     private static long? RateOf(string kind, ReleaseFeeRates rates) => AtCost.Contains(kind) ? null : rates[kind];
 

@@ -332,6 +332,7 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
             request={request}
             cost={request.fees}
             today={today}
+            timeZone={timeZone}
             canWrite={canWrite && !editing}
             canIssue={hasPermission(user, Permissions.releaseIssue) && !editing}
             sending={sending}

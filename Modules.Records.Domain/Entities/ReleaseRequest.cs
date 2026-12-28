@@ -366,13 +366,20 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         if (!ReleaseRequests.FeeEntryKindsOnClosed.Contains(kind))
             EnsureNotClosed();
         if (onDate is { } day)
-        {
-            EnsureDay(day, today, "billed");
-            if (day < EarliestReceipt)
-                throw new DomainException("release.fees.before-received", "That day is before the request was received.");
-        }
+            EnsureFeeDay(day, today);
         AddEntry(kind, onDate, Trim(note, ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
         Changed(With(ReleaseRequests.EntryLabel(kind, StateProfile.Unknown).ToLowerInvariant(), audited));
+    }
+
+    /// <summary>The requester's change in answer to a deposit request was already logged as a separate request (Texas: 552.263(e-1)).</summary>
+    public bool WasChangedIntoNewRequest => _entries.Any(e => e.Kind == ReleaseRequests.ChangedIntoNewRequest);
+
+    /// <summary>A day given for a step about the cost: not in the future, nor before the request. Checked before any day is counted from it.</summary>
+    public void EnsureFeeDay(DateOnly day, DateOnly today)
+    {
+        EnsureDay(day, today, "billed");
+        if (day < EarliestReceipt)
+            throw new DomainException("release.fees.before-received", "That day is before the request was received.");
     }
 
     /// <summary>
@@ -418,6 +425,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     /// A deposit's arrival was entered by mistake and is taken back: the clock counts again from where it did, if the
     /// arrival had moved it and nothing moved it since.
     /// </summary>
+    /// <param name="movedFrom">The day to count from again; null when the arrival moved nothing, or another deposit of that day stands.</param>
     public void ReverseDepositReceived(DateOnly receivedOn, DateOnly? movedFrom, string reason, string? audited, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(policy);

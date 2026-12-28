@@ -3,7 +3,7 @@
 // money that came in; and the month's file. The amounts and every rule are the server's.
 import type { ComponentProps, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -54,6 +54,7 @@ const show = (cost: ReleaseFees, over: Partial<ComponentProps<typeof FeesCard>> 
         request={request}
         cost={cost}
         today="2026-12-05"
+        timeZone="America/Chicago"
         canWrite
         canIssue
         sending={(send) => send}
@@ -180,6 +181,30 @@ describe('a statement', () => {
     expect(screen.queryByRole('button', { name: 'Requester told' })).toBeNull();
   });
 
+  it("changed in writing is logged as a new request, with the time it arrived in the agency's zone", async () => {
+    const user = userEvent.setup();
+    const s = testStatement({ status: 'Sent', needsLetter: false, allowed: { logChangedRequest: true } });
+    show(testFees({ statements: [s] }));
+    await user.click(button(/changed/));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /How it arrived\(required\)/ }));
+    await user.click(await screen.findByRole('option', { name: 'E-mail' }));
+    fireEvent.change(within(dialog).getByLabelText('Received at, date'), { target: { value: '2026-12-04' } });
+    const time = within(dialog).getByLabelText('Received at, time');
+    await user.clear(time);
+    await user.type(time, '1630');
+    await user.tab();
+    await user.click(button('Log the new request'));
+    await waitFor(() =>
+      expect(sent.logChangedRequest).toHaveBeenCalledWith(request.id, s.id, {
+        description: request.description,
+        receivedVia: 'Email',
+        receivedAt: '2026-12-04T16:30:00-06:00',
+        expectedVersion: request.version,
+      }),
+    );
+  });
+
   it('is waived only by who may issue, with a ground and a reason', async () => {
     const user = userEvent.setup();
     const charge = testStatement({
@@ -243,6 +268,7 @@ describe('the money', () => {
         statementId: deposit.id,
         amountCents: 60_00,
         method: 'CardAtCounter',
+        expectedVersion: request.version,
       }),
     );
     expect(onChanged).not.toHaveBeenCalled();
@@ -254,6 +280,7 @@ describe('the money', () => {
       chargedCents: 50_00,
       receivedCents: 60_00,
       balanceCents: -10_00,
+      chargeTold: true,
       payments: [testPayment(), testPayment({ id: 'p2', reversed: true, reversalReason: 'Entered twice' })],
     });
     show(cost);
@@ -269,9 +296,69 @@ describe('the money', () => {
     );
   });
 
+  it('holds a deposit until a charge is told: nothing is due and nothing goes back', () => {
+    show(
+      testFees({
+        receivedCents: 60_00,
+        balanceCents: -60_00,
+        receivedForEarlierCents: 25_00,
+        payments: [testPayment()],
+      }),
+    );
+    expect(screen.getByText('Received before the final charge').nextElementSibling).toHaveTextContent('$60.00');
+    expect(screen.getByText('For earlier requests').nextElementSibling).toHaveTextContent('$25.00');
+    expect(screen.queryByText('To give back')).toBeNull();
+    expect(screen.queryByText('Charged')).toBeNull();
+  });
+
+  it('says a later charge took the place of the one before, and starts the next from its lines', async () => {
+    const user = userEvent.setup();
+    const told = {
+      kind: 'FinalCharge',
+      status: 'Sent',
+      needsLetter: false,
+      sentOn: '2026-12-03',
+      sentMethod: 'Email',
+    } as const;
+    show(
+      testFees({
+        chargeTold: true,
+        chargedCents: 20_00,
+        balanceCents: 20_00,
+        statements: [
+          testStatement({
+            ...told,
+            id: 'f1',
+            number: 'R-2026-000003-F1',
+            dueCents: 30_00,
+            replaced: true,
+            allowed: {},
+          }),
+          testStatement({
+            ...told,
+            id: 'f2',
+            number: 'R-2026-000003-F2',
+            dueCents: 20_00,
+            replacesNumber: 'R-2026-000003-F1',
+            lines: testStatement().lines.slice(0, 1),
+            allowed: {},
+          }),
+        ],
+      }),
+    );
+    const [first, second] = within(screen.getByRole('list', { name: 'Estimates and charges' })).getAllByRole(
+      'listitem',
+    );
+    expect(first).toHaveTextContent('A later one took its place');
+    expect(second).toHaveTextContent('Takes the place of R-2026-000003-F1');
+    await user.click(button('Final charge'));
+    expect(screen.getByLabelText(/^Pages/)).toHaveValue('1100');
+    expect(screen.queryByLabelText(/^Hours/)).toBeNull();
+  });
+
   it('writes down a refund where too much was paid', async () => {
     const user = userEvent.setup();
-    show(testFees({ balanceCents: -10_00, payments: [testPayment()] }));
+    show(testFees({ balanceCents: -10_00, chargeTold: true, payments: [testPayment()] }));
     await user.click(button('Write down a payment'));
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: /Entry\(required\)/ })).toHaveTextContent(
       'Refund',

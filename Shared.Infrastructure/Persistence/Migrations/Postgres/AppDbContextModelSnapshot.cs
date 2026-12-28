@@ -21571,6 +21571,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Property<long>("AmountCents")
                                 .HasColumnType("bigint");
 
+                            b1.Property<long?>("CostCents")
+                                .HasColumnType("bigint");
+
                             b1.Property<string>("Kind")
                                 .IsRequired()
                                 .HasMaxLength(20)

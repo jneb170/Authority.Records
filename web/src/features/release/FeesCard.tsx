@@ -62,6 +62,7 @@ export function FeesCard({
   request,
   cost: f,
   today,
+  timeZone,
   canWrite,
   canIssue,
   sending,
@@ -72,6 +73,8 @@ export function FeesCard({
   cost: ReleaseFees;
   /** The agency's today ("2026-12-05"), the dialogs' default date. */
   today: string;
+  /** The agency's, for the time a changed request arrived. */
+  timeZone: string;
   /** release.write. What a closed request still takes (money that came in) the server's `allowed` says. */
   canWrite: boolean;
   /** release.issue: waiving a charge and reversing an entry. */
@@ -105,6 +108,10 @@ export function FeesCard({
   const { statements, payments } = f;
   const estimates = statements.filter((s) => s.kind === 'Estimate');
   const lastEstimate = estimates.at(-1);
+  // A final charge takes the place of the one before, so it starts from its lines.
+  const lastCharge = statements.filter((s) => s.kind === 'FinalCharge').at(-1) ?? lastEstimate;
+  // Until a charge is told, what came in is a deposit the office holds: nothing is due, and nothing goes back.
+  const settled = f.chargeTold || closed;
   const empty = statements.length === 0 && payments.length === 0;
   // While one is being written the others show where they stand, and their steps wait.
   const writing = open?.step === 'new' || open?.step === 'edit';
@@ -173,15 +180,21 @@ export function FeesCard({
       {empty && f.ratesConfirmed && open?.step !== 'new' && <p className={fees.state}>Nothing charged yet.</p>}
       {(f.chargedCents > 0 || payments.length > 0) && (
         <dl className={fees.money}>
-          <Money term="Charged" cents={f.chargedCents} />
-          <Money term="Received" cents={f.receivedCents} />
-          <Money term={f.balanceCents < 0 ? 'To give back' : 'Still due'} cents={Math.abs(f.balanceCents)} />
+          {settled && <Money term="Charged" cents={f.chargedCents} />}
+          <Money term={settled ? 'Received' : 'Received before the final charge'} cents={f.receivedCents} />
+          {settled && (
+            <Money term={f.balanceCents < 0 ? 'To give back' : 'Still due'} cents={Math.abs(f.balanceCents)} />
+          )}
+          {f.receivedForEarlierCents > 0 && <Money term="For earlier requests" cents={f.receivedForEarlierCents} />}
         </dl>
       )}
       {f.notices.length > 0 && (
         <div className={fees.messages}>
           {f.notices.map((n) => (
-            <StatusMessage key={`${n.kind}-${n.date}-${n.text}`} kind={n.kind === 'Withdrawn' ? 'warning' : 'info'}>
+            <StatusMessage
+              key={`${n.kind}-${n.date}-${n.text}`}
+              kind={n.kind === 'Withdrawn' || n.kind === 'Late' ? 'warning' : 'info'}
+            >
               {n.text}
             </StatusMessage>
           ))}
@@ -193,7 +206,7 @@ export function FeesCard({
           <h3 className={styles.subTitle}>{open.kind === 'Estimate' ? 'Estimate' : 'Final charge'}</h3>
           <FeeStatementForm
             request={f}
-            from={lastEstimate}
+            from={open.kind === 'Estimate' ? lastEstimate : lastCharge}
             kind={open.kind}
             submitLabel="Work it out"
             onSend={sending(async (body) => {
@@ -328,8 +341,9 @@ export function FeesCard({
 
       {open?.step === 'pay' && (
         <PaymentDialog
+          requestVersion={request.version}
           deposit={open.deposit}
-          balanceCents={f.balanceCents}
+          balanceCents={settled ? f.balanceCents : 0}
           today={today}
           onSend={sending(async (body) =>
             onChanged(await recordPayment(request.id, body), `${money(body.amountCents)} is written down.`),
@@ -339,6 +353,7 @@ export function FeesCard({
       )}
       {open?.step === 'earlier' && (
         <EarlierUnpaidDialog
+          requestVersion={request.version}
           today={today}
           onSend={sending(async (body) =>
             onChanged(await askEarlierUnpaidDeposit(request.id, body), 'The deposit asked for is recorded.'),
@@ -400,7 +415,9 @@ export function FeesCard({
       )}
       {open?.step === 'changed' && (
         <ChangedRequestDialog
+          requestVersion={request.version}
           description={request.description}
+          timeZone={timeZone}
           onSend={sending(async (body) => {
             const logged = await logChangedRequest(request.id, open.statement.id, body);
             await onChanged(undefined, '');
@@ -424,7 +441,7 @@ export function FeesCard({
           }}
           onCancel={close}
         >
-          The requester was not told of it. The request&apos;s steps keep that it was made.
+          The requester was not told of it.
         </ConfirmDialog>
       )}
     </section>
@@ -451,9 +468,10 @@ function Standing({
   const day = (d: string | null | undefined) => (d ? formatWallDate(d) : '');
   const parts: ReactNode[] = [
     s.needsLetter && 'goes out as a statement letter',
-    s.replacesNumber && `updates ${s.replacesNumber}`,
+    s.replaced && 'a later one took its place',
+    s.replacesNumber && `${s.kind === 'FinalCharge' ? 'takes the place of' : 'updates'} ${s.replacesNumber}`,
     s.sentOn && `told ${day(s.sentOn)}${s.sentMethod ? ` by ${labelOf(sentMethods, s.sentMethod).toLowerCase()}` : ''}`,
-    s.answerDueOn && !s.answer && `written answer due by ${day(s.answerDueOn)}`,
+    s.answerDueOn && !s.answer && !s.replaced && `written answer due by ${day(s.answerDueOn)}`,
     s.answerLabel && `${s.answerLabel.toLowerCase()} ${day(s.answeredOn)}`,
     s.kind !== 'EarlierUnpaid' &&
       s.depositCents != null &&
@@ -461,8 +479,8 @@ function Standing({
     s.kind === 'EarlierUnpaid' && s.depositAskedOn && `asked for ${day(s.depositAskedOn)}`,
     s.depositReceivedOn
       ? `received ${day(s.depositReceivedOn)}`
-      : s.depositDueBefore && `due before ${day(s.depositDueBefore)}`,
-    s.payByOn && `to be paid by ${day(s.payByOn)}`,
+      : s.depositDueBefore && !s.replaced && `due before ${day(s.depositDueBefore)}`,
+    s.payByOn && !s.replaced && `to be paid by ${day(s.payByOn)}`,
     s.combinedRequestIds.length > 0 && `counts ${s.combinedRequestIds.length + 1} requests together`,
     s.reason,
     s.waiverGround && `${labelOf(waiverGrounds, s.waiverGround).toLowerCase()} (${s.waiverReason ?? ''})`,
@@ -510,7 +528,7 @@ function Steps({
   return (
     <>
       {canWrite && can.startLetter && (
-        <Button variant={s.needsLetter ? 'primary' : 'secondary'} isPending={startingLetter} onPress={onLetter}>
+        <Button variant="primary" isPending={startingLetter} onPress={onLetter}>
           <MailPlus aria-hidden="true" />
           Write the statement letter
         </Button>

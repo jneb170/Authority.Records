@@ -95,6 +95,9 @@ public sealed class ReleaseFeeLine
     /// <summary>The clerk's words about the line: what the supplies are, the citation of another law.</summary>
     public string? Note { get; private set; }
 
+    /// <summary>For a line at cost: what the clerk typed, kept also where the law charges nothing for it.</summary>
+    public long? CostCents { get; private set; }
+
     private ReleaseFeeLine() { } // EF Core materialization
 
     internal ReleaseFeeLine(Guid statementId, int position, ReleaseFeeLineResult line)
@@ -109,11 +112,11 @@ public sealed class ReleaseFeeLine
         AmountCents = line.AmountCents;
         Rule = line.Rule;
         Note = line.Note;
+        CostCents = line.CostCents;
     }
 
     /// <summary>The line as the clerk gave it, to fill the form again.</summary>
-    public ReleaseFeeLineInput AsInput() =>
-        new(Kind, Quantity, ReleaseFees.AtCost.Contains(Kind) ? AmountCents : null, Purpose, Note);
+    public ReleaseFeeLineInput AsInput() => new(Kind, Quantity, CostCents, Purpose, Note);
 }
 
 /// <summary>What the clerk gives for an estimate or a final charge.</summary>
@@ -163,7 +166,10 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
     public bool EarlierStatementsAccepted { get; private set; }
     public long TotalCents { get; private set; }
 
-    /// <summary>The statement this one updates.</summary>
+    /// <summary>
+    /// For an estimate: the itemized statement this one updates, named when it is started. For a final charge: the charge
+    /// told before it, whose place it takes, set when it is told.
+    /// </summary>
     public Guid? ReplacesStatementId { get; private set; }
 
     /// <summary>The letter that carries it, while one is being written or once it went out (over the statement threshold).</summary>
@@ -210,8 +216,16 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
     /// <summary>What is owed on a final charge after a waiver or reduction.</summary>
     public long DueCents => TotalCents - WaivedCents;
 
+    public bool IsReduced => WaivedCents > 0;
+
     /// <summary>True for an estimate that went out as the law's itemized statement: it has a last day for the answer.</summary>
     public bool IsItemizedStatement => Kind == ReleaseFeeStatements.Estimate && IsSent && AnswerDueOn is not null;
+
+    /// <summary>The written answer came after the last day for it: by law the request already counted as withdrawn.</summary>
+    public bool AnsweredLate => AnsweredOn is { } on && AnswerDueOn is { } due && on > due;
+
+    /// <summary>The deposit on an estimate came on the day before which it was due, or later.</summary>
+    public bool DepositLate => DepositReceivedOn is { } on && DepositDueBefore is { } before && on >= before;
 
     public IReadOnlyList<Guid> CombinedWith =>
         (CombinedRequestIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToList();
@@ -287,6 +301,9 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         EnsureDraftWithoutLetter();
         if (Kind == ReleaseFeeStatements.EarlierUnpaid)
             throw new DomainException("release.fees.statement-kind", "A deposit for earlier unpaid amounts has no lines.");
+        // The waiver was somebody else's to grant, on the amount as it stood: other lines would undo it without a word.
+        if (IsReduced)
+            throw new DomainException("release.fees.waived", "This charge was waived or reduced. Throw it away and start another to change its lines.");
         var rules = state.ReleaseFeeRules;
         if (rates.Over(rules) is { Count: > 0 } over)
             throw new DomainException("release.fees.rates", over[0]);
@@ -310,9 +327,6 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         _lines.Clear();
         _lines.AddRange(result.Lines.Select((line, index) => new ReleaseFeeLine(Id, index + 1, line)));
         TotalCents = result.TotalCents;
-        WaivedCents = 0;
-        WaiverGround = null;
-        WaiverReason = null;
         Rates = rates.ToString();
         RulesOfState = rules is null ? string.Empty : state.Code;
         SeparateBuildingsOrRemoteStorage = edit.SeparateBuildingsOrRemoteStorage;
@@ -321,12 +335,19 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         MarkContentChanged();
     }
 
-    /// <summary>The draft goes out in a letter that is being written: it does not change until that letter is thrown away.</summary>
-    public void AttachLetter(Guid letterId)
+    /// <summary>
+    /// The draft goes out in a letter that is being written: it does not change until that letter is thrown away. Only an
+    /// estimate over the law's amount: the letter says that the request is withdrawn without a written answer, which the
+    /// law says of no smaller charge (Texas: 552.2615(b), "a request described by Subsection (a)").
+    /// </summary>
+    public void AttachLetter(Guid letterId, ReleaseFeeRules? rules)
     {
         EnsureDraftWithoutLetter();
         if (Kind != ReleaseFeeStatements.Estimate || _lines.Count == 0)
             throw new DomainException("release.fees.letter", "Only an estimate with its lines goes out as a statement letter.");
+        if (rules is not null && !ReleaseFees.NeedsStatement(TotalCents, rules))
+            throw new DomainException("release.fees.letter",
+                $"An estimate of {ReleaseFees.Money(rules.StatementOverCents)} or less needs no statement letter ({rules.StatementCitation}). Record how the requester was told.");
         LetterId = letterId;
         MarkContentChanged();
     }
@@ -343,12 +364,14 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
     /// <summary>
     /// The requester was sent the statement or told the charge. An estimate over the law's amount goes out only as the
     /// letter that carries the required statements, and then has a last day for the answer; a final charge gets the last
-    /// day to pay. Writes the request's entry.
+    /// day to pay, and takes the place of the charge told before it: a request has one charge, never a sum of them, so the
+    /// law's limit holds for all that is asked. Writes the request's entry.
     /// </summary>
     /// <param name="letterNumber">The letter that carried it and was marked sent just now; null for a plain notice.</param>
+    /// <param name="chargeBefore">For a final charge: the one that stands now (<see cref="StandingCharge"/>); null when none was told.</param>
     public void MarkSent(
         ReleaseRequest request, ReleaseDeadlinePolicy policy, DateOnly sentOn, string method, string? letterNumber,
-        (long MaxCents, string Why)? limit, DateOnly today, Guid byUserId, DateTime nowUtc)
+        (long MaxCents, string Why)? limit, DateOnly today, Guid byUserId, DateTime nowUtc, ReleaseFeeStatement? chargeBefore = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         EnsureOf(request);
@@ -358,6 +381,7 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
             throw new DomainException("release.fees.lines", "Add at least one line.");
         if (!ReleaseFeeStatements.ToldMethods.Contains(method))
             throw new DomainException("release.letter.method", $"'{method}' is not a way a requester is told.");
+        request.EnsureFeeDay(sentOn, today);
         var rules = policy.State.ReleaseFeeRules;
         if (RulesOfState != (rules is null ? string.Empty : policy.State.Code))
             throw new DomainException("release.fees.state",
@@ -373,9 +397,8 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
                     $"An estimate over {ReleaseFees.Money(rules!.StatementOverCents)} goes out as a statement letter, which carries what the law requires ({rules.StatementCitation}).");
             if (!itemized && LetterId is not null && letterNumber is null)
                 throw new DomainException("release.fees.letter", "This estimate is in a letter. Mark the letter sent, or throw it away.");
-            // A letter was written although none was due: it is the itemized statement all the same, with its ten days.
-            if (LetterId is not null && rules is not null)
-                AnswerDueOn = policy.Calendar.AddBusinessDays(sentOn, rules.AnswerBusinessDays);
+            if (itemized)
+                AnswerDueOn = policy.Calendar.AddBusinessDays(sentOn, rules!.AnswerBusinessDays);
             request.RecordFeeStep(ReleaseRequests.FeeStatementSent, sentOn,
                 $"{(ReplacesStatementId is null ? "Estimate" : "Updated estimate")} {number}, {ReleaseFees.Money(TotalCents)}, sent by {by}." +
                 (AnswerDueOn is { } due ? $" A written answer is due by {due:MM/dd/yyyy} ({rules!.AnswerCitation})." : ""),
@@ -383,12 +406,18 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         }
         else
         {
-            if (limit is { } most && TotalCents > most.MaxCents)
+            // What is asked of the requester, after a waiver, is the charge the law limits.
+            if (limit is { } most && DueCents > most.MaxCents)
                 throw new DomainException("release.fees.over-limit", most.Why);
+            if (chargeBefore is not null && (chargeBefore.RequestId != RequestId || chargeBefore.Id == Id))
+                throw new ArgumentException("The charge before is not another of this request.", nameof(chargeBefore));
+            ReplacesStatementId = chargeBefore?.Id;
             if (rules is not null && DueCents > 0)
                 PayByOn = sentOn.AddDays(rules.UnpaidWithdrawalDays);
             request.RecordFeeStep(ReleaseRequests.ChargeTold, sentOn,
                 $"Final charge {number}, {ReleaseFees.Money(DueCents)}, told by {by}." +
+                (chargeBefore is null ? "" : $" It takes the place of {ReleaseFeeStatements.FormatNumber(request.DisplayNumber, chargeBefore.Sequence)}, " +
+                    $"{ReleaseFees.Money(chargeBefore.DueCents)}{(chargeBefore.IsReduced ? " after a waiver or reduction" : "")}.") +
                 (PayByOn is { } payBy ? $" To be paid by {payBy:MM/dd/yyyy} ({rules!.UnpaidWithdrawalCitation})." : ""),
                 Audited(ReleaseFees.Money(DueCents)), today, byUserId, nowUtc);
         }
@@ -414,6 +443,7 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
             throw new DomainException("release.fees.answered", "The answer to this statement is already recorded.");
         if (!ReleaseFeeStatements.Answers.Contains(answer))
             throw new DomainException("release.fees.answer", $"'{answer}' is not an answer to a statement.");
+        request.EnsureFeeDay(answeredOn, today);
         if (answeredOn < SentOn)
             throw new DomainException("release.fees.answer-before", "The answer cannot arrive before the statement was sent.");
 
@@ -430,11 +460,15 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
     /// <summary>
     /// Asks for a deposit on the estimate: only after its statement letter was sent, and only where the estimate is over the
     /// law's amount for the agency's size (Texas: 552.263(a)). Not paid before the 10th business day after, the request
-    /// counts as withdrawn (552.263(f)).
+    /// counts as withdrawn (552.263(f)). Not on an estimate a later one took the place of, and never more, with the deposits
+    /// that arrived on earlier estimates, than the estimate.
     /// </summary>
+    /// <param name="ofRequest">Every cost statement of the request.</param>
     public void AskForDeposit(
-        ReleaseRequest request, long cents, DateOnly askedOn, bool largeStaff, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+        ReleaseRequest request, long cents, DateOnly askedOn, bool largeStaff, ReleaseDeadlinePolicy policy,
+        IReadOnlyCollection<ReleaseFeeStatement> ofRequest, DateOnly today, Guid byUserId, DateTime nowUtc)
     {
+        ArgumentNullException.ThrowIfNull(ofRequest);
         ArgumentNullException.ThrowIfNull(policy);
         EnsureOf(request);
         EnsureOpen(request);
@@ -443,13 +477,19 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         if (!IsItemizedStatement)
             throw new DomainException("release.deposit.not-allowed",
                 $"A deposit may be asked for only after the itemized statement was sent ({rules.DepositCitation}(1)).");
+        if (IsReplacedIn(ofRequest))
+            throw new DomainException("release.deposit.not-allowed", "The requester was sent a later estimate. Ask for the deposit on that one.");
         if (!ReleaseFees.DepositAllowed(TotalCents, largeStaff, rules))
             throw new DomainException("release.deposit.not-allowed",
                 $"A deposit may be asked for only when the estimate is over {ReleaseFees.Money(rules.DepositOver(largeStaff))} ({rules.DepositCitation}(2)).");
         if (DepositAskedOn is not null)
             throw new DomainException("release.deposit.asked", "A deposit was already asked for on this statement.");
-        if (cents <= 0 || cents > TotalCents)
-            throw new DomainException("release.deposit.amount", $"The deposit is above nothing and at most the estimate, {ReleaseFees.Money(TotalCents)}.");
+        var most = DepositMostIn(ofRequest);
+        if (cents <= 0 || cents > most)
+            throw new DomainException("release.deposit.amount", most == TotalCents
+                ? $"The deposit is above nothing and at most the estimate, {ReleaseFees.Money(TotalCents)}."
+                : $"The deposit is above nothing and at most {ReleaseFees.Money(most)}: the estimate of {ReleaseFees.Money(TotalCents)} less the deposits already made.");
+        request.EnsureFeeDay(askedOn, today);
         if (askedOn < SentOn)
             throw new DomainException("release.deposit.before-statement", "A deposit cannot be asked for before the statement was sent.");
 
@@ -488,15 +528,39 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         MarkContentChanged();
     }
 
-    /// <summary>The deposit's arrival was entered by mistake: it is taken back, and the request's clock with it.</summary>
-    public void ReverseDepositReceived(ReleaseRequest request, long receivedCents, string reason, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
+    /// <summary>
+    /// The deposit's arrival was entered by mistake: it is taken back, and the request's clock with it. Another deposit that
+    /// still stands keeps its day: the clock counts from it, or counts back past this one when that one is reversed too.
+    /// </summary>
+    /// <param name="ofRequest">Every cost statement of the request.</param>
+    public void ReverseDepositReceived(
+        ReleaseRequest request, long receivedCents, string reason, ReleaseDeadlinePolicy policy, IReadOnlyCollection<ReleaseFeeStatement> ofRequest,
+        Guid byUserId, DateTime nowUtc)
     {
+        ArgumentNullException.ThrowIfNull(ofRequest);
         EnsureOf(request);
         if (DepositReceivedOn is not { } received)
             throw new DomainException("release.deposit.none", "No deposit's arrival is recorded on this statement.");
-        request.ReverseDepositReceived(received, ClockMovedFrom, reason, Audited(ReleaseFees.Money(receivedCents)), policy, byUserId, nowUtc);
+        DateOnly? backTo = null;
+        if (ClockMovedFrom is { } before)
+        {
+            var standing = ofRequest.Where(s => s.Id != Id && s.DepositReceivedOn is not null).ToList();
+            // One that arrived on this day or before moved nothing, because this one did: now it does.
+            var next = standing.Where(s => s.DepositReceivedOn > before && s.DepositReceivedOn <= received).MaxBy(s => s.DepositReceivedOn);
+            backTo = next?.DepositReceivedOn ?? before;
+            foreach (var later in standing.Where(s => s.ClockMovedFrom == received))
+                later.ClockMovedBackTo(backTo.Value);
+            next?.ClockMovedBackTo(before);
+        }
+        request.ReverseDepositReceived(received, backTo == received ? null : backTo, reason, Audited(ReleaseFees.Money(receivedCents)), policy, byUserId, nowUtc);
         DepositReceivedOn = null;
         ClockMovedFrom = null;
+        MarkContentChanged();
+    }
+
+    private void ClockMovedBackTo(DateOnly day)
+    {
+        ClockMovedFrom = day;
         MarkContentChanged();
     }
 
@@ -504,11 +568,17 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
     /// Waives a final charge or reduces it to <paramref name="toCents"/>, on one of the law's two grounds (Texas: 552.267),
     /// with the reason. Also on a closed request, since the money may be settled after it.
     /// </summary>
-    public void Waive(ReleaseRequest request, string ground, long toCents, string? reason, DateOnly today, Guid byUserId, DateTime nowUtc)
+    /// <param name="ofRequest">Every cost statement of the request.</param>
+    public void Waive(
+        ReleaseRequest request, string ground, long toCents, string? reason, IReadOnlyCollection<ReleaseFeeStatement> ofRequest, DateOnly today,
+        Guid byUserId, DateTime nowUtc)
     {
+        ArgumentNullException.ThrowIfNull(ofRequest);
         EnsureOf(request);
         if (Kind != ReleaseFeeStatements.FinalCharge || Status == ReleaseFeeStatements.Discarded || _lines.Count == 0)
             throw new DomainException("release.fees.waive", "Only a final charge is waived or reduced.");
+        if (IsReplacedIn(ofRequest))
+            throw new DomainException("release.fees.waive", "The requester was told a later charge, which took this one's place. Waive or reduce that one.");
         if (!ReleaseFeeStatements.WaiverGrounds.Contains(ground))
             throw new DomainException("release.fees.waiver-ground", $"'{ground}' is not a ground to waive or reduce a charge.");
         if (toCents < 0 || toCents >= TotalCents)
@@ -551,10 +621,30 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
 
     /// <summary>
     /// The day from which the request counts as withdrawn because the deposit on this estimate was not made before it
-    /// (Texas: the 10th business day, 552.263(f)). Never for a deposit for earlier unpaid amounts, which (f) does not name.
+    /// (Texas: the 10th business day, 552.263(f)). Never for a deposit for earlier unpaid amounts, which (f) does not name, nor
+    /// once a later estimate went out, on which a deposit may be asked for anew.
     /// </summary>
-    public DateOnly? DepositUnpaidSince(DateOnly today) =>
-        DepositReceivedOn is null && DepositDueBefore is { } before && today >= before ? before : null;
+    public DateOnly? DepositUnpaidSince(DateOnly today, bool replacedByASentStatement) =>
+        DepositReceivedOn is null && !replacedByASentStatement && DepositDueBefore is { } before && today >= before ? before : null;
+
+    /// <summary>
+    /// True when the requester was told another since: for an estimate, one that went out after it; for a final charge, the one
+    /// told in its place.
+    /// </summary>
+    public bool IsReplacedIn(IEnumerable<ReleaseFeeStatement> ofRequest) => IsSent && ofRequest.Any(o => o.Id != Id && o.IsSent && o.Kind == Kind && Kind switch
+    {
+        ReleaseFeeStatements.Estimate => o.SentOn > SentOn || (o.SentOn == SentOn && o.Sequence > Sequence),
+        ReleaseFeeStatements.FinalCharge => o.ReplacesStatementId == Id,
+        _ => false,
+    });
+
+    /// <summary>The one final charge that stands: told, with none told in its place since. Null when none was told.</summary>
+    public static ReleaseFeeStatement? StandingCharge(IReadOnlyCollection<ReleaseFeeStatement> ofRequest) =>
+        ofRequest.Where(s => s.Kind == ReleaseFeeStatements.FinalCharge && s.IsSent).OrderBy(s => s.Sequence).LastOrDefault(s => !s.IsReplacedIn(ofRequest));
+
+    /// <summary>The most a deposit on this estimate may be: the estimate, less the deposits that arrived on others of the request.</summary>
+    public long DepositMostIn(IEnumerable<ReleaseFeeStatement> ofRequest) =>
+        Math.Max(0, TotalCents - ofRequest.Where(s => s.Id != Id && s.Kind == ReleaseFeeStatements.Estimate && s.DepositReceivedOn is not null).Sum(s => s.DepositCents ?? 0));
 
     public void EnsureVersion(Guid? expected)
     {

@@ -503,7 +503,8 @@ public static class ReleaseApiEndpoints
         fees.MapPut("/{statementId:guid}", SaveFeeStatementAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save a draft statement's lines and work them out again; 200 with the request")
             .WithDescription("Needs release.write. Replaces every line and field. expectedVersion is the statement's version as you read it (required). "
-                + "422 release.fees.not-draft once the requester was told, release.fees.in-letter while a letter carries it.");
+                + "422 release.fees.not-draft once the requester was told, release.fees.in-letter while a letter carries it, release.fees.waived once it "
+                + "was waived or reduced (throw it away and start another).");
 
         fees.MapPost("/{statementId:guid}/discard", DiscardFeeStatementAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Throw away a draft statement nobody was told of; 200 with the request")
@@ -513,11 +514,12 @@ public static class ReleaseApiEndpoints
             .WithSummary("Record that the requester was told a charge that needs no letter; 200 with the request")
             .WithDescription($"Needs release.write and expectedVersion. sentOn (required) is the day; method is one of {List(ReleaseFeeStatements.ToldMethods)}. "
                 + "An estimate over the law's amount goes out only as its letter (422 release.fees.letter). Telling a final charge starts the "
-                + "days the law gives to pay it.");
+                + "days the law gives to pay it, and takes the place of the final charge told before it: a request has one charge, not a sum.");
 
         fees.MapPost("/{statementId:guid}/letter", StartFeeLetterAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Start the letter that carries an estimate as the law's itemized statement; 201 with the letter's id")
-            .WithDescription("Needs release.write and expectedVersion, and a state whose law has the statement (422 release.letter.kind elsewhere). The letter is "
+            .WithDescription("Needs release.write and expectedVersion, and a state whose law has the statement (422 release.letter.kind elsewhere). Only for an "
+                + "estimate over the law's amount (422 release.fees.letter). The letter is "
                 + "read, made final and marked sent as every other (GET /release-requests/{id}/letters/{letterId}); the estimate cannot change until the "
                 + "letter is thrown away, and marking the letter sent marks the estimate sent, with the last day for the written answer.");
 
@@ -528,29 +530,29 @@ public static class ReleaseApiEndpoints
 
         fees.MapPost("/{statementId:guid}/deposit", AskDepositAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Ask for a deposit on an estimate whose statement letter was sent; 200 with the request")
-            .WithDescription("Needs release.write and expectedVersion. amountCents is at most the estimate; askedOn (required) is the day. 422 release.deposit.not-allowed "
+            .WithDescription("Needs release.write and expectedVersion. amountCents is at most the estimate, less the deposits already made (depositMostCents); askedOn (required) is the day. 422 release.deposit.not-allowed "
                 + "at or under the law's amount or with no statement sent, release.deposit.staff until the agency says whether it has more than 15 "
                 + "full-time employees. Its arrival is written down as a payment of kind Deposit.");
 
         fees.MapPost("/earlier-unpaid", AskEarlierUnpaidAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Ask for a deposit for amounts left unpaid on earlier requests; 200 with the request")
-            .WithDescription("Needs release.write. reason names the earlier requests; statementsAccepted must be true: the statements for them were sent and "
+            .WithDescription("Needs release.write and the request's expectedVersion. reason names the earlier requests; statementsAccepted must be true: the statements for them were sent and "
                 + "accepted. 422 release.deposit.not-allowed without it, or at or under the law's amount.");
 
         fees.MapPost("/{statementId:guid}/waive", WaiveFeeAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Waive a final charge or reduce it, with the ground and the reason; 200 with the request")
             .WithDescription($"Needs release.issue and expectedVersion. ground is one of {List(ReleaseFeeStatements.WaiverGrounds)}; toCents is what is still owed, 0 to waive "
-                + "all of it. Also on a closed request.");
+                + "all of it. Also on a closed request, and not on a charge another took the place of.");
 
         fees.MapPost("/{statementId:guid}/changed-request", LogChangedRequestAsync).Produces<LoggedReleaseRequest>(StatusCodes.Status201Created)
             .WithSummary("Log the requester's change, made in answer to a deposit request, as a separate request; 201 with it")
-            .WithDescription("Needs release.write. Only while the deposit asked for on the estimate is unpaid (422 release.fees.changed-request). The new request has the "
+            .WithDescription("Needs release.write and the request's expectedVersion. Only while the deposit asked for on the estimate is unpaid, and once (422 release.fees.changed-request). The new request has the "
                 + "same requester and the incidents you can read of the first, is received on the day the written change arrived (receivedAt, now when left "
                 + "out), and each request's steps name the other. The first stays open for you to close as withdrawn.");
 
         requests.MapPost("/{id:guid}/payments", RecordPaymentAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Write down a payment, a deposit's arrival or a refund; 200 with the request")
-            .WithDescription($"Needs release.write. The system takes no money. kind is one of {List(ReleasePayments.Kinds)}; a {ReleasePayments.Deposit} names in statementId the "
+            .WithDescription($"Needs release.write and the request's expectedVersion. The system takes no money. kind is one of {List(ReleasePayments.Kinds)}; a {ReleasePayments.Deposit} names in statementId the "
                 + "statement it was asked on, is all of the amount asked, and restarts the request's clock as the state's law says. paidOn (required) is the "
                 + $"day; method is one of {List(ReleasePayments.Methods)}. A text that looks like a card or account number is refused (422 "
                 + "release.payment.card-number). The payer's name and the note are left out of the audit trail. Also on a closed request, but for a deposit.");
@@ -600,7 +602,7 @@ public static class ReleaseApiEndpoints
     private static Task<IResult> AskEarlierUnpaidAsync(Guid id, AskReleaseEarlierUnpaidDepositBody body, ISender sender, CancellationToken ct) =>
         body.AskedOn is not { } askedOn
             ? Missing(nameof(AskReleaseEarlierUnpaidDepositCommand.AskedOn), "Give the day the deposit was asked for (askedOn).")
-            : FeeChangeAsync(id, new AskReleaseEarlierUnpaidDepositCommand(id, body.AmountCents, body.Reason ?? string.Empty, body.StatementsAccepted, askedOn), sender, ct);
+            : FeeChangeAsync(id, new AskReleaseEarlierUnpaidDepositCommand(id, body.AmountCents, body.Reason ?? string.Empty, body.StatementsAccepted, askedOn, body.ExpectedVersion), sender, ct);
 
     private static Task<IResult> WaiveFeeAsync(Guid id, Guid statementId, WaiveReleaseFeeBody body, ISender sender, CancellationToken ct) =>
         FeeChangeAsync(id, new WaiveReleaseFeeCommand(id, statementId, body.ExpectedVersion, body.Ground ?? string.Empty, body.ToCents, body.Reason ?? string.Empty), sender, ct);
@@ -609,7 +611,7 @@ public static class ReleaseApiEndpoints
         Guid id, Guid statementId, LogChangedReleaseRequestBody body, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {
         var logged = await sender.Send(new LogChangedReleaseRequestCommand(
-            id, statementId, body.Description ?? string.Empty, body.ReceivedVia ?? string.Empty, body.ReceivedAt?.UtcDateTime), ct);
+            id, statementId, body.Description ?? string.Empty, body.ReceivedVia ?? string.Empty, body.ExpectedVersion, body.ReceivedAt?.UtcDateTime), ct);
         return TypedResults.Created(links.GetPathByName(http, GetRequestRouteName, new { id = logged.Id }), logged);
     }
 
@@ -618,7 +620,7 @@ public static class ReleaseApiEndpoints
             ? Missing(nameof(RecordReleasePaymentCommand.PaidOn), "Give the day it was paid (paidOn).")
             // The statement a deposit was asked on is named in the body, so one that is not there is a 422 (the request is the route's).
             : RequestChangeAsync(id, new RecordReleasePaymentCommand(id, body.Kind ?? string.Empty, body.StatementId, body.AmountCents, paidOn,
-                body.Method ?? string.Empty, body.ReceiptNumber, body.PayerName, body.Note), sender, ct);
+                body.Method ?? string.Empty, body.ExpectedVersion, body.ReceiptNumber, body.PayerName, body.Note), sender, ct);
 
     private static Task<IResult> ReversePaymentAsync(Guid id, Guid paymentId, ReverseReleasePaymentBody body, ISender sender, CancellationToken ct) =>
         FeeChangeAsync(id, new ReverseReleasePaymentCommand(id, paymentId, body.Reason ?? string.Empty), sender, ct);
@@ -918,7 +920,9 @@ public sealed record AskReleaseDepositBody(long AmountCents, DateOnly? AskedOn, 
 
 /// <summary>The body of <c>POST /release-requests/{id}/fees/earlier-unpaid</c>.</summary>
 /// <param name="StatementsAccepted">The itemized statements for the unpaid amounts were sent and the requester accepted them. Must be true.</param>
-public sealed record AskReleaseEarlierUnpaidDepositBody(long AmountCents, string? Reason, DateOnly? AskedOn, bool StatementsAccepted = false);
+/// <param name="ExpectedVersion">The request's version as you read it (required).</param>
+public sealed record AskReleaseEarlierUnpaidDepositBody(
+    long AmountCents, string? Reason, DateOnly? AskedOn, bool StatementsAccepted = false, Guid? ExpectedVersion = null);
 
 /// <summary>The body of <c>POST /release-requests/{id}/fees/{statementId}/waive</c>. <paramref name="ToCents"/> must be sent: 0 waives the whole charge.</summary>
 public sealed record WaiveReleaseFeeBody(string? Ground, [property: JsonRequired] long ToCents, string? Reason, Guid? ExpectedVersion = null);
@@ -926,14 +930,17 @@ public sealed record WaiveReleaseFeeBody(string? Ground, [property: JsonRequired
 /// <summary>The body of <c>POST /release-requests/{id}/fees/{statementId}/changed-request</c>.</summary>
 /// <param name="Description">What is asked for now.</param>
 /// <param name="ReceivedAt">When the written change arrived, with its offset; now when left out.</param>
-public sealed record LogChangedReleaseRequestBody(string? Description, string? ReceivedVia, DateTimeOffset? ReceivedAt = null);
+/// <param name="ExpectedVersion">The first request's version as you read it (required).</param>
+public sealed record LogChangedReleaseRequestBody(
+    string? Description, string? ReceivedVia, DateTimeOffset? ReceivedAt = null, Guid? ExpectedVersion = null);
 
 /// <summary>The body of <c>POST /release-requests/{id}/payments</c>. No card or account number: there is no field for one.</summary>
 /// <param name="StatementId">For a deposit: the statement it was asked on.</param>
 /// <param name="PayerName">Who paid, when it was not the requester.</param>
+/// <param name="ExpectedVersion">The request's version as you read it (required), so the same payment sent twice is not written down twice.</param>
 public sealed record RecordReleasePaymentBody(
     string? Kind, long AmountCents, DateOnly? PaidOn, string? Method, Guid? StatementId = null, string? ReceiptNumber = null,
-    string? PayerName = null, string? Note = null);
+    string? PayerName = null, string? Note = null, Guid? ExpectedVersion = null);
 
 /// <summary>The body of <c>POST /release-requests/{id}/payments/{paymentId}/reverse</c>.</summary>
 public sealed record ReverseReleasePaymentBody(string? Reason);

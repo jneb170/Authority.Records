@@ -532,7 +532,7 @@ public static class CourtOrderStoreCatalog
         // goes once any of them is redacted (CourtOrderRemoval.TakeCopiesOfTextsAsync).
         Row("ReleaseFeeStatements", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "LessCostlyWay", "Reason", "WaiverReason").GoesWith("RequestId"),
         Row("ReleaseFeeLines", CourtOrderStoreClass.OtherRecord, "ReleaseFeeStatements", "Note").GoesWith("StatementId"),
-        Row("ReleasePayments", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "PayerName", "Note", "ReversalReason").GoesWith("RequestId"),
+        Row("ReleasePayments", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "PayerName", "Note", "ReceiptNumber", "ReversalReason").GoesWith("RequestId"),
 
         // ---- The register itself ----
         new("CourtOrders", CourtOrderStoreClass.Register),

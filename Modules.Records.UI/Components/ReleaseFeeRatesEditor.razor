@@ -76,7 +76,8 @@
     private long? Read(ReleaseFeeRate rate)
     {
         var text = _typed[rate.Code].Trim().TrimStart('$');
-        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var amount))
+        // No thousands separator: "0,10" would read as 10.
+        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
             return null;
         var whole = IsPercent(rate) ? amount : amount * 100;
         return whole == decimal.Truncate(whole) && whole <= (IsPercent(rate) ? 100 : ReleaseFeeRates.MaxCents) ? (long)whole : null;

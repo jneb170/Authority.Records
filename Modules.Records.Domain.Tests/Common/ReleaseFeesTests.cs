@@ -97,6 +97,8 @@ public sealed class ReleaseFeesTests
         Assert.Equal(500 + 480, fifty.TotalCents);
         Assert.All(fifty.Lines.Where(l => l.Kind is ReleaseFees.Supplies or ReleaseFees.Retrieval or ReleaseFees.CardFee),
             l => { Assert.Equal(0, l.AmountCents); Assert.NotNull(l.Rule); });
+        // What was typed is kept for the form, so nothing is typed again when the pages turn out to be more.
+        Assert.Equal(250, fifty.Lines.Single(l => l.Kind == ReleaseFees.Supplies).CostCents);
         // 51 pages: $5.10 + $2.50 + $12.00 + $0.75 + $4.80 = $25.15.
         Assert.Equal(510 + 250 + 1200 + 75 + 480, Texan(false, [Pages(51), .. extras]).TotalCents);
         // 50 pages in remote storage: the limit is lifted whole. $5.00 + $2.50 + $12.00 + $0.75 + $4.80 = $25.05.
@@ -329,6 +331,10 @@ public sealed class ReleaseFeesTests
     [InlineData("4111111111111111", true)]
     [InlineData("4111 1111 1111 1111", true)]
     [InlineData("Card 4111-1111-1111-1111 exp 12/29", true)]
+    [InlineData("4111  1111  1111  1111", true)]
+    [InlineData("4111.1111.1111.1111", true)]
+    [InlineData("4111\u00A01111\u00A01111\u00A01111", true)] // no-break spaces, as a web page gives them
+    [InlineData("4111 \u2013 1111 \u2013 1111 \u2013 1111", true)]
     [InlineData("1234567890123", true)] // 13 digits
     [InlineData("123456789012", false)] // 12
     [InlineData("Check 1042, receipt 2026-000381", false)]

@@ -49,9 +49,15 @@ export function readAmount(kind: string, text: string): { quantity: number; cost
 }
 
 /** A stored line's amount as the form takes it back. */
-export function amountText(line: { kind: string; quantity: number; amountCents: number }): string {
+export function amountText(line: {
+  kind: string;
+  quantity: number;
+  amountCents: number;
+  /** What was typed for a line at cost: the law may have charged less, or nothing. */
+  costCents?: number | null | undefined;
+}): string {
   const unit = unitOf(line.kind);
-  if (unit === 'cost') return dollars(line.amountCents);
+  if (unit === 'cost') return dollars(line.costCents ?? line.amountCents);
   if (unit === 'hours') return String(line.quantity / 4);
   // To the second, so a value nobody changed is sent back as it was stored.
   if (unit === 'minutes') return String(Number((line.quantity / 60).toFixed(3)));

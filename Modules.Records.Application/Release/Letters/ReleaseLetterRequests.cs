@@ -380,6 +380,10 @@ public sealed class DiscardReleaseLetterHandler(IApplicationDbContext db, ITenan
         var found = await RequestRules.FindAsync(db, letter.RequestId, cancellationToken);
         var fees = await ReleaseLetterFees.ReadAsync(db, letter, tracked: true, cancellationToken);
         letter.Discard(found, request.Reason, tenant.GetUserId(), DateTime.UtcNow, fees?.Estimate);
+        // A statement letter prints words typed on its estimate, which can change again now. The file as drawn would keep the old ones
+        // where no court order's review of typed text could find them (1.20), so it goes; every other letter keeps its own words.
+        if (letter.Kind == ReleaseLetters.CostStatement)
+            db.ReleaseLetterFiles.RemoveRange(await db.ReleaseLetterFiles.Where(f => f.LetterId == letter.Id).ToListAsync(cancellationToken));
         await db.SaveChangesAsync(cancellationToken);
         return letter.ContentVersion.ToString();
     }

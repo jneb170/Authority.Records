@@ -153,7 +153,7 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         if (estimate.RequestId != request.Id)
             throw new ArgumentException("The estimate is of another request.", nameof(estimate));
         var letter = New(request, sequence, ReleaseLetters.CostStatement, state, byUserId, nowUtc, starterSigns, estimate.Id);
-        estimate.AttachLetter(letter.Id);
+        estimate.AttachLetter(letter.Id, state.ReleaseFeeRules);
         return letter;
     }
 

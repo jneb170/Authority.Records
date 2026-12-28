@@ -269,7 +269,7 @@ export const askDeposit = (
 
 export const askEarlierUnpaidDeposit = (
   requestId: string,
-  body: { amountCents: number; reason: string; askedOn: string; statementsAccepted: boolean },
+  body: { amountCents: number; reason: string; askedOn: string; statementsAccepted: boolean; expectedVersion: string },
 ) =>
   unwrap(() =>
     api.POST('/api/v1/release-requests/{id}/fees/earlier-unpaid', { params: { path: { id: requestId } }, body }),
@@ -288,7 +288,7 @@ export const waiveFee = (
 export const logChangedRequest = (
   requestId: string,
   statementId: string,
-  body: { description: string; receivedVia: string },
+  body: { description: string; receivedVia: string; expectedVersion: string; receivedAt?: string },
 ) =>
   unwrap(() =>
     api.POST('/api/v1/release-requests/{id}/fees/{statementId}/changed-request', {

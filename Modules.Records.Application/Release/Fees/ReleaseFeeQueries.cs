@@ -27,6 +27,9 @@ public sealed record ReleaseFeeAllowedDto(
 /// <param name="NeedsLetter">A draft estimate over the law's amount: it goes out only as a statement letter.</param>
 /// <param name="UnansweredSince">The day from which the request counts as withdrawn for want of a written answer; the application closes nothing.</param>
 /// <param name="DepositUnpaidSince">The day from which the request counts as withdrawn because the deposit was not made.</param>
+/// <param name="ReplacesNumber">For an estimate, the statement it updates; for a final charge that was told, the charge whose place it took.</param>
+/// <param name="Replaced">The requester was told a later estimate, or a later final charge in this one's place: this one counts no more.</param>
+/// <param name="DepositMostCents">The most a deposit on this estimate may be, where one may be asked for.</param>
 public sealed record ReleaseFeeStatementDto(
     Guid Id,
     string Number,
@@ -63,7 +66,9 @@ public sealed record ReleaseFeeStatementDto(
     string? CreatedByName,
     IReadOnlyList<ReleaseFeeLineDto> Lines,
     ReleaseFeeAllowedDto Allowed,
-    string Version);
+    string Version,
+    bool Replaced,
+    long? DepositMostCents);
 
 /// <summary>Money written down on a request: a payment, a deposit or a refund. No card or account number is kept.</summary>
 public sealed record ReleasePaymentDto(
@@ -77,7 +82,10 @@ public sealed record ReleaseFeeRateDto(string Code, string Label, string Unit, l
 public sealed record ReleaseCombinableRequestDto(Guid Id, string Number);
 
 /// <summary>A date the state's law attaches to the money, in words, with its citation. The application acts on none of them.</summary>
-/// <param name="Kind"><c>Withdrawn</c>: the request counts as withdrawn since the date; <c>ProduceBy</c>: the information is produced by it, or a later date certified.</param>
+/// <param name="Kind">
+/// <c>Withdrawn</c>: the request counts as withdrawn since the date; <c>Late</c>: the answer or the deposit came that day, after its last day;
+/// <c>ProduceBy</c>: the information is produced by it, or a later date certified.
+/// </param>
 public sealed record ReleaseFeeNoticeDto(string Kind, DateOnly Date, string Text);
 
 /// <summary>
@@ -88,6 +96,10 @@ public sealed record ReleaseFeeNoticeDto(string Kind, DateOnly Date, string Text
 /// <param name="HasRules">The state's rules about charges are on file (Texas). Elsewhere: lines and payments only.</param>
 /// <param name="LargeStaff">More than 15 full-time employees; null until the agency says, and no deposit can be asked for before.</param>
 /// <param name="FinalChargeMaxCents">The most a final charge may be after the statements sent; null where no law is on file.</param>
+/// <param name="ChargeTold">A final charge was told: until then what was received is held, and nothing is due or to be given back.</param>
+/// <param name="ChargedCents">The final charge that stands, less what was waived. A later one takes the place of the one before.</param>
+/// <param name="ReceivedCents">What was received for this request: payments and deposits on its estimates, less refunds.</param>
+/// <param name="ReceivedForEarlierCents">Deposits received for amounts unpaid on earlier requests: they pay nothing of this one.</param>
 public sealed record ReleaseFeesDto(
     bool RatesConfirmed,
     IReadOnlyList<ReleaseFeeRateDto> Rates,
@@ -103,7 +115,9 @@ public sealed record ReleaseFeesDto(
     IReadOnlyList<ReleasePaymentDto> Payments,
     long ChargedCents,
     long ReceivedCents,
+    long ReceivedForEarlierCents,
     long BalanceCents,
+    bool ChargeTold,
     IReadOnlyList<ReleaseFeeNoticeDto> Notices,
     IReadOnlyList<ReleaseCombinableRequestDto> Combinable,
     IReadOnlyList<string> Reminders);
@@ -114,7 +128,7 @@ internal static class ReleaseFeeLists
     public static ReleaseFeeLineDto Line(ReleaseFeeLine line) => new(
         line.Kind, ReleaseFees.LineText(line.Kind, line.Purpose), line.Purpose, line.Quantity, ReleaseFees.QuantityText(line.Kind, line.Quantity),
         line.RateCents, ReleaseFees.RateText(line.Kind, line.RateCents), line.AmountCents,
-        ReleaseFees.AtCost.Contains(line.Kind) ? line.AmountCents : null, line.Rule, line.Note);
+        line.CostCents, line.Rule, line.Note);
 
     public static ReleaseFeeStatementDto Statement(
         ReleaseFeeStatement s, ReleaseRequest request, IReadOnlyList<ReleaseFeeStatement> ofRequest, ReleaseSettings settings, DateOnly today,
@@ -125,16 +139,18 @@ internal static class ReleaseFeeLists
         var hasLines = s.Lines.Count > 0;
         var estimate = s.Kind == ReleaseFeeStatements.Estimate;
         var needsLetter = estimate && s.IsDraft && ReleaseFees.NeedsStatement(s.TotalCents, rules);
-        var replaced = ofRequest.Any(o => o.ReplacesStatementId == s.Id && o.IsSent);
+        var replaced = s.IsReplacedIn(ofRequest);
 
         string? depositRefused = null;
         var askDeposit = false;
-        if (estimate && s.IsItemizedStatement && s.DepositAskedOn is null && open && rules is not null)
+        if (estimate && s.IsItemizedStatement && !replaced && s.DepositAskedOn is null && open && rules is not null)
         {
             if (settings.LargeStaff is not { } large)
                 depositRefused = $"Say in the records release settings whether the agency has more than 15 full-time employees: the amount over which a deposit may be asked for depends on it ({rules.DepositCitation}).";
             else if (!ReleaseFees.DepositAllowed(s.TotalCents, large, rules))
                 depositRefused = $"A deposit may be asked for only when the estimate is over {ReleaseFees.Money(rules.DepositOver(large))} ({rules.DepositCitation}).";
+            else if (s.DepositMostIn(ofRequest) == 0)
+                depositRefused = "The deposits already made cover the estimate.";
             else
                 askDeposit = true;
         }
@@ -148,26 +164,33 @@ internal static class ReleaseFeeLists
             s.AnswerDueOn, s.Answer, s.Answer is null ? null : ReleaseFeeStatements.AnswerLabel(s.Answer), s.AnsweredOn, s.ProduceByOn,
             s.UnansweredSince(today, replaced),
             s.DepositCents, s.DepositAskedOn, s.DepositDueBefore, s.DepositReceivedOn,
-            estimate ? s.DepositUnpaidSince(today) : null,
+            estimate ? s.DepositUnpaidSince(today, replaced) : null,
             s.PayByOn, s.WaiverGround, s.WaivedCents, s.WaiverReason, s.CreatedAtUtc, names.GetValueOrDefault(s.CreatedByUserId),
             s.Lines.OrderBy(l => l.Position).Select(Line).ToList(),
             new ReleaseFeeAllowedDto(
-                Edit: s.IsDraft && s.LetterId is null && open,
+                Edit: s.IsDraft && s.LetterId is null && !s.IsReduced && open,
                 Tell: s.IsDraft && s.LetterId is null && hasLines && !needsLetter && open,
-                StartLetter: estimate && s.IsDraft && s.LetterId is null && hasLines && rules is not null && open,
+                StartLetter: needsLetter && s.LetterId is null && hasLines && open,
                 Answer: s.IsItemizedStatement && s.Answer is null && open,
                 AskDeposit: askDeposit,
                 RecordDeposit: s.DepositAskedOn is not null && s.DepositReceivedOn is null && open,
-                Waive: s.Kind == ReleaseFeeStatements.FinalCharge && s.Status != ReleaseFeeStatements.Discarded && hasLines,
+                Waive: s.Kind == ReleaseFeeStatements.FinalCharge && s.Status != ReleaseFeeStatements.Discarded && !replaced && hasLines,
                 Discard: s.IsDraft && s.LetterId is null,
-                LogChangedRequest: estimate && s.DepositAskedOn is not null && s.DepositReceivedOn is null && open && rules is not null,
+                LogChangedRequest: estimate && s.DepositAskedOn is not null && s.DepositReceivedOn is null && open && rules is not null && !request.WasChangedIntoNewRequest,
                 DepositRefused: depositRefused),
-            s.ContentVersion.ToString());
+            s.ContentVersion.ToString(), replaced, askDeposit ? s.DepositMostIn(ofRequest) : null);
     }
 
-    /// <summary>What was charged and not waived, what was received, and what is left.</summary>
-    public static (long Charged, long Received) Money(IEnumerable<ReleaseFeeStatement> statements, IEnumerable<ReleasePayment> payments) =>
-        (statements.Where(s => s.Kind == ReleaseFeeStatements.FinalCharge && s.IsSent).Sum(s => s.DueCents), payments.Sum(p => p.SignedCents));
+    /// <summary>
+    /// What was received for this request, and what for amounts unpaid on earlier ones (Texas: 552.263(c)): a deposit of the
+    /// second kind settles those, so it pays nothing of this request's charge.
+    /// </summary>
+    public static (long Own, long Earlier) Received(IEnumerable<ReleaseFeeStatement> statements, IEnumerable<ReleasePayment> payments)
+    {
+        var earlier = statements.Where(s => s.Kind == ReleaseFeeStatements.EarlierUnpaid).Select(s => (Guid?)s.Id).ToHashSet();
+        var byUse = payments.ToLookup(p => p.StatementId is not null && earlier.Contains(p.StatementId), p => p.SignedCents);
+        return (byUse[false].Sum(), byUse[true].Sum());
+    }
 
     public static async Task<ReleaseFeesDto> OfRequestAsync(
         IApplicationDbContext db, IUserLookupService users, Guid jurisdictionId, ReleaseRequest request, ReleaseSettings settings, DateOnly today,
@@ -184,7 +207,9 @@ internal static class ReleaseFeeLists
 
         var rules = settings.State.ReleaseFeeRules;
         var limit = FeeRules.Limit(statements, rules);
-        var (charged, received) = Money(statements, payments);
+        var standing = ReleaseFeeStatement.StandingCharge(statements);
+        var charged = standing?.DueCents ?? 0;
+        var (received, receivedForEarlier) = Received(statements, payments);
         var shown = statements.Where(s => s.Status != ReleaseFeeStatements.Discarded)
             .Select(s => Statement(s, request, statements, settings, today, names)).ToList();
 
@@ -199,7 +224,13 @@ internal static class ReleaseFeeLists
                 if (s.DepositUnpaidSince is { } unpaid)
                     notices.Add(new("Withdrawn", unpaid,
                         $"Counted as withdrawn since {unpaid:MM/dd/yyyy}: the deposit asked for on {s.Number} was not made before that day ({rules.DepositUnpaidCitation}). Close the request as withdrawn if that is so."));
-                if (s.Kind == ReleaseFeeStatements.FinalCharge && s.PayByOn is { } payBy && charged > received && today > payBy)
+                if (s.Answer is not null && s.AnsweredOn is { } answered && s.AnswerDueOn is { } answerDue && answered > answerDue && !s.Replaced)
+                    notices.Add(new("Late", answered,
+                        $"The written answer to {s.Number} was sent on {answered:MM/dd/yyyy}, after its last day, {answerDue:MM/dd/yyyy}: by then the request counted as withdrawn ({rules.AnswerCitation}). Whether to go on with it is the office's to decide."));
+                if (s.Kind == ReleaseFeeStatements.Estimate && s.DepositReceivedOn is { } made && s.DepositDueBefore is { } madeBefore && made >= madeBefore && !s.Replaced)
+                    notices.Add(new("Late", made,
+                        $"The deposit on {s.Number} came on {made:MM/dd/yyyy} and was due before {madeBefore:MM/dd/yyyy}: by then the request counted as withdrawn ({rules.DepositUnpaidCitation}). Whether to go on with it is the office's to decide."));
+                if (s.Id == standing?.Id && s.PayByOn is { } payBy && charged > received && today > payBy)
                     notices.Add(new("Withdrawn", payBy.AddDays(1),
                         $"Counted as withdrawn since {payBy.AddDays(1):MM/dd/yyyy}: the charges of {s.Number} were not paid by {payBy:MM/dd/yyyy} ({rules.UnpaidWithdrawalCitation}). Close the request as withdrawn if that is so."));
                 if (s.ProduceByOn is { } produce)
@@ -232,7 +263,7 @@ internal static class ReleaseFeeLists
             shown, payments.Select(p => new ReleasePaymentDto(
                 p.Id, p.Sequence, p.Kind, p.StatementId, p.AmountCents, p.PaidOn, p.Method, ReleasePayments.MethodLabel(p.Method), p.ReceiptNumber,
                 p.PayerName, p.Note, p.CreatedAtUtc, names.GetValueOrDefault(p.CreatedByUserId), p.IsReversed, p.ReversalReason)).ToList(),
-            charged, received, charged - received, notices, numbers, reminders);
+            charged, received, receivedForEarlier, charged - received, standing is not null, notices, numbers, reminders);
     }
 }
 

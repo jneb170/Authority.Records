@@ -13,11 +13,13 @@ import {
 } from 'react-hook-form';
 import { z } from 'zod';
 import { FormDialog } from '../../components/FormDialog';
-import { FormTextField, serverFieldKey } from '../../components/form';
+import { FormDateTimeField, FormTextField, serverFieldKey } from '../../components/form';
+import { toLocalInput } from '../../time/zonedTime';
 import type { RecordPaymentBody, ReleaseFeeStatement } from './api';
 import { dollars, money, toCents } from './feeForm';
 import { feeAnswers, paymentMethods, receivedVia, sentMethods, waiverGrounds } from './labels';
 import { BoolField, ControlledSelect, date, DialogForm, useSend } from './RequestDialogs';
+import { receivedIso } from './requestForm';
 
 const amount = z.string().refine((v) => (toCents(v) ?? 0) > 0, 'Give dollars and cents, such as 60.00.');
 const day = (what: string) => z.string().regex(date, what);
@@ -168,7 +170,11 @@ export function DepositDialog({
             name="amount"
             control={control}
             label="Amount ($)"
-            description={`The estimate is ${money(statement.totalCents)}.`}
+            description={`The estimate is ${money(statement.totalCents)}${
+              statement.depositMostCents != null && statement.depositMostCents < statement.totalCents
+                ? `, of which deposits already cover all but ${money(statement.depositMostCents)}`
+                : ''
+            }.`}
             inputMode="decimal"
             isRequired
           />
@@ -181,19 +187,23 @@ export function DepositDialog({
 
 /** A deposit for what this requester left unpaid on earlier requests: no estimate, an amount and what it is for. */
 export function EarlierUnpaidDialog({
+  requestVersion,
   today,
   onSend,
   onClose,
 }: {
+  requestVersion: string;
   today: string;
   onSend: (body: {
     amountCents: number;
     reason: string;
     askedOn: string;
     statementsAccepted: boolean;
+    expectedVersion: string;
   }) => Promise<unknown>;
   onClose: () => void;
 }) {
+  const [version] = useState(requestVersion);
   const formId = 'fee-earlier';
   return (
     <StepDialog
@@ -221,6 +231,7 @@ export function EarlierUnpaidDialog({
           reason: v.reason,
           askedOn: v.askedOn,
           statementsAccepted: v.statementsAccepted,
+          expectedVersion: version,
         })
       }
       onClose={onClose}
@@ -314,19 +325,23 @@ const paymentKinds = [
 ];
 
 /** Money that came in or went back, written down: the system takes none itself. A deposit names the statement it was asked on. */
+/** The request's version of when the dialog opened goes with it, so an entry sent twice is not written down twice. */
 export function PaymentDialog({
+  requestVersion,
   deposit,
   balanceCents,
   today,
   onSend,
   onClose,
 }: {
+  requestVersion: string;
   deposit?: ReleaseFeeStatement | undefined;
   balanceCents: number;
   today: string;
   onSend: (body: RecordPaymentBody) => Promise<unknown>;
   onClose: () => void;
 }) {
+  const [version] = useState(requestVersion);
   const formId = 'fee-payment';
   const refund = !deposit && balanceCents < 0;
   const due = deposit ? (deposit.depositCents ?? 0) : Math.abs(balanceCents);
@@ -372,6 +387,7 @@ export function PaymentDialog({
           receiptNumber: v.receiptNumber || undefined,
           payerName: v.payerName || undefined,
           note: v.note || undefined,
+          expectedVersion: version,
         })
       }
       onClose={onClose}
@@ -449,17 +465,27 @@ function PaymentFields({
 
 /** A request changed in writing after a deposit was asked for counts as a new one: this one closes by hand. */
 export function ChangedRequestDialog({
+  requestVersion,
   description,
-  citation,
+  timeZone,
   onSend,
   onClose,
 }: {
+  requestVersion: string;
   description: string;
-  citation?: string | undefined;
-  onSend: (body: { description: string; receivedVia: string }) => Promise<unknown>;
+  /** The agency's, for the time it arrived. */
+  timeZone: string;
+  onSend: (body: {
+    description: string;
+    receivedVia: string;
+    receivedAt: string | undefined;
+    expectedVersion: string;
+  }) => Promise<unknown>;
   onClose: () => void;
 }) {
+  const [version] = useState(requestVersion);
   const formId = 'fee-changed';
+  const [now] = useState(() => toLocalInput(Date.now(), timeZone));
   return (
     <StepDialog
       formId={formId}
@@ -468,17 +494,20 @@ export function ChangedRequestDialog({
       schema={z.object({
         description: z.string().trim().min(1, 'Write what is asked for now.').max(4000, 'At most 4,000 characters.'),
         receivedVia: z.string().min(1, 'Say how it arrived.'),
+        receivedAt: z
+          .string()
+          .refine((v) => receivedIso(v, timeZone) !== undefined, 'Enter the date and time it arrived.'),
       })}
-      defaults={{ description, receivedVia: '' }}
-      labels={{ description: 'What is asked for now', receivedVia: 'How it arrived' }}
-      onSend={onSend}
+      defaults={{ description, receivedVia: '', receivedAt: now }}
+      labels={{ description: 'What is asked for now', receivedVia: 'How it arrived', receivedAt: 'Received at' }}
+      onSend={(v) => onSend({ ...v, receivedAt: receivedIso(v.receivedAt, timeZone), expectedVersion: version })}
       onClose={onClose}
     >
       {({ control }) => (
         <>
           <p>
-            A change in writing after a deposit was asked for counts as a new request, received now
-            {citation ? ` (${citation})` : ''}. It is logged for the same requester.
+            A change in writing after a deposit was asked for counts as a new request, received the day it arrived. It
+            is logged for the same requester.
           </p>
           <FormTextField
             formId={formId}
@@ -496,6 +525,15 @@ export function ChangedRequestDialog({
             control={control}
             label="How it arrived"
             options={receivedVia}
+          />
+          <FormDateTimeField
+            formId={formId}
+            name="receivedAt"
+            control={control}
+            label="Received at"
+            timeZone={timeZone}
+            isRequired
+            help="Its date is the day the new request's deadlines count from."
           />
         </>
       )}

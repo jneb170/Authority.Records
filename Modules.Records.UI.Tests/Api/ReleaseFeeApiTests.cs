@@ -73,6 +73,7 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var deposited = await JsonAsync(await clerk.PostAsync($"{path}/payments", new
         {
             kind = "Deposit", statementId = estimate.GetProperty("id").GetGuid(), amountCents = 60_00, paidOn = AgencyToday(), method = "Check", receiptNumber = "R-1", payerName = payer,
+            expectedVersion = await RequestVersionAsync(clerk, path),
         }));
         Assert.Equal(60_00, deposited.GetProperty("fees").GetProperty("receivedCents").GetInt64());
 
@@ -84,7 +85,7 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var reason = $"For the safety meeting {Unique()}";
         var reduced = await JsonAsync(await clerk.PostAsync($"{chargePath}/waive", new { ground = "PublicInterest", toCents = 50_00, reason, expectedVersion = Version(Statement(toldNow, 2)) }));
         Assert.Equal(-10_00, reduced.GetProperty("fees").GetProperty("balanceCents").GetInt64());
-        var refunded = await JsonAsync(await clerk.PostAsync($"{path}/payments", new { kind = "Refund", amountCents = 10_00, paidOn = AgencyToday(), method = "Check" }));
+        var refunded = await JsonAsync(await clerk.PostAsync($"{path}/payments", new { kind = "Refund", amountCents = 10_00, paidOn = AgencyToday(), method = "Check", expectedVersion = await RequestVersionAsync(clerk, path) }));
         Assert.Equal(0, refunded.GetProperty("fees").GetProperty("balanceCents").GetInt64());
         var refund = refunded.GetProperty("fees").GetProperty("payments").EnumerateArray().Single(p => p.GetProperty("kind").GetString() == "Refund").GetProperty("id").GetGuid();
         var reversed = await JsonAsync(await clerk.PostAsync($"{path}/payments/{refund}/reverse", new { reason }));
@@ -126,7 +127,7 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var estimate = await JsonAsync(await clerk.PostAsync($"{path}/fees", pages), HttpStatusCode.Created);
         var statementId = estimate.GetProperty("id").GetGuid();
         var charge = await JsonAsync(await clerk.PostAsync($"{path}/fees", new { kind = "FinalCharge", lines = new[] { new { kind = "StandardPage", quantity = 100 } } }), HttpStatusCode.Created);
-        var paid = await JsonAsync(await clerk.PostAsync($"{path}/payments", new { kind = "Payment", amountCents = 10_00, paidOn = AgencyToday(), method = "Cash" }));
+        var paid = await JsonAsync(await clerk.PostAsync($"{path}/payments", new { kind = "Payment", amountCents = 10_00, paidOn = AgencyToday(), method = "Cash", expectedVersion = await RequestVersionAsync(clerk, path) }));
         var paymentId = Assert.Single(paid.GetProperty("fees").GetProperty("payments").EnumerateArray()).GetProperty("id").GetGuid();
         var today = AgencyToday();
         var version = Version(estimate);
@@ -139,10 +140,10 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
             ($"{path}/fees/{statementId}/letter", new { expectedVersion = version }),
             ($"{path}/fees/{statementId}/answer", new { answer = "Accepted", answeredOn = today, expectedVersion = version }),
             ($"{path}/fees/{statementId}/deposit", new { amountCents = 1_00, askedOn = today, expectedVersion = version }),
-            ($"{path}/fees/earlier-unpaid", new { amountCents = 150_00, reason = "R-2026-000001", askedOn = today, statementsAccepted = true }),
+            ($"{path}/fees/earlier-unpaid", new { amountCents = 150_00, reason = "R-2026-000001", askedOn = today, statementsAccepted = true, expectedVersion = await RequestVersionAsync(clerk, path) }),
             ($"{path}/fees/{charge.GetProperty("id").GetGuid()}/waive", new { ground = "PublicInterest", toCents = 0, reason = "x", expectedVersion = Version(charge) }),
-            ($"{path}/fees/{statementId}/changed-request", new { description = "Less", receivedVia = "Email" }),
-            ($"{path}/payments", new { kind = "Payment", amountCents = 1_00, paidOn = today, method = "Cash" }),
+            ($"{path}/fees/{statementId}/changed-request", new { description = "Less", receivedVia = "Email", expectedVersion = await RequestVersionAsync(clerk, path) }),
+            ($"{path}/payments", new { kind = "Payment", amountCents = 1_00, paidOn = today, method = "Cash", expectedVersion = await RequestVersionAsync(clerk, path) }),
             ($"{path}/payments/{paymentId}/reverse", new { reason = "x" }),
             ($"{path}/fees/{statementId}/discard", new { expectedVersion = version }),
         ];
@@ -167,7 +168,7 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal(HttpStatusCode.NotFound, (await clerk.PostAsync($"/api/v1/release-requests/{other}/fees/{statementId}/letter", new { expectedVersion = version })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await clerk.PostAsync($"/api/v1/release-requests/{other}/payments/{paymentId}/reverse", new { reason = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await clerk.PostAsync($"/api/v1/release-requests/{other}/payments",
-            new { kind = "Deposit", statementId, amountCents = 1_00, paidOn = today, method = "Cash" })).StatusCode);
+            new { kind = "Deposit", statementId, amountCents = 1_00, paidOn = today, method = "Cash", expectedVersion = await RequestVersionAsync(clerk, $"/api/v1/release-requests/{other}") })).StatusCode);
 
         // A body without its date, version, lines or amount owed.
         async Task<string?> CodeAsync(string route, object body, HttpStatusCode status = HttpStatusCode.BadRequest) =>
@@ -180,9 +181,9 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.Equal("bad-request", await CodeAsync($"{path}/fees/{charge.GetProperty("id").GetGuid()}/waive",
             new { ground = "PublicInterest", reason = "x", expectedVersion = Version(charge) })); // toCents left out waives nothing
         Assert.Equal("release.payment.card-number", await CodeAsync($"{path}/payments",
-            new { kind = "Payment", amountCents = 1_00, paidOn = today, method = "CardAtCounter", receiptNumber = "4111 1111 1111 1111" }, HttpStatusCode.UnprocessableEntity));
+            new { kind = "Payment", amountCents = 1_00, paidOn = today, method = "CardAtCounter", receiptNumber = "4111 1111 1111 1111", expectedVersion = await RequestVersionAsync(clerk, path) }, HttpStatusCode.UnprocessableEntity));
         Assert.Equal("release.deposit.not-allowed", await CodeAsync($"{path}/fees/earlier-unpaid",
-            new { amountCents = 150_00, reason = "R-2026-000001", askedOn = today }, HttpStatusCode.UnprocessableEntity)); // not ticked
+            new { amountCents = 150_00, reason = "R-2026-000001", askedOn = today, expectedVersion = await RequestVersionAsync(clerk, path) }, HttpStatusCode.UnprocessableEntity)); // not ticked
 
         // Thrown away, and gone from the request.
         var discarded = await JsonAsync(await clerk.PostAsync($"{path}/fees/{statementId}/discard", new { expectedVersion = version }));
@@ -218,9 +219,9 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, await AgencyAsync()));
         var path = $"/api/v1/release-requests/{await LogAsync(clerk)}";
         var asked = await JsonAsync(await clerk.PostAsync($"{path}/fees/earlier-unpaid",
-            new { amountCents = 150_00, reason = "R-2026-000001 and R-2026-000002", askedOn = AgencyToday(), statementsAccepted = true }));
+            new { amountCents = 150_00, reason = "R-2026-000001 and R-2026-000002", askedOn = AgencyToday(), statementsAccepted = true, expectedVersion = await RequestVersionAsync(clerk, path) }));
         // A deposit for earlier unpaid amounts is not one asked on an estimate: 552.263(e-1) is about the latter.
-        var refused = await clerk.PostAsync($"{path}/fees/{Statement(asked, 1).GetProperty("id").GetGuid()}/changed-request", new { description = "Only the first report", receivedVia = "Email" });
+        var refused = await clerk.PostAsync($"{path}/fees/{Statement(asked, 1).GetProperty("id").GetGuid()}/changed-request", new { description = "Only the first report", receivedVia = "Email", expectedVersion = await RequestVersionAsync(clerk, path) });
         Assert.Equal("release.fees.changed-request", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.UnprocessableEntity)));
 
         var estimate = await JsonAsync(await clerk.PostAsync($"{path}/fees", new { kind = "Estimate", lines = new[] { new { kind = "StandardPage", quantity = 1200 } } }), HttpStatusCode.Created);
@@ -233,13 +234,16 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var sent = Statement(await JsonAsync(await clerk.GetAsync(path)), 2);
         await JsonAsync(await clerk.PostAsync($"{feePath}/deposit", new { amountCents = 60_00, askedOn = AgencyToday(), expectedVersion = Version(sent) }));
 
-        var changed = await clerk.PostAsync($"{feePath}/changed-request", new { description = "Only the first report", receivedVia = "Email" });
+        var changed = await clerk.PostAsync($"{feePath}/changed-request", new { description = "Only the first report", receivedVia = "Email", expectedVersion = await RequestVersionAsync(clerk, path) });
         var logged = await JsonAsync(changed, HttpStatusCode.Created);
         Assert.Equal($"/api/v1/release-requests/{logged.GetProperty("id").GetGuid()}", changed.Headers.Location?.OriginalString);
         Assert.Equal("Only the first report", (await JsonAsync(await clerk.GetAsync(changed.Headers.Location!.OriginalString))).GetProperty("description").GetString());
     }
 
     // ---------------------------------------------------------------------------------------------
+
+    /// <summary>The request's own version: a payment and a new request made of a change are refused without it, or with an old one.</summary>
+    private static async Task<string?> RequestVersionAsync(ApiClient clerk, string path) => Version(await JsonAsync(await clerk.GetAsync(path)));
 
     private static string Unique() => Guid.NewGuid().ToString("N")[..10];
 

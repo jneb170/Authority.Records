@@ -46,7 +46,7 @@ public sealed class ReleaseFeeStatementTests
     private static ReleaseFeeStatement SentInLetter(ReleaseRequest request, long pages, int sequence = 1, Guid? replaces = null)
     {
         var statement = Draft(request, Pages(pages), sequence: sequence, replaces: replaces);
-        statement.AttachLetter(Guid.NewGuid());
+        statement.AttachLetter(Guid.NewGuid(), Rules);
         statement.MarkSent(request, Policy, Sent, ReleaseLetters.Email, $"R-2026-000012-L{sequence}", null, Today, Clerk, Now);
         return statement;
     }
@@ -61,7 +61,7 @@ public sealed class ReleaseFeeStatementTests
         Assert.Equal("release.fees.letter",
             Code(() => statement.MarkSent(request, Policy, Sent, ReleaseLetters.Email, null, null, Today, Clerk, Now)));
 
-        statement.AttachLetter(Guid.NewGuid());
+        statement.AttachLetter(Guid.NewGuid(), Rules);
         Assert.Equal("release.fees.in-letter", Code(() => statement.SetLines(request, Pages(500), Rules.StateRates, Texas, null, [], Now)));
         statement.MarkSent(request, Policy, Sent, ReleaseLetters.Email, "R-2026-000012-L1", null, Today, Clerk, Now);
 
@@ -85,7 +85,7 @@ public sealed class ReleaseFeeStatementTests
         Assert.Null(statement.UnansweredSince(Today, false));
         Assert.Equal("release.fees.no-statement",
             Code(() => statement.RecordAnswer(request, ReleaseFeeStatements.Accepted, Sent, Policy, Today, Clerk, Now)));
-        Assert.Equal("release.deposit.not-allowed", Code(() => statement.AskForDeposit(request, 1000, Sent, true, Policy, Today, Clerk, Now)));
+        Assert.Equal("release.deposit.not-allowed", Code(() => statement.AskForDeposit(request, 1000, Sent, true, Policy, [statement], Today, Clerk, Now)));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class ReleaseFeeStatementTests
     {
         var request = Request();
         var statement = SentInLetter(request, pages);
-        void Ask() => statement.AskForDeposit(request, 2500, Sent, largeStaff, Policy, Today, Clerk, Now);
+        void Ask() => statement.AskForDeposit(request, 2500, Sent, largeStaff, Policy, [statement], Today, Clerk, Now);
         if (allowed)
         {
             Ask();
@@ -146,15 +146,15 @@ public sealed class ReleaseFeeStatementTests
     {
         var request = Request();
         var statement = SentInLetter(request, 2000); // $200.00
-        Assert.Equal("release.deposit.before-statement", Code(() => statement.AskForDeposit(request, 5000, Sent.AddDays(-1), true, Policy, Today, Clerk, Now)));
-        Assert.Equal("release.deposit.amount", Code(() => statement.AskForDeposit(request, 20001, Sent, true, Policy, Today, Clerk, Now)));
-        statement.AskForDeposit(request, 10000, Sent, true, Policy, Today, Clerk, Now);
+        Assert.Equal("release.deposit.before-statement", Code(() => statement.AskForDeposit(request, 5000, Sent.AddDays(-1), true, Policy, [statement], Today, Clerk, Now)));
+        Assert.Equal("release.deposit.amount", Code(() => statement.AskForDeposit(request, 20001, Sent, true, Policy, [statement], Today, Clerk, Now)));
+        statement.AskForDeposit(request, 10000, Sent, true, Policy, [statement], Today, Clerk, Now);
 
         // 552.263(f): "before the 10th business day after the date the deposit or bond is required".
         Assert.Equal(AnswerDue, statement.DepositDueBefore);
-        Assert.Null(statement.DepositUnpaidSince(new DateOnly(2026, 6, 12))); // the 9th business day
-        Assert.Equal(AnswerDue, statement.DepositUnpaidSince(AnswerDue));
-        Assert.Equal("release.deposit.asked", Code(() => statement.AskForDeposit(request, 100, Sent, true, Policy, Today, Clerk, Now)));
+        Assert.Null(statement.DepositUnpaidSince(new DateOnly(2026, 6, 12), false)); // the 9th business day
+        Assert.Equal(AnswerDue, statement.DepositUnpaidSince(AnswerDue, false));
+        Assert.Equal("release.deposit.asked", Code(() => statement.AskForDeposit(request, 100, Sent, true, Policy, [statement], Today, Clerk, Now)));
         Assert.Contains("552.263(f)", request.Entries.Single(e => e.Kind == ReleaseRequests.DepositRequested).Note);
     }
 
@@ -164,7 +164,7 @@ public sealed class ReleaseFeeStatementTests
         var request = Request();
         var (statutory, production, target) = (request.StatutoryDueOn, request.ProductionDueOn, request.TargetDueOn);
         var statement = SentInLetter(request, 2000);
-        statement.AskForDeposit(request, 10000, Sent, true, Policy, Today, Clerk, Now);
+        statement.AskForDeposit(request, 10000, Sent, true, Policy, [statement], Today, Clerk, Now);
         var arrived = new DateOnly(2026, 6, 8);
         Assert.Equal("release.deposit.before-asked", Code(() => statement.RecordDepositReceived(request, 100_00, Sent.AddDays(-1), Policy, Today, Clerk, Now)));
 
@@ -179,11 +179,11 @@ public sealed class ReleaseFeeStatementTests
         Assert.Equal(Policy.TargetDueOn(arrived), request.TargetDueOn);
         Assert.NotEqual(target, request.TargetDueOn);
         Assert.Equal(Received, statement.ClockMovedFrom);
-        Assert.Null(statement.DepositUnpaidSince(Today));
+        Assert.Null(statement.DepositUnpaidSince(Today, false));
         Assert.Contains("552.263(e)", request.Entries.Single(e => e.Kind == ReleaseRequests.DepositReceived).Note);
 
         // Entered by mistake: the dates count again as before.
-        statement.ReverseDepositReceived(request, 100_00, "Entered on the wrong request.", Policy, Clerk, Now);
+        statement.ReverseDepositReceived(request, 100_00, "Entered on the wrong request.", Policy, [statement], Clerk, Now);
         Assert.Equal(Received, request.ClockStartsOn);
         Assert.Equal(statutory, request.StatutoryDueOn);
         Assert.Null(statement.DepositReceivedOn);
@@ -194,7 +194,7 @@ public sealed class ReleaseFeeStatementTests
     {
         var request = Request();
         var statement = SentInLetter(request, 2000);
-        statement.AskForDeposit(request, 10000, Sent, true, Policy, Today, Clerk, Now);
+        statement.AskForDeposit(request, 10000, Sent, true, Policy, [statement], Today, Clerk, Now);
         request.RecordRulingRequested(new DateOnly(2026, 6, 2), null, Policy, Today, Clerk, Now);
         var (statutory, submission) = (request.StatutoryDueOn, request.RulingSubmissionDueOn);
 
@@ -221,7 +221,7 @@ public sealed class ReleaseFeeStatementTests
 
         Assert.Equal(10001, statement.DepositCents);
         Assert.Null(statement.DepositDueBefore); // 552.263(f) names deposits under (a) only
-        Assert.Null(statement.DepositUnpaidSince(Today));
+        Assert.Null(statement.DepositUnpaidSince(Today, false));
         Assert.Contains("552.263(c)", request.Entries.Single(e => e.Kind == ReleaseRequests.DepositRequested).Note);
     }
 
@@ -267,14 +267,14 @@ public sealed class ReleaseFeeStatementTests
     {
         var request = Request();
         var final = Draft(request, Pages(300), ReleaseFeeStatements.FinalCharge);
-        Assert.Equal("release.fees.waiver-ground", Code(() => final.Waive(request, "Friend", 0, "Asked nicely.", Today, Clerk, Now)));
-        Assert.Equal("release.fees.reason", Code(() => final.Waive(request, ReleaseFeeStatements.PublicInterest, 0, " ", Today, Clerk, Now)));
-        Assert.Equal("release.fees.waiver-amount", Code(() => final.Waive(request, ReleaseFeeStatements.PublicInterest, 3000, "No change.", Today, Clerk, Now)));
+        Assert.Equal("release.fees.waiver-ground", Code(() => final.Waive(request, "Friend", 0, "Asked nicely.", [], Today, Clerk, Now)));
+        Assert.Equal("release.fees.reason", Code(() => final.Waive(request, ReleaseFeeStatements.PublicInterest, 0, " ", [], Today, Clerk, Now)));
+        Assert.Equal("release.fees.waiver-amount", Code(() => final.Waive(request, ReleaseFeeStatements.PublicInterest, 3000, "No change.", [], Today, Clerk, Now)));
 
-        final.Waive(request, ReleaseFeeStatements.PublicInterest, 1000, "A school's safety study.", Today, Clerk, Now);
+        final.Waive(request, ReleaseFeeStatements.PublicInterest, 1000, "A school's safety study.", [], Today, Clerk, Now);
         Assert.Equal(1000, final.DueCents);
         Assert.Contains("reduced to $10.00 from $30.00", request.Entries.Single(e => e.Kind == ReleaseRequests.ChargeWaived).Note);
-        Assert.Equal("release.fees.waive", Code(() => Draft(request, Pages(300), sequence: 2).Waive(request, ReleaseFeeStatements.PublicInterest, 0, "x", Today, Clerk, Now)));
+        Assert.Equal("release.fees.waive", Code(() => Draft(request, Pages(300), sequence: 2).Waive(request, ReleaseFeeStatements.PublicInterest, 0, "x", [], Today, Clerk, Now)));
     }
 
     [Fact]
@@ -318,7 +318,7 @@ public sealed class ReleaseFeeStatementTests
         statement.MarkSent(request, policy, Sent, ReleaseLetters.Email, null, null, Today, Clerk, Now);
         Assert.Equal("", statement.RulesOfState);
         Assert.Null(statement.AnswerDueOn);
-        Assert.Equal("release.deposit.not-allowed", Code(() => statement.AskForDeposit(request, 100, Sent, true, policy, Today, Clerk, Now)));
+        Assert.Equal("release.deposit.not-allowed", Code(() => statement.AskForDeposit(request, 100, Sent, true, policy, [statement], Today, Clerk, Now)));
         Assert.DoesNotContain("552", request.Entries.Single(e => e.Kind == ReleaseRequests.FeeStatementSent).Note);
     }
 
@@ -355,15 +355,15 @@ public sealed class ReleaseFeeStatementTests
         var request = Request();
         var estimate = SentInLetter(request, 2000); // $200.00
         estimate.RecordAnswer(request, ReleaseFeeStatements.Accepted, Sent, Policy, Today, Clerk, Now);
-        estimate.AskForDeposit(request, 100_00, Sent, true, Policy, Today, Clerk, Now);
+        estimate.AskForDeposit(request, 100_00, Sent, true, Policy, [estimate], Today, Clerk, Now);
         estimate.RecordDepositReceived(request, 120_00, Sent, Policy, Today, Clerk, Now);
-        estimate.ReverseDepositReceived(request, 120_00, "Typed reason", Policy, Clerk, Now);
+        estimate.ReverseDepositReceived(request, 120_00, "Typed reason", Policy, [estimate], Clerk, Now);
         var charge = Draft(request, Pages(1000), ReleaseFeeStatements.FinalCharge, sequence: 2);
         charge.MarkSent(request, Policy, Sent, ReleaseLetters.Email, null, null, Today, Clerk, Now);
         var payment = ReleasePayment.Record(request, 1, ReleasePayments.Payment, null, 60_00, Sent, ReleasePayments.Check, "TYPED-77", "Typed Payer", "Typed note", Today, Clerk, Now);
         payment.Reverse(request, "Typed reason", Today, Clerk, Now);
         ReleasePayment.Record(request, 2, ReleasePayments.Refund, null, 5_25, Sent, ReleasePayments.Cash, null, null, null, Today, Clerk, Now);
-        charge.Waive(request, ReleaseFeeStatements.PublicInterest, 0, "Typed reason", Today, Clerk, Now);
+        charge.Waive(request, ReleaseFeeStatements.PublicInterest, 0, "Typed reason", [], Today, Clerk, Now);
 
         var audited = request.DomainEvents.OfType<ReleaseRequestChangedDomainEvent>().Select(e => e.What).ToList();
         Assert.Equal(
@@ -397,18 +397,81 @@ public sealed class ReleaseFeeStatementTests
     public void The_statement_letter_says_everything_the_section_requires()
     {
         var body = string.Join('\n', ReleaseFees.StatementParagraphs(Rules, new ReleaseFeeStatementFacts(12345, "the records can be read at this office at no charge.")));
-        Assert.All(ReleaseFees.TexasStatementRequirements, r => Assert.Contains(r.Phrase, body));
         Assert.Contains("$123.45", body);
         Assert.Contains("read at this office at no charge. If you wish, you may contact", body);
 
         var plain = string.Join('\n', ReleaseFees.StatementParagraphs(Rules, new ReleaseFeeStatementFacts(5000)));
-        Assert.DoesNotContain("less costly", plain);
+        Assert.Contains("knows of no less costly or no-cost way", plain); // 70.7(a)(2): whether there is one, so also when there is none
         Assert.DoesNotContain("updated itemized statement. It replaces", plain);
+        Assert.Contains("an amount that exceeds this estimate by 20 percent or more", plain); // 552.2615(d)(2)
 
         var updated = string.Join('\n', ReleaseFees.StatementParagraphs(Rules,
             new ReleaseFeeStatementFacts(15000, null, "R-2026-000012-C1", new DateOnly(2026, 6, 1), 10000)));
         Assert.Contains("It replaces statement R-2026-000012-C1, sent to you on June 1, 2026, which estimated $100.00.", updated);
         Assert.Contains("552.2615(c)", updated);
+        // 552.2615(d)(1): after an updated statement its own amount is the most, not 20 percent above it.
+        Assert.DoesNotContain("an amount that exceeds this estimate", updated);
+        Assert.All(ReleaseFees.TexasStatementRequirements, r => Assert.True(
+            new[] { body, plain, updated }.Any(text => text.Contains(r.Phrase, StringComparison.Ordinal)), r.Phrase));
+        // What every statement says, whichever it is.
+        Assert.All(ReleaseFees.TexasStatementRequirements.Where(r => r.Statute is "552.2615(a)(1)" or "552.2615(a)(2)" or "552.2615(a)(3)" || r.Statute.StartsWith("552.2615(b)")),
+            r => Assert.All([body, plain, updated], text => Assert.Contains(r.Phrase, text)));
+    }
+
+    [Fact]
+    public void Deposits_reversed_in_any_order_leave_the_clock_where_the_ones_that_stand_put_it()
+    {
+        ReleaseFeeStatement Deposit(ReleaseRequest request, int sequence, DateOnly day)
+        {
+            var asked = ReleaseFeeStatement.AskForEarlierUnpaid(request, sequence, 150_00, "R-2026-000002", true, Texas, Sent, Today, Clerk, Now);
+            asked.RecordDepositReceived(request, 150_00, day, Policy, Today, Clerk, Now);
+            return asked;
+        }
+        var (early, late) = (Sent.AddDays(3), Sent.AddDays(9));
+        foreach (var (first, second, reversedFirst) in new[]
+                 {
+                     (early, late, 0), (early, late, 1), (late, early, 0), (late, early, 1), (early, early, 0), (early, early, 1),
+                 })
+        {
+            var request = Request();
+            var due = request.StatutoryDueOn;
+            ReleaseFeeStatement[] both = [Deposit(request, 1, first), Deposit(request, 2, second)];
+            Assert.Equal(first > second ? first : second, request.ClockStartsOn);
+
+            both[reversedFirst].ReverseDepositReceived(request, 150_00, "Wrong request.", Policy, both, Clerk, Now);
+            Assert.Equal(reversedFirst == 0 ? second : first, request.ClockStartsOn);
+            both[1 - reversedFirst].ReverseDepositReceived(request, 150_00, "Wrong request.", Policy, both, Clerk, Now);
+            Assert.Equal(Received, request.ClockStartsOn);
+            Assert.Equal(due, request.StatutoryDueOn);
+        }
+    }
+
+    [Fact]
+    public void A_deposit_on_an_updated_estimate_is_at_most_what_the_deposits_before_it_leave()
+    {
+        var request = Request();
+        var first = SentInLetter(request, 1500);
+        first.AskForDeposit(request, 150_00, Sent, true, Policy, [first], Today, Clerk, Now);
+        first.RecordDepositReceived(request, 150_00, Sent, Policy, Today, Clerk, Now);
+        var updated = SentInLetter(request, 2000, 2, first.Id);
+        ReleaseFeeStatement[] both = [first, updated];
+        Assert.True(first.IsReplacedIn(both));
+        Assert.Equal(50_00, updated.DepositMostIn(both));
+        Assert.Equal("release.deposit.amount", Code(() => updated.AskForDeposit(request, 50_01, Sent, true, Policy, both, Today, Clerk, Now)));
+        updated.AskForDeposit(request, 50_00, Sent, true, Policy, both, Today, Clerk, Now);
+        Assert.NotNull(updated.DepositDueBefore);
+    }
+
+    [Fact]
+    public void A_reduced_charge_is_held_to_the_limit_by_what_is_asked_of_the_requester()
+    {
+        var request = Request();
+        var charge = Draft(request, Pages(390), ReleaseFeeStatements.FinalCharge);
+        var limit = (35_00L, "At most $35.00.");
+        Assert.Equal("release.fees.over-limit", Code(() => charge.MarkSent(request, Policy, Sent, ReleaseLetters.Email, null, limit, Today, Clerk, Now)));
+        charge.Waive(request, ReleaseFeeStatements.PublicInterest, 35_00, "For a school.", [charge], Today, Clerk, Now);
+        charge.MarkSent(request, Policy, Sent, ReleaseLetters.Email, null, limit, Today, Clerk, Now);
+        Assert.True(charge.IsSent);
     }
 
     [Fact]

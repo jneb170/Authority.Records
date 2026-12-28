@@ -375,6 +375,8 @@ export function testStatement(
     waiverGround: null,
     waivedCents: 0,
     waiverReason: null,
+    replaced: false,
+    depositMostCents: null,
     createdAtUtc: '2026-12-03T15:00:00Z',
     createdByName: 'Dana Clerk',
     lines: [
@@ -454,7 +456,9 @@ export function testFees(over: Partial<ReleaseFees> = {}): ReleaseFees {
     payments: [],
     chargedCents: 0,
     receivedCents: 0,
+    receivedForEarlierCents: 0,
     balanceCents: 0,
+    chargeTold: false,
     notices: [],
     combinable: [],
     reminders: ["A requester who asks gets a signed statement of the labor time, free (Gov't Code 552.261(b))."],

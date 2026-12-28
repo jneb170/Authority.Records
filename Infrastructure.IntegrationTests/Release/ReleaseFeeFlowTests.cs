@@ -84,6 +84,19 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
 
     private async Task<ReleaseRequestDto> RequestAsync(Guid requestId) => (await Send(new GetReleaseRequestQuery(requestId)))!;
 
+    private async Task<Guid?> VersionAsync(Guid requestId) => Guid.Parse((await RequestAsync(requestId)).Version);
+
+    /// <summary>Writes money down, dated today, on the request as it stands.</summary>
+    private async Task<Guid> PayAsync(
+        Guid requestId, string kind, Guid? statementId, long cents, string method, string? receipt = null, string? payer = null, string? Note = null) =>
+        await Send(new RecordReleasePaymentCommand(requestId, kind, statementId, cents, Today(), method, await VersionAsync(requestId), receipt, payer, Note));
+
+    private async Task<ReleaseFeeStatementDto> TellAsync(Guid requestId, ReleaseFeeStatementDto statement)
+    {
+        await Send(new TellReleaseFeeCommand(requestId, statement.Id, Guid.Parse(statement.Version), Today(), ReleaseLetters.InPerson));
+        return await StatementAsync(requestId, statement.Id);
+    }
+
     private async Task<ReleaseFeeStatementDto> StatementAsync(Guid requestId, Guid id) =>
         (await RequestAsync(requestId)).Fees!.Statements.Single(s => s.Id == id);
 
@@ -170,7 +183,7 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         Assert.Contains("Standard paper copies | 200 pages | $0.10 a page | $20.00", text);
         Assert.Contains("Overhead | $30.00 | 20 percent | $6.00", text);
         Assert.Contains("Estimated total: $56.00", text);
-        foreach (var (_, phrase) in ReleaseFees.TexasStatementRequirements.Where(r => !r.Phrase.Contains("that method")))
+        foreach (var (_, phrase) in ReleaseFees.TexasStatementRequirements.Where(r => !r.Phrase.Contains("that method") && r.Statute != "552.2615(d)(1)")) // no other way typed, not an update
             Assert.Contains(phrase, text);
 
         // Sent through its letter: the last day for the written answer is the 10th business day after (552.2615(b)).
@@ -251,10 +264,8 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         Assert.Equal(ReceivedOn, before.ClockStartsOn);
 
         // Less than the deposit is a payment, not its arrival.
-        Assert.Equal("release.deposit.amount", await CodeOf(() => Send(new RecordReleasePaymentCommand(
-            requestId, ReleasePayments.Deposit, estimate.Id, 30_00, Today(), ReleasePayments.Check, "R-1001"))));
-        var depositId = await Send(new RecordReleasePaymentCommand(
-            requestId, ReleasePayments.Deposit, estimate.Id, 60_00, Today(), ReleasePayments.Check, "R-1001"));
+        Assert.Equal("release.deposit.amount", await CodeOf(() => PayAsync(requestId, ReleasePayments.Deposit, estimate.Id, 30_00, ReleasePayments.Check, "R-1001")));
+        var depositId = await PayAsync(requestId, ReleasePayments.Deposit, estimate.Id, 60_00, ReleasePayments.Check, "R-1001");
 
         // 552.263(e): the request counts as received on the day the deposit is, for the charges and for asking for a ruling.
         var after = await RequestAsync(requestId);
@@ -300,13 +311,13 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         await ConfirmRatesAsync();
         var requestId = await LogAsync();
 
-        Assert.Equal("release.deposit.not-allowed", await CodeOf(() => Send(new AskReleaseEarlierUnpaidDepositCommand(
-            requestId, 150_00, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: false, Today()))));
-        Assert.Equal("release.deposit.not-allowed", await CodeOf(() => Send(new AskReleaseEarlierUnpaidDepositCommand(
-            requestId, 100_00, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: true, Today()))));
+        Assert.Equal("release.deposit.not-allowed", await CodeOf(async () => await Send(new AskReleaseEarlierUnpaidDepositCommand(
+            requestId, 150_00, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: false, Today(), await VersionAsync(requestId)))));
+        Assert.Equal("release.deposit.not-allowed", await CodeOf(async () => await Send(new AskReleaseEarlierUnpaidDepositCommand(
+            requestId, 100_00, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: true, Today(), await VersionAsync(requestId)))));
 
         var id = await Send(new AskReleaseEarlierUnpaidDepositCommand(
-            requestId, 100_01, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: true, Today()));
+            requestId, 100_01, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: true, Today(), await VersionAsync(requestId)));
 
         // 552.263(f) does not name this deposit: it has no day, and nothing counts as withdrawn for it.
         var asked = await StatementAsync(requestId, id);
@@ -334,16 +345,15 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         Assert.Equal(Today().AddDays(60), told.PayByOn);
         Assert.Equal(71_90, (await RequestAsync(requestId)).Fees!.BalanceCents);
 
-        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 71_90, Today(), ReleasePayments.Cash, "R-2002", "Ana Payer"));
+        await PayAsync(requestId, ReleasePayments.Payment, null, 71_90, ReleasePayments.Cash, "R-2002", "Ana Payer");
         Assert.Equal(0, (await RequestAsync(requestId)).Fees!.BalanceCents);
 
         // Reduced to $50.00 in the public interest (552.267): $21.90 is owed back, and refunded as a line of its own.
         await Send(new WaiveReleaseFeeCommand(requestId, charge.Id, Guid.Parse(told.Version), ReleaseFeeStatements.PublicInterest, 50_00,
             "The copies go to the neighborhood association's safety meeting."));
         Assert.Equal(-21_90, (await RequestAsync(requestId)).Fees!.BalanceCents);
-        Assert.Equal("release.payment.refund", await CodeOf(() => Send(new RecordReleasePaymentCommand(
-            requestId, ReleasePayments.Refund, null, 80_00, Today(), ReleasePayments.Check))));
-        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Refund, null, 21_90, Today(), ReleasePayments.Check, "R-2003"));
+        Assert.Equal("release.payment.refund", await CodeOf(() => PayAsync(requestId, ReleasePayments.Refund, null, 80_00, ReleasePayments.Check)));
+        await PayAsync(requestId, ReleasePayments.Refund, null, 21_90, ReleasePayments.Check, "R-2003");
 
         var settled = await RequestAsync(requestId);
         Assert.Equal(0, settled.Fees!.BalanceCents);
@@ -357,10 +367,8 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         await ConfirmRatesAsync();
         var requestId = await LogAsync();
 
-        Assert.Equal("release.payment.card-number", await CodeOf(() => Send(new RecordReleasePaymentCommand(
-            requestId, ReleasePayments.Payment, null, 4_00, Today(), ReleasePayments.CardAtCounter, "4111 1111 1111 1111"))));
-        Assert.Equal("release.payment.card-number", await CodeOf(() => Send(new RecordReleasePaymentCommand(
-            requestId, ReleasePayments.Payment, null, 4_00, Today(), ReleasePayments.CardAtCounter, "R-1", Note: "card 4111-1111-1111-1111"))));
+        Assert.Equal("release.payment.card-number", await CodeOf(() => PayAsync(requestId, ReleasePayments.Payment, null, 4_00, ReleasePayments.CardAtCounter, "4111 1111 1111 1111")));
+        Assert.Equal("release.payment.card-number", await CodeOf(() => PayAsync(requestId, ReleasePayments.Payment, null, 4_00, ReleasePayments.CardAtCounter, "R-1", Note: "card 4111-1111-1111-1111")));
 
         Assert.Equal("release.payment.card-number", await CodeOf(() => EstimateAsync(requestId, Pages(10),
             new ReleaseFeeLineEntry(ReleaseFees.CardFee, 0, 1_25, Note: "on 4111 1111 1111 1111"))));
@@ -381,7 +389,7 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         await Send(new RecordReleaseRequestStepCommand(requestId, null, ReleaseRequests.RulingRequestedEntry, Today(), null));
         var before = (await RequestAsync(requestId)).Dates;
 
-        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Deposit, estimate.Id, 60_00, Today(), ReleasePayments.Check, "R-1001"));
+        await PayAsync(requestId, ReleasePayments.Deposit, estimate.Id, 60_00, ReleasePayments.Check, "R-1001");
 
         var after = await RequestAsync(requestId);
         Assert.Equal(before.ClockStartsOn, after.Dates.ClockStartsOn);
@@ -398,11 +406,11 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         var requestId = await LogAsync();
         var otherId = await LogAsync(name: "Petra Otherly");
         var day = Today();
-        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 12_50, day, ReleasePayments.Cash, "=R-1", "Ana Payer", "Paid by her sister"));
-        var wrong = await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 7_00, day, ReleasePayments.Check, "R-2"));
+        await PayAsync(requestId, ReleasePayments.Payment, null, 12_50, ReleasePayments.Cash, "=R-1", "Ana Payer", "Paid by her sister");
+        var wrong = await PayAsync(requestId, ReleasePayments.Payment, null, 7_00, ReleasePayments.Check, "R-2");
         await Send(new ReverseReleasePaymentCommand(requestId, wrong, "Entered on the wrong request."));
-        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Refund, null, 2_25, day, ReleasePayments.Check, "R-3"));
-        await Send(new RecordReleasePaymentCommand(otherId, ReleasePayments.Payment, null, 1000_00, day, ReleasePayments.MoneyOrder));
+        await PayAsync(requestId, ReleasePayments.Refund, null, 2_25, ReleasePayments.Check, "R-3");
+        await PayAsync(otherId, ReleasePayments.Payment, null, 1000_00, ReleasePayments.MoneyOrder);
 
         var file = await Send(new ExportReleasePaymentsCommand(day.Year, day.Month));
         var rows = Encoding.UTF8.GetString(file.Content).TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
@@ -442,11 +450,11 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         var sent = await StatementAsync(requestId, estimate.Id);
 
         // Before a deposit is asked for, a change stays this request (552.2615(b)(2)): an updated estimate.
-        Assert.Equal("release.fees.changed-request", await CodeOf(() => Send(new LogChangedReleaseRequestCommand(
-            requestId, estimate.Id, "Only the first report.", ReleaseRequests.Email))));
+        Assert.Equal("release.fees.changed-request", await CodeOf(async () => await Send(new LogChangedReleaseRequestCommand(
+            requestId, estimate.Id, "Only the first report.", ReleaseRequests.Email, await VersionAsync(requestId)))));
 
         await Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse(sent.Version), 60_00, Today()));
-        var changed = await Send(new LogChangedReleaseRequestCommand(requestId, estimate.Id, "Only the first report.", ReleaseRequests.Email));
+        var changed = await Send(new LogChangedReleaseRequestCommand(requestId, estimate.Id, "Only the first report.", ReleaseRequests.Email, await VersionAsync(requestId)));
 
         // 552.263(e-1): a separate request, received on the day the written change arrived.
         var second = await RequestAsync(changed.Id);
@@ -522,8 +530,8 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         await Send(new StartReleaseFeeStatementCommand(requestId, ReleaseFeeStatements.Estimate,
             [Pages(20), new ReleaseFeeLineEntry(ReleaseFees.Postage, 0, 3_15, Note: "Mailed to Zebedee Quillfeather")],
             LessCostlyWay: "Zebedee Quillfeather may read them at the front desk"));
-        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 5_15, Today(), ReleasePayments.Cash, "R-77",
-            "Zebedee Quillfeather", "Paid by Zebedee Quillfeather's sister"));
+        await PayAsync(requestId, ReleasePayments.Payment, null, 5_15, ReleasePayments.Cash, "R-77",
+            "Zebedee Quillfeather", "Paid by Zebedee Quillfeather's sister");
 
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().ToListAsync();
@@ -536,5 +544,129 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit), typed);
         IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(
             await db.OutboxMessages.IgnoreQueryFilters().Select(o => o.Content).ToListAsync()), typed);
+    }
+
+    [Fact]
+    public async Task A_final_charge_takes_the_place_of_the_one_before_so_the_limit_holds_for_all_that_is_asked()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+
+        // No statement was sent, so no more than $40.00 may be collected (1 TAC 70.7(a)): two charges of $39.00 are one of $39.00.
+        var first = await TellAsync(requestId, await FinalChargeAsync(requestId, Pages(390)));
+        var second = await FinalChargeAsync(requestId, Pages(390));
+        Assert.Equal(39_00, (await RequestAsync(requestId)).Fees!.ChargedCents); // a draft changes nothing yet
+        second = await TellAsync(requestId, second);
+
+        var fees = (await RequestAsync(requestId)).Fees!;
+        Assert.Equal((39_00, 39_00), (fees.ChargedCents, fees.BalanceCents));
+        Assert.Equal((true, false), (fees.Statements.Single(s => s.Id == first.Id).Replaced, fees.Statements.Single(s => s.Id == second.Id).Replaced));
+        Assert.Equal(first.Number, second.ReplacesNumber);
+        Assert.Contains((await RequestAsync(requestId)).Entries, e => e.Kind == ReleaseRequests.ChargeTold && e.Note!.Contains($"It takes the place of {first.Number}, $39.00."));
+
+        // Only the one that stands is waived.
+        Assert.False(fees.Statements.Single(s => s.Id == first.Id).Allowed.Waive);
+        Assert.Equal("release.fees.waive", await CodeOf(async () => await Send(new WaiveReleaseFeeCommand(
+            requestId, first.Id, Guid.Parse((await StatementAsync(requestId, first.Id)).Version), ReleaseFeeStatements.PublicInterest, 0, "For a school."))));
+    }
+
+    [Fact]
+    public async Task What_is_received_before_the_final_charge_is_held_and_a_deposit_for_earlier_requests_pays_nothing_of_this_one()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var estimate = await EstimateAsync(requestId, Pages(1200));
+        await SendByLetterAsync(requestId, estimate);
+        await Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse((await StatementAsync(requestId, estimate.Id)).Version), 60_00, Today()));
+        await PayAsync(requestId, ReleasePayments.Deposit, estimate.Id, 60_00, ReleasePayments.Check);
+        var held = (await RequestAsync(requestId)).Fees!;
+        Assert.Equal((false, 0, 60_00), (held.ChargeTold, held.ChargedCents, held.ReceivedCents));
+
+        var earlier = await Send(new AskReleaseEarlierUnpaidDepositCommand(requestId, 150_00, "R-2026-000002", StatementsAccepted: true, Today(), await VersionAsync(requestId)));
+        await PayAsync(requestId, ReleasePayments.Deposit, earlier, 150_00, ReleasePayments.Cash);
+        await TellAsync(requestId, await FinalChargeAsync(requestId, Pages(1200)));
+
+        // $120.00 charged, $60.00 received for it: $60.00 due. The $150.00 settles the earlier requests.
+        var fees = (await RequestAsync(requestId)).Fees!;
+        Assert.Equal((true, 120_00, 60_00, 150_00, 60_00), (fees.ChargeTold, fees.ChargedCents, fees.ReceivedCents, fees.ReceivedForEarlierCents, fees.BalanceCents));
+        Assert.Equal("release.payment.refund", await CodeOf(() => PayAsync(requestId, ReleasePayments.Refund, null, 60_01, ReleasePayments.Check)));
+    }
+
+    [Fact]
+    public async Task The_same_payment_sent_twice_is_written_down_once_and_money_given_back_is_reversed_before_the_payment()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var payment = new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 50_00, Today(), ReleasePayments.Cash, await VersionAsync(requestId));
+        var paid = await Send(payment);
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(payment));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(payment with { ExpectedVersion = null }));
+        Assert.Equal(50_00, (await RequestAsync(requestId)).Fees!.ReceivedCents);
+
+        var refund = await PayAsync(requestId, ReleasePayments.Refund, null, 50_00, ReleasePayments.Cash);
+        Assert.Equal("release.payment.refunded", await CodeOf(() => Send(new ReverseReleasePaymentCommand(requestId, paid, "Entered twice."))));
+        Assert.Equal(0, (await RequestAsync(requestId)).Fees!.ReceivedCents);
+        await Send(new ReverseReleasePaymentCommand(requestId, refund, "Not given back."));
+        await Send(new ReverseReleasePaymentCommand(requestId, paid, "Entered twice."));
+        Assert.Equal(0, (await RequestAsync(requestId)).Fees!.ReceivedCents);
+    }
+
+    [Fact]
+    public async Task What_the_page_offers_on_a_statement_is_what_the_server_takes()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+
+        // $40.00 or less needs no statement letter, and its letter would say that the request is withdrawn without an answer.
+        var small = await EstimateAsync(requestId, Pages(400));
+        Assert.Equal((true, false), (small.Allowed.Tell, small.Allowed.StartLetter));
+        Assert.Equal("release.fees.letter", await CodeOf(() => Send(new StartReleaseFeeLetterCommand(requestId, small.Id, Guid.Parse(small.Version)))));
+
+        // An estimate a later one took the place of takes no deposit any more.
+        var large = await EstimateAsync(requestId, Pages(2000));
+        await SendByLetterAsync(requestId, large);
+        Assert.Equal(200_00, (await StatementAsync(requestId, large.Id)).DepositMostCents);
+        var lower = await TellAsync(requestId, await EstimateAsync(requestId, Pages(300)));
+        var before = await StatementAsync(requestId, large.Id);
+        Assert.Equal((true, false), (before.Replaced, before.Allowed.AskDeposit));
+        Assert.Equal("release.deposit.not-allowed", await CodeOf(() => Send(new AskReleaseDepositCommand(requestId, large.Id, Guid.Parse(before.Version), 60_00, Today()))));
+        Assert.Equal(large.Number, lower.ReplacesNumber);
+
+        // A cost the law does not charge comes back as it was typed, and is charged once the pages are in two buildings.
+        var supplies = await EstimateAsync(requestId, Pages(10), new ReleaseFeeLineEntry(ReleaseFees.Supplies, 0, 2_50, Note: "A box"));
+        var line = supplies.Lines.Single(l => l.Kind == ReleaseFees.Supplies);
+        Assert.Equal((0, 2_50), (line.AmountCents, line.CostCents));
+
+        // A waived draft keeps its lines: other lines would undo the waiver.
+        var charge = await FinalChargeAsync(requestId, Pages(300));
+        await Send(new WaiveReleaseFeeCommand(requestId, charge.Id, Guid.Parse(charge.Version), ReleaseFeeStatements.PublicInterest, 0, "For a school."));
+        charge = await StatementAsync(requestId, charge.Id);
+        Assert.Equal((false, true), (charge.Allowed.Edit, charge.Allowed.Discard));
+        Assert.Equal("release.fees.waived", await CodeOf(() => Send(new SaveReleaseFeeStatementCommand(requestId, charge.Id, Guid.Parse(charge.Version), [Pages(310)]))));
+
+        // Odd input is refused in words, not with a fault.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => EstimateAsync(requestId, null!, Pages(1)));
+        Assert.Equal("release.date.future", await CodeOf(() => Send(new TellReleaseFeeCommand(
+            requestId, supplies.Id, Guid.Parse(supplies.Version), DateOnly.MaxValue, ReleaseLetters.Email))));
+    }
+
+    [Fact]
+    public async Task A_statement_letter_thrown_away_leaves_no_file_with_the_words_its_estimate_can_lose()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var estimate = await Send(new StartReleaseFeeStatementCommand(
+            requestId, ReleaseFeeStatements.Estimate, [Pages(600)], LessCostlyWay: "Zebedee Quillfeather may read them at the front desk"));
+        var letterId = await Send(new StartReleaseFeeLetterCommand(requestId, estimate.Id, Guid.Parse(estimate.Version)));
+        var read = (await Send(new GetReleaseLetterQuery(requestId, letterId)))!;
+        var final = await Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(read.Version), TextChecked: true, read.TextFingerprint));
+        await using (var db = CreateDb())
+            Assert.Single(await db.ReleaseLetterFiles.Where(f => f.LetterId == letterId).ToListAsync());
+
+        await Send(new DiscardReleaseLetterCommand(requestId, letterId, Guid.Parse(final.Version), "A name was in it."));
+
+        await using (var db = CreateDb())
+            Assert.Empty(await db.ReleaseLetterFiles.Where(f => f.LetterId == letterId).ToListAsync());
+        Assert.True((await StatementAsync(requestId, estimate.Id)).Allowed.Edit);
     }
 }

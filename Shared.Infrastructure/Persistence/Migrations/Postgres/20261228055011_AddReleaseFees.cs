@@ -107,7 +107,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     RateCents = table.Column<long>(type: "bigint", nullable: true),
                     AmountCents = table.Column<long>(type: "bigint", nullable: false),
                     Rule = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
-                    Note = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true)
+                    Note = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    CostCents = table.Column<long>(type: "bigint", nullable: true)
                 },
                 constraints: table =>
                 {
