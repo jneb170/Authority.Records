@@ -1,7 +1,8 @@
 // Shared by the scripts that take the site's own pictures from a local demo (first-page-pictures.js, features-pictures.js).
 // It makes the accounts they need, one role each, as the demo administrator on the Users screen and with a password anybody
 // can read below, so it runs on a local instance only, started with Authentication__RequireMfa=false. The pictures are light,
-// whatever the machine's theme, and hold only the demo's made-up people.
+// whatever the machine's theme, unless a picture asks for the dark one (Help shows each in the reader's theme), and hold only
+// the demo's made-up people.
 const fs = require('fs');
 const path = require('path');
 const { start, BASE } = require('./lib');
@@ -82,22 +83,24 @@ async function loaded(page) {
  * @param {string} o.route  the address to open
  * @param {number} o.scale  the picture's pixels for each of the screen's
  * @param {(page: import('playwright').Page) => Promise<import('playwright').Locator | void>} [o.prepare]  what to do on the page
- *   first; an element it returns is the picture, instead of the whole screen
+ *   first; an element it returns is the picture, instead of the whole screen, and so is a part of the page it returns as `{ clip }`
+ * @param {'light'|'dark'} [o.colorScheme='light']  the theme, for an account that follows the machine's
  */
-async function picture({ account = 'demo', file, route, width, height, scale, hasTouch = false, quality = 0.82, prepare }) {
+async function picture({ account = 'demo', file, route, width, height, scale, hasTouch = false, quality = 0.82, colorScheme = 'light', prepare }) {
   const t = await start({ width, height, hasTouch, login: account });
   try {
     // A page of its own at the picture's sharpness, in the same session.
     const context = await t.browser.newContext({
-      viewport: { width, height }, deviceScaleFactor: scale, hasTouch, colorScheme: 'light', storageState: await t.ctx.storageState(),
+      viewport: { width, height }, deviceScaleFactor: scale, hasTouch, colorScheme, storageState: await t.ctx.storageState(),
     });
     const page = await context.newPage();
     await page.goto(t.BASE + route, { waitUntil: 'load' });
     await page.getByRole('heading', { level: 1 }).waitFor();
     await loaded(page);
-    const element = await prepare?.(page);
+    const part = await prepare?.(page);
     await page.evaluate(() => document.activeElement?.blur()); // the page's heading takes the focus when it opens
-    await saveWebp(page, await (element ?? page).screenshot(), file, quality);
+    const png = part?.clip ? await page.screenshot({ clip: part.clip, fullPage: true }) : await (part ?? page).screenshot();
+    await saveWebp(page, png, file, quality);
   } finally {
     await t.browser.close();
   }
