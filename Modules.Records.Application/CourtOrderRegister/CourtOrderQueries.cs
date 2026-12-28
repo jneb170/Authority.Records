@@ -69,7 +69,7 @@ public sealed record CourtOrderMatterDto(
 /// <param name="Readable">
 /// False when the caller could not have put this record on the order (no read permission for its type, the record out
 /// of their reach, a person named and no read of name records, or a report, its case, or a person taken off its arrest, with a victim whose name is
-/// kept from the caller, or a field contact that keeps something from them; and, for whoever may not see every victim's name in the agency, a carried-out line that removed a report or a case or took a person out of one, and any line on that report's case or, for mistaken identity, on its arrest): the line is counted and nothing of it is shown
+/// kept from the caller, or an arrest that lists somebody by a pseudonym, a record linked to such an arrest, or a field contact that keeps something from them; and, for whoever may not see every victim's name in the agency, a carried-out line that removed a report or a case or took a person out of one, and any line on that report's case or, for mistaken identity, on its arrest): the line is counted and nothing of it is shown
 /// (D8), so every other value but <paramref name="Id"/> and who added it is null or empty.
 /// </param>
 /// <param name="RecordType">Null on a line the caller cannot read, like the record, the disposition, the person, the note and the instruction.</param>
@@ -268,7 +268,7 @@ public sealed record CourtOrderCandidatePersonDto(
 /// <param name="RecordType">Arrest, Citation, Incident or Case; under an order to seal, FieldContact too.</param>
 /// <param name="RecordNumber">The record's number; null for a case, which is shown by its incident's.</param>
 /// <param name="On">The record's date (arrested, issued, occurred) on the agency's calendar; null for a case, where none was recorded, or for a deleted record the caller may not see in the ordinary way.</param>
-/// <param name="Reasons">Why it was proposed: Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved.</param>
+/// <param name="Reasons">Why it was proposed: Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved, CrimeData (the report's crime data names the person as an offender or a victim, whether or not its people do).</param>
 /// <param name="Roles">For a field contact, how it names a matched person (Contacted, Driver, Passenger or Companion); empty for any other record.</param>
 /// <param name="PersonNameIds">The matched name records on the record (see <c>persons</c>); null when the caller cannot read name records.</param>
 /// <param name="SuggestedDisposition">Where the order's effect would start this record (D14): never applied by itself; null for someone else's arrest or citation, and under an order to seal for whatever is not plainly one of the person's juvenile matters (B5).</param>

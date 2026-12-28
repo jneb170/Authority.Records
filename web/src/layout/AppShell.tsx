@@ -30,7 +30,8 @@ import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
 import { SignInSettingsBanner } from './SignInSettingsBanner';
 import { WhatsNewPanel } from './WhatsNewPanel';
-import { currentEntryOf, menuGroups, visibleNavigation } from './navigation';
+import { useAgencySettings } from '../api/agency';
+import { currentEntryOf, menuGroups, switchedOnOf, visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -71,7 +72,16 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   const inAgency = worksInAgency(user);
   // Recently opened records (roadmap 5.1) are read like the records themselves.
   const recent = inAgency && hasPermission(user, Permissions.recordsRead);
-  const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
+  // The one entry that waits for a setting (Records checks approved reports): the settings are asked for here only of
+  // somebody who could open it, and until they answer the entry is not shown.
+  const { data: agencySettings } = useAgencySettings({
+    enabled: inAgency && hasPermission(user, Permissions.incidentRecordsCheck),
+  });
+  const sections = visibleNavigation(
+    user.permissions,
+    signInOptions?.demoSignIn ?? false,
+    switchedOnOf(agencySettings),
+  );
   const current = currentEntryOf(
     sections.flatMap((section) => section.entries),
     pathname,

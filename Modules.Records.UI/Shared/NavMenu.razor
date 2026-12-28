@@ -1,5 +1,6 @@
 @using MediatR
 @using Microsoft.AspNetCore.Authorization
+@using Modules.Records.Application.Configurations.Queries.GetClientSettings
 @using Modules.Records.Application.Interfaces.Messages
 @using Modules.Records.Application.Interfaces.Suggestions
 @using Modules.Records.UI.Authorization
@@ -131,6 +132,7 @@
     private DateTimeOffset? _countsReadAt;
     private SuggestionCountsDto? _incoming;
     private int _interfaceProblems;
+    private HashSet<string>? _switchedOn;
 
     protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
 
@@ -152,13 +154,28 @@
             var entries = new List<HostMenuEntry>();
             foreach (var entry in section.Entries)
                 if ((!entry.DemoOnly || demoOffered)
-                    && (entry.Everyone || (await HoldsAnyAsync(user, entry.AnyOf) && (entry.AndAnyOf is null || await HoldsAnyAsync(user, entry.AndAnyOf)))))
+                    && (entry.Everyone || (await HoldsAnyAsync(user, entry.AnyOf) && (entry.AndAnyOf is null || await HoldsAnyAsync(user, entry.AndAnyOf))))
+                    && (entry.WhenOn is null || await IsOnAsync(entry.WhenOn)))
                     entries.Add(entry);
             if (entries.Count > 0)
                 sections.Add(section with { Entries = entries });
         }
         _groups = HostMenu.Groups(sections);
         _userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    }
+
+    /// <summary>
+    /// Whether the agency has switched on what an entry waits for, read once for this menu and only for somebody who may
+    /// open the entry. Anything that can't be read counts as off: the entry's page would refuse them too.
+    /// </summary>
+    private async Task<bool> IsOnAsync(string what)
+    {
+        if (_switchedOn is null)
+        {
+            var settings = await ReadAsync(new GetClientSettingsQuery());
+            _switchedOn = settings?.RecordsReviewOn == true ? ["recordsReview"] : [];
+        }
+        return _switchedOn.Contains(what);
     }
 
     private async Task<bool> HoldsAnyAsync(System.Security.Claims.ClaimsPrincipal user, IReadOnlyList<string> permissions) =>

@@ -1,6 +1,6 @@
 # Rulings: Records' check after approval (post-MVP item 14)
 
-Format: see [README.md](README.md). Packet: [post-mvp-14-pr1](../build-packets/post-mvp-14-pr1.md); its PR writes the specification.
+Format: see [README.md](README.md). Specification: [records-review.md](../specs/records-review.md), written by the PR that built it; "decision" below is a numbered point of its "What it is".
 
 ## Owner decisions (24 December, about 23:12 UTC)
 
