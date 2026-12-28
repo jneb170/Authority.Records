@@ -9289,6 +9289,9 @@
             },
             "type": "array"
           },
+          "recordsReviewOn": {
+            "type": "boolean"
+          },
           "state": {
             "type": "string"
           },
@@ -9325,7 +9328,8 @@
           "arrestNumberAsked",
           "arrestLimitsSet",
           "arrestMagistrateLimitSet",
-          "juvenileCustodyUnderAge"
+          "juvenileCustodyUnderAge",
+          "recordsReviewOn"
         ],
         "type": "object"
       },
@@ -23101,6 +23105,71 @@
         ],
         "type": "object"
       },
+      "IncidentRecordsCheckDto": {
+        "properties": {
+          "actions": {
+            "$ref": "#/components/schemas/RecordsCheckActionsDto"
+          },
+          "basisUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "beingChanged": {
+            "type": "boolean"
+          },
+          "beingCorrected": {
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/RecordsCheckEntryDto"
+            },
+            "type": "array"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "last": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RecordsCheckEntryDto"
+              }
+            ]
+          },
+          "newSinceLast": {
+            "items": {
+              "$ref": "#/components/schemas/RecordsCheckChangeDto"
+            },
+            "type": "array"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "on",
+          "state",
+          "basisUtc",
+          "beingChanged",
+          "beingCorrected",
+          "last",
+          "newSinceLast",
+          "history",
+          "actions"
+        ],
+        "type": "object"
+      },
       "IncidentReopenRequestDto": {
         "properties": {
           "decidedAtUtc": {
@@ -36435,6 +36504,19 @@
               "string"
             ]
           },
+          "recordsCheckState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordsSentBackAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reportId": {
             "format": "uuid",
             "type": "string"
@@ -36467,7 +36549,9 @@
           "acceptedNumber",
           "acceptedOn",
           "changedAtUtc",
-          "changeSummary"
+          "changeSummary",
+          "recordsCheckState",
+          "recordsSentBackAtUtc"
         ],
         "type": "object"
       },
@@ -44987,6 +45071,434 @@
         ],
         "type": "object"
       },
+      "RecordsCheckActionsDto": {
+        "properties": {
+          "canAnswer": {
+            "type": "boolean"
+          },
+          "canCheck": {
+            "type": "boolean"
+          },
+          "canSendBack": {
+            "type": "boolean"
+          },
+          "cannotAnswerReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotCheckReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotSendBackReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "howToCorrect": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "canCheck",
+          "cannotCheckReason",
+          "canSendBack",
+          "cannotSendBackReason",
+          "canAnswer",
+          "cannotAnswerReason",
+          "howToCorrect"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckAnswerRequest": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latestStepId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "latestStepId",
+          "answer",
+          "note"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckChangeDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "atUtc",
+          "byUserId",
+          "byName",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckEntryDto": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answerLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noteHidden": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "outcomeLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "outcome",
+          "outcomeLabel",
+          "answer",
+          "answerLabel",
+          "byUserId",
+          "byName",
+          "atUtc",
+          "note",
+          "noteHidden"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckListDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecordsCheckListItemDto"
+            },
+            "type": "array"
+          },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/RecordsCheckOfficerDto"
+            },
+            "type": "array"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "toCheckCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "withOfficerCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize",
+          "on",
+          "toCheckCount",
+          "withOfficerCount",
+          "officers"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckListItemDto": {
+        "properties": {
+          "approvedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cannotCheckReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "dueReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "lastAnswer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastAnswerLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "owningUnitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unitName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "description",
+          "occurredOn",
+          "owningUnitId",
+          "unitName",
+          "officerUserId",
+          "officerName",
+          "approvedAtUtc",
+          "dueReason",
+          "lastOutcome",
+          "lastAnswer",
+          "lastAnswerLabel",
+          "lastByUserId",
+          "lastByName",
+          "lastAtUtc",
+          "lastNote",
+          "cannotCheckReason"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckOfficerDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "RecordsCheckRequest": {
+        "properties": {
+          "basisUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latestStepId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "basisUtc",
+          "latestStepId"
+        ],
+        "type": "object"
+      },
+      "RecordsSendBackRequest": {
+        "properties": {
+          "basisUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latestStepId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "basisUtc",
+          "latestStepId",
+          "note"
+        ],
+        "type": "object"
+      },
       "RederiveAreasRequest": {
         "properties": {
           "fromDate": {
@@ -45665,6 +46177,19 @@
           "recordNumber": {
             "format": "int64",
             "type": "integer"
+          },
+          "recordsCheckState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordsSentBackAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "refusal": {
             "type": [
@@ -69795,7 +70320,7 @@
     },
     "/api/v1/court-orders/{id}": {
       "get": {
-        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that is on an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or that puts somebody in a wrongly named person's place whose name record is closed to you, or that is on a field contact that keeps something from you, or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too, and for mistaken identity on an arrest on it), has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows. needsCustodian says that it has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. Audited as a view of the order.",
+        "description": "Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order (its type's read, the record in your reach, and the read of name records where a line names a person), or that is on an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or on an arrest that lists somebody whose name is kept from you or a record linked to such an arrest that you can open, or that puts somebody in a wrongly named person's place whose name record is closed to you, or that is on a field contact that keeps something from you, or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too, and for mistaken identity on an arrest on it), has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a custodian of records' to confirm: the agency has one, or holds a sealed record, which nobody else's search shows. needsCustodian says that it has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. Audited as a view of the order.",
         "operationId": "api.v1.court-orders.get",
         "parameters": [
           {
@@ -69871,7 +70396,7 @@
     },
     "/api/v1/court-orders/{id}/candidates": {
       "get": {
-        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry (under an order to seal a field contact is among the candidates instead, since a line can seal it): each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it; null under an order to seal with suggestionNote saying why), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, and a field contact that keeps something from you (someone on it, their vehicle, or their details in a text or on somebody else's copy), whatever was decided on them, and so, unless you may see every victim's name in the agency, is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is shown to a custodian of records, with isSealed, and neither shown to anyone else nor counted, unless a custodian decided on it on this order: it is then counted as any other you cannot open. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote; carriesOthersMatter an incident or case whose sealing needs it under othersMatterNote. Audited as a view of the order; the records are not named in the trail.",
+        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role, or that name them as an offender or a victim in their crime data alone. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry (under an order to seal a field contact is among the candidates instead, since a line can seal it): each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved, CrimeData), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it; null under an order to seal with suggestionNote saying why), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown, and so is an incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you (someone on it, their vehicle, or their details in a text or on somebody else's copy), and an incident, a case or a field contact linked to such an arrest that you can open, whatever was decided on them, and so, unless you may see every victim's name in the agency, is an incident that a carried-out line took a person out of, with its case (for mistaken identity its arrests too); a sealed record is shown to a custodian of records, with isSealed, and neither shown to anyone else nor counted, unless a custodian decided on it on this order: it is then counted as any other you cannot open. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote; carriesOthersMatter an incident or case whose sealing needs it under othersMatterNote. Audited as a view of the order; the records are not named in the trail.",
         "parameters": [
           {
             "in": "path",
@@ -70399,7 +70924,7 @@
     },
     "/api/v1/court-orders/{id}/scope": {
       "post": {
-        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name, FieldContact; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; sealing one that carries somebody else's criminal matter; removing an arrest, a citation or a name record that is not the person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line lacks one it needs. A FieldContact is put on an order to seal alone, and a Case under Restrict, Seal or Exempt only while its incident is on the order with the same disposition (422 court-order.case-alone). For Obliterate on an incident involvementIds says which of the person's entries on the report are taken off it: left out, those in an offender's role; given, it holds every one of those and only the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the order's subject needs the instruction too. retainClosed says whether a retained record is closed. ReIdentify (a mistaken identity: the record stays and the person is taken off it) needs identityBasis, one of GivenFalsely, ClericalError (422 court-order.identity), and on an arrest or a citation a person who is on it (422 court-order.person); an instruction for someone the index does not match to the subject, and involvementIds on an incident, as for Obliterate. substituteNameId is who takes the person's place, left out when nobody knows: a standing name record of another person that this order does not remove (422 court-order.substitute; a name record added to the order later holds the scope instead). protectionOrderNamedWrongPerson, on an arrest, says that a protection order that arose from it named the wrong person too. Then decide the details learned from the record (GET /court-orders/{id}/scope/{lineId}/rows). A record set aside before is taken out of the set-asides. Read the order for its new version.",
+        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name, FieldContact; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable): 422 court-order.note. instruction, the adviser's instruction, is required on any line that needs it whatever its disposition, and a note does not stand for it (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; sealing one that carries somebody else's criminal matter; removing an arrest, a citation or a name record that is not the person's): 422 court-order.instruction says which, and the scope is not declared or confirmed while a line lacks one it needs. A FieldContact is put on an order to seal alone, and a Case under Restrict, Seal or Exempt only while its incident is on the order with the same disposition (422 court-order.case-alone). For Obliterate on an incident involvementIds says which of the person's entries on the report are taken off it: left out, those in an offender's role; given, it holds every one of those and only the person's own (422 court-order.involvement). An empty list says that none of their entries goes: an arrest, a citation or the crime data alone makes them an offender there. On a case the person has to be on it or on its report. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, or a record linked to such an arrest that you can open is not yours to decide on, whatever the disposition: 422 court-order.pseudonym. Taking out someone the name index does not match to the order's subject needs the instruction too. retainClosed says whether a retained record is closed. ReIdentify (a mistaken identity: the record stays and the person is taken off it) needs identityBasis, one of GivenFalsely, ClericalError (422 court-order.identity), and on an arrest or a citation a person who is on it (422 court-order.person); an instruction for someone the index does not match to the subject, and involvementIds on an incident, as for Obliterate. substituteNameId is who takes the person's place, left out when nobody knows: a standing name record of another person that this order does not remove (422 court-order.substitute; a name record added to the order later holds the scope instead). protectionOrderNamedWrongPerson, on an arrest, says that a protection order that arose from it named the wrong person too. Then decide the details learned from the record (GET /court-orders/{id}/scope/{lineId}/rows). A record set aside before is taken out of the set-asides. Read the order for its new version.",
         "parameters": [
           {
             "in": "path",
@@ -70739,7 +71264,7 @@
     },
     "/api/v1/court-orders/{id}/set-aside": {
       "post": {
-        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or, unless the order seals, a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, or a field contact that keeps something from you, is not yours to decide on: 422 court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
+        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or, unless the order seals, a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. An incident or a case (for mistaken identity an arrest too) with a victim whose name a pseudonym keeps from you, an arrest that lists somebody whose name is kept from you, a field contact that keeps something from you, or a record linked to such an arrest that you can open is not yours to decide on: 422 court-order.pseudonym, whether or not the search proposes it. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
         "parameters": [
           {
             "in": "path",
@@ -74851,6 +75376,118 @@
         ]
       }
     },
+    "/api/v1/incidents/records-check": {
+      "get": {
+        "description": "Needs incident.records-check. list is ToCheck (the default; oldest approval first) or WithOfficer. Only reports you can see and your incident.records-check reaches; unitId, officerUserId and approvedDaysAgo narrow both counts. A report you wrote, submitted or approved is listed with cannotCheckReason. A report somebody is changing right now is not to check until they finish. 404 while the agency's check is off.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "List",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "UnitId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "OfficerUserId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ApprovedDaysAgo",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordsCheckListDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        },
+        "summary": "Approved reports for Records to check, or those sent back that are with the officer",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/records-check/sent-back": {
+      "get": {
+        "description": "Reports you made, are the reporting officer of, or submitted the approved version of, and may change, that Records sent back and nobody has changed or answered since.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordsCheckListDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your reports Records sent back for a correction, with the note",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
     "/api/v1/incidents/reopen-requests/awaiting": {
       "get": {
         "description": "Needs incident.reopen. Leaves out your own requests.",
@@ -77595,6 +78232,173 @@
           }
         },
         "summary": "What the incident still needs before it can be opened or closed, under the agency's required-fields setting",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/records-check": {
+      "get": {
+        "description": "state is NotCovered, Due, WithOfficer or Checked. basisUtc is the time of the report's latest change: send it back unchanged with a check or a send-back, and the id of last as latestStepId with every step. Notes are given to holders of incident.records-check and to the report's officers; others see noteHidden.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentRecordsCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Where the report stands in Records' check, what is new since the last check, and what you may do",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/records-check/answer": {
+      "post": {
+        "description": "By the report's reporting officer, its creator or whoever submitted its approved version, who needs incident.write. latestStepId is the send-back it answers: refused (422 records-review.changed) when Records sent the report back again since. The report returns to Records' list.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordsCheckAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentRecordsCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Answer Records on a report sent back: NothingToChange or Fixed, with a few words",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/records-check/check": {
+      "post": {
+        "description": "Needs incident.records-check. Refused (422) for the report's writers, the submitter of its approved version and its approver unless the agency allows self-approval (records-review.own-report), when something changed after basisUtc or somebody took a step after latestStepId (records-review.changed), while somebody is changing the report (records-review.being-changed), and when it is already checked (records-review.checked). Checking a report that is with the officer takes the request back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordsCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentRecordsCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that Records checked the report as it stands",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/records-check/send-back": {
+      "post": {
+        "description": "Needs incident.records-check. The note is required. The same refusals as a check, and records-review.with-officer when it is already with the officer.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordsSendBackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentRecordsCheckDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Send the report back to its officer for a correction, with a note; the report stays approved",
         "tags": [
           "Incidents"
         ]

@@ -4,6 +4,7 @@ import {
   menuGroups,
   navigation,
   onScreen,
+  switchedOnOf,
   visibleNavigation,
   type NavEntry,
 } from './navigation';
@@ -44,6 +45,21 @@ describe('visibleNavigation', () => {
         ['Help', '/help'],
       ]);
     }
+  });
+
+  it('shows “Reports to check” only while the agency has Records check approved reports, to who may check and read incidents (post-MVP item 14)', () => {
+    const clerk = ['incident.read', 'incident.records-check'];
+    const shown = (perms: string[], on: boolean) =>
+      visibleNavigation(perms, false, switchedOnOf(on ? { recordsReviewOn: true } : undefined))
+        .flatMap((s) => s.entries)
+        .some((e) => e.to === '/incidents/records-check');
+    expect(shown(clerk, true)).toBe(true);
+    // Off means off, and until the settings are read nothing says it is on.
+    expect(shown(clerk, false)).toBe(false);
+    expect(labels(clerk)).not.toContain('Reports to check');
+    expect(shown(['incident.records-check'], true)).toBe(false);
+    expect(shown(['incident.read'], true)).toBe(false);
+    expect(switchedOnOf({ recordsReviewOn: false })).toEqual([]);
   });
 
   it('shows an entry for any of its permissions and drops empty sections', () => {
@@ -173,6 +189,7 @@ describe('menuGroups', () => {
             'Records',
             [
               'Records requests',
+              'Reports to check',
               'NIBRS work queue',
               'NIBRS submissions',
               'Possible duplicate names',

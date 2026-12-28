@@ -8,6 +8,7 @@ using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -143,6 +144,12 @@ public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 /// The law withholds something that the preparer cannot open, so no element is of it: the copy prints
 /// <paramref name="ProtectedLine"/> all the same, and <paramref name="Warnings"/> says so.
 /// </param>
+/// <param name="RecordsCheckState">
+/// For a report Records has not checked as it stands, while the agency has Records check approved reports (post-MVP item
+/// 14): <c>Due</c> ("Not yet checked by Records") or <c>WithOfficer</c> (sent back for a correction). Null otherwise. It is
+/// for the page that prepares the copy only: nothing waits for the check, and the copy itself never carries it.
+/// </param>
+/// <param name="RecordsSentBackAtUtc">When Records sent the report back, for one that is with the officer.</param>
 public sealed record ReleaseCopyDto(
     Guid Id,
     Guid RequestId,
@@ -170,7 +177,9 @@ public sealed record ReleaseCopyDto(
     bool HasRulingStep = false,
     int? AttachmentCount = null,
     string? RefusalText = null,
-    bool WithholdsUnseen = false) : IAuditSubjects
+    bool WithholdsUnseen = false,
+    string? RecordsCheckState = null,
+    DateTime? RecordsSentBackAtUtc = null) : IAuditSubjects
 {
     /// <summary>The workbench shows the incident's content: the audit names it beside the copy.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, IncidentId)];
@@ -497,7 +506,8 @@ public sealed class DiscardReleaseCopyHandler(IApplicationDbContext db, ITenantP
 }
 
 public sealed class GetReleaseCopyHandler(
-    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users, IncidentReleaseBuilder builder)
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users, IncidentReleaseBuilder builder,
+    TimeProvider? clock = null)
     : IRequestHandler<GetReleaseCopyQuery, ReleaseCopyDto?>
 {
     private static readonly string[] SectionOrder =
@@ -590,6 +600,13 @@ public sealed class GetReleaseCopyHandler(
         // Names only, never the e-mail address a user with no name set would fall back to.
         var preparers = await users.GetNamesInJurisdictionAsync(copy.Preparers.Select(p => p.UserId), tenant.GetJurisdictionId(), cancellationToken);
 
+        // Records' check after approval (post-MVP item 14): a plain mark for the preparer, never part of the copy, and
+        // only while the copy is a draft: an issued or discarded copy tells nothing of where the report stands now.
+        var recordsCheck = copy.Status == ReleaseCopies.Draft
+            ? (await RecordsCheckMarks.ForAsync(db, agencyId, [copy.RecordId], clock ?? TimeProvider.System, cancellationToken))
+                .GetValueOrDefault(copy.RecordId)
+            : default;
+
         return new ReleaseCopyDto(
             copy.Id, copy.RequestId, ReleaseRequests.FormatNumber(number.Year, number.Number), copy.Sequence, copy.Kind, copy.Status,
             build.IncidentId, build.RecordNumber, build.IncidentNumber, build.Refusal, sections, confirmations,
@@ -604,7 +621,9 @@ public sealed class GetReleaseCopyHandler(
             state.HasPublicInformationAct,
             attachmentCount,
             build.Refusal is { } refusal ? ReleaseRefusals.Message(refusal) : null,
-            build.WithholdsUnseen);
+            build.WithholdsUnseen,
+            recordsCheck?.State,
+            recordsCheck?.SentBackAtUtc);
     }
 
 }
