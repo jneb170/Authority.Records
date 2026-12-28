@@ -53,6 +53,21 @@ export function focusIfLost(target: () => HTMLElement | null | undefined, frames
   look(frames);
 }
 
+/**
+ * Moves the focus to `target` once the control that had it has gone from the page, or the dialog that control opened has
+ * closed. Where the person has put the focus on something else, it stays there, and is no longer watched: a menu they
+ * open and close a moment later loses the focus for a frame too.
+ */
+export function focusIfLostByNow(target: () => HTMLElement | null | undefined, frames = 60) {
+  const look = (left: number) =>
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body) focusWhenPresent(target);
+      else if (left > 1 && active.closest('[role="dialog"], [role="alertdialog"]')) look(left - 1);
+    });
+  afterDialog(() => look(frames));
+}
+
 /** Whether somebody is typing or choosing: the focus is in a field, an open list or a dialog, and must not be taken from it. */
 export const isTyping = () =>
   Boolean(

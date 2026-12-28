@@ -5,6 +5,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import type { RecentRecord } from '../features/recent/api';
 import { recentForm, recentRecord } from '../test/recentFields';
 
 const noted = vi.fn();
@@ -32,7 +33,8 @@ function show({
   start = null,
   takesRecent = true,
   canRead = true,
-}: { start?: string | null; takesRecent?: boolean; canRead?: boolean } = {}) {
+  startWith,
+}: { start?: string | null; takesRecent?: boolean; canRead?: boolean; startWith?: RecentRecord } = {}) {
   const recent = recentForm();
   function Form() {
     const [value, setValue] = useState(start);
@@ -49,6 +51,7 @@ function show({
         canReadPicklists
         agencyState="TX"
         takesRecent={takesRecent}
+        startWith={startWith}
       />
     );
   }
@@ -76,6 +79,15 @@ describe('a place from the Recent panel', () => {
     expect(await screen.findByText('12 Elm St')).toBeInTheDocument();
     expect(values).toEqual(['main', 'home']);
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('given to the closed part the field stands in, is put as the field opens, with its Undo', async () => {
+    show({ start: 'home', startWith: main });
+    expect(await screen.findByText('100 Main St')).toBeInTheDocument();
+    expect(noted).toHaveBeenCalledExactlyOnceWith('Location', 'main', 'Used');
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('12 Elm St')).toBeInTheDocument();
+    expect(values).toEqual(['main', 'home']);
   });
 
   it('is offered no Undo once another was chosen, which is noted too', async () => {

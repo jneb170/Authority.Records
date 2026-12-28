@@ -131,13 +131,13 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
     await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(menu).toHaveCount(0);
-    const heading = page.locator('h2:focus');
+    const heading = page.locator(':is(h2, h3):focus');
     await expect(heading).toContainText(label);
     expect((await focused(page)).covered, label).toBe('');
   }
   // Going to a part that was folded into "Not on this report" (roadmap 4.13) opened it in its place, so the menu now
-  // lists every section where it stands. The last ones, the Record card and the evidence holds under it, are the side
-  // column, which stands beside the first section at this width; the rest run down the page.
+  // lists every section where it stands. The last ones, from "When and where" on, are the side column, which stands beside
+  // the first section at this width; the rest run down the page.
   await button.focus();
   await page.keyboard.press('Enter');
   const now = await menu.getByRole('menuitem').allTextContents();
@@ -145,21 +145,21 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
   await expect(menu).toHaveCount(0);
   expect(now).not.toContain('Not on this report');
   expect(now.toSorted()).toEqual(labels.filter((l) => l !== 'Not on this report').toSorted());
-  const beside = now.filter((l) => l === 'Record' || l === 'Evidence holds');
-  expect(beside[0]).toBe('Record');
-  expect(now.slice(-beside.length)).toEqual(beside);
+  const side = now.indexOf('When and where');
+  expect(now.slice(side)).toEqual(['When and where', 'Record', 'Report numbers', 'Officers', 'Evidence holds']);
   const tops: number[] = [];
   for (const label of now)
     tops.push(
       await page
         .getByRole('main')
-        .getByRole('heading', { level: 2, name: new RegExp(`^${label}`) })
+        .locator('h2, h3')
+        .filter({ hasText: new RegExp(`^${label}`) })
         .first()
         .evaluate((h) => h.getBoundingClientRect().top + window.scrollY),
     );
-  const runDown = tops.slice(0, -beside.length);
+  const runDown = tops.slice(0, side);
   expect(runDown).toEqual([...runDown].sort((a, b) => a - b));
-  expect(tops.slice(-beside.length)).toEqual([...tops.slice(-beside.length)].sort((a, b) => a - b));
+  expect(tops.slice(side)).toEqual([...tops.slice(side)].sort((a, b) => a - b));
 
   await page.keyboard.press('Control+K');
   await palette.fill('locations');

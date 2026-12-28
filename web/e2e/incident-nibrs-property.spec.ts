@@ -90,6 +90,9 @@ test('the derived None of an attempted burglary, answered None, then gone once i
   const nibrs = page.getByRole('region', { name: 'NIBRS', exact: true });
   const offense = nibrs.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /^220 Burglary/ }) });
   const property = nibrs.getByRole('region', { name: 'Property (Segment 3)' });
+  // One line while it is edited too (roadmap 4.13, D6): opened once the check has answered and the lock is held.
+  await expect(page.getByText('You are editing')).toBeVisible();
+  await expect(nibrs.getByText(/^\d+ to fix$/)).toBeVisible();
   await openRow(nibrs);
   await expect(offense.getByText('None (derived: every offense that uses property was attempted)')).toBeVisible();
   await expect(property.getByRole('heading', { name: '1 = None' })).toBeVisible();

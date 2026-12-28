@@ -62,7 +62,7 @@ import {
   afterDialog,
   editingBarButton,
   focusAfterDialog,
-  focusIfLost,
+  focusIfLostByNow,
   focusWhenPresent,
   isTyping,
 } from '../../components/focusAfterDialog';
@@ -525,7 +525,7 @@ function IncidentEditor({
     if (part) afterDialog(() => addOnceEditing(part));
     // Nothing on the page moves, so nor does the focus, unless it was on the Modify button, which is gone (or on the
     // dialog that button opened).
-    else if (pressed) afterDialog(() => focusIfLost(editingBarButton));
+    else if (pressed) focusIfLostByNow(editingBarButton);
   }, [editing]);
   const amend = async (reason: string) => {
     let refusal: unknown;
@@ -1324,7 +1324,14 @@ function IncidentEditor({
               headingId="sec-when"
               title="When and where"
               className={styles.card}
-              part={formParts.of('when')}
+              part={{
+                ...formParts.of('when'),
+                open: () => {
+                  // Opened by hand, it has nothing of a place given earlier.
+                  setPlaceGiven(undefined);
+                  formParts.open('when');
+                },
+              }}
               anchors={whenAnchors}
               onSubmit={submitForm}
               text={

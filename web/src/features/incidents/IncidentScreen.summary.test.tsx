@@ -114,6 +114,7 @@ vi.mock('./PeopleSection', () => part('PeopleSection'));
 vi.mock('../property/IncidentPropertySection', () => part('IncidentPropertySection'));
 vi.mock('../vehicles/IncidentVehiclesSection', () => part('IncidentVehiclesSection'));
 vi.mock('../../components/AttachmentsSection', () => part('AttachmentsSection'));
+vi.mock('../../components/LocationPicker', () => part('LocationPicker'));
 vi.mock('./review/ReviewSlot', () => ({
   ReviewSlot: ({ onUse }: { onUse?: () => void }) => (
     <section aria-label="The review">
@@ -137,7 +138,6 @@ for (const [path, name] of [
   ['../evidence/HoldsPanel', 'ReportHolds'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../calls/DispatchCard', 'DispatchCard'],
-  ['../../components/LocationPicker', 'LocationPicker'],
 ] as const) {
   vi.doMock(path, async (original) => ({ ...(await original<object>()), [name]: () => null }));
 }
@@ -360,6 +360,21 @@ describe('the parts that are not on the report', () => {
     // The next part opened by hand has nothing of the record.
     await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle' }));
     expect(await screen.findByRole('button', { name: 'IncidentVehiclesSection, adding' })).toBeInTheDocument();
+  });
+
+  it('take a place on the closed "When and where", which opens with it, and by hand opens without it (roadmap 4.13, D6)', async () => {
+    state.incident = incident({ locationId: 'loc-1' });
+    const { again } = await mount();
+    expect(recent.offers('place')).toEqual([]);
+    state.mode = 'editing';
+    again();
+    await waitFor(() => expect(recent.offers('place')).toEqual(['Location']));
+    expect(screen.queryByRole('button', { name: /^LocationPicker/ })).toBeNull();
+    recent.use(recentRecord('Location', 'loc-9', '100 Main St'), 'Location');
+    expect(await screen.findByRole('button', { name: 'LocationPicker 100 Main St' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close When and where' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change When and where' }));
+    expect(screen.getByRole('button', { name: 'LocationPicker' })).toBeInTheDocument();
   });
 
   it('take none from the Recent panel from a user who may not add them', async () => {
