@@ -6,6 +6,8 @@ import {
   agencySetting,
   antiforgery,
   createReadyDraft,
+  followMenu,
+  openWholeMenu,
   restoreAgencySetting,
   reviewStep,
   setAgencySetting,
@@ -43,7 +45,7 @@ test('Records sends an approved report back, its officer answers, and Records ch
     // The clerk finds it from the menu, and sends it back with what to correct.
     const clerkErrors = watchForErrors(clerk);
     await signInAsVisitor(clerk, 'Records clerk');
-    await clerk.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Reports to check' }).click();
+    await followMenu(clerk, 'Reports to check');
     await expect(clerk.getByRole('heading', { level: 1, name: 'Reports for Records to check' })).toBeVisible();
     const row = clerk.getByRole('row').filter({ hasText: number });
     await expect(row).toContainText('New');
@@ -132,7 +134,7 @@ test('Records sends an approved report back, its officer answers, and Records ch
   if (before.effectiveValue === 'Off') {
     const later = await asSomebodyElse();
     await signInAsVisitor(later, 'Records clerk');
-    const menu = later.getByRole('navigation', { name: 'Primary' });
+    const menu = await openWholeMenu(later);
     await expect(menu.getByRole('link', { name: 'Incidents', exact: true })).toBeVisible();
     await expect(menu.getByRole('link', { name: 'Reports to check' })).toHaveCount(0);
     await later.context().close();

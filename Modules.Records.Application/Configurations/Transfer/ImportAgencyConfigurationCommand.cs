@@ -139,11 +139,12 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (refused.Count > 0)
             throw new ValidationException(refused);
 
-        // Roles first, then settings, picklists, the charge search and the entry types, in one save: every change, or none.
+        // Roles first, then settings, picklists, the letter wording, the charge search and the entry types, in one save: every change, or none.
         await ApplyRolesAsync(plan.Roles, opened, target, jurisdictionId, agencyId, cancellationToken);
         using var waits = await SettingWaits.SerializeAsync(cancellationToken);
         await ApplySettingsAsync(rows, opened.Scope, target, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
+        await ApplyLettersAsync(plan, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyChargeSearchAsync(plan.ChargeSearch, jurisdictionId, agencyId, cancellationToken);
         await target.EntryTypes.ApplyAsync(_dbContext, plan.EntryTypes, jurisdictionId, agencyId, Changed, cancellationToken);
         try
@@ -280,6 +281,30 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             c => new Roles.RolePermissionChange(
                 Roles.RoleGrants.Held(c.Role, existing.FirstOrDefault(r => r.RoleName == c.Role)).Keys.ToHashSet(StringComparer.Ordinal),
                 c.Permissions.Select(AgencyRole.PermissionOf).Concat(RolePermissions.LockedFor(c.Role)).ToHashSet(StringComparer.Ordinal)));
+
+    /// <summary>
+    /// The wording of the letters to records requesters (roadmap 3.4). Setting a kind's text takes the attorney's review mark
+    /// off it, as it does on the wording page; a kind the plan left unchanged is not touched.
+    /// </summary>
+    private async Task ApplyLettersAsync(ConfigurationPlan plan, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+    {
+        if (plan.Letters.Count == 0)
+            return;
+        var now = DateTime.UtcNow;
+        var rows = await _dbContext.ReleaseLetterWordings.Where(w => w.AgencyId == agencyId).ToListAsync(cancellationToken);
+        foreach (var change in plan.Letters)
+        {
+            var row = rows.FirstOrDefault(w => w.Kind == change.Kind);
+            if (row is null)
+            {
+                if (change.Opening is null && change.Closing is null)
+                    continue;
+                row = ReleaseLetterWording.For(jurisdictionId, agencyId, change.Kind, userId, now);
+                _dbContext.ReleaseLetterWordings.Add(row);
+            }
+            row.SetText(change.Opening, change.Closing, userId, now);
+        }
+    }
 
     /// <summary>
     /// The agency's shorthand and the charges it moved up, as the plan says (post-MVP item 11): lines set or removed by their

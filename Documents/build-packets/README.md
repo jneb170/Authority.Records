@@ -523,7 +523,6 @@ Opus work, after them.
 |---|---|---|---|---|---|
 | [post-mvp-12-pr2](post-mvp-12-pr2.md) | the probable cause affidavit, signed on paper | M | Fable `high` | if over L | 12 PR 1 |
 | [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | 12 PR 2 |
-| [post-mvp-17-pr1](post-mvp-17-pr1.md) | open records letters | M to L | Fable `high` |  | nothing unmerged |
 | [post-mvp-17-pr2](post-mvp-17-pr2.md) | fees: estimate, deposit, payments | M to L | Fable `high` |  | 17 PR 1 |
 
 **What the two lanes share, with each other and with 4.13.** Every one has a records migration: whichever merges second

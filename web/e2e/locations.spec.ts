@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 async function openLocations(page: Page) {
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Locations' }).click();
+  await followMenu(page, 'Locations');
   await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeVisible();
 }
 
@@ -455,7 +455,7 @@ test('the review queue says why a location is there, and a verified one leaves i
     streetNumber: null,
     streetAddress: `Heron ${Date.now() % 1000000} & K Ave`,
   });
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Location review' }).click();
+  await followMenu(page, 'Location review');
   await expect(page.getByRole('heading', { level: 1, name: 'Location review' })).toBeVisible();
   await page.getByRole('tab', { name: 'Address or point' }).click();
   await expect(page).toHaveURL(/show=address/);

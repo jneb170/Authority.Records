@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { ReleaseCopyElement } from './api';
 import { isDecided } from './copyText';
-import { copyStatusLabel, flagLabel } from './labels';
+import { copyStatusLabel, flagLabel, letterStatusLabel } from './labels';
 import styles from './release.module.css';
 
 /** A request's deadline flag (D9): Overdue or Due soon; nothing otherwise. */
@@ -37,6 +37,24 @@ export function RequestStatusBadge({ status, label }: { status: string; label: s
 export function CopyStatusBadge({ status }: { status: string }) {
   const kind = status === 'Issued' ? styles.pseudonym : status === 'Draft' ? styles.attention : styles.withheld;
   return <span className={`${styles.badge} ${kind}`}>{copyStatusLabel(status)}</span>;
+}
+
+/** A letter's status. Final and not sent stands out: nothing says it left the agency. */
+export function LetterStatusBadge({ status }: { status: string }) {
+  const kind =
+    status === 'Sent'
+      ? styles.pseudonym
+      : status === 'Final'
+        ? styles.danger
+        : status === 'Draft'
+          ? styles.attention
+          : styles.withheld;
+  return (
+    <span className={`${styles.badge} ${kind}`}>
+      {status === 'Final' && <AlertTriangle aria-hidden="true" />}
+      {letterStatusLabel(status)}
+    </span>
+  );
 }
 
 /**

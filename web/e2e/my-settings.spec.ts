@@ -6,6 +6,8 @@ import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 const display = (page: Page) => page.getByRole('group', { name: 'Display' });
+/** The theme and density are the menu's last fold, and start folded. */
+const openDisplay = (page: Page) => page.getByRole('button', { name: 'Display', exact: true }).click();
 const root = (page: Page) => page.locator('html');
 
 async function choose(page: Page, field: 'Theme' | 'Density', option: string) {
@@ -29,6 +31,7 @@ test('a theme and density follow the user to a new device, where a choice comes 
   const noErrors = watchForErrors(page);
   await page.emulateMedia({ colorScheme: 'light' });
   await signInAsVisitor(page);
+  await openDisplay(page);
   const mine = (await (await page.request.get('/api/v1/me/settings')).json()) as { canSave: boolean };
 
   const saved = () => page.waitForResponse((r) => r.url().endsWith('/me/settings') && r.request().method() === 'PUT');
@@ -85,6 +88,7 @@ test('My settings sets the default without touching this device, and brings the 
   await page.emulateMedia({ colorScheme: 'light' });
   await signInAsVisitor(page);
   test.skip(!(await keepsSettings(page)), 'The shared demo account keeps no settings.');
+  await openDisplay(page);
   await choose(page, 'Theme', 'Light');
 
   await page.getByRole('link', { name: 'My settings' }).click();

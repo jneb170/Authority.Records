@@ -121,6 +121,8 @@ public sealed class OpensRecordCoverageTests
         ["ExportNameListCommand"] = "the name index, a shared index (D29); no incident, arrest, citation or case",
         ["ExportLocationListCommand"] = "the location index, a shared index (D29)",
         ["ExportAgencyConfigurationQuery"] = "the agency's settings, no record",
+        ["FinalizeReleaseLetterCommand"] = "a letter to a requester (3.4): the required statements and what the clerk typed, never "
+            + "a word filled in from a record; its row names the request",
         ["PrintCourtOrderReturnPackageCommand"] = "it opens every record on the order, and its own row may not name one (1.20, D21, "
             + "D25): its handler writes the row of each restricted record, without the order (CourtOrderReturnPackageTests)",
     };

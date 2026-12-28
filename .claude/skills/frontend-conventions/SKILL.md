@@ -20,8 +20,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 3. Add the area's routes on one line in `web/src/router.tsx` (`...incidentRoutes`), hung from `signedInRoute`
    (`web/src/routes/base.tsx`), which checks the session and wraps the screen in the layout.
 4. Change the area's navigation entry in `web/src/layout/navigation.tsx` from `href` (the Blazor page) to `to`
-   (the React route), with the `anyOf` permissions its requests need, in the group it is like (Daily work, Indexes,
-   Investigations, Records, Reports, Administration's three parts), then run `npm run menu` in `web/`: the pages the host
+   (the React route), with the `anyOf` permissions its requests need, in the group it is like (Patrol, Indexes,
+   Investigations, Records, Reports, Administration's three parts) and, where a standard role comes to the menu for it, in that
+   role's short list in `layout/dailyWork.ts` (the rest starts folded), then run `npm run menu` in `web/`: the pages the host
    still serves draw the same menu from the generated `Modules.Records.UI/Shared/menu.json`, and a test fails when it is
    behind (a change to `tokens.css` needs it too). That line and the one in `router.tsx` are the only shared lines
    between tracks.

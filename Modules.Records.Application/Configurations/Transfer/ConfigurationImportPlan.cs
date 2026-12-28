@@ -214,6 +214,10 @@ internal static partial class ConfigurationImportPlan
             }
         }
 
+        var letterChanges = new List<LetterWordingChange>();
+        if (chosen.Contains(ConfigurationSections.Letters))
+            rows.AddRange(PlanLetters(document.Letters ?? [], configuration, state, letterChanges));
+
         // The shorthand and the charges moved up, by the rules of the state the agency will be in.
         ChargeSearchChanges? chargeSearch = null;
         if (chosen.Contains(ConfigurationSections.ChargeSearch) && document.ChargeSearch is { } fileChargeSearch)
@@ -264,6 +268,7 @@ internal static partial class ConfigurationImportPlan
             picklistChanges.Items,
             picklistChanges.Required,
             entryTypeChanges,
+            letterChanges,
             chargeSearch);
     }
 

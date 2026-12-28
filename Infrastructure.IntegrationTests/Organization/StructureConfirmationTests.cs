@@ -550,12 +550,12 @@ public sealed class StructureConfirmationTests : OrganizationHarness
         // never said so.
         await LimitAsync(ModuleCatalog.Arrests, [_patrol]);
         var stale = await Assert.ThrowsAsync<DomainException>(
-            () => Send(new ImportAgencyConfigurationCommand(document, ConfigurationSections.All, preview.BaseFingerprint)));
+            () => Send(new ImportAgencyConfigurationCommand(document, document.Sections, preview.BaseFingerprint)));
         Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
         Assert.Equal(OrganizationScopes.Units, await ScopeAsync());
         await LimitAsync(ModuleCatalog.Arrests, null, confirm: true);
 
-        await Send(new ImportAgencyConfigurationCommand(document, ConfigurationSections.All, preview.BaseFingerprint));
+        await Send(new ImportAgencyConfigurationCommand(document, document.Sections, preview.BaseFingerprint));
         Assert.Equal(OrganizationScopes.AgencyWide, await ScopeAsync());
         await using var db = CreateDb();
         Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "Configuration").Select(a => a.Message).ToListAsync(),
@@ -576,7 +576,7 @@ public sealed class StructureConfirmationTests : OrganizationHarness
         Assert.Equal(ImportRowKind.ResetToDefault, row.Kind);
         Assert.Contains("Importing it confirms restricted access", row.Reason);
 
-        await Send(new ImportAgencyConfigurationCommand(document, ConfigurationSections.All, preview.BaseFingerprint));
+        await Send(new ImportAgencyConfigurationCommand(document, document.Sections, preview.BaseFingerprint));
         Assert.Equal(OrganizationScopes.AgencyWide, await ScopeAsync());
         await using var db = CreateDb();
         Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "Configuration").Select(a => a.Message).ToListAsync(),

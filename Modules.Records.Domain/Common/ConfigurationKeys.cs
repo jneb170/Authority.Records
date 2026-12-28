@@ -1013,6 +1013,15 @@ public static class ConfigurationKeys
     public const string ReleaseRedactionNotice = "ReleaseRedactionNotice";
 
     /// <summary>
+    /// The title printed under the name of whoever signs a letter to a requester (roadmap 3.4). Its default is the state's
+    /// name for the office where its public records law is on file (Texas: the officer for public information).
+    /// </summary>
+    public const string ReleaseOfficerTitle = "ReleaseOfficerTitle";
+
+    /// <summary>The agency's address and contact line, printed under its heading on a letter to a requester (roadmap 3.4).</summary>
+    public const string ReleaseLetterAddressLine = "ReleaseLetterAddressLine";
+
+    /// <summary>
     /// The agency's notice printed on an internal print whose victim pseudonyms replaced the victims' names (roadmap 1.19
     /// PR 6, D26). Its default names the state's pseudonym law where one is on file
     /// (<see cref="StateProfile.VictimPseudonymLawName"/>). Up to <see cref="MaxPseudonymPrintNoticeLength"/> characters;
