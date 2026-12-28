@@ -10,7 +10,11 @@ namespace Modules.Records.Application.Common.Numbering;
 /// </summary>
 internal static class AgencySequences
 {
-    private const int MaxRetries = 5;
+    /// <summary>A try is lost only to another's save, so this many takers at once each get a number.</summary>
+    private const int MaxAttempts = 20;
+
+    /// <summary>The longest wait before another try, in milliseconds. All the waits together stay under a second.</summary>
+    private const int LongestWaitMs = 50;
 
     /// <summary>
     /// Takes the next number, in a save of its own: something that is then not saved leaves a gap, never a number used twice. Call it before making
@@ -25,7 +29,7 @@ internal static class AgencySequences
         CancellationToken cancellationToken)
     {
         AgencySequenceCounter? counter = null;
-        for (var attempt = 0; attempt < MaxRetries; attempt++)
+        for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
             var isNew = false;
             counter ??= await db.AgencySequenceCounters.FirstOrDefaultAsync(c =>
@@ -54,15 +58,24 @@ internal static class AgencySequences
             }
             catch (DbUpdateConcurrencyException ex) when (!isNew)
             {
+                // The wait is before the read, never between the read and the save, where another's save would cost this try too.
+                await WaitAsync(attempt, cancellationToken);
                 await ex.Entries.Single().ReloadAsync(cancellationToken);
             }
             catch (DbUpdateException) when (isNew)
             {
                 db.Detach(counter);
                 counter = null;
+                await WaitAsync(attempt, cancellationToken);
             }
         }
 
         throw new InvalidOperationException("Could not number this after several attempts. Please try again.");
     }
+
+    /// <summary>A short random wait, longer after each lost try, so takers that collided don't all read and save together again.</summary>
+    private static Task WaitAsync(int attempt, CancellationToken cancellationToken) =>
+        attempt < MaxAttempts - 1
+            ? Task.Delay(Random.Shared.Next(Math.Min(5 * (attempt + 1), LongestWaitMs) + 1), cancellationToken)
+            : Task.CompletedTask;
 }
