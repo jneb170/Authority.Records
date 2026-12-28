@@ -363,7 +363,7 @@ describe('the parts that are not on the report', () => {
   });
 
   it('take a place on the closed "When and where", which opens with it, and by hand opens without it (roadmap 4.13, D6)', async () => {
-    state.incident = incident({ locationId: 'loc-1' });
+    state.answers.incident = incident({ locationId: 'loc-1' });
     const { again } = await mount();
     expect(recent.offers('place')).toEqual([]);
     state.mode = 'editing';
