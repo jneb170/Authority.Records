@@ -64,7 +64,7 @@ export const placesOfJob: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * And what somebody writes or decides, only where none of their roles is a standard one: many standard roles may write for coverage
+ * And what somebody writes or decides, only where none of their roles has places above: many standard roles may write for coverage
  * what is not their daily work, and the permissions are the person's, not each role's.
  */
 export const placesOfWriting: Readonly<Record<string, readonly string[]>> = {
@@ -85,10 +85,12 @@ export function dailyPlaces(roles: readonly string[], permissions: readonly stri
   const held = (places: Readonly<Record<string, readonly string[]>>) =>
     Object.entries(places).flatMap(([permission, to]) => (permissions.includes(permission) ? to : []));
   const made = roles.filter((role) => !standard.includes(role)).length > 0;
+  const theirs = standard.flatMap((role) => placesOfRole[role] ?? []);
   return [
     ...new Set([
-      ...standard.flatMap((role) => placesOfRole[role] ?? []),
-      ...(made && standard.length === 0 ? held(placesOfWriting) : []),
+      ...theirs,
+      // Custodian of records is a standard role with no places: beside it, the agency's own role is still their daily work.
+      ...(made && theirs.length === 0 ? held(placesOfWriting) : []),
       ...(made ? held(placesOfJob) : []),
     ]),
   ];

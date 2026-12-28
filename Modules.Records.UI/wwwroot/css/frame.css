@@ -469,7 +469,7 @@
     }
 
     .sidebar {
-        /* A finger's row, whatever density was chosen. */
+        /* A control's height, under Standard too (Compact is smaller). */
         --menu-row: var(--touch-target);
         position: fixed;
         inset: 0 auto 0 0;

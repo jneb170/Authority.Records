@@ -290,13 +290,13 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   person sees only what their role can open.
 - A role the agency made is not in the table: its work is read from what it may do (writing reports, holding evidence,
   submitting to the state, reviewing what comes in). Beside a standard role only the kinds of work that make a job count,
-  not writing or reviewing. Somebody
-  whose roles name no place (one that only reads, a Super user) finds the first of the groups open instead.
+  not writing or reviewing. Somebody whose roles name no place (one that only reads, a Super user) finds the first of
+  the groups open instead.
 - What a person folds or opens is kept for them on the device (`layout/menuFolds.ts`), in `localStorage` as the theme is.
   A folded group still shows the entry of the page that is open, and beside its heading how much waits in the entries it
   hides (Incoming review, Interfaces).
-- A row of the menu is `--menu-row`: 36 px with a mouse or where Standard was chosen, and the touch target on a touch
-  screen with no density chosen, under Touch and in the drawer. A patrol officer's whole menu is about 725 px high; every
+- A row of the menu is `--menu-row`: 36 px with a mouse or where Standard was chosen, 32 px under Compact, and the
+  touch target on a touch screen with no density chosen, under Touch and in the drawer. A patrol officer's whole menu is about 725 px high; every
   role's Daily work is on a laptop's first screen, and what a longer menu leaves below the edge is its last headings.
 - The host draws the same menu and header around the pages it still serves (`NavMenu.razor`, `MainLayout.razor`), so
   opening one does not look like leaving the app: the entries come from `Modules.Records.UI/Shared/menu.json` and the

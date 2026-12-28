@@ -196,7 +196,10 @@ export const clerkGuide: Guide = {
         'To add contact details and places’ descriptions, if your role may see them, choose **Modify**, **Show confidential details**, **Edit confidential details**, then **Save confidential details**.',
         'When it is served, choose **Record service**. For later changes use **Record a modification**, **Change the expiry** or **Record a termination**.',
       ],
-      notes: ['Each time confidential details are shown is recorded in the access audit.'],
+      notes: [
+        'Each time confidential details are shown is recorded in the access audit.',
+        'You see only the buttons your role may use.',
+      ],
     },
     {
       id: 'log-a-records-request',
@@ -231,6 +234,7 @@ export const clerkGuide: Guide = {
         'When the request is finished, choose **Close**, give the **Disposition** and **What was released**, then **Close the request**.',
       ],
       notes: [
+        'You see only the buttons your role may use.',
         'Unless your agency’s setting allows it, nobody who decided an item can issue the copy. A second person who changes a decision can no longer issue it.',
         'Some items are withheld by law and cannot be added.',
       ],

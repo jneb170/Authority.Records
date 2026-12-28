@@ -10,6 +10,7 @@ const changesRecords = [
   Permissions.incidentWrite,
   Permissions.arrestWrite,
   Permissions.citationWrite,
+  Permissions.fieldContactWrite,
   Permissions.nameWrite,
   Permissions.locationWrite,
   Permissions.propertyWrite,

@@ -308,6 +308,8 @@ describe('menuGroups', () => {
       'Incoming review',
       'Possible duplicate names',
     ]);
+    // Custodian of records is held beside such a role, and brings no places of its own.
+    expect(menuOf(['CustodianOfRecords', 'custom-1'], clerk)).toEqual(menuOf(['custom-1'], clerk));
     expect(daily(menuOf(['Auditor', 'custom-1'], clerk))).toEqual(['Home', 'Search', 'Evidence']);
     // One that only reads: its first group is open.
     const reader = menuOf(['custom-1'], reads);

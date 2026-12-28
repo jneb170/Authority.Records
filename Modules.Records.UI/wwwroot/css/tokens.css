@@ -41,7 +41,8 @@
   --content-max-width: 80rem;
   --touch-target: 2.75rem;
   /* A row of the menu, closer than a control so that a job's places stand on a laptop's screen. A touch screen gets the
-   * touch target below, unless a density was chosen; the drawer always does (AppFrame.module.css). */
+   * touch target below, unless a density was chosen; the drawer always has --touch-target
+   * (AppFrame.module.css). */
   --menu-row: 2.25rem;
   --control-height: 2.5rem;
   --row-height: 3rem;

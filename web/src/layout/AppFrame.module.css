@@ -235,7 +235,7 @@
 }
 
 .drawer {
-  /* The drawer is a phone's and an upright tablet's menu: a finger's row, whatever density was chosen. */
+  /* The drawer is a phone's and an upright tablet's menu: a control's height, under Standard too (Compact is smaller). */
   --menu-row: var(--touch-target);
   position: fixed;
   inset: 0 auto 0 0;

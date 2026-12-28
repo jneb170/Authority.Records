@@ -24,11 +24,11 @@ public static class HostMenu
     /// </summary>
     public static IReadOnlyList<string> DailyPlaces(IReadOnlyCollection<string> roles, IReadOnlySet<string> held)
     {
-        var standard = Menu.PlacesOfRole.Where(r => roles.Contains(r.Key)).ToList();
+        var standard = Menu.PlacesOfRole.Where(r => roles.Contains(r.Key)).SelectMany(r => r.Value).ToList();
         var hasOneTheAgencyMade = roles.Any(r => !Menu.PlacesOfRole.ContainsKey(r));
         IEnumerable<string> Of(IReadOnlyDictionary<string, IReadOnlyList<string>> places) =>
             places.Where(p => held.Contains(p.Key)).SelectMany(p => p.Value);
-        return [.. standard.SelectMany(r => r.Value)
+        return [.. standard
             .Concat(hasOneTheAgencyMade && standard.Count == 0 ? Of(Menu.PlacesOfWriting) : [])
             .Concat(hasOneTheAgencyMade ? Of(Menu.PlacesOfJob) : [])
             .Distinct(StringComparer.Ordinal)];

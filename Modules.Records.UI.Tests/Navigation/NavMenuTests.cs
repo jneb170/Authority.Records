@@ -98,6 +98,8 @@ public sealed class NavMenuTests : IDisposable
         // Beside a standard role, the work it brings and not what that role may write for coverage.
         Assert.Equal(["/admin/logs", "/app/evidence", "/app/admin/interfaces", "/app/property"],
             HostMenu.DailyPlaces([RoleNames.Auditor, "custom-1"], held));
+        // Custodian of records is a standard role with no places, held beside another: it takes none away.
+        Assert.Equal(HostMenu.DailyPlaces(["custom-1"], held), HostMenu.DailyPlaces([RoleNames.CustodianOfRecords, "custom-1"], held));
         Assert.Empty(HostMenu.DailyPlaces([], held));
     }
 
