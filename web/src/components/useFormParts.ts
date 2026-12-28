@@ -32,7 +32,12 @@ export interface FormParts<K extends string> {
 
 const nothing: ReadonlySet<never> = new Set();
 
-export function useFormParts<K extends string>(facts: Record<K, PartFacts>, editing: boolean): FormParts<K> {
+export function useFormParts<K extends string>(
+  facts: Record<K, PartFacts>,
+  editing: boolean,
+  /** "Open all": every part opens as the edit starts or as it is chosen, but those this user may not change. */
+  all: { on: boolean; except?: readonly K[] } = { on: false },
+): FormParts<K> {
   const keys = Object.keys(facts) as K[];
   const isHeld = (key: K) => facts[key].unsaved || facts[key].hasError;
   // A part stays open once it was shown, whatever opened it: the last error corrected, or a value put back as it was,
@@ -40,11 +45,20 @@ export function useFormParts<K extends string>(facts: Record<K, PartFacts>, edit
   const [opened, setOpened] = useState<ReadonlySet<K>>(nothing);
   /** The parts that have opened by themselves in this edit: closed again, they stay closed. */
   const [offered, setOffered] = useState<ReadonlySet<K>>(nothing);
+  /** "Open all" has opened the parts in this edit: one closed since stays closed. */
+  const [spread, setSpread] = useState(false);
+  const spreads = editing && all.on;
+  if (spreads !== spread) {
+    setSpread(spreads);
+    if (spreads) setOpened((now) => new Set([...now, ...keys.filter((key) => !all.except?.includes(key))]));
+    // Going back: what holds something not saved stays, by the lines below.
+    else if (editing) setOpened(nothing);
+  }
   if (editing) {
     const asking = keys.filter((key) => facts[key].asks && !offered.has(key));
     const opening = keys.filter((key) => !opened.has(key) && (isHeld(key) || asking.includes(key)));
     if (asking.length > 0) setOffered(new Set([...offered, ...asking]));
-    if (opening.length > 0) setOpened(new Set([...opened, ...opening]));
+    if (opening.length > 0) setOpened((now) => new Set([...now, ...opening]));
   } else if (opened.size + offered.size > 0 && !keys.some(isHeld)) {
     // The edit is over with nothing kept from it: the next one starts closed. With values kept (a lapsed lock), the parts
     // that were open are open again when the lock is taken again.

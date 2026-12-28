@@ -11,6 +11,7 @@ import { locationQuery } from '../../api/lookups';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
+import { fieldId } from '../../components/form';
 import { locationLine, locationSub } from '../../components/LocationPicker';
 import { Dd, StandIn } from '../../components/Value';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
@@ -102,9 +103,12 @@ export function WhenText({
   incident,
   zone,
   clock,
+  formId,
   takePlace,
 }: {
   incident: Incident;
+  /** The form whose fields a click on a value here goes to (roadmap 4.13). */
+  formId: string;
   zone: string;
   clock: string;
   /** While the report is edited: a place from the Recent panel goes here too, and opens the part (roadmap 5.1). */
@@ -130,13 +134,14 @@ export function WhenText({
         // The time it happened is always said, also when it is not known yet; the other two only when recorded.
         if (!stored && field !== 'occurredOn') return null;
         return (
-          <div key={field}>
+          // Its time where one is recorded, its date where none is.
+          <div key={field} data-edit={`${fieldId(formId, field)}${stored ? '-time' : ''}`}>
             <dt>{timeLabels[field]}</dt>
             <Dd>{stored ? formatInstant(utcInstant(stored), zone, clock) : 'Not recorded'}</Dd>
           </div>
         );
       })}
-      <LocationText id={incident.locationId} asFact />
+      <LocationText id={incident.locationId} asFact editId={fieldId(formId, 'locationId')} />
     </dl>
   );
   return (
@@ -150,23 +155,25 @@ export function WhenText({
 export function NumbersText({
   incident,
   labels,
+  formId,
 }: {
   incident: Incident;
+  formId: string;
   /** The form's names for the three numbers. */
   labels: { incidentNum: string; cfsNum: string; localNum: string };
 }) {
   const numbers = [
-    [labels.incidentNum, incident.details.incidentNum],
-    [labels.cfsNum, incident.details.cfsNum],
-    [labels.localNum, incident.details.localNum],
+    [labels.incidentNum, incident.details.incidentNum, 'incidentNum'],
+    [labels.cfsNum, incident.details.cfsNum, 'cfsNum'],
+    [labels.localNum, incident.details.localNum, 'localNum'],
   ] as const;
   return (
     <dl className={styles.facts}>
       {numbers.map(
-        ([label, value], index) =>
+        ([label, value, field], index) =>
           // The incident number is always said; a number that was never given takes no line.
           (index === 0 || value) && (
-            <div key={label} className={styles.factPair}>
+            <div key={label} className={styles.factPair} data-edit={fieldId(formId, field)}>
               <dt>{label}</dt>
               <Dd className={styles.sideNumber}>{value || 'Not recorded'}</Dd>
             </div>
@@ -213,7 +220,9 @@ export function NumberCorrection({
 export function LocationText({
   id,
   asFact = false,
+  editId,
 }: {
+  editId?: string;
   id: string | null | undefined;
   /** A term and its value in a fact list (the side column while the report is read), not the form's read-only box. */
   asFact?: boolean;
@@ -223,7 +232,7 @@ export function LocationText({
   const { data } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) && canRead });
   if (asFact)
     return (
-      <div>
+      <div data-edit={editId}>
         <dt>Location</dt>
         <Dd id="incident-location" tabIndex={-1} className={styles.anchorTarget} standIn={!(id && canRead && data)}>
           {!id

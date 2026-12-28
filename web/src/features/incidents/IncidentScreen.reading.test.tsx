@@ -114,17 +114,20 @@ vi.mock('../../locks/LockBanner', () => ({
     onModify,
     onRelease,
     saveBlocked,
+    editingActions,
   }: {
     lock: { mode: string };
     onModify: () => void;
     onRelease: () => void;
     saveBlocked?: string;
+    editingActions?: ReactNode;
   }) =>
     lock.mode === 'editing' ? (
       <div data-editing-bar="">
         <button type="button" onClick={onRelease}>
           Release
         </button>
+        {editingActions}
         <button type="submit" form="incident">
           Save
         </button>
@@ -367,6 +370,56 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     ]);
     expect(screen.getByText('Rear door forced overnight.')).toBeInTheDocument();
     for (const name of [/^Description/, /^CFS number/, /^Local number/]) expect(field(name)).not.toBeInTheDocument();
+  });
+
+  it('opens a part where a value in it is clicked, at that value’s field', async () => {
+    const user = userEvent.setup();
+    state.incident = incident({ officers: [{ userId: 'o1', role: 'Assisting', name: 'Dana Whitfield' }] });
+    await mount();
+    await user.click(screen.getByRole('button', { name: 'Modify' }));
+    const region = (name: string) => within(screen.getByRole('region', { name }));
+
+    await user.click(region('Report numbers').getByText('CFS-26-018834'));
+    // A mouse’s click opens after the wait for a second one.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'CFS number' })).toHaveFocus());
+    // A recorded time goes to its time, ready to be typed over.
+    await user.click(region('When and where').getByText('Occurred from'));
+    const time = await screen.findByRole('textbox', { name: 'Occurred from, time' });
+    await waitFor(() => expect(time).toHaveFocus());
+    expect((time as HTMLInputElement).selectionEnd).toBe('02:30'.length);
+    await user.click(region('Officers').getByText(/Dana Whitfield/));
+    await waitFor(() =>
+      expect(region('Officers').getByRole('button', { name: /Add an assisting officer/ })).toHaveFocus(),
+    );
+  });
+
+  it('opens every part with "Open all", an empty description too, also at the next Modify, until "Close all"', async () => {
+    const user = userEvent.setup();
+    state.incident = incident({ details: { incidentNum: '26-004101', description: '', cfsNum: '1', localNum: '' } });
+    await mount();
+    await user.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open all' }));
+    for (const name of ['Description', 'Report numbers', 'When and where', 'Officers'])
+      expect(screen.getByRole('button', { name: `Close ${name}` })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Release' }));
+    setLock('view');
+    await user.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(screen.getByRole('textbox', { name: 'Description' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close all' }));
+    expect(screen.queryByRole('button', { name: /^Close / })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('ar.openParts.me')).toBe('');
+  });
+
+  it('leaves a withheld description closed under "Open all"', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem('ar.openParts.me', 'all');
+    state.incident = incident({ descriptionWithheld: true });
+    await mount();
+    await user.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(screen.getByRole('button', { name: 'Close Report numbers' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Description' })).not.toBeInTheDocument();
+    window.localStorage.clear();
   });
 
   it('opens one part to its fields in its place, and closes it again', async () => {
