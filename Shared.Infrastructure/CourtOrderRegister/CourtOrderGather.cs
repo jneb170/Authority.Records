@@ -22,6 +22,26 @@ internal static class CourtOrderGather
         "Incidents", "Arrests", "Citations", "Cases", "Warrants", "ProtectionOrders", "FieldContacts", "ReleaseRequests", "CallsForService",
     };
 
+    /// <summary>
+    /// The log each agency keeps of what it printed: a row of it is its agency's own record of a name record that the agencies share. After a
+    /// restore, one that another agency wrote before the check hid the record stays, and that agency's administrator is told (the owner,
+    /// 28 December 2026; 1.20 PR 4d-2). The print's row first: the rows that say what a print of several covered follow it.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> LogsOfTheirAgency = ["RecordOutputs", "RecordOutputSubjects"];
+
+    /// <summary>Those of <paramref name="ids"/>, rows of one of <see cref="LogsOfTheirAgency"/>, that are another agency's, each with its agency and its print.</summary>
+    public static async Task<List<(Guid Id, Guid AgencyId, Guid OutputId)>> OfOtherAgenciesAsync(
+        CourtOrderTables tables, string table, IReadOnlyCollection<Guid> ids, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+            return [];
+        var at = tables[table];
+        var output = table == "RecordOutputs" ? at.KeyColumns[0] : at.Column("RecordOutputId");
+        return (await tables.SelectAsync(at, at.KeyColumns[0], ids, [at.Column("AgencyId"), output], cancellationToken))
+            .Select(r => (Id: CourtOrderTables.ToGuid(r[0]), AgencyId: CourtOrderTables.ToGuid(r[^2]), OutputId: CourtOrderTables.ToGuid(r[^1])))
+            .Where(r => r.AgencyId != agencyId).ToList();
+    }
+
     /// <summary>What each of <paramref name="rows"/> belongs to, and what that does, up to the records a reader opens as one.</summary>
     public static async Task<Dictionary<(string Table, Guid Id), List<(string Table, Guid Id)>>> OwnersAsync(
         AppDbContext db, CourtOrderWalk walk, IReadOnlyCollection<(string Table, Guid Id)> rows, CancellationToken cancellationToken)

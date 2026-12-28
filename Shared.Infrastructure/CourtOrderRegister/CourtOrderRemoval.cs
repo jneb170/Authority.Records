@@ -123,9 +123,11 @@ internal sealed partial class CourtOrderRemoval(
             {
             }
             await ForgetSendsAsync(cancellationToken);
+            await LeaveLogsOfOtherAgenciesAsync(cancellationToken);
 
             CheckOtherLines();
             CheckOnlyJournaledRecords();
+            await ReadCasesOpenedSinceAsync(cancellationToken);
             await CheckOwnersAsync(cancellationToken);
             await CheckStopsAsync(cancellationToken);
             await CheckEvidenceCustodyAsync(cancellationToken);
@@ -394,10 +396,17 @@ internal sealed partial class CourtOrderRemoval(
             {
                 var table = _tables[store.Table];
                 var column = table.Column(key.Column);
-                foreach (var row in await _tables.SelectAsync(table, column, _taken.Ids(of), [column], cancellationToken))
-                    if (!_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row)))
-                        Refuse(_taken.LineOf(of, CourtOrderTables.ToGuid(row[^1])), StopReason(store.Table));
+                var stops = (await _tables.SelectAsync(table, column, _taken.Ids(of), [column], cancellationToken))
+                    .Where(row => !_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row))).ToList();
+                if (stops.Count == 0)
+                    continue;
+                var left = await LeftAmongAsync(
+                    store.Table, table.HasOwnId ? stops.Select(row => CourtOrderTables.ToGuid(row[0])).ToList() : [],
+                    _taken.LineOf(of, CourtOrderTables.ToGuid(stops[0][^1])), cancellationToken);
+                foreach (var row in stops.Where(row => !(table.HasOwnId && left.Contains(CourtOrderTables.ToGuid(row[0])))))
+                    Refuse(_taken.LineOf(of, CourtOrderTables.ToGuid(row[^1])), StopReason(store.Table));
             }
+        await ReadLeftAsync(cancellationToken);
     }
 
     private static string StopReason(string table) => table switch
@@ -704,7 +713,9 @@ internal sealed partial class CourtOrderRemoval(
             foreach (var (store, key) in CourtOrderWalk.Naming(of, Enum.GetValues<CourtOrderKeyRule>()))
             {
                 var table = _tables[store.Table];
-                if ((await _tables.SelectAsync(table, table.Column(key.Column), ids, [], cancellationToken)).Count > 0)
+                // What was left to another agency after a restore still names it, and stays (CourtOrderRemoval.Again).
+                if ((await _tables.SelectAsync(table, table.Column(key.Column), ids, [], cancellationToken))
+                    .Exists(row => !_left.Has(store.Table, CourtOrderTables.KeyOf(table, row))))
                     throw Moved();
             }
         }

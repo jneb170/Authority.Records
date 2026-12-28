@@ -28,7 +28,21 @@ public static class AuditAlertKinds
     /// </summary>
     public const string RestoredRecords = "RestoredRecords";
 
-    public static readonly IReadOnlyList<string> All = [WriteFailed, SealerBehind, Break, KeyUnavailable, VerifierOverdue, RestoredRecords];
+    /// <summary>
+    /// A case that somebody opened on a report a restored backup had brought back went with that report when the order's removal was repeated
+    /// (roadmap 1.20 PR 4d-2; the owner, 28 December 2026). A kind of its own, so that what it says of the case is read while another
+    /// <see cref="RestoredRecords"/> alert is open.
+    /// </summary>
+    public const string RestoredCaseRemoved = "RestoredCaseRemoved";
+
+    /// <summary>
+    /// Another agency's court order removed a name record again, and this agency's own log of a print of it stays (the same ruling). Opened on
+    /// this agency's own log, which only its administrators read.
+    /// </summary>
+    public const string RemovedRecordInPrintLog = "RemovedRecordInPrintLog";
+
+    public static readonly IReadOnlyList<string> All =
+        [WriteFailed, SealerBehind, Break, KeyUnavailable, VerifierOverdue, RestoredRecords, RestoredCaseRemoved, RemovedRecordInPrintLog];
 
     /// <summary>The kind as a reader sees it.</summary>
     public static string Describe(string kind) => kind switch
@@ -39,6 +53,8 @@ public static class AuditAlertKinds
         KeyUnavailable => "An audit key cannot be read",
         VerifierOverdue => "The audit verification is overdue",
         RestoredRecords => "Records were not as a court order left them",
+        RestoredCaseRemoved => "A case went with a report that a court order had removed",
+        RemovedRecordInPrintLog => "Your print log names a record that a court order removed",
         _ => kind,
     };
 }

@@ -322,6 +322,15 @@ public sealed class CourtOrderAfterCommit(
         while (await CourtOrderGather.TakeSharedAsync(db, walk, rows, [], cancellationToken))
         {
         }
+        // Another agency's own log of a record the agencies share is not this order's to clear (the owner, 28 December 2026): the removal
+        // repeated after a restore leaves it and tells that agency's administrator, and nothing here takes it after all.
+        var theirs = new CourtOrderRows();
+        var journaledRows = gone.Select(g => (g.Table, g.Id)).ToHashSet();
+        foreach (var log in CourtOrderGather.LogsOfTheirAgency)
+            foreach (var row in await CourtOrderGather.OfOtherAgenciesAsync(
+                         tables, log, rows.Ids(log).Where(id => !journaledRows.Contains((log, id))).ToList(), entries[0].AgencyId, cancellationToken))
+                if (rows.Remove(log, row.Id.ToString("D")))
+                    theirs.Add(log, row.Id, Guid.Empty);
         await CourtOrderGather.TakeMessagesAsync(tables, rows, new Dictionary<Guid, Guid>(), cancellationToken);
         foreach (var (_, store, key) in await CourtOrderGather.FilesAsync(tables, rows, cancellationToken))
             db.CourtOrderPendingFiles.Add(new CourtOrderPendingFile(orderId, store, key, DateTime.UtcNow));
@@ -332,8 +341,15 @@ public sealed class CourtOrderAfterCommit(
             foreach (var (store, key) in CourtOrderWalk.Naming(of, CourtOrderKeyRule.Empties, CourtOrderKeyRule.RefersTo, CourtOrderKeyRule.Stops))
             {
                 var table = tables[store.Table];
-                foreach (var row in (await tables.SelectAsync(table, table.Column(key.Column), rows.Ids(of), [], cancellationToken))
-                             .Where(r => !rows.Has(store.Table, CourtOrderTables.KeyOf(table, r))))
+                var found = (await tables.SelectAsync(table, table.Column(key.Column), rows.Ids(of), [], cancellationToken))
+                    .Where(r => !rows.Has(store.Table, CourtOrderTables.KeyOf(table, r)) && !theirs.Has(store.Table, CourtOrderTables.KeyOf(table, r))).ToList();
+                if (found.Count > 0 && table.HasOwnId && CourtOrderGather.LogsOfTheirAgency.Contains(store.Table))
+                {
+                    var others = (await CourtOrderGather.OfOtherAgenciesAsync(
+                        tables, store.Table, found.Select(r => CourtOrderTables.ToGuid(r[0])).ToList(), entries[0].AgencyId, cancellationToken)).Select(r => r.Id).ToHashSet();
+                    found.RemoveAll(r => others.Contains(CourtOrderTables.ToGuid(r[0])));
+                }
+                foreach (var row in found)
                 {
                     if (key.Rule == CourtOrderKeyRule.Empties)
                         swept += await tables.UpdateAsync(table, CourtOrderTables.ToGuid(row[0]), table.Emptying(key), cancellationToken);

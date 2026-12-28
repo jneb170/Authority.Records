@@ -1,7 +1,19 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
+
+/// <summary>
+/// A case that went with its incident when a removal was repeated, and that the journal does not name: somebody opened it on the
+/// incident a restored backup had brought back, before the check hid it (the owner, 28 December 2026). It has no number of its own, and
+/// its report's number went with the report, so it is told of by when it was opened and by whom.
+/// </summary>
+internal sealed record CourtOrderCaseOpenedSince(Guid CaseId, DateTime OpenedAtUtc, Guid? OpenedByUserId);
+
+/// <summary>What stays of another agency's own log when a removal was repeated: how many rows, and the numbers of the prints they are of.</summary>
+internal sealed record CourtOrderLeftToAgency(Guid AgencyId, int Rows, IReadOnlyList<string> PrintNumbers);
 
 /// <summary>
 /// The part of a removal that only one repeated after a restore has (roadmap 1.20 PR 4c, D29): it starts from every row and file
@@ -10,6 +22,16 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 internal sealed partial class CourtOrderRemoval
 {
     private readonly List<CourtOrderPendingFile> _filesBack = [];
+
+    private readonly List<Guid> _casesSince = [];
+    private readonly CourtOrderRows _left = new();
+    private readonly Dictionary<Guid, (HashSet<Guid> Prints, HashSet<Guid> Rows)> _leftTo = [];
+
+    /// <summary>The cases that go with a restored incident though the journal does not name them. Read by the plan, before anything is deleted.</summary>
+    public IReadOnlyList<CourtOrderCaseOpenedSince> CasesOpenedSince { get; private set; } = [];
+
+    /// <summary>What is left where it is because it is another agency's own log, by agency. Read by the plan.</summary>
+    public IReadOnlyList<CourtOrderLeftToAgency> LeftToAgencies { get; private set; } = [];
 
     /// <summary>How many rows were deleted: of those the journal names, only the ones that had come back.</summary>
     public int RowsDeleted { get; private set; }
@@ -44,6 +66,8 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>
     /// A whole record that goes with a removed one and is not in the journal went to nobody's order: a name merged into the
     /// removed one in the backup and not any more when the order was carried out. Somebody has to say what becomes of it.
+    /// A case on an incident the journal names is the one exception (the owner, 28 December 2026): every case the incident had went with it
+    /// when the order was carried out, so this one was opened on the restored incident since, and goes with it. The alert tells of it.
     /// </summary>
     private void CheckOnlyJournaledRecords()
     {
@@ -51,9 +75,82 @@ internal sealed partial class CourtOrderRemoval
             return;
         var journaled = _lines.SelectMany(l => l.Journaled!.Rows).Select(r => (r.Table, r.Id))
             .Concat(_lines.Select(l => (TableOf(l.RecordType), l.RecordId))).ToHashSet();
+        var incident = _tables["Cases"].Column("IncidentId");
         foreach (var table in SubjectTables)
             foreach (var row in _taken.In(table).Values.Where(r => !journaled.Contains((table, r.Id!.Value))))
-                Refuse(row.Line, "Another record would go with it that did not when the order was carried out.");
+                if (table == "Cases" && row.Column == incident && journaled.Contains(("Incidents", row.Of)))
+                    _casesSince.Add(row.Id!.Value);
+                else
+                    Refuse(row.Line, "Another record would go with it that did not when the order was carried out.");
+    }
+
+    /// <summary>When each case of <see cref="_casesSince"/> was opened, and by whom: asked now, since nothing is left to ask once it is gone.</summary>
+    private async Task ReadCasesOpenedSinceAsync(CancellationToken cancellationToken)
+    {
+        if (_casesSince.Count == 0)
+            return;
+        var changes = _tables["CaseStatusChanges"];
+        var openers = (await _tables.SelectAsync(
+                changes, changes.Column("CaseId"), _casesSince, [changes.Column("FromStatus"), changes.Column("ByUserId"), changes.Column("CaseId")], cancellationToken))
+            .Where(r => r[^3] is null).GroupBy(r => CourtOrderTables.ToGuid(r[^1])).ToDictionary(g => g.Key, g => CourtOrderTables.ToGuid(g.First()[^2]));
+        CasesOpenedSince = (await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => _casesSince.Contains(c.Id))
+                .Select(c => new { c.Id, c.OpenedAtUtc }).ToListAsync(cancellationToken))
+            .OrderBy(c => c.OpenedAtUtc).ThenBy(c => c.Id)
+            .Select(c => new CourtOrderCaseOpenedSince(c.Id, c.OpenedAtUtc, openers.TryGetValue(c.Id, out var by) ? by : null)).ToList();
+    }
+
+    /// <summary>
+    /// Another agency's own log of the record stays (the owner, 28 December 2026): a row of its print log that the journal does not name was
+    /// written on the restored record before the check hid it, and no order of this agency reaches it. It is taken out of what goes, with the
+    /// rows that say what its print covered, and that agency's administrator is told. A row the journal names went once and goes again.
+    /// </summary>
+    private async Task LeaveLogsOfOtherAgenciesAsync(CancellationToken cancellationToken)
+    {
+        if (!order.Again)
+            return;
+        var journaled = _lines.SelectMany(l => l.Journaled!.Rows).Where(r => r.Column is null).Select(r => (r.Table, r.Id)).ToHashSet();
+        foreach (var table in CourtOrderGather.LogsOfTheirAgency)
+        {
+            var asked = _taken.Ids(table).Where(id => !journaled.Contains((table, id))).ToList();
+            foreach (var row in await CourtOrderGather.OfOtherAgenciesAsync(_tables, table, asked, order.AgencyId, cancellationToken))
+                Leave(table, row.Id, row.AgencyId, row.OutputId, _taken.LineOf(table, row.Id));
+        }
+        await ReadLeftAsync(cancellationToken);
+    }
+
+    private void Leave(string table, Guid id, Guid agencyId, Guid outputId, Guid line)
+    {
+        _taken.Remove(table, id.ToString("D"));
+        _left.Add(table, id, line);
+        if (!_leftTo.TryGetValue(agencyId, out var theirs))
+            _leftTo[agencyId] = theirs = ([], []);
+        theirs.Prints.Add(outputId);
+        theirs.Rows.Add(id);
+    }
+
+    /// <summary>
+    /// A row of another agency's print of several records that names one going again is its own log too: it stays, and does not stop the
+    /// removal as the same row of this agency's does.
+    /// </summary>
+    private async Task<HashSet<Guid>> LeftAmongAsync(string table, IReadOnlyCollection<Guid> ids, Guid line, CancellationToken cancellationToken)
+    {
+        if (!order.Again || !CourtOrderGather.LogsOfTheirAgency.Contains(table))
+            return [];
+        var theirs = await CourtOrderGather.OfOtherAgenciesAsync(_tables, table, ids, order.AgencyId, cancellationToken);
+        foreach (var row in theirs)
+            Leave(table, row.Id, row.AgencyId, row.OutputId, line);
+        return theirs.Select(r => r.Id).ToHashSet();
+    }
+
+    private async Task ReadLeftAsync(CancellationToken cancellationToken)
+    {
+        var prints = _leftTo.Values.SelectMany(a => a.Prints).Distinct().ToList();
+        if (prints.Count == 0)
+            return;
+        var numbers = (await db.RecordOutputs.IgnoreQueryFilters().AsNoTracking().Where(o => prints.Contains(o.Id))
+            .Select(o => new { o.Id, o.Year, o.Number }).ToListAsync(cancellationToken)).ToDictionary(o => o.Id, o => RecordOutputs.FormatNumber(o.Year, o.Number));
+        LeftToAgencies = _leftTo.OrderBy(a => a.Key).Select(a => new CourtOrderLeftToAgency(
+            a.Key, a.Value.Rows.Count, a.Value.Prints.Where(numbers.ContainsKey).Select(id => numbers[id]).Order(StringComparer.Ordinal).ToList())).ToList();
     }
 
     /// <summary>Those of <paramref name="lines"/> whose whole record is not there.</summary>

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -687,6 +688,7 @@ public sealed partial class CourtOrderRestoreCheck(
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderRepeat.ResyncAsync(db, of.JurisdictionId, of.AgencyId, plan.Survivors, cancellationToken);
         var files = await removal.FindFilesAsync(cancellationToken);
+        var cases = await CasesToldAsync(scope.ServiceProvider, of.AgencyId, removal.CasesOpenedSince, cancellationToken);
         if (order is not null)
             await order.CompleteAsync(db, done, restricted, gone, carriedOutAtUtc, cancellationToken);
         // One of which a part is still to be removed again is marked carried out with that part: nobody has to enter it.
@@ -701,10 +703,24 @@ public sealed partial class CourtOrderRestoreCheck(
                     ? "The last of the records that a court order had removed, and a restored backup had brought back, was gone already: the order is finished."
                     : "Records that a court order had removed, and a restored backup had brought back, were gone already. The order is not finished: it has others.")
             + (orderStands ? string.Empty : " The order itself is not in the register as carried out: somebody has to enter that.")
-            + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text, or a proposed update waiting, that may speak of them: somebody has to read it."),
-            new { lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead }));
+            + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text, or a proposed update waiting, that may speak of them: somebody has to read it.")
+            + (cases.Count == 0 ? string.Empty : $" {CasesWent(cases)}")
+            + (removal.LeftToAgencies.Count == 0 ? string.Empty : " Another agency's own log of a print of one of them stays, and that agency's administrator was told."),
+            new
+            {
+                lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead,
+                casesOpenedSince = cases.Count, leftToOtherAgencies = removal.LeftToAgencies.Sum(a => a.Rows),
+            }));
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAgainAsync(cancellationToken);
+        // After the commit: an alert about what did not happen would send somebody looking for nothing. Each on its agency's own log, which
+        // only that agency's administrators read: who opened a case is not another agency's to know, nor is what an agency printed.
+        foreach (var theirs in removal.LeftToAgencies)
+            await alerts.OpenOrRaiseAsync(
+                AuditAlertKinds.RemovedRecordInPrintLog, AuditChains.For(AuditCategories.AuditRead, of.JurisdictionId, theirs.AgencyId), LeftToAgency(theirs), cancellationToken);
+        if (cases.Count > 0)
+            await alerts.OpenOrRaiseAsync(
+                AuditAlertKinds.RestoredCaseRemoved, AuditChains.For(AuditCategories.AuditRead, of.JurisdictionId, of.AgencyId), CasesWent(cases), cancellationToken);
 
         if (!removed)
         {
@@ -721,6 +737,46 @@ public sealed partial class CourtOrderRestoreCheck(
         await AlertAsync(of.JurisdictionId, "Records a court order had removed were back and were removed again. The audit entry says what is left to do.", cancellationToken);
         return ([], true);
     }
+
+    /// <summary>
+    /// Each case that went with a restored incident, as the alert names it (the owner, 28 December 2026): when it was opened, in the agency's
+    /// time, and by whom. A case has no number of its own, and its report's number is what the order removed.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> CasesToldAsync(
+        IServiceProvider services, Guid agencyId, IReadOnlyList<CourtOrderCaseOpenedSince> cases, CancellationToken cancellationToken)
+    {
+        if (cases.Count == 0)
+            return [];
+        var zone = services.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(agencyId);
+        var names = new Dictionary<Guid, string>();
+        try
+        {
+            names = (await services.GetRequiredService<IUserDirectory>().GetAgencyUsersAsync(agencyId, cancellationToken))
+                .Where(u => u.HasName).GroupBy(u => u.UserId).ToDictionary(g => g.Key, g => g.First().DisplayName);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Who opened it is a help, not a condition: the removal goes on, and the case is told of by its time alone.
+        }
+        return cases.Select(c =>
+            $"{TimeZoneInfo.ConvertTimeFromUtc(c.OpenedAtUtc, zone).ToString("MMMM d, yyyy 'at' h:mm tt", CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(zone, c.OpenedAtUtc)}"
+            + (c.OpenedByUserId is { } by && names.TryGetValue(by, out var name) ? $" by {name}" : string.Empty)).ToList();
+    }
+
+    /// <summary>At most three are named, so that the alert's text stays within its length whatever a name's.</summary>
+    private static string CasesWent(IReadOnlyList<string> cases) =>
+        (cases.Count == 1
+            ? $"A case was opened on a report after a backup had brought it back, and went with the report when the court order's removal was repeated: the case opened on {cases[0]}."
+            : $"{cases.Count} cases were opened on reports after a backup had brought them back, and went with their reports when the court order's removal was repeated: "
+              + $"those opened on {string.Join("; ", cases.Take(3))}{(cases.Count > 3 ? "; and others" : string.Empty)}.")
+        + " Whoever worked on it has to be told.";
+
+    private static string LeftToAgency(CourtOrderLeftToAgency theirs) =>
+        "A court order of another agency removed a name record again after a backup had brought it back. Your agency printed that record meanwhile, and "
+        + "your print log's entry of it stays"
+        + (theirs.PrintNumbers.Count == 0 ? string.Empty
+            : $" ({string.Join(", ", theirs.PrintNumbers.Take(5))}{(theirs.PrintNumbers.Count > 5 ? " and others" : string.Empty)})")
+        + ". Somebody has to say what becomes of the printed copy.";
 
     /// <summary>
     /// Empties what the audit trail says again of the records of carried-out orders, by the journal, and counts it on the order where that

@@ -1,0 +1,149 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.CourtOrderRegister;
+
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
+
+/// <summary>
+/// What somebody wrote on a record that a restored backup had brought back, before the check hid it, and that the journal therefore does not
+/// name (roadmap 1.20 PR 4d-2; the owner's answers of 28 December 2026): a case opened on the incident goes with it, and another agency's own
+/// log of a print of the name record stays. Each is told of in an alert on the log of the agency it concerns.
+/// </summary>
+public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
+{
+    private static readonly AgencyUserDto Opener = new(Guid.NewGuid(), "Imogen Thackeray", null, true, []);
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.AddSingleton<IUserDirectory>(new OneUser(() => Opener with { UserId = Acting.UserId }));
+    }
+
+    private sealed class OneUser(Func<AgencyUserDto> user) : IUserDirectory
+    {
+        public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AgencyUserDto>>([user()]);
+
+        public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    private async Task<List<AuditAlert>> AlertsOfAsync(string kind)
+    {
+        await using var accounts = CreateAccountsDb();
+        return await accounts.AuditAlerts.AsNoTracking().Where(a => a.Kind == kind).ToListAsync();
+    }
+
+    private string LogOf(Guid agencyId) => AuditChains.For(AuditCategories.AuditRead, JurisdictionId, agencyId);
+
+    [Fact]
+    public async Task A_case_opened_on_the_restored_incident_goes_with_it_and_the_alert_names_it()
+    {
+        var incidentId = await CreateIncidentAsync();
+        await WithoutTextAsync(incidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, incidentId));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await DrainRefusalChecksAsync();
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        DateTime opened;
+        await using (var db = CreateDb())
+            opened = (await db.Cases.IgnoreQueryFilters().SingleAsync(c => c.Id == caseId)).OpenedAtUtc;
+
+        Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 1, 0, 0, 0), await CheckAsync());
+
+        await using (var db = CreateDb())
+        {
+            Assert.Empty(await db.Cases.IgnoreQueryFilters().ToListAsync());
+            Assert.Empty(await db.Incidents.IgnoreQueryFilters().ToListAsync());
+        }
+        Assert.Empty(await TracesAsync([caseId, incidentId], MayNameIt));
+
+        // On the agency's own log, which another agency's administrators do not read: by when it was opened and by whom, never by the
+        // report's number, which is what the order removed.
+        var alert = Assert.Single(await AlertsOfAsync(AuditAlertKinds.RestoredCaseRemoved));
+        Assert.Equal(LogOf(AgencyA), alert.ChainId);
+        var zone = Provider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(AgencyA);
+        var at = TimeZoneInfo.ConvertTimeFromUtc(opened, zone).ToString("MMMM d, yyyy 'at' h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Contains($"the case opened on {at} {AgencyTimeZone.Abbreviation(zone, opened)} by Imogen Thackeray.", alert.Detail, StringComparison.Ordinal);
+        Assert.Contains("Whoever worked on it has to be told.", alert.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(alert.Detail!.Split(' ', '.', ',', ';'), word => Guid.TryParse(word, out _));
+
+        var row = Assert.Single(await RowsOfTheCheckAsync(), r => r.ActionType == IntegrityActions.RestoredRecordsRemoved);
+        Assert.Contains("A case was opened on a report after a backup had brought it back", row.Message, StringComparison.Ordinal);
+        Assert.Contains("\"casesOpenedSince\":1", row.Payload, StringComparison.Ordinal);
+        Assert.DoesNotContain(new[] { caseId, incidentId }, id => $"{row.Message}{row.Payload}".Contains(id.ToString(), StringComparison.OrdinalIgnoreCase));
+
+        // Nothing is left to do, and the look after it finds nothing of the case either.
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+        Assert.Single(await AlertsOfAsync(AuditAlertKinds.RestoredCaseRemoved));
+    }
+
+    [Fact]
+    public async Task Another_agencys_log_of_a_print_of_the_restored_name_stays_and_its_administrator_is_told()
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await DrainRefusalChecksAsync();
+        // Printed by the other agency while the record was back: by itself, and as one of several on one print. And printed by this agency.
+        var theirs = await PlantAsync("RecordOutputs", ("AgencyId", AgencyB), ("SubjectId", name), ("Year", 2026), ("Number", 41L));
+        var several = await PlantAsync("RecordOutputs", ("AgencyId", AgencyB), ("Year", 2026), ("Number", 42L));
+        var listed = await PlantAsync("RecordOutputSubjects", ("AgencyId", AgencyB), ("RecordOutputId", several), ("RecordId", name));
+        var ours = await PlantAsync("RecordOutputs", ("SubjectId", name), ("Year", 2026), ("Number", 7L));
+
+        Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 1, 0, 0, 0), await CheckAsync());
+
+        await AssertLeftAsync();
+        var alert = Assert.Single(await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog));
+        Assert.Equal(LogOf(AgencyB), alert.ChainId);
+        Assert.Contains($"({RecordOutputs.FormatNumber(2026, 41)}, {RecordOutputs.FormatNumber(2026, 42)})", alert.Detail, StringComparison.Ordinal);
+        Assert.Contains("Somebody has to say what becomes of the printed copy.", alert.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("Quillfeather", alert.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(name.ToString(), alert.Detail, StringComparison.OrdinalIgnoreCase);
+        var row = Assert.Single(await RowsOfTheCheckAsync(), r => r.ActionType == IntegrityActions.RestoredRecordsRemoved);
+        Assert.Contains("Another agency's own log of a print of one of them stays", row.Message, StringComparison.Ordinal);
+        Assert.Contains("\"leftToOtherAgencies\":2", row.Payload, StringComparison.Ordinal);
+
+        // The look that follows a removal clears what still names a removed record: not this, and the next check finds nothing back.
+        await AfterCommit.RunAsync(orderId, CancellationToken.None);
+        await AssertLeftAsync();
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+        await AssertLeftAsync();
+        Assert.Single(await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog));
+
+        async Task AssertLeftAsync()
+        {
+            await using var db = CreateDb();
+            Assert.Empty(await db.Names.IgnoreQueryFilters().Where(n => n.Id == name).ToListAsync());
+            Assert.Equal(
+                new[] { theirs, several }.Order(),
+                (await db.RecordOutputs.IgnoreQueryFilters().Select(o => o.Id).ToListAsync()).Where(id => id == theirs || id == several || id == ours).Order());
+            Assert.Single(await db.RecordOutputSubjects.IgnoreQueryFilters().Where(s => s.Id == listed).ToListAsync());
+        }
+    }
+
+    /// <summary>The ruling is of what was written after a restore. An order being carried out for the first time is refused as it was.</summary>
+    [Fact]
+    public async Task Another_agencys_print_still_refuses_an_order_carried_out_for_the_first_time()
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var theirs = await PlantAsync("RecordOutputs", ("AgencyId", AgencyB), ("SubjectId", name), ("Year", 2026), ("Number", 41L));
+
+        await RefusedAsync(await ConfirmedAsync((CourtOrders.NameRecord, name)));
+
+        await using var db = CreateDb();
+        Assert.Single(await db.Names.IgnoreQueryFilters().Where(n => n.Id == name).ToListAsync());
+        Assert.Single(await db.RecordOutputs.IgnoreQueryFilters().Where(o => o.Id == theirs).ToListAsync());
+        Assert.Empty(await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog));
+    }
+}
