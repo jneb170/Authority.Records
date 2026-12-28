@@ -62,7 +62,8 @@ public sealed partial class Incident
         if (CargoTheft == cargoTheft)
             return;
 
-        CargoTheft = cargoTheft;
+        // The officer's own answer: it is no longer a filled-in one (roadmap 4.13, entry by type, E13).
+        ByTheOfficer(Id, () => CargoTheft = cargoTheft);
         var answer = cargoTheft switch { true => "Y", false => "N", _ => "not answered" };
         RaiseNibrsChanged(IncidentNibrsSegments.Administrative, Id, IncidentNibrsChanges.Updated, $"Cargo theft (DE 2A) {answer}", context);
     }

@@ -66,6 +66,9 @@ public sealed class IncidentFilledAnswer
         FilledOnUtc = nowUtc;
     }
 
+    /// <summary>The report changed the answer and nobody chose the new value: the listed value goes with it, and the answer stays listed.</summary>
+    internal void MoveTo(string value) => Value = CheckValue(value);
+
     /// <summary>A data element's number with at most one letter, or one of the two row names.</summary>
     internal static string CheckAnswer(string? answer)
     {

@@ -89,7 +89,8 @@ public sealed partial class Incident
     /// <summary>
     /// When the answers filled in for the state report were checked (E14): by the submit for review, or by the open where the
     /// agency does not review incident reports. Null while a report has filled-in answers nobody has checked, and for one that
-    /// never had any. Written by 4.13 PR 10a's submit, and by nothing before it.
+    /// never had any. Written by the submit and the open alone (<c>NoteStateAnswersChecked</c>), and emptied when an answer is
+    /// listed or follows an entry.
     /// </summary>
     public DateTime? StateAnswersCheckedOnUtc { get; private set; }
 
@@ -192,6 +193,12 @@ public sealed partial class Incident
                 : $"The type \"{type.Name}\" does not file offense {other}. It files: {string.Join(", ", allowed)}.");
 
         var (previousTypeId, previousPattern) = (EntryTypeId, EntryPattern);
+        // The victims whose connections the entry page filled in and nobody has changed: whatever the change makes of them, nobody
+        // chose that either, so each is listed again at the end with the value it then has.
+        var listedConnections = _victims
+            .Select(v => (Victim: v, Listed: FindFilledAnswer(FilledAnswerRules.VictimOffenses, v.Id)))
+            .Where(x => x.Listed is not null && string.Equals(x.Listed.Value, StoredAnswer(FilledAnswerRules.VictimOffenses, x.Victim.Id), StringComparison.Ordinal))
+            .Select(x => (x.Victim, x.Listed!.Kind)).ToList();
         var kept = new List<Guid>();
         var leavers = new List<LeavingOffense>();
         foreach (var offenseId in removeOffenseIds.Distinct())
@@ -233,6 +240,13 @@ public sealed partial class Incident
                 victim.ConnectOffenseCode(code);
             NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, code, FilledAnswerKind.FromType, context);
             added.Add(offense);
+        }
+
+        foreach (var (victim, filledAs) in listedConnections)
+        {
+            _filledAnswers.RemoveAll(a => a.EntryId == victim.Id && a.Answer == FilledAnswerRules.VictimOffenses);
+            if (StoredAnswer(FilledAnswerRules.VictimOffenses, victim.Id) is { } connected)
+                _filledAnswers.Add(new IncidentFilledAnswer(Id, FilledAnswerRules.VictimOffenses, victim.Id, connected, filledAs, Clock.UtcNow));
         }
 
         var leftBehind = new List<IncidentAnswersLeftBehind>();
