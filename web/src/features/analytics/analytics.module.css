@@ -172,6 +172,36 @@
   line-height: var(--touch-target);
 }
 
+/* The heat map's days, in the place and at the height of the "Window" field they stand in for: words, not a control. */
+.fixedWindow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.fixedWindowLabel {
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
+}
+
+.fixedWindowDays {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  font-weight: var(--value-weight);
+}
+
+/* The map and its list, the last things on the page: at least a screen of them, so that while a long list gives way to
+   the squares' short one the page is never too short to stay where the reader is. */
+.activity {
+  min-height: 100svh;
+}
+
 .mapBlock {
   display: flex;
   flex-direction: column;

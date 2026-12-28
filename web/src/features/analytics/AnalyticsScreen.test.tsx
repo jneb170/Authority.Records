@@ -17,7 +17,7 @@ import type { AnalyticsHotSpots, AnalyticsMap, AnalyticsSummary } from './api';
 import type { AnalyticsSearch } from './analyticsSearch';
 import type { ReportParameters, ReportResult } from './charts';
 
-type Nav = { search: (prev: AnalyticsSearch) => AnalyticsSearch };
+type Nav = { search: (prev: AnalyticsSearch) => AnalyticsSearch; resetScroll?: boolean };
 const navigate = vi.fn<(nav: Nav) => void>();
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -242,31 +242,34 @@ let hotAsked = 0;
 const hotFlags: boolean[][] = [];
 let mapFails: boolean | Error = false;
 let hotHold = false;
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
-  analyticsSummaryQuery: (period: string) => ({
-    queryKey: ['analytics', 'summary', period],
-    queryFn: () => Promise.resolve(summary),
-  }),
-  analyticsHotSpotsQuery: (enabled: boolean, includeArrests = false, includeCitations = false) => ({
-    queryKey: ['analytics', 'hot-spots', includeArrests, includeCitations],
-    queryFn: () => {
-      hotAsked += 1;
-      hotFlags.push([includeArrests, includeCitations]);
-      return hotHold ? new Promise<AnalyticsHotSpots>(() => {}) : Promise.resolve(hotSpots);
-    },
-    enabled,
-  }),
-  analyticsMapQuery: (window: string) => ({
-    queryKey: ['analytics', 'map', window],
-    queryFn: () => {
-      mapsAsked.push(window);
-      return mapFails
-        ? Promise.reject(mapFails === true ? new Error('too large') : mapFails)
-        : Promise.resolve({ ...map, window: window as AnalyticsMap['window'] });
-    },
-  }),
-}));
+vi.mock('./api', async (original) => {
+  const actual = await original<typeof import('./api')>();
+  return {
+    ...actual,
+    analyticsSummaryQuery: (period: string) => ({
+      queryKey: ['analytics', 'summary', period],
+      queryFn: () => Promise.resolve(summary),
+    }),
+    // The real query's own rules (what stays on screen while another kind is counted), with its read replaced.
+    analyticsHotSpotsQuery: (enabled: boolean, includeArrests = false, includeCitations = false) => ({
+      ...actual.analyticsHotSpotsQuery(enabled, includeArrests, includeCitations),
+      queryFn: () => {
+        hotAsked += 1;
+        hotFlags.push([includeArrests, includeCitations]);
+        return hotHold ? new Promise<AnalyticsHotSpots>(() => {}) : Promise.resolve(hotSpots);
+      },
+    }),
+    analyticsMapQuery: (window: string) => ({
+      queryKey: ['analytics', 'map', window],
+      queryFn: () => {
+        mapsAsked.push(window);
+        return mapFails
+          ? Promise.reject(mapFails === true ? new Error('too large') : mapFails)
+          : Promise.resolve({ ...map, window: window as AnalyticsMap['window'] });
+      },
+    }),
+  };
+});
 
 const { AnalyticsScreen } = await import('./AnalyticsScreen');
 
@@ -372,9 +375,11 @@ it('reads the heat map only when it is switched on, and says what it counts and 
   expect(screen.queryByRole('grid', { name: /Records on the activity map/ })).toBeNull();
   expect((await axe(container)).violations).toEqual([]);
 
-  // With the heat map on, the points are not read again, whatever window the URL then names, and the window is not offered.
+  // With the heat map on, the points are not read again, whatever window the URL then names, and the window is not
+  // offered: its place says which days the squares count.
   const pointsAsked = mapsAsked.length;
   expect(screen.queryByRole('button', { name: /Window/ })).toBeNull();
+  expect(screen.getByText('Window').closest('p')).toHaveTextContent('Window Last 28 days');
   rerender(
     <QueryClientProvider client={client}>
       <AnalyticsScreen search={{ window: 'Last90Days' }} />
@@ -418,7 +423,9 @@ it('counts incidents only by default, and asks for arrests or citations only whe
   hotHold = true;
   await user.click(screen.getByRole('checkbox', { name: 'Arrests' }));
   expect(await screen.findByText(/Arrests and citations are police-initiated/)).toBeInTheDocument();
-  expect(screen.getByText(/Loading the heat map/)).toBeInTheDocument();
+  // The squares counted so far stay until the new ones come, so nothing on the page empties or moves.
+  expect(screen.getByRole('grid', { name: 'Hot-spot squares, most records first' })).toBeInTheDocument();
+  expect(screen.queryByText(/Loading the heat map/)).toBeNull();
   await vi.waitFor(() =>
     expect(hotFlags).toEqual([
       [false, false],
@@ -799,6 +806,23 @@ it('draws the records over the beats where there is no map key, and lists the re
   expect(screen.queryByRole('button', { name: 'Arrest AR-2026-000002' })).toBeNull();
 });
 
+it('stays where the reader is on the page, whatever is chosen under the map or above it', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('grid', { name: /Records on the activity map/ });
+  const heat = screen.getByRole('checkbox', { name: 'Heat map (hot spots)' });
+  await user.click(heat);
+  await user.click(heat);
+  await user.click(await screen.findByRole('checkbox', { name: /^Arrests/ }));
+  await user.click(screen.getByRole('button', { name: /Window/ }));
+  await user.click(await screen.findByRole('option', { name: 'Last 90 days' }));
+  await user.click(screen.getByRole('button', { name: /Period/ }));
+  await user.click(await screen.findByRole('option', { name: 'Last 28 days' }));
+  expect(navigate).toHaveBeenCalledTimes(5);
+  // The router goes to the top of the page unless it is told not to.
+  for (const [nav] of navigate.mock.calls) expect(nav.resetScroll).toBe(false);
+});
+
 it('draws no squares over the beats until they are read, and leaves the records behind', async () => {
   const user = userEvent.setup();
   hotHold = true;
@@ -808,7 +832,10 @@ it('draws no squares over the beats until they are read, and leaves the records 
   await screen.findByRole('img', { name: /^Drawing of 3 records/ });
   await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
   expect(await screen.findByText('Loading the heat map…')).toBeInTheDocument();
-  expect(screen.queryByRole('img', { name: /^Drawing of/ })).toBeNull();
+  // The beats stay drawn, so the page keeps its height, with no record and no square on them.
+  expect(screen.queryByRole('img', { name: /^Drawing of 3 records/ })).toBeNull();
+  expect(screen.getByRole('img', { name: 'Drawing of Patrol beats' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /in this square|^Incident|^Arrest/ })).toBeNull();
 });
 
 it('with a map key, opens the street map by itself, and the drawing from its button', async () => {

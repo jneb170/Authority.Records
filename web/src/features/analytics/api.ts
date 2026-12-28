@@ -66,4 +66,7 @@ export const analyticsHotSpotsQuery = (enabled: boolean, includeArrests = false,
       ),
     enabled,
     ...askedFor,
+    // The squares stay, marked busy, while arrests or citations are counted with them, so the numbers are seen to grow in
+    // place rather than the map emptying first.
+    placeholderData: keepPreviousData,
   });

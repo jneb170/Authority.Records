@@ -103,6 +103,8 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
                     ...prev,
                     period: p === 'Last7Days' ? undefined : (p as AnalyticsSearch['period']),
                   }),
+                  // The router starts a new address at the top of the page; a choice made on this page stays where it is.
+                  resetScroll: false,
                 })
               }
             />
@@ -224,6 +226,10 @@ function NotIncluded({ items }: { items: { what: string; reason: string }[] }) {
 function ActivitySection({ search, settings }: { search: AnalyticsSearch; settings: AgencySettings | undefined }) {
   const client = useQueryClient();
   const navigate = useNavigate({ from: '/analytics' });
+  // The router starts a new address at the top of the page. This section is far below it, so a tick or a new page of the
+  // list must not (owner, 27 December 2026: the heat map's checkbox took the reader to another spot on the page).
+  const changeSearch = (change: Partial<AnalyticsSearch>) =>
+    void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, ...change }), resetScroll: false });
   const window = search.window ?? 'Last7Days';
   // The heat map (roadmap 2.8): its own read, made only once it is switched on, since each read is audited. It needs
   // none of the points, so while it is on they are not read, and a points map too large to show does not hide it.
@@ -323,18 +329,22 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           Activity map
         </h2>
         <div className={styles.controls}>
-          {!heat && (
+          {heat ? (
+            // The squares' days are the agency's setting: said where the window was, which also keeps the checkbox under
+            // it from moving as it is ticked.
+            <p className={styles.fixedWindow}>
+              <span className={styles.fixedWindowLabel}>Window</span>{' '}
+              <span className={styles.fixedWindowDays}>{hot.data ? lastDays(hot.data.windowDays) : 'Counting…'}</span>
+            </p>
+          ) : (
             <SelectField
               label="Window"
               options={windows.map((w) => ({ id: w, label: windowLabels[w] }))}
               selectedKey={window}
               onSelectionChange={(w) =>
-                void navigate({
-                  search: (prev: AnalyticsSearch) => ({
-                    ...prev,
-                    window: w === 'Last7Days' ? undefined : (w as AnalyticsSearch['window']),
-                    page: undefined,
-                  }),
+                changeSearch({
+                  window: w === 'Last7Days' ? undefined : (w as AnalyticsSearch['window']),
+                  page: undefined,
                 })
               }
             />
@@ -349,6 +359,16 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           </Button>
         </div>
       </div>
+      <CheckboxField
+        label="Heat map (hot spots)"
+        isSelected={heat}
+        onChange={(on) => {
+          setHeat(on);
+          setSquare(undefined);
+          // The squares and the records are paged apart: a page left over from one may be past the end of the other.
+          changeSearch({ page: undefined });
+        }}
+      />
       {!heat && (
         <p className={styles.note}>
           Reportable incidents, arrests and citations you may open, at their locations. Drafts and voided records are
@@ -358,16 +378,6 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
             : ' Each record is placed by its own date.'}
         </p>
       )}
-      <CheckboxField
-        label="Heat map (hot spots)"
-        isSelected={heat}
-        onChange={(on) => {
-          setHeat(on);
-          setSquare(undefined);
-          // The squares and the records are paged apart: a page left over from one may be past the end of the other.
-          void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
-        }}
-      />
       {heat && (
         <>
           <fieldset className={styles.layers}>
@@ -375,13 +385,13 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
             <CheckboxField label="Arrests" isSelected={withArrests} onChange={setWithArrests} />
             <CheckboxField label="Citations" isSelected={withCitations} onChange={setWithCitations} />
           </fieldset>
+          {hot.data && hot.data.cells.length > 0 && (
+            <HeatHint hot={hot.data} hasMap={!!mapSettings?.mapsApiKey || !!outlines} />
+          )}
           {(withArrests || withCitations) && (
             <p className={styles.note}>
               Arrests and citations are police-initiated: they show where police were as much as where harm occurred.
             </p>
-          )}
-          {hot.data && hot.data.cells.length > 0 && (
-            <HeatHint hot={hot.data} hasMap={!!mapSettings?.mapsApiKey || !!outlines} />
           )}
         </>
       )}
@@ -392,7 +402,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           Loading the map's records…
         </p>
       ) : (
-        <div aria-busy={(heat ? hot.isFetching : map.isFetching) || undefined}>
+        <div className={styles.activity} aria-busy={(heat ? hot.isFetching : map.isFetching) || undefined}>
           {points?.refreshing && (
             <StatusMessage kind="info" title="The figures are being refreshed">
               Changes made in the last few minutes may not show yet.
@@ -409,7 +419,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                   isSelected={!hidden.includes(t)}
                   onChange={(on) => {
                     setHidden((h) => (on ? h.filter((x) => x !== t) : [...h, t]));
-                    void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
+                    changeSearch({ page: undefined });
                   }}
                 />
               ))}
@@ -438,11 +448,14 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               chosenCell={chosenCell}
               label={
                 heat
-                  ? `Heat map of ${squaresText(hot.data?.cells.length ?? 0)}`
+                  ? hot.data
+                    ? `Heat map of ${squaresText(hot.data.cells.length)}`
+                    : 'Heat map'
                   : `Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}`
               }
-              // The window the records shown are of: the map refits once the new window's records come.
-              fitKey={heat ? `heat:${hot.data?.asOfUtc ?? ''}` : (points?.window ?? window)}
+              // The window the records shown are of: the map refits once the new window's records come. The squares are
+              // fitted once, when they first come: counting another kind must not undo the reader's own zoom.
+              fitKey={heat ? (hot.data ? 'heat:squares' : 'heat') : (points?.window ?? window)}
               onSelect={choose}
               onSelectCell={chooseSquare}
               instead={
@@ -465,22 +478,23 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                   {streetFailure} The drawing below shows the same {heat ? 'squares' : 'records'}.
                 </StatusMessage>
               )}
-              {/* The squares are drawn once they are read: until then the list's place says they are loading, or failed. */}
-              {(!heat || hot.data) && (
-                <BeatMap
-                  areas={outlines}
-                  markers={heat ? noMarkers : shown}
-                  heat={heat ? (hot.data?.cells ?? noCells) : undefined}
-                  label={
-                    heat
-                      ? `Drawing of ${squaresText(hot.data?.cells.length ?? 0)} over ${outline.name}`
-                      : `Drawing of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}, over ${outline.name}`
-                  }
-                  onSelect={choose}
-                  chosenCell={chosenCell}
-                  onSelectCell={chooseSquare}
-                />
-              )}
+              {/* The drawing stays while the squares are read, empty, so the page keeps its height: the list's place says
+                  they are loading, or failed. */}
+              <BeatMap
+                areas={outlines}
+                markers={heat ? noMarkers : shown}
+                heat={heat ? (hot.data?.cells ?? noCells) : undefined}
+                label={
+                  heat
+                    ? hot.data
+                      ? `Drawing of ${squaresText(hot.data.cells.length)} over ${outline.name}`
+                      : `Drawing of ${outline.name}`
+                    : `Drawing of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}, over ${outline.name}`
+                }
+                onSelect={choose}
+                chosenCell={chosenCell}
+                onSelectCell={chooseSquare}
+              />
               {mapSettings?.mapsApiKey && (
                 <Button
                   variant="quiet"
@@ -510,7 +524,8 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
             <>
               {chosenCell && hot.data && (
                 <SquareRecords
-                  key={`${cellKey(chosenCell)}:${press}`}
+                  // Listed anew when another kind is counted, so records read before the squares are read again.
+                  key={`${cellKey(chosenCell)}:${press}:${hot.data.includesArrests}:${hot.data.includesCitations}`}
                   cell={chosenCell}
                   hot={hot.data}
                   countedAt={hot.dataUpdatedAt}
@@ -518,7 +533,13 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                   bringIntoViewRef={bringIntoViewRef}
                 />
               )}
-              <HotSpotPanel hot={hot} settings={settings} search={search} onSelectCell={chooseSquare} />
+              <HotSpotPanel
+                hot={hot}
+                settings={settings}
+                search={search}
+                changeSearch={changeSearch}
+                onSelectCell={chooseSquare}
+              />
             </>
           ) : (
             <>
@@ -550,10 +571,8 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                     page={page}
                     pageSize={size}
                     totalCount={shown.length}
-                    onPageChange={(p) => void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: p }) })}
-                    onPageSizeChange={(n) =>
-                      void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, size: n, page: undefined }) })
-                    }
+                    onPageChange={(p) => changeSearch({ page: p })}
+                    onPageSizeChange={(n) => changeSearch({ size: n, page: undefined })}
                   />
                 )}
               </div>
@@ -564,6 +583,9 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
     </section>
   );
 }
+
+/** "Last 90 days", as the activity map's own windows are named. */
+const lastDays = (days: number) => `Last ${days.toLocaleString()} days`;
 
 const squaresText = (n: number) => `${n.toLocaleString()} hot-spot ${n === 1 ? 'square' : 'squares'}`;
 
@@ -706,14 +728,15 @@ function HotSpotPanel({
   hot,
   settings,
   search,
+  changeSearch,
   onSelectCell,
 }: {
   hot: UseQueryResult<AnalyticsHotSpots>;
   settings: AgencySettings | undefined;
   search: AnalyticsSearch;
+  changeSearch: (change: Partial<AnalyticsSearch>) => void;
   onSelectCell: (cell: HotSpotCell) => void;
 }) {
-  const navigate = useNavigate({ from: '/analytics' });
   const page = search.page ?? 1;
   const size = search.size ?? 50;
   const cells = hot.data?.cells ?? [];
@@ -761,11 +784,9 @@ function HotSpotPanel({
       <NotIncluded items={d.notIncluded} />
       {cells.length === 0 && (
         <StatusMessage kind="info" title="No hot spots to show">
-          {d.includesArrests || d.includesCitations
-            ? `No square of about ${d.cellMeters.toLocaleString()} m can be shown from ${formatDate(d.from)} to ${formatDate(d.to)}: a square needs ${d.minimumCount.toLocaleString()} or more records, and as many of each kind it holds.`
-            : `No square of about ${d.cellMeters.toLocaleString()} m held ${d.minimumCount.toLocaleString()} or more incidents from ${formatDate(d.from)} to ${formatDate(d.to)}.`}
+          {`No square of about ${d.cellMeters.toLocaleString()} m held ${d.minimumCount.toLocaleString()} or more ${onlyIncidents ? 'incidents' : 'records'} from ${formatDate(d.from)} to ${formatDate(d.to)}.`}
           {d.cellsSuppressed > 0 &&
-            ` ${d.cellsSuppressed.toLocaleString()} ${d.cellsSuppressed === 1 ? 'square' : 'squares'} held ${d.includesArrests || d.includesCitations ? 'too few' : 'fewer'} and ${d.cellsSuppressed === 1 ? 'is' : 'are'} left out, so that no square points at one home.`}{' '}
+            ` ${d.cellsSuppressed.toLocaleString()} ${d.cellsSuppressed === 1 ? 'square' : 'squares'} held fewer and ${d.cellsSuppressed === 1 ? 'is' : 'are'} left out, so that no square points at one home.`}{' '}
           An administrator can choose larger squares or more days in the agency's settings, under Maps.
         </StatusMessage>
       )}
@@ -799,10 +820,8 @@ function HotSpotPanel({
             page={page}
             pageSize={size}
             totalCount={cells.length}
-            onPageChange={(p) => void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: p }) })}
-            onPageSizeChange={(n) =>
-              void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, size: n, page: undefined }) })
-            }
+            onPageChange={(p) => changeSearch({ page: p })}
+            onPageSizeChange={(n) => changeSearch({ size: n, page: undefined })}
           />
         </div>
       )}
