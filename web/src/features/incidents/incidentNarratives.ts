@@ -8,6 +8,7 @@ import type { CurrentUser } from '../../auth/session';
 import { hasPermission } from '../../auth/session';
 import { Permissions } from '../../auth/permissions';
 import type { NarrativeOwner } from '../../components/NarrativesSection';
+import { narrativeKindValues } from '../../components/NarrativeKind';
 import { addNarrative, addSupplement, incidentKeys, narrativesQuery } from './api';
 import { recordsCheckKeys } from './review/recordsCheckApi';
 
@@ -38,7 +39,8 @@ export function incidentNarrativeOwner(
   const writes = hasPermission(user, Permissions.incidentWrite);
   return {
     list: narrativesQuery(incidentId),
-    add: (title, content) => addNarrative(incidentId, title, content),
+    add: (title, content, kindId) => addNarrative(incidentId, title, content, kindId),
+    startKind: narrativeKindValues.report,
     // Its case's filings say what the prosecutor has not received, and a supplement changes where Records' check stands.
     alsoInvalidates: [incidentKeys.readiness(incidentId), recordsCheckKeys.one(incidentId), ['cases', 'detail']],
     mayWrite: writes && hasPermission(user, Permissions.recordsWrite),
@@ -66,7 +68,8 @@ export function incidentSupplementOwner(
 ): NarrativeOwner {
   return {
     list: narrativesQuery(incidentId),
-    add: (title, content) => addSupplement(incidentId, title, content),
+    add: (title, content, kindId) => addSupplement(incidentId, title, content, kindId),
+    startKind: narrativeKindValues.followUp,
     // A supplement is activity on the report's case too: its clock, the queues, and what the prosecutor has not received.
     // It also returns the report to Records, where the agency has them check approved reports.
     alsoInvalidates: [

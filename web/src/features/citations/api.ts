@@ -208,8 +208,10 @@ export const citationNarrativesQuery = (id: string) =>
   });
 
 /** Adds a narrative to the citation, saved at once (citation.write with records.write, while it is being edited). */
-export const addCitationNarrative = (id: string, title: string, content: string) =>
-  unwrap(() => api.POST('/api/v1/citations/{id}/narratives', { params: { path: { id } }, body: { title, content } }));
+export const addCitationNarrative = (id: string, title: string, content: string, kindId: string | null = null) =>
+  unwrap(() =>
+    api.POST('/api/v1/citations/{id}/narratives', { params: { path: { id } }, body: { title, content, kindId } }),
+  );
 
 const sortedIds = (ids: readonly (string | null | undefined)[]) =>
   [...new Set(ids.filter((x): x is string => Boolean(x)))].sort();

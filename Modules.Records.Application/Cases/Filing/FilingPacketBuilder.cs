@@ -289,7 +289,8 @@ public static class FilingPacketBuilder
                 n.Content,
                 ChangeNote(CaseFilings.NarrativeItem, n.Id, n.Fingerprint),
                 n.Record is { } on ? new FilingPacketRecordRef(on.Id, on.Kind, on.Number) : null,
-                n.Id))
+                n.Id,
+                n.Kind))
             .ToList();
 
         var activities = items.Activities

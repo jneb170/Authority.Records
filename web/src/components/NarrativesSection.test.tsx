@@ -297,6 +297,8 @@ describe('NarrativesSection and record versions', () => {
         title: 'Initial report',
         content: 'Officer arrived. Theirs. Again.',
         expectedVersion: 'v3',
+        kindId: null,
+        changeKind: false,
       }),
     );
   });
@@ -323,6 +325,8 @@ describe('NarrativesSection and record versions', () => {
         title: 'Initial report',
         content: 'Officer arrived. Mine.',
         expectedVersion: 'v1-again',
+        kindId: null,
+        changeKind: false,
       }),
     );
   });
@@ -354,6 +358,8 @@ describe('NarrativesSection and record versions', () => {
         title: 'Initial report',
         content: 'Officer arrived. First. Second.',
         expectedVersion: 'answer-v',
+        kindId: null,
+        changeKind: false,
       }),
     );
     expect(screen.queryByText('Your text is not saved yet')).not.toBeInTheDocument();
@@ -531,6 +537,8 @@ describe('NarrativesSection lock take-over', () => {
         title: 'Initial report',
         content: 'Saved by Officer Two. And mine.',
         expectedVersion: 'v2',
+        kindId: null,
+        changeKind: false,
       }),
     );
   });
@@ -590,6 +598,8 @@ describe('NarrativesSection and the keyboard', () => {
         content: 'Officer arrived. Saved by key.',
         // The version the edit began from (#278), so a stale save is refused.
         expectedVersion: 'v1',
+        kindId: null,
+        changeKind: false,
       }),
     );
     await userEvent.keyboard('{Escape}');

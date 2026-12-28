@@ -12179,6 +12179,13 @@
               "string"
             ]
           },
+          "kindId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "title": {
             "type": [
               "null",
@@ -12352,6 +12359,13 @@
       "CreateRecordNarrativeRequest": {
         "properties": {
           "content": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -20748,6 +20762,12 @@
           },
           "id": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
             "type": [
               "null",
               "string"
@@ -30576,6 +30596,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lastChangedUtc": {
             "format": "date-time",
             "type": "string"
@@ -33826,6 +33852,16 @@
       },
       "NarrativeDto": {
         "properties": {
+          "changedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NarrativeWriterDto"
+              }
+            ]
+          },
           "content": {
             "type": "string"
           },
@@ -33857,6 +33893,19 @@
           "jurisdictionId": {
             "format": "uuid",
             "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lockedByUserId": {
             "format": "uuid",
@@ -33901,6 +33950,16 @@
           "version": {
             "format": "uuid",
             "type": "string"
+          },
+          "writtenBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NarrativeWriterDto"
+              }
+            ]
           }
         },
         "required": [
@@ -33926,6 +33985,12 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "name": {
             "type": "string"
@@ -33980,6 +34045,12 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lastChangedUtc": {
             "format": "date-time",
@@ -34050,6 +34121,31 @@
         "required": [
           "role",
           "name"
+        ],
+        "type": "object"
+      },
+      "NarrativeWriterDto": {
+        "properties": {
+          "automatic": {
+            "default": false,
+            "type": "boolean"
+          },
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "badgeNumber"
         ],
         "type": "object"
       },
@@ -45579,6 +45675,12 @@
           "isActive": {
             "type": "boolean"
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "lastChangedUtc": {
             "format": "date-time",
             "type": "string"
@@ -51088,6 +51190,12 @@
               "integer"
             ]
           },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "name": {
             "type": [
               "null",
@@ -51190,6 +51298,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "name": {
@@ -56593,6 +56707,10 @@
       },
       "UpdateNarrativeRequest": {
         "properties": {
+          "changeKind": {
+            "default": false,
+            "type": "boolean"
+          },
           "content": {
             "type": [
               "null",
@@ -56600,6 +56718,13 @@
             ]
           },
           "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
             "format": "uuid",
             "type": [
               "null",
@@ -87676,7 +87801,7 @@
         ]
       },
       "put": {
-        "description": "Replaces both. The title is required; text left out is cleared.",
+        "description": "Replaces the title and the text. The title is required; text left out is cleared. The kind changes only where changeKind is true: to kindId, an active item of the agency's Narrative Kind list, or to none. A kind that is not offered is a 400 validation naming KindId.",
         "parameters": [
           {
             "in": "path",
@@ -87713,7 +87838,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Save the narrative's title and text (requires the lock while someone else may hold it)",
+        "summary": "Save the narrative's title and text, and its kind where asked (requires the lock while someone else may hold it)",
         "tags": [
           "Narratives"
         ]
