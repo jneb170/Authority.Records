@@ -172,6 +172,9 @@ export const hasEarlierAreas = (counts: AreaCounts) =>
 /** With more areas than are ever drawn (census tracts), this many have a bar and the rest are one. */
 const mostBars = 24;
 
+/** How many bars a layer of this many areas is drawn with, the records in no area aside. */
+export const barsFor = (areas: number) => (areas > mostLabels ? mostBars + 1 : areas);
+
 /** The areas as bars, the most first, then the records in no area, by why, so the bars add up to the total. */
 export function areaBars(counts: AreaCounts): BarItem[] {
   const compared = hasEarlierAreas(counts);

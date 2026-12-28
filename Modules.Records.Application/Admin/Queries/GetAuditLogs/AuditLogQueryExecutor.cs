@@ -4,6 +4,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Extensions;
@@ -904,10 +905,15 @@ internal static class AuditLogQueryExecutor
         }
         if (filingIds.Count > 0)
         {
+            // Its arrest too once a court sealed that: the filing goes with it (roadmap 1.20; 3.3 B15 g), and the row would tell of one the case no longer
+            // lists. Under any other mark the case lists the filing, as one that names an arrest the reader cannot open.
+            var sealedRecords = SealedRecords.Ids(db);
             var filings = await db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(f => filingIds.Contains(f.Id))
-                .Select(f => new { f.Id, f.IncidentId, f.CaseId }).ToListAsync(cancellationToken);
+                .Select(f => new { f.Id, f.IncidentId, f.CaseId, SealedArrestId = f.ArrestId != null && sealedRecords.Contains(f.ArrestId.Value) ? f.ArrestId : null })
+                .ToListAsync(cancellationToken);
             owners.AddRange(filings.SelectMany(f => new[] { (f.Id, f.IncidentId), (f.Id, f.CaseId) }));
+            owners.AddRange(filings.Where(f => f.SealedArrestId is not null).Select(f => (f.Id, f.SealedArrestId!.Value)));
             var filingCases = filings.Select(f => f.CaseId).Distinct().ToList();
             if (ownAgency && filingCases.Count > 0)
             {
@@ -1338,7 +1344,7 @@ internal static class AuditLogQueryExecutor
 
     /// <summary>
     /// The sealed records closed to a reader (<see cref="AgencyScopeExtensions.SealsClosedTo"/>) as a row can name them, and what is theirs:
-    /// their evidence, its holds, their releases, requests and prints, their cases and the filings on those.
+    /// their evidence, its holds, their releases, requests and prints, their cases and the filings on those, and the filings that name a sealed arrest.
     /// </summary>
     /// <param name="Ids">Their ids.</param>
     /// <param name="Written">Their ids as a row's content has them, but a case's and a filing's, whose rows are stamped with its report.</param>
@@ -1471,7 +1477,7 @@ internal static class AuditLogQueryExecutor
         var written = ids.Select(id => id.ToString("D")).ToList();
         // A filing's row has the filing's id, typed as a case's or as its own: one that says no incident (a filing moved to another name) is found by it.
         var filings = await db.CaseFilings.IgnoreQueryFilters(TenantFilters).AsNoTracking()
-            .Where(f => ids.Contains(f.IncidentId)).Select(f => f.Id).ToListAsync(cancellationToken);
+            .Where(f => ids.Contains(f.IncidentId) || (f.ArrestId != null && ids.Contains(f.ArrestId.Value))).Select(f => f.Id).ToListAsync(cancellationToken);
         // The reader's own agency's alone, as the page finds a row's case (NamedRecordsAsync): it closes another's alike, sealed or not, and a filter that left out
         // the sealed one's would say which it is. A Super user is of no agency, and may have no jurisdiction to ask by either.
         if (access.AgencyId != Guid.Empty)

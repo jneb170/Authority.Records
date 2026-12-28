@@ -1,0 +1,87 @@
+.page {
+  display: grid;
+  place-items: start center;
+  min-height: 100vh;
+  padding: var(--space-4);
+  background: var(--color-canvas);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  min-width: 0;
+  max-width: 40rem;
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.card h1 {
+  font-size: var(--font-size-600);
+  outline: none;
+}
+
+.card h2 {
+  font-size: var(--font-size-400);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* The fields, the messages and the results' box use the card's whole width; the buttons keep their own. */
+.step > :not(button, a) {
+  width: 100%;
+}
+
+.step ol,
+.step ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.step .passkeys {
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.passkey {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.passkey > :not(button) {
+  width: 100%;
+}
+
+.passkeyName {
+  font-weight: 600;
+}

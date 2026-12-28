@@ -535,3 +535,84 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---- Letters to the requester (Documents/specs/3.4-letters-and-fees.md) ---- */
+
+.letterStart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+/* The letter as it prints: a page's proportions and the reading measure, on the surface colour. */
+.letterPage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 44rem;
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.letterPage p {
+  margin: 0;
+}
+
+.letterHead,
+.letterLines {
+  display: flex;
+  flex-direction: column;
+}
+
+.letterHead {
+  align-items: center;
+  padding-bottom: var(--space-3);
+  border-bottom: var(--border-width) solid var(--color-border);
+  text-align: center;
+}
+
+.letterText {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* A statement the law requires: marked by a rule and its words, not by colour alone. */
+.letterFixed {
+  padding-left: var(--space-3);
+  border-left: calc(var(--border-width) * 3) solid var(--color-border-strong);
+}
+
+.letterSource {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-100);
+  font-weight: 400;
+}
+
+.letterFoot {
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-100);
+}
+
+.letterReview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.letterReview p {
+  margin: 0;
+}

@@ -123,8 +123,30 @@ statute site before relying on them.
 | An arrested foreign national is told without delay that their consulate can be told, and it is told if they ask; for some countries, listed by the State Department on a page without a date, it is told in any case | State Department, "Consular Notification and Access" (travel.state.gov) | V (2026-12-23) |
 | Warrantless arrest authority is defined by offense type and circumstance | CCP ch. 14 | R |
 
-The officer's sworn probable cause affidavit is what the magistrate reads for a
-warrantless arrest. It is the single most time-critical document an arrest produces.
+The officer's sworn probable cause affidavit is usually what the magistrate reads for a
+warrantless arrest (sworn testimony can take its place). It is the single most time-critical document an arrest produces.
+
+### The probable cause affidavit
+
+Read on 2026-12-28 in the current text at tcss.legis.texas.gov. The application writes, prints and keeps one
+(`Documents/specs/narrative-kinds.md`, "The affidavit").
+
+| Rule | Source | Tag |
+|---|---|---|
+| An affidavit made before a magistrate or a district or county attorney is a "complaint" if it charges an offense | CCP art. 15.04 | V (2026-12-28) |
+| A complaint is sufficient, whatever its form, if it states the accused's name or, if not known, a reasonably definite description; shows that the accused committed an offense, directly or that the affiant "has good reason to believe, and does believe" it; states the time and place **of the offense** as definitely as the affiant can; and is signed by the affiant | CCP art. 15.05 | V (2026-12-28) |
+| After an arrest without a warrant the affidavit is a complaint too, so art. 15.05 says what it must hold, when it charges an offense and is made before a magistrate or a prosecutor | CCP arts. 15.04, 15.05; Salas v. State, No. 08-22-00154-CR (Tex. App., El Paso 2023) and State v. Caves, No. 04-15-00367-CR (Tex. App., San Antonio 2016), both unpublished | Statutes V (2026-12-28); the opinions R (excerpts). Open: one sworn only before a fellow officer or a notary |
+| No statute requires an affidavit after an arrest without a warrant: art. 15.17(a) speaks of "any affidavit filed", and art. 17.033 sets when the person must be released unless a magistrate has found probable cause | CCP arts. 15.17(a), 17.033 | V (2026-12-28) |
+| For an offense of art. 17.292(a) (family violence, or Penal Code 20A.02, 20A.03, 22.011, 22.012, 22.021 or 42.072) whoever makes the complaint includes what the magistrate needs for an emergency protective order; leaving it out does not make the complaint insufficient | CCP art. 15.052 (S.B. 1896, from 2025-09-01) | V (2026-12-28) |
+| On presenting a person arrested for one of those offenses, whoever arrested or holds them gives the magistrate the same information about the arrested person, whatever the affidavit says | CCP arts. 14.06(a-1), 15.17(a-2) | V (2026-12-28) |
+| That information: anything about the defendant that helps, about the victim as far as it is available, and at least what Gov't Code 411.042(b)(6) names of what is available to whoever arrested or holds the person; a form of the Office of Court Administration may be used | CCP art. 17.292(d-3) | V (2026-12-28) |
+| Who may give an oath in Texas: among others a judge, a justice of the peace, a magistrate, a clerk of a court of record, a justice court or a municipal court, a notary public, and a peace officer (CCP art. 2A.001) while performing the officer's duties, when the oath relates to them | Gov't Code 602.002(1) to (5), (18) | V (2026-12-28) |
+| A written unsworn declaration "as true under penalty of perjury" may take the place of an affidavit required by statute "or required by a rule, order, or requirement adopted as provided by law", but not of a lien or an instrument on property to be filed with a county clerk, an oath of office, or an oath required to be taken before a specified official other than a notary | CPRC 132.001(a) to (c) | V (2026-12-28) |
+| The closing words for an employee of a state agency or a political subdivision, "in substantially" the statute's form: name, agency, "as part of my assigned duties and responsibilities", the declaration, the county and state where it is signed, the date | CPRC 132.001(f) | V (2026-12-28). The statute's form has a stray "my" after the name |
+| Whether that declaration may take the place of the affidavit a magistrate reads after an arrest | CPRC 132.001; no opinion found | Open question of law: the text leans yes after an arrest and no for a complaint for a warrant, which is sworn before the magistrate. The Texas Justice Court Training Center says it must be sworn (R). An oath is the application's default |
+| What makes it sworn is the act: the affiant swears before whoever gives the oath. A signature alone is not enough; a missing signature can be made good where the swearing is proved | Smith v. State, 207 S.W.3d 787 (Tex. Crim. App. 2006) | R (excerpts, 2026-12-28) |
+| An oath given at a distance: for an arrest warrant a magistrate may take the complaint by video call; by telephone it is decided case by case, and was accepted for a search warrant; a notary gives one at a distance only as an online notary | CCP art. 15.03(c), (d), (f); Clay v. State, 391 S.W.3d 94 (Tex. Crim. App. 2013); Gov't Code 406.0091, 406.1107 | Statutes V (2026-12-28); Clay R (excerpts). The application records the signing on paper only |
+| A document sent electronically to or by a court or its clerk in a criminal matter counts as signed when a digital signature goes with it; no statute makes anybody take one | CCP art. 2.26(b); Bus. & Com. Code 322.005(b), 322.007(d), 322.011, 322.017(c) | V (2026-12-28). Paper is the application's default |
 
 ## Release when probable cause is not determined
 

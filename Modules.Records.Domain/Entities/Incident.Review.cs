@@ -70,6 +70,8 @@ public sealed partial class Incident
 
         var review = new IncidentReview(Id, context.UserId, Clock.UtcNow, nibrsErrors, nibrsWarnings);
         _reviews.Add(review);
+        // Submitting is the check of the answers the entry page filled in (roadmap 4.13, entry by type, E14): who and when.
+        NoteStateAnswersChecked(context.UserId);
         ReviewStatus = ReviewStatuses.Pending;
 
         AddDomainEvent(new IncidentReviewSubmittedDomainEvent(Id, review.Id, context.UserId, review.NibrsErrorCount, review.NibrsWarningCount));

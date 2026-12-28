@@ -78,6 +78,38 @@ public abstract class CourtOrderSharedReportHarness : CourtOrderExecutorHarness
         return new SharedReport(r.IncidentId, r.IncidentNumber, r.ArrestId, r.NameId, other, arrest, victim, suspect, witness, victimEntry);
     }
 
+    /// <summary>The victim's relationships, and answers on that victim listed as the entry page filled them in (4.13 entry by type, E13).</summary>
+    /// <returns>The victim's id.</returns>
+    protected async Task<Guid> FilledInAsync(Guid incidentId, string relationships, params (string Answer, string Value)[] listed)
+    {
+        Guid victim;
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE \"IncidentVictims\" SET \"Relationships\" = {relationships} WHERE \"IncidentId\" = {incidentId} AND \"SequenceNumber\" = 1");
+            victim = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId)).Victims.Single(v => v.SequenceNumber == 1).Id;
+        }
+        foreach (var (answer, value) in listed)
+            await PlantAsync("IncidentFilledAnswers", ("IncidentId", incidentId), ("Answer", answer), ("EntryId", victim), ("Value", value), ("Kind", FilledAnswerKind.FromEntries));
+        return victim;
+    }
+
+    /// <summary>The report as if one request had saved it whole (4.13 entry by type, E22): with the page's key and a digest of what was sent.</summary>
+    protected async Task<Guid> SavedByOneRequestAsync(Guid incidentId)
+    {
+        var key = Guid.NewGuid();
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.StartKey, key).SetProperty(i => i.StartDigest, $"{key:N}{key:N}")));
+        return key;
+    }
+
+    protected async Task<(Guid? Key, string? Digest)> StartOfAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        var start = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => new { i.StartKey, i.StartDigest }).SingleAsync();
+        return (start.StartKey, start.StartDigest);
+    }
+
     /// <summary>
     /// Where the person still is, but for the order and what is their own name record's, which these orders leave: whatever is listed
     /// says that they were on the report.

@@ -147,12 +147,12 @@ internal static partial class AuditLogEntryFactory
     /// of an event is typed text when it holds text and its name ends in one of these: a description or a title too (an
     /// incident's or a citation's description, a narrative's title, a role's, an attachment's), and the name of a file a user
     /// chose (a mugshot's), a location's place names, apartment, county and place description. A custom report's or a code group's name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a
-    /// narrative template's (2.4) <c>TemplateName</c>, the name an agency gives a role (1.3R, R4) <c>RoleDisplayName</c>,
+    /// narrative template's (2.4) <c>TemplateName</c>, one of its "What happened?" types' (4.13) <c>EntryTypeName</c>, the name an agency gives a role (1.3R, R4) <c>RoleDisplayName</c>,
     /// the name it gives an interface connection (1G.0, D2) <c>ConnectionName</c>, and the name of a field it adds to its
     /// reports (4.11, D12) <c>FieldName</c>, with the code of the role that field is about, <c>AboutRole</c>, and the name of a layer of
     /// its areas (1.12, D14) <c>LayerName</c>.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|Description|Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|FieldName|LayerName|AboutRole|PlaceNames?|AptSuite|County)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|Description|Title|FileName|Reference|ReportName|GroupName|TemplateName|EntryTypeName|RoleDisplayName|ConnectionName|FieldName|LayerName|AboutRole|PlaceNames?|AptSuite|County)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -604,6 +604,14 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", AuditSubjects.ReleaseCopy, "Discarded", $"Release copy {discarded.Sequence} discarded.");
             case VictimPseudonymChangedDomainEvent duty:
                 return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
+            // Letters to a requester (3.4): the request's number, the letter's place and kind, and what was done; never its text or the address.
+            case ReleaseLetterChangedDomainEvent letter:
+                return new AuditLogMetadata("Information", "ReleaseLetter", "Letter", Truncate(
+                    $"Records request {ReleaseRequests.FormatNumber(letter.RequestYear, letter.RequestNumber)}: letter {letter.Sequence} " +
+                    $"({ReleaseLetters.Label(letter.Kind).ToLowerInvariant()}) {letter.What}.", AuditMessageMaxLength));
+            case ReleaseLetterWordingChangedDomainEvent wording:
+                return new AuditLogMetadata("Warning", "Configuration", "Updated",
+                    $"Letters to requesters, {ReleaseLetters.Label(wording.Kind).ToLowerInvariant()}: {wording.What}.");
         }
 
         // The media blotter and public statistics (1.21, D40): the output by its kind and its date or table and period, never a
@@ -714,15 +722,39 @@ internal static partial class AuditLogEntryFactory
                     $"Report code group \"{Scrubbed(groupDeleted.GroupName, tokenizer)}\" deleted{(groupDeleted.ByOwner ? "." : " by an administrator.")}", AuditMessageMaxLength));
         }
 
+        // A narrative's kind (post-MVP item 12): both by what the agency's list called them, which is the agency's wording and no
+        // text of the record.
+        if (domainEvent is NarrativeKindChangedDomainEvent narrativeKind)
+            return new AuditLogMetadata("Information", "Narrative", "Updated", Truncate(
+                $"Narrative kind: {narrativeKind.PreviousKind ?? "none"} to {narrativeKind.Kind ?? "none"}.", AuditMessageMaxLength));
+
         // Narrative templates (roadmap 2.4): the name, scrubbed as typed text, and what kind of change; never the template's text.
         if (domainEvent is NarrativeTemplateSavedDomainEvent template)
             return new AuditLogMetadata("Information", "NarrativeTemplate", template.Created ? "Created" : "Updated", Truncate(
-                $"Narrative template \"{Scrubbed(template.TemplateName, tokenizer)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}).",
+                $"Narrative template \"{Scrubbed(template.TemplateName, tokenizer)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}{(template.Created || !template.KindChanged ? "" : ", kind changed")}).",
                 AuditMessageMaxLength));
         if (domainEvent is NarrativeTemplateActiveChangedDomainEvent templateActive)
             return new AuditLogMetadata("Information", "NarrativeTemplate", templateActive.IsActive ? "Activated" : "Deactivated", Truncate(
                 $"Narrative template \"{Scrubbed(templateActive.TemplateName, tokenizer)}\" switched {(templateActive.IsActive ? "on" : "off")}.",
                 AuditMessageMaxLength));
+
+        // An agency's "What happened?" types (roadmap 4.13, entry by type, E6): the name, scrubbed as typed text, the pattern and
+        // what changed. The payload holds the charges before and after. A change that names no record.
+        switch (domainEvent)
+        {
+            case ReportEntryTypeSavedDomainEvent entryType:
+                return new AuditLogMetadata("Information", ReportEntryTypeRecordType, entryType.Created ? "Created" : "Updated", Truncate(
+                    $"Entry type \"{Scrubbed(entryType.EntryTypeName, tokenizer)}\" {(entryType.Created ? "added" : "changed")} ({entryType.Pattern} pattern, "
+                    + $"{ChargesChosen(entryType.ChargeIds)}){DescribeEntryTypeChange(entryType, tokenizer)}.",
+                    AuditMessageMaxLength));
+            case ReportEntryTypeActiveChangedDomainEvent entryTypeActive:
+                return new AuditLogMetadata("Information", ReportEntryTypeRecordType, entryTypeActive.IsActive ? "Activated" : "Deactivated", Truncate(
+                    $"Entry type \"{Scrubbed(entryTypeActive.EntryTypeName, tokenizer)}\" switched {(entryTypeActive.IsActive ? "on" : "off")}.",
+                    AuditMessageMaxLength));
+            case ReportEntryTypesReorderedDomainEvent reordered:
+                return new AuditLogMetadata("Information", ReportEntryTypeRecordType, "Updated",
+                    $"The order of the agency's entry types changed ({reordered.Moved} moved).");
+        }
 
         // The fields an agency added to its reports (roadmap 4.11, D12): the name, scrubbed as typed text, and what changed of them.
         switch (domainEvent)
@@ -1111,6 +1143,10 @@ internal static partial class AuditLogEntryFactory
                 AuditMessageMaxLength));
         }
 
+        if (domainEvent is IncidentEntryTypeChangedDomainEvent entryTypeChanged)
+            return new AuditLogMetadata("Information", "Incident", "EntryTypeChanged",
+                Truncate(DescribeDraftsTypeChange(entryTypeChanged), AuditMessageMaxLength));
+
         // NIBRS segments: the label names the offense code or the victim or offender number, never a descriptor.
         if (domainEvent is IncidentNibrsSegmentChangedDomainEvent nibrs)
         {
@@ -1342,6 +1378,13 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Arrest", "TrackingUpdated", $"Arrest numbers changed: {string.Join(", ", tracking.ChangedFields)}.");
             case ArrestCustodyUpdatedDomainEvent arrestCustody:
                 return new AuditLogMetadata("Information", "Arrest", "CustodyUpdated", CustodyChange(arrestCustody));
+            // Post-MVP item 12, PR 2: the affidavit's marking. Never before whom: a name typed for the oath is not kept here.
+            case ArrestAffidavitSwornDomainEvent affidavitSworn:
+                return new AuditLogMetadata("Information", "Arrest", "AffidavitSworn",
+                    $"Affidavit {affidavitSworn.Number} marked as sworn ({(affidavitSworn.Form == AffidavitForms.Declaration ? "a declaration under penalty of perjury" : "an oath")}, signed on {affidavitSworn.SignedHow.ToLowerInvariant()}).");
+            case ArrestAffidavitMarkingCorrectedDomainEvent affidavitCorrected:
+                return new AuditLogMetadata("Information", "Arrest", "AffidavitMarkingCorrected",
+                    $"Affidavit {affidavitCorrected.Number}: the marking of its signing was corrected ({string.Join(", ", affidavitCorrected.ChangedParts)}). The reason is on the affidavit.");
             // Which parts changed, never what they say: whether it is family violence is read on the incident, under its own checks (post-MVP item 7).
             case IncidentFamilyViolenceUpdatedDomainEvent familyViolence:
                 return new AuditLogMetadata("Information", "Incident", "FamilyViolenceUpdated", $"Family violence section changed: {string.Join(", ", familyViolence.ChangedParts)}.");
@@ -1878,6 +1921,9 @@ internal static partial class AuditLogEntryFactory
     /// <summary>The audit record type of a field an agency added to its reports (roadmap 4.11).</summary>
     private const string AddedFieldRecordType = "AddedField";
 
+    /// <summary>The audit record type of one of an agency's "What happened?" types (roadmap 4.13, entry by type): no record of a person or an event.</summary>
+    private const string ReportEntryTypeRecordType = "ReportEntryType";
+
     /// <summary>The audit record type of a layer of an agency's areas and of its boundary versions (roadmap 1.12).</summary>
     private const string AreaLayerRecordType = "AreaLayer";
 
@@ -1917,6 +1963,31 @@ internal static partial class AuditLogEntryFactory
     /// <summary>Whether a change moved who can change or see the field's answers.</summary>
     private static bool ChangesAccess(AddedFieldSavedDomainEvent field) =>
         field.PreviousRules is { } before && (before.IsLocked != field.Rules.IsLocked || before.IsRestricted != field.Rules.IsRestricted);
+
+    private static string ChargesChosen(IReadOnlyList<Guid>? charges) => charges switch
+    {
+        null => "its state's usual charges",
+        { Count: 1 } => "1 charge chosen",
+        _ => $"{charges.Count} charges chosen",
+    };
+
+    // What a save of an entry type changed, by the names of its parts: the name before a rename, scrubbed, and how many charges there were.
+    private static string DescribeEntryTypeChange(ReportEntryTypeSavedDomainEvent type, IAuditIdentifierTokenizer tokenizer) =>
+        type.Changed.Count == 0 ? "" : ": " + string.Join(", ", type.Changed.Select(part => part switch
+        {
+            ReportEntryTypeParts.Name when type.PreviousEntryTypeName is { } was => $"renamed from \"{Scrubbed(was, tokenizer)}\"",
+            ReportEntryTypeParts.Charges => $"charges (before: {ChargesChosen(type.PreviousChargeIds)})",
+            _ => part,
+        }));
+
+    // A draft's change of type (roadmap 4.13, entry by type, E10): patterns and offense codes, the product's own words.
+    private static string DescribeDraftsTypeChange(IncidentEntryTypeChangedDomainEvent change)
+    {
+        var from = change.PreviousPattern is null ? "none, a blank report," : $"one on the {change.PreviousPattern} pattern";
+        var putOn = change.OffensesPutOn.Count == 0 ? "" : $" The type put on NIBRS offense {string.Join(", ", change.OffensesPutOn)}.";
+        var tookOff = change.OffensesTakenOff.Count == 0 ? "" : $" Taken off with the old type: {string.Join(", ", change.OffensesTakenOff)}.";
+        return $"The report's entry type was changed from {from} to one on the {change.Pattern} pattern.{putOn}{tookOff}";
+    }
 
     /// <summary>
     /// What a new field asks, or what a change made of it, each rule by what it was and is. Who can change and see it comes first, so

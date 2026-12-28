@@ -32,11 +32,25 @@ namespace Modules.Records.Application.Tests.Configurations;
 public sealed class SettingsCatalogTests
 {
     /// <summary>Keys are the <see cref="ConfigurationKeys"/> string constants whose value is their own name.</summary>
+    // A retired setting keeps its key (stored rows and older configuration files still name it) and leaves the catalog.
     private static IReadOnlyList<string> KeyConstants() =>
         typeof(ConfigurationKeys).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(f => f is { IsLiteral: true } && f.FieldType == typeof(string) && (string?)f.GetRawConstantValue() == f.Name)
             .Select(f => f.Name)
+            .Where(k => !ConfigurationKeys.RetiredSettings.ContainsKey(k))
             .ToList();
+
+    [Fact]
+    public void A_retired_setting_is_a_key_that_left_the_catalog_and_says_where_its_choice_went()
+    {
+        Assert.Contains(ConfigurationKeys.InterfaceCallDrafts, ConfigurationKeys.RetiredSettings.Keys);
+        Assert.All(ConfigurationKeys.RetiredSettings, retired =>
+        {
+            Assert.Null(SettingsCatalog.Find(retired.Key));
+            Assert.Equal(retired.Key, typeof(ConfigurationKeys).GetField(retired.Key)?.GetRawConstantValue());
+            Assert.EndsWith(".", retired.Value);
+        });
+    }
 
     [Fact]
     public void Every_configuration_key_is_declared_in_the_catalog()
@@ -297,6 +311,10 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportAmendmentMode, null }, { ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval" }, { ConfigurationKeys.ReportAmendmentMode, "Never" },
         { ConfigurationKeys.SupplementWriting, null }, { ConfigurationKeys.SupplementWriting, "Case" }, { ConfigurationKeys.SupplementWriting, " ReportWriters " },
         { ConfigurationKeys.SupplementWriting, "Involved" }, { ConfigurationKeys.SupplementWriting, "case" }, { ConfigurationKeys.SupplementWriting, "Anyone" },
+        { ConfigurationKeys.AffidavitForm, null }, { ConfigurationKeys.AffidavitForm, "Oath" }, { ConfigurationKeys.AffidavitForm, " Declaration " },
+        { ConfigurationKeys.AffidavitForm, "Verbal" },
+        { ConfigurationKeys.AffidavitAddedLine, null }, { ConfigurationKeys.AffidavitAddedLine, " I ask the magistrate to find probable cause. " },
+        { ConfigurationKeys.AffidavitAddedLine, " " }, { ConfigurationKeys.AffidavitAddedLine, new string('A', 501) },
         { ConfigurationKeys.OwnNarrativeTemplates, null }, { ConfigurationKeys.OwnNarrativeTemplates, " Off " }, { ConfigurationKeys.OwnNarrativeTemplates, "On" },
         { ConfigurationKeys.OwnNarrativeTemplates, "Some" },
         { ConfigurationKeys.FamilyViolenceLethality, null }, { ConfigurationKeys.FamilyViolenceLethality, " On " }, { ConfigurationKeys.FamilyViolenceLethality, "off" },
@@ -313,6 +331,12 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReleaseIssueSeparation, null }, { ConfigurationKeys.ReleaseIssueSeparation, "PreparerMayIssue" }, { ConfigurationKeys.ReleaseIssueSeparation, "Anyone" },
         { ConfigurationKeys.ReleaseCopyMarking, null }, { ConfigurationKeys.ReleaseCopyMarking, "" }, { ConfigurationKeys.ReleaseCopyMarking, " Copy for the requester. " }, { ConfigurationKeys.ReleaseCopyMarking, new string('M', 201) },
         { ConfigurationKeys.ReleaseRedactionNotice, null }, { ConfigurationKeys.ReleaseRedactionNotice, " Ask us about any redaction. " }, { ConfigurationKeys.ReleaseRedactionNotice, new string('N', 501) },
+        { ConfigurationKeys.ReleaseOfficerTitle, null }, { ConfigurationKeys.ReleaseOfficerTitle, " Records Supervisor " }, { ConfigurationKeys.ReleaseOfficerTitle, new string('T', 101) },
+        { ConfigurationKeys.ReleaseLetterAddressLine, null }, { ConfigurationKeys.ReleaseLetterAddressLine, " 100 Main Street, Example City " }, { ConfigurationKeys.ReleaseLetterAddressLine, new string('A', 201) },
+        { ConfigurationKeys.ReleaseFeeRates, null },
+        { ConfigurationKeys.ReleaseFeeRates, " standardpage = 10, OversizePage=50,Disc=100,Dvd=300,VhsTape=250,AudioCassette=100,Labor=1500,Programming=2850,OverheadPercent=20,Mainframe=1000,Midsize=150,ClientServer=220,Pc=100 " },
+        { ConfigurationKeys.ReleaseFeeRates, "StandardPage=10" },
+        { ConfigurationKeys.ReleaseLargeStaff, null }, { ConfigurationKeys.ReleaseLargeStaff, " yes " }, { ConfigurationKeys.ReleaseLargeStaff, "Maybe" },
         { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
         { ConfigurationKeys.NibrsDrugPriority, null }, { ConfigurationKeys.NibrsDrugPriority, " e; a b,c,d,f,g,h,i,j,k,l,m,n,o,p,u " },
         { ConfigurationKeys.NibrsDrugPriority, "D,H,A" }, { ConfigurationKeys.NibrsDrugPriority, "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,X" },
@@ -352,7 +376,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.InterfaceAlertDays, "0" }, { ConfigurationKeys.InterfaceAlertDays, "31" },
         { ConfigurationKeys.InterfaceQueueFlagMinutes, null }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1440" },
         { ConfigurationKeys.InterfaceQueueFlagMinutes, "4" }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1441" },
-        { ConfigurationKeys.InterfaceCallDrafts, null }, { ConfigurationKeys.InterfaceCallDrafts, " on " }, { ConfigurationKeys.InterfaceCallDrafts, "Sometimes" },
+        { ConfigurationKeys.InterfaceAcceptLockWaitMinutes, null }, { ConfigurationKeys.InterfaceAcceptLockWaitMinutes, "0" },
+        { ConfigurationKeys.InterfaceAcceptLockWaitMinutes, "120" }, { ConfigurationKeys.InterfaceAcceptLockWaitMinutes, "121" },
         { ConfigurationKeys.InterfaceCallDraftDays, null }, { ConfigurationKeys.InterfaceCallDraftDays, "30" },
         { ConfigurationKeys.InterfaceCallDraftDays, "0" }, { ConfigurationKeys.InterfaceCallDraftDays, "31" },
         { ConfigurationKeys.InterfaceSecondPersonActivates, null }, { ConfigurationKeys.InterfaceSecondPersonActivates, " on " },
@@ -366,6 +391,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportFiscalYearStartMonth, "13" }, { ConfigurationKeys.ReportFiscalYearStartMonth, "October" },
         { ConfigurationKeys.ReportPeriodAnchorDate, null }, { ConfigurationKeys.ReportPeriodAnchorDate, " 2025-12-28 " },
         { ConfigurationKeys.ReportPeriodAnchorDate, "2026-13-01" }, { ConfigurationKeys.ReportPeriodAnchorDate, "1999-12-26" },
+        // Records' check of approved reports (post-MVP item 14): a day, or off; "On" is turned into a day before it is stored.
+        { ConfigurationKeys.RecordsReviewFrom, null }, { ConfigurationKeys.RecordsReviewFrom, " 2026-12-01 " }, { ConfigurationKeys.RecordsReviewFrom, " off " },
+        { ConfigurationKeys.RecordsReviewFrom, "On" }, { ConfigurationKeys.RecordsReviewFrom, "2026-13-01" }, { ConfigurationKeys.RecordsReviewFrom, "soon" },
         { ConfigurationKeys.PublicMinimumCellCount, null }, { ConfigurationKeys.PublicMinimumCellCount, " 010 " },
         { ConfigurationKeys.PublicMinimumCellCount, "4" }, { ConfigurationKeys.PublicMinimumCellCount, "21" },
         { ConfigurationKeys.SearchResultsPerGroup, null }, { ConfigurationKeys.SearchResultsPerGroup, " 025 " },
@@ -486,6 +514,17 @@ public sealed class SettingsCatalogTests
     /// <summary>Keys read for a person by their role (roadmap 3.11, D20 to D22): <c>MySettingsTests</c> and <c>RoleOrderTests</c>.</summary>
     private static readonly string[] RoleKeys = [ConfigurationKeys.StartingScreen, ConfigurationKeys.RoleOrder];
 
+    /// <summary>
+    /// Keys the server has no reader of: the web app's home page reads them from the person's own settings and arranges itself
+    /// (<c>web/src/features/home/layout.ts</c>, tested in <c>layout.test.ts</c>). The values it knows are held to the catalog's
+    /// by <c>HomeSettingsTests</c>.
+    /// </summary>
+    private static readonly string[] HomeKeys =
+    [
+        ConfigurationKeys.HomeReviewWork, ConfigurationKeys.HomeCaseQueues, ConfigurationKeys.HomeRecordsWork,
+        ConfigurationKeys.HomeNewButtons, ConfigurationKeys.HomeNumbers,
+    ];
+
     [Fact]
     public void Every_setting_has_a_reader_test()
     {
@@ -495,6 +534,7 @@ public sealed class SettingsCatalogTests
             .Concat(RegionKeys)
             .Concat(PersonKeys)
             .Concat(RoleKeys)
+            .Concat(HomeKeys)
             .ToHashSet(StringComparer.Ordinal);
         var missing = SettingsCatalog.All.Where(d => d.Scope != SettingScope.System && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
         Assert.True(missing.Count == 0,
@@ -763,6 +803,10 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
             case ConfigurationKeys.SupplementWriting:
                 return await Modules.Records.Application.Narratives.SupplementWriting.ChoiceAsync(db, agencyId, ct);
+            case ConfigurationKeys.AffidavitForm:
+                return await Modules.Records.Application.Arrests.Affidavits.AffidavitFormChoice.SettingAsync(db, agencyId, ct);
+            case ConfigurationKeys.AffidavitAddedLine:
+                return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(ConfigurationKeys.AffidavitAddedLine);
             case ConfigurationKeys.OwnNarrativeTemplates:
                 return await Modules.Records.Application.Narratives.Templates.TemplateLayers.OwnAllowedAsync(db, agencyId, ct)
                     ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
@@ -797,6 +841,11 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReleaseIssueSeparation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).IssueSeparation;
             case ConfigurationKeys.ReleaseCopyMarking: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).CopyMarking;
             case ConfigurationKeys.ReleaseRedactionNotice: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).RedactionNotice;
+            case ConfigurationKeys.ReleaseOfficerTitle: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).OfficerTitle;
+            case ConfigurationKeys.ReleaseLetterAddressLine: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).LetterAddressLine;
+            case ConfigurationKeys.ReleaseFeeRates: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).FeeRates?.ToString();
+            case ConfigurationKeys.ReleaseLargeStaff:
+                return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).LargeStaff switch { true => NibrsSettings.Yes, false => NibrsSettings.No, null => null };
             case ConfigurationKeys.NondisclosureReleaseCitation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).NondisclosureCitation;
             // The agency's structure reads it through AgencySettings (UserOrganizationResolver).
             case ConfigurationKeys.NondisclosureAccess: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
@@ -809,6 +858,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReportPeriodAnchorDate:
                 return (await ReportSettings.ReadAsync(db, agencyId, ct)).PeriodAnchorDate.ToString(ReportSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture);
             case ConfigurationKeys.PublicMinimumCellCount: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicMinimumCellCount.ToString();
+            case ConfigurationKeys.RecordsReviewFrom:
+                return Modules.Records.Application.Incidents.RecordsChecks.RecordsReviewSetting.From(await AgencySettings.ReadAsync(db, agencyId, ct))
+                    is { } day ? day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : ConfigurationKeys.DefaultRecordsReviewFrom;
             // The search reads both through AgencySettings, as SearchAllHandler does.
             case ConfigurationKeys.SearchResultsPerGroup: return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             case ConfigurationKeys.SearchSoundsLike: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
@@ -852,8 +904,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.InterfaceNoAnswerAlertMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).NoAnswerAlertMinutes.ToString();
             case ConfigurationKeys.InterfaceAlertDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).AlertDays.ToString();
             case ConfigurationKeys.InterfaceQueueFlagMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).QueueFlagMinutes.ToString();
-            case ConfigurationKeys.InterfaceCallDrafts:
-                return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDrafts ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
+            case ConfigurationKeys.InterfaceAcceptLockWaitMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).AcceptLockWaitMinutes.ToString();
             case ConfigurationKeys.InterfaceCallDraftDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).CallDraftDays.ToString();
             case ConfigurationKeys.InterfaceSecondPersonActivates:
                 return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SecondPersonActivates ? AttachmentSettingValues.On : AttachmentSettingValues.Off;

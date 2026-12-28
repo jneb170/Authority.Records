@@ -46,6 +46,7 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
                     context.Request.Method, context.Request.Path, hidden);
             }
 
+            problem = ApiProblems.WithPart(problem, exception);
             context.Response.Clear();
             // A limit that says when to try again says it in the header too, as the sign-in limiter does (RFC 9110).
             if (exception is Modules.Records.Application.Common.Exceptions.AuditLookupLimitExceededException { RetryAfter: { } wait })

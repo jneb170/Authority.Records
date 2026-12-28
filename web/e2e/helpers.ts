@@ -5,14 +5,14 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
 
 /**
- * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
- * screen's "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
+ * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the first page's
+ * "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
  * A supervisor unless `role` says otherwise.
  */
 export async function signInAsVisitor(page: Page, role?: 'Patrol officer' | 'Records clerk') {
-  await page.goto('/app/sign-in');
+  await page.goto('/account/login');
   // The name beside the radio button, as a user would press it.
-  if (role) await page.getByRole('radiogroup', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
+  if (role) await page.getByRole('group', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await page.goto('/app/incidents');
@@ -24,6 +24,25 @@ export async function openAdministration(page: Page) {
   const heading = page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: /^Administration/ });
   await heading.click();
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
+ * The menu with every group of it open. Most start folded, by the person's job (web/src/layout/dailyWork.ts), and a folded
+ * group's links are not on the page: so also before saying that an entry is NOT offered.
+ */
+export async function openWholeMenu(page: Page): Promise<Locator> {
+  const menu = page.getByRole('navigation', { name: 'Primary' });
+  await expect(menu.getByRole('link').first()).toBeVisible();
+  // A heading's own button: the theme and density under the last one are buttons too.
+  const folded = menu.locator('h2 button[aria-expanded="false"]');
+  while ((await folded.count()) > 0) await folded.first().click();
+  return menu;
+}
+
+/** Opens a screen from the menu by its entry's exact name, wherever the person's menu has it. */
+export async function followMenu(page: Page, entry: string) {
+  const menu = await openWholeMenu(page);
+  await menu.getByRole('link', { name: entry, exact: true }).click();
 }
 
 /** The two reads of the home page's numbers (features/home/numbers.ts). */
@@ -325,7 +344,7 @@ export interface AgencySetting {
 }
 
 /** The headers an unsafe /api/v1 request needs: the antiforgery token for the signed-in user. */
-async function antiforgery(page: Page): Promise<Record<string, string>> {
+export async function antiforgery(page: Page): Promise<Record<string, string>> {
   const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
     headerName: string;
     requestToken: string;
@@ -515,6 +534,43 @@ export async function createIncident(
 }
 
 /**
+ * A draft of the test's own with everything submitting needs (a location, when it occurred, a narrative), written by
+ * `page`'s visitor over the API. Not a seeded draft: another spec or the crawl may hold a seeded report's lock (a
+ * release on closing the page can be lost on a busy runner), and a test that left a submission behind would block the
+ * next run.
+ */
+export async function createReadyDraft(page: Page): Promise<string> {
+  const headers = await antiforgery(page);
+  const send = async (method: 'post' | 'put' | 'delete', url: string, data?: object) => {
+    const response = await page.request[method](url, { headers, data });
+    expect(response.ok(), `${method.toUpperCase()} ${url}: ${response.status()} ${await response.text()}`).toBe(true);
+    return response;
+  };
+  const created = (await (
+    await send('post', '/api/v1/incidents', { description: `Review e2e ${Date.now()}` })
+  ).json()) as { id: string; version: string; details: { incidentNum: string } };
+  const location = (await (
+    await send('post', '/api/v1/locations', { streetAddress: `${Date.now()} Review Way`, city: 'Plano' })
+  ).json()) as { id: string };
+  await send('post', `/api/v1/incidents/${created.id}/lock`);
+  await send('put', `/api/v1/incidents/${created.id}`, {
+    incidentNum: created.details.incidentNum,
+    expectedVersion: created.version,
+    description: 'Damage to a parked car, reported by its owner.',
+    locationId: location.id,
+    occurredOn: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+  });
+  await send('post', `/api/v1/incidents/${created.id}/narratives`, { title: 'Initial', content: 'Officer arrived.' });
+  await send('delete', `/api/v1/incidents/${created.id}/lock`);
+  return created.id;
+}
+
+/** One step of an incident's supervisor review, over the API as `page`'s user. */
+export async function reviewStep(page: Page, id: string, step: 'submit' | 'withdraw' | 'approve', body: object) {
+  return page.request.post(`/api/v1/incidents/${id}/review/${step}`, { headers: await antiforgery(page), data: body });
+}
+
+/**
  * Waits until the incident search returns the test's own incident. The search reads the IncidentReadModels projection,
  * which the in-process event dispatch writes after the create commits (and the outbox retries if that dispatch fails),
  * so a new incident can be missing from it for a moment. A bounded wait for the projection, not a longer UI timeout;
@@ -559,4 +615,9 @@ export async function fillDateTime(scope: Page | Locator, label: string, value: 
   const timePart = scope.getByRole('textbox', { name: `${label}, time`, exact: true });
   await timePart.fill(time);
   await timePart.blur();
+}
+
+/** Waits until the part has finished moving, so that a place measured on it is where the mouse or the finger then meets it. */
+export async function standsStill(part: Locator): Promise<void> {
+  await part.evaluate((el) => Promise.all(el.getAnimations().map((move) => move.finished)));
 }

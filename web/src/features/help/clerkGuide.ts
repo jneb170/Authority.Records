@@ -1,15 +1,17 @@
 // The records clerk guide (see guides.ts). Plain words, by task, in the order the records desk meets them.
+import { Permissions } from '../../auth/permissions';
 import type { Guide } from './guides';
 
 export const clerkGuide: Guide = {
   id: 'clerk',
-  title: 'Records clerk guide',
-  intro:
-    'How to do the everyday records tasks. Your role and your agency’s settings decide what you see and what you may do. If a screen differs from this guide, follow the screen and your agency’s policy. The officer guide covers signing out, record locks and searching.',
   tasks: [
     {
       id: 'add-or-correct-a-name',
       title: 'Add or correct a name',
+      topic: 'names-places',
+      menu: 'Names',
+      needs: [Permissions.nameWrite],
+      words: 'person licence license ID scan master name index',
       intro: 'Search first, so that one person does not get two records.',
       steps: [
         'Choose **Names** in the menu, then **New name**.',
@@ -23,6 +25,9 @@ export const clerkGuide: Guide = {
     {
       id: 'merge-duplicate-names',
       title: 'Merge duplicate names',
+      topic: 'names-places',
+      menu: 'Possible duplicate names',
+      words: 'same person twice combine undo',
       steps: [
         'Choose **Possible duplicate names** in the menu. **Scan now** checks again without waiting for the hourly scan.',
         'On a pair, choose **Compare and merge**. If they are two people, choose **Not the same** instead.',
@@ -37,22 +42,28 @@ export const clerkGuide: Guide = {
     {
       id: 'add-a-location',
       title: 'Add a location',
+      topic: 'names-places',
+      menu: 'Locations',
+      needs: [Permissions.locationWrite],
+      words: 'address intersection place coordinates',
       intro: 'Look for the address first, so that one place does not get two records.',
       steps: [
         'Choose **Locations** in the menu, then **New location**.',
-        'Choose the **Kind of location**: a street address, or an intersection, a named place, a described place or coordinates.',
+        'Choose the **Kind of location**: a street address, an intersection, a named place, a described place or coordinates.',
         'Enter the street number, street name and city, or what the form asks for that kind.',
         'Check **May already be in the index**. If one of the places is this one, open it instead.',
-        'Otherwise fill in what else you know and choose **Save**. If you are asked **Is it one of these?**, tick that you have checked and choose **Create anyway**.',
+        'Otherwise fill in what else you know and choose **Save**. If asked **Is it one of these?**, tick that you have checked and choose **Create anyway**.',
       ],
     },
     {
       id: 'check-locations',
       title: 'Check the locations that need it',
+      topic: 'names-places',
+      menu: 'Location review',
+      words: 'verify hazard note dog gate code address review',
       steps: [
-        'Choose **Location review** in the menu. Each place says why it is listed and what settles it.',
-        'If the address is right as recorded, choose **Verify**.',
-        'Otherwise open the location and correct it.',
+        'Choose **Location review** in the menu, under **Records**. Each place says why it is listed and what settles it.',
+        'If the address is right as recorded, choose **Verify**. Otherwise open the location and correct it.',
         'For a hazard note, open the location. Choose **Still true** if it holds, **Change** to correct it, or **Remove** and say why it no longer holds.',
       ],
       notes: [
@@ -63,6 +74,9 @@ export const clerkGuide: Guide = {
     {
       id: 'review-what-dispatch-sent',
       title: 'Review what dispatch sent',
+      topic: 'records-desk',
+      menu: 'Incoming review',
+      words: 'CAD call incoming accept reject interface',
       steps: [
         'Choose **Incoming review**. What another system sends waits here for a person, unless your agency has it accepted automatically.',
         'Choose an item and compare it with your records, such as the **Place**. If it says a report may cover it already, check that report before you accept.',
@@ -74,8 +88,66 @@ export const clerkGuide: Guide = {
       ],
     },
     {
+      id: 'check-approved-reports',
+      title: 'Check approved reports for Records',
+      topic: 'records-desk',
+      menu: 'Reports to check',
+      words: 'records review send back correction quality',
+      intro: 'Only where your agency has Records check approved reports. The menu entry is not there otherwise.',
+      steps: [
+        'Choose **Reports to check** in the menu. **To check** lists approved reports, the oldest approval first.',
+        'Open a report and read it. The **Records check** box says what is new since Records last looked.',
+        'If it is right, choose **Records checked**.',
+        'If the officer must correct it, choose **Send back for a correction…** and say what to correct. The report stays approved.',
+        'A report you sent back is under **With the officer**. It returns to **To check** when it is changed or the officer answers.',
+      ],
+      notes: [
+        'Nothing waits for the check. State reporting and release copies go on, with the mark **Not yet checked by Records**.',
+        'Unless your agency allows people to approve their own reports, somebody else checks a report you wrote or approved.',
+      ],
+    },
+    {
+      id: 'correct-an-incident-number',
+      title: 'Correct an incident number',
+      topic: 'records-desk',
+      menu: 'Incidents',
+      needs: [Permissions.incidentCorrectNumber],
+      words: 'wrong case number renumber typo',
+      steps: [
+        'Open the report and choose **Correct incident number**.',
+        'Enter the **Corrected incident number** and **Why are you correcting it?**, then choose **Correct number**.',
+      ],
+      notes: [
+        'The old number and your reason are kept on the report and in the audit trail.',
+        'The button is missing while the report is being edited or waits for review.',
+      ],
+    },
+    {
+      id: 'separate-duplicate-numbers',
+      title: 'Separate two records with one number',
+      topic: 'records-desk',
+      menu: 'Duplicate numbers',
+      words: 'same number shared twice',
+      intro:
+        'A number can be used once for a report, an arrest or a citation. Records that already shared one are listed for you.',
+      steps: [
+        'Choose **Duplicate numbers** in the menu, under **Records**, and open the records that share a number.',
+        'Decide which one keeps it, for example the one whose number is on paper.',
+        'For a report, choose **Correct incident number**. For an arrest or a citation, choose **Modify** (**Correct issued citation…** on an issued one), type another number, then choose **Save**.',
+      ],
+      notes: [
+        'The number leaves the list once only one record has it.',
+        'An issued citation’s number can be corrected, but not left blank. The defendant’s copy still shows the old one.',
+        'A closed arrest or citation, or a voided or archived report, can’t be changed. Give the other record the new number.',
+      ],
+    },
+    {
       id: 'enter-a-warrant',
       title: 'Enter a warrant',
+      topic: 'warrants-orders',
+      menu: 'Warrants',
+      needs: [Permissions.warrantWrite],
+      words: 'wanted bond extradition second-party check',
       steps: [
         'Choose **Warrants**, then **New warrant**.',
         'Enter it as the court’s paper states it: the **Warrant #**, **Issuing court**, dates and charges.',
@@ -90,29 +162,52 @@ export const clerkGuide: Guide = {
     {
       id: 'keep-warrants-current',
       title: 'Keep warrants current',
-      steps: [
-        'Choose **Warrants**, then **Validation worklist**.',
-        'Contact the court, its clerk or the prosecutor, choose **Validate**, and record who you spoke to and what they said. If it is no longer valid, also **Record a recall or other closing**: validating does not close it.',
-        'On a warrant, record what happens to it: **Record a confirmation**, **Record a service attempt**, **Record service** or **Record a recall or other closing**.',
-        'Record what was done in the state file with **Record a state file entry**.',
+      topic: 'warrants-orders',
+      menu: 'Warrants',
+      needs: [
+        Permissions.warrantServe,
+        Permissions.warrantRecall,
+        Permissions.warrantValidate,
+        Permissions.warrantWrite,
       ],
-      notes: ['Confirm a warrant with the court, and in the state file and NCIC, before anyone acts on it.'],
+      words: 'validate validation recall served service confirmation hit TCIC NCIC',
+      steps: [
+        'Choose **Warrants** and open the warrant.',
+        'Record what happens to it: **Record a confirmation**, **Record a service attempt**, **Record service** or **Record a recall or other closing**.',
+        'Record what was done in the state file with **Record a state file entry**.',
+        'To validate the ones that are due, choose **Validation worklist** on the **Warrants** screen. Contact the court, its clerk or the prosecutor, choose **Validate**, and record who you spoke to and what they said. If it is no longer valid, also **Record a recall or other closing**: validating does not close it.',
+      ],
+      notes: [
+        'You see only the buttons your role may use. Validating and the state file are usually the warrants desk’s work.',
+        'Confirm a warrant with the court, and in the state file and NCIC, before anyone acts on it.',
+      ],
     },
     {
       id: 'enter-a-protection-order',
       title: 'Enter a protection order',
+      topic: 'warrants-orders',
+      menu: 'Protection orders',
+      needs: [Permissions.protectionOrderWrite],
+      words: 'protective restraining served expiry confidential',
       steps: [
         'Choose **Protection orders**, then **New protection order**.',
         'Enter it as the court’s document states it, with the restrained person, protected people, conditions and places.',
         'Choose **Enter the order**.',
-        'To add contact details and places’ descriptions, choose **Modify**, **Show confidential details**, **Edit confidential details**, then **Save confidential details**.',
+        'To add contact details and places’ descriptions, if your role may see them, choose **Modify**, **Show confidential details**, **Edit confidential details**, then **Save confidential details**.',
         'When it is served, choose **Record service**. For later changes use **Record a modification**, **Change the expiry** or **Record a termination**.',
       ],
-      notes: ['Each time confidential details are shown is recorded in the access audit.'],
+      notes: [
+        'Each time confidential details are shown is recorded in the access audit.',
+        'You see only the buttons your role may use.',
+      ],
     },
     {
       id: 'log-a-records-request',
       title: 'Log a public records request',
+      topic: 'release',
+      menu: 'Records requests',
+      needs: [Permissions.releaseWrite],
+      words: 'open records PIA requester deadline ten days',
       steps: [
         'Choose **Records requests**, then **Log a request**.',
         'Enter the **Requester**, **Kind of requester**, **How it arrived** and **Received at**. Deadlines count from that date.',
@@ -124,8 +219,46 @@ export const clerkGuide: Guide = {
       notes: ['The requester’s details are never printed on a copy.'],
     },
     {
+      id: 'write-a-release-letter',
+      title: 'Write a letter to a requester',
+      topic: 'release',
+      menu: 'Records requests',
+      needs: [Permissions.releaseWrite],
+      words: 'open records ruling more time nothing found clarification notice',
+      steps: [
+        'Open the request. Under **Letters**, choose one in **Write a letter**, then **Start the draft**.',
+        'Fill in what the letter asks for. The statements the law requires are already in it.',
+        'Read the letter as it prints and choose **Make final**. A final letter cannot be changed.',
+        'Choose **Download the letter (PDF)** and send it yourself. Then choose **Mark sent** and give the day and the way it went.',
+      ],
+      notes: ['A draft or a final letter moves no date on the request. Marking it sent does.'],
+    },
+    {
+      id: 'charge-for-a-request',
+      title: 'Work out what a request costs',
+      topic: 'release',
+      menu: 'Records requests',
+      needs: [Permissions.releaseWrite],
+      words: 'open records fee estimate charge deposit payment refund itemized statement',
+      steps: [
+        'Open the request. Under **What it costs**, choose **Estimate the cost**, enter the pages and the time, and choose **Work it out**.',
+        'If it has to go out in writing, choose **Write the statement letter** and send that letter. Otherwise tell the requester and choose **Requester told**.',
+        'Choose **Record the answer** when the written answer comes. Where the law allows one, choose **Ask for a deposit**.',
+        'When the work is done, choose **Final charge**, enter what it really took, and choose **Requester told**.',
+        'Choose **Write down a payment** for money that came in. The system takes no money and keeps no card number.',
+      ],
+      notes: [
+        'An administrator confirms the agency’s rates in the settings before the first estimate.',
+        'The page shows when the law counts a request as withdrawn. You close it.',
+      ],
+    },
+    {
       id: 'release-a-copy',
       title: 'Prepare and issue a release copy',
+      topic: 'release',
+      menu: 'Records requests',
+      needs: [Permissions.releasePrepare, Permissions.releaseIssue],
+      words: 'redact redaction withhold open records PDF public copy',
       steps: [
         'Open the request. Under the incident, choose **Prepare basic information** or **Prepare a release copy**.',
         'For each item, choose **Include** or **Withhold…** and give the reason. Where asked, **Confirm the age…** or **Confirm the location…** first.',
@@ -135,39 +268,18 @@ export const clerkGuide: Guide = {
         'When the request is finished, choose **Close**, give the **Disposition** and **What was released**, then **Close the request**.',
       ],
       notes: [
+        'You see only the buttons your role may use.',
         'Unless your agency’s setting allows it, nobody who decided an item can issue the copy. A second person who changes a decision can no longer issue it.',
         'Some items are withheld by law and cannot be added.',
       ],
     },
     {
-      id: 'correct-an-incident-number',
-      title: 'Correct an incident number',
-      steps: [
-        'Open the report and choose **Correct incident number**.',
-        'Enter the **Corrected incident number** and **Why are you correcting it?**, then choose **Correct number**.',
-      ],
-      notes: [
-        'The old number and your reason are kept on the report and in the audit trail.',
-        'The button is missing while the report is being edited or waits for review.',
-      ],
-    },
-    {
-      id: 'separate-duplicate-numbers',
-      title: 'Separate two records with one number',
-      intro: 'A number can be used once for a report, an arrest or a citation. Records that already shared one are listed for you.',
-      steps: [
-        'Choose **Duplicate numbers** in the menu, and open the records that share a number.',
-        'Decide which one keeps it, for example the one whose number is on paper.',
-        'For a report, choose **Correct incident number**. For an arrest or a citation, choose **Modify**, type another number, then choose **Save**.',
-      ],
-      notes: [
-        'The number leaves the list once only one record has it.',
-        'A closed arrest or citation, or a voided or archived report, can’t be changed. Give the other record the new number.',
-      ],
-    },
-    {
       id: 'send-the-monthly-nibrs-file',
       title: 'Send the monthly NIBRS file',
+      topic: 'nibrs',
+      menu: 'NIBRS submissions',
+      needs: [Permissions.nibrsSubmit],
+      words: 'state report DPS UCR submission error response',
       steps: [
         'Choose **NIBRS submissions**, check the month and choose **Prepare**. Check the counts and choose **Prepare** again.',
         'Open the submission and choose **Download file**. Upload it in the state program’s portal: nothing is sent from here.',
@@ -184,6 +296,9 @@ export const clerkGuide: Guide = {
     {
       id: 'work-the-nibrs-queue',
       title: 'Follow up changed and rejected NIBRS reports',
+      topic: 'nibrs',
+      menu: 'NIBRS work queue',
+      words: 'state report resubmit delete rejection',
       steps: [
         'Choose **NIBRS work queue**. It opens on accepted reports that have changed or need deleting at the state. The next **Prepare** takes those into the monthly file.',
         'For rejections, choose **Rejected**. A row opens the submission that reported it.',

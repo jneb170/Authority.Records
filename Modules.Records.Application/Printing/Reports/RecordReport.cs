@@ -86,7 +86,7 @@ public sealed record ReportHeader(
 /// <summary>One titled section of a report, of one or more blocks.</summary>
 public sealed record ReportSection(string Code, string Title, IReadOnlyList<ReportBlock> Blocks);
 
-/// <summary>A piece of a section: labelled fields, a table, a block of text, an image, or lines to sign on.</summary>
+/// <summary>A piece of a section: labelled fields, a table, a block of text, an image, or lines to sign on or to write on by hand.</summary>
 public abstract record ReportBlock;
 
 /// <summary>Label and value pairs, laid out in columns.</summary>
@@ -120,3 +120,14 @@ public sealed record ReportSignatures(IReadOnlyList<ReportSignature> Signatures)
 /// <param name="Name">Their name as printed above the line.</param>
 /// <param name="Detail">What identifies them beside the name: their organisation, their staff or badge number.</param>
 public sealed record ReportSignature(string Role, string Name, string? Detail);
+
+/// <summary>
+/// The close of a document that is signed and completed by hand (post-MVP item 12, PR 2: an affidavit's oath or declaration): words
+/// printed in full and blank lines, one under the other and never split across pages. Nothing is filled in on a line.
+/// </summary>
+public sealed record ReportSigning(IReadOnlyList<ReportSigningPart> Parts) : ReportBlock;
+
+/// <summary>Words, a blank line to sign or write on, or both: the words first.</summary>
+/// <param name="Text">Printed in full; null for none.</param>
+/// <param name="Line">What is printed under a blank line, e.g. "Affiant's signature"; null for no line.</param>
+public sealed record ReportSigningPart(string? Text, string? Line = null);

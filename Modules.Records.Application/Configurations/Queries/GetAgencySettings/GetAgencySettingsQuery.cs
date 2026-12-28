@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 
@@ -68,7 +69,8 @@ public sealed record AgencySettingDto(
     SettingSource InheritedSource,
     RegionLock RegionLock,
     bool StoredValueLockedOut,
-    WaitingSettingDto? Waiting = null);
+    WaitingSettingDto? Waiting = null,
+    IReadOnlyList<SettingWords>? FixedWords = null);
 
 /// <summary>
 /// A change that has not taken effect yet (roadmap 1.11, D27): the value the application will use (its default after a reset), and
@@ -118,7 +120,8 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
             .ToList();
 
         var unrecognised = settings.StoredRows
-            .Where(s => SettingsCatalog.Find(s.Key) is null)
+            // A retired setting's row is not offered for deletion: the release before this one still reads it (roadmap 1G.0 PR 22, A25).
+            .Where(s => SettingsCatalog.Find(s.Key) is null && !ConfigurationKeys.RetiredSettings.ContainsKey(s.Key))
             .OrderBy(s => s.Key, StringComparer.Ordinal)
             .Select(s => new UnrecognisedSettingDto(s.Key, s.Value))
             .ToList();
@@ -210,6 +213,7 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
             d.Required, canChange, defaultValue, d.UnsetMeans, stored, inUse.Value, status, problem, settings.ChangedAt(d.Key),
             inUse.Source, d.IsStateFloor(inUse.Value, state), changedBy,
             inherited.Value, inherited.Source, regionLock, settings.OwnIsLockedOut(d, context),
-            settings.Waiting(d.Key) is { } waiting ? new WaitingSettingDto(d.Resolve(waiting.Value, state), waiting.TakesEffectAtUtc) : null);
+            settings.Waiting(d.Key) is { } waiting ? new WaitingSettingDto(d.Resolve(waiting.Value, state), waiting.TakesEffectAtUtc) : null,
+            d.FixedWordsFor?.Invoke(state));
     }
 }

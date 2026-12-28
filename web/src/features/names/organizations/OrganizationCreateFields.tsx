@@ -97,8 +97,7 @@ export function PremisesCard({ control, isRequired }: { control: Control<NameFor
         />
       </div>
       <p className={styles.suggestion}>
-        The address where it operates. It becomes the organization’s primary address, and an organization of the same
-        name at the same premises is a strong match.
+        Where it operates. This becomes its primary address.
       </p>
     </Card>
   );

@@ -68,6 +68,8 @@ public sealed class PrintEvidenceDispositionHandler(
             .SingleAsync(r => r.AgencyId == agencyId && r.Id == shown.Id, cancellationToken);
         var request = (await EvidencePrintRules.WithoutOrderChangesAsync(db, stored.JurisdictionId, [shown], [stored], cancellationToken))[0];
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, request.Items.Select(i => i.ItemId).ToList(), new HashSet<Guid>(), cancellationToken);
+        // The record of a disposal goes to whoever received the items: not made with an item from a report a court sealed (3.3 B9).
+        await SealedMarking.RefuseOutwardAsync(db, items.Values.Select(i => i.OwnerId).Distinct().ToList(), cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);

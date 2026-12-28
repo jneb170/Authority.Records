@@ -1,13 +1,13 @@
 // The signed-in layout: AppFrame with the user's navigation, agency (AgencySwitcher), user menu and preferences.
 import { useEffect, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
 import { Permissions } from '../auth/permissions';
-import { hasPermission, signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
+import { hasPermission, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
-import { RecentButton } from '../features/recent/RecentButton';
+import { RecentButton, RecentSkipLink } from '../features/recent/RecentButton';
 import { RecentPanel } from '../features/recent/RecentPanel';
 import { RecentProvider } from '../features/recent/RecentProvider';
 import { UsedRecordLine } from '../features/recent/recordFields';
@@ -24,14 +24,18 @@ import { InterfaceAlertBanner } from './InterfaceAlert';
 import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
 import { useNoticesOnNavigate } from './maintenanceNotice';
 import { useMenuFolds } from './menuFolds';
-import { NavGroupList } from './NavGroupList';
+import { MenuFold, NavGroupList } from './NavGroupList';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
 import { SignInSettingsBanner } from './SignInSettingsBanner';
 import { WhatsNewPanel } from './WhatsNewPanel';
-import { currentEntryOf, menuGroups, visibleNavigation } from './navigation';
+import { currentEntryOf, menuGroups } from './navigation';
+import { useMenuSections } from './menuSections';
 import styles from './AppShell.module.css';
+
+/** Theme and density, the menu's last fold. */
+const displayFold = { title: 'Display', openAtFirst: false };
 
 export function AppShell({ children }: { children: ReactNode }) {
   const user = useSession().data;
@@ -62,7 +66,6 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // Here and not beside the controls: the navigation is not on the page while the drawer is closed.
   const display = useDisplayDefaults();
 
-  const { data: signInOptions } = useQuery(signInOptionsQuery);
   // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the
   // shell does not ask for the agency's settings or maintenance notice, which the server refuses the first two (classic
   // B0, D10) and answers the third with no agency's defaults, and shows the classic agency banner's message instead
@@ -71,14 +74,14 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   const inAgency = worksInAgency(user);
   // Recently opened records (roadmap 5.1) are read like the records themselves.
   const recent = inAgency && hasPermission(user, Permissions.recordsRead);
-  const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
+  const sections = useMenuSections(user);
   const current = currentEntryOf(
     sections.flatMap((section) => section.entries),
     pathname,
     search,
   );
   const folds = useMenuFolds(user.userId);
-  const nav = menuGroups(sections).map((group) => {
+  const nav = menuGroups(sections, user).map((group) => {
     const open = folds.isOpen(group);
     return (
       <NavGroupList
@@ -107,15 +110,24 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   });
 
   return (
-    <RecentProvider hasPanel={recent} takesPeople={hasPermission(user, Permissions.nameWrite)}>
+    <RecentProvider userId={user.userId} hasPanel={recent} takesPeople={hasPermission(user, Permissions.nameWrite)}>
       <AppFrame
         currentPath={pathname}
         nav={
           <>
             {nav}
-            <div className={styles.navPreferences}>
-              <DisplayPreferences display={display} />
-            </div>
+            {/* Folded like the groups above: chosen once, and My settings has the person's default. */}
+            <MenuFold
+              title={displayFold.title}
+              open={folds.isOpen(displayFold)}
+              onToggle={() => folds.setOpen(displayFold, !folds.isOpen(displayFold))}
+            >
+              {folds.isOpen(displayFold) && (
+                <div className={styles.navPreferences}>
+                  <DisplayPreferences display={display} />
+                </div>
+              )}
+            </MenuFold>
             {/* No "classic view" entry: the classic home is gone, and the site's root redirects here (classic retirement
                 A1b). Each area still on a page the host serves is its own entry above, and that page shows this same menu. */}
           </>
@@ -124,14 +136,15 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
           <>
             <AgencySwitcher user={user} />
             <CommandPalette sections={sections} inAgency={inAgency} recent={recent} />
-            {recent && <RecentButton />}
             <div className={`${frameStyles.user} ${styles.user}`}>
               <span className={frameStyles.avatar} aria-hidden="true">
                 {initials}
               </span>
               <span className={frameStyles.userText}>
                 <span className={frameStyles.userName}>{user.displayName ?? user.email}</span>
-                <span className={frameStyles.userRole}>{user.roleNames.join(', ')}</span>
+                <span className={frameStyles.userRole} title={user.roleNames.join(', ')}>
+                  {user.roleNames.join(', ')}
+                </span>
               </span>
             </div>
             <Button
@@ -143,6 +156,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               <LogOut aria-hidden="true" />
               <span className={styles.signOutText}>Sign out</span>
             </Button>
+            {recent && <RecentButton />}
           </>
         }
         banner={
@@ -158,6 +172,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
           </>
         }
         side={recent && <RecentPanel />}
+        sideSkipLink={recent && <RecentSkipLink />}
       >
         {children}
         <WhatsNewPanel userId={user.userId} />

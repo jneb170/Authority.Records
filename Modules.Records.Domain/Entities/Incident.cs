@@ -166,6 +166,10 @@ public sealed partial class Incident
 
         Status = RecordStatus.Draft;
 
+        // Roadmap 4.13, entry by type (E5): the type it begins from, an aid to entry that nothing else reads.
+        if (request.EntryType is { } entryType)
+            BeginFrom(entryType);
+
         AddDomainEvent(new IncidentCreatedDomainEvent(Id, Guid.Empty, ReportedOnUtc, ReportedOnOffsetMinutes, LocationId));
     }
 
@@ -193,6 +197,9 @@ public sealed partial class Incident
         {
             ReviewStatus = ReviewStatuses.NotRequired;
             NoteFirstOpened();
+            // Where the agency does not review incident reports there is no submit: opening the draft is the check of the
+            // answers the entry page filled in (roadmap 4.13, entry by type, E14 and E23).
+            NoteStateAnswersChecked(context.UserId);
         }
     }
 

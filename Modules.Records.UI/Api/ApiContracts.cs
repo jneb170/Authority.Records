@@ -177,12 +177,18 @@ public sealed record SwitchedOffModuleResponse(string Key, string Name, string? 
 /// When the incident was reported to the agency (post-MVP item 2), with its UTC offset (ISO 8601). Left out, the minute
 /// the report is created. Not in the future (400 <c>validation</c>).
 /// </param>
+/// <param name="EntryTypeId">
+/// The type the report begins from (roadmap 4.13, entry by type), one of <c>GET /entry-types/for-entry</c>. Left out, the report
+/// starts blank. Another agency's is a 404; one switched off a 422 <c>incident.entry-type.off</c>. The report keeps it as an aid
+/// to entry, shown as <c>entryType</c> while it is a draft.
+/// </param>
 public sealed record CreateIncidentRequest(
     string? IncidentNum,
     string? LocalNum,
     string? Description,
     string? CfsNum,
-    DateTimeOffset? ReportedOn = null)
+    DateTimeOffset? ReportedOn = null,
+    Guid? EntryTypeId = null)
 {
     public IncidentDetails ToDetails() => new()
     {
@@ -265,8 +271,10 @@ public sealed record IncidentWhenRequest(DateTimeOffset? OccurredTo = null, Date
 /// </summary>
 public sealed record OfficerOfRecordRequest(string? Role, Guid? UserId = null, string? Name = null, string? OtherAgency = null, string? BadgeNumber = null);
 
-/// <summary>A narrative to add to the incident. A supplement is the kind still allowed once the report is closed.</summary>
-public sealed record CreateNarrativeRequest(string? Title, string? Content, bool AsSupplement = false);
+/// <summary>A narrative to add to the incident. A supplement is the one still allowed once the report is closed.</summary>
+/// <param name="KindId">What kind of narrative it is: the id of an active item of the agency's Narrative Kind list
+/// (<c>GET /picklists/NarrativeKind</c>). Left out, it has none: the server never chooses one.</param>
+public sealed record CreateNarrativeRequest(string? Title, string? Content, bool AsSupplement = false, Guid? KindId = null);
 
 /// <summary>Who holds a record's lock, sent with a 409 when another user holds it.</summary>
 public sealed record LockHolderResponse(Guid UserId, string? DisplayName);
@@ -792,7 +800,12 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the narrative was read with. A save over a newer version is a 409
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
-public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
+/// <param name="KindId">What kind of narrative it is: an active item of the agency's Narrative Kind list, the one it has
+/// already, or null for none. Read only where <paramref name="ChangeKind"/> is true.</param>
+/// <param name="ChangeKind">True for a save that also sets the kind to <paramref name="KindId"/>. Left out, the kind stays
+/// as it is, so a client that does not know kinds never clears one.</param>
+public sealed record UpdateNarrativeRequest(
+    string? Title, string? Content, Guid? ExpectedVersion = null, Guid? KindId = null, bool ChangeKind = false);
 
 /// <summary>
 /// The form an attachment upload sends (roadmap 1.8, D19), described for the OpenAPI document and the client types: the
@@ -1576,6 +1589,38 @@ public sealed record FamilyViolenceVictimRequest(
         new(InvolvementId, NoticeGivenAt?.ToTime(), NoticeNotGiven, BreathingImpeded, Injury, InjuriesPhotographed, Lethality);
 }
 
+/// <summary>Starts an affidavit on an arrest (post-MVP item 12, PR 2).</summary>
+/// <param name="ReplacesAffidavitId">The sworn affidavit of this arrest that the new one corrects; left out for a first one.</param>
+public sealed record StartAffidavitRequest(Guid? ReplacesAffidavitId = null);
+
+/// <summary>The writer's choices on an affidavit that is not sworn: all of them, each time.</summary>
+/// <param name="ChargeLineIds">The arrest's charge lines it alleges, of the read's <c>chargeLines</c>.</param>
+/// <param name="AffiantIsWriter">True makes the caller the affiant in place of the arresting officer.</param>
+/// <param name="Form"><c>Oath</c> or <c>Declaration</c> for this document alone, where the read's <c>writerChoosesForm</c> is true; null to follow the agency.</param>
+public sealed record AffidavitChoicesRequest(IReadOnlyList<Guid>? ChargeLineIds = null, bool AffiantIsWriter = false, string? Form = null);
+
+/// <param name="Recipient">Who the copy is for, as on any print.</param>
+public sealed record PrintAffidavitRequest(string? Recipient = null);
+
+/// <summary>What the signed paper says of its signing; the same body marks an affidavit as sworn and corrects that marking.</summary>
+/// <param name="FileId">The print that was signed, of the affidavit's <c>prints</c>. Not sent with a correction.</param>
+/// <param name="SwornAt">When it was sworn to, or the declaration signed: the clock in the arrest's zone.</param>
+/// <param name="OathGiverUserId">Who gave the oath, where it was one of the agency's people: their name is then read, not typed.</param>
+/// <param name="OathGiverName">Who gave the oath, up to 256 characters. Not for a declaration.</param>
+/// <param name="OathGiverTitle">Their title, of the read's <c>oathGiverTitles</c> or typed, up to 100 characters.</param>
+/// <param name="DeclarationCounty">The county a declaration was signed in. Not for an oath.</param>
+/// <param name="Reason">Why the marking is corrected, up to 500 characters. Sent with a correction only.</param>
+/// <param name="EntryTimeZoneId">The IANA zone the time was typed in: the read's <c>timeZoneId</c>, which is used when left out.</param>
+public sealed record AffidavitSwornRequest(
+    Guid? FileId = null,
+    CustodyTimeRequest? SwornAt = null,
+    Guid? OathGiverUserId = null,
+    string? OathGiverName = null,
+    string? OathGiverTitle = null,
+    string? DeclarationCounty = null,
+    string? Reason = null,
+    string? EntryTimeZoneId = null);
+
 /// <summary>A time on the clock of the zone the save names, with no offset.</summary>
 /// <param name="Choice">Which of the two, for a time that happens twice when daylight saving time ends.</param>
 public sealed record CustodyTimeRequest(
@@ -1633,7 +1678,9 @@ public sealed record NameSnapshotRequest(
 }
 
 /// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>
-public sealed record CreateRecordNarrativeRequest(string? Title, string? Content);
+/// <param name="KindId">What kind of narrative it is: the id of an active item of the agency's Narrative Kind list
+/// (<c>GET /picklists/NarrativeKind</c>). Left out, it has none: the server never chooses one.</param>
+public sealed record CreateRecordNarrativeRequest(string? Title, string? Content, Guid? KindId = null);
 
 /// <summary>
 /// <see cref="WallClockDateTimeJsonConverter"/> for a field that may be left out or null: a court appearance not yet
@@ -2178,6 +2225,20 @@ public sealed record UpdateChargeRequest(
         new(chargeId, OffenseName, UcrCategory, NibrsGroup, CrimeAgainst, UcrCode, OffenseLevel, IsCitationEligible, IsActive,
             StatuteCode, StatuteCitation, DpsOffenseCode);
 }
+
+/// <summary>A shorthand for the agency's pickers (post-MVP item 11): the words, what they find and whether it is on.</summary>
+/// <param name="Words">What officers type, at most 60 characters.</param>
+/// <param name="Finds">Up to ten, in order: "PC 30.04" (a statute code and section) or a state code of eight digits.</param>
+public sealed record AddChargeShorthandRequest(string Words, IReadOnlyList<string>? Finds, bool IsEnabled = true);
+
+/// <summary>What one of the agency's shorthand lines finds from now on, and whether it is on.</summary>
+public sealed record UpdateChargeShorthandRequest(IReadOnlyList<string>? Finds, [property: JsonRequired] bool IsEnabled);
+
+/// <summary>The charge to move up the agency's pickers.</summary>
+public sealed record MoveChargeUpRequest([property: JsonRequired] Guid ChargeId);
+
+/// <summary>Every charge the agency moved up, by its line's id, first place first.</summary>
+public sealed record OrderMovedUpChargesRequest(IReadOnlyList<Guid>? EntryIds);
 
 /// <summary>An item added to one of the agency's picklists (roadmap 1.25 PR 14); the list is the route's.</summary>
 /// <param name="Value">The code stored on a record; unique in the list, and never changed once added.</param>

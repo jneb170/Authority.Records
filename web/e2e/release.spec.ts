@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // Records release (Documents/specs/1.19-records-release.md, "Testing Plan": log → basic information → issue by a second
 // user → download; a preparer refused). Visitors are Supervisors; the demo seed gives that role release.prepare and
@@ -19,7 +19,7 @@ test('log a request, prepare its basic information, be refused as its preparer, 
   // The preparer's issue is refused on purpose (422 release.separation).
   const noErrors = watchForErrors(page, [422]);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Records requests' }).click();
+  await followMenu(page, 'Records requests');
   await expect(page.getByRole('heading', { level: 1, name: 'Records requests' })).toBeVisible();
   // The seeded requests: both due soon.
   await expect(page.locator('[role="row"][data-href]').first()).toContainText('Due soon');
@@ -120,5 +120,100 @@ test('the seeded copy shows the victim only by her pseudonym and the duty still 
   const preview = page.getByRole('article', { name: 'Preview of the public copy' });
   await expect(preview).toContainText('[M.V.]');
   await expect(preview).not.toContainText('Venn');
+  noErrors();
+});
+
+// Letters to the requester (Documents/specs/3.4-letters-and-fees.md): a letter is written on the request, made final
+// with the tick that it was read, shown as not sent until somebody says it went, and only then recorded as the step.
+test('write a nothing-found letter, make it final, and mark it sent', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/release/new');
+  await page.getByRole('textbox', { name: /^Requester/ }).fill('Casey Lettertest');
+  await chooseOption(page, /Kind of requester/, 'Member of the public');
+  await chooseOption(page, /How it arrived/, 'E-mail');
+  await page.getByRole('textbox', { name: /^What was asked for/ }).fill('Any report about a lost bicycle on Quarry Rd.');
+  await page.getByRole('button', { name: 'Log the request' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Letters to the requester' })).toBeVisible();
+  await expect(page.getByText('No letter written here yet.')).toBeVisible();
+
+  await chooseOption(page, /Write a letter/, "Nothing found (Gov't Code 552.221(f))");
+  await page.getByRole('button', { name: 'Start the draft' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nothing found' })).toBeVisible();
+  // The draft says its wording is not reviewed, and marks the statement the law fixes.
+  await expect(page.getByText('Your attorney has not reviewed this wording')).toBeVisible();
+  const preview = page.getByRole('region', { name: 'The letter as it will print' });
+  await expect(preview).toContainText('Required statement');
+  await expect(preview).toContainText('has no information responsive to your request');
+  await expect(preview).toContainText('Casey Lettertest');
+
+  // A demo visitor cannot sign a letter (a visitor is not a user of the agency), so the draft asks for its signer.
+  await expect(page.getByText('Choose who signs the letter.')).toBeVisible();
+  await chooseOption(page, /Signed by/, 'Jordan Pell');
+  await page.getByRole('button', { name: 'Save the draft' }).click();
+  await expect(preview).toContainText('Jordan Pell');
+
+  await page.getByRole('button', { name: 'Make final' }).click();
+  const final = page.getByRole('dialog', { name: 'Make the letter final' });
+  // A React Aria checkbox: Space on the box, as from the keyboard.
+  await final.getByRole('checkbox', { name: /I have read the letter as it prints/ }).focus();
+  await page.keyboard.press('Space');
+  await final.getByRole('button', { name: 'Make final' }).click();
+  await expect(page.getByText(/nobody has recorded that it was sent/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download the letter (PDF)' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Mark sent' }).click();
+  const sent = page.getByRole('dialog', { name: 'Mark the letter sent' });
+  await sent.getByRole('button', { name: /Sent by/ }).click();
+  await page.getByRole('option', { name: 'E-mail', exact: true }).click();
+  await sent.getByRole('button', { name: 'Mark sent' }).click();
+  await expect(page.getByText('The letter is marked sent, and the step is recorded on the request.')).toBeVisible();
+
+  // Back on the request: the letter is sent, and its step is there with the letter's number.
+  await page.getByRole('link', { name: /^R-\d{4}-\d{6}$/ }).click();
+  const letters = page.getByRole('region', { name: 'Letters to the requester' });
+  await expect(letters.getByText('Sent', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Steps' })).toContainText(/Letter R-\d{4}-\d{6}-L1/);
+  noErrors();
+});
+
+// What a request costs (the same specification, part "Fees"): a small charge needs no letter. It is worked out from what
+// was typed, told, paid and settled without leaving the page.
+test('work out a small charge, tell the requester, and write down what was paid', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/release/new');
+  await page.getByRole('textbox', { name: /^Requester/ }).fill('Casey Feetest');
+  await chooseOption(page, /Kind of requester/, 'Member of the public');
+  await chooseOption(page, /How it arrived/, 'E-mail');
+  await page.getByRole('textbox', { name: /^What was asked for/ }).fill('A report about a lost bicycle on Quarry Rd.');
+  await page.getByRole('button', { name: 'Log the request' }).click();
+
+  const cost = page.getByRole('region', { name: 'What it costs' });
+  await expect(cost.getByText('Nothing charged yet.')).toBeVisible();
+  await cost.getByRole('button', { name: 'Final charge' }).click();
+  await cost.getByRole('textbox', { name: /^Pages/ }).fill('12');
+  await cost.getByRole('textbox', { name: /^Hours/ }).fill('0.5');
+  await cost.getByRole('button', { name: 'Work it out' }).click();
+  await expect(page.getByText('The final charge comes to $1.20.')).toBeVisible();
+  // 50 pages or fewer: the labor is not charged, and the line says so.
+  await expect(cost.getByRole('row', { name: /^Labor/ })).toContainText('$0.00');
+  await expect(cost.getByRole('row', { name: /^Labor/ })).toContainText('552.261(a)');
+
+  await cost.getByRole('button', { name: 'Requester told' }).click();
+  const told = page.getByRole('dialog');
+  await told.getByRole('button', { name: /How/ }).click();
+  await page.getByRole('option', { name: 'In person', exact: true }).click();
+  await told.getByRole('button', { name: 'Record it' }).click();
+  await expect(cost.getByText('Still due')).toBeVisible();
+
+  await cost.getByRole('button', { name: 'Write down a payment' }).click();
+  const payment = page.getByRole('dialog', { name: 'Write down a payment' });
+  await expect(payment.getByRole('textbox', { name: /^Amount/ })).toHaveValue('1.20');
+  await payment.getByRole('button', { name: /How/ }).click();
+  await page.getByRole('option', { name: 'Cash', exact: true }).click();
+  await payment.getByRole('button', { name: 'Write it down' }).click();
+  await expect(cost.getByRole('list', { name: 'Payments' })).toContainText('$1.20');
+  await expect(cost.locator('dl')).toContainText('$0.00');
   noErrors();
 });

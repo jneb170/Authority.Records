@@ -92,6 +92,7 @@ if (builder.Configuration.GetValue("Demo:Enabled", true))
     Shared.Infrastructure.Interfaces.InterfaceConnectorRegistration.AddInterfaceSimulators(builder.Services);
     builder.Services.AddSimulatedSystems();
 }
+Shared.Infrastructure.DemoVisits.DemoVisitRegistration.AddDemoVisitUpkeep(builder.Services);
 
 // Background duplicate scan of the Master Name Index. Registered here, in the one deployed host,
 // so the API host never scans at the same time.
@@ -227,6 +228,8 @@ builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationServi
 builder.Services.AddScoped<IPicklistService, PicklistService>();
 // A release copy is drawn inside its issue command (roadmap 1.19).
 builder.Services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer, Modules.Records.UI.Printing.ReleaseCopyPdfRenderer>();
+builder.Services.AddSingleton<Modules.Records.Application.Release.Letters.IReleaseLetterRenderer, Modules.Records.UI.Printing.ReleaseLetterPdfRenderer>();
+builder.Services.AddSingleton<Modules.Records.Application.Arrests.Affidavits.IAffidavitRenderer, Modules.Records.UI.Printing.AffidavitPdfRenderer>();
 // So is a filing packet that goes with its files (roadmap 1.8, D26).
 builder.Services.AddSingleton<Modules.Records.Application.Cases.Filing.IFilingPacketRenderer, Modules.Records.UI.Printing.FilingPacketPdfRenderer>();
 builder.Services.AddSingleton<Modules.Records.Application.Reports.Public.IPublicOutputRenderer, Modules.Records.UI.Printing.PublicOutputPdfRenderer>();
@@ -254,6 +257,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddRecordsHealthChecks();
 builder.Services.AddSecurityTxt();
 builder.Services.AddOptions<SecurityHeadersOptions>().BindConfiguration(SecurityHeadersOptions.SectionName);
+builder.Services.AddOptions<OfflineOptions>().BindConfiguration(OfflineOptions.SectionName);
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
 
@@ -315,6 +319,7 @@ app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), we
 
 app.BlockLegacyUploadPaths(); // must precede UseStaticFiles
 app.UseWebAppIndexNoStore(); // likewise: /app/index.html by name is never cached
+app.UseServiceWorker(); // likewise: the app's service worker and its files, whatever state the session is in (roadmap 3.10)
 app.UseStaticFiles();
 app.MapStaticAssets();
 
@@ -443,6 +448,11 @@ await Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant.RunAsy
 await Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant)));
+// At each start (roadmap 1G.0 PR 22, automatic acceptance, A27): the checkbox "Accept incoming data automatically" as the release
+// before left it, where that differs from the rules by kind this release keeps. Goes with PR 25.
+await Shared.Infrastructure.Interfaces.AcceptanceCarryOver.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Interfaces.AcceptanceCarryOver)));
 // Once (roadmap 1.17 PR 2, D16; the owner's answer to its open question 11): the field contact permissions given to the roles an
 // agency edited, as their defaults hold them.
 await Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant.RunAsync(

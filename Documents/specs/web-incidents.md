@@ -77,7 +77,8 @@ PRs 3 to 6 follow whichever endpoints merge first; the order above is the prefer
 | Narratives | `GET`/`POST /incidents/{id}/narratives`, and `/narratives/{id}` with its lock steps | on `master` (#241) |
 | Picklists | `GET /picklists/{type}` (active items); labels by id, inactive included, `GET /picklist-items?ids=` | on `master` (#241) |
 | Lifecycle, delete, restore, deleted list, readiness, duplicates, by number, lock takeover | 1.25 slice A | on `master` (#241) |
-| User display names (voided by, reopened by, narrative authors) | a small 1.25 PR after slice A | planned |
+| User display names (voided by, reopened by) | a small 1.25 PR after slice A | planned |
+| Narrative authors | post-MVP item 12 PR 1: the narrative's own answer names them (`Documents/specs/narrative-kinds.md`) | built |
 | Arrests, citations and their links to incidents | 1.25 slices B and C | planned |
 | Report persons | `/incidents/{id}/persons` (1.25 slice F, 13a) | on `master` (#387) |
 | Relationships, the map key | `/incidents/by-number/{n}/relationships` (1.25 PR 13); the map key in `/locations/map-settings` | on `master` (#698) |
@@ -181,7 +182,7 @@ Shown for `charge.read` (the search's permission). A combobox labelled "Add an o
 a code. It searches `GET /charges` with `effectiveOn` set to the occurred-on date in the field's own zone (the
 record's zone for an unchanged stored time, as the page's offense date is), and without it when no time is entered
 (the server then answers the charges in effect today). Each option shows the offense, level, statute and the codes
-the charge carries. The server lists the charges that cite a statute first; one that cites none (`citesStatute`
+the charge carries. The server finds and orders them ([charge-search](charge-search.md)); one that cites no statute (`citesStatute`
 false: no section recorded, or a DPS generic Class C code's `X CLASS C`) says "no statute". Enter adds the charge to the list and clears the box for the next one; a charge already on the
 report is marked and not added twice.
 
@@ -247,8 +248,8 @@ Workflow improvements over the page:
 
 ### Narratives (PR 4)
 
-The list in display order; each narrative shows its title, time and (once display names land) its author, and a
-"Supplement" badge where it is one. Outside the report's own edit, where the server says the user may write a
+The list in display order; each narrative shows its title, time and its author with their badge number, and a
+"Supplement" badge where it is one, then its kind where it has one (post-MVP item 12, `Documents/specs/narrative-kinds.md`). Outside the report's own edit, where the server says the user may write a
 supplement (`actions.canWriteSupplement` on the review read, by the agency's `SupplementWriting` setting), the card
 writes supplements and edits only the user's own (post-MVP item 3, `Documents/specs/supplements-from-the-incident.md`);
 before that they were written only on the case page. While the report is Draft or Open and being edited, a supplement can be changed or deleted like any narrative, as on the classic

@@ -213,7 +213,10 @@ public sealed class OfficersOfRecordWriter(
             };
     }
 
-    /// <summary>True when the record carries no restriction, or <paramref name="userId"/> qualifies for those it does.</summary>
+    /// <summary>
+    /// True when the record carries no restriction, or <paramref name="userId"/> qualifies for those it does. A report is read from its own
+    /// table, past what the saving user may see: one that is being saved whole (roadmap 4.13, E20) is not in the read model before the commit.
+    /// </summary>
     private async Task<bool> SeesRestrictionsAsync(IApplicationDbContext db, OfficerOwner owner, Guid userId, CancellationToken cancellationToken)
     {
         if (!await db.RestrictedRecords.AnyAsync(r => r.RecordId == owner.Id && r.Restrictions != 0, cancellationToken))
@@ -227,7 +230,7 @@ public sealed class OfficersOfRecordWriter(
             RestrictableRecordTypes.FieldContact => await db.FieldContactReadModels.Where(c => c.Id == owner.Id)
                 .WhereRestrictionsAllow(access, c => c.Id, c => c.OwningUnitId)
                 .AnyAsync(cancellationToken),
-            _ => await db.IncidentReadModels.Where(i => i.Id == owner.Id)
+            _ => await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Visibility]).Where(i => i.Id == owner.Id)
                 .WhereRestrictionsAllow(access, i => i.Id, i => i.OwningUnitId)
                 .AnyAsync(cancellationToken),
         };

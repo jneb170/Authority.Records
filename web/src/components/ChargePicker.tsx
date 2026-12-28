@@ -1,9 +1,15 @@
 // Search the agency's charge catalogue as you type and choose a charge with Enter (ChargeSearchModal on the Blazor
 // pages). Shared by every record that carries charges: incidents, arrests, citations. What an option shows comes from
 // the server's catalogue: a state's code (the DPS code in Texas) appears only on a charge that carries one, so the
-// picker holds no state's code list of its own. The server lists the charges that cite a statute first; one that cites
-// none (citesStatute false: a generic charge, or one recorded without its statute) says "no statute" where the statute
-// would be. Search needs charge.read; the caller offers the picker only then.
+// picker holds no state's code list of its own. A charge that cites no statute (citesStatute false: a generic charge, or
+// one recorded without its statute) says "no statute" where the statute would be. Search needs charge.read; the caller
+// offers the picker only then.
+//
+// The server also does the finding (post-MVP item 11): shorthand ("BMV"), a statute's section, the agency's own order and
+// a value ("theft 450"). The picker only shows what the answer says: a readable name above the state's literal, which
+// stays what the record will say; and the charge a typed value suggests, marked as graded by value alone, since the
+// statute grades some cases without regard to value and the officer still chooses. Where no charge offered is for the
+// value (a citation takes fine-only charges), those of another grade stay listed and say so.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { chargeSearchQuery, type Charge } from '../api/lookups';
@@ -38,11 +44,35 @@ function chargeOptionSummary(c: Charge) {
   return chargeSummary({ ...c, statuteCitation: statute });
 }
 
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
+
+/** "$450" or "$1,200.50": the value as typed, with cents only where there are some. */
+export function formatChargeValue(value: number) {
+  return Number.isInteger(value) ? dollars.format(value).replace(/\.00$/, '') : dollars.format(value);
+}
+
+/** The words on the charge a typed value suggests, or on one of another grade where none offered is for the value. */
+function valueNote(c: Charge) {
+  if (c.suggestedForValue != null) return `For a value of ${formatChargeValue(c.suggestedForValue)}, by value alone`;
+  if (c.notForValue != null) return `Not for a value of ${formatChargeValue(c.notForValue)}`;
+  return undefined;
+}
+
+/** What the offense is called in the list: the readable name where the server gives one, else the catalog's name. */
+function chargeTitle(c: Charge) {
+  return c.readableName || c.offenseName;
+}
+
+/** The option's second line: under a readable name the state's literal comes first, as the record will say it. */
+function chargeOptionLine(c: Charge) {
+  return c.readableName ? `${c.offenseName} · ${chargeOptionSummary(c)}` : chargeOptionSummary(c);
+}
+
 export interface ChargePickerProps {
   /** The input's id, for links to it. */
   id: string;
   label?: string;
-  /** The date (yyyy-mm-dd, in the record's zone) the charges must be in effect on; none: today's charges. */
+  /** The date (yyyy-mm-dd, in the record's zone) the charges must be in effect on; none: those with no end date. */
   effectiveOn: string | undefined;
   /** Only citation-eligible charges (a citation's picker). */
   citationEligibleOnly?: boolean;
@@ -70,6 +100,12 @@ export function ChargePicker({
   });
   // Only results for what is typed now: an earlier term's answer is never listed, so Enter cannot choose it.
   const results = term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data ?? []) : [];
+  // Several grades by value are listed and no value was typed: say what typing one does. A citation's picker offers one
+  // grade (its charges are all Class C in Texas), so there is none to choose.
+  const askValue =
+    new Set(results.filter((c) => c.gradedByValue).map((c) => c.levelLabel)).size > 1 &&
+    results.every((c) => valueNote(c) === undefined) &&
+    !/\d/.test(text);
 
   return (
     <SearchComboBox<Charge>
@@ -79,26 +115,34 @@ export function ChargePicker({
       description={
         search.isError
           ? 'Could not search the charges. Try again.'
-          : description
-            ? description
-            : effectiveOn
-              ? `Charges in effect on ${formatWallDate(effectiveOn)}.`
-              : 'Enter when it occurred to see the charges in effect then.'
+          : askValue
+            ? 'Add the value to see its grade, for example: theft 450.'
+            : description
+              ? description
+              : effectiveOn
+                ? `Charges in effect on ${formatWallDate(effectiveOn)}.`
+                : 'Enter when it occurred to see the charges in effect then.'
       }
+      help="Type words, a statute’s section, a code or a shorthand your agency uses."
       inputValue={text}
       onInputChange={setText}
       items={results}
       isLoading={search.isFetching || term !== text.trim()}
       emptyText={search.isError ? 'Could not search the charges. Try again.' : 'No charge matches.'}
       getKey={(c) => c.id}
-      textValue={(c) => `${c.offenseName}, ${chargeOptionSummary(c)}${isChosen(c.id) ? ', already on the record' : ''}`}
+      textValue={(c) =>
+        [chargeTitle(c), valueNote(c), chargeOptionLine(c), isChosen(c.id) ? 'already on the record' : undefined]
+          .filter(Boolean)
+          .join(', ')
+      }
       renderItem={(c) => (
         <span className={styles.option}>
           <span>
-            {c.offenseName}
+            {chargeTitle(c)}
+            {valueNote(c) && <span className={styles.tag}>{valueNote(c)}</span>}
             {isChosen(c.id) && <span className={styles.tag}>Already added</span>}
           </span>
-          <span className={styles.optionSub}>{chargeOptionSummary(c)}</span>
+          <span className={styles.optionSub}>{chargeOptionLine(c)}</span>
         </span>
       )}
       onChoose={(c) => {

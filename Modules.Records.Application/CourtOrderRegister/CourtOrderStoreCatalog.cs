@@ -166,6 +166,13 @@ public static class CourtOrderStoreCatalog
         // parent told and the adult they were released to (item 6).
         Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests,
             "PlaceName", "MagistrateName", "ParentName", "ParentNote", "StatementWarnedBy", "ReleasedToName").GoesWith("ArrestId"),
+        // The probable cause affidavit (post-MVP item 12, PR 2): the row beside its statement's narrative, and the kept PDF of each
+        // print. The arrest's own: they go or stay with it, and with the narrative.
+        // The names it holds are the affiant's and the oath giver's, not the arrested person's; the reason for a corrected marking is prose.
+        Row("ArrestAffidavits", CourtOrderStoreClass.PartOf, Arrests, "CorrectionReason").GoesWith("ArrestId").GoesWith("NarrativeId", "Narratives"),
+        // A print gives the incident's number and the offense's date and place, so it goes with the incident too; and with a statement that
+        // was redacted, or a person taken off the arrest (CourtOrderRemoval.TakeAffidavitPrintsAsync).
+        Row("ArrestAffidavitFiles", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId").GoesWith("AffidavitId", "ArrestAffidavits").GoesWith("IncidentId", Incidents),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
@@ -192,6 +199,11 @@ public static class CourtOrderStoreCatalog
         Row("IncidentVictims", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId").RefersTo("NameId"),
         Row("IncidentOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentChargeLinks", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        // The answers the entry page filled in on the report (4.13 entry by type, E13): codes and ids, no text anyone typed.
+        // A row goes with the entry its answer is on too: an order can take one person's segment out of a report that stays. One that goes to
+        // somebody else keeps its answers, so their rows are written again for it (CourtOrderRemoval.ReadFilledAnswersAsync).
+        Row("IncidentFilledAnswers", CourtOrderStoreClass.PartOf, Incidents)
+            .GoesWith("IncidentId").GoesWith("EntryId", "IncidentOffenders", "IncidentVictims", "IncidentOffenses", "IncidentChargeLinks"),
         Row("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
@@ -235,6 +247,8 @@ public static class CourtOrderStoreCatalog
         new("UserSettings", CourtOrderStoreClass.NoPersonData),
         Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),
         Row("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason").GoesWith("IncidentId"),
+        // Records' check after approval (post-MVP item 14): what Records asked the officer to correct, and the officer's answer.
+        Row("IncidentRecordsChecks", CourtOrderStoreClass.PartOf, Incidents, "Note").GoesWith("IncidentId"),
         // Requests to reopen the closed report (roadmap 1.1 PR 8): the reason asked with and a decline's reason.
         Row("IncidentReopenRequests", CourtOrderStoreClass.PartOf, Incidents, "Reason", "DeclineReason").GoesWith("IncidentId"),
         Row("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason")
@@ -360,7 +374,8 @@ public static class CourtOrderStoreCatalog
         Row("DeadLetterMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),
         Row("AuditTrailEntries", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
         Row("AuditEntrySubjects", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
-        Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", Subjects),
+        // A letter to a requester is an output of the request (roadmap 3.4), so its row goes when the person's own request does.
+        Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", [.. Subjects, "ReleaseRequests"]),
         // Which evidence items, storage locations and custody events a print of several covers (1.11 PR 7a): ids only.
         Row("RecordOutputSubjects", CourtOrderStoreClass.Log).GoesWith("RecordOutputId", "RecordOutputs").Stops("RecordId", Subjects),
         // Record ids waiting to be built; worked off and deleted.
@@ -514,6 +529,18 @@ public static class CourtOrderStoreCatalog
         Row("InterfaceRecordSources", CourtOrderStoreClass.PartOf, Incidents, "ChangesJson")
             .GoesWith("RecordId", Reports).GoesWith("SuggestionId", "InterfaceSuggestions"),
         Row("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note").GoesWith("RequestId"),
+        // Letters to a request's requester (roadmap 3.4): what was sent about the request, and the file as drawn. A letter names no
+        // report, so a report's removal does not take it along; it goes with its request, and what the clerk typed on it is read. Once
+        // any of that is redacted, the file as drawn goes (CourtOrderRemoval.TakeCopiesOfTextsAsync).
+        Row("ReleaseLetters", CourtOrderStoreClass.OtherRecord, "ReleaseRequests",
+            "RecipientName", "Address", "About", "Body", "Determination", "DiscardReason").GoesWith("RequestId"),
+        Row("ReleaseLetterFiles", CourtOrderStoreClass.OtherRecord, "ReleaseLetters").GoesWith("LetterId"),
+        // What a request costs (roadmap 3.4): its statements with their lines, and what was paid. They name no report and go with
+        // their request; what the clerk typed on them is read. A statement letter prints its estimate's typed words, so its file
+        // goes once any of them is redacted (CourtOrderRemoval.TakeCopiesOfTextsAsync).
+        Row("ReleaseFeeStatements", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "LessCostlyWay", "Reason", "WaiverReason").GoesWith("RequestId"),
+        Row("ReleaseFeeLines", CourtOrderStoreClass.OtherRecord, "ReleaseFeeStatements", "Note").GoesWith("StatementId"),
+        Row("ReleasePayments", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "PayerName", "Note", "ReceiptNumber", "ReversalReason").GoesWith("RequestId"),
 
         // ---- The register itself ----
         new("CourtOrders", CourtOrderStoreClass.Register),
@@ -523,7 +550,12 @@ public static class CourtOrderStoreCatalog
         new("CourtOrderLineInvolvements", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
         // What was decided of each detail learned from a record a wrongly named person is taken off (PR 8a): the row's id, the decision and a digest.
         new("CourtOrderLineRowDecisions", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
+        // What a sealing order cleared from a name that others still see, kept for its lift (B7): the person's own number or words. It goes with the
+        // name record when an order removes that, whichever order's line holds it.
+        Row("CourtOrderLineNameFields", CourtOrderStoreClass.Register, "CourtOrderScopeLines").GoesWith("NameId", Names).By(CourtOrderStoreEffect.Deleted),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
+        // Whom each print under an inspection order was made for (PR 7c): kept with that order, which is never reduced and only a custodian finds.
+        new("CourtOrderInspectionPrints", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderLifts", CourtOrderStoreClass.Register, "CourtOrders"),
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
         // agency (D30), which name an incident only while it is there to be opened, and the files still to delete (D31).
@@ -536,6 +568,8 @@ public static class CourtOrderStoreCatalog
         // ---- Nothing about a subject ----
         new("Charges", CourtOrderStoreClass.NoPersonData),
         new("PicklistItems", CourtOrderStoreClass.NoPersonData),
+        // An agency's own opening and closing of each kind of letter to a requester (roadmap 3.4): its wording, of no person.
+        new("ReleaseLetterWordings", CourtOrderStoreClass.NoPersonData),
         new("PicklistSettings", CourtOrderStoreClass.NoPersonData),
         new("JurisdictionPicklists", CourtOrderStoreClass.NoPersonData),
         new("JurisdictionPicklistItems", CourtOrderStoreClass.NoPersonData),
@@ -564,9 +598,14 @@ public static class CourtOrderStoreCatalog
         new("ReportCodeGroups", CourtOrderStoreClass.NoPersonData),
         // An agency's narrative templates (2.4): headings and prompts an administrator types, never facts of a record.
         new("NarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        // An agency's "What happened?" list (4.13 entry by type): an administrator's words on a list of choices, no fact of a record.
+        new("ReportEntryTypes", CourtOrderStoreClass.NoPersonData),
         // A region's, a role's and a person's (3.11, D32), under the same rule, and which of them each hides (ids alone).
         new("LayerNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
         new("HiddenNarrativeTemplates", CourtOrderStoreClass.NoPersonData),
+        // An agency's shorthand for charges and the charges it moved up (post-MVP item 11): words, statute sections and codes
+        // of the charge catalog, never a record. How often a charge is used is counted in memory and stored nowhere.
+        new("ChargeSearchEntries", CourtOrderStoreClass.NoPersonData),
         // The fields an agency added to its reports (4.11) and their wordings: what each asks, never an answer. The page asks the
         // administrator who types a name or a line of help to keep people out of both.
         new("AddedFields", CourtOrderStoreClass.NoPersonData),
@@ -588,6 +627,8 @@ public static class CourtOrderStoreCatalog
         // about an organization and an agency employee, never a record or a person in one.
         new("InterfaceConnections", CourtOrderStoreClass.NoPersonData),
         new("InterfaceConnectionChanges", CourtOrderStoreClass.NoPersonData),
+        // What a connection accepts by itself, per kind of data (roadmap 1G.0 PR 22): positions, options and who set them.
+        new("InterfaceConnectionAcceptances", CourtOrderStoreClass.NoPersonData),
         // The keys outside systems call in with (1G.0 PR 3): identifiers, hashes and dates of a system's credential, and who made it.
         new("InterfaceKeys", CourtOrderStoreClass.NoPersonData),
         // The interface engine's message store (1G.0, D8, D9, D32, D36): every message's row and its tries are a log, cleared

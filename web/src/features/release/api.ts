@@ -21,6 +21,17 @@ export type VictimPseudonym = Schemas['VictimPseudonymDto'];
 export type LogReleaseRequestBody = Schemas['LogReleaseRequestBody'];
 export type UpdateReleaseRequestBody = Schemas['UpdateReleaseRequestBody'];
 export type RecordStepBody = Schemas['RecordReleaseRequestStepBody'];
+export type ReleaseLetter = Schemas['ReleaseLetterDto'];
+export type ReleaseLetterSummary = Schemas['ReleaseLetterSummaryDto'];
+export type ReleaseLetterWording = Schemas['ReleaseLetterWordingDto'];
+export type SaveLetterBody = Schemas['SaveReleaseLetterBody'];
+export type ReleaseFees = Schemas['ReleaseFeesDto'];
+export type ReleaseFeeStatement = Schemas['ReleaseFeeStatementDto'];
+export type ReleasePayment = Schemas['ReleasePaymentDto'];
+export type ReleaseFeeLineEntry = Schemas['ReleaseFeeLineEntry'];
+export type StartFeeStatementBody = Schemas['StartReleaseFeeStatementBody'];
+export type SaveFeeStatementBody = Schemas['SaveReleaseFeeStatementBody'];
+export type RecordPaymentBody = Schemas['RecordReleasePaymentBody'];
 
 /** The queue's status filter: every request not closed (the server's default), one status, or every status. */
 export type StatusChoice = RequestStatus | 'NotClosed' | 'All';
@@ -40,6 +51,8 @@ export const releaseKeys = {
   list: (params: ReleaseListParams, userId: string | undefined) => ['release', 'list', params, userId] as const,
   request: (id: string) => ['release', 'request', id] as const,
   copy: (id: string) => ['release', 'copy', id] as const,
+  letter: (requestId: string, letterId: string) => ['release', 'letter', requestId, letterId] as const,
+  letterWording: ['release', 'letter-wording'] as const,
   // Under the incident: the incident's own screens may show them too, and a pseudonym changes what a copy shows.
   pseudonyms: (incidentId: string) => ['release', 'pseudonyms', incidentId] as const,
 };
@@ -142,6 +155,184 @@ export const discardCopy = (id: string, body: { reason: string; expectedVersion:
 /** The stored PDF of an issued copy, byte for byte as issued (each download is its own Export row). */
 export const copyFile = (id: string) => () =>
   api.GET('/api/v1/release-copies/{id}/file', { params: { path: { id } }, parseAs: 'blob' });
+
+// ----- Letters to the requester (Documents/specs/3.4-letters-and-fees.md) -------------------------------------------
+
+const letterPath = (requestId: string, letterId: string) => ({ params: { path: { id: requestId, letterId } } });
+
+/** One letter: what was typed, the letter as it prints, what it still needs. */
+export const releaseLetterQuery = (requestId: string, letterId: string) =>
+  queryOptions({
+    queryKey: releaseKeys.letter(requestId, letterId),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/release-requests/{id}/letters/{letterId}', { signal, ...letterPath(requestId, letterId) }),
+      ),
+  });
+
+export const startLetter = (requestId: string, kind: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/letters', { params: { path: { id: requestId } }, body: { kind } }),
+  );
+
+export const saveLetter = (requestId: string, letterId: string, body: SaveLetterBody) =>
+  unwrap(() =>
+    api.PUT('/api/v1/release-requests/{id}/letters/{letterId}', { ...letterPath(requestId, letterId), body }),
+  );
+
+export const finalizeLetter = (
+  requestId: string,
+  letterId: string,
+  body: { textChecked: boolean; expectedVersion: string; textFingerprint: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/letters/{letterId}/final', { ...letterPath(requestId, letterId), body }),
+  );
+
+export const markLetterSent = (
+  requestId: string,
+  letterId: string,
+  body: { sentOn: string; method: string; certifiedMailNumber?: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/letters/{letterId}/sent', { ...letterPath(requestId, letterId), body }),
+  );
+
+export const discardLetter = (requestId: string, letterId: string, body: { reason: string; expectedVersion: string }) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/letters/{letterId}/discard', { ...letterPath(requestId, letterId), body }),
+  );
+
+/** The stored PDF of a final letter, byte for byte as it was drawn (each download is its own Export row). */
+export const letterFile = (requestId: string, letterId: string) => () =>
+  api.GET('/api/v1/release-requests/{id}/letters/{letterId}/file', {
+    ...letterPath(requestId, letterId),
+    parseAs: 'blob',
+  });
+
+// ----- What a request costs (the same specification, part "Fees") --------------------------------------------------
+// Every change but the three that start something answers the request read back, with its fees.
+
+const feePath = (requestId: string, statementId: string) => ({ params: { path: { id: requestId, statementId } } });
+
+export const startFeeStatement = (requestId: string, body: StartFeeStatementBody) =>
+  unwrap(() => api.POST('/api/v1/release-requests/{id}/fees', { params: { path: { id: requestId } }, body }));
+
+export const saveFeeStatement = (requestId: string, statementId: string, body: SaveFeeStatementBody) =>
+  unwrap(() =>
+    api.PUT('/api/v1/release-requests/{id}/fees/{statementId}', { ...feePath(requestId, statementId), body }),
+  );
+
+export const discardFeeStatement = (requestId: string, statementId: string, expectedVersion: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/discard', {
+      ...feePath(requestId, statementId),
+      body: { expectedVersion },
+    }),
+  );
+
+/** The estimate's letter to the requester: answers the letter's id. */
+export const startFeeLetter = (requestId: string, statementId: string, expectedVersion: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/letter', {
+      ...feePath(requestId, statementId),
+      body: { expectedVersion },
+    }),
+  );
+
+export const tellFee = (
+  requestId: string,
+  statementId: string,
+  body: { sentOn: string; method: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/told', { ...feePath(requestId, statementId), body }),
+  );
+
+export const recordFeeAnswer = (
+  requestId: string,
+  statementId: string,
+  body: { answer: string; answeredOn: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/answer', { ...feePath(requestId, statementId), body }),
+  );
+
+export const askDeposit = (
+  requestId: string,
+  statementId: string,
+  body: { amountCents: number; askedOn: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/deposit', { ...feePath(requestId, statementId), body }),
+  );
+
+export const askEarlierUnpaidDeposit = (
+  requestId: string,
+  body: { amountCents: number; reason: string; askedOn: string; statementsAccepted: boolean; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/earlier-unpaid', { params: { path: { id: requestId } }, body }),
+  );
+
+export const waiveFee = (
+  requestId: string,
+  statementId: string,
+  body: { ground: string; toCents: number; reason: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/waive', { ...feePath(requestId, statementId), body }),
+  );
+
+/** A request changed in answer to a deposit counts as a new one: answers the new request's id and number. */
+export const logChangedRequest = (
+  requestId: string,
+  statementId: string,
+  body: { description: string; receivedVia: string; expectedVersion: string; receivedAt?: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/changed-request', {
+      ...feePath(requestId, statementId),
+      body,
+    }),
+  );
+
+export const recordPayment = (requestId: string, body: RecordPaymentBody) =>
+  unwrap(() => api.POST('/api/v1/release-requests/{id}/payments', { params: { path: { id: requestId } }, body }));
+
+export const reversePayment = (requestId: string, paymentId: string, reason: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/payments/{paymentId}/reverse', {
+      params: { path: { id: requestId, paymentId } },
+      body: { reason },
+    }),
+  );
+
+/** A month's payments of the agency's requests as a CSV for the finance office (release.read and records.export). */
+export const paymentsFile = (year: number, month: number) => () =>
+  api.POST('/api/v1/release/payments/export', { body: { year, month }, parseAs: 'blob' });
+
+/** The agency's wording of each letter (admin.config). */
+export const letterWordingQuery = () =>
+  queryOptions({
+    queryKey: releaseKeys.letterWording,
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/release/letter-wording', { signal })),
+  });
+
+/** The fingerprint is the wording's as it was read: one somebody changed since is refused, not written over. */
+export const setLetterWording = (
+  kind: string,
+  body: { opening: string | null; closing: string | null; fingerprint: string },
+) => unwrap(() => api.PUT('/api/v1/release/letter-wording/{kind}', { params: { path: { kind } }, body }));
+
+/** The review is of the wording with this fingerprint, the one that was read; null only takes the mark off. */
+export const markLetterWordingReviewed = (kind: string, reviewed: boolean, fingerprint: string | null) =>
+  unwrap(() =>
+    api.POST('/api/v1/release/letter-wording/{kind}/review', {
+      params: { path: { kind } },
+      body: { reviewed, fingerprint },
+    }),
+  );
 
 // ----- Pseudonyms ----------------------------------------------------------------------------------------------------
 

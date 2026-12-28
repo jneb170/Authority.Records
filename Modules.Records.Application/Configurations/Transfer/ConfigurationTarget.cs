@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Picklists.Ncic;
 using Modules.Records.Application.Picklists.Region;
@@ -14,6 +15,9 @@ namespace Modules.Records.Application.Configurations.Transfer;
 
 /// <summary>One stored picklist item, as an import compares it.</summary>
 internal sealed record StoredPicklistItem(string Type, string Value, string Label, int SortOrder, bool IsActive, bool CannotBeSwitchedOff);
+
+/// <summary>An agency's own wording of one kind of letter to a records requester (roadmap 3.4), as an import compares it.</summary>
+internal sealed record StoredLetterWording(string Kind, string? Opening, string? Closing);
 
 /// <summary>
 /// Everything of an agency's configuration an import compares and may change (roadmap 1.26): its settings, its picklist
@@ -30,8 +34,27 @@ internal sealed record ConfigurationTarget(
     bool HoldsEvidence = false,
     IReadOnlySet<string>? RegionLockedPicklists = null,
     IReadOnlyList<AgencyRole>? StoredRoles = null,
-    IReadOnlySet<string>? UsedRoleKeys = null)
+    IReadOnlySet<string>? UsedRoleKeys = null,
+    IReadOnlyList<ChargeSearchEntry>? ChargeSearchEntries = null,
+    ConfigurationEntryTypes? StoredEntryTypes = null,
+    IReadOnlyList<StoredLetterWording>? StoredLetterWordings = null)
 {
+    /// <summary>The agency's shorthand lines, by their words.</summary>
+    public IReadOnlyList<ChargeSearchEntry> Shorthands { get; } =
+        (ChargeSearchEntries ?? []).Where(e => e.Kind == ChargeSearchEntryKind.Shorthand).OrderBy(e => e.Key, StringComparer.Ordinal).ToList();
+
+    /// <summary>The charges the agency moved up, first place first.</summary>
+    public IReadOnlyList<ChargeSearchEntry> MovedUp { get; } =
+        (ChargeSearchEntries ?? []).Where(e => e.Kind == ChargeSearchEntryKind.MovedUp).OrderBy(e => e.Place).ThenBy(e => e.Key, StringComparer.Ordinal).ToList();
+
+    /// <summary>The agency's "What happened?" list, and the catalog charges it and the file name (roadmap 4.13, entry by type, E6).</summary>
+    public ConfigurationEntryTypes EntryTypes { get; } = StoredEntryTypes ?? ConfigurationEntryTypes.None;
+
+    /// <summary>The kinds of letter the agency wrote its own opening or closing for (roadmap 3.4), in the order of the kinds.</summary>
+    public IReadOnlyList<StoredLetterWording> LetterWordings { get; } =
+        (StoredLetterWordings ?? []).Where(w => w.Opening is not null || w.Closing is not null)
+            .OrderBy(w => ReleaseLetters.Kinds.ToList().IndexOf(w.Kind)).ThenBy(w => w.Kind, StringComparer.Ordinal).ToList();
+
     /// <summary>The agency's stored roles, default and its own, retired ones included: what a role's name is checked against (roadmap 1.3R, R4).</summary>
     public IReadOnlyList<AgencyRole> RoleRows { get; } = StoredRoles ?? [];
 
@@ -61,8 +84,11 @@ internal sealed record ConfigurationTarget(
 
     /// <param name="assignments">The agency's dated role assignments, whose keys count as used (<see cref="HasUsedKey"/>): given by an
     /// import and its preview, which may make roles; null for an export, which makes none.</param>
+    /// <param name="file">The file an import or its preview compares, whose entry types name charges to find in the agency's catalog.</param>
+    /// <param name="clock">Says which day it is: a type is given only charges in effect.</param>
     public static async Task<ConfigurationTarget> ReadAsync(
-        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken, IRoleAssignments? assignments = null)
+        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken, IRoleAssignments? assignments = null,
+        AgencyConfigurationDocument? file = null, TimeProvider? clock = null)
     {
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var items = await db.PicklistItems.AsNoTracking()
@@ -104,7 +130,11 @@ internal sealed record ConfigurationTarget(
             await Evidence.EvidenceStateChange.HoldsEvidenceAsync(db, agencyId, cancellationToken),
             await RegionPicklists.LockedTypesAsync(db, cancellationToken),
             rows,
-            usedKeys);
+            usedKeys,
+            await db.ChargeSearchEntries.AsNoTracking().Where(e => e.AgencyId == agencyId).ToListAsync(cancellationToken),
+            await ConfigurationEntryTypes.ReadAsync(db, agencyId, file, EntryTypeCharges.Today(settings, clock), cancellationToken),
+            await db.ReleaseLetterWordings.AsNoTracking().Where(w => w.AgencyId == agencyId)
+                .Select(w => new StoredLetterWording(w.Kind, w.Opening, w.Closing)).ToListAsync(cancellationToken));
     }
 
     /// <summary>
@@ -165,6 +195,15 @@ internal sealed record ConfigurationTarget(
         foreach (var role in CustomRoles.OrderBy(r => r.RoleName, StringComparer.Ordinal))
             Part("own-role", role.RoleName, role.DisplayName, role.Description, role.IsRetired,
                 string.Join(' ', PermissionsOf(role.RoleName).Order(StringComparer.Ordinal)));
+        foreach (var wording in LetterWordings)
+            Part("letter", wording.Kind, wording.Opening, wording.Closing);
+
+        foreach (var line in Shorthands)
+            Part("shorthand", line.Key, line.Words, line.Finds, line.IsEnabled);
+        foreach (var charge in MovedUp)
+            Part("moved-up", charge.Key, charge.Place);
+        foreach (var part in EntryTypes.FingerprintParts())
+            Part(part);
 
         Part("file");
         foreach (var section in sections.Order(StringComparer.Ordinal))
@@ -185,6 +224,18 @@ internal sealed record ConfigurationTarget(
         foreach (var role in (document?.Roles ?? []).OrderBy(r => r.Role, StringComparer.Ordinal))
             Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)),
                 role.Name, role.Description, role.BasedOn, role.Retired);
+        if (document?.ChargeSearch is { } chargeSearch)
+        {
+            Part("charge-search");
+            foreach (var line in chargeSearch.Shorthands ?? [])
+                Part("shorthand", line?.Words, string.Join('\n', line?.Finds ?? []), line?.Enabled);
+            foreach (var charge in chargeSearch.MovedUp ?? [])
+                Part("moved-up", charge?.StateCode, charge?.StatuteCode, charge?.StatuteCitation, charge?.OffenseName);
+        }
+        foreach (var part in ConfigurationEntryTypes.FingerprintParts(document?.EntryTypes))
+            Part(part);
+        foreach (var letter in (document?.Letters ?? []).OrderBy(l => l.Kind, StringComparer.Ordinal))
+            Part("letter", letter.Kind, letter.Opening, letter.Closing);
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");
         Part("importer", importer);
 

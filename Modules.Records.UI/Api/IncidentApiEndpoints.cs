@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Mvc;
+using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Incidents.Officers;
 using System.Security.Claims;
 using MediatR;
@@ -90,6 +92,18 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/", CreateAsync).Produces<IncidentDto>(StatusCodes.Status201Created)
             .WithSummary("Create a draft incident")
             .WithDescription("201 with the record; or with only { recordNumber } when your roles may create but not read it.");
+        incidents.MapPost("/start", StartAsync).Produces<StartReportResponse>(StatusCodes.Status201Created).Produces<StartReportResponse>()
+            .WithMetadata(new RequestSizeLimitAttribute(StartReportBodyBytes))
+            .WithSummary("Save a whole new draft report at once: the report, its place, people, charges, property, vehicles, state answers and narrative, all or nothing")
+            .WithDescription("Each part passes the permission, field rules and duplicate check of its own request, and a refusal names the part "
+                + "it came from (part: report, place, people[1], charges, property[0], vehicles[0], offenses[0], offenders[0], victims[0], familyViolence, "
+                + "filledAnswers[0], narrative; a field as People[1].New.LastOrBusinessName) and saves nothing. "
+                + "Every duplicate question comes at once, as a 409 report.possible-duplicates; send the request again with the answers. "
+                + "The same request sent again (the same startKey) is a 200 with the saved report; sent again with something added it is a 409 "
+                + "report.already-started with incidentId and recordNumber. A demo account that has too few records left for the whole "
+                + $"request is a 429 before anything is saved. At most {StartReportCommand.MaxPeople} people and organizations, "
+                + $"{StartReportCommand.MaxCharges} charges, {StartReportCommand.MaxItems} property items, {StartReportCommand.MaxVehicles} vehicles and a body of "
+                + $"{StartReportBodyBytes / (1024 * 1024)} MB. Needs incident.write, and for each part what its own request needs.");
         incidents.MapPut("/{id:guid}", SaveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the incident's fields and charge links (requires the lock)")
             .WithDescription("incidentNum must be the number the incident has: a different one is refused (422 incident.number.read-only); POST /incidents/{id}/correct-number changes it.");
@@ -213,6 +227,9 @@ public static class IncidentApiEndpoints
             .WithDescription("Needs records.write. Lists supplements on reports you can see and your records.write reaches, never on a deleted, voided or archived report. "
                 + "A returned supplement is listed for its writer and for whoever submitted the round that was returned, while they may still submit it.");
 
+        // Records' check after approval (post-MVP item 14): a row beside the report, its own file.
+        RecordsCheckApiEndpoints.MapRecordsCheck(incidents);
+
         incidents.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The incident's edit lock as it stands, without taking it")
             .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
@@ -290,13 +307,31 @@ public static class IncidentApiEndpoints
 
     private static async Task<IResult> CreateAsync(CreateIncidentRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {
-        var recordNumber = await sender.Send(new CreateIncidentCommand(request.ToDetails(), request.ReportedOn?.UtcDateTime), ct);
+        var recordNumber = await sender.Send(new CreateIncidentCommand(request.ToDetails(), request.ReportedOn?.UtcDateTime, EntryTypeId: request.EntryTypeId), ct);
 
         // The create has happened: whatever the read-back says, answer 201 so a client does not create it twice.
         var incident = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetIncidentByRecordNumberQuery(recordNumber), ct));
         return incident is null
             ? TypedResults.Created((string?)null, new CreatedRecordResponse(recordNumber))
             : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = incident.Id }), incident);
+    }
+
+    /// <summary>
+    /// The largest body of <c>POST /incidents/start</c>: a narrative of its full length (a million characters, three bytes each at most in
+    /// UTF-8), and a megabyte for the rest of the page.
+    /// </summary>
+    internal const int StartReportBodyBytes = 4 * 1024 * 1024;
+
+    private static async Task<IResult> StartAsync(StartReportRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
+    {
+        var started = await sender.Send(request.ToCommand(), ct);
+
+        // The save has happened (or had, on a resend): whatever the read-back says, the answer names the report.
+        var incident = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetIncidentByRecordNumberQuery(started.RecordNumber), ct));
+        var body = new StartReportResponse(started.IncidentId, started.RecordNumber, started.AlreadyStarted, started.Linked, incident);
+        return started.AlreadyStarted
+            ? TypedResults.Ok(body)
+            : TypedResults.Created(incident is null ? null : links.GetPathByName(http, GetRouteName, new { id = incident.Id }), body);
     }
 
     private static Task<IResult> SaveAsync(Guid id, UpdateIncidentRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -500,7 +535,7 @@ public static class IncidentApiEndpoints
     private static async Task<IResult> AddNarrativeAsync(Guid id, CreateNarrativeRequest request, ISender sender, CancellationToken ct)
     {
         var recordNumber = await sender.Send(new CreateNarrativeCommand(
-            NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement), ct);
+            NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement, request.KindId), ct);
 
         // The Location is the narrative's own route when it can be read back, else the incident's narrative list.
         var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, id), ct));

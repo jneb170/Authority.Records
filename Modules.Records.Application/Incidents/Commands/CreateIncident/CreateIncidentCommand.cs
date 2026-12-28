@@ -19,7 +19,12 @@ namespace Modules.Records.Application.Incidents.Commands.CreateIncident;
 /// <paramref name="ReportedOn"/> says. Nothing else of the call goes into the report: never its remarks or its caller (D11).
 /// </param>
 /// <param name="LocationId">The report's place in the location index, chosen by the user; it takes their permission to read locations.</param>
-public sealed record CreateIncidentCommand(IncidentDetails Details, DateTime? ReportedOn = null, Guid? FromCallId = null, Guid? LocationId = null)
+/// <param name="EntryTypeId">
+/// The type the report begins from (roadmap 4.13, entry by type, E5): one of the agency's that is on. The report keeps it and
+/// its pattern as an aid to entry while it is a draft; nothing else of the report follows from it.
+/// </param>
+public sealed record CreateIncidentCommand(
+    IncidentDetails Details, DateTime? ReportedOn = null, Guid? FromCallId = null, Guid? LocationId = null, Guid? EntryTypeId = null)
     : IRequest<long>, IRateLimitedCommand, IAuditSubjectSource
 {
     /// <summary>
@@ -27,6 +32,13 @@ public sealed record CreateIncidentCommand(IncidentDetails Details, DateTime? Re
     /// source kept, in the save that makes the report. Set by <c>AcceptSuggestionHandler</c> alone.
     /// </summary>
     internal Guid? AcceptsSuggestionId { get; init; }
+
+    /// <summary>
+    /// The key and digest of the one request that saves a whole new report (roadmap 4.13, entry by type, E22), kept on the
+    /// report in the save that makes it, so the request sent twice saves once. Set by <c>StartReportHandler</c> alone: not a
+    /// field of the HTTP create.
+    /// </summary>
+    internal (Guid Key, string Digest)? StartedBy { get; init; }
 
     /// <summary>The incident is new, so a refused one names the call it was to be started from, as sent, or nothing.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => AuditSubjects.ByIds((AuditSubjects.CallForService, FromCallId));

@@ -63,13 +63,14 @@ internal static class ArrestForBookingReader
     /// <summary>
     /// Whether an order's line takes the record away or closes it: such a record leaves no more, from the day the order names it until
     /// the order is finished, when the record is gone or carries its mark. One the order retains is closed (3.3, D16) unless the line says
-    /// that it stays in ordinary use.
+    /// that it stays in ordinary use. An order that lets somebody see a sealed record does nothing to it (3.3, D19): the seal holds it, and once the seal is
+    /// lifted the order must not, or whoever is told why would learn of it. Nor does one that a later order has lifted, whose seal is off.
     /// </summary>
-    internal static bool TakesAway(string status, string disposition, bool? retainClosed) =>
-        !OrdersNothing.Contains(status) && status != CourtOrders.Verified
+    internal static bool TakesAway(string status, string disposition, bool? retainClosed, bool isLifted) =>
+        !OrdersNothing.Contains(status) && status != CourtOrders.Verified && !isLifted
         && disposition switch
         {
-            CourtOrders.Restrict or CourtOrders.Exempt => false,
+            CourtOrders.Restrict or CourtOrders.Exempt or CourtOrders.Inspect => false,
             CourtOrders.Retain => retainClosed != false,
             _ => true,
         };
@@ -143,7 +144,7 @@ internal static class ArrestForBookingReader
                     RestrictedByAgency = (marks & ~MarksWithAFact) != 0,
                     Sealed = marks.HasFlag(RecordRestrictions.Sealed),
                     HeldForCourtOrder = marks.HasFlag(RecordRestrictions.HeldForCourtOrder),
-                    OrderedAway = ordered[a.Id].Any(l => TakesAway(l.Status, l.Disposition, l.RetainClosed)),
+                    OrderedAway = ordered[a.Id].Any(l => TakesAway(l.Status, l.Disposition, l.RetainClosed, l.IsLifted)),
                     // By the mark, or from the day an order names it, before the order is carried out.
                     UnderNondisclosure = marks.HasFlag(RecordRestrictions.Nondisclosed) || ordered[a.Id].Any(l => Restricts(l.Status, l.Disposition, l.IsLifted)),
                     MarkedNondisclosed = marks.HasFlag(RecordRestrictions.Nondisclosed),

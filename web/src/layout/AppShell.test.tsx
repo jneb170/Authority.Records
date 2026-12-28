@@ -201,30 +201,53 @@ describe('AppShell menu groups', () => {
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(group('Daily work')).toHaveAttribute('aria-expanded', 'true');
     expect(group('Administration')).toHaveAttribute('aria-expanded', 'false');
+    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'false');
     expect(nav().queryByRole('link', { name: 'Units' })).not.toBeInTheDocument();
     await userEvent.click(group('Administration'));
     await userEvent.click(group('Indexes'));
     expect(nav().getByRole('heading', { level: 3, name: 'People and access' })).toBeInTheDocument();
     expect(nav().getByRole('link', { name: 'Units' })).toBeInTheDocument();
-    expect(nav().queryByRole('link', { name: 'Names' })).not.toBeInTheDocument();
+    expect(nav().getByRole('link', { name: 'Names' })).toBeInTheDocument();
+    await userEvent.click(group('Daily work'));
+    expect(nav().queryByRole('link', { name: 'Search' })).not.toBeInTheDocument();
     first.unmount();
 
     const again = mountAt('/app/', mine);
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(group('Administration')).toHaveAttribute('aria-expanded', 'true');
-    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'false');
+    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'true');
+    expect(group('Daily work')).toHaveAttribute('aria-expanded', 'false');
     again.unmount();
 
     mountAt('/app/', mine, undefined, null, { session: { userId: 'somebody-else' } });
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     expect(group('Administration')).toHaveAttribute('aria-expanded', 'false');
-    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'true');
+    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'false');
+    expect(group('Daily work')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('opens with the places of the person’s own job', async () => {
+    mountAt('/app/', mine, undefined, null, { session: { roles: ['Investigator'] } });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(
+      nav()
+        .getAllByRole('link')
+        .map((a) => a.textContent),
+    ).toEqual(['Home', 'Search', 'Incidents', 'Names', 'My settings', 'Help']);
+  });
+
+  it('folds the theme and the density under Display', async () => {
+    mountAt('/app/', mine);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(nav().queryByRole('group', { name: 'Display' })).not.toBeInTheDocument();
+    await userEvent.click(group('Display'));
+    expect(nav().getByRole('group', { name: 'Display' })).toBeInTheDocument();
   });
 
   it('keeps the entry of the page in view when its group is folded', async () => {
     mountAt('/app/names', mine);
     await screen.findByRole('heading', { level: 1, name: 'Names' });
-    await userEvent.click(group('Indexes'));
+    expect(group('Indexes')).toHaveAttribute('aria-expanded', 'false');
     expect(nav().getByRole('link', { name: 'Names' })).toHaveAttribute('aria-current', 'page');
     expect(nav().queryByRole('link', { name: 'Organizations' })).not.toBeInTheDocument();
   });
@@ -233,9 +256,12 @@ describe('AppShell menu groups', () => {
     const { client } = mountAt('/app/', [...mine, 'interface.review']);
     act(() => client.setQueryData(incomingCountsQuery.queryKey, { open: 5, overdue: 2, processing: 0 } as never));
     await screen.findByRole('heading', { level: 1, name: 'Home' });
-    expect(await nav().findByRole('link', { name: /^Incoming review.*5 waiting, 2 too long$/ })).toBeInTheDocument();
-    await userEvent.click(group('Daily work'));
-    expect(group(/^Daily work.*5 waiting, 2 too long$/)).toHaveAttribute('aria-expanded', 'false');
+    expect(await nav().findByRole('button', { name: /^Records.*5 waiting, 2 too long$/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await userEvent.click(group(/^Records/));
+    expect(nav().getByRole('link', { name: /^Incoming review.*5 waiting, 2 too long$/ })).toBeInTheDocument();
   });
 
   it('starts as it should where what was kept can’t be read', async () => {
@@ -253,6 +279,7 @@ describe("AppShell links to the host's pages", () => {
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     await userEvent.click(within(nav).getByRole('button', { name: 'Administration' }));
+    await userEvent.click(within(nav).getByRole('button', { name: 'Records' }));
     const hosted = within(nav).getByRole('link', { name: 'Nicknames' });
     expect(hosted).toHaveAttribute('href', '/admin/nicknames');
     expect(hosted.querySelectorAll('svg')).toHaveLength(1);
@@ -273,7 +300,7 @@ describe("AppShell links to the host's pages", () => {
 });
 
 describe('Recent (roadmap 5.1)', () => {
-  it('is in the header of a user who reads records in an agency, and of nobody else', async () => {
+  it('is there for a user who reads records in an agency, and of nobody else', async () => {
     const reader = mountAt('/app/');
     expect(await screen.findByRole('button', { name: 'Recent' })).toBeInTheDocument();
     reader.unmount();
@@ -682,6 +709,7 @@ describe('AppShell display preferences', () => {
   it('offers Automatic first among the four densities and shows it chosen by default', async () => {
     mountAt('/app/');
     await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await userEvent.click(screen.getByRole('button', { name: 'Display' }));
     const display = screen.getByRole('group', { name: 'Display' });
     const trigger = within(display).getByRole('button', { name: /Density/ });
     expect(trigger).toHaveTextContent('Automatic');

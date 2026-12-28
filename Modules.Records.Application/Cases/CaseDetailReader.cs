@@ -92,13 +92,15 @@ internal static class CaseDetailReader
             history.Add((a.OnUtc, 0, new CaseHistoryEntryDto(a.OnUtc, "Assignment", title, detail, a.Reason, a.ByUserId, names.GetValueOrDefault(a.ByUserId))));
         }
 
+        // A filing closed to the reader with its sealed arrest is not told of by the reason its filing or its answer gave a change of status (3.3 B15 g).
+        var closedMoments = await CaseFilingSeals.MomentsOfClosedAsync(db, [source.Id], cancellationToken);
         foreach (var s in source.StatusChanges)
         {
             var title = s.FromStatus is null
                 ? "Case opened"
                 : $"{CaseStatuses.Label(s.FromStatus.Value)} → {CaseStatuses.Label(s.ToStatus)}";
             var detail = s.Disposition is null ? null : CaseDispositions.Label(s.Disposition);
-            history.Add((s.OnUtc, 1, new CaseHistoryEntryDto(s.OnUtc, "Status", title, detail, s.Reason, s.ByUserId, names.GetValueOrDefault(s.ByUserId))));
+            history.Add((s.OnUtc, 1, new CaseHistoryEntryDto(s.OnUtc, "Status", title, detail, closedMoments.Contains((source.Id, s.OnUtc)) ? null : s.Reason, s.ByUserId, names.GetValueOrDefault(s.ByUserId))));
         }
 
         if (source.ScreeningDecision is { } decision && source.ScreenedAtUtc is { } screenedAt && source.ScreenedByUserId is { } screenedBy)
@@ -252,7 +254,7 @@ internal static class CaseDetailReader
             history.OrderByDescending(h => h.On).ThenByDescending(h => h.Order).Select(h => h.Entry).ToList(),
             activityDtos,
             clock.StalledAfterDays,
-            tasks.Select(t => CaseTaskQueries.ToDto(t, typeLabels, names, clock)).ToList(),
+            tasks.Select(t => CaseTaskQueries.ToDto(t, typeLabels, names, clock, closedMoments)).ToList(),
             clock.SupplementIntervalDays,
             clock.Today,
             screeningDto,

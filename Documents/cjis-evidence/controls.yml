@@ -264,6 +264,7 @@ controls:
     evidence:
       - test: SeparationApiTests.Under_Enforce_a_role_save_that_adds_to_a_conflict_is_refused_and_one_that_leaves_it_is_not
       - test: PublicOutputApiTests.A_blotter_is_prepared_read_and_issued_by_a_second_person_and_each_step_is_audited
+      - test: AcceptanceRuleTests.With_a_second_person_required_what_accepts_more_waits_and_what_accepts_less_does_not
 
   - id: "AC-6"
     title: Least privilege
@@ -368,7 +369,7 @@ controls:
       - test: LogonNoticeTests.The_sign_in_page_shows_the_four_statements_before_any_field_or_button
       - test: LogonNoticeTests.The_api_refuses_a_sign_in_that_does_not_acknowledge_the_notice_before_checking_anything
       - test: LogonNoticeTests.An_api_sign_in_names_the_notice_on_its_first_step_s_row_only
-      - test: LogonNoticeDemoTests.The_notice_comes_before_the_demo_button_and_names_the_demo_s_use
+      - test: LogonNoticeWithoutTheDemoTests.The_notice_comes_before_the_page_s_first_button
       - test: LogonNoticeCheckboxTests.An_unticked_sign_in_form_is_refused_with_the_notice_still_shown_and_a_ticked_one_signs_in
       - test: web/src/features/auth/SignInScreen.test.tsx#comes before the fields, says what selecting the button means, and is sent as acknowledged
 
@@ -594,6 +595,7 @@ controls:
       - test: AccessAuditFlowTests.A_refused_request_is_recorded_as_denied
       - test: SignInAuditTests.A_wrong_password_is_a_refusal_in_the_accounts_agency
       - test: AccessAuditFlowTests.A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log
+      - test: AcceptanceRuleTests.Setting_a_rule_is_kept_in_the_history_and_the_audit_log_and_the_column_follows_both_kinds
 
   - id: "AU-3"
     title: Each record says what, when, where, from where, the outcome and who

@@ -319,6 +319,19 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     protected Task<CourtOrderTextReviewDto> TextsAsync(Guid orderId) => Send(new GetCourtOrderTextReviewQuery(orderId));
 
     /// <summary>
+    /// Beside an order that seals (B8), whoever is signed in answers for every text nobody has answered, the same for all: each is left as it is. How many
+    /// there were.
+    /// </summary>
+    protected async Task<int> LeaveEveryTextAsync(Guid orderId)
+    {
+        var review = await TextsAsync(orderId);
+        var open = review.Texts.Where(t => t.Decision is null).ToList();
+        foreach (var text in open)
+            await Send(new LeaveCourtOrderTextCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion));
+        return open.Count;
+    }
+
+    /// <summary>
     /// Reads every text the order waits for, as the clerk does: each of these words is taken out wherever a text says it, and a text
     /// that says none of them is confirmed.
     /// </summary>

@@ -94,6 +94,19 @@ public class FilingPacketPdfDocumentTests
         Assert.DoesNotContain("Reported on", old);
     }
 
+    /// <summary>Post-MVP item 12: a narrative is headed by its kind, where it has one; a packet stored before kinds existed has none.</summary>
+    [Fact]
+    public void A_narrative_is_headed_by_its_kind_and_one_with_none_as_it_was()
+    {
+        var packet = Packet(preview: false);
+        var bare = Text(FilingPacket.Deserialize(packet.Serialize()));
+        Assert.Contains("Initial report (narrative #30000)", bare);
+        Assert.DoesNotContain(": Initial report", bare);
+
+        var headed = packet with { Narratives = [packet.Narratives[0] with { Kind = "Witness statement" }] };
+        Assert.Contains("Witness statement: Initial report (narrative #30000)", Text(FilingPacket.Deserialize(headed.Serialize())));
+    }
+
     private static string Text(FilingPacket packet)
     {
         using var document = UglyToad.PdfPig.PdfDocument.Open(new FilingPacketPdfDocument(packet).GeneratePdf());

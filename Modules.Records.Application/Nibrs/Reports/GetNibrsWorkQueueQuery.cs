@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -30,6 +31,10 @@ public sealed record GetNibrsWorkQueueQuery(NibrsReportStatus? Status = null, in
 /// <param name="SourceRecordNumber">The source's record number, for its page.</param>
 /// <param name="AcceptedNumber">DE 2 (Group A) or DE 41 (Group B) as the state accepted it.</param>
 /// <param name="ChangeSummary">Which segments changed, or why the report needs deleting.</param>
+/// <param name="RecordsCheckState">For an incident report Records has not checked as it stands, while the agency has Records
+/// check approved reports (post-MVP item 14, decision 8): <c>Due</c> ("Not yet checked by Records") or <c>WithOfficer</c>.
+/// Null otherwise. A plain mark: nothing here waits for it.</param>
+/// <param name="RecordsSentBackAtUtc">When Records sent it back, for one that is with the officer.</param>
 public sealed record NibrsWorkQueueItemDto(
     Guid ReportId,
     NibrsReportSourceKind SourceKind,
@@ -40,7 +45,9 @@ public sealed record NibrsWorkQueueItemDto(
     string AcceptedNumber,
     DateOnly AcceptedOn,
     DateTime? ChangedAtUtc,
-    string? ChangeSummary) : IAuditSubject
+    string? ChangeSummary,
+    string? RecordsCheckState,
+    DateTime? RecordsSentBackAtUtc) : IAuditSubject
 {
     /// <summary>The source record, for the audit row of the queue that listed it (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => new(AuditSubjects.FromOwnerType(SourceKind.ToString()), SourceId, SourceRecordNumber);
@@ -57,7 +64,7 @@ public sealed class GetNibrsWorkQueueValidator : AbstractValidator<GetNibrsWorkQ
     }
 }
 
-public sealed class GetNibrsWorkQueueHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetNibrsWorkQueueHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider? clock = null)
     : IRequestHandler<GetNibrsWorkQueueQuery, PagedResult<NibrsWorkQueueItemDto>>
 {
     public async Task<PagedResult<NibrsWorkQueueItemDto>> Handle(GetNibrsWorkQueueQuery request, CancellationToken cancellationToken)
@@ -86,7 +93,7 @@ public sealed class GetNibrsWorkQueueHandler(IApplicationDbContext db, ITenantPr
             .ThenBy(s => s.Id)
             .Select(s => new NibrsWorkQueueItemDto(
                 s.Id, s.SourceKind, s.SourceId, s.SourceRecordNumber, s.ReportType, s.Status, s.AcceptedNumber, s.AcceptedOn,
-                s.ChangedAtUtc, s.ChangeSummary));
+                s.ChangedAtUtc, s.ChangeSummary, null, null));
 
         var (items, total, page) = await ordered.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
@@ -96,6 +103,19 @@ public sealed class GetNibrsWorkQueueHandler(IApplicationDbContext db, ITenantPr
         var shown = seesArrestees
             ? items
             : items.Select(i => i with { ChangeSummary = NibrsReportState.WithoutArresteeDetail(i.ChangeSummary) }).ToList();
+
+        // Records' check of the incident reports on the page (post-MVP item 14, decision 8): a mark and no more. Nothing is
+        // marked while the agency's check is off.
+        var marks = await RecordsCheckMarks.ForAsync(
+            db, tenant.GetAgencyId(),
+            [.. shown.Where(i => i.SourceKind == NibrsReportSourceKind.Incident).Select(i => i.SourceId).Distinct()],
+            clock ?? TimeProvider.System, cancellationToken);
+        if (marks.Count > 0)
+        {
+            shown = [.. shown.Select(i => i.SourceKind == NibrsReportSourceKind.Incident && marks.TryGetValue(i.SourceId, out var mark)
+                ? i with { RecordsCheckState = mark.State, RecordsSentBackAtUtc = mark.SentBackAtUtc }
+                : i)];
+        }
         return new PagedResult<NibrsWorkQueueItemDto>(shown, total, page, request.PageSize);
     }
 }

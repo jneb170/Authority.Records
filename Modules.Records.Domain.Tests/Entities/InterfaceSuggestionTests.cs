@@ -262,11 +262,11 @@ public sealed class InterfaceSuggestionTests
         }
         Assert.False(suggestion.BeginDraftTry(at));
         Assert.Equal((InterfaceSuggestionStatus.Waiting, InterfaceNoDraftReason.NotMade, null),
-            (suggestion.Status, suggestion.NoDraftReason, suggestion.DraftDueUtc));
+            (suggestion.Status, suggestion.Reason, suggestion.DraftDueUtc));
 
         // Dispatch says something new: it is tried afresh.
         suggestion.AskEngine(at);
-        Assert.Equal((0, null, true), (suggestion.DraftTries, suggestion.NoDraftReason, suggestion.DraftIsDue(at)));
+        Assert.Equal((0, null, true), (suggestion.DraftTries, suggestion.Reason, suggestion.DraftIsDue(at)));
     }
 
     [Fact]

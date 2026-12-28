@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Attachments;
@@ -11,6 +12,7 @@ using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Queries.FindLocationMatches;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
@@ -152,10 +154,10 @@ internal static class AuditLogNameRows
 
     /// <summary>
     /// The requests whose row is filed under the first record they found, not one they were asked about: the lookups, and a name's or a
-    /// location's creation refused for its possible duplicates. One by a user from whom a protected victim is left out is never filed under
+    /// location's creation, or a whole report's (roadmap 4.13), refused for its possible duplicates. One by a user from whom a protected victim is left out is never filed under
     /// that victim, so to a reader these rows are withheld from, they show no record and no record's number finds them.
     /// </summary>
-    internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand), nameof(CreateLocationCommand)];
+    internal static readonly string[] FiledUnderWhatTheyFound = [.. NameLookups, nameof(CreateNameCommand), nameof(CreateLocationCommand), nameof(StartReportCommand)];
 
     /// <summary>How the payload of a refused request says that its file was withheld for a protected victim.</summary>
     private const string RefusedAsWithheld = "\"" + nameof(AttachmentWithheldException) + "\"";
@@ -192,6 +194,15 @@ internal static class AuditLogNameRows
 
     /// <summary>As <see cref="RefusedToChangeAWarrant"/>, of a protection order.</summary>
     private const string RefusedToChangeAnOrder = "\"" + ProtectionOrderPseudonyms.HeldCode + "\"";
+
+    /// <summary>
+    /// How it says that an arrest's affidavit is not printed or marked because the arrested person is a protected victim (<see cref="AffidavitDocumentBuilder"/>). A
+    /// print's row is of its own category, not a command's.
+    /// </summary>
+    private const string RefusedToPrintAnAffidavit = "\"" + AffidavitDocumentBuilder.ProtectedAccusedCode + "\"";
+
+    /// <summary>How it says that a kept print of an affidavit, an export, was not opened for a name or an address protected since (<see cref="GetArrestAffidavitFileHandler"/>).</summary>
+    private const string RefusedToOpenAnAffidavit = "\"" + GetArrestAffidavitFileHandler.PseudonymCode + "\"";
 
     /// <summary>What whoever lost a lock is told, whose row names no record but the pseudonym behind which it showed a name.</summary>
     private const string TakeoverNotice = nameof(GetLockTakeoverNoticeQuery);
@@ -251,6 +262,8 @@ internal static class AuditLogNameRows
     /// custody record's names that are withheld from the caller, whoever they are; <see cref="CitationPseudonyms"/>): one on another incident comes off.</item>
     /// <item>Only a warrant or a protection order that goes with such an incident, or that somebody would link to one, is refused a change for it
     /// (<see cref="WarrantPseudonyms"/>, <see cref="ProtectionOrderPseudonyms"/>).</item>
+    /// <item>Only an arrest whose person is such a victim is refused a print of its affidavit for it, and only a kept print from before a name or an
+    /// address was protected is not opened (<see cref="AffidavitDocumentBuilder"/>, <see cref="GetArrestAffidavitFileHandler"/>).</item>
     /// <item>Why a lock was taken over is asked right after a refusal that names its record, and is recorded where it showed a holder a protected
     /// name. An agency that records every read has the row of each, and all go: were only those left out, a missing one would tell.</item>
     /// </list>
@@ -267,6 +280,7 @@ internal static class AuditLogNameRows
                 && (x.Payload.Contains(RefusedForAHiddenText) || x.Payload.Contains(RefusedForHiddenNames) || x.Payload.Contains(RefusedForAHiddenCustodyName)
                     || x.Payload.Contains(RefusedToTakeAnArrestOff) || x.Payload.Contains(RefusedToTakeACustodyRecordOff) || x.Payload.Contains(RefusedToTakeACitationOff)
                     || x.Payload.Contains(RefusedToChangeAWarrant) || x.Payload.Contains(RefusedToChangeAnOrder)))
+            && !(x.Outcome == AuditOutcomes.Rejected && (x.Payload.Contains(RefusedToPrintAnAffidavit) || x.Payload.Contains(RefusedToOpenAnAffidavit)))
             && !(x.EventType == TakeoverNotice && x.Outcome == AuditOutcomes.Succeeded)
             && !(
             (clearances.Contains(x.EventType)

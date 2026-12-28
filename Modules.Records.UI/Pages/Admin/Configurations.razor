@@ -82,6 +82,20 @@ else if (_view is not null)
                                     {
                                         <br /><small class="text-info-emphasis"><i class="bi bi-bank" aria-hidden="true"></i> @s.LegalBasis</small>
                                     }
+                                    @if (s.FixedWords is { Count: > 0 } words)
+                                    {
+                                        @* What is printed around the value, for the agency's attorney to read. Folded: it is read once. *@
+                                        <details class="small">
+                                            <summary>Read the wording it is printed with</summary>
+                                            <dl class="mb-1">
+                                                @foreach (var part in words)
+                                                {
+                                                    <dt class="text-muted fw-normal mt-1">@part.Where@(part.Law is { } law ? $" ({law})" : "")</dt>
+                                                    <dd class="mb-0">@part.Text</dd>
+                                                }
+                                            </dl>
+                                        </details>
+                                    }
                                     <br /><small class="text-muted"><code>@s.Key</code></small>
                                 </td>
                                 <td>
@@ -478,7 +492,7 @@ else if (_view is not null)
             var codes = Ticked(s, value);
             return codes.Count == 0 ? "None" : string.Join(", ", s.AllowedValues.Where(c => codes.Contains(c.Code)).Select(c => c.Label));
         }
-        return value;
+        return s.Key == ConfigurationKeys.ReleaseFeeRates ? ReleaseFeeRatesEditor.Summary(value) : value;
     }
 
     private string TryPreview(string template)
@@ -578,6 +592,13 @@ else if (_view is not null)
                 @* A long text, such as the citation's notice, in a box it fits; Enter is a new line here. *@
                 <textarea id="@InputId(s)" class="form-control form-control-sm" rows="4" aria-label="@s.Title" maxlength="@s.MaxLength"
                           aria-invalid="@Invalid" aria-describedby="@DescribedBy(s)" @bind="_editValue" @bind:event="oninput"></textarea>
+                break;
+            case SettingKind.Structured when s.Key == ConfigurationKeys.ReleaseFeeRates:
+                <fieldset aria-invalid="@Invalid" aria-describedby="@DescribedBy(s)">
+                    <legend class="visually-hidden">@s.Title</legend>
+                    <ReleaseFeeRatesEditor Value="@_editValue" ValueChanged="v => _editValue = v" InputId="@InputId(s)"
+                                           Rules="@StateProfile.FromConfigValue(_view?.State).ReleaseFeeRules" OnEnter="() => SaveEditAsync(s)" />
+                </fieldset>
                 break;
             default:
                 var hasHint = s.Kind == SettingKind.Structured && s.AllowedValues.Count > 0;

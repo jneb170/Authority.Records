@@ -1,6 +1,8 @@
+using System.Text.Json.Nodes;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 using Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
@@ -14,9 +16,12 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -95,6 +100,171 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Equal(["Sent with disclosure 1", "Sent with disclosure 1", "New"], second.Attachments!.Select(a => a.Status));
         Assert.DoesNotContain("except", second.Statement!.Text);
         Assert.Contains(OnEveryCover, second.Notices);
+    }
+
+    /// <summary>
+    /// The prosecutor gets an affidavit's statement as every narrative of the arrest, and is told whether anybody swore to it: also of one sworn to
+    /// since it was sent, whose text is the same.
+    /// </summary>
+    [Fact]
+    public async Task An_affidavit_in_the_packet_says_whether_it_was_sworn()
+    {
+        var s = await CaseAsync();
+        await Send(new StartArrestAffidavitCommand(s.ArrestId, null));
+        var filingId = await DraftAsync(s);
+        Assert.Equal(("Not sworn", "Probable cause affidavit 1"), await SentAsync(null));
+        await FileAsync(filingId);
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+        await using (var db = CreateDb())
+        {
+            await db.ArrestAffidavits.ExecuteUpdateAsync(a => a.SetProperty(x => x.SignedHow, AffidavitSignings.Paper)
+                .SetProperty(x => x.SwornAtUtc, DateTime.UtcNow).SetProperty(x => x.SwornForm, AffidavitForms.Oath));
+        }
+
+        Assert.Contains("Probable cause affidavit 1", Assert.Single((await FilingAsync(s, filingId)).Undisclosed).Label);
+        await DiscloseAsync(filingId);
+        Assert.Equal(("Sworn", "Probable cause affidavit 1"), await SentAsync(2));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        async Task<(string?, string)> SentAsync(int? disclosure)
+        {
+            var packet = await PacketAsync(filingId, disclosure);
+            var narrative = Assert.Single(packet.Narratives, n => n.Record is not null);
+            return (narrative.Kind, narrative.Title);
+        }
+    }
+
+    /// <summary>
+    /// Post-MVP item 12: a narrative's kind goes with the packet. One with no kind is as it was before kinds existed, so nothing
+    /// sent before waits again; one given a kind, or another kind, since it was sent is told to the prosecutor with the next disclosure.
+    /// </summary>
+    [Fact]
+    public async Task A_narratives_kind_goes_with_the_packet_and_a_kind_given_since_it_was_sent_is_disclosed()
+    {
+        var s = await CaseAsync();
+        var kinds = (await Send(new GetPicklistItemsQuery(PicklistTypes.NarrativeKind))).ToDictionary(i => i.Value, i => i.Id);
+        var narrative = await NarrativeAsync(s.ArrestId, "Probable cause", "Found Suspectson with the pry bar.");
+        var filingId = await DraftAsync(s);
+        await FileAsync(filingId);
+
+        Assert.All((await PacketAsync(filingId)).Narratives, n => Assert.Null(n.Kind));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+        Assert.Equal(
+            CaseDisclosableItems.NarrativeFingerprint("Probable cause", "Found Suspectson with the pry bar."),
+            CaseDisclosableItems.NarrativeFingerprint("Probable cause", "Found Suspectson with the pry bar.", null));
+
+        long number;
+        await using (var db = CreateDb())
+        {
+            var stored = await db.Narratives.Where(n => n.Id == narrative).Select(n => new { n.RecordNumber, n.ContentVersion }).SingleAsync();
+            number = stored.RecordNumber;
+            await Send(new UpdateNarrativeContentCommand(
+                narrative, "Probable cause", "Found Suspectson with the pry bar.", stored.ContentVersion, kinds[NarrativeKinds.ArrestNarrative], ChangeKind: true));
+        }
+
+        Assert.Equal([$"Arrest {Number}, narrative #{number}: Probable cause"], (await FilingAsync(s, filingId)).Undisclosed.Select(u => u.Label));
+        await DiscloseAsync(filingId);
+        Assert.Equal(("Probable cause", "Arrest narrative"), Assert.Single((await PacketAsync(filingId, 2)).Narratives.Select(n => (n.Title, n.Kind))));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+    }
+
+    /// <summary>
+    /// Post-MVP item 12: the same of a narrative that went with somebody's details replaced, whose text alone cannot tell that its kind is
+    /// another. Where somebody was protected since it was sent it is not offered for its kind either: a second text that differs by one
+    /// name would say whose it is.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_kind_given_since_is_disclosed_of_a_narrative_sent_with_details_replaced_but_not_beside_a_name_replaced_since(bool sentReplaced)
+    {
+        var s = await CaseAsync();
+        var kinds = (await Send(new GetPicklistItemsQuery(PicklistTypes.NarrativeKind))).ToDictionary(i => i.Value, i => i.Id);
+        var (_, involvement) = await OnAnotherReportAsync(s, withPseudonym: sentReplaced);
+        var narrative = await NarrativeAsync(s.ArrestId, "Probable cause", "Suspectson followed Hiddenvale home.");
+        var filingId = await FileAsync(s);
+        var sent = (await PacketAsync(filingId)).Narratives.Single(n => n.Title == "Probable cause");
+        Assert.Equal((sentReplaced ? "Suspectson followed [Withheld] home." : "Suspectson followed Hiddenvale home.", null), (sent.Content, sent.Kind));
+        if (!sentReplaced)
+            await PseudonymOnAsync(involvement);
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        await GiveKindAsync(NarrativeKinds.Statement);
+        if (!sentReplaced)
+        {
+            Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => DiscloseAsync(filingId));
+            return;
+        }
+
+        Assert.Single((await FilingAsync(s, filingId)).Undisclosed);
+        await DiscloseAsync(filingId);
+        Assert.Equal(("Suspectson followed [Withheld] home.", "Statement", "Changed since disclosure 1"),
+            Assert.Single((await PacketAsync(filingId, 2)).Narratives.Select(n => (n.Content, n.Kind, n.ChangeNote))));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        // Another kind, and none, are told as the first one was.
+        await GiveKindAsync(NarrativeKinds.Other);
+        await DiscloseAsync(filingId);
+        await GiveKindAsync(null);
+        await DiscloseAsync(filingId);
+        Assert.Null(Assert.Single((await PacketAsync(filingId, 4)).Narratives).Kind);
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        async Task GiveKindAsync(string? kind)
+        {
+            await using var db = CreateDb();
+            await db.Narratives.Where(n => n.Id == narrative).ExecuteUpdateAsync(u => u.SetProperty(n => n.KindId, kind == null ? (Guid?)null : kinds[kind]));
+        }
+    }
+
+    /// <summary>
+    /// Post-MVP item 12: the same where no packet says what was sent, since a court order took it or it is from before packets said which narrative each is.
+    /// One sent whole, with a kind or none, is not offered beside it for its kind alone; it is once its text says something else.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(true, NarrativeKinds.Report)]
+    [InlineData(false, null)]
+    [InlineData(false, NarrativeKinds.Report)]
+    public async Task A_kind_given_since_does_not_give_away_a_name_replaced_since_where_the_packet_cannot_be_read(bool isTaken, string? sentAs)
+    {
+        var s = await CaseAsync();
+        var kinds = (await Send(new GetPicklistItemsQuery(PicklistTypes.NarrativeKind))).ToDictionary(i => i.Value, i => i.Id);
+        var (_, involvement) = await OnAnotherReportAsync(s, withPseudonym: false);
+        var narrative = await NarrativeAsync(s.ArrestId, "Probable cause", "Suspectson followed Hiddenvale home.");
+        await GiveKindAsync(sentAs);
+        var filingId = await FileAsync(s);
+        await PseudonymOnAsync(involvement);
+        await using (var db = CreateDb())
+        {
+            if (isTaken)
+                Assert.Equal(1, await db.CaseFilingPackets.ExecuteDeleteAsync());
+            else
+            {
+                var packet = JsonNode.Parse(await db.CaseFilingPackets.Select(p => p.Content).SingleAsync())!.AsObject();
+                foreach (var row in packet["Narratives"]!.AsArray().OfType<JsonObject>())
+                    Assert.True(row.Remove("Id"));
+                var stored = packet.ToJsonString();
+                await db.CaseFilingPackets.ExecuteUpdateAsync(p => p.SetProperty(x => x.Content, stored));
+            }
+        }
+
+        foreach (var kind in new[] { sentAs, NarrativeKinds.Statement, null })
+        {
+            await GiveKindAsync(kind);
+            Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => DiscloseAsync(filingId));
+        }
+
+        await EditAsync(narrative, "Probable cause", "Suspectson followed Hiddenvale home and waited.");
+        Assert.Single((await FilingAsync(s, filingId)).Undisclosed);
+
+        async Task GiveKindAsync(string? kind)
+        {
+            await using var db = CreateDb();
+            await db.Narratives.Where(n => n.Id == narrative).ExecuteUpdateAsync(u => u.SetProperty(n => n.KindId, kind == null ? (Guid?)null : kinds[kind]));
+        }
     }
 
     private async Task EditAsync(Guid narrative, string title, string content)
@@ -445,8 +615,8 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
             await HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, second);
 
         ActWith(NoCustodian);
-        // Whoever may not open it is refused the filing that names it, as before.
-        Assert.Equal(CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(() => FileAsync(naming))).Message);
+        // Whoever may not open it is refused the filing that names it, as before; one that names a sealed arrest went with it (3.3 B15 g).
+        Assert.Equal(isSealed ? "Filing not found." : CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(() => FileAsync(naming))).Message);
         await SaysNothingAsync();
         ActWith(Holder);
         await SaysNothingAsync(); // nor is a custodian told beside it
@@ -656,6 +826,29 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Equal(["Original report", "Probable cause"], (await PacketAsync(filingId)).Narratives.Select(n => n.Title));
     }
 
+    /// <summary>
+    /// A packet carries the report's narratives and people to the prosecutor. Of a report a court sealed none is made, for the custodian of
+    /// records neither: not a new one, not the one that went, not its files (3.3 B9).
+    /// </summary>
+    [Fact]
+    public async Task No_packet_is_made_of_a_case_whose_report_a_court_sealed()
+    {
+        var s = await CaseAsync();
+        var filingId = await DraftAsync(s);
+        await FileAsync(filingId);
+        Assert.NotNull(await PacketAsync(filingId));
+        await SealAsync(RestrictableRecordTypes.Incident, s.IncidentId);
+
+        ActWith(Holder);
+        foreach (var packet in new Func<Task>[]
+                 {
+                     () => PacketAsync(filingId),
+                     () => PacketAsync(filingId, null),
+                     () => Send(new ExportFilingPacketBundleCommand(filingId, 1)),
+                 })
+            Assert.Equal(SealedMarking.OutwardCode, (await Assert.ThrowsAsync<DomainException>(packet)).Code);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -674,7 +867,8 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         var packet = await PacketAsync(filingId);
         Assert.Contains(Number, isNamedByTheFiling ? packet.Arrest!.ArrestNumber : packet.Statement!.Text);
         ActWith(NoCustodian);
-        Assert.Equal("The packet for that disclosure is no longer held.",
+        // A filing that names the sealed arrest went with it (3.3 B15 g); of another the packet is not held, as before.
+        Assert.Equal(isNamedByTheFiling ? "Filing not found." : "The packet for that disclosure is no longer held.",
             (await Assert.ThrowsAsync<InvalidOperationException>(() => PacketAsync(filingId))).Message);
     }
 

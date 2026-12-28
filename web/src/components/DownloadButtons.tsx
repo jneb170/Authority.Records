@@ -27,10 +27,28 @@ interface DownloadButtonProps {
   /** Said with the download, as a reminder of what the file holds. */
   note?: string;
   /** In running content (a list item), not a page header's toolbar: the button and its outcome start at the left. */
-  inline?: boolean;
+  inline?: boolean | undefined;
+  /** The step the screen expects next. */
+  isPrimary?: boolean | undefined;
+  /** Not now: something the file needs is still being saved. */
+  isDisabled?: boolean | undefined;
+  /** Told once the file is here, where making it changed what the screen shows (a print that is kept). */
+  onDownloaded?: (() => void) | undefined;
 }
 
-function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, note, inline }: DownloadButtonProps) {
+function DownloadButton({
+  label,
+  icon,
+  busyLabel,
+  failure,
+  send,
+  fallbackName,
+  note,
+  inline,
+  isPrimary,
+  isDisabled,
+  onDownloaded,
+}: DownloadButtonProps) {
   const [busy, setBusy] = useState(false);
   // What came of the last download, as said when it finished: the note belongs to that file, not to later edits.
   const [done, setDone] = useState<{ file: DownloadedFile; note: string | undefined }>();
@@ -44,6 +62,7 @@ function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, n
       const file = await fetchFile(send, fallbackName);
       saveFile(file);
       setDone({ file, note });
+      onDownloaded?.();
     } catch (e) {
       setProblem(e);
     } finally {
@@ -52,7 +71,13 @@ function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, n
   };
   return (
     <div className={inline ? `${styles.download} ${styles.inline}` : styles.download}>
-      <Button ref={buttonRef} onPress={() => void download()} isPending={busy}>
+      <Button
+        ref={buttonRef}
+        {...(isPrimary ? { variant: 'primary' as const } : {})}
+        onPress={() => void download()}
+        isPending={busy}
+        isDisabled={isDisabled ?? false}
+      >
         {icon}
         {busy ? busyLabel : label}
       </Button>
@@ -122,16 +147,36 @@ export interface DownloadPdfButtonProps {
   fallbackName: string;
   /** In running content rather than a page header (see DownloadButton). */
   inline?: boolean;
+  /** Said with the download: what the file is for, or what to do with it. */
+  note?: string | undefined;
+  isPrimary?: boolean | undefined;
+  isDisabled?: boolean | undefined;
+  onDownloaded?: (() => void) | undefined;
 }
 
 /**
  * Downloads another file the server prints (the case filing packet): the caller decides who sees it, as the server
  * does, and the server still refuses as it words it.
  */
-export function DownloadPdfButton({ label, busyLabel, failure, send, fallbackName, inline }: DownloadPdfButtonProps) {
+export function DownloadPdfButton({
+  label,
+  busyLabel,
+  failure,
+  send,
+  fallbackName,
+  inline,
+  note,
+  isPrimary,
+  isDisabled,
+  onDownloaded,
+}: DownloadPdfButtonProps) {
   return (
     <DownloadButton
       inline={inline}
+      {...(note === undefined ? {} : { note })}
+      isPrimary={isPrimary}
+      isDisabled={isDisabled}
+      onDownloaded={onDownloaded}
       label={label}
       icon={<Printer aria-hidden="true" />}
       busyLabel={busyLabel}

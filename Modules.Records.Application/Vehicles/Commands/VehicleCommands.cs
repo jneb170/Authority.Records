@@ -86,36 +86,9 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
 
     public async Task<CreateVehicleResult> Handle(CreateVehicleCommand request, CancellationToken cancellationToken)
     {
-        var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var agencyId = _tenantProvider.GetAgencyId();
-
-        var details = request.Details.ToDetails();
-        await VehicleRules.EnsureCodesAsync(_db, _tenantProvider, details, existing: null, cancellationToken);
-        var plate = request.Plate is null ? null : VehicleCommandSupport.ToDetails(request.Plate);
-        if (plate is not null)
-        {
-            await VehicleRules.EnsurePlateCodesAsync(_db, _tenantProvider, plate, cancellationToken);
-            await VehicleRules.EnsureSourceAsync(_db, plate.Source, cancellationToken);
-        }
-        var createdFrom = VehicleCommandSupport.Source(request.CreatedFromOwnerType, request.CreatedFromOwnerId);
-        await VehicleRules.EnsureSourceAsync(_db, createdFrom, cancellationToken);
-
-        var vehicle = new Vehicle(jurisdictionId, agencyId, details, request.VinOverrideReason, createdFrom);
-        if (plate is not null)
-            vehicle.RecordPlate(plate, _modificationContext, agencyId, await VehicleRules.AgencyTodayAsync(_db, agencyId, cancellationToken));
-
-        VehicleRequiredFields.EnsureDescribed(vehicle, hasPlate: plate is not null);
-        var settings = await VehicleSettings.GetAsync(_db, agencyId, cancellationToken);
-        VehicleRules.EnsureRequiredFields(settings.RequiredFields, vehicle, presentBefore: null);
-
         // The aggregate normalised the entry, so the probe is exactly what would be stored. It is not added to the
         // context until the duplicate check passes (D10).
-        var scored = await new VehicleMatchFinder(_db)
-            .FindAsync(jurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), excludeVehicleId: null, cancellationToken);
-        // Both reasons are kept in clear in jurisdiction-wide audit rows (D21).
-        var numbers = VehicleReasonRules.NumbersOf(vehicle, agencyId).Concat(VehicleReasonRules.NumbersOf(scored)).ToList();
-        VehicleReasonRules.EnsureNumbersLeftOut(request.VinOverrideReason, numbers);
-        VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason, numbers);
+        var (vehicle, settings, scored) = await VehicleCreateGate.ProbeAsync(_db, _tenantProvider, _modificationContext, request, cancellationToken);
         var overridden = await VehicleDuplicateCheck.CheckAsync(
             _db, _tenantProvider, _directory, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
 
@@ -127,6 +100,55 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
 
         return new CreateVehicleResult(vehicle.Id, vehicle.RecordNumber,
             await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, _directory, scored, cancellationToken));
+    }
+}
+
+/// <summary>The vehicle as a create would store it, the agency's settings, and the index's candidates for it.</summary>
+internal sealed record VehicleCreateProbe(Vehicle Vehicle, VehicleSettings Settings, IReadOnlyList<ScoredVehicleCandidate> Scored);
+
+/// <summary>
+/// The steps of a vehicle's create that decide whether it may be made, apart from the handler so the save of a whole new report
+/// (roadmap 4.13, entry by type, E21) asks the same questions before anything is saved.
+/// </summary>
+internal static class VehicleCreateGate
+{
+    /// <summary>
+    /// Builds the vehicle, checked and normalised, with its plate, and finds its candidates; it is added to no context. Throws
+    /// <see cref="VinWarningsException"/> for a VIN that raises warnings with no reason to keep it (D2).
+    /// </summary>
+    public static async Task<VehicleCreateProbe> ProbeAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, CreateVehicleCommand request,
+        CancellationToken cancellationToken)
+    {
+        var jurisdictionId = tenantProvider.GetJurisdictionId();
+        var agencyId = tenantProvider.GetAgencyId();
+
+        var details = request.Details.ToDetails();
+        await VehicleRules.EnsureCodesAsync(db, tenantProvider, details, existing: null, cancellationToken);
+        var plate = request.Plate is null ? null : VehicleCommandSupport.ToDetails(request.Plate);
+        if (plate is not null)
+        {
+            await VehicleRules.EnsurePlateCodesAsync(db, tenantProvider, plate, cancellationToken);
+            await VehicleRules.EnsureSourceAsync(db, plate.Source, cancellationToken);
+        }
+        var createdFrom = VehicleCommandSupport.Source(request.CreatedFromOwnerType, request.CreatedFromOwnerId);
+        await VehicleRules.EnsureSourceAsync(db, createdFrom, cancellationToken);
+
+        var vehicle = new Vehicle(jurisdictionId, agencyId, details, request.VinOverrideReason, createdFrom);
+        if (plate is not null)
+            vehicle.RecordPlate(plate, modificationContext, agencyId, await VehicleRules.AgencyTodayAsync(db, agencyId, cancellationToken));
+
+        VehicleRequiredFields.EnsureDescribed(vehicle, hasPlate: plate is not null);
+        var settings = await VehicleSettings.GetAsync(db, agencyId, cancellationToken);
+        VehicleRules.EnsureRequiredFields(settings.RequiredFields, vehicle, presentBefore: null);
+
+        var scored = await new VehicleMatchFinder(db)
+            .FindAsync(jurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), excludeVehicleId: null, cancellationToken);
+        // Both reasons are kept in clear in jurisdiction-wide audit rows (D21).
+        var numbers = VehicleReasonRules.NumbersOf(vehicle, agencyId).Concat(VehicleReasonRules.NumbersOf(scored)).ToList();
+        VehicleReasonRules.EnsureNumbersLeftOut(request.VinOverrideReason, numbers);
+        VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason, numbers);
+        return new VehicleCreateProbe(vehicle, settings, scored);
     }
 }
 

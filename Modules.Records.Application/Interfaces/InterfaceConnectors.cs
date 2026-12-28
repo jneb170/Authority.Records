@@ -212,6 +212,8 @@ public sealed record InterfaceConnectorDescriptor
         // Every type's fields are checked as the registry is built, so a code field with no list never reaches a mapping.
         foreach (var type in (MessageTypes ?? []).Where(t => t is not null))
             problems.AddRange(type.FieldProblems());
+        // And the kinds of incoming data a type lets a connection accept by itself (PR 22): each names fields the type has.
+        problems.AddRange(Acceptance.InterfaceAcceptanceRegistry.Problems((MessageTypes ?? []).Where(t => t is not null)));
         return problems;
     }
 
@@ -319,6 +321,12 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     /// is not processed again: the other system sends it again.
     /// </summary>
     public bool ContentGoesWithOutcome { get; init; }
+
+    /// <summary>
+    /// For a type we receive: the kinds of acceptance it offers (roadmap 1G.0 PR 22, automatic acceptance, A1), for which a connection can
+    /// have a rule. Empty for a type whose messages make no suggestion: what it brings waits for a person, or changes no record.
+    /// </summary>
+    public IReadOnlyList<Acceptance.InterfaceAcceptanceKind> AcceptanceKinds { get; init; } = [];
 
     /// <summary>The field with <paramref name="key"/>, or null.</summary>
     public InterfaceMessageField? Field(string? key) => Fields.FirstOrDefault(f => f.Key == key);

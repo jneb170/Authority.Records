@@ -16,24 +16,53 @@ internal static class CourtOrderJournalForm
     /// <summary>The tables with a rule of their own (A1, A2) of which a removal deletes whole rows; in the others of those rules it edits.</summary>
     private static readonly HashSet<string> OfOwnRules =
         ["PreparedPublicOutputs", "PreparedPublicOutputDecisions", "IssuedPublicOutputFiles", "NibrsSubmissionResults",
-            "ReleaseRequests", "ReleaseRequestEntries"]; // a request the person made themselves (D23)
+            "ReleaseRequests", "ReleaseRequestEntries", "ReleaseLetters", "ReleaseLetterFiles", // a request the person made themselves (D23), with its letters
+            "ReleaseFeeStatements", "ReleaseFeeLines", "ReleasePayments"]; // and what it cost
 
     /// <summary>Whether this version writes such content and can do again what it says.</summary>
     public static bool IsKnown(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
-        IsOfMark(disposition) ? IsMark(disposition, content) : IsRemoval(disposition, content, tables);
+        disposition == CourtOrders.Seal ? IsSeal(content, tables)
+        : IsOfMark(disposition) ? IsMark(disposition, content)
+        : IsRemoval(disposition, content, tables);
 
-    /// <summary>An entry of one that marks a record, or takes the marks off, and takes nothing (PR 6b).</summary>
+    /// <summary>An entry of one that marks a record, or takes the marks off, and takes nothing (PR 6b); the lift of an order that sealed is one too (PR 7b-2).</summary>
     public static bool IsOfMark(string disposition) => disposition is CourtOrders.Restrict or CourtOrderJournalEntry.Lifted;
 
-    /// <summary>It names a record that such an order can mark, or an order that was lifted, with the order's number and kind, and says that nothing went.</summary>
+    /// <summary>
+    /// The entry is of an order that seals, by its kind: a line that sealed, or the order's lift. The check after a restore seals again by the one and
+    /// never lifts by the other (B6).
+    /// </summary>
+    public static bool IsOfSealingOrder(CourtOrderJournalContent content) =>
+        content.Mark is { KindCode: { } kind } && CourtOrderKinds.FindAny(kind)?.Effect == CourtOrders.Seal;
+
+    /// <summary>
+    /// It names a record that such an order can mark, or an order that was lifted, with the order's number and kind, and says that nothing went. The order
+    /// that was lifted is one of nondisclosure, or one that sealed.
+    /// </summary>
     private static bool IsMark(string disposition, CourtOrderJournalContent content) =>
         content is { Mark: { Year: > 0, Number: > 0, KindCode: { } kind } mark, Texts: null, Identity: null, Rows.Count: 0, Emptied.Count: 0, Files.Count: 0 }
         && content.RecordId != Guid.Empty
-        && CourtOrderKinds.FindAny(kind)?.Effect == CourtOrders.Restrict
+        && CourtOrderKinds.FindAny(kind)?.Effect is { } effect
         && (disposition == CourtOrderJournalEntry.Lifted
-            ? content.RecordType == AuditSubjects.CourtOrder && mark.PersonNameId is null
-            : CourtOrders.AllowedDispositions(CourtOrders.Restrict, content.RecordType, returnOnly: false).Contains(disposition)
+            ? effect is CourtOrders.Restrict or CourtOrders.Seal && content.RecordType == AuditSubjects.CourtOrder && mark.PersonNameId is null
+            : effect == CourtOrders.Restrict
+              && CourtOrders.AllowedDispositions(CourtOrders.Restrict, content.RecordType, returnOnly: false).Contains(disposition)
               && CourtOrders.NeedsPerson(disposition, content.RecordType) == mark.PersonNameId is not null);
+
+    /// <summary>
+    /// A line that sealed (PR 7b-1b, B6): it names a record that an order to seal can seal, with the order's number and kind, says that nothing went, and
+    /// of what it emptied only fields of name records that a seal can empty (B7), never what they held.
+    /// </summary>
+    private static bool IsSeal(CourtOrderJournalContent content, CourtOrderTables tables) =>
+        content is { Mark: { Year: > 0, Number: > 0, KindCode: not null, PersonNameId: null }, Texts: null, Identity: null, Rows.Count: 0, Files.Count: 0 }
+        && content.RecordId != Guid.Empty
+        && IsOfSealingOrder(content)
+        && CourtOrders.AllowedDispositions(CourtOrders.Seal, content.RecordType, returnOnly: false).Contains(CourtOrders.Seal)
+        && content.Emptied.All(e => IsEmptied(e) && e!.Table == "Names" && NameFieldOf(tables, e.Column) is not null);
+
+    /// <summary>Which of a name's own fields a column of the name records is (<see cref="CourtOrders.NameFields"/>); null for any other column.</summary>
+    public static string? NameFieldOf(CourtOrderTables tables, string column) =>
+        tables.Find("Names") is { } names ? CourtOrders.NameFields.FirstOrDefault(f => names.Column(f) == column) : null;
 
     private static bool IsRemoval(string disposition, CourtOrderJournalContent content, CourtOrderTables tables) =>
         CourtOrderRemoval.FindTableOf(content.RecordType) is { } subject

@@ -429,7 +429,8 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   `Authentication__LogonNotice__Text` in `app.env`: one line of plain text in single quotes, up to 2,000 characters, with
   `\'` for an apostrophe (a bare one ends the text there: Docker Compose then refuses the whole file, or cuts the notice
   short and says nothing); it follows the four statements. `Authentication__LogonNotice__Acknowledgement=Checkbox` asks for a tick before signing in; by default
-  selecting the sign-in button acknowledges the notice, and the page says so. Nobody is signed out by a change of either.
+  selecting the sign-in button acknowledges the notice, and the page says so. The demo's button, where the demo is on, asks for
+  neither. Nobody is signed out by a change of either.
   The log at start names a value that needs correcting. A misspelled setting name is not read and nothing says so, so open
   the sign-in page after a change.
 - **Keep each wording.** The audit log's row of a sign-in names the version of the notice the user acknowledged, not its
@@ -446,6 +447,9 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **Maps:** `Demo__GoogleMapsApiKey`, a Google Maps browser key, is written to the demo region at every start; unset, the
   demo shows no maps. Limit the key to the site's address and the Maps APIs: see "The demo's maps" in the
   [runbook](../.claude/skills/production-operations/references/runbook.md#the-demos-maps).
+- **Who has tried the demo:** a Super user's **Demo visits** screen lists each visit, with its IP address and roughly where that is,
+  for a year and through every reset. The server fetches a free file of places from `download.db-ip.com` each month and after each
+  deploy (about 60 MB, 120 MB unpacked in the container), and sends it nothing about a visitor; `Demo__Visits__FindPlaces=false` stops that, and places then read "Unknown".
 - **Hide modules from the demo:** `Demo__DisabledModules=arrests,cases` (comma-separated module keys from
   `ModuleCatalog`: `incidents`, `arrests`, `citations`, `cases`). Applied to the demo agency after seeding, on
   every start; removing a key brings the module back with its data. An unknown key, or a core module, stops the

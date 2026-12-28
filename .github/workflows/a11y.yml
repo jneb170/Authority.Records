@@ -57,6 +57,8 @@ concurrency:
 env:
   DOTNET_VERSION: '10.0.x'
 
+# Runner: see the note above `jobs:` in deploy.yml. Pull request and master-push runs of a private repository use
+# the runners named by the variable CI_RUNNER; everything else stays on GitHub's `ubuntu-latest`.
 jobs:
   # Skip the crawl + e2e job on draft PRs (it runs once the PR is marked ready_for_review; draft or ready
   # is read from the PR itself, not the event payload, which can be stale) and on
@@ -65,7 +67,7 @@ jobs:
   # Uses a job-level `if:` so the required check reports Skipped rather than staying pending forever.
   changes:
     name: Changes
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -171,8 +173,8 @@ jobs:
     name: Publish demo app
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     outputs:
       playwright_version: ${{ steps.pw-version.outputs.version }}
     steps:
@@ -189,6 +191,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Cache NuGet packages
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
@@ -199,7 +202,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
 
       - name: Read Playwright version from web/package-lock.json
@@ -218,7 +221,7 @@ jobs:
         with:
           name: demo-pub
           path: ${{ env.DEMO_WORK_DIR }}/pub
-          retention-days: 3
+          retention-days: ${{ github.event.repository.private && 1 || 3 }}
 
   # Desktop and phone axe-core crawls each run on their own runner so a 2-vCPU runner is never saturated.
   smoke:
@@ -226,7 +229,7 @@ jobs:
     needs: [changes, publish]
     # `!= 'false'`, not `== 'true'`: a failed Changes job leaves the output empty, and the smoke then runs.
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -252,6 +255,7 @@ jobs:
           path: ${{ env.DEMO_WORK_DIR }}/pub
 
       - name: Cache Playwright browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -262,7 +266,7 @@ jobs:
           PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
 
       - name: Start PostgreSQL
         id: postgres
@@ -319,8 +323,8 @@ jobs:
     name: Accessibility (${{ matrix.viewport }})
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -349,6 +353,7 @@ jobs:
           path: ${{ env.DEMO_WORK_DIR }}/pub
 
       - name: Cache Playwright browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -359,7 +364,7 @@ jobs:
           PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
           (cd scripts/demo-browser && npm ci --no-audit --no-fund)
 
       # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
@@ -404,8 +409,8 @@ jobs:
     name: Layout (${{ matrix.shard }}/2)
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -438,6 +443,7 @@ jobs:
           path: ${{ env.DEMO_WORK_DIR }}/pub
 
       - name: Cache Playwright browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -448,7 +454,7 @@ jobs:
           PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
           (cd scripts/demo-browser && npm ci --no-audit --no-fund)
 
       # The layout rules and the debt list's refusals against small pages, before the app starts.
@@ -495,8 +501,8 @@ jobs:
     name: Front-end end-to-end tests (${{ matrix.shard }}/2)
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     # Two shards, split by spec file (Playwright's --shard), each with its own app and databases.
     strategy:
       fail-fast: false
@@ -518,7 +524,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
 
       - name: Download published app
@@ -528,6 +534,7 @@ jobs:
           path: ${{ env.DEMO_WORK_DIR }}/pub
 
       - name: Cache Playwright browsers
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -537,7 +544,7 @@ jobs:
         working-directory: web
         run: |
           npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
 
       # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
       - name: Start PostgreSQL
@@ -595,7 +602,7 @@ jobs:
     name: Accessibility crawl
     needs: [changes, publish, a11y, layout, e2e]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Verify all accessibility and e2e jobs passed

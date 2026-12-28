@@ -71,8 +71,9 @@ public sealed class ReleaseRequestEntry
 /// <summary>
 /// A public information request (roadmap 1.19): who asked, what for, when it arrived, its dates, where it stands and
 /// what was released. Numbered per agency and year (<c>R-2026-000012</c>). The deadlines are worked out when it is
-/// logged (<see cref="ReleaseDeadlinePolicy"/>) and stored, so they move only when the received date is corrected or
-/// the clerk restarts the clock on a clarification answer, never because the calendar or a setting changed later.
+/// logged (<see cref="ReleaseDeadlinePolicy"/>) and stored, so they move only when the received date is corrected, the
+/// clerk restarts the clock on a clarification answer, or a deposit's arrival is written down or reversed, never because the
+/// calendar or a setting changed later.
 /// Nothing is removed: entries are added, a closed request is reopened with a reason.
 /// </summary>
 public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, IContentVersioned
@@ -96,7 +97,10 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     /// <summary>What was asked for, in the requester's terms. Free text: never in an event.</summary>
     public string Description { get; private set; } = string.Empty;
 
-    /// <summary>The day the deadlines count from: <see cref="ReceivedOn"/>, or a clarification answer's date when the clerk restarted the clock.</summary>
+    /// <summary>
+    /// The day the deadlines count from: <see cref="ReceivedOn"/>, or, when later, the date of a clarification answer the clerk
+    /// restarted the clock on or the day a deposit arrived (<see cref="RecordDepositReceived"/>).
+    /// </summary>
     public DateOnly ClockStartsOn { get; private set; }
 
     /// <summary>The law's date where the state's law is on file (Texas: 10th business day, 552.301(b)), from <see cref="ClockStartsOn"/>.</summary>
@@ -162,6 +166,8 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
 
     /// <summary>A ruling was requested (an entry, so it holds where no ruling submission date is on file).</summary>
     public bool RulingWasRequested => _entries.Any(e => e.Kind == ReleaseRequests.RulingRequestedEntry);
+
+    private DateOnly? RulingRequestedOn => _entries.FirstOrDefault(e => e.Kind == ReleaseRequests.RulingRequestedEntry)?.OnDate;
 
     /// <summary>The latest clarification request has no answer recorded after it.</summary>
     public bool ClarificationIsUnanswered =>
@@ -277,15 +283,16 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         if (restartClock && trimmed is null)
             throw new DomainException("release.clarification.restart-note", "Say why the deadlines count again from the answer.");
 
-        if (restartClock)
-        {
-            ClockStartsOn = answeredOn;
-            RecomputeDeadlines(policy, keepOriginal: true);
-        }
+        // The clock never moves back: a deposit that arrived after this answer keeps its day.
+        var restarted = RestartedNote;
+        if (restartClock && answeredOn >= ClockStartsOn)
+            CountFrom(answeredOn, policy);
+        else if (restartClock)
+            restarted = $"{RestartedNote} They count from {ClockStartsOn:MM/dd/yyyy} all the same, which is later.";
         Status = RulingWasRequested ? ReleaseRequests.RulingRequested : ReleaseRequests.Open;
         ClarificationWithdrawalOn = null;
         AddEntry(ReleaseRequests.ClarificationAnswered, answeredOn,
-            restartClock ? $"Deadlines restarted from this date. {trimmed}" : trimmed, byUserId, nowUtc);
+            restartClock ? Trim(Join(restarted, trimmed), ReleaseRequests.EntryNoteMaxLength) : trimmed, byUserId, nowUtc);
         Changed(restartClock ? "clarification received, deadlines restarted" : "clarification received");
     }
 
@@ -301,9 +308,14 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         if (requestedOn < ReceivedOn)
             throw new DomainException("release.ruling.before-received", "A ruling cannot be requested before the request was received.");
 
+        // A deposit that arrived after the ruling was requested moves no date, in whichever order the two are written down.
+        var depositAfter = StandingDepositDays().Any(d => d > requestedOn);
+        AddEntry(ReleaseRequests.RulingRequestedEntry, requestedOn,
+            Trim(depositAfter ? Join("The deposit that arrived after this date moves no deadline.", note) : note, ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
+        if (depositAfter)
+            CountFrom(ClockDay(), policy);
         RulingSubmissionDueOn = policy.RulingSubmissionDueOn(ClockStartsOn);
         Status = ReleaseRequests.RulingRequested;
-        AddEntry(ReleaseRequests.RulingRequestedEntry, requestedOn, Trim(note, ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
         Changed("ruling requested");
     }
 
@@ -334,6 +346,150 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         AddEntry(kind, onDate, trimmed, byUserId, nowUtc);
         Changed(ReleaseRequests.EntryLabel(kind, StateProfile.Unknown).ToLowerInvariant());
     }
+
+    /// <summary>
+    /// Saves the address a clerk typed on a letter as the requester's contact (roadmap 3.4): a correction of that one field, with
+    /// its entry, so the next letter starts from it.
+    /// </summary>
+    public void CorrectRequesterContact(string? contact, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNotClosed();
+        var trimmed = Trim(contact, ReleaseRequests.RequesterContactMaxLength);
+        if (trimmed == RequesterContact)
+            return;
+        RequesterContact = trimmed;
+        AddEntry(ReleaseRequests.Corrected, null, null, byUserId, nowUtc);
+        Changed("details corrected");
+    }
+
+    /// <summary>
+    /// Writes a step about the request's cost (roadmap 3.4; <see cref="ReleaseRequests.FeeEntryKinds"/>). It moves no date:
+    /// only a deposit's arrival does (<see cref="RecordDepositReceived"/>). Money taken or given back is also written on a closed request.
+    /// </summary>
+    /// <param name="audited">
+    /// What the audit trail says of the step beside its kind: the amount and the statement it is on. This entry's own row can be
+    /// changed in the database; the audit row is sealed, so an amount that was told, paid or waived is in both. Never a word
+    /// somebody typed, a receipt number or who paid.
+    /// </param>
+    public void RecordFeeStep(string kind, DateOnly? onDate, string? note, string? audited, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        if (!ReleaseRequests.FeeEntryKinds.Contains(kind) || kind is ReleaseRequests.DepositReceived or ReleaseRequests.DepositReversed)
+            throw new DomainException("release.entry.kind", $"'{kind}' is not a cost step.");
+        if (!ReleaseRequests.FeeEntryKindsOnClosed.Contains(kind))
+            EnsureNotClosed();
+        if (onDate is { } day)
+            EnsureFeeDay(day, today);
+        AddEntry(kind, onDate, Trim(note, ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
+        Changed(With(ReleaseRequests.EntryLabel(kind, StateProfile.Unknown).ToLowerInvariant(), audited));
+    }
+
+    /// <summary>The requester's change in answer to a deposit request was already logged as a separate request (Texas: 552.263(e-1)).</summary>
+    public bool WasChangedIntoNewRequest => _entries.Any(e => e.Kind == ReleaseRequests.ChangedIntoNewRequest);
+
+    /// <summary>A day given for a step about the cost: not in the future, nor before the request. Checked before any day is counted from it.</summary>
+    public void EnsureFeeDay(DateOnly day, DateOnly today)
+    {
+        EnsureDay(day, today, "billed");
+        if (day < EarliestReceipt)
+            throw new DomainException("release.fees.before-received", "That day is before the request was received.");
+    }
+
+    /// <summary>
+    /// The deposit asked for under the state's law arrived (Texas: Gov't Code 552.263(e)): the request counts as received that
+    /// day for the charges and for asking for a ruling, so <see cref="ClockStartsOn"/> moves to it and the statutory date and the
+    /// agency's target are worked out again, the first statutory date kept. The production date counts from the receipt and
+    /// does not move (552.263(e) names subchapters F and G, not E). A deposit that arrived after a ruling was requested is only
+    /// written down: the day the comments are due would move with the clock. The two dates decide that, not which was written
+    /// down first. The clock never moves back.
+    /// </summary>
+    /// <param name="audited">The amount and the statement, for the audit trail (<see cref="RecordFeeStep"/>).</param>
+    public void RecordDepositReceived(DateOnly receivedOn, string? note, string? audited, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        EnsureNotClosed();
+        EnsureDay(receivedOn, today, "paid a deposit");
+        if (receivedOn < ReceivedOn)
+            throw new DomainException("release.fees.before-received", "A deposit cannot arrive before the request was received.");
+
+        var moves = false;
+        string effect;
+        if (!MovesTheClock(receivedOn))
+        {
+            effect = "A ruling was already requested: the dates stay.";
+        }
+        else if (receivedOn > ClockStartsOn && policy.State.ReleaseFeeRules is { } rules)
+        {
+            moves = true;
+            CountFrom(receivedOn, policy);
+            effect = $"The request counts as received on this date ({rules.DepositReceivedCitation}); the production date is unchanged.";
+        }
+        else
+        {
+            effect = "The dates stay.";
+        }
+        AddEntry(ReleaseRequests.DepositReceived, receivedOn, Trim(Join(effect, note), ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
+        Changed(With(moves ? "deposit received and deadlines restarted" : "deposit received", audited));
+    }
+
+    private const string RestartedNote = "Deadlines restarted from this date.";
+
+    /// <summary>
+    /// The day the deadlines count from, worked out from what stands on the request: the day of receipt as it reads now, a later
+    /// clarification answer they were restarted on, or a later deposit that moves them (<see cref="MovesTheClock"/>).
+    /// </summary>
+    /// <param name="without">The day of a deposit being taken back, which no longer counts.</param>
+    private DateOnly ClockDay(DateOnly? without = null)
+    {
+        var deposits = StandingDepositDays();
+        if (without is { } reversed)
+            deposits.Remove(reversed);
+        return _entries
+            .Where(e => e.Kind == ReleaseRequests.ClarificationAnswered && e.Note?.StartsWith(RestartedNote, StringComparison.Ordinal) == true)
+            .Select(e => e.OnDate ?? ReceivedOn)
+            .Concat(deposits.Where(MovesTheClock))
+            .Append(ReceivedOn)
+            .Max();
+    }
+
+    /// <summary>The days of the deposits on the request, those taken back left out; a day twice where two came on it.</summary>
+    private List<DateOnly> StandingDepositDays()
+    {
+        List<DateOnly> DaysOf(string kind) => _entries.Where(e => e.Kind == kind).Select(e => e.OnDate).OfType<DateOnly>().ToList();
+        var days = DaysOf(ReleaseRequests.DepositReceived);
+        foreach (var reversed in DaysOf(ReleaseRequests.DepositReversed))
+            days.Remove(reversed);
+        return days;
+    }
+
+    /// <summary>A deposit moves the clock unless a ruling was requested on a day before it arrived.</summary>
+    private bool MovesTheClock(DateOnly depositArrivedOn) => RulingRequestedOn is not { } asked || depositArrivedOn <= asked;
+
+    private void CountFrom(DateOnly day, ReleaseDeadlinePolicy policy)
+    {
+        ClockStartsOn = day;
+        RecomputeDeadlines(policy, keepOriginal: true);
+    }
+
+    /// <summary>
+    /// A deposit's arrival was entered by mistake and is taken back: the clock counts from the day it would without that entry
+    /// (<see cref="ClockDay"/>). Also after a ruling was requested: the deposit never came, so the law's dates are those without
+    /// it, and a ruling asked for after them shows as late, until the arrival is entered again as it should have been.
+    /// </summary>
+    public void ReverseDepositReceived(DateOnly receivedOn, string reason, string? audited, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var trimmed = Trim(reason, ReleaseRequests.ReasonMaxLength)
+            ?? throw new DomainException("release.fees.reason", "Say why the entry is reversed.");
+        var day = ClockDay(without: receivedOn);
+        var restored = day != ClockStartsOn;
+        if (restored)
+            CountFrom(day, policy);
+        AddEntry(ReleaseRequests.DepositReversed, receivedOn,
+            $"The deposit's arrival was entered by mistake. {(restored ? "The deadlines count again as before it. " : "")}{trimmed}", byUserId, nowUtc);
+        Changed(With(restored ? "deposit entry reversed and deadlines restored" : "deposit entry reversed", audited));
+    }
+
+    private static string With(string what, string? audited) => audited is null ? what : $"{what}: {audited}";
 
     /// <summary>Notes on the request that a release copy was issued under it (written by the issue command).</summary>
     public void RecordCopyIssued(int copySequence, string outputNumber, DateOnly today, Guid byUserId, DateTime nowUtc)
@@ -493,7 +649,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         }
         if (restarted && receivedOn > ClockStartsOn)
             throw new DomainException("release.received.after-restart",
-                $"The request cannot have arrived after the clarification answer the deadlines count from ({ClockStartsOn:MM/dd/yyyy}).");
+                $"The request cannot have arrived after {ClockStartsOn:MM/dd/yyyy}, the day its deadlines count from since a clarification answer or a deposit.");
 
         PostmarkedOn = receipt.PostmarkedOn;
         ReceivedOn = receivedOn;

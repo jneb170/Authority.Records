@@ -78,7 +78,7 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, sharedNumbers?: true, profiles?: [profile name...] }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, asksPassword?: true, regionAdmin?: true, notices?: true, sharedNumbers?: true, recordsCheck?: true, affidavitDraft?: true, profiles?: [profile name...] }.
 // profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
@@ -91,9 +91,12 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 // regionAdmin gives the page a region administrator's permission and answers the region's routes from region-settings.json,
 // region-picklists.json and region-narrative-templates.json (roadmap 3.11 PR 6): the demo has no such account. notices answers both maintenance notices, so both banners show, and
 // gives the page Super's permission to set the one for every agency (roadmap 1.6, D32); it answers the list of former administrators
-// too (roadmap 3.11 PR 13c). sharedNumbers answers the list of duplicate numbers (roadmap 3.10), which no seeded or new record can fill. Record numbers are the fresh-database seed (see run-demo skill).
+// too (roadmap 3.11 PR 13c). sharedNumbers answers the list of duplicate numbers (roadmap 3.10), which no seeded or new record can fill.
+// recordsCheck shows Records' check after approval (Documents/specs/records-review.md) as an agency that has it on and somebody who
+// may record it see it, answered from records-check.json: the demo has it off. Record numbers are the fresh-database seed (see run-demo skill).
 // A row of a React list (incidents, locations) whose record nobody holds, so Modify can take the lock.
 const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
+const ROBBERY_ARREST = '[role="row"][data-href]:has-text("Reyes, Anthony")';
 const DEFAULT_PAGES = [
   // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
   // A1), and so are the location list and create form, the case list and the name create form (A2), and the case page
@@ -123,6 +126,9 @@ const DEFAULT_PAGES = [
     { route: '/app/about', who: 'anon' },
     { route: '/app/features', who: 'anon' },
     { route: '/app/help' },
+    { route: '/app/help/officer-start-a-report' },
+    // The offline unlock trial (roadmap 3.10, PR 4), before its set-up; "not found" on a host that has it switched off, as a local one has.
+    { route: '/app/offline-trial', admin: true, waitFor: 'h1' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     // Roadmap 5.1: the Recent panel by itself, and beside a record that is being edited where it has a column of its own.
@@ -145,6 +151,16 @@ const DEFAULT_PAGES = [
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Who can open this")'], waitFor: '[role="dialog"] h3', as: 'arrest restrictions dialog' },
     // Roadmap 1.23 PR 6b: the Sections menu, open over the report (D18).
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
+    // Records' check after approval: what waits for Records and for the officer on Home, both of its lists, its box on a
+    // report, and the dialog that sends one back.
+    // Home's cards open their lists under them (the reports waiting for this reviewer); what Records sent back is on the
+    // line of a reviewer's own work, a link to the report while it is the only one.
+    { route: '/app/', clicks: ['button:has-text("Show all")'], waitFor: '#home-opened-lists [role="grid"]', as: 'home with a list opened from its card' },
+    { route: '/app/', recordsCheck: true, waitFor: '[aria-labelledby="home-work-yours"] a:has-text("returned to you")', as: 'home with a report sent back by records' },
+    { route: '/app/incidents/records-check', recordsCheck: true, waitFor: 'text=Officer answered: Fixed', as: 'reports to check' },
+    { route: '/app/incidents/records-check?list=with-officer', recordsCheck: true, waitFor: 'text=by Rita Records', as: 'reports with the officer' },
+    { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW], waitFor: 'button:text-is("Records checked")', as: 'incident records check' },
+    { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW, 'button:has-text("Send back for a correction")'], waitFor: '[role="alertdialog"] textarea', as: 'send back for a correction dialog' },
     // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     // Roadmap 1.8 PR 8b: the seeded files (Demo/DemoAttachments.cs): the burglary's scene drawing, its preview, and the
@@ -200,6 +216,12 @@ const DEFAULT_PAGES = [
     // Juvenile custody PR 2: the seeded juvenile's record, found by the list's filter, read and then open for editing.
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]'], waitFor: '#arrest-sec-custody', as: 'arrest of a juvenile' },
     { route: '/app/arrests?status=%22Open%22&juvenileDue=true', clicks: ['[role="row"][data-href]', 'button:has-text("Edit the custody record")'], waitFor: '#arrest-custody', as: 'arrest custody of a juvenile' },
+    // The probable cause affidavit (post-MVP item 12, PR 2): the demo's sworn one, on the robbery's arrest, with the correction of
+    // its marking; and the same one shown as a draft that is ready to be signed, with the window that marks it as sworn.
+    { route: '/app/arrests?status=%22Open%22', fills: [['input[type="search"]', 'Reyes']], clicks: [ROBBERY_ARREST], waitFor: '#arrest-sec-affidavit', as: 'arrest with a sworn affidavit' },
+    { route: '/app/arrests?status=%22Open%22', fills: [['input[type="search"]', 'Reyes']], clicks: [ROBBERY_ARREST, 'button:has-text("Correct the marking")'], waitFor: '[role="dialog"]', as: 'arrest affidavit marking correction' },
+    { route: '/app/arrests?status=%22Open%22', affidavitDraft: true, fills: [['input[type="search"]', 'Reyes']], clicks: [ROBBERY_ARREST], waitFor: 'button:has-text("Mark as sworn")', as: 'arrest with an affidavit being written' },
+    { route: '/app/arrests?status=%22Open%22', affidavitDraft: true, fills: [['input[type="search"]', 'Reyes']], clicks: [ROBBERY_ARREST, 'button:has-text("Mark as sworn")'], waitFor: '[role="dialog"]', as: 'arrest affidavit marking' },
     { route: '/app/arrests/new' },
     { route: '/app/citations' },
     { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation' },
@@ -253,15 +275,24 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Add item")'], waitFor: '[role="dialog"]', as: 'picklist item dialog' },
     { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Change")'], waitFor: '[role="dialog"]', as: 'picklist change dialog' },
     // The Charges screen (classic retirement B5b): the catalog as the visitor (a Supervisor) browses it, and as the demo
-    // admin keeps it, with the add dialog and the DPS import panel.
+    // admin keeps it, with the add dialog, the DPS import panel, and how officers find a charge (post-MVP item 11) with the
+    // dialog that adds a shorthand.
     { route: '/app/admin/charges' },
     { route: '/app/admin/charges', admin: true, as: 'charges as admin' },
     { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Add charge")'], waitFor: '[role="dialog"]', as: 'charge dialog' },
     { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Import DPS files")'], waitFor: 'text=Import the Texas DPS files', as: 'charge DPS imports' },
+    { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Shorthand and order")'], waitFor: 'h3:has-text("Shorthand")', as: 'charge shorthand and order' },
+    { route: '/app/admin/charges', admin: true, clicks: ['button:has-text("Shorthand and order")', 'button:has-text("Add shorthand")'], waitFor: '[role="dialog"]', as: 'charge shorthand dialog' },
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("Hide by role")'], waitFor: '[role="dialog"]', as: 'narrative template roles dialog' },
+    // Entry types (roadmap 4.13, entry by type): the "What happened?" list, the add dialog, a default type's form with its
+    // state's usual charges, and the order. The first type of the list, whichever it is: a test may have added others.
+    { route: '/app/entry-types', waitFor: 'ul[aria-label="What happened?"]' },
+    { route: '/app/entry-types', clicks: ['button:has-text("Add a type")'], waitFor: '[role="dialog"]', as: 'entry type dialog' },
+    { route: '/app/entry-types', clicks: ['ul[aria-label="What happened?"] > li:first-child button:has-text("Change")'], waitFor: '[role="dialog"]', as: 'entry type change dialog' },
+    { route: '/app/entry-types', clicks: ['button:has-text("Change the order")'], waitFor: '[role="dialog"]', as: 'entry type order dialog' },
     // Added fields (roadmap 4.11), as the demo admin (admin.config): the list, the add dialog and the seeded field's
     // preview.
     { route: '/app/admin/added-fields', admin: true },
@@ -294,6 +325,8 @@ const DEFAULT_PAGES = [
     // Who was a jurisdiction administrator and left narrative templates (roadmap 3.11 PR 13c), and the question before a delete.
     { route: '/app/former-administrators', notices: true, waitFor: 'button:has-text("Delete")', as: 'former administrators' },
     { route: '/app/former-administrators', notices: true, clicks: ['button:has-text("Delete")'], waitFor: '[role="alertdialog"]', as: 'delete templates question' },
+    // Who has tried the demo (roadmap 0.1): one from a known place, one still there from nowhere known.
+    { route: '/app/demo-visits', notices: true, waitFor: 'text="2001:db8:85a3::8a2e:370:7334"', as: 'demo visits' },
     // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
     { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
@@ -344,6 +377,9 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },
     { route: '/app/admin/interfaces/catalog', admin: true, clicks: ['button:has-text("Set up")'], waitFor: '[role="dialog"]', as: 'connection name dialog' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'h1:has-text("Northline")', as: 'live connection' },
+    // "Incoming data" on the live connection (roadmap 1G.0 PR 22), and the question before a kind is accepted with no one checking.
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'h2:has-text("Incoming data") ~ ul li', as: 'connection incoming data' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'button[aria-label="Turn on Draft reports from calls"]'], waitFor: '[role="alertdialog"]', as: 'accept automatically question' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")'], waitFor: 'text=Nothing here reaches live records', as: 'connection in test' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match fields")'], waitFor: 'h1:has-text("Match fields")', as: 'connection fields' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match codes")'], waitFor: 'h3:has-text("No answer yet")', as: 'connection codes' },
@@ -503,6 +539,17 @@ const DEFAULT_PAGES = [
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'button:has-text("Record a step")'], waitFor: '[role="dialog"]', as: 'records request step' },
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")'], waitFor: 'h2:has-text("Issue")', as: 'release copy workbench' },
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")', 'button:has-text("Review and decide")', 'button:has-text("Show the preview")'], waitFor: 'text=Withheld from this copy', as: 'release copy review and preview' },
+    // Letters to the requester (3.4, post-MVP 17 PR 1): the sent letter the seeded clerk wrote, found by its link on whichever
+    // request holds it (the insurer's), and the agency's wording of the letters, which is an administrator's page.
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=0', 'a:has-text("Letter 1")'], waitFor: 'h2:has-text("The letter")', as: 'release letter' },
+    // What a request costs (3.4, post-MVP 17 PR 2): the law office's request, the queue's third row, with its statement sent and
+    // its lines shown; the estimate form with a line added; a payment's dialog; and the dialog of a month's payments.
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=2', 'button:has-text("Show the lines")'], waitFor: 'td:has-text("Standard paper copies")', as: 'records request cost' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=2', 'button:has-text("Estimate again")', 'button:has-text("Add a line")'], waitFor: 'button:has-text("Work it out")', as: 'records request estimate form' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=2', 'button:has-text("Write down a payment")'], waitFor: '[role="dialog"]', as: 'records request payment' },
+    { route: '/app/release', clicks: ['button:has-text("payments")'], waitFor: '[role="dialog"]', as: 'records request month payments' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=2', 'a:has-text("Letter 1")'], waitFor: 'h2:has-text("The letter")', as: 'release statement letter' },
+    { route: '/app/release/letter-wording', admin: true, waitFor: 'h2:has-text("Required statements"), h3:has-text("Required statements")' },
     // Reports (1.21 PR 6): the catalog, a report with comparisons, the clearance report's measures side by side, a
     // drill-down, the daily activity report, and the analytics page.
     { route: '/app/reports' },
@@ -706,17 +753,17 @@ async function stopActingAsRegionAdmin(page) {
 }
 
 // Both maintenance notices, for `notices` entries, answered here so that no other page of the crawl shows them, and the
-// permission Super sets the installation's with, which no account the crawl signs in with holds; with it, the former
-// administrators who left templates. Nothing is saved.
+// permissions of Super's screens, which no account the crawl signs in with holds; with them, the former administrators who
+// left templates and who has tried the demo. Nothing is saved.
 const NOTICE_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/maintenance-notice', '**/api/v1/installation/maintenance-notice', '**/api/v1/installation/maintenance-notice/setting',
-  '**/api/v1/installation/former-administrators/narrative-templates'];
+  '**/api/v1/installation/former-administrators/narrative-templates', '**/api/v1/installation/demo-visits?*'];
 async function showNotices(page) {
   const agency = { message: 'Our report room is closed for painting on Friday.', atUtc: '2099-01-09T15:00:00Z' };
   const installation = { message: 'A new version is installed tonight. Save your work before then: pages reload and typing is lost.', atUtc: '2099-01-10T04:00:00Z' };
   await page.route(NOTICE_ROUTES[0], async (route) => {
     const response = await route.fetch();
     const me = await response.json();
-    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'super.jurisdictions'] } });
+    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'super.jurisdictions', 'super.audit-read'] } });
   });
   await page.route(NOTICE_ROUTES[1], (route) => route.fulfill({ json: agency }));
   await page.route(NOTICE_ROUTES[2], (route) => route.fulfill({ json: installation }));
@@ -726,9 +773,62 @@ async function showNotices(page) {
   await page.route(NOTICE_ROUTES[4], (route) => route.fulfill({
     json: [{ userId: '00000000-0000-0000-0000-000000000002', name: 'Lee Marsh', email: 'lee.marsh@region.example', jurisdiction: 'Travis County', count: 3 }],
   }));
+  const now = new Date().toISOString();
+  const place = { city: 'Plano', region: 'Texas', country: 'United States' };
+  await page.route(NOTICE_ROUTES[5], (route) => route.fulfill({
+    json: {
+      visits: {
+        items: [
+          { id: '00000000-0000-0000-0000-000000000003', startedUtc: now, lastActiveUtc: now, roles: 'Records clerk', address: null, city: null, region: null, country: null },
+          { id: '00000000-0000-0000-0000-000000000004', startedUtc: '2026-12-22T15:30:00Z', lastActiveUtc: '2026-12-22T16:12:00Z', roles: 'Supervisor, Patrol officer', address: '2001:db8:85a3::8a2e:370:7334', ...place },
+        ],
+        totalCount: 2, pageNumber: 1, pageSize: 50,
+      },
+      visitorsLastSevenDays: 2, automaticChecks: 12,
+    },
+  }));
 }
 async function stopShowingNotices(page) {
   for (const url of NOTICE_ROUTES) await page.unroute(url);
+}
+
+// Records' check after approval, for `recordsCheck` entries: the setting the demo keeps off, the permission the crawl's
+// supervisor does not hold, and the lists and a report's check as the server sends them. Nothing is saved.
+const RECORDS_CHECK_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/settings', /\/api\/v1\/incidents\/records-check(\?|$)/,
+  /\/api\/v1\/incidents\/[0-9a-f-]{36}\/records-check$/, /\/api\/v1\/incidents\/records-check\/sent-back(\?|$)/];
+async function showRecordsCheck(page) {
+  const { toCheck, withOfficer, check } = require('./records-check.json');
+  const change = (to) => async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: to(await response.json()) });
+  };
+  await page.route(RECORDS_CHECK_ROUTES[0], change((me) => ({ ...me, permissions: [...me.permissions, 'incident.records-check'] })));
+  await page.route(RECORDS_CHECK_ROUTES[1], change((settings) => ({ ...settings, recordsReviewOn: true })));
+  await page.route(RECORDS_CHECK_ROUTES[2], (route) => route.fulfill({ json: /WithOfficer/i.test(route.request().url()) ? withOfficer : toCheck }));
+  await page.route(RECORDS_CHECK_ROUTES[3], (route) => route.fulfill({ json: check }));
+  await page.route(RECORDS_CHECK_ROUTES[4], (route) => route.fulfill({ json: withOfficer }));
+}
+async function stopShowingRecordsCheck(page) {
+  for (const url of RECORDS_CHECK_ROUTES) await page.unroute(url);
+}
+
+// The demo's sworn affidavit as it stood before it was signed, for `affidavitDraft` entries: writing one for real would leave the next
+// profile a different page, and one started by an earlier visitor of the run.
+const AFFIDAVITS = '**/api/v1/arrests/*/affidavits';
+async function showAffidavitDraft(page) {
+  await page.route(AFFIDAVITS, async (route) => {
+    const response = await route.fetch();
+    const read = await response.json();
+    const affidavits = read.affidavits.map((a) => ({
+      ...a,
+      state: 'Draft',
+      sworn: null,
+      missing: ['The place of the offense: the incident has no location.'],
+      printsAsDraft: false,
+      prints: a.prints.map((print) => ({ ...print, isCurrent: true })),
+    }));
+    await route.fulfill({ response, json: { ...read, affidavits } });
+  });
 }
 
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
@@ -754,6 +854,22 @@ async function gotoReady(page, route, waitForIdle) {
   }
 }
 
+// Wait until what moves has arrived: the CSS transitions and animations that end (a spinner's does not), such as the Recent
+// panel sliding in, which is outside the window until then.
+async function atRest(page) {
+  await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    if (finite.length) {
+      await Promise.race([
+        Promise.allSettled(finite.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 500)),
+      ]);
+    }
+    await new Promise((r) => requestAnimationFrame(r));
+  });
+}
+
 // Switch color scheme in place; on React pages wait until preferences.ts updates html[data-theme] and any
 // CSS color/background transitions (e.g. Button.module.css var(--transition-fast)) finish before axe reads contrast.
 async function setColorScheme(page, dark, react) {
@@ -762,17 +878,7 @@ async function setColorScheme(page, dark, react) {
   if (react !== null) {
     // The classic pages follow the system setting too (js/theme.js, roadmap 5.4), so both wait for html[data-theme].
     await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, scheme, { timeout: 3000 });
-    await page.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
-      if (finite.length) {
-        await Promise.race([
-          Promise.allSettled(finite.map((a) => a.finished)),
-          new Promise((r) => setTimeout(r, 500)),
-        ]);
-      }
-      await new Promise((r) => requestAnimationFrame(r));
-    });
+    await atRest(page);
   }
 }
 
@@ -926,6 +1032,7 @@ async function runAxe(page) {
       return found.length;
     };
     const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await atRest(page);
     let n = await measure(vp, layout.rulesAt(vp.name));
     if (vp.name === 'phone') {
       await page.setViewportSize({ width: layout.FLOOR.width, height: layout.FLOOR.height });
@@ -1004,7 +1111,13 @@ async function runAxe(page) {
           }
           if (p.regionAdmin) await actAsRegionAdmin(t.page);
           if (p.notices) await showNotices(t.page);
+          if (p.recordsCheck) await showRecordsCheck(t.page);
+          if (p.affidavitDraft) await showAffidavitDraft(t.page);
           if (p.asksPassword) await askForPassword(t.page);
+          // An entry that opens the Recent panel leaves it open for the next pages (roadmap 5.1): each starts with it shut.
+          if (react) await t.page.evaluate(() => {
+            for (const key of Object.keys(localStorage)) if (key.startsWith('ar.recent.')) localStorage.removeItem(key);
+          });
           if (p.sharedNumbers) await showSharedNumbers(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's
@@ -1040,6 +1153,8 @@ async function runAxe(page) {
           if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS);
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page);
           if (p.notices) await stopShowingNotices(t.page);
+          if (p.recordsCheck) await stopShowingRecordsCheck(t.page);
+          if (p.affidavitDraft) await t.page.unroute(AFFIDAVITS);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
@@ -1051,6 +1166,8 @@ async function runAxe(page) {
           if (p.sharedNumbers) await t.page.unroute(SHARED_NUMBERS).catch(() => {});
           if (p.regionAdmin) await stopActingAsRegionAdmin(t.page).catch(() => {});
           if (p.notices) await stopShowingNotices(t.page).catch(() => {});
+          if (p.recordsCheck) await stopShowingRecordsCheck(t.page).catch(() => {});
+          if (p.affidavitDraft) await t.page.unroute(AFFIDAVITS).catch(() => {});
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
           console.log(`!! ${vp.name.padEnd(7)} ${label(p).padEnd(36)} crawl error: ${e.message.split('\n')[0]}`);
         }

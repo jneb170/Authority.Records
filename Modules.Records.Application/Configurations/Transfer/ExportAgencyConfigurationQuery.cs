@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -51,6 +52,9 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
     public async Task<AgencyConfigurationDocument> Handle(ExportAgencyConfigurationQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
+        // The list as the agency would be shown it: one that has no type yet is given its defaults first (E4).
+        if (May(ConfigurationSections.EntryTypes))
+            await EntryTypeDefaults.EnsureAsync(_dbContext, _tenantProvider, cancellationToken);
         var configuration = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
         var settings = configuration.Settings;
         var context = new SettingContext(settings.State, agencyId, _agencyRoles);
@@ -114,6 +118,36 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                 .ToList();
         }
 
+        // The agency's own wording of its letters to records requesters (roadmap 3.4), without the attorney's review mark. Only an
+        // agency that wrote some has the section, so a file from one that kept the supplied wording reads as it did before, also
+        // by a version that does not know the section, and leaves the wording alone where it is imported.
+        List<ExportedLetterWording>? letters = null;
+        var worded = configuration.LetterWordings.Where(w => w.Opening is not null || w.Closing is not null).ToList();
+        if (worded.Count > 0)
+        {
+            sections.Add(ConfigurationSections.Letters);
+            letters = [.. worded.Select(w => new ExportedLetterWording(w.Kind, w.Opening, w.Closing))];
+        }
+
+        ExportedChargeSearch? chargeSearch = null;
+        if (May(ConfigurationSections.ChargeSearch))
+        {
+            sections.Add(ConfigurationSections.ChargeSearch);
+            // Every line of the agency's own, by words and by code or statute, never by a catalog row (post-MVP item 11). No count
+            // of use goes in the file: the order by use is worked out where the records are.
+            chargeSearch = new ExportedChargeSearch(
+                configuration.Shorthands.Select(e => new ExportedChargeShorthand(e.Words, e.FindList.Select(t => t.ToString()).ToList(), e.IsEnabled)).ToList(),
+                configuration.MovedUp.Select(e => new ExportedMovedUpCharge(e.OffenseName, e.StateCode, e.StatuteCode, e.StatuteCitation)).ToList());
+        }
+
+        // The agency's "What happened?" list (roadmap 4.13, entry by type, E6), under the permission that manages it.
+        IReadOnlyList<ExportedEntryType>? entryTypes = null;
+        if (May(ConfigurationSections.EntryTypes))
+        {
+            sections.Add(ConfigurationSections.EntryTypes);
+            entryTypes = configuration.EntryTypes.Exported();
+        }
+
         return new AgencyConfigurationDocument(
             AgencyConfigurationDocument.FormatName,
             AgencyConfigurationDocument.CurrentVersion,
@@ -123,7 +157,10 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             exported,
             picklists,
             roles,
-            inherited)
+            inherited,
+            chargeSearch,
+            entryTypes,
+            letters)
         {
             ExportedFromAgencyId = agencyId == Guid.Empty ? null : agencyId,
         };

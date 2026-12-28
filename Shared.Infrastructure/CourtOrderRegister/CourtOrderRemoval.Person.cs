@@ -381,6 +381,18 @@ internal sealed partial class CourtOrderRemoval
 
     private static bool IsOneOf(IReadOnlySet<Guid> people, object? value) => value is not null && people.Contains(CourtOrderTables.ToGuid(value));
 
+    /// <summary>The table of the answers the entry page filled in on a report (4.13 entry by type, E13).</summary>
+    private const string FilledAnswers = "IncidentFilledAnswers";
+
+    /// <summary>A victim's relationships, as stored, without those to the offenders of these numbers; null when they name none of them.</summary>
+    private static string? WithoutOffenders(string? relationships, IReadOnlySet<int> numbers)
+    {
+        var all = NibrsCodeRules.Split(relationships).Select(NibrsRelationship.Parse).ToList();
+        return all.Exists(r => numbers.Contains(r.OffenderSequenceNumber))
+            ? NibrsCodeRules.Join(all.Where(r => !numbers.Contains(r.OffenderSequenceNumber)).Select(r => r.ToString()))
+            : null;
+    }
+
     /// <summary>
     /// What the report tells the state of them: their offender rows, with the number that a victim's relationship and a Texas line name them
     /// by; and their victim row, only where the entry as a victim goes too.
@@ -415,14 +427,31 @@ internal sealed partial class CourtOrderRemoval
         victimsGone.RemoveAll(v => _moves.ContainsKey(("IncidentVictims", v.Id)));
         foreach (var victim in victims.Except(victimsGone))
         {
-            var relationships = NibrsCodeRules.Split(victim.Relationships).Select(NibrsRelationship.Parse).ToList();
-            if (!relationships.Exists(r => numbers.Contains(r.OffenderSequenceNumber)))
+            if (WithoutOffenders(victim.Relationships, numbers) is not { } left)
                 continue;
-            var left = NibrsCodeRules.Join(relationships.Where(r => !numbers.Contains(r.OffenderSequenceNumber)).Select(r => r.ToString()));
             if (_moves.TryGetValue(("IncidentVictims", victim.Id), out var move))
+            {
                 move.Set["Relationships"] = left;
+                move.OffendersGone.UnionWith(numbers);
+            }
             else
                 found.Edits.Add(("IncidentVictims", victim.Id, new Dictionary<string, object?> { ["Relationships"] = left }));
+        }
+        // The list of what the entry page filled in (4.13 entry by type, E13) holds a victim's relationships too. Nobody chose what is left, so
+        // the answer stays listed with that, and where nothing is left the row goes. One of a victim who goes to somebody else goes with them.
+        if (numbers.Count > 0)
+        {
+            var filled = _tables[FilledAnswers];
+            foreach (var row in await _tables.SelectAsync(filled, filled.Column("IncidentId"), [report.Incident],
+                         [filled.Column(nameof(IncidentFilledAnswer.Answer)), filled.Column(nameof(IncidentFilledAnswer.Value))], cancellationToken))
+                if (row[1] as string == FilledAnswerRules.VictimRelationships && WithoutOffenders(row[2] as string, numbers) is { } left)
+                {
+                    var id = CourtOrderTables.ToGuid(row[0]);
+                    if (left.Length == 0)
+                        found.Rows.Add((FilledAnswers, id));
+                    else
+                        found.Edits.Add((FilledAnswers, id, new Dictionary<string, object?> { [nameof(IncidentFilledAnswer.Value)] = left }));
+                }
         }
 
         // What the family violence section says of whoever the suspect was (post-MVP item 7): of the person taken out, or, on a report of
@@ -574,10 +603,40 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>
     /// What was sent holds the texts as they were: once one of the case or of its report is redacted, the packets of the case go, and those of any
     /// case that were sent a narrative or a file whose text is (an arrest's go with the filings of every case it is on); and of every
-    /// record whose text changed the files of the copies issued; a copy that was being prepared is discarded.
+    /// record whose text changed the files of the copies issued; a copy that was being prepared is discarded. The stored file of a letter to a
+    /// requester goes once anything typed on that letter, or on the estimate it prints, is redacted: it was drawn with the words that were taken out.
     /// </summary>
     private async Task TakeCopiesOfTextsAsync(CancellationToken cancellationToken)
     {
+        var letters = RedactedIn("ReleaseLetters");
+        if (letters.Count > 0)
+        {
+            var written = letters.Keys.ToList();
+            foreach (var file in await db.ReleaseLetterFiles.IgnoreQueryFilters().AsNoTracking().Where(f => written.Contains(f.LetterId))
+                         .Select(f => new { f.Id, f.LetterId }).ToListAsync(cancellationToken))
+                _taken.Add("ReleaseLetterFiles", file.Id, letters[file.LetterId]);
+        }
+
+        // A statement of estimated charges prints what was typed on its estimate (the less costly way, a line's note): its file goes too.
+        var estimates = RedactedIn("ReleaseFeeStatements");
+        var lines = RedactedIn("ReleaseFeeLines");
+        if (lines.Count > 0)
+        {
+            var lineIds = lines.Keys.ToList();
+            foreach (var line in await db.ReleaseFeeStatements.IgnoreQueryFilters().AsNoTracking().SelectMany(s => s.Lines)
+                         .Where(l => lineIds.Contains(l.Id)).Select(l => new { l.Id, l.StatementId }).ToListAsync(cancellationToken))
+                estimates.TryAdd(line.StatementId, lines[line.Id]);
+        }
+        if (estimates.Count > 0)
+        {
+            var printed = estimates.Keys.ToList();
+            foreach (var file in await (from letter in db.ReleaseLetters.IgnoreQueryFilters().AsNoTracking()
+                                        where letter.FeeStatementId != null && printed.Contains(letter.FeeStatementId.Value)
+                                        join stored in db.ReleaseLetterFiles.IgnoreQueryFilters() on letter.Id equals stored.LetterId
+                                        select new { stored.Id, Estimate = letter.FeeStatementId!.Value }).ToListAsync(cancellationToken))
+                _taken.Add("ReleaseLetterFiles", file.Id, estimates[file.Estimate]);
+        }
+
         var redacted = _redacted.GroupBy(r => r.Key.Id).ToDictionary(g => g.Key, g => g.First().Value);
         if (redacted.Count == 0)
             return;
@@ -599,6 +658,25 @@ internal sealed partial class CourtOrderRemoval
                 Edit("ReleaseCopies", copy.Id, redacted[copy.RecordId], Discarding());
         foreach (var file in await FilesOfCopiesAsync(ids, cancellationToken))
             _taken.Add("ReleaseCopyFiles", file.Id, redacted[file.RecordId]);
+    }
+
+    /// <summary>
+    /// The kept prints of an arrest's affidavits (post-MVP item 12, PR 2) hold the statement and the accused as they were: the prints of one whose
+    /// statement is redacted go, and so do all of an arrest that a person is taken off. The affidavit's row stays, sworn or not, without its print.
+    /// </summary>
+    private async Task TakeAffidavitPrintsAsync(CancellationToken cancellationToken)
+    {
+        var statements = RedactedIn("Narratives");
+        var arrests = _identities.Values.Where(i => i.Table == "Arrests").ToDictionary(i => i.Record, i => i.Line.Id);
+        if (statements.Count == 0 && arrests.Count == 0)
+            return;
+        var (narrativeIds, arrestIds) = (statements.Keys.ToList(), arrests.Keys.ToList());
+        var prints = await (from file in db.ArrestAffidavitFiles.IgnoreQueryFilters().AsNoTracking()
+                            join affidavit in db.ArrestAffidavits.IgnoreQueryFilters() on file.AffidavitId equals affidavit.Id
+                            where narrativeIds.Contains(affidavit.NarrativeId) || arrestIds.Contains(affidavit.ArrestId)
+                            select new { file.Id, affidavit.NarrativeId, affidavit.ArrestId }).ToListAsync(cancellationToken);
+        foreach (var print in prints.Where(p => !_taken.Has("ArrestAffidavitFiles", p.Id)))
+            _taken.Add("ArrestAffidavitFiles", print.Id, statements.TryGetValue(print.NarrativeId, out var line) ? line : arrests[print.ArrestId]);
     }
 
     private Dictionary<Guid, Guid> RedactedIn(string table) =>

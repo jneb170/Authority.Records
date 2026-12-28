@@ -63,15 +63,18 @@ public sealed partial class Incident
         var code = CheckOffenseCode(offenseCode);
         EnsureOffenseCodeNotUsed(code, exceptOffenseId: offenseId);
 
-        offense.Apply(details);
-
+        // The officer's own save: an answer on the offense that it changes leaves the list of filled-in answers (roadmap 4.13, entry by type, E13).
         var previousCode = offense.OffenseCode;
-        if (code != previousCode)
+        ByTheOfficer(offense.Id, () =>
         {
-            offense.Reclassify(code);
-            foreach (var victim in _victims)
-                victim.ReplaceOffenseCode(previousCode, code);
-        }
+            offense.Apply(details);
+            // Reclassified by hand: the offense is no longer the one the type put on.
+            if (code != previousCode)
+                offense.Reclassify(code);
+        });
+        // The victims follow the new code, which none of them chose: a listed connection keeps its place on the list.
+        if (code != previousCode)
+            OnVictimsByTheReport(FilledAnswerRules.VictimOffenses, victim => victim.ReplaceOffenseCode(previousCode, code));
 
         RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Updated, code, context);
     }
@@ -100,6 +103,13 @@ public sealed partial class Incident
     {
         EnsureCanEditNibrs(context);
         var offense = FindOffense(offenseId);
+        // The officer's own answer: once changed it is no longer a filled-in one (roadmap 4.13, entry by type, E13).
+        ByTheOfficer(offense.Id, () => SetPropertyLoss(offense, propertyLoss, drugTypesNotSeized, context, raise: true));
+    }
+
+    /// <summary>The checks and the write of <see cref="SetOffensePropertyLoss"/>, for it and for an answer that follows the entries.</summary>
+    private void SetPropertyLoss(IncidentOffense offense, string? propertyLoss, IReadOnlyList<string>? drugTypesNotSeized, IModificationContext context, bool raise)
+    {
         var loss = string.IsNullOrWhiteSpace(propertyLoss) ? null : propertyLoss.Trim();
 
         if (loss is not null)
@@ -139,7 +149,8 @@ public sealed partial class Incident
             return;
 
         offense.SetPropertyLoss(loss, drugs);
-        RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Updated, $"{offense.OffenseCode} property loss", context);
+        if (raise)
+            RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Updated, $"{offense.OffenseCode} property loss", context);
     }
 
     /// <summary>
@@ -194,8 +205,9 @@ public sealed partial class Incident
         var offense = FindOffense(offenseId);
 
         _offenses.Remove(offense);
-        foreach (var victim in _victims)
-            victim.RemoveOffenseCode(offense.OffenseCode);
+        ForgetFilledAnswers(offense.Id);
+        // Nobody chose what is left of a victim's connections: a listed one stays listed, with the value it now has.
+        OnVictimsByTheReport(FilledAnswerRules.VictimOffenses, victim => victim.RemoveOffenseCode(offense.OffenseCode));
 
         RaiseNibrsChanged(IncidentNibrsSegments.Offense, offense.Id, IncidentNibrsChanges.Removed, offense.OffenseCode, context);
     }
@@ -234,7 +246,8 @@ public sealed partial class Incident
         var victim = FindVictim(victimId);
         CheckVictimReferences(details, exceptVictimId: victimId);
 
-        victim.Apply(details);
+        // The officer's own save: an answer on the victim that it changes leaves the list of filled-in answers (roadmap 4.13, entry by type, E13).
+        ByTheOfficer(victim.Id, () => victim.Apply(details));
         RaiseNibrsChanged(IncidentNibrsSegments.Victim, victim.Id, IncidentNibrsChanges.Updated, $"Victim {victim.SequenceLabel}", context);
     }
 
@@ -245,6 +258,7 @@ public sealed partial class Incident
         var victim = FindVictim(victimId);
 
         _victims.Remove(victim);
+        ForgetFilledAnswers(victim.Id);
         RaiseNibrsChanged(IncidentNibrsSegments.Victim, victim.Id, IncidentNibrsChanges.Removed, $"Victim {victim.SequenceLabel}", context);
     }
 
@@ -321,8 +335,9 @@ public sealed partial class Incident
         var offender = FindOffender(offenderId);
 
         _offenders.Remove(offender);
-        foreach (var victim in _victims)
-            victim.RemoveRelationshipsTo(offender.SequenceNumber);
+        ForgetFilledAnswers(offender.Id);
+        // As for an offense that goes: a victim's listed relationships stay listed, with what is left of them.
+        OnVictimsByTheReport(FilledAnswerRules.VictimRelationships, victim => victim.RemoveRelationshipsTo(offender.SequenceNumber));
 
         RaiseNibrsChanged(IncidentNibrsSegments.Offender, offender.Id, IncidentNibrsChanges.Removed, $"Offender {offender.SequenceLabel}", context);
     }

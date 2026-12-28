@@ -6,8 +6,12 @@ namespace Shared.Infrastructure.Identity;
 public sealed class RecordsCustodians(IUserDirectory users) : IRecordsCustodians
 {
     public async Task<int> CountAsync(Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken = default) =>
+        (await IdsAsync(jurisdictionId, agencyId, cancellationToken)).Count;
+
+    public async Task<IReadOnlyCollection<Guid>> IdsAsync(Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken = default) =>
         jurisdictionId == Guid.Empty || agencyId == Guid.Empty
-            ? 0
+            ? []
             : (await users.GetAgencyUsersAsync(agencyId, cancellationToken))
-                .Count(u => u.IsActive && u.JurisdictionId == jurisdictionId && u.Roles.Contains(RoleNames.CustodianOfRecords));
+                .Where(u => u.IsActive && u.JurisdictionId == jurisdictionId && u.Roles.Contains(RoleNames.CustodianOfRecords))
+                .Select(u => u.UserId).ToList();
 }

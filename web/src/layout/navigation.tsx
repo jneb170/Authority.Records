@@ -21,11 +21,13 @@ import {
   CircleQuestionMark,
   CircleUserRound,
   Database,
+  FileCheck,
   FileLock,
   FileWarning,
   FileText,
   FileUp,
   Gavel,
+  Globe,
   Hash,
   Home,
   Inbox,
@@ -34,10 +36,12 @@ import {
   ListChecks,
   ListOrdered,
   Map as MapIcon,
+  Mail,
   MapPin,
   MapPinCheck,
   MapPinned,
   Megaphone,
+  MessageCircleQuestionMark,
   MessagesSquare,
   Network,
   Newspaper,
@@ -58,8 +62,16 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { Permissions } from '../auth/permissions';
+import { dailyPlaces } from './dailyWork';
 import { IncomingCount } from './IncomingCount';
 import { InterfaceAlertCount } from './InterfaceAlert';
+
+/** What an agency switches on that a menu entry waits for (`NavEntry.whenOn`). */
+export type SwitchedOn = 'recordsReview';
+
+/** What the agency has switched on, from its settings (GET /agency/settings); nothing until they are read. */
+export const switchedOnOf = (settings: { recordsReviewOn?: boolean } | undefined): SwitchedOn[] =>
+  settings?.recordsReviewOn ? ['recordsReview'] : [];
 
 export interface NavEntry {
   label: string;
@@ -80,6 +92,11 @@ export interface NavEntry {
   demoOnly?: boolean;
   /** Never where /app lands (`landingEntry`): a page opened now and then, not one to start a day on. */
   neverLanding?: boolean;
+  /**
+   * Shown only while the agency has this switched on (`switchedOn`, from its settings): the page answers "not found"
+   * otherwise. `recordsReview`: Records checks approved reports (post-MVP item 14). Never where /app lands.
+   */
+  whenOn?: SwitchedOn;
   /**
    * A list of records, which "First list" as a starting screen can mean (layout/startingScreen.ts). The server names the
    * permissions that open one (`RecordListReads`, SettingsCatalog.cs), and a test holds the two together
@@ -115,6 +132,7 @@ export interface NavGroup {
   openAtFirst: boolean;
 }
 
+const daily = 'Daily work';
 const administration = 'Administration';
 const personal = 'Personal';
 
@@ -122,11 +140,18 @@ const icon = (Icon: typeof Home) => <Icon aria-hidden="true" />;
 
 export const navigation: NavSection[] = [
   {
-    title: 'Daily work',
+    // The menu puts the places of the person's own job under these two (`menuGroups`, layout/dailyWork.ts).
+    title: daily,
     entries: [
       { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
       // Roadmap 1.14: one box over the indices and reports, under records.read (D17); each group needs its own read.
       { label: 'Search', icon: icon(Search), anyOf: [Permissions.recordsRead], to: '/search' },
+    ],
+  },
+  {
+    // What officers bring in, and the calls it starts from.
+    title: 'Patrol',
+    entries: [
       {
         label: 'Incidents',
         icon: icon(FileText),
@@ -146,15 +171,6 @@ export const navigation: NavSection[] = [
       },
       // The interface engine's inbound side (roadmap 1G.0 PR 8): what dispatch sent, and what of it waits for a person.
       { label: 'Calls', icon: icon(PhoneCall), anyOf: [Permissions.callRead], to: '/calls', recordList: true },
-      {
-        label: 'Incoming review',
-        icon: icon(Inbox),
-        count: <IncomingCount />,
-        anyOf: [Permissions.interfaceReview],
-        to: '/incoming',
-        // The import is the reviewers' too, and one of them may not read calls.
-        also: [{ path: '/calls/import' }],
-      },
     ],
   },
   {
@@ -223,8 +239,27 @@ export const navigation: NavSection[] = [
     // The records office's own work.
     title: 'Records',
     entries: [
+      {
+        label: 'Incoming review',
+        icon: icon(Inbox),
+        count: <IncomingCount />,
+        anyOf: [Permissions.interfaceReview],
+        to: '/incoming',
+        // The import is the reviewers' too, and one of them may not read calls.
+        also: [{ path: '/calls/import' }],
+      },
       // A new module: React screens only, no Blazor page (roadmap 1.19). The public information request log.
       { label: 'Records requests', icon: icon(FileLock), anyOf: [Permissions.releaseRead], to: '/release' },
+      {
+        // Records' check of approved reports (post-MVP item 14): only where the agency has it on, for who may check and
+        // read incidents. React only.
+        label: 'Reports to check',
+        icon: icon(FileCheck),
+        anyOf: [Permissions.incidentRecordsCheck],
+        andAnyOf: [Permissions.incidentRead],
+        to: '/incidents/records-check',
+        whenOn: 'recordsReview',
+      },
       {
         // The queue lists only reports of records the reader may open: without any record read it is always empty.
         label: 'NIBRS work queue',
@@ -328,6 +363,13 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.adminPicklists],
         to: '/narrative-templates',
       },
+      // A new module: a React screen only (roadmap 4.13, entry by type, E6). Managed with admin.picklists, as narrative templates are.
+      {
+        label: 'Entry types',
+        icon: icon(MessageCircleQuestionMark),
+        anyOf: [Permissions.adminPicklists],
+        to: '/entry-types',
+      },
       { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
     ],
   },
@@ -340,6 +382,14 @@ export const navigation: NavSection[] = [
         icon: icon(Settings),
         anyOf: [Permissions.adminConfig],
         href: '/admin/configurations',
+      },
+      {
+        label: 'Letter wording',
+        icon: icon(Mail),
+        anyOf: [Permissions.adminConfig],
+        to: '/release/letter-wording',
+        // Opened now and then, when the agency's attorney has looked at a letter: not where a day starts.
+        neverLanding: true,
       },
       {
         label: 'Name index settings',
@@ -436,6 +486,15 @@ export const navigation: NavSection[] = [
         to: '/former-administrators',
         neverLanding: true,
       },
+      // Who has tried the public demo (roadmap 0.1), so on its installation only.
+      {
+        label: 'Demo visits',
+        icon: icon(Globe),
+        anyOf: [Permissions.superAuditRead],
+        to: '/demo-visits',
+        demoOnly: true,
+        neverLanding: true,
+      },
       { label: 'System logs', icon: icon(ScrollText), anyOf: [Permissions.superAuditRead], href: '/super/logs' },
     ],
   },
@@ -478,29 +537,57 @@ export function currentEntryOf(
 }
 
 /** The sections and entries this user may see; empty sections are dropped. */
-export function visibleNavigation(permissions: readonly string[], demoOffered: boolean): NavSection[] {
+export function visibleNavigation(
+  permissions: readonly string[],
+  demoOffered: boolean,
+  switchedOn: readonly SwitchedOn[] = [],
+): NavSection[] {
   return navigation
     .map((section) => ({
       ...section,
-      entries: section.entries.filter((e) => entryAllowed(e, permissions) && (!e.demoOnly || demoOffered)),
+      entries: section.entries.filter(
+        (e) =>
+          entryAllowed(e, permissions) &&
+          (!e.demoOnly || demoOffered) &&
+          (e.whenOn === undefined || switchedOn.includes(e.whenOn)),
+      ),
     }))
     .filter((section) => section.entries.length > 0);
 }
 
+/** An entry's address: its screen here, or its page on the host. */
+export const addressOf = (entry: NavEntry) => entry.to ?? entry.href ?? '';
+
 /**
- * The menu's groups, from the sections a user sees. Administration starts folded, being long and opened now and then, except
- * where it is all the work the menu has for them. The host's menu does the same (`HostMenu.Groups`).
+ * The menu's groups, from the sections a user sees. Daily work comes first: Home, Search and the places of the person's own
+ * job (`dailyPlaces`), taken out of their groups, so that each place is in the menu once. The other groups start folded, one
+ * press away, but Personal. Somebody whose roles name no place here (an agency's own role that only reads, Super) finds the
+ * first of the other groups open instead. The host's menu does the same (`HostMenu.Groups`).
  */
-export function menuGroups(sections: readonly NavSection[]): NavGroup[] {
-  const groups: { title: string; parts: NavSection[] }[] = [];
+export function menuGroups(
+  sections: readonly NavSection[],
+  { roles, permissions }: { roles: readonly string[]; permissions: readonly string[] },
+): NavGroup[] {
+  const places = dailyPlaces(roles, permissions);
+  const theirs = sections
+    .filter((section) => section.title !== daily)
+    .flatMap((section) => section.entries)
+    .filter((entry) => places.includes(addressOf(entry)))
+    .sort((a, b) => places.indexOf(addressOf(a)) - places.indexOf(addressOf(b)));
+  const first = [...(sections.find((section) => section.title === daily)?.entries ?? []), ...theirs];
+  const groups: { title: string; parts: NavSection[] }[] = first.length
+    ? [{ title: daily, parts: [{ title: daily, entries: first }] }]
+    : [];
   for (const section of sections) {
+    const entries = section.entries.filter((entry) => !first.includes(entry));
+    if (entries.length === 0) continue;
     const title = section.group ?? section.title;
     const last = groups.at(-1);
-    if (section.group && last?.title === title) last.parts.push(section);
-    else groups.push({ title, parts: [section] });
+    if (section.group && last?.title === title) last.parts.push({ ...section, entries });
+    else groups.push({ title, parts: [{ ...section, entries }] });
   }
-  const isAllTheirWork = groups.every((g) => g.title === administration || g.title === personal);
-  return groups.map((g) => ({ ...g, openAtFirst: g.title !== administration || isAllTheirWork }));
+  const opened = theirs.length ? undefined : groups.find((g) => g.title !== daily && g.title !== personal);
+  return groups.map((g) => ({ ...g, openAtFirst: g.title === daily || g.title === personal || g === opened }));
 }
 
 /** Whether the permissions satisfy the entry's rule: any of `anyOf`, and, where given, any of `andAnyOf` too. */

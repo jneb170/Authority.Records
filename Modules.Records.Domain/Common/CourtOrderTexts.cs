@@ -40,7 +40,27 @@ public static class CourtOrderTexts
     /// <summary>The file shows the person, or speaks of them, and is deleted when the order is carried out.</summary>
     public const string DeleteFile = "DeleteFile";
 
-    public static readonly IReadOnlyList<string> Decisions = [Redact, NoReference, DeleteRequest, KeepFile, DeleteFile];
+    /// <summary>
+    /// Beside a seal (amendment B8): the text's record is sealed too. It becomes a line of the order, and the scope opens again (D8).
+    /// </summary>
+    public const string JoinScope = "JoinScope";
+
+    /// <summary>
+    /// Beside a seal (amendment B8): the text speaks of the person, or may, and stays as it is on a record everybody reads. Nothing is taken out of
+    /// it, since a lift could not give it back. The order keeps the count.
+    /// </summary>
+    public const string LeftAsItIs = "LeftAsItIs";
+
+    public static readonly IReadOnlyList<string> Decisions = [Redact, NoReference, DeleteRequest, KeepFile, DeleteFile, JoinScope, LeftAsItIs];
+
+    /// <summary>What can be said of a text beside a record an order seals: nothing that changes it.</summary>
+    public static readonly IReadOnlyList<string> DecisionsBesideSeal = [NoReference, JoinScope, LeftAsItIs];
+
+    /// <summary>
+    /// Whether a decision beside a seal lets the order be carried out. One that puts the text's record on the order does not: once it is a line the text
+    /// is no longer beside the seal, and until then it waits.
+    /// </summary>
+    public static bool AnswersBesideSeal(string decision) => decision is NoReference or LeftAsItIs;
 
     /// <summary>How many spans one text can carry: more than a person marks by hand, and a bound on what is stored.</summary>
     public const int MaxSpans = 1000;

@@ -61,7 +61,9 @@ public sealed record ReleaseRequestListItemDto(
     string? Flag,
     Guid? AssignedToUserId,
     string? AssignedToName,
-    string Version) : IAuditSubject
+    string Version,
+    // Roadmap 3.4: final letters to the requester that are not marked sent.
+    int LettersNotSent = 0) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.ReleaseRequest, Id);
 }
@@ -132,7 +134,12 @@ public sealed record ReleaseRequestDto(
     string? RulingNeeded = null,
     // D8: the ruling was requested after the law's date.
     bool RulingRequestedLate = false,
-    IReadOnlyList<ReleaseIncidentRefDto>? Incidents = null);
+    IReadOnlyList<ReleaseIncidentRefDto>? Incidents = null,
+    // Roadmap 3.4: the letters written to the requester under the request, and the kinds the agency's state offers.
+    IReadOnlyList<Letters.ReleaseLetterSummaryDto>? Letters = null,
+    IReadOnlyList<Letters.ReleaseLetterKindDto>? LetterKinds = null,
+    // Roadmap 3.4, part "Fees": what the request costs, what was paid, and what the state's law allows now.
+    Fees.ReleaseFeesDto? Fees = null);
 
 /// <summary>The agency's nonbusiness weekdays in a range, with why each is one, for the screens' date hints.</summary>
 [RequiresPermission(Permissions.ReleaseRead)]
@@ -296,12 +303,13 @@ public sealed class GetReleaseRequestsHandler(
             ? new Dictionary<Guid, string>()
             : await users.GetNamesInJurisdictionAsync(assigneeIds, tenant.GetJurisdictionId(), cancellationToken);
 
+        var notSent = await Letters.ReleaseLetterLists.NotSentAsync(db, pageRows.Select(x => x.Request.Id).ToList(), cancellationToken);
         var items = pageRows.Select(x => new ReleaseRequestListItemDto(
             x.Request.Id, x.Request.DisplayNumber, x.Request.ReceivedOn, x.Request.Status,
             ReleaseRequests.StatusLabel(x.Request.Status, settings.State), x.Clock.DueOn, x.Clock.NextDate, x.Clock.Kind,
             x.Clock.DaysLeft, x.Clock.Flag, x.Request.AssignedToUserId,
             x.Request.AssignedToUserId is { } id ? names.GetValueOrDefault(id) : null,
-            x.Request.ContentVersion.ToString())).ToList();
+            x.Request.ContentVersion.ToString(), notSent.GetValueOrDefault(x.Request.Id))).ToList();
         return new PagedResult<ReleaseRequestListItemDto>(items, total, page, request.PageSize);
     }
 }
@@ -380,7 +388,11 @@ public sealed class GetReleaseRequestHandler(
                 ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {clock.LawDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."
                 : null,
             found.RulingRequestedLate,
-            incidents);
+            incidents,
+            await Letters.ReleaseLetterLists.OfRequestAsync(db, found, cancellationToken),
+            Letters.ReleaseLetterLists.Kinds(state),
+            await Fees.ReleaseFeeLists.OfRequestAsync(db, users, tenant.GetJurisdictionId(), found, settings,
+                RequestRules.Today(zones, agencyId, DateTime.UtcNow), cancellationToken));
     }
 }
 

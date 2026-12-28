@@ -159,7 +159,7 @@ internal sealed class ArrestReportBuilder(
                     .. transporting is not null ? [new ReportField("Transporting officer", transporting)] : Array.Empty<ReportField>(),
                     .. assisting is not null ? [new ReportField("Assisting officers", assisting)] : Array.Empty<ReportField>(),
                     new("Entered by", names.GetValueOrDefault(arrest.CreatedBy, "Unknown")),
-                    new("Primary incident", arrest.PrimaryIncidentNum),
+                    new("Primary incident", arrest.PrimaryIncidentId is { } primaryId && p.LeavesOut.Contains(primaryId) ? null : arrest.PrimaryIncidentNum),
                     .. Number("Booking number", tracking?.BookingNumber),
                     .. Number(tracking?.Labels.StateTrackingNumber ?? "", tracking?.StateTrackingNumber),
                 ]),
@@ -233,7 +233,7 @@ internal sealed class ArrestReportBuilder(
 
         if (sections.Contains(PrintSections.Incidents))
         {
-            var incidents = await sender.Send(new GetIncidentsByArrestQuery(arrest.Id), cancellationToken);
+            var incidents = p.Named(await sender.Send(new GetIncidentsByArrestQuery(arrest.Id), cancellationToken), i => i.IncidentId);
             built.Add(new ReportSection(PrintSections.Incidents, "Incidents", [
                 new ReportTable(["Incident", "Record", "Linked"],
                     incidents.Select(i => (IReadOnlyList<string?>)[i.IncidentNum, i.IncidentRecordNumber.ToString(CultureInfo.InvariantCulture),
@@ -247,8 +247,11 @@ internal sealed class ArrestReportBuilder(
             var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             // In the narratives' display order, as on the arrest page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
-                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
+                $"{Narratives.NarrativeKindChoice.Heading(n.IsSupplement, n.Kind)}: {pseudonyms.Text(n.Title)}",
                 $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", pseudonyms.Text(n.Content)!)).ToList();
+            // Post-MVP item 12, PR 2: an affidavit is a document of its own, so this report names each with its state, not its text.
+            var affidavits = await Arrests.Affidavits.AffidavitLines.OfArrestAsync(db, arrest.Id, p.State.Affidavit.Title, p.Time, cancellationToken);
+            blocks.AddRange(affidavits.Select(line => new ReportNote(line)));
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
         }
 

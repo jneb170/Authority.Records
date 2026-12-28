@@ -16,8 +16,8 @@ export function DisplaySection({ mine }: { mine: MySettings }) {
     <section aria-labelledby="my-display" className={styles.section}>
       <h2 id="my-display">Theme and density</h2>
       <p className={styles.note}>
-        Your default is used on any device where you have not chosen. A choice made on a device, in the menu, always
-        comes first there.
+        Your default is used on any device where you have not chosen. A choice made on a device, under Display in the
+        menu, always comes first there.
       </p>
       <Choice
         mine={mine}

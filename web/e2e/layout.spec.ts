@@ -51,6 +51,7 @@ test('the navigation is a modal drawer on a narrow screen (D12)', async ({ page,
 
   // A followed link closes it, and the new page's heading takes the focus, as after any navigation.
   await menu.click();
+  await nav.getByRole('button', { name: 'Indexes' }).click();
   await nav.getByRole('link', { name: 'Locations' }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeFocused();

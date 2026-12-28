@@ -35,6 +35,9 @@ public sealed class GetIncidentByIdHandler : IRequestHandler<GetIncidentByIdQuer
             incident = incident with { Officers = await OfficersOfRecordReader.ForIncidentAsync(_dbContext, incident.Id, cancellationToken) };
         if (incident is not null && !request.AsRecorded)
             incident = incident with { Areas = await ReportAreaReader.OfReportAsync(_dbContext, RestrictableRecordTypes.Incident, incident.Id, cancellationToken) };
+        // The type a draft began from (4.13 entry by type, E5), for the draft's own screen and never for a copy read as recorded.
+        if (incident is not null && !request.AsRecorded)
+            incident = incident with { EntryType = await EntryTypes.IncidentEntryTypeReader.OfDraftAsync(_dbContext, incident, cancellationToken) };
         // Victim pseudonyms (roadmap 1.27): the description and reasons as the caller may see them, and for one who sees the
         // true name, the description as corrected.
         return request.AsRecorded

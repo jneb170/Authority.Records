@@ -192,6 +192,11 @@ public sealed class PostgresBehaviorTests : IDisposable
         // Whether a field contact past its period is on hold is asked of every contact listed: only a hold not released can keep one; the
         // released ones are kept beside them (roadmap 1.17 PR 6a, D19).
         Assert.Equal("(\"ReleasedAtUtc\" IS NULL)", predicates["IX_FieldContactHolds_FieldContactId_ReviewOn"]);
+        // A report begun in one save carries the key the browser made for that start, once per agency, so the same start sent
+        // twice is one report; every other report has none and they are any number (4.13 entry by type, E22).
+        Assert.Equal("(\"StartKey\" IS NOT NULL)", predicates["IX_Incidents_AgencyId_StartKey"]);
+        // A letter carries one estimate or charge; those told without a letter have none and are any number (post-MVP 17 PR 2).
+        Assert.Equal("(\"LetterId\" IS NOT NULL)", predicates["IX_ReleaseFeeStatements_LetterId"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -228,6 +233,8 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"CompletedAtUtc\" IS NULL)",
             "(\"ReleasedAtUtc\" IS NULL)",
             "(\"Occurrence\" > 1)",
+            "(\"StartKey\" IS NOT NULL)",
+            "(\"LetterId\" IS NOT NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(

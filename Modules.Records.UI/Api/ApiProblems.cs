@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Attachments;
@@ -228,6 +229,12 @@ public static class ApiProblems
 
     /// <summary>A location's create, or a save that changed its address, stopped by the duplicate check it asked for (roadmap 1.12, D12).</summary>
     public const string LocationPossibleDuplicateCode = "location.possible-duplicate";
+
+    /// <summary>A whole new report whose duplicate questions are not all answered (roadmap 4.13, entry by type, E21): 409, every question at once.</summary>
+    public const string ReportPossibleDuplicatesCode = ReportPossibleDuplicatesException.Code;
+
+    /// <summary>A whole new report sent again with its start key after something was added (E22): 409 with the saved report's id.</summary>
+    public const string ReportAlreadyStartedCode = ReportAlreadyStartedException.Code;
 
     /// <summary>A VIN that fails the standard checks, saved without a reason (roadmap 1.9, D2): 422 with the warning codes.</summary>
     public const string VinWarningCode = "vehicle.vin-warning";
@@ -469,6 +476,12 @@ public static class ApiProblems
         PossibleDuplicateVehicleException duplicate => PossibleDuplicate(duplicate),
 
         PossibleDuplicateLocationException duplicate => PossibleDuplicate(duplicate),
+
+        ReportPossibleDuplicatesException questions => PossibleDuplicates(questions),
+
+        // The start key of a report already saved from a request that differed (E22): which report, the caller's own.
+        ReportAlreadyStartedException started => Problem(StatusCodes.Status409Conflict, ReportAlreadyStartedCode, "Report already saved",
+            started.Message, new Dictionary<string, object?> { ["incidentId"] = started.IncidentId, ["recordNumber"] = started.RecordNumber }),
 
         // The VIN's warnings (codes, never the VIN), so a screen can ask for the reason to keep it (roadmap 1.9, D2).
         VinWarningsException vin => Problem(StatusCodes.Status422UnprocessableEntity, vin.Code, "Check the VIN", vin.Message,
@@ -741,6 +754,44 @@ public static class ApiProblems
     private static IResult PossibleDuplicate(PossibleDuplicateLocationException duplicate) =>
         Problem(StatusCodes.Status409Conflict, LocationPossibleDuplicateCode, "Possible duplicate location", duplicate.Message,
             new Dictionary<string, object?> { ["matches"] = duplicate.Matches });
+
+    /// <summary>
+    /// The duplicate questions that stopped the save of a whole new report (roadmap 4.13, entry by type, E21), all at once, each in
+    /// the shape its own check answers with: <c>place.matches</c> as <c>location.possible-duplicate</c> lists them (answer by
+    /// naming each in <c>place.new.confirmedDifferentFrom</c>); <c>people[]</c> by the page's <c>ref</c>, each with the
+    /// <c>matches</c>, <c>blocked</c>, <c>reasonRequired</c> and <c>reasonMissing</c> of <c>name.possible-duplicate</c> (answer in
+    /// that person's <c>new.reviewedMatchNameIds</c> and <c>new.notDuplicateReason</c>) and <c>sameAsEntries</c>, the other new
+    /// entries of the request that may be the same person (answer in <c>differentFromRefs</c>); and <c>reports</c>, as
+    /// <c>POST /incidents/possible-duplicates</c> lists them (answer in <c>notTheSameReportAs</c>); <c>property[]</c> and
+    /// <c>vehicles[]</c> by the page's <c>ref</c>, each with what <c>property.possible-duplicate</c> and
+    /// <c>vehicle.possible-duplicate</c> answer with (answer in that entry's <c>new.reviewedMatchItemIds</c> or
+    /// <c>new.reviewedMatchVehicleIds</c> and <c>new.notDuplicateReason</c>), a vehicle's <c>vinWarnings</c> as codes (answer in
+    /// <c>new.vinOverrideReason</c>) and <c>sameAsEntries</c> as for people. "Use this one" is the same
+    /// request with the record's id in place of the new entry. Nothing was saved and no number was taken.
+    /// </summary>
+    private static IResult PossibleDuplicates(ReportPossibleDuplicatesException questions) =>
+        Problem(StatusCodes.Status409Conflict, ReportPossibleDuplicatesCode, "Possible duplicates", questions.Message,
+            new Dictionary<string, object?>
+            {
+                ["place"] = questions.Place is null ? null : new { matches = questions.Place },
+                ["people"] = questions.People,
+                ["reports"] = questions.Reports,
+                ["property"] = questions.Property,
+                ["vehicles"] = questions.Vehicles,
+            });
+
+    /// <summary>
+    /// Names, on a problem, the part of the entry page a refusal of a whole new report came from (E20): <c>part</c> is
+    /// <c>report</c>, <c>place</c>, <c>people[1]</c>, <c>charges</c>, <c>property[0]</c>, <c>vehicles[0]</c>, <c>offenses[0]</c>,
+    /// <c>offenders[0]</c> (<c>offenders</c> for the unknown one), <c>victims[0]</c>, <c>familyViolence</c>, <c>filledAnswers[0]</c>
+    /// or <c>narrative</c>. Any other problem is left as it is.
+    /// </summary>
+    public static IResult WithPart(IResult problem, Exception exception)
+    {
+        if (StartReportParts.Of(exception) is { } part && problem is Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult details)
+            details.ProblemDetails.Extensions["part"] = part;
+        return problem;
+    }
 
     public static IResult ServerError() => Problem(StatusCodes.Status500InternalServerError, ServerErrorCode,
         "Something went wrong", "The request failed on the server. Quote the trace id if you report it.");

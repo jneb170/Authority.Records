@@ -57,6 +57,8 @@ public static class RecordOutputs
     public const string IncidentReport = "IncidentReport";
     public const string ArrestReport = "ArrestReport";
     public const string CaseReport = "CaseReport";
+    /// <summary>The probable cause affidavit of an arrest, printed to be signed (post-MVP item 12, PR 2). Each print keeps its PDF.</summary>
+    public const string ProbableCauseAffidavit = "ProbableCauseAffidavit";
     /// <summary>The name record print: a PDF since classic retirement B10, a browser-printed page before it.</summary>
     public const string NamePrint = "NamePrint";
     /// <summary>A state citation form handed to the defendant (today the Texas Uniform Traffic Citation).</summary>
@@ -86,10 +88,24 @@ public static class RecordOutputs
     /// </summary>
     public const string InterfaceLedger = "InterfaceLedger";
 
+    /// <summary>
+    /// A letter to the requester of a public records request, made final (roadmap 3.4). Its subject is the request, never a
+    /// report: the letter names none.
+    /// </summary>
+    public const string ReleaseLetter = "ReleaseLetter";
+
+    /// <summary>
+    /// A sealed record printed for the person an inspection order names (roadmap 1.20 PR 7c, D19). Its subject is the order, never the record, as a return
+    /// package's is: the output log outlives the seal, and a row that named the record would say for good that it was once sealed. Which of the order's
+    /// lines was printed, and for whom, is on the order (<see cref="Entities.CourtOrderInspectionPrint"/>).
+    /// </summary>
+    public const string InspectionCopy = "InspectionCopy";
+
     public static readonly IReadOnlyList<string> PrintTypes =
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
-        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger,
+        EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger, ReleaseLetter,
+        ProbableCauseAffidavit, InspectionCopy,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -123,8 +139,17 @@ public static class RecordOutputs
     /// <summary>The daily activity report (roadmap 1.21, D15, D32): one day's or one shift's records, as a PDF or CSV.</summary>
     public const string DailyActivity = "DailyActivity";
 
+    /// <summary>
+    /// A month's payments on public records requests, for the finance office (roadmap 3.4): one row an entry, naming the
+    /// request and never the requester or who paid.
+    /// </summary>
+    public const string ReleasePaymentList = "ReleasePaymentList";
+
     public static readonly IReadOnlyList<string> ExportTypes =
-        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, FieldContactList, ReportResult, ReportRecords, DailyActivity];
+    [
+        IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, FieldContactList, ReportResult, ReportRecords,
+        DailyActivity, ReleasePaymentList,
+    ];
 
     // ---- Output types: files handed out ----
 
@@ -170,6 +195,7 @@ public static class RecordOutputs
         MediaBlotter => "Media blotter",
         PublicStatistics => "Public statistics",
         ArrestReport => "Arrest report",
+        ProbableCauseAffidavit => "Arrest affidavit",
         CaseReport => "Case report",
         NamePrint => "Name record print",
         CitationForm => "Citation form",
@@ -181,6 +207,8 @@ public static class RecordOutputs
         EvidenceDiscrepancies => "Evidence discrepancy report",
         CourtOrderReturnPackage => "Court order return package",
         InterfaceLedger => "List of what was sent to other systems",
+        ReleaseLetter => "Letter to a requester",
+        InspectionCopy => "Sealed record printed under an inspection order",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
         CitationList => "Citation list",
@@ -192,6 +220,7 @@ public static class RecordOutputs
         ReportResult => "Report result",
         ReportRecords => "Report list of records",
         DailyActivity => "Daily activity report",
+        ReleasePaymentList => "Records request payments",
         Attachment => "Attachment",
         _ => outputType,
     };

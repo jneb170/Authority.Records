@@ -38,10 +38,11 @@ public sealed partial class CourtOrderRestoreCheck
     /// puts it on again.
     /// </summary>
     /// <param name="inDoubt">Every entry that was carried out and cannot be relied on, those included that this version does not understand.</param>
+    /// <param name="sealing">The orders that seal, by what the journal says: they are held against it by themselves (<c>SetSealsAsync</c>).</param>
     /// <returns>How many orders were put right, how many lines are not as they should be, and of these the entries whose records are to be hidden.</returns>
     private async Task<(int Set, int Unresolved, List<CourtOrderJournaled> Failed)> SetMarksAsync(
-        IReadOnlyList<CourtOrderJournaled> marks, IReadOnlyCollection<CourtOrderJournaled> inDoubt, Func<IEnumerable<CourtOrderJournaled>, bool> canRepeat, bool apply,
-        CancellationToken cancellationToken)
+        IReadOnlyList<CourtOrderJournaled> marks, IReadOnlyCollection<CourtOrderJournaled> inDoubt, IReadOnlySet<Guid> sealing,
+        Func<IEnumerable<CourtOrderJournaled>, bool> canRepeat, bool apply, CancellationToken cancellationToken)
     {
         var (set, unresolved, failed) = (0, 0, new List<CourtOrderJournaled>());
         var orders = new List<MarkedOrder>();
@@ -61,7 +62,7 @@ public sealed partial class CourtOrderRestoreCheck
         }
         // An order of which nothing can be relied on, and which somebody says was lifted: no line of it can say so.
         var held = orders.Select(o => o.Of.OrderId).ToHashSet();
-        orders.AddRange(inDoubt.SelectMany(e => e.Copies).Where(c => c.Disposition == CourtOrderJournalEntry.Lifted && !held.Contains(c.OrderId))
+        orders.AddRange(inDoubt.SelectMany(e => e.Copies).Where(c => c.Disposition == CourtOrderJournalEntry.Lifted && !held.Contains(c.OrderId) && !sealing.Contains(c.OrderId))
             .DistinctBy(c => c.OrderId).Select(c => new MarkedOrder(c, [], null, IsWhole: false, IsLiftInDoubt: true)));
         foreach (var order in orders.OrderBy(o => o.Lift is null).ThenBy(o => o.Of.WrittenAtUtc))
         {
@@ -178,7 +179,10 @@ public sealed partial class CourtOrderRestoreCheck
         db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredMarksSet, of.OrderId, of.JurisdictionId, of.AgencyId,
             (isNew
                 ? "An order of nondisclosure, or its lift, was not as it had been carried out, as after a restored backup."
-                : "An order of nondisclosure could not be held against all that the journal says of it.")
+                // Of an order that sealed, only a lift that nobody can read comes here: nothing else of it says what kind it is.
+                : order is { Effect: CourtOrders.Seal }
+                    ? "An order that sealed records could not be held against all that the journal says of it."
+                    : "An order of nondisclosure could not be held against all that the journal says of it.")
             + (added > 0 ? " Its records are kept from the public again." : string.Empty)
             + (toWrite && marked.Lift is not null ? " It had been lifted: its records are no longer kept from the public on its account." : string.Empty)
             + (toWrite, isCarriedOut, order) switch
@@ -208,31 +212,28 @@ public sealed partial class CourtOrderRestoreCheck
     }
 
     /// <summary>
-    /// Of entries about marks that cannot be relied on, those whose record says for itself what became of it: it is gone, or under the mark, or the register
-    /// says that their order was lifted. Whether a record was only restored without its mark cannot be told of the others. An entry of a lift
-    /// names no record, so it hides none.
+    /// Of entries about marks that cannot be relied on, and of those about a seal, those whose record says for itself what became of it: it is under the mark, or
+    /// sealed, or the register says that their order was lifted. Whether a record was only restored without its mark cannot be told of the others; one
+    /// that is gone is found to be so when it is to be hidden. An entry of a lift names no record, so it hides none.
     /// </summary>
     private async Task<HashSet<Guid>> AccountedForAsync(IReadOnlyCollection<CourtOrderJournaled> entries, CancellationToken cancellationToken)
     {
-        var accounted = new HashSet<Guid>();
         if (entries.Count == 0)
-            return accounted;
+            return [];
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var orders = entries.Select(e => e.Copies[0].OrderId).Distinct().ToList();
         var lifted = (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id) && o.Lift!.ConfirmedAtUtc != null)
             .SelectMany(o => o.ScopeLines, (o, l) => new { o.Id, l.RecordId }).ToListAsync(cancellationToken)).Select(l => (l.Id, l.RecordId)).ToHashSet();
-        foreach (var entry in entries)
-        {
-            var ids = entry.Records(CourtOrderRemoval.SubjectTables).Select(r => r.Id).Where(id => !lifted.Contains((entry.Copies[0].OrderId, id))).ToList();
-            // A case carries its report's mark.
-            var reports = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
-            var carriers = ids.Select(id => reports.GetValueOrDefault(id, id)).Distinct().ToList();
-            var under = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
-                .CountAsync(r => carriers.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Nondisclosed) != 0, cancellationToken);
-            if (under == carriers.Count)
-                accounted.Add(entry.Id);
-        }
-        return accounted;
+        var of = entries.Select(e => (e.Id, Flag: e.IsOfSeal ? RecordRestrictions.Sealed : RecordRestrictions.Nondisclosed,
+            Records: e.Records(CourtOrderRemoval.SubjectTables).Select(r => r.Id).Where(id => !lifted.Contains((e.Copies[0].OrderId, id))).ToList())).ToList();
+        // Asked for all of them at once: every seal there is comes here, at each check.
+        var ids = of.SelectMany(e => e.Records).Distinct().ToList();
+        // A case carries its report's mark.
+        var reports = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        var carriers = ids.Select(id => reports.GetValueOrDefault(id, id)).Distinct().ToList();
+        var marks = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking().Where(r => carriers.Contains(r.RecordId))
+            .ToDictionaryAsync(r => r.RecordId, r => (RecordRestrictions)r.Restrictions, cancellationToken);
+        return of.Where(e => e.Records.TrueForAll(id => marks.GetValueOrDefault(reports.GetValueOrDefault(id, id)).HasFlag(e.Flag))).Select(e => e.Id).ToHashSet();
     }
 }

@@ -21,8 +21,23 @@ public sealed record ReleaseSettings(
     string IssueSeparation,
     string CopyMarking,
     string RedactionNotice,
-    string NondisclosureCitation)
+    string NondisclosureCitation,
+    string OfficerTitle = "",
+    string LetterAddressLine = "",
+    string? FeeRatesStored = null,
+    string? LargeStaffStored = null)
 {
+    /// <summary>The agency's confirmed rates for copies (roadmap 3.4); null until an administrator saved them: no estimate is made.</summary>
+    public ReleaseFeeRates? FeeRates { get; } = ReleaseFeeRates.TryParse(FeeRatesStored);
+
+    /// <summary>Whether the body has more than 15 full-time employees, for the deposit threshold; null until answered.</summary>
+    public bool? LargeStaff { get; } = NibrsSettings.Canonical(LargeStaffStored) switch
+    {
+        NibrsSettings.Yes => true,
+        NibrsSettings.No => false,
+        _ => null,
+    };
+
     /// <summary>The line every page of a release copy starts with, before the request number and the agency's own line.</summary>
     public const string PublicCopyLine = "Public release copy.";
 
@@ -47,7 +62,11 @@ public sealed record ReleaseSettings(
             settings.Effective(ConfigurationKeys.ReleaseIssueSeparation) ?? ReleaseRequests.AnotherUser,
             settings.Effective(ConfigurationKeys.ReleaseCopyMarking) ?? "",
             settings.Effective(ConfigurationKeys.ReleaseRedactionNotice) ?? "",
-            NondisclosureReleaseCitations.FromConfigValue(settings.Effective(ConfigurationKeys.NondisclosureReleaseCitation)));
+            NondisclosureReleaseCitations.FromConfigValue(settings.Effective(ConfigurationKeys.NondisclosureReleaseCitation)),
+            settings.Effective(ConfigurationKeys.ReleaseOfficerTitle) ?? "",
+            settings.Effective(ConfigurationKeys.ReleaseLetterAddressLine) ?? "",
+            settings.Effective(ConfigurationKeys.ReleaseFeeRates),
+            settings.Effective(ConfigurationKeys.ReleaseLargeStaff));
     }
 }
 

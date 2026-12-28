@@ -81,6 +81,20 @@ public sealed record StateProfile(string Code)
     public bool HasDpsOffenseCodeList => IsTexas;
 
     /// <summary>
+    /// What the state supplies for finding a charge (post-MVP item 11): the shorthand its officers type, the charges that
+    /// come first for a new agency, readable names and the ladders by value. Only Texas has a list
+    /// (<see cref="TexasChargeSearch"/>); elsewhere none, so no Texas word or DPS code is offered there.
+    /// </summary>
+    public ChargeSearchProfile ChargeSearch => HasDpsOffenseCodeList ? TexasChargeSearch.Profile : ChargeSearchProfile.None;
+
+    /// <summary>
+    /// The affidavit written after an arrest (post-MVP item 12, PR 2): its title, closing words, who may give the oath and the
+    /// offenses for which the magistrate is handed more. Texas has its own; every other state the neutral document, with no Texas
+    /// title, citation or declaration form.
+    /// </summary>
+    public AffidavitRules Affidavit => IsTexas ? AffidavitRules.Texas : AffidavitRules.Neutral;
+
+    /// <summary>
     /// The Texas DPS NIBRS addendum (roadmap 1.2): the Texas rules on NIBRS segments 1 to 7, the
     /// family violence indicator (Segment 8) and the sexual assault lines (Segment 9). Commands refuse
     /// them for other states, and the check and the report leave them out.
@@ -447,6 +461,14 @@ public sealed record StateProfile(string Code)
     public bool RequiresFamilyViolenceSection => IsTexas;
 
     /// <summary>
+    /// The state's offense codes a default "What happened?" type on <paramref name="pattern"/> names as its charges (roadmap 4.13,
+    /// entry by type, E4), looked up in the agency's own catalog each time the list is read. None where no list is on file for the
+    /// state, so no Texas charge or statute reaches another state's agency through a type.
+    /// </summary>
+    public IReadOnlyList<string> EntryTypeChargeCodes(string pattern) =>
+        HasDpsOffenseCodeList && EntryPatterns.TexasChargeCodes.TryGetValue(pattern, out var codes) ? codes : [];
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>
@@ -515,6 +537,13 @@ public sealed record StateProfile(string Code)
     /// (read 20 December 2026).
     /// </summary>
     public string? MotorVehicleStopDataAuthority => IsTexas ? "Code of Criminal Procedure arts. 2B.0053 and 2B.0054" : null;
+
+    /// <summary>
+    /// What the state's law fixes about the cost of a copy of public information (roadmap 3.4): every amount, count of
+    /// days and citation the fee calculator uses. Null where no law is on file: lines, the agency's own rates and
+    /// payments work, and no threshold, deposit rule, withdrawal or citation is applied.
+    /// </summary>
+    public ReleaseFeeRules? ReleaseFeeRules => IsTexas ? global::Modules.Records.Domain.Common.ReleaseFeeRules.Texas : null;
 
     /// <summary>
     /// Business days after receiving a written request by which a body that wishes to withhold must ask the Attorney

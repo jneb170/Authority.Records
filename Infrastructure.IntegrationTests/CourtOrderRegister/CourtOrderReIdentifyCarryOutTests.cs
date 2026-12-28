@@ -529,6 +529,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
     {
         var r = await SharedReportAsync();
         var real = await CreateNameAsync("Larkwright", "Tobin", new DateTime(1988, 8, 8));
+        var startKey = await SavedByOneRequestAsync(r.IncidentId);
         var orderId = await MistakenAsync();
         await LineAsync(orderId, r.ArrestId, r.PersonId, real);
         var report = await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.ReIdentify, r.PersonId,
@@ -539,6 +540,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await CarryOutAsync(orderId);
 
         Assert.Empty(await PlacesOfPersonAsync(r));
+        Assert.Equal((startKey, null), await StartOfAsync(r.IncidentId)); // the request it was saved from named the wrong person
         await using var db = CreateDb();
         var entries = await db.NameInvolvements.AsNoTracking().Where(x => x.OwnerId == r.IncidentId).ToListAsync();
         var theirs = entries.Where(x => x.NameId == real).ToList();
@@ -558,6 +560,43 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await DeliverOutboxAsync();
         await Send(new RebuildReadModelsCommand());
         Assert.Empty(await PlacesOfPersonAsync(r));
+    }
+
+    /// <summary>
+    /// The person's entry as a victim goes to whoever was arrested with the answers the entry page filled in on it (4.13 entry by type, E13). Nobody chose
+    /// those now either, so they are listed on the entry it is now. Where the other is an offender already, the person's own offender is off the report
+    /// and no relationship names it, on the list no more than in the answer.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "01AQ,02ST")]
+    [InlineData(true, "02ST")]
+    public async Task The_answers_filled_in_on_an_entry_that_goes_to_somebody_else_are_still_listed(bool isOffenderAlready, string relationships)
+    {
+        var r = await SharedReportAsync();
+        var real = await CreateNameAsync("Larkwright", "Tobin", new DateTime(1988, 8, 8));
+        if (isOffenderAlready)
+            await PlantAsync("IncidentOffenders", ("IncidentId", r.IncidentId), ("SequenceNumber", 3), ("NameId", real), ("Age", "37"), ("Sex", "M"), ("Race", "W"));
+        var asVictim = await PutOnReportAsync(r.IncidentId, r.PersonId, "Victim");
+        var victim = await PlantAsync("IncidentVictims", ("IncidentId", r.IncidentId), ("SequenceNumber", 2), ("NameId", r.PersonId), ("VictimType", "I"),
+            ("Injuries", "M"), ("Relationships", "01AQ,02ST"));
+        foreach (var (answer, value) in new[] { ("25", "I"), ("33", "M"), ("35", "01AQ,02ST") })
+            await PlantAsync("IncidentFilledAnswers", ("IncidentId", r.IncidentId), ("Answer", answer), ("EntryId", victim), ("Value", value), ("Kind", FilledAnswerKind.FromEntries));
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.PersonId, real);
+        var report = await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.ReIdentify, r.PersonId,
+            Instruction: "Adviser: do.", InvolvementIds: [r.Suspect, r.Witness, asVictim], IdentityBasis: CourtOrders.GivenFalsely, SubstituteNameId: real));
+        await DecideAllAsync(orderId, report, CourtOrders.KeepRow);
+        await ConfirmAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId);
+        var theirs = incident.Victims.Single(v => v.SequenceNumber == 2);
+        Assert.NotEqual(victim, theirs.Id);
+        Assert.Equal((real, "I", "M", relationships), (theirs.NameId!.Value, theirs.VictimType, theirs.Injuries, theirs.Relationships));
+        Assert.Equal([("25", theirs.Id, "I"), ("33", theirs.Id, "M"), ("35", theirs.Id, relationships)],
+            incident.FilledAnswers.Select(a => (a.Answer, a.EntryId, a.Value)).Order());
     }
 
     /// <summary>Two name records of the person were merged: nothing the merge says it moved from the one to the other leads to the arrest, the report or the filing.</summary>

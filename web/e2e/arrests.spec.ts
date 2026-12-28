@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import {
@@ -6,13 +7,14 @@ import {
   createIncident,
   fillDateTime,
   focusInView,
+  followMenu,
   signInAsVisitor,
   waitUntilSearchable,
   watchForErrors,
 } from './helpers';
 
 async function openArrests(page: Page) {
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Arrests' }).click();
+  await followMenu(page, 'Arrests');
   await expect(page.getByRole('heading', { level: 1, name: 'Arrests' })).toBeVisible();
 }
 
@@ -278,7 +280,8 @@ test('adds a charge and sets the location in Modify, saved together and read bac
   await page.getByRole('button', { name: /^Save/ }).first().click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await page.reload();
-  await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  // By its line: a charge that may go on a citation has a tag beside its name.
+  await expect(list.getByRole('listitem').filter({ hasText: charge?.offenseName ?? '' })).toBeVisible();
   await expect(list.getByText('3 counts · Offense date Nov 18, 2026 · Not family violence')).toBeVisible();
   await expect(page.getByRole('link', { name: location?.streetLine ?? '' })).toBeVisible();
   noErrors();
@@ -525,7 +528,8 @@ test('a new arrest from the keyboard: the arrestee, a charge, Create, and the re
   await expect(page.locator('[data-record-summary]')).toContainText('Reyes');
   await expect(page.getByRole('region', { name: 'Custody' }).getByText('Allen Police Department')).toBeVisible();
   const list = page.getByRole('list', { name: 'Charges on this arrest' });
-  await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  // By its line: a charge that may go on a citation has a tag beside its name.
+  await expect(list.getByRole('listitem').filter({ hasText: charge?.offenseName ?? '' })).toBeVisible();
   noErrors();
 });
 
@@ -667,5 +671,54 @@ test("what only the classic page had (B11): the arrestee's details copied again,
   await page.reload();
   await expect(photos.getByRole('img', { name: /^Mugshot of .*\(front\.png\)$/ })).toBeVisible();
   await expect(photos.getByRole('button')).toHaveCount(0);
+  noErrors();
+});
+
+test('a probable cause affidavit is written, printed, signed on paper and marked as sworn, and its text is locked', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  await page.goto(`/app/arrests/${arrest.id}`);
+  const section = page.getByRole('region', { name: 'Probable cause affidavit' });
+
+  // One press opens the statement: nothing else is asked first, and the arrest is not locked for it.
+  await section.getByRole('button', { name: 'Write the affidavit' }).click();
+  const statement = section.getByRole('textbox', { name: 'Statement' });
+  await expect(statement).toBeFocused();
+  await statement.fill('I saw the person leave the store with the drill still in its box.');
+  await section.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(section.getByText('I saw the person leave the store')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+
+  const affiant = section.getByRole('checkbox', { name: /^I am the affiant/ });
+  if (await affiant.isVisible()) await affiant.check();
+  await expect(section.getByText('Check before printing')).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Mark as sworn' })).toHaveCount(0);
+  const printed = page.waitForEvent('download');
+  await section.getByRole('button', { name: 'Print to sign' }).click();
+  const signed = await readFile(await (await printed).path());
+  expect(signed.subarray(0, 4).toString()).toBe('%PDF');
+
+  await section.getByRole('button', { name: 'Mark as sworn' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Mark affidavit 1 as sworn' });
+  // Just now: a paper is not sworn to before it was printed.
+  const swornAt = hoursAgo(0);
+  await fillDateTime(dialog, 'Sworn on', swornAt);
+  await dialog.getByRole('textbox', { name: /^Sworn before/ }).fill('Mara Whitfield');
+  await dialog.getByRole('button', { name: /Their title/ }).click();
+  await page.getByRole('option', { name: 'Magistrate', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Mark as sworn' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(section.getByText('Mara Whitfield, Magistrate')).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Edit the statement' })).toHaveCount(0);
+
+  // Read back after a reload: what is opened is the paper that was signed.
+  await page.reload();
+  await expect(section.getByText(new RegExp(`^\\w+ \\d+, \\d+, ${swornAt.slice(11)} C[SD]T$`))).toBeVisible();
+  const kept = page.waitForEvent('download');
+  await section.getByRole('button', { name: 'Open the print that was signed' }).click();
+  expect((await readFile(await (await kept).path())).equals(signed)).toBe(true);
   noErrors();
 });

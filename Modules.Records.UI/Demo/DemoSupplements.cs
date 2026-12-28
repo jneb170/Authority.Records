@@ -70,7 +70,8 @@ internal static class DemoSupplements
             await using var scope = await DemoOfficers.SignedInAsync(sp, DemoOfficers.Ramirez.Email);
             var sender = scope.ServiceProvider.GetRequiredService<ISender>();
 
-            await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, Title, Text, AsSupplement: true));
+            await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, Title, Text, AsSupplement: true,
+                KindId: await DemoNarrativeKinds.ForAsync(db, NarrativeOwnerTypes.Incident, id, supplement: true)));
             // Submitted where the agency reviews supplements (the demo keeps the default); otherwise it needs no review.
             if (await WrittenAsync(db, id, officerId) is { ReviewStatus: ReviewStatuses.NotSubmitted } written)
                 await sender.Send(new SubmitSupplementForReviewCommand(id, written.NarrativeId));

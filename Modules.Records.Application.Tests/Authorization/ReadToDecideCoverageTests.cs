@@ -103,9 +103,10 @@ public sealed class ReadToDecideCoverageTests
             ["Names/Profile/ClosedNameDetails.cs"] = ([Open],
                 "The jurisdiction's names as a query, reduced in the same method to the ids of the detail rows learned from a report closed to "
                 + "the reader, which the search and the matcher then leave out (roadmap 1.20; 3.3 D18); nothing of them is shown."),
-            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open],
+            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open, "whole rows: ToList", "whole rows: ToList"],
                 "Deleted names and the arrest and citation name snapshots, kept as queries and reduced in the next statement to ids "
-                + "and a match profile (Snapshot) for the order's subject; nothing of them is shown."),
+                + "and a match profile (Snapshot) for the order's subject; nothing of them is shown. And the reports whose crime data names the "
+                + "person, reduced in the join's own result (SelectMany) to the report's id and the name's."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = ([Open, Open, Open],
                 "The agency's pseudonyms in force and incident involvements, kept as queries (the pseudonyms narrowed to the incidents a "
                 + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids, and in "
@@ -204,6 +205,10 @@ public sealed class ReadToDecideCoverageTests
             ["Names/Profile/ClosedNameDetails.cs"] = (1,
                 "The names whose details were learned from a report closed to the reader: which of those details no search or duplicate check "
                 + "uses for them (roadmap 1.20; 3.3 D18)."),
+            ["Arrests/Affidavits/AffidavitDocument.cs"] = (2,
+                "Whether the arrest's incident was deleted, so that an affidavit counts it as none for every printer (the missing line then says what it says of an arrest with none), and which of its incidents were, whose victims' names are withheld from everybody."),
+            ["Arrests/Affidavits/ArrestAffidavitHandlers.cs"] = (1,
+                "Whether the arrest's incident was deleted: it then closes no kept print that was made for another. Only yes or no leaves it, in whether a print is offered."),
             ["Arrests/Custody/JuvenileCustody.cs"] = (1,
                 "The date of birth in an arrest's copy of the person: whether a restricted arrest is a juvenile's custody, so which answers and clocks it "
                 + "has and whether the list's filter names it (post-MVP item 6, D2)."),
@@ -261,10 +266,11 @@ public sealed class ReadToDecideCoverageTests
             ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = (1, "Which named arrests exist but are hidden from the reader: their id and custody flag are blanked."),
 
             // Court orders (roadmap 1.20).
-            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (36,
+            ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = (38,
                 "Every record an order may reach, past the clerk's reach (D8): numbers and dates go out only for records the clerk "
                 + "may open, and only with name.read (CourtOrderQueries); the rest are counted. Two say whether a warrant or a protection order names "
-                + "somebody whose other records are all sealed, who is then matched to the order's subject."),
+                + "somebody whose other records are all sealed, who is then matched to the order's subject. Two find the reports whose crime data names "
+                + "the person as an offender or a victim, reduced to the report's and the person's ids."),
             ["CourtOrderRegister/CourtOrderQueries.cs"] = (6, "Which shown candidates are deleted: their dates are withheld (D30)."),
             ["CourtOrderRegister/CourtOrderCommands.cs"] = (1,
                 "Whether a case on an order that restricts is of a report the order does not name: the order is refused, and nothing of either goes out."),
@@ -283,11 +289,12 @@ public sealed class ReadToDecideCoverageTests
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
             ["CourtOrderRegister/CourtOrderEvidence.cs"] = (2,
                 "Which incident a case on the order is about, and which one an arrest on it was made on: whether evidence is held refuses the order, and nothing of either goes out."),
-            ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (4,
+            ["CourtOrderRegister/CourtOrderInvolvements.cs"] = (5,
                 "The person's entries on a report the clerk can open, and which name records are the person: "
                 + "which entries a line takes off it, or that it is refused. Only the ids of the person's own entries are kept, on the line. And which "
                 + "report a case is of: whether a victim on it is kept from the clerk, so that they decide nothing about it, and whether they can open the report a copy "
-                + "that left is of. And the cases of a report that an order took a person out of: what was decided on them is hidden from the clerk with it."),
+                + "that left is of. And the cases of a report that an order took a person out of: what was decided on them is hidden from the clerk with it. "
+                + "And who an arrest lists: whether one of them is somebody its own page shows the clerk by a pseudonym, so that the order says nothing of the arrest to them."),
             ["CourtOrderRegister/CourtOrderIdentities.cs"] = (6,
                 "Whether the person a line names is on its arrest or citation, still when the scope is declared or confirmed, and whether the name record to take "
                 + "their place still stands and is a person: the line is refused, or a line where either changed since is counted. No value of a name goes out."),
@@ -302,9 +309,9 @@ public sealed class ReadToDecideCoverageTests
                 + "No value of them goes out."),
             ["CourtOrderRegister/CourtOrderTextReviews.cs"] = (1,
                 "Which incident a case is about: a text of the case is left out for a reader its victims' names are kept from."),
-            ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (7,
+            ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (8,
                 "An incident's case, printed only when the clerk can open it, and how many of the records are deleted: the package "
-                + "is refused, with the count alone."),
+                + "is refused, with the count alone. And an arrest's primary incident: refused when the clerk cannot open it."),
 
             // Field contacts (roadmap 1.17 PR 4a).
             ["FieldContacts/FieldContactRules.cs"] = (2,
@@ -335,6 +342,13 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/NondisclosureMarking.cs"] = (3,
                 "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
                 + "and which law; nothing for a reader who may not see such records."),
+            ["CourtOrderRegister/CourtOrderInspection.cs"] = (6,
+                "The cases of the reports a lifted sealing order unsealed, and the report of a listed case (1.20 PR 7c, B12): whether an inspection order that lists a case has "
+                + "anything sealed left and stays open, or closes with the lift. Nothing of a case is shown. And which sealed records beside a listed one are "
+                + "deleted (three reads): they are not in the number a custodian is told of. And a listed arrest's primary incident, one of those beside it."),
+            ["Printing/SealedMarking.cs"] = (2,
+                "A case's report and the orders that sealed records the reader, a custodian of records, was already shown (1.20 PR 7b-1b, B9): whether "
+                + "the print says so, and which law; whether a paper read outside is refused, or a row left off a list. Nothing for anybody else."),
             ["Printing/PrintPseudonyms.cs"] = (12,
                 "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
                 + "records and field contacts have them, and the incidents a field contact's own links, arrests, citations and cases lead to: the terms a "
@@ -371,6 +385,9 @@ public sealed class ReadToDecideCoverageTests
                 "Ages, roles, pseudonyms, identifiers and court orders of everyone on the incident and its linked records, and the plates and VINs of the "
                 + "vehicles on it, on them and on its field contacts (the owner's ruling of 24 December 2026, 1.19): the "
                 + "refusals, the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
+            ["Release/Letters/ReleaseLetterQueries.cs"] = (1, "Ids only (which of a request's reports have a pseudonym in force), and through "
+                + "PrintPseudonyms what those victims are called, against what the clerk typed in a draft letter: which part of the letter gets a "
+                + "warning, never the word, and only for a reader whose permission to see protected names covers the report (3.4)."),
             ["Release/Pseudonyms/CorrectedCopies.cs"] = (5,
                 "Whom an arrest or a citation that names a victim with a pseudonym was made of before, and what the agency's records say of the two (names, dates of "
                 + "birth, numbers): whether its copy of the person is somebody else's or the victim's. No value goes out."),

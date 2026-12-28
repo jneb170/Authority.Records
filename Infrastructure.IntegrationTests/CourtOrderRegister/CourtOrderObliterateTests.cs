@@ -390,6 +390,78 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         Assert.Equal([(0, "30"), (1, null), (2, "47"), (7, "61")], lines.Select(l => (l.OffenderSequenceNumber, l.OffenderAge)));
     }
 
+    /// <summary>What the entry page filled in on a person's entry (4.13 entry by type, E13) goes with the entry: a value left on the list would say what it held.</summary>
+    [Fact]
+    public async Task The_filled_in_answers_on_the_persons_own_entry_go_with_it_and_the_others_stay()
+    {
+        var r = await SharedReportAsync();
+        Dictionary<int, Guid> offenders;
+        await using (var db = CreateDb())
+            offenders = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId)).Offenders.ToDictionary(o => o.SequenceNumber, o => o.Id);
+        foreach (var entry in offenders.Values)
+            await PlantAsync("IncidentFilledAnswers", ("IncidentId", r.IncidentId), ("Answer", "38"), ("EntryId", entry), ("Value", "M"), ("Kind", FilledAnswerKind.FromEntries));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        await CarryOutAsync(orderId);
+
+        await using var after = CreateDb();
+        var listed = (await after.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId)).FilledAnswers;
+        Assert.Equal(offenders[2], Assert.Single(listed).EntryId);
+        Assert.Empty(await PlacesOfPersonAsync(r, offenders[1]));
+    }
+
+    /// <summary>A victim's relationships are listed as the page filled them in, the person's number and what they were to the victim among them: gone from the list with the answer.</summary>
+    [Theory]
+    [InlineData("01AQ,02ST", "02ST")]
+    [InlineData("01AQ", null)]
+    public async Task A_listed_relationship_to_the_person_goes_with_the_answer_and_what_is_left_stays_listed(string relationships, string? left)
+    {
+        var r = await SharedReportAsync();
+        var victim = await FilledInAsync(r.IncidentId, relationships, ("35", relationships), ("25", "I"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        await CarryOutAsync(orderId);
+
+        await using var db = CreateDb();
+        var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId);
+        Assert.Equal(left ?? string.Empty, Assert.Single(incident.Victims).Relationships);
+        (string, Guid, string)[] listed = left is null ? [("25", victim, "I")] : [("25", victim, "I"), ("35", victim, left)];
+        Assert.Equal(listed, incident.FilledAnswers.Select(a => (a.Answer, a.EntryId, a.Value)).Order());
+    }
+
+    /// <summary>
+    /// A report saved whole by one request keeps a digest of it (4.13 entry by type, E22), which a guess at the person could be held
+    /// against. The key stays, so the request that comes again finds the report and does not make a second one with the person on it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)] // an officer took them off the report before the order: their entry is still in its history, and the order finds it there
+    [InlineData(false, false)] // only their arrest is on the order, and the report is not
+    public async Task The_digest_of_the_request_the_report_was_saved_from_goes_and_its_key_stays(bool offTheReport, bool takenOffBefore)
+    {
+        var r = await SharedReportAsync();
+        if (takenOffBefore)
+            foreach (var entry in new[] { r.Suspect, r.Witness })
+                await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, entry));
+        var key = await SavedByOneRequestAsync(r.IncidentId);
+        var another = await CreateIncidentAsync();
+        var anotherKey = await SavedByOneRequestAsync(another);
+        Guid orderId;
+        if (offTheReport)
+            orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        else
+        {
+            orderId = await LogAsync(Today.AddDays(-5));
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+            await ConfirmAsync(orderId);
+        }
+
+        await CarryOutAsync(orderId);
+
+        Assert.Equal((key, null), await StartOfAsync(r.IncidentId));
+        Assert.Equal((anotherKey, $"{anotherKey:N}{anotherKey:N}"), await StartOfAsync(another));
+    }
+
     /// <summary>An offender can be listed before anybody knows who it is. While the person is on the report as one and none is linked to them, it can be them.</summary>
     [Fact]
     public async Task An_offender_the_crime_data_names_nobody_for_is_not_left_there_unsaid()

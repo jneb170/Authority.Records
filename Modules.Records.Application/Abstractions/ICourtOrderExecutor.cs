@@ -15,7 +15,10 @@ public interface ICourtOrderExecutor
     /// </summary>
     /// <param name="db">The handler's context: the re-sync of the records that stay and the order's own save run in the same transaction.</param>
     /// <param name="order">The order, tracked by <paramref name="db"/>.</param>
-    /// <param name="onlyLook">Nothing will be deleted: the plan is made for the review of the texts, and no record is held against anybody.</param>
+    /// <param name="onlyLook">
+    /// Nothing will be deleted: the plan is made for the review of the texts, and no record is held against anybody. An order that seals is only ever looked
+    /// at here (amendment B8): its plan lists the texts beside the records it seals, as a removal of the same records would, and no obstacle of a removal.
+    /// </param>
     Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken);
 
     /// <summary>
@@ -25,7 +28,10 @@ public interface ICourtOrderExecutor
     Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken);
 }
 
-/// <summary>One order whose records are being marked, or whose marks are being taken off. It raises no event of a record (D31).</summary>
+/// <summary>
+/// One order whose records are being marked, or whose marks are being taken off: an order of nondisclosure (PR 6b), or one that seals (PR 7b-1b). It
+/// raises no event of a record (D31).
+/// </summary>
 public interface ICourtOrderMarking : IAsyncDisposable
 {
     /// <summary>Holds the records the lines name against other writers, and answers what stands in the way of a line.</summary>
@@ -35,20 +41,69 @@ public interface ICourtOrderMarking : IAsyncDisposable
     Task<CourtOrderMarkingResult> PutOnAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// For an order that seals (PR 7b-1b, D18): holds the name records on the records it seals against other writers, so that what a custodian decided of
+    /// their own fields (B7) is checked against what they hold now, and stays so until the seal is saved.
+    /// </summary>
+    Task HoldNamesAsync(IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Seals the records of the lines that say so: the mark of each, what the names on them keep (B7), their descriptions that a sealed record gave, and the
+    /// locks anybody but a custodian holds on them (B15 d). A line that exempts its record does nothing to it. The caller writes the read models of
+    /// <see cref="CourtOrderSealResult.Touched"/> again and saves, with the order.
+    /// </summary>
+    Task<CourtOrderSealResult> SealAsync(CourtOrderSealWork work, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Takes the order's marks off, but for a record that another order keeps under one. A record that is gone since is passed over. The caller saves,
     /// with the order.
     /// </summary>
     /// <returns>The entry of the carried-out journal that will say so.</returns>
     Task<Guid> TakeOffAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Lifts an order that sealed (PR 7b-2, D20, B11): the seal comes off each of its records but one that another order in force still seals, the names get
+    /// back what <paramref name="work"/> says, where the field is still empty, and each name shows again the newest description that no record still sealed
+    /// gave. The locks are left alone. A record that is gone since is passed over. The caller holds the records and the names first, writes the read models
+    /// of <see cref="CourtOrderUnsealResult.Touched"/> again and saves, with the order.
+    /// </summary>
+    Task<CourtOrderUnsealResult> LiftSealAsync(CourtOrderUnsealWork work, CancellationToken cancellationToken);
+
     /// <summary>Writes the journal's intents outside the records database, commits, and marks them complete. Call it last, once the order itself is saved.</summary>
     Task CommitAsync(CancellationToken cancellationToken);
 }
+
+/// <param name="Names">Every name on a record the order sealed, or that one described, and each a line kept a value of, as held.</param>
+/// <param name="PutBack">What the order's lines kept that goes back on its name, where the field holds nothing now (B7).</param>
+public sealed record CourtOrderUnsealWork(IReadOnlyCollection<Guid> Names, IReadOnlyCollection<CourtOrderKeptNameField> PutBack);
+
+/// <summary>A value that a seal took off a name record and the order's line kept.</summary>
+/// <param name="Field">One of <see cref="Domain.Common.CourtOrders.NameFields"/>.</param>
+public sealed record CourtOrderKeptNameField(Guid NameId, string Field, string Value);
+
+/// <param name="JournalEntryId">The entry of the carried-out journal that will say the order was lifted.</param>
+/// <param name="Unsealed">How many records carried the seal and do not any more.</param>
+/// <param name="Touched">The names whose rows were written directly: their read models are written again.</param>
+public sealed record CourtOrderUnsealResult(Guid JournalEntryId, int Unsealed, CourtOrderSurvivors Touched);
 
 /// <param name="Counts">For each line whose record carries the mark now, that it does (D27).</param>
 /// <param name="Lines">For each line, the journal entry that will say so.</param>
 public sealed record CourtOrderMarkingResult(
     IReadOnlyList<CourtOrderStoreCount> Counts, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines);
+
+/// <param name="Names">Every name on a record the order seals, or that one described, as <see cref="ICourtOrderMarking.HoldNamesAsync"/> held them.</param>
+/// <param name="Clear">The fields a custodian decided to empty, by the line that says so.</param>
+/// <param name="Custodians">The agency's custodians of records: a lock of theirs on a sealed record stands.</param>
+public sealed record CourtOrderSealWork(
+    IReadOnlyCollection<Guid> Names, IReadOnlyCollection<CourtOrderNameFieldToClear> Clear, IReadOnlyCollection<Guid> Custodians);
+
+/// <param name="Field">One of <see cref="Domain.Common.CourtOrders.NameFields"/>.</param>
+public sealed record CourtOrderNameFieldToClear(Guid LineId, Guid NameId, string Field);
+
+/// <param name="Counts">For each line whose record carries the seal now, that it does, and the fields emptied for it (D27).</param>
+/// <param name="Lines">For each line that sealed, the journal entry that will say so, and what was cleared for it.</param>
+/// <param name="Touched">The records whose rows were written directly: their read models are written again.</param>
+public sealed record CourtOrderSealResult(
+    IReadOnlyList<CourtOrderStoreCount> Counts, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines, CourtOrderSurvivors Touched);
 
 /// <summary>One order being carried out: planned, deleted, and committed, in that order.</summary>
 public interface ICourtOrderRemoval : IAsyncDisposable

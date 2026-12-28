@@ -29,11 +29,12 @@ concurrency:
   group: deploy-script-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Runner: see the note above `jobs:` in deploy.yml.
 jobs:
   test:
     name: Deploy script test
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 

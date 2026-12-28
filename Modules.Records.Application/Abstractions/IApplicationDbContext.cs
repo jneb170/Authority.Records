@@ -66,6 +66,10 @@ public interface IApplicationDbContext
     DbSet<ArrestChargeLink> ArrestChargeLinks { get; }
     DbSet<ArrestTracking> ArrestTrackings { get; }
     DbSet<ArrestCustody> ArrestCustodies { get; }
+
+    /// <summary>An arrest's probable cause affidavits and the kept PDF of each print (post-MVP item 12, PR 2).</summary>
+    DbSet<ArrestAffidavit> ArrestAffidavits { get; }
+    DbSet<ArrestAffidavitFile> ArrestAffidavitFiles { get; }
     DbSet<IncidentFamilyViolence> IncidentFamilyViolences { get; }
     DbSet<CitationChargeLink> CitationChargeLinks { get; }
     DbSet<IncidentChargeLink> IncidentChargeLinks { get; }
@@ -109,6 +113,14 @@ public interface IApplicationDbContext
     DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
     /// <summary>Which narrative templates an agency, a role or a person hides (roadmap 3.11, D32), read the same way.</summary>
     DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>An agency's shorthand for charges and the charges it moved up (post-MVP item 11): no record, no person.</summary>
+    DbSet<ChargeSearchEntry> ChargeSearchEntries => throw new NotSupportedException("This context has no charge search entries.");
+
+    /// <summary>
+    /// An agency's "What happened?" list (roadmap 4.13, entry by type). An aid to entry and nothing else (E5): only the files listed
+    /// in <c>EntryTypeAccessTests</c> read it.
+    /// </summary>
+    DbSet<ReportEntryType> ReportEntryTypes => throw new NotSupportedException("This context has no entry types.");
     /// <summary>The fields an agency added to its reports (roadmap 4.11): their definitions, never an answer.</summary>
     DbSet<AddedField> AddedFields => throw new NotSupportedException("This context has no added fields.");
     /// <summary>Each added field's wordings, written only by the field's own methods.</summary>
@@ -144,6 +156,9 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
     /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => throw new NotSupportedException("This context has no interface connection history.");
+
+    /// <summary>A connection's rules by kind of incoming data (roadmap 1G.0 PR 22, automatic acceptance): written only by the connection's own methods.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceConnectionAcceptance> InterfaceConnectionAcceptances => throw new NotSupportedException("This context has no interface acceptance rules.");
     /// <summary>The interface engine's messages (1G.0, D8, D9): one row per message, kept after its content is gone.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => throw new NotSupportedException("This context has no interface messages.");
     /// <summary>A received message's content (D32), encrypted by the field protector, deleted after the agency's content period.</summary>
@@ -211,6 +226,16 @@ public interface IApplicationDbContext
     DbSet<ReleaseCopy> ReleaseCopies { get; }
     /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
     DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
+    /// <summary>Letters to a records request's requester (roadmap 3.4): drafts, final letters and what became of them.</summary>
+    DbSet<ReleaseLetter> ReleaseLetters => throw new NotSupportedException("This context has no release letters.");
+    /// <summary>Final letters' files, stored as drawn.</summary>
+    DbSet<ReleaseLetterFile> ReleaseLetterFiles => throw new NotSupportedException("This context has no release letters.");
+    /// <summary>Each agency's own wording of a kind of letter, and its attorney's review of it.</summary>
+    DbSet<ReleaseLetterWording> ReleaseLetterWordings => throw new NotSupportedException("This context has no release letters.");
+    /// <summary>What a records request costs (roadmap 3.4): estimates, final charges and deposits asked for, with their lines.</summary>
+    DbSet<ReleaseFeeStatement> ReleaseFeeStatements => throw new NotSupportedException("This context has no release fees.");
+    /// <summary>Money written down on a records request: payments, deposits and refunds. The system takes none.</summary>
+    DbSet<ReleasePayment> ReleasePayments => throw new NotSupportedException("This context has no release fees.");
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }
@@ -329,6 +354,10 @@ public interface IApplicationDbContext
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
 
+    /// <summary>Records' check of approved incident reports (post-MVP item 14): rows beside the report, added and never changed.</summary>
+    DbSet<IncidentRecordsCheck> IncidentRecordsChecks
+        => throw new NotSupportedException("This context has no records checks.");
+
     /// <summary>The officers named on incidents (post-MVP item 1): reporting and assisting officers.</summary>
     DbSet<OfficerOfRecord> OfficersOfRecord { get; }
     DbSet<ArrestContributor> ArrestContributors { get; }
@@ -424,6 +453,15 @@ public interface IApplicationDbContext
     /// <returns>Whether any column differs, so that the save will write the row.</returns>
     bool CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class =>
         throw new NotSupportedException("This context cannot copy values.");
+
+    /// <summary>
+    /// Runs <paramref name="work"/> in one transaction with the saves it makes, and commits when it returns (roadmap 1G.0 PR 22): what it
+    /// reads at its start and what it then saves stand or fall together. An exception leaves nothing written. The events those saves
+    /// raise reach the read models once it has committed, as a save's own do. Inside a transaction the caller already has, it joins
+    /// that one.
+    /// </summary>
+    Task<T> InOneTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This context runs no transactions.");
 
     /// <summary>
     /// Saves, in a transaction of its own, what <paramref name="stage"/> stages of these reports' areas (roadmap 1.12, D19). Until it ends, a

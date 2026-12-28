@@ -188,7 +188,9 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         // What an earlier version checks: the same version, and no section it does not know.
         var now = await ExportAsync();
         Assert.Equal(1, now.Version);
-        Assert.All(now.Sections, s => Assert.Contains(s, new[] { "settings", "picklists", "roles" }));
+        // "chargeSearch" came with post-MVP item 11: a version from before it refuses a file that lists it, so such a file is
+        // imported there with the section taken off the list.
+        Assert.All(now.Sections, s => Assert.Contains(s, new[] { "settings", "picklists", "roles", "chargeSearch" }));
         Assert.NotEmpty(now.Inherited!);
     }
 
@@ -435,6 +437,114 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.Equal("true", settings.StoredValue(ConfigurationKeys.AuditPurgeSuspended));
         // And the agency settings command refuses them, whoever asks.
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SetAsync(ConfigurationKeys.AuditPurgeSuspended, "false"));
+    }
+
+    // ---- Letter wording (roadmap 3.4) ----
+
+    private async Task WordingAsync(Guid agencyId, string kind, string? opening, string? closing, bool reviewed = false)
+    {
+        await using var db = CreateContext();
+        var row = await db.ReleaseLetterWordings.FirstOrDefaultAsync(w => w.AgencyId == agencyId && w.Kind == kind);
+        if (row is null)
+        {
+            row = ReleaseLetterWording.For(JurisdictionId, agencyId, kind, UserId, DateTime.UtcNow);
+            db.ReleaseLetterWordings.Add(row);
+        }
+        row.SetText(opening, closing, UserId, DateTime.UtcNow);
+        if (reviewed)
+        {
+            var (opens, closes) = ReleaseLetterWording.Effective(row, kind, StateProfile.Texas);
+            row.MarkReviewed(StateProfile.Texas, ReleaseLetters.WordingFingerprint(kind, StateProfile.Texas, opens, closes), UserId, DateTime.UtcNow);
+        }
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<List<(string Kind, string? Opening, string? Closing, bool Reviewed)>> WordingsAsync(Guid agencyId)
+    {
+        await using var db = CreateContext();
+        return [.. (await db.ReleaseLetterWordings.Where(w => w.AgencyId == agencyId).ToListAsync())
+            .OrderBy(w => w.Kind, StringComparer.Ordinal)
+            .Select(w => (w.Kind, w.Opening, w.Closing, w.IsReviewed(StateProfile.Texas)))];
+    }
+
+    [Fact]
+    public async Task The_wording_of_letters_travels_without_the_attorneys_review_and_only_from_an_agency_that_wrote_some()
+    {
+        // An agency on the supplied wording exports no letters section, so its file leaves another agency's wording alone.
+        _tenant.AgencyId = AgencyB;
+        await WordingAsync(AgencyB, ReleaseLetters.MoreTime, "B's own opening.", null, reviewed: true);
+        await WordingAsync(AgencyB, ReleaseLetters.NoRecords, null, "B's own closing.", reviewed: true);
+        _tenant.AgencyId = AgencyA;
+        var plain = await ExportAsync();
+        Assert.DoesNotContain(ConfigurationSections.Letters, plain.Sections);
+        Assert.Null(plain.Letters);
+        _tenant.AgencyId = AgencyB;
+        Assert.DoesNotContain((await PreviewAsync(plain, false)).Rows, r => r.Section == ConfigurationSections.Letters);
+
+        // Agency A writes its own: the file carries the text, never the review.
+        _tenant.AgencyId = AgencyA;
+        await WordingAsync(AgencyA, ReleaseLetters.MoreTime, "A's opening.", "A's closing.", reviewed: true);
+        await WordingAsync(AgencyA, ReleaseLetters.Clarification, "A asks.", null);
+        var json = System.Text.Json.JsonSerializer.Serialize(await ExportAsync(), Web);
+        Assert.DoesNotContain("review", json, StringComparison.OrdinalIgnoreCase);
+        var document = System.Text.Json.JsonSerializer.Deserialize<AgencyConfigurationDocument>(json, Web)!;
+        Assert.True(new AgencyConfigurationDocumentValidator().Validate(document).IsValid);
+        Assert.Contains(ConfigurationSections.Letters, document.Sections);
+        Assert.Equal(
+            [new ExportedLetterWording(ReleaseLetters.Clarification, "A asks.", null), new ExportedLetterWording(ReleaseLetters.MoreTime, "A's opening.", "A's closing.")],
+            document.Letters!.OrderBy(l => l.Kind, StringComparer.Ordinal));
+
+        // Into B: one letter changes, one is new, and B's own text for a letter the file leaves out goes back to the supplied one.
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(document, false);
+        var rows = preview.Rows.Where(r => r.Section == ConfigurationSections.Letters).ToDictionary(r => r.Key, r => r.Kind);
+        Assert.Equal(ImportRowKind.Change, rows[ReleaseLetters.MoreTime]);
+        Assert.Equal(ImportRowKind.Add, rows[ReleaseLetters.Clarification]);
+        Assert.Equal(ImportRowKind.ResetToDefault, rows[ReleaseLetters.NoRecords]);
+
+        // A file whose letters section is not listed writes none of it.
+        var settingsOnly = document with { Sections = [ConfigurationSections.Settings] };
+        await ImportAsync(settingsOnly, (await PreviewAsync(settingsOnly, false)).BaseFingerprint, false);
+        Assert.Contains((ReleaseLetters.MoreTime, "B's own opening.", null, true), await WordingsAsync(AgencyB));
+
+        preview = await PreviewAsync(document, false);
+        await ImportAsync(document, preview.BaseFingerprint, false);
+        Assert.Equal(
+            [
+                (ReleaseLetters.Clarification, "A asks.", null, false),
+                (ReleaseLetters.MoreTime, "A's opening.", "A's closing.", false),
+                (ReleaseLetters.NoRecords, null, null, false),
+            ],
+            await WordingsAsync(AgencyB));
+        // The same file again changes nothing.
+        Assert.All((await PreviewAsync(document, false)).Rows.Where(r => r.Section == ConfigurationSections.Letters),
+            r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
+        // A's review is A's: the import left it.
+        _tenant.AgencyId = AgencyA;
+        Assert.Contains((ReleaseLetters.MoreTime, "A's opening.", "A's closing.", true), await WordingsAsync(AgencyA));
+    }
+
+    [Fact]
+    public async Task A_letter_the_target_state_does_not_write_or_this_version_does_not_know_is_skipped_and_too_long_a_text_refused()
+    {
+        _tenant.AgencyId = AgencyA;
+        await WordingAsync(AgencyA, ReleaseLetters.RulingNotice, "A's opening.", null);
+        var document = await ExportAsync() with
+        {
+            Letters =
+            [
+                new ExportedLetterWording(ReleaseLetters.RulingNotice, "A's opening.", null),
+                new ExportedLetterWording("FeeEstimate", "From a later version.", null),
+                new ExportedLetterWording(ReleaseLetters.NoRecords, new string('x', ReleaseLetters.WordingMaxLength + 1), null),
+            ],
+        };
+
+        _tenant.AgencyId = AgencyB;
+        await StoreAsync(AgencyB, ConfigurationKeys.AgencyState, "OK");
+        var rows = (await PreviewAsync(document, false)).Rows.Where(r => r.Section == ConfigurationSections.Letters).ToDictionary(r => r.Key, r => r.Kind);
+        Assert.Equal(ImportRowKind.Skipped, rows[ReleaseLetters.RulingNotice]);
+        Assert.Equal(ImportRowKind.Skipped, rows["FeeEstimate"]);
+        Assert.Equal(ImportRowKind.Refused, rows[ReleaseLetters.NoRecords]);
     }
 
     private async Task StoreAsync(Guid agencyId, string key, string value)

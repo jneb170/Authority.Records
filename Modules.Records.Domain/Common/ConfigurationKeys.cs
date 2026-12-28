@@ -891,11 +891,39 @@ public static class ConfigurationKeys
     public const string ReportAmendmentMode = "ReportAmendmentMode";
 
     /// <summary>
+    /// Records' own check of incident reports after a supervisor approves them (post-MVP item 14,
+    /// <c>Documents/specs/records-review.md</c>): "Off" (default), or the day it starts, written yyyy-MM-dd. Reports approved
+    /// from that day, in the agency's time zone, are listed for Records; older ones never are. The day is today or later
+    /// when it is set.
+    /// </summary>
+    public const string RecordsReviewFrom = "RecordsReviewFrom";
+
+    /// <summary>The value of <see cref="RecordsReviewFrom"/> that switches the check off.</summary>
+    public const string DefaultRecordsReviewFrom = "Off";
+
+    /// <summary>
     /// Who may write a supplement on an opened report (post-MVP item 3, <c>Documents/specs/supplements-from-the-incident.md</c>).
     /// One of <see cref="SupplementWriters"/>, each taking in the one before it: "Case" (only those working the report's
     /// case), "Involved" (default: also anyone who may edit the report, and the officers named on it) or "ReportWriters" (also anyone who writes reports and can see it).
     /// </summary>
     public const string SupplementWriting = "SupplementWriting";
+
+    /// <summary>
+    /// How the agency's probable cause affidavits end (post-MVP item 12, PR 2): one of <see cref="AffidavitForms"/>. "Oath" (default):
+    /// sworn to and subscribed before somebody who may give an oath. "Declaration": the affiant's own declaration under penalty of
+    /// perjury, where the state's law has one (<see cref="AffidavitRules.HasDeclarationForm"/>) and the agency's magistrates take it.
+    /// Offered only in such a state.
+    /// </summary>
+    public const string AffidavitForm = "AffidavitForm";
+
+    /// <summary>
+    /// The agency's own words on its probable cause affidavits (post-MVP item 12, PR 2), printed after the statement and above the
+    /// affiant's signature, so the affiant swears to them with the rest. Unset prints none. It adds to the wording and takes nothing
+    /// out of it: the title, the heading and the closing words are the state profile's (<see cref="AffidavitRules.Wording"/>).
+    /// </summary>
+    public const string AffidavitAddedLine = "AffidavitAddedLine";
+
+    public const int MaxAffidavitAddedLineLength = 500;
 
     // ---- Prints and exports (1.7) ----
 
@@ -1000,6 +1028,27 @@ public static class ConfigurationKeys
 
     /// <summary>The agency's notice printed after the list of what a release copy withholds.</summary>
     public const string ReleaseRedactionNotice = "ReleaseRedactionNotice";
+
+    /// <summary>
+    /// The title printed under the name of whoever signs a letter to a requester (roadmap 3.4). Its default is the state's
+    /// name for the office where its public records law is on file (Texas: the officer for public information).
+    /// </summary>
+    public const string ReleaseOfficerTitle = "ReleaseOfficerTitle";
+
+    /// <summary>The agency's address and contact line, printed under its heading on a letter to a requester (roadmap 3.4).</summary>
+    public const string ReleaseLetterAddressLine = "ReleaseLetterAddressLine";
+
+    /// <summary>
+    /// The agency's rates for copies of public information (roadmap 3.4), in cents, as <c>ReleaseFeeRates</c> writes them.
+    /// Unset: the agency has not confirmed its rates, and no estimate is made.
+    /// </summary>
+    public const string ReleaseFeeRates = "ReleaseFeeRates";
+
+    /// <summary>
+    /// Whether the agency has more than 15 full-time employees, which sets the estimate above which a deposit may be asked
+    /// for (Texas: Gov't Code 552.263(a)(2)). No default: asked the first time a deposit is.
+    /// </summary>
+    public const string ReleaseLargeStaff = "ReleaseLargeStaff";
 
     /// <summary>
     /// The agency's notice printed on an internal print whose victim pseudonyms replaced the victims' names (roadmap 1.19
@@ -1491,12 +1540,18 @@ public static class ConfigurationKeys
     public const int MaxInterfaceQueueFlagMinutes = 1440;
 
     /// <summary>
-    /// Whether the engine starts a draft report from a call dispatch marks "report needed" (D17): <c>On</c> or <c>Off</c> (default).
-    /// On: the draft is the call's first officer's to finish, and a call it cannot draft waits in the review queue as before. Off: every
-    /// such call waits there for a person.
+    /// RETIRED with roadmap 1G.0 PR 22 (automatic acceptance, A25): it is no setting any more, and nothing reads it. Whether a connection's
+    /// calls start draft reports is that connection's rule for the kind "draft reports from calls", on its page. The key stays for the
+    /// migration that moved each agency's choice onto its connections and set the stored rows to <c>Off</c> (the release before reads
+    /// them), for the configuration import, which leaves it out of a file that still names it, and for PR 26b, which deletes the rows.
     /// </summary>
     public const string InterfaceCallDrafts = "InterfaceCallDrafts";
-    public const string DefaultInterfaceCallDrafts = "Off";
+
+    /// <summary>The settings that were retired, by key: a configuration file that names one imports without it (<c>ConfigurationImportPlan</c>).</summary>
+    public static readonly IReadOnlyDictionary<string, string> RetiredSettings = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [InterfaceCallDrafts] = "This setting is retired. Whether a connection's calls start draft reports is set on that connection's page, under Incoming data.",
+    };
 
     /// <summary>
     /// How old a call may be, in days since dispatch received it, for its draft to be made (D17): 1 to 30, default 7. An older one waits
@@ -1506,6 +1561,16 @@ public static class ConfigurationKeys
     public const int DefaultInterfaceCallDraftDays = 7;
     public const int MinInterfaceCallDraftDays = 1;
     public const int MaxInterfaceCallDraftDays = 30;
+
+    /// <summary>
+    /// How many minutes the engine goes on looking, once a minute, for a report that somebody is editing before it leaves dispatch's
+    /// correction of it to a person (roadmap 1G.0 PR 22, automatic acceptance): 0 to 120, default 15. 0: it is left at the first look.
+    /// A longer wait makes the engine patient, not bolder: it never takes or breaks a lock.
+    /// </summary>
+    public const string InterfaceAcceptLockWaitMinutes = "InterfaceAcceptLockWaitMinutes";
+    public const int DefaultInterfaceAcceptLockWaitMinutes = 15;
+    public const int MinInterfaceAcceptLockWaitMinutes = 0;
+    public const int MaxInterfaceAcceptLockWaitMinutes = 120;
 
     /// <summary>
     /// Whether a second person must put a change live (D35): <c>On</c> or <c>Off</c> (default). On: the person who last
@@ -1638,6 +1703,72 @@ public static class ConfigurationKeys
     /// nothing about access, and no permission check reads it.
     /// </summary>
     public const string RoleOrder = "RoleOrder";
+
+    // ---- The home page (Documents/specs/web-home.md, "The page by the person's job"): what a person's home page shows of the
+    // work they may do. None gives or takes away access: each card is still read with its own permission. ----
+
+    /// <summary>Whether home shows the queues of reports, arrests and field contacts waiting for review: one of <see cref="HomeWork"/>.</summary>
+    public const string HomeReviewWork = "HomeReviewWork";
+
+    /// <summary>Whether home shows the case queues a supervisor of investigations works: one of <see cref="HomeWork"/>.</summary>
+    public const string HomeCaseQueues = "HomeCaseQueues";
+
+    /// <summary>Whether home shows the records unit's queues: one of <see cref="HomeWork"/>.</summary>
+    public const string HomeRecordsWork = "HomeRecordsWork";
+
+    /// <summary>Where home has the buttons that start a new record: one of <see cref="HomeNewButtonPlaces"/>.</summary>
+    public const string HomeNewButtons = "HomeNewButtons";
+
+    /// <summary>How much of the agency's numbers home shows: one of <see cref="HomeNumberSizes"/>.</summary>
+    public const string HomeNumbers = "HomeNumbers";
+}
+
+/// <summary>
+/// Values for the settings that say whether the home page shows a kind of work (<see cref="ConfigurationKeys.HomeReviewWork"/>,
+/// <see cref="ConfigurationKeys.HomeCaseQueues"/>, <see cref="ConfigurationKeys.HomeRecordsWork"/>). The web app reads them
+/// (<c>web/src/features/home/layout.ts</c>).
+/// </summary>
+public static class HomeWork
+{
+    /// <summary>By the person's roles: a standard role's page as the product ships it, any other role's by what it may act on.</summary>
+    public const string Automatic = "Automatic";
+    public const string Shown = "Shown";
+    public const string Hidden = "Hidden";
+    public const string Default = Automatic;
+
+    public static readonly IReadOnlyList<string> All = [Automatic, Shown, Hidden];
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.HomeNewButtons"/>.</summary>
+public static class HomeNewButtonPlaces
+{
+    public const string Automatic = "Automatic";
+
+    /// <summary>Before everything else on the page, for somebody who writes reports in the field.</summary>
+    public const string First = "First";
+
+    /// <summary>Under what is waiting.</summary>
+    public const string Lower = "Lower";
+    public const string Hidden = "Hidden";
+    public const string Default = Automatic;
+
+    public static readonly IReadOnlyList<string> All = [Automatic, First, Lower, Hidden];
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.HomeNumbers"/>.</summary>
+public static class HomeNumberSizes
+{
+    public const string Automatic = "Automatic";
+
+    /// <summary>The counts, the trend by month and the most reported offenses.</summary>
+    public const string Full = "Full";
+
+    /// <summary>Three counts on one row.</summary>
+    public const string Brief = "Brief";
+    public const string Hidden = "Hidden";
+    public const string Default = Automatic;
+
+    public static readonly IReadOnlyList<string> All = [Automatic, Full, Brief, Hidden];
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.StartingScreen"/>.</summary>

@@ -23,8 +23,8 @@ export interface NarrativeTemplatePickerProps {
   /** The narrative box, for the cursor. */
   contentRef: RefObject<HTMLTextAreaElement | null>;
   content: string;
-  /** The new text of the box and where its cursor goes. */
-  onInsert: (content: string, caret: number) => void;
+  /** The new text of the box and where its cursor goes, and the kind the template names (a kind's value), if any. */
+  onInsert: (content: string, caret: number, kind: string | undefined) => void;
 }
 
 export function NarrativeTemplatePicker({ user, offenseCodes, contentRef, content, onInsert }: NarrativeTemplatePickerProps) {
@@ -40,7 +40,7 @@ export function NarrativeTemplatePicker({ user, offenseCodes, contentRef, conten
     if (!template) return;
     const box = contentRef.current;
     const at = insertTemplate(content, template.text, box?.selectionStart ?? content.length, box?.selectionEnd ?? content.length);
-    onInsert(at.content, at.caret);
+    onInsert(at.content, at.caret, template.kind ?? undefined);
   };
 
   return (

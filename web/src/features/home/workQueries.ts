@@ -8,6 +8,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
+import { queueRows } from './api';
 
 export type CallItem = components['schemas']['CallListItemDto'];
 export type NibrsQueueItem = components['schemas']['NibrsWorkQueueItemDto'];
@@ -15,6 +16,7 @@ export type NibrsSubmittedItem = components['schemas']['NibrsSubmittedQueueItemD
 export type DuplicatePage = components['schemas']['NameDuplicatePageDto'];
 export type ReleaseRequestItem = components['schemas']['ReleaseRequestListItemDto'];
 export type FieldContactItem = components['schemas']['FieldContactListItemDto'];
+export type RecordsCheckItem = components['schemas']['RecordsCheckListItemDto'];
 
 /** Rejected as first sent, or by an error the state passed on after accepting the report. */
 type RejectedKind = 'Rejected' | 'RejectedAfterAcceptance';
@@ -30,6 +32,9 @@ export const homeWorkKeys = {
   duplicates: ['names', 'duplicates', 'home'] as const,
   release: ['release', 'list', 'home'] as const,
   fieldContacts: ['field-contacts', 'review-queue', 'home'] as const,
+  // Under the lists' own key (recordsCheckKeys.all), so a step taken on a report reads them again.
+  recordsToCheck: ['incidents', 'records-check', 'home', 'to-check'] as const,
+  recordsSentBack: ['incidents', 'records-check', 'home', 'sent-back'] as const,
 };
 
 /**
@@ -99,6 +104,35 @@ export const fieldContactsToReviewQuery = queryOptions({
   queryFn: ({ signal }) =>
     unwrap(() =>
       api.GET('/api/v1/field-contacts/review-queue', { signal, params: { query: { pageNumber: 1, pageSize: 1 } } }),
+    ),
+  ...whenShown,
+});
+
+/**
+ * Approved reports Records has not checked as they stand (incident.records-check), the oldest approval first. Asked only
+ * while the agency has Records check approved reports: the list is not found otherwise.
+ */
+export const reportsForRecordsQuery = queryOptions({
+  queryKey: homeWorkKeys.recordsToCheck,
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/incidents/records-check', { signal, params: { query: { List: 'ToCheck', ...first } } }),
+    ),
+  ...whenShown,
+});
+
+/**
+ * The reports Records sent back to this person for a correction, each with Records' note (incident.read, and only those
+ * their incident.write reaches). The card and the list it opens read it once between them.
+ */
+export const sentBackByRecordsQuery = queryOptions({
+  queryKey: homeWorkKeys.recordsSentBack,
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/incidents/records-check/sent-back', {
+        signal,
+        params: { query: { Page: 1, PageSize: queueRows } },
+      }),
     ),
   ...whenShown,
 });

@@ -183,6 +183,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Cases/Commands/StrikeCaseActivity/StrikeCaseActivityCommand.cs"] = 1,
         ["Cases/Filing/CaseDisclosableItems.cs"] = 1,
         ["Cases/Filing/CaseFilingClock.cs"] = 2,
+        // When a filing that is closed to the reader was sent and answered, to leave what the product wrote then off a case they were shown (1.20).
+        // And the same of filings on arrests that a paper for an inspection leaves out (1.20 PR 7c), whose case the custodian was shown.
+        ["Cases/Filing/CaseFilingSeals.cs"] = 2,
         // Which arrests and defendants the filings of an incident name, read to decide whether they are a victim with a pseudonym (roadmap 1.27).
         ["Cases/Filing/CaseFilingPseudonyms.cs"] = 2,
         ["Cases/Filing/CaseFilingSupport.cs"] = 4,
@@ -212,8 +215,8 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 5,
         // The reports a sealed arrest or citation is linked to, and their cases, whoever may see them (roadmap 1.20; 3.3 D25): their rows are
         // written again in the save that seals, as the projections write them, each row twice: once to hold it, once with what was counted. Ids,
-        // counts and arrest times go from row to row; nothing is shown.
-        ["Incidents/SealedBesideReports.cs"] = 4,
+        // counts and arrest times go from row to row; nothing is shown. The filings that name the record lead to a case whose arrest was unlinked since.
+        ["Incidents/SealedBesideReports.cs"] = 5,
         // D22's access log resolves a filing an export asked for to its incident, to record the open or the refusal; what it
         // reads goes to the audit trail only.
         ["Common/Audit/RestrictedRecordAccessLog.cs"] = 1,
@@ -227,8 +230,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Evidence/Items/EvidenceTagNumbers.cs"] = 1,
         // The items of a sealed report, by rules of their own beside WhereVisibleTo (roadmap 1.20): WhereTagOnlyTo and
         // WhereVisibleOrTagOnlyTo, for who may be told the tag, the shelf and "legal hold" (whoever reads one answers with no more), and
-        // WhereReportSealedTo, which only says that an item is one. Two statements each: with no agency there is none.
-        ["Evidence/Items/EvidenceItemRules.cs"] = 6,
+        // WhereReportSealedTo, which only says that an item is one. Two statements each: with no agency there is none. And OfSealedReports, asked for a
+        // paper alone: whether a request has an item of a sealed report, whoever prints, so that what was typed for both stays off it (3.3 B9).
+        ["Evidence/Items/EvidenceItemRules.cs"] = 7,
         ["Evidence/Items/EvidenceReportGuard.cs"] = 1,
         ["Evidence/Locations/EvidenceLocationRequests.cs"] = 1,
         // A count of a storage location (1.11 PR 6, D19) compares every item the system places there, whoever may see it: one left
@@ -289,6 +293,12 @@ public sealed class RecordVisibilityCoverageTests
         // What closes with a report an order seals, for the custodian of records alone (1.20 PR 7b-1a): the filings are shown under a case
         // found within the caller's reach and counted otherwise, and the items the caller may not see are counted.
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 2,
+        // Whose name a filing on a report gives, to find the names on a record an order seals (1.20 PR 7b-1b, B7): the fields of those names are
+        // shown to the custodian of records alone, under a line they can open, and are otherwise only compared and cleared.
+        ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
+        // The arrests that the filings of a listed case name (1.20 PR 7c, D19), to find the sealed ones the inspection order does not list: they are left
+        // out of the paper, and a custodian of records, who alone finds such an order, is told how many.
+        ["CourtOrderRegister/CourtOrderInspection.cs"] = 1,
         // The areas of reports (roadmap 1.12 PR 6a, D20). Written in system mode by the save of a report and by the background job; nothing is shown.
         ["Geofile/ReportAreaStamper.cs"] = 3,
         ["Geofile/ReportStampWork.cs"] = 4,
@@ -373,6 +383,11 @@ public sealed class RecordVisibilityCoverageTests
         // A name a record already holds and keeps unchanged (a protection order's party, a warrant's subject) is found past
         // D15 when the record is saved again, restored or reactivated: keeping it shows the caller nothing of the name.
         ["Names/Merging/ActiveNames.cs"] = 1,
+        // How many of the agency's incidents, arrests and citations of the last 12 months name each charge, for the order of
+        // its charge pickers (post-MVP item 11): counted past the reader's scopes so the order is the same for everybody, and
+        // without any restricted record, for anybody, so it cannot tell a reader what is kept from them. Only a step of ten records or more leaves the class, as a
+        // charge's place in the list: no count, date or record.
+        ["Charges/Queries/SearchCharges/ChargeUse.cs"] = 3,
         // The numbers of the records sealed to whoever reads the audit log, to know which rows say one of them (roadmap 1.20), and the names whose
         // numbers its rows give: those rows are shown as a sealed record's or as restricted, and nothing read here is shown.
         ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 1,
@@ -409,6 +424,20 @@ public sealed class RecordVisibilityCoverageTests
         // or a name merged into it (roadmap 1.13, D2, D17); only ids are read, and the refusal names an incident only when
         // the caller may open it and see the person there.
         ["Incidents/Nibrs/NibrsNameLinkKinds.cs"] = 1,
+        // A request that starts a whole report and is sent again finds the report its key made, though the person who saved it can no longer
+        // open it, so nothing is saved twice (roadmap 4.13, entry by type, E22): its id and number alone are told, and to that person alone.
+        // And the report the request itself just made is found for the parts that follow it, whatever its date or its people made of it.
+        ["Incidents/Commands/StartReport/StartReportHandler.cs"] = 2,
+        // The numbers the report gave the offenders this request just put on it, for its victims' relationships (roadmap 4.13 PR 9b): the
+        // report is the one the request made, in the transaction that made it, and only the numbers of its own offenders are read.
+        ["Incidents/Commands/StartReport/StartReportHandler.Parts.cs"] = 1,
+        // Whether another user already qualifies for the restrictions of a report they are to be the reporting officer of (post-MVP item 1, D21). The
+        // question is theirs, not the saving user's, and only its answer is used.
+        ["Officers/OfficersOfRecordWriter.cs"] = 1,
+        // The names on a record an order seals, by every way the record names one, and the four fields of those names that a seal can clear
+        // (roadmap 1.20 PR 7b-1b, B7): one answer for everybody, since it decides what the seal empties. Shown to the custodian of records
+        // alone, under a line of the order that they can open; otherwise compared with what was decided, and cleared.
+        ["CourtOrderRegister/CourtOrderNameFields.cs"] = 1,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);
@@ -582,10 +611,11 @@ public sealed class RecordVisibilityCoverageTests
         // By the ids of the people on a report the order seals, never by typed text; a report with a victim whose name is kept from
         // the caller names nobody (CourtOrderInvolvements.WithheldAsync).
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 1,
-        // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check) shows a protected victim
-        // as any other: leaving them out makes every officer who meets them enter a second record, which is not protected
+        // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check, which the save of a whole new
+        // report asks too) shows a protected victim as any other: leaving them out makes every officer who meets them enter a
+        // second record, which is not protected
         // (Documents/rulings/1.14.md, 15 December 2026; the 1.14 spec's Risks).
-        ["Names/Commands/CreateName/CreateNameHandler.cs"] = 1,
+        ["Names/Commands/CreateName/NameCreateGate.cs"] = 1,
         ["Names/Matching/NameMatchFinder.cs"] = 4,
         // The duplicate queue's pairs, by the names each pair holds, for the reviewer who merges them.
         ["Names/Duplicates/Queries/GetNameDuplicateCandidates/GetNameDuplicateCandidatesHandler.cs"] = 1,

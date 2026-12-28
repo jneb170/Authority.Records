@@ -222,7 +222,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
               ]}
               selectedKey={params.kind ?? ''}
               onSelectionChange={(k) =>
-                turnTo({ kind: (k || undefined) as SuggestionKind | undefined, page: undefined })
+                turnTo({ kind: (k || undefined) as Exclude<SuggestionKind, 'Unknown'> | undefined, page: undefined })
               }
             />
             {withheld > 0 && view === 'Open' && (
@@ -317,8 +317,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
 function ItemText({ item: s, view, now }: { item: SuggestionItem; view: View; now: number }) {
   const waited = waitedFor(utcInstant(s.madeUtc), now);
   let last: ReactNode;
-  if (view === 'Open')
-    last = s.lastRefusal ? 'Tried before, not accepted' : leftLabel(s);
+  if (view === 'Open') last = s.lastRefusal ? 'Tried before, not accepted' : leftLabel(s);
   else if (view === 'Rejected') last = s.rejection ? rejectionLabels[s.rejection] : undefined;
   else if (view === 'Accepted')
     last = s.answeredBy

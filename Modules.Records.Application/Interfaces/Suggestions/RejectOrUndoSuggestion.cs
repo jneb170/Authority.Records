@@ -36,7 +36,7 @@ public sealed class RejectSuggestionValidator : AbstractValidator<RejectSuggesti
     {
         RuleFor(x => x.SuggestionId).NotEmpty();
         RuleFor(x => x.Revision).GreaterThan(0);
-        RuleFor(x => x.Reason).IsInEnum().WithMessage("Choose a reason.");
+        RuleFor(x => x.Reason).IsInEnum().NotEqual(InterfaceSuggestionRejection.AnotherReason).WithMessage("Choose a reason.");
     }
 }
 
@@ -76,6 +76,8 @@ public sealed class UndoSuggestionHandler(IApplicationDbContext db, ISender send
         var suggestion = await SuggestionScope.FindAsync(db, request.SuggestionId, cancellationToken);
         suggestion.EnsureAccepted();
         var source = await db.InterfaceRecordSources.AsNoTracking().SingleAsync(s => s.SuggestionId == suggestion.Id, cancellationToken);
+        // A field a later release wrote cannot be put back by this one (automatic acceptance, A26): refused before anything is read by it.
+        source.EnsureCanBeUndoneHere();
         db.Detach(suggestion);
         if (source.MadeRecord)
             await DeleteDraftAsync(suggestion, source, cancellationToken);

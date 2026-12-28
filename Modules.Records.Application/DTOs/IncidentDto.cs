@@ -132,4 +132,11 @@ public sealed record IncidentDto(
     /// not read locations, and where the agency has no layer in use.
     /// </summary>
     public IReadOnlyList<Geofile.ReportAreaDto> Areas { get; init; } = [];
+
+    /// <summary>
+    /// The type the report began from, or was last changed to (roadmap 4.13, entry by type, E5): an aid to entry, given on a
+    /// draft's own screen and nowhere else. Null once the report is past Draft, for one started blank, and in every answer read
+    /// as recorded (a print, a release copy, an export).
+    /// </summary>
+    public Incidents.EntryTypes.IncidentEntryTypeDto? EntryType { get; init; }
 }

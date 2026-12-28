@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.UI.Services;
+using Shared.Infrastructure.DemoVisits;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Demo;
@@ -53,6 +55,7 @@ public sealed class DemoEntry(
     DemoRoleChoice choice,
     ISessionStore sessions,
     SignInAuditRecorder audit,
+    DemoVisitLog visits,
     IConfiguration configuration,
     TimeProvider clock)
 {
@@ -63,6 +66,12 @@ public sealed class DemoEntry(
     public const string ChangeRoleStep = "DemoRoleChange";
 
     /// <summary>
+    /// The cookie this project's own checks of the site send (<c>scripts/demo-browser/lib.js</c>), so that the list of the demo's visits
+    /// sets them apart from people. Anybody may send it: all it does is that.
+    /// </summary>
+    public const string OwnCheckCookie = "ar-demo-check";
+
+    /// <summary>
     /// The passwordless login target is configurable so an admin can point the demo button at any curated account
     /// (<c>Demo:LoginEmail</c>, the <c>Demo__LoginEmail</c> environment variable). It is intentionally separate from the
     /// <see cref="DemoSeeder"/>'s account so the seeder never repairs or stomps the chosen user's agency or roles. Falls back to the
@@ -71,10 +80,10 @@ public sealed class DemoEntry(
     private string DemoEmail => DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
 
     /// <summary>
-    /// Signs a new visitor in as <paramref name="roleKey"/>, or as a supervisor when it names none. The caller has checked the
-    /// notice (<paramref name="noticeVersion"/>), which the session's row names.
+    /// Signs a new visitor in as <paramref name="roleKey"/>, or as a supervisor when it names none. The session's row names no logon
+    /// notice (<see cref="AuditingSignInManager.AcknowledgingNotice"/>): a visitor is not asked to acknowledge one.
     /// </summary>
-    public async Task<DemoEntryResult> EnterAsync(string? roleKey, string noticeVersion, CancellationToken cancellationToken)
+    public async Task<DemoEntryResult> EnterAsync(string? roleKey, CancellationToken cancellationToken)
     {
         if (!DemoSignIn.IsOffered(configuration))
             return Refused(DemoEntryOutcome.NotOffered, "Sign-in refused: the demo is switched off on this server.");
@@ -94,8 +103,10 @@ public sealed class DemoEntry(
         if (account is null && role != DemoVisitorRoles.Supervisor)
             return NoAccount("Sign-in refused");
 
-        using (AuditingSignInManager.AcknowledgingNotice(noticeVersion))
-            return await SignInAsync(account ?? demoUser!, clock.GetUtcNow());
+        var entered = await SignInAsync(account ?? demoUser!, clock.GetUtcNow());
+        var http = signInManager.Context;
+        await visits.EnteredAsync(SessionIdOf(http), role.Name, UiAuditOrigin.AddressOf(http), IsOwnCheck(http));
+        return entered;
     }
 
     /// <summary>
@@ -137,8 +148,11 @@ public sealed class DemoEntry(
 
         // The stay ends when it would have ended: a change of role is no new visit.
         var since = DateTime.SpecifyKind(session.SignedInUtc, DateTimeKind.Utc);
+        DemoEntryResult entered;
         using (AuditingSignInManager.ChangingDemoRole(since))
-            return await SignInAsync(target, since);
+            entered = await SignInAsync(target, since);
+        await visits.RoleChangedAsync(session.Id, SessionIdOf(signInManager.Context), role.Name);
+        return entered;
     }
 
     /// <summary>
@@ -200,6 +214,11 @@ public sealed class DemoEntry(
         await signInManager.SignInAsync(account, properties, AuditingSignInManager.DemoAuthenticationMethod);
         return new(DemoEntryOutcome.Entered, account);
     }
+
+    /// <summary>The session just issued: Identity makes its principal the request's user once it has signed it in.</summary>
+    private static string? SessionIdOf(HttpContext http) => http.User.FindFirstValue(AuditClaims.SessionId);
+
+    private static bool IsOwnCheck(HttpContext http) => http.Request.Cookies.ContainsKey(OwnCheckCookie);
 
     private static DemoEntryResult NoAccount(string refused, ApplicationUser? about = null) =>
         Refused(DemoEntryOutcome.Full, $"{refused}: no visitor account could be made (the hour's limit is reached, or it failed).", about);

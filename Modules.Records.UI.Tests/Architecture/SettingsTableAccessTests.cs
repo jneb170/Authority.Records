@@ -51,6 +51,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.UI/Demo/DemoNibrsSubmissions.cs"] = "Seeds the demo.",
         ["Modules.Records.UI/Demo/DemoPublicOutputs.cs"] = "Seeds the demo.",
         ["Modules.Records.UI/Demo/DemoAddedFields.cs"] = "Seeds the demo.",
+        ["Modules.Records.UI/Demo/DemoRelease.cs"] = "Seeds the demo: asks whether the demo agency ever set its fee rates, before the settings command sets them.",
     };
 
     /// <summary>
@@ -301,7 +302,7 @@ public sealed partial class SettingsTableAccessTests
     }
 
     /// <summary>Every source file of the product's projects: not the tests', a migration's or a built one.</summary>
-    private static IEnumerable<(string Path, string Code)> Sources()
+    internal static IEnumerable<(string Path, string Code)> Sources()
     {
         var root = RepositoryRoot();
         foreach (var project in Directory.EnumerateDirectories(root)

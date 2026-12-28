@@ -119,6 +119,31 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.Empty(await db.RecordOutputs.IgnoreQueryFilters().ToListAsync());
     }
 
+    /// <summary>Post-MVP item 12: the arrest print heads a narrative with its kind, and one with none as it always was.</summary>
+    [Fact]
+    public async Task An_arrest_print_heads_each_narrative_with_its_kind()
+    {
+        var nameId = await CreateNameAsync("Printkind", "Ada", new DateTime(1990, 6, 1));
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINTKIND", null);
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+        var kind = (await Send(new Modules.Records.Application.Picklists.Queries.GetPicklistItems.GetPicklistItemsQuery(PicklistTypes.NarrativeKind)))
+            .Single(i => i.Value == NarrativeKinds.ArrestNarrative).Id;
+        await Send(new Modules.Records.Application.Narratives.Commands.CreateNarrative.CreateNarrativeCommand(
+            NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest", "Taken into custody.", KindId: kind));
+        await Send(new Modules.Records.Application.Narratives.Commands.CreateNarrative.CreateNarrativeCommand(
+            NarrativeOwnerTypes.Arrest, arrest.Id, "Transport", "Taken to the county jail."));
+
+        var report = await Send(new PrintArrestReportCommand(arrest.Id, Sections: [PrintSections.Narratives]));
+
+        Assert.Equal(
+            ["Arrest narrative: Arrest", "Narrative: Transport"],
+            report.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks.OfType<ReportText>().Select(t => t.Heading));
+    }
+
     [Fact]
     public async Task An_arrest_of_a_juvenile_is_marked_by_the_linked_names_date_of_birth()
     {

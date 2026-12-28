@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
 using FluentValidation;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Charges.SearchEntries;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Configurations.Transfer;
 
@@ -20,10 +22,24 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// The default roles the agency changed from their default permissions, and every role it made for itself (roadmap 1.3R, R17). A
 /// default role the file leaves out means its default; one of the agency's own it leaves out is left as it is.
 /// </param>
+/// <param name="Letters">
+/// The agency's own opening and closing of each kind of letter to a records requester (roadmap 3.4), only the kinds it wrote
+/// its own text for. A kind the file leaves out means the supplied text. Never whether an attorney reviewed the wording: that
+/// is said of the wording in one agency, by somebody there.
+/// </param>
 /// <param name="Inherited">
 /// The values the agency had in use from its region (roadmap 3.11, D17). For the preview to compare, never imported, so it is
 /// no section of <paramref name="Sections"/>: an earlier version, which knows nothing of it, still reads the file. Null in a
 /// file from before it was written.
+/// </param>
+/// <param name="ChargeSearch">
+/// What the agency set for finding a charge (post-MVP item 11): its shorthand lines and the charges it moved up, each charge named
+/// by the state's code or by its statute and name, never by a row. The file holds the whole list: a line of the agency's the file
+/// leaves out is removed, which puts a supplied shorthand it changed back as supplied.
+/// </param>
+/// <param name="EntryTypes">
+/// The agency's "What happened?" list (roadmap 4.13, entry by type, E6): every type, on or off, matched by its key. A type of
+/// the agency's that the file leaves out is left as it is.
 /// </param>
 public sealed record AgencyConfigurationDocument(
     string Format,
@@ -34,7 +50,10 @@ public sealed record AgencyConfigurationDocument(
     IReadOnlyList<ExportedSetting>? Settings,
     IReadOnlyList<ExportedPicklist>? Picklists = null,
     IReadOnlyList<ExportedRole>? Roles = null,
-    IReadOnlyList<InheritedSetting>? Inherited = null) : IAuditSubjects
+    IReadOnlyList<InheritedSetting>? Inherited = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExportedChargeSearch? ChargeSearch = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportedEntryType>? EntryTypes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportedLetterWording>? Letters = null) : IAuditSubjects
 {
     public const string FormatName = "authority-records.agency-configuration";
 
@@ -59,6 +78,15 @@ public sealed record AgencyConfigurationDocument(
 
     /// <summary>Room for every default role and the most an agency may make for itself (roadmap 1.3R, R17 and R18).</summary>
     public const int MaxRoles = 100;
+
+    /// <summary>Room for every type an agency may keep, on or off.</summary>
+    public const int MaxEntryTypes = ReportEntryTypes.MaxPerAgency;
+
+    /// <summary>Most kinds of letter a document may hold: every kind there is fits several times over.</summary>
+    public const int MaxLetters = 50;
+
+    /// <summary>The longest opening or closing a file may carry before it is trimmed; the stored form's bound is the column's.</summary>
+    public const int MaxRawLetterTextLength = 2 * ReleaseLetters.WordingMaxLength;
 
     /// <summary>The longest value a file may carry before it is put in stored form (spaces around it included).</summary>
     public const int MaxRawValueLength = 2 * ConfigurationKeys.MaxValueLength;
@@ -104,6 +132,52 @@ public sealed record ExportedRole(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BasedOn = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Retired = null);
 
+/// <summary>The agency's shorthand lines and the charges it moved up, first place first.</summary>
+public sealed record ExportedChargeSearch(IReadOnlyList<ExportedChargeShorthand>? Shorthands, IReadOnlyList<ExportedMovedUpCharge>? MovedUp);
+
+/// <summary>One of the agency's shorthand lines: its own, or one that replaces or switches off the supplied shorthand of the same words.</summary>
+/// <param name="Finds">What the words find, in order, each a statute code and section ("PC 30.04") or a state code; empty for a line that only switches a supplied shorthand off.</param>
+public sealed record ExportedChargeShorthand(string Words, IReadOnlyList<string>? Finds, bool Enabled);
+
+/// <summary>A charge the agency moved up, as its pickers tell it: by the state's code where it has one, else by its statute and name.</summary>
+public sealed record ExportedMovedUpCharge(
+    string OffenseName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StateCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCitation = null)
+{
+    /// <summary>What tells the charge (<see cref="ChargeKey"/>).</summary>
+    [JsonIgnore]
+    public string Key => ChargeKey.Of(StateCode, StatuteCode, StatuteCitation, OffenseName ?? string.Empty);
+}
+
+/// <summary>
+/// One type of the agency's "What happened?" list in the file (roadmap 4.13, entry by type, E6), matched by <paramref name="Key"/>.
+/// The name and the hint are an administrator's words on a list of choices; the file holds no record.
+/// </summary>
+/// <param name="Pattern">The product's pattern the type is on. It never changes: a file that names another for a key the agency has is refused for that type.</param>
+/// <param name="Charges">
+/// The charges the agency chose for the type, in order; left out while the type follows its state's usual charges (one of the
+/// twelve defaults the agency has not set charges on).
+/// </param>
+public sealed record ExportedEntryType(
+    string Key, string Name, string? Hint, string? Group, string Pattern, string? Kind, IReadOnlyList<string>? OpenParts,
+    bool SentencesStartNarrative, bool IsActive, int SortOrder,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExportedEntryTypeCharge>? Charges = null);
+
+/// <summary>
+/// A charge of a type in the file. No id means anything to another agency, so a charge is written by its state offense code
+/// where it has one, else by its statute (code and section) and name, and found again in the importing agency's own catalog.
+/// </summary>
+public sealed record ExportedEntryTypeCharge(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DpsOffenseCode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCode,
+    string? Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCitation = null);
+
+/// <summary>An agency's own wording of one kind of letter to a records requester; null where it uses the supplied text.</summary>
+public sealed record ExportedLetterWording(string Kind, string? Opening, string? Closing);
+
 /// <summary>The sections a document may hold.</summary>
 public static class ConfigurationSections
 {
@@ -111,7 +185,30 @@ public static class ConfigurationSections
     public const string Picklists = "picklists";
     public const string Roles = "roles";
 
-    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles];
+    /// <summary>The agency's shorthand for charges and the charges it moved up (post-MVP item 11).</summary>
+    public const string ChargeSearch = "chargeSearch";
+
+    /// <summary>The agency's "What happened?" list (roadmap 4.13, entry by type).</summary>
+    public const string EntryTypes = "entryTypes";
+
+    /// <summary>The wording of the letters to records requesters (roadmap 3.4): edited under <c>admin.config</c> alone, as the settings are.</summary>
+    public const string Letters = "letters";
+
+    /// <summary>
+    /// Every section this version knows. A file need not hold each: <see cref="Letters"/> is written only for an agency that
+    /// worded a letter itself, so an import names the sections of its file (<see cref="AgencyConfigurationDocument.Sections"/>),
+    /// and one that names a section the file lacks is refused.
+    /// </summary>
+    public static readonly IReadOnlyList<string> All = [Settings, Picklists, Roles, ChargeSearch, EntryTypes, Letters];
+
+    /// <summary>The section in a sentence.</summary>
+    public static string Words(string section) => section switch
+    {
+        ChargeSearch => "charge shorthand and charges moved up",
+        EntryTypes => "entry types",
+        Letters => "letter wording",
+        _ => section,
+    };
 
     /// <summary>
     /// The permission a section needs beyond <see cref="Permissions.AdminConfig"/>, to export it or import it: the one
@@ -121,6 +218,9 @@ public static class ConfigurationSections
     {
         Picklists => Abstractions.Permissions.AdminPicklists,
         Roles => Abstractions.Permissions.AdminRoles,
+        ChargeSearch => Abstractions.Permissions.AdminCharges,
+        // The permission that manages the list on its own page (E6).
+        EntryTypes => Abstractions.Permissions.AdminPicklists,
         _ => null,
     };
 }
@@ -214,7 +314,78 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
                 .GroupBy(x => x.Name!.Trim(), StringComparer.OrdinalIgnoreCase).All(g => g.Count() == 1))
             .WithMessage("Two roles in the file have the same name.")
             .When(d => d.Roles is not null);
+
+        // What a line may find is the import's to say, row by row, for the state the agency will be in; this bounds the file.
+        RuleFor(d => d.ChargeSearch)
+            .NotNull()
+            .When(d => d.Sections?.Contains(ConfigurationSections.ChargeSearch) == true)
+            .WithMessage("The file lists a charge search section but holds none.");
+        RuleFor(d => d.ChargeSearch)
+            .Must(c => (c!.Shorthands?.Count ?? 0) <= ChargeSearchEntry.MaxShorthands && (c.MovedUp?.Count ?? 0) <= ChargeSearchEntry.MaxMovedUp)
+            .WithMessage($"A file can hold at most {ChargeSearchEntry.MaxShorthands} shorthand lines and {ChargeSearchEntry.MaxMovedUp} charges moved up.")
+            .Must(c => (c!.Shorthands ?? []).All(s => s is not null && ChargeShorthandRules.ValidWords(s.Words)
+                && (s.Finds?.Count ?? 0) <= ChargeShorthand.MaxFinds
+                && (s.Finds ?? []).All(f => f is { Length: > 0 and <= ChargeTarget.MaxLength })))
+            .WithMessage($"Each shorthand needs words of at most {ChargeShorthand.MaxWordsLength} characters and at most {ChargeShorthand.MaxFinds} codes or sections, "
+                + $"each of at most {ChargeTarget.MaxLength} characters.")
+            .Must(c => (c!.Shorthands ?? []).Where(s => s?.Words is not null).Select(s => ChargeShorthand.Normalize(s.Words))
+                .Distinct(StringComparer.Ordinal).Count() == (c.Shorthands ?? []).Count(s => s?.Words is not null))
+            .WithMessage("A shorthand appears more than once in the file.")
+            .Must(c => (c!.MovedUp ?? []).All(m => m is not null
+                && !string.IsNullOrWhiteSpace(m.OffenseName) && m.OffenseName.Trim().Length <= ChargeSearchEntry.OffenseNameMaxLength
+                && m.StateCode is not { Length: > Charge.DpsOffenseCodeLength }
+                && m.StatuteCode is not { Length: > 10 } && m.StatuteCitation is not { Length: > 50 }))
+            .WithMessage($"Each charge moved up needs a name of at most {ChargeSearchEntry.OffenseNameMaxLength} characters, a state code of at most "
+                + $"{Charge.DpsOffenseCodeLength}, a statute code of at most 10 and a section of at most 50.")
+            .Must(c => (c!.MovedUp ?? []).Where(m => m?.OffenseName is not null).Select(m => m.Key)
+                .Distinct(StringComparer.Ordinal).Count() == (c.MovedUp ?? []).Count(m => m?.OffenseName is not null))
+            .WithMessage("A charge moved up appears more than once in the file.")
+            .When(d => d.ChargeSearch is not null);
+        // What a type may say is the import's to judge, row by row; this only bounds the file.
+        RuleFor(d => d.EntryTypes)
+            .NotNull()
+            .When(d => d.Sections?.Contains(ConfigurationSections.EntryTypes) == true)
+            .WithMessage("The file lists an entryTypes section but holds no entry types.");
+        RuleFor(d => d.EntryTypes)
+            .Must(t => t!.Count <= AgencyConfigurationDocument.MaxEntryTypes)
+            .WithMessage($"A file can hold at most {AgencyConfigurationDocument.MaxEntryTypes} entry types.")
+            .Must(t => t!.All(ValidEntryType))
+            .WithMessage($"Each entry type needs a key of 1 to {ReportEntryTypes.KeyMaxLength} lower-case letters, digits and hyphens, a name and a pattern of at most 100 "
+                + $"characters, a hint of at most 500, an order of 0 to {ReportEntryTypes.MaxSortOrder}, at most 20 open parts and at most {ReportEntryTypes.MaxCharges} charges, each named by its state offense code or its name, of at most 200 characters.")
+            .Must(t => t!.Where(x => x?.Key is not null).Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() == t!.Count(x => x?.Key is not null))
+            .WithMessage("An entry type's key appears more than once in the file.")
+            .When(d => d.EntryTypes is not null);
+
+        RuleFor(d => d.Letters)
+            .NotNull()
+            .When(d => d.Sections?.Contains(ConfigurationSections.Letters) == true)
+            .WithMessage("The file lists a letters section but holds no letters.");
+        RuleFor(d => d.Letters)
+            .Must(l => l!.Count <= AgencyConfigurationDocument.MaxLetters)
+            .WithMessage($"A file can hold at most {AgencyConfigurationDocument.MaxLetters} letters.")
+            .Must(l => l!.All(x => x is not null && !string.IsNullOrWhiteSpace(x.Kind) && x.Kind.Length <= 100
+                && ValidLetterText(x.Opening) && ValidLetterText(x.Closing)))
+            .WithMessage($"Each letter needs a kind of at most 100 characters, and an opening and a closing of at most {AgencyConfigurationDocument.MaxRawLetterTextLength} each.")
+            .Must(l => l!.Where(x => x?.Kind is not null).Select(x => x.Kind.Trim()).Distinct(StringComparer.Ordinal).Count() == l!.Count(x => x?.Kind is not null))
+            .WithMessage("A letter appears more than once in the file.")
+            .When(d => d.Letters is not null);
     }
+
+    private static bool ValidEntryType(ExportedEntryType t) =>
+        t is not null && ReportEntryType.IsAKey(t.Key)
+        && !string.IsNullOrWhiteSpace(t.Name) && t.Name.Length <= 100
+        && t.Hint is not { Length: > 500 } && t.Group is not { Length: > 100 }
+        && !string.IsNullOrWhiteSpace(t.Pattern) && t.Pattern.Length <= 100
+        && t.Kind is not { Length: > 100 }
+        && (t.OpenParts is null || (t.OpenParts.Count <= 20 && t.OpenParts.All(p => p is { Length: > 0 and <= 100 })))
+        && t.SortOrder is >= 0 and <= ReportEntryTypes.MaxSortOrder
+        && (t.Charges is null || (t.Charges.Count <= ReportEntryTypes.MaxCharges && t.Charges.All(c => c is not null
+            && c.DpsOffenseCode is not { Length: > 200 } && c.StatuteCode is not { Length: > 200 } && c.StatuteCitation is not { Length: > 200 }
+            && c.Name is not { Length: > 200 }
+            // A statute code alone ("PC") is a whole code of law, not a charge.
+            && !(string.IsNullOrWhiteSpace(c.DpsOffenseCode) && string.IsNullOrWhiteSpace(c.Name)))));
+
+    private static bool ValidLetterText(string? text) => text is null || text.Length <= AgencyConfigurationDocument.MaxRawLetterTextLength;
 
     private static bool ValidPicklist(ExportedPicklist p) =>
         !string.IsNullOrWhiteSpace(p.Type) && p.Type.Length <= 100

@@ -351,12 +351,13 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             }
         }
 
-        // A refusal that showed the caller records (the name duplicate check's matches) names them, as a search would.
+        // A refusal that showed the caller records (the name duplicate check's matches) names every one, as a list does: the questions of a
+        // whole report (roadmap 4.13, E21) are those of 50 new people and a place at once, more than a page of a search.
         var shown = 0;
         if (exception is IAuditSubjects disclosed)
         {
             var before = subjects.Count;
-            Name(disclosed.GetAuditSubjects(), before + ListPaging.MaxPageSize);
+            Name(disclosed.GetAuditSubjects(), before + MaxListSubjects);
             shown = subjects.Count - before;
         }
 

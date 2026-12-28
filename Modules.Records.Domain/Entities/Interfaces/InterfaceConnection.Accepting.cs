@@ -1,37 +1,35 @@
-using Modules.Records.Domain.Common.Exceptions;
-using Modules.Records.Domain.DomainEvents;
-
 namespace Modules.Records.Domain.Entities.Interfaces;
 
-// Accepting what comes in without a person (roadmap 1G.0, D17; the owner's ruling of 26 December 2026 in Documents/rulings/1G.0.md).
+// What the releases before and after this one read of a connection's acceptance (roadmap 1G.0 PR 22, A26 and A27;
+// Documents/specs/1G.0-automatic-acceptance.md, "From image to image"). The rules themselves are in InterfaceConnection.Acceptance.cs.
 public sealed partial class InterfaceConnection
 {
+    public const int AcceptanceStopReasonMaxLength = 32;
+
     /// <summary>
-    /// "Accept incoming data automatically" (D17): the engine answers this connection's suggestions itself, where it can do so cleanly, and leaves
-    /// the rest in the review queue. Off unless a holder of <c>interface.activate</c> turns it on.
+    /// The checkbox of PR 5d, kept as a stored column for the release before this one, which accepts by it alone: true only while the rules
+    /// of both kinds it stood for are on and acceptance is not stopped, so that release never accepts more than this one would. Nothing of
+    /// this release reads it but the start-up step that finds what the older release wrote (<see cref="TakeOlderReleasesOff"/>,
+    /// <see cref="RefuseOlderReleasesTick"/>). It leaves the model with PR 26.
     /// </summary>
     public bool AcceptsAutomatically { get; private set; }
 
     /// <summary>
-    /// Turns it on or off. It says how much a person looks at before our records change, so turning it on is an edit as a rename is (D35): where the
-    /// agency requires a second person to put a change live (<paramref name="secondPersonRequired"/>), it is refused on a live connection, which is
-    /// paused first and put live by somebody else. Turning it off is always possible at once. A choice that does not change records nothing.
+    /// When the connection's acceptance was stopped (A16), null while it is not. Nothing of this release sets it: PR 23 does. It is here, and
+    /// honoured, so that this release accepts nothing for a connection a later one stopped (A27).
     /// </summary>
-    public void AcceptAutomatically(bool on, bool secondPersonRequired, Guid byUserId, DateTime atUtc)
-    {
-        EnsureNotRetired();
-        if (on == AcceptsAutomatically)
-            return;
-        if (on && secondPersonRequired && Status == InterfaceConnectionStatus.Live)
-            throw new DomainException("interface.second-person",
-                "Your agency requires a second person to put a change live. Pause this connection, turn this on, then have someone else turn the connection on again.");
+    public DateTime? AcceptanceStoppedUtc { get; private set; }
 
-        AcceptsAutomatically = on;
-        if (on)
-            LastEditedByUserId = byUserId;
-        AddDomainEvent(new InterfaceConnectionChangedDomainEvent(
-            Id, AgencyId, Name, on ? "set to accept incoming data automatically" : "set to leave incoming data to a person"));
-        Record(InterfaceConnectionChangeKinds.AutomaticAcceptance,
-            on ? "Set to accept incoming data automatically." : "Set to leave incoming data to a person.", byUserId, atUtc);
-    }
+    /// <summary>Why it was stopped, by a name of the later release's; text this release shows nobody.</summary>
+    public string? AcceptanceStopReason { get; private set; }
+
+    /// <summary>True while acceptance is stopped: either column says so, whichever a later release filled.</summary>
+    public bool AcceptanceIsStopped => AcceptanceStoppedUtc is not null || AcceptanceStopReason is not null;
+
+    /// <summary>What <see cref="AcceptsAutomatically"/> must say for <paramref name="rules"/>, all of the connection's.</summary>
+    private bool BothOfTheCheckboxOn(IReadOnlyCollection<InterfaceConnectionAcceptance> rules) =>
+        !AcceptanceIsStopped
+        && InterfaceAcceptanceKinds.OfTheCheckbox.All(kind => rules.Any(r => r.ConnectionId == Id && r.Kind == kind && r.IsOn));
+
+    private void KeepTheCheckboxTrue(IReadOnlyCollection<InterfaceConnectionAcceptance> rules) => AcceptsAutomatically = BothOfTheCheckboxOn(rules);
 }

@@ -202,6 +202,31 @@ public static class SettingsCatalog
         ResolveWith = (stored, _) => stored ?? defaultValue,
     };
 
+    /// <summary>What every home page setting says of itself: it arranges the page and decides nothing about access.</summary>
+    private const string HomeNote =
+        "It only arranges the page: a card is shown to somebody who may open its queue and never to anybody else, and work a person may do " +
+        "that their page leaves out is one press away at the foot of the page.";
+
+    /// <summary>
+    /// Whether the home page shows one kind of work (Documents/specs/web-home.md, "The page by the person's job"): by the person's
+    /// roles, always, or never. An agency sets it for everyone or for a role, and a person may choose their own.
+    /// </summary>
+    private static SettingDefinition HomeWorkSetting(string key, string title, string what) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Display,
+        Title = title,
+        Description = $"Whether the home page shows {what}. Automatic goes by the person's roles: a standard role's page shows the work of " +
+                      "that job, and a role the agency made shows the work it may act on. " + HomeNote,
+        Kind = SettingKind.Choice,
+        Purpose = SettingPurpose.Experience,
+        Layers = SettingLayers.Agency | SettingLayers.Role | SettingLayers.User,
+        AllowedValues = Choices((HomeWork.Automatic, "Automatic"), (HomeWork.Shown, "Shown"), (HomeWork.Hidden, "Not shown")),
+        DefaultFor = _ => HomeWork.Default,
+        ToCanonical = Trim,
+        Check = ChoiceCheck(key, HomeWork.All),
+    };
+
     /// <summary>
     /// The permissions that each open one of the menu's record lists (<c>web/src/layout/navigation.tsx</c>). Not <c>case.read</c>,
     /// which opens none alone: the list of cases asks for <c>incident.read</c> too.
@@ -684,6 +709,27 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.All),
         },
+        // Records' own check after approval (post-MVP item 14, Documents/specs/records-review.md).
+        new()
+        {
+            Key = ConfigurationKeys.RecordsReviewFrom,
+            Area = SettingAreas.Incidents,
+            Title = "Records checks approved reports",
+            Description = "Off, or the day Records starts checking incident reports after a supervisor approves them, written " +
+                          "yyyy-MM-dd (type On to start today). Reports approved from that day are listed for Records, who mark " +
+                          "each as checked or send it back to the officer with a note; the report stays approved, and state " +
+                          "reporting, public copies, filing, closing and archiving never wait for the check. Reports approved " +
+                          "before that day are never listed, so the day is today or later. It lists nothing unless incident " +
+                          "reports need approval (\"Reports that need approval\"), since nothing is approved without it. Who may " +
+                          "check is the incident.records-check permission, set per role on the Roles page.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => ConfigurationKeys.DefaultRecordsReviewFrom,
+            ToCanonical = Incidents.RecordsChecks.RecordsReviewSetting.Canonical,
+            Check = Incidents.RecordsChecks.RecordsReviewSetting.Check,
+            ResolveWith = (stored, _state) => Incidents.RecordsChecks.RecordsReviewSetting.Resolve(stored),
+            // The day this agency began: another agency's file never switches the check on here, or moves its day.
+            IdentifiesAgency = true,
+        },
         // Supplements from the incident screen (post-MVP item 3, Documents/specs/supplements-from-the-incident.md).
         new()
         {
@@ -747,6 +793,46 @@ public static class SettingsCatalog
         },
 
         // ---- Arrests (post-MVP item 5, Documents/specs/arrest-to-court.md) ----
+        // The probable cause affidavit's closing words (post-MVP item 12, PR 2, Documents/specs/narrative-kinds.md).
+        new()
+        {
+            Key = ConfigurationKeys.AffidavitForm,
+            Area = SettingAreas.Arrests,
+            Title = "How a probable cause affidavit ends",
+            Description = "Oath: the affidavit prints a line for the person who gives the oath (\"Sworn to and subscribed before me\"). " +
+                          "Declaration: it prints the officer's declaration under penalty of perjury instead, with no oath line, and the " +
+                          "officer may still choose the oath for one document. Ask your magistrates and your prosecutor before choosing the " +
+                          "declaration: no Texas ruling was found on an unsworn declaration as an officer's probable cause affidavit, and the justice courts' training center says " +
+                          "the affidavit must be sworn. The wording is the one for an employee of a state agency, a city or a county.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AffidavitForms.Oath, "Oath: sworn before somebody who may give one"),
+                                    (AffidavitForms.Declaration, "Declaration under penalty of perjury")),
+            // Where the state has no declaration there is nothing to choose: every affidavit ends with the oath.
+            DefaultFor = s => s.Affidavit.HasDeclarationForm ? AffidavitForms.Oath : null,
+            AppliesIn = s => s.Affidavit.HasDeclarationForm,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.AffidavitForm, AffidavitForms.All),
+            LegalBasisFor = s => s.Affidavit.DeclarationLaw is { } law
+                ? $"An unsworn declaration under penalty of perjury may be used in place of an affidavit ({law}), except for an oath that must be taken before a specified official other than a notary."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AffidavitAddedLine,
+            Area = SettingAreas.Arrests,
+            Title = "A line your agency adds to its probable cause affidavits",
+            Description = "Printed after the statement and above the officer's signature, so the officer swears to it with the rest. It adds " +
+                          "to the wording and takes nothing out. A print made before a change must be made again before it can be marked as sworn. " +
+                          $"Have your agency's attorney read the wording. At most {ConfigurationKeys.MaxAffidavitAddedLineLength} characters.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxAffidavitAddedLineLength,
+            UnsetMeans = "Nothing is added",
+            DefaultFor = _ => null,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxAffidavitAddedLineLength ? null
+                : $"AffidavitAddedLine is the agency's own line on a probable cause affidavit, from 1 to {ConfigurationKeys.MaxAffidavitAddedLineLength} characters. Reset the setting to add nothing.",
+            FixedWordsFor = s => [.. s.Affidavit.Wording.Select(w => new SettingWords(w.Where, w.Text, w.Law))],
+        },
         new()
         {
             Key = ConfigurationKeys.ArrestReportDays,
@@ -2131,6 +2217,72 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = v => v.Trim().Length <= 500 ? null : "ReleaseRedactionNotice is at most 500 characters.",
         },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseOfficerTitle,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Title under the signature of a letter to a requester",
+            Description = "Printed under the name of whoever signs a letter about a records request, so it must be true of each of them. At most 100 characters.",
+            Kind = SettingKind.Text,
+            MaxLength = 100,
+            // Texas: the officer for public information is the agency's chief administrative officer (Gov't Code 552.201), who answers
+            // for others' acts through an agent; a clerk who signs does so for them.
+            DefaultFor = s => s.HasPublicInformationAct ? "For the Officer for Public Information" : "Records custodian",
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= 100 ? null : "ReleaseOfficerTitle is at most 100 characters.",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseLetterAddressLine,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Agency address on a letter to a requester",
+            Description = "One line under the agency's heading on a letter about a records request: the address, and a telephone number or " +
+                          "e-mail address the requester can answer to. At most 200 characters; blank prints only the heading.",
+            Kind = SettingKind.Text,
+            MaxLength = 200,
+            DefaultFor = _ => "",
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= 200 ? null : "ReleaseLetterAddressLine is at most 200 characters.",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseFeeRates,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Charges for copies of public information",
+            Description = "What the agency charges for copies made for a records request. Where the state sets the amounts, each may be " +
+                          "lower, or higher by no more than the state allows a local body. An agency that charges nothing saves zeros. " +
+                          "Until they are saved, no estimate can be made.",
+            Kind = SettingKind.Structured,
+            UnsetMeans = "Not confirmed: no cost estimate is made",
+            DefaultFor = _ => null,
+            ToCanonical = v => ReleaseFeeRates.TryParse(v)?.ToString() ?? v.Trim(),
+            Check = v => ReleaseFeeRates.TryParse(v) is null
+                ? $"ReleaseFeeRates must give every rate once as Code=cents, separated by commas, each a whole number from 0: {string.Join(", ", ReleaseFees.Rated.Select(r => r.Code))}."
+                : null,
+            CheckForAgency = (v, ctx) =>
+                ReleaseFeeRates.TryParse(v)?.Over(ctx.State.ReleaseFeeRules) is { Count: > 0 } over ? $"ReleaseFeeRates: {over[0]}" : null,
+            LegalBasisFor = s => s.ReleaseFeeRules is { } rules
+                ? $"The Attorney General sets the amounts ({rules.RatesCitation}); a local body may charge up to {rules.LocalCeilingPercent} percent more ({rules.LocalCeilingCitation})."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseLargeStaff,
+            Area = SettingAreas.RecordsRelease,
+            Title = "More than 15 full-time employees",
+            Description = "Whether the governmental body has more than 15 full-time employees. It sets the estimate above which a deposit " +
+                          "may be asked for on a records request. Unset: asked the first time a deposit is.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NibrsSettings.Yes, "Yes"), (NibrsSettings.No, "No")),
+            UnsetMeans = "Not answered",
+            DefaultFor = _ => null,
+            ToCanonical = v => NibrsSettings.Canonical(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.ReleaseLargeStaff, NibrsSettings.YesNo),
+            AppliesIn = s => s.ReleaseFeeRules is not null,
+            LegalBasisFor = s => s.ReleaseFeeRules is { } rules
+                ? $"A deposit may be required when the estimate exceeds {ReleaseFees.Money(rules.DepositOverCents)}, or {ReleaseFees.Money(rules.SmallBodyDepositOverCents)} for a body with fewer than 16 full-time employees ({rules.DepositCitation}(2))."
+                : null,
+        },
 
         // ---- Court orders (roadmap 1.20 and 3.3) ----
         new()
@@ -2330,37 +2482,24 @@ public static class SettingsCatalog
         InterfaceWholeNumber(ConfigurationKeys.InterfaceQueueFlagMinutes, "Minutes before the review queue's oldest item is flagged",
             "How many minutes an item may wait in the inbound review queue before the queue flags it.",
             ConfigurationKeys.MinInterfaceQueueFlagMinutes, ConfigurationKeys.MaxInterfaceQueueFlagMinutes, ConfigurationKeys.DefaultInterfaceQueueFlagMinutes),
-        new()
-        {
-            Key = ConfigurationKeys.InterfaceCallDrafts,
-            Area = SettingAreas.Interfaces,
-            Title = "Start a draft report when dispatch says one is needed",
-            Description = "On: a call dispatch marks \"report needed\" starts a draft report for the first officer on the call, who finishes it " +
-                          "and submits it for approval as any report. A call with no matched officer, or that may have a report already, " +
-                          "waits in the review queue for a person. Off: every such call waits there, unless its connection is set to accept incoming data " +
-                          "automatically. Calls already waiting when this is " +
-                          "turned on stay in the queue until dispatch sends something new about them. Before turning it on, check how the connection's matching answers dispatch's " +
-                          "report-needed and officer codes: one wrong answer starts drafts nobody needs.",
-            Kind = SettingKind.Choice,
-            AllowedValues = Choices(
-                (AttachmentSettingValues.On, "On: a draft is started for the officer"),
-                (AttachmentSettingValues.Off, "Off: the call waits in the review queue")),
-            DefaultFor = _ => ConfigurationKeys.DefaultInterfaceCallDrafts,
-            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
-            Check = ChoiceCheck(ConfigurationKeys.InterfaceCallDrafts, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
-            Permission = Abstractions.Permissions.InterfaceConfigure,
-        },
         InterfaceWholeNumber(ConfigurationKeys.InterfaceCallDraftDays, "Days after a call that a draft report is still started",
-            "When draft reports are started from calls: how many days after dispatch received a call one is still started. An older call waits " +
-            "in the review queue, so sending or uploading old calls starts no reports.",
+            "On a connection set to start draft reports from its calls (its page, Incoming data): how many days after dispatch received a call " +
+            "one is still started. An older call waits in the review queue, so sending or uploading old calls starts no reports.",
             ConfigurationKeys.MinInterfaceCallDraftDays, ConfigurationKeys.MaxInterfaceCallDraftDays, ConfigurationKeys.DefaultInterfaceCallDraftDays),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceAcceptLockWaitMinutes, "Minutes to wait for a report that is being edited",
+            "On a connection set to put dispatch's corrections into reports: when somebody is editing the report, the correction is tried again " +
+            "each minute for this long, then left in the review queue for a person. 0: it is left there at the first look. A longer wait changes " +
+            "nothing a shorter one would not: nobody's lock is ever taken or broken.",
+            ConfigurationKeys.MinInterfaceAcceptLockWaitMinutes, ConfigurationKeys.MaxInterfaceAcceptLockWaitMinutes,
+            ConfigurationKeys.DefaultInterfaceAcceptLockWaitMinutes),
         new()
         {
             Key = ConfigurationKeys.InterfaceSecondPersonActivates,
             Area = SettingAreas.Interfaces,
             Title = "A second person must put a change live",
             Description = "On: the person who last changed a connection cannot put it live; someone else who may turn connections on " +
-                          "must. Off: one person may do both.",
+                          "must. A change that has a connection accept more incoming data automatically also waits until someone else " +
+                          "confirms it. Off: one person may do both.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AttachmentSettingValues.On, "On: a second person puts it live"), (AttachmentSettingValues.Off, "Off: one person may do both")),
             DefaultFor = _ => ConfigurationKeys.DefaultInterfaceSecondPersonActivates,
@@ -2961,6 +3100,50 @@ public static class SettingsCatalog
             DefaultFor = _ => StartingScreens.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.StartingScreen, StartingScreens.All),
+        },
+        // ---- The home page (Documents/specs/web-home.md): what it shows of the work a person may do. Permission says what a
+        // person may do; these say what their job is. None opens a queue to anybody: each card is read with its own permission. ----
+        HomeWorkSetting(ConfigurationKeys.HomeReviewWork, "Home page: review queues",
+            "the reports, supplements, arrest reports, field contacts and requests to reopen that wait for a reviewer"),
+        HomeWorkSetting(ConfigurationKeys.HomeCaseQueues, "Home page: case queues",
+            "the cases to screen, to assign and to approve, and those to watch"),
+        HomeWorkSetting(ConfigurationKeys.HomeRecordsWork, "Home page: records queues",
+            "the records unit's work: reports to check, incoming data, records requests, state reports to fix, possible duplicate names and cases ready to file"),
+        new()
+        {
+            Key = ConfigurationKeys.HomeNewButtons,
+            Area = SettingAreas.Display,
+            Title = "Home page: New buttons",
+            Description = "Where the home page has the buttons that start an incident report, arrest, citation or field contact: first on the page, " +
+                          "under what is waiting, or not at all (the menu and each list still start one). Automatic goes by the person's roles: " +
+                          "first for an officer, lower for a patrol supervisor. " + HomeNote,
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.Agency | SettingLayers.Role | SettingLayers.User,
+            AllowedValues = Choices(
+                (HomeNewButtonPlaces.Automatic, "Automatic"), (HomeNewButtonPlaces.First, "First on the page"),
+                (HomeNewButtonPlaces.Lower, "Under what is waiting"), (HomeNewButtonPlaces.Hidden, "Not shown")),
+            DefaultFor = _ => HomeNewButtonPlaces.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.HomeNewButtons, HomeNewButtonPlaces.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.HomeNumbers,
+            Area = SettingAreas.Display,
+            Title = "Home page: the agency's numbers",
+            Description = "How much of the agency's numbers the foot of the home page shows to somebody who may run reports: the counts with " +
+                          "the trend and the most reported offenses, three counts on one row, or nothing (the Analytics page has them all). " +
+                          "Automatic goes by the person's roles: in full for command staff and analysts, three counts for a supervisor. " + HomeNote,
+            Kind = SettingKind.Choice,
+            Purpose = SettingPurpose.Experience,
+            Layers = SettingLayers.Agency | SettingLayers.Role | SettingLayers.User,
+            AllowedValues = Choices(
+                (HomeNumberSizes.Automatic, "Automatic"), (HomeNumberSizes.Full, "In full"),
+                (HomeNumberSizes.Brief, "Three counts"), (HomeNumberSizes.Hidden, "Not shown")),
+            DefaultFor = _ => HomeNumberSizes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.HomeNumbers, HomeNumberSizes.All),
         },
         new()
         {

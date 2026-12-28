@@ -19,6 +19,19 @@ public sealed class IncidentAmendment
     /// <summary>When the first change was saved in it; null if nothing was changed.</summary>
     public DateTime? FirstChangedAtUtc { get; private set; }
 
+    /// <summary>
+    /// When the latest change was saved in it (post-MVP item 14): what brings the report back to Records' check. Null if
+    /// nothing was changed, and on an amendment from before this was kept, which is read by <see cref="LatestChangeUtc"/>.
+    /// </summary>
+    public DateTime? LastChangedAtUtc { get; private set; }
+
+    /// <summary>
+    /// The time of its latest change, or null if nothing was changed in it. An amendment from before
+    /// <see cref="LastChangedAtUtc"/> was kept gives its end, or its first change while its end is not recorded
+    /// (<see cref="EndedAtUtc"/> stays null when a lock lapses and nobody takes the report again).
+    /// </summary>
+    public DateTime? LatestChangeUtc => LastChangedAtUtc ?? (FirstChangedAtUtc is null ? null : EndedAtUtc ?? FirstChangedAtUtc);
+
     /// <summary>Why the approved report is being changed. Shown on the report and in the audit trail.</summary>
     public string Reason { get; private set; } = string.Empty;
 
@@ -37,9 +50,10 @@ public sealed class IncidentAmendment
 
     internal void End(DateTime nowUtc) => EndedAtUtc ??= nowUtc;
 
-    /// <summary>Records the first change saved in the amendment; true when this is it.</summary>
+    /// <summary>Records a change saved in the amendment, its first and its latest; true when it is the first.</summary>
     internal bool NoteChange(DateTime nowUtc)
     {
+        LastChangedAtUtc = nowUtc;
         if (FirstChangedAtUtc is not null)
             return false;
         FirstChangedAtUtc = nowUtc;

@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { IncomingCount } from './IncomingCount';
 import { InterfaceAlertCount } from './InterfaceAlert';
-import { navigation, type NavEntry } from './navigation';
+import { placesOfJob, placesOfRole, placesOfWriting } from './dailyWork';
+import { addressOf, navigation, type NavEntry } from './navigation';
 
 const host = resolve(import.meta.dirname, '../../../Modules.Records.UI');
 
@@ -19,23 +20,46 @@ function countOf(count: ReactNode) {
   throw new Error('NavMenu.razor does not know this count');
 }
 
+/** The host's address for an entry's: a screen of this app is under /app there. */
+const hostAddress = (entry: NavEntry) => (entry.to === undefined ? entry.href : `/app${entry.to}`);
+
+/** The places by the host's addresses. One that no entry has would never show: a typing mistake, or an entry that moved. */
+const hostPlaces = (places: Readonly<Record<string, readonly string[]>>) =>
+  Object.fromEntries(
+    Object.entries(places).map(([key, addresses]) => [
+      key,
+      addresses.map((address) => {
+        const entry = navigation.flatMap((s) => s.entries).find((e) => addressOf(e) === address);
+        if (!entry) throw new Error(`layout/dailyWork.ts names ${address}, which no entry of the menu has`);
+        return hostAddress(entry);
+      }),
+    ]),
+  );
+
 const hostEntry = (entry: NavEntry) => ({
   label: entry.label,
-  address: entry.to === undefined ? entry.href : `/app${entry.to}`,
+  address: hostAddress(entry),
   anyOf: entry.anyOf,
   andAnyOf: entry.andAnyOf,
   everyone: entry.everyone,
   demoOnly: entry.demoOnly,
+  whenOn: entry.whenOn,
   count: countOf(entry.count),
   icon: renderToStaticMarkup(entry.icon),
 });
 
 it("writes the host's menu from this one", async () => {
-  const menu = navigation.map((section) => ({
+  const sections = navigation.map((section) => ({
     title: section.title,
     group: section.group,
     entries: section.entries.map(hostEntry),
   }));
+  const menu = {
+    sections,
+    placesOfRole: hostPlaces(placesOfRole),
+    placesOfJob: hostPlaces(placesOfJob),
+    placesOfWriting: hostPlaces(placesOfWriting),
+  };
   await expect(`${JSON.stringify(menu, null, 2)}\n`).toMatchFileSnapshot(resolve(host, 'Shared/menu.json'));
 });
 

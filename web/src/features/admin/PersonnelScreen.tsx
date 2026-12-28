@@ -73,12 +73,12 @@ export function PersonnelScreen({ includeInactive }: { includeInactive: boolean 
         meta={
           data
             ? `${count(people.length, 'person', 'people')}; ${count(withoutUnit, 'active person has', 'active people have')} no primary unit today`
-            : "Each person's primary unit today, in the agency's time zone"
+            : "Each person's primary unit today"
         }
       />
       <p className={styles.note}>
-        People with no primary unit today come first: once access follows units, their permissions at unit or division
-        scope reach no unit's records. Open a person to assign them to a unit, or to end or cancel an assignment.
+        People with no primary unit come first: once access follows units, their unit and division permissions reach
+        no unit's records.
       </p>
       {!canManage ? (
         <p className={styles.note}>Your role cannot manage the agency's personnel.</p>

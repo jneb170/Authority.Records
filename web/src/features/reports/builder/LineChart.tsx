@@ -34,6 +34,11 @@ export interface LineChartProps {
   name?: string;
   /** The same figures a period earlier, point for point, drawn behind the series for comparison. */
   earlier?: EarlierSeries;
+  /**
+   * A chart still being read, holding its place with stand-in points: its caption shows, its plot is laid out unseen, and
+   * a screen reader is told nothing of it (the page says it is counting).
+   */
+  pending?: boolean;
 }
 
 export interface EarlierSeries {
@@ -63,7 +68,8 @@ function segmentsOf(values: (number | null)[], x: (i: number) => number, y: (v: 
   return segments;
 }
 
-export function LineChart({ title, subtitle, points, max, small, formatValue, name, earlier }: LineChartProps) {
+export function LineChart(props: LineChartProps) {
+  const { title, subtitle, points, max, small, formatValue, name, earlier, pending } = props;
   const [active, setActive] = useState<number | null>(null);
   const before = earlier?.points.slice(0, points.length) ?? [];
   const top = Math.max(max ?? 0, ...points.map((p) => p.value ?? 0), ...before.map((p) => p.value ?? 0));
@@ -85,7 +91,12 @@ export function LineChart({ title, subtitle, points, max, small, formatValue, na
   const controls = points.length <= maxControls;
 
   return (
-    <figure className={small ? `${styles.lineChart} ${styles.lineChartSmall}` : styles.lineChart}>
+    <figure
+      className={[styles.lineChart, small && styles.lineChartSmall, pending && styles.lineChartPending]
+        .filter(Boolean)
+        .join(' ')}
+      aria-hidden={pending}
+    >
       <figcaption className={styles.lineCaption}>
         <span className={small ? styles.lineTitleSmall : styles.lineTitle}>{title}</span>
         {subtitle && <span className={styles.lineSubtitle}>{subtitle}</span>}

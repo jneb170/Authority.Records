@@ -36,8 +36,8 @@ public sealed class RefreshReportVehicleHandler : IRequestHandler<RefreshReportV
     public async Task Handle(RefreshReportVehicleCommand request, CancellationToken cancellationToken)
     {
         VehicleReportRules.EnsureCanReadVehicles(_currentUser);
-        var involvement = await _dbContext.VehicleInvolvements
-            .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
+        var involvement = await InvolvementRules.OpenAsync(_dbContext, await _dbContext.VehicleInvolvements
+                .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken), cancellationToken)
             ?? throw new InvalidOperationException("The vehicle is not on this report.");
 
         await VehicleReportRules.EnsureReportMayChangeAsync(

@@ -33,11 +33,13 @@ public sealed class DraftAdditionsCoverageTests : SuggestionHarness
     {
         [typeof(IncidentAmendment)] = "opened only on an approved report, which has a review, and that is asked about",
         [typeof(IncidentReopenRequest)] = "asked for only on a closed report, which is not a draft",
+        [typeof(IncidentRecordsCheck)] = "Records' check of an approved report (post-MVP item 14), which is not a draft",
         [typeof(CaseActivity)] = "part of the case, which is asked about",
         [typeof(CaseTask)] = "part of the case, which is asked about",
         [typeof(CaseSolvabilityAssessment)] = "part of the case, which is asked about",
         [typeof(CaseFiling)] = "part of the case, which is asked about",
         [typeof(CaseFilingExport)] = "part of the case, which is asked about",
+        [typeof(ArrestAffidavitFile)] = "the kept print of an affidavit of an arrest that has the report as its incident (post-MVP item 12, PR 2), and the arrest is asked about",
         [typeof(MugshotLink)] = "owned by a name or an arrest only (MugshotOwnerTypes has no incident)",
         [typeof(InterfaceSuggestion)] = "a system's proposal about the report; an accepted one changed the report as its reviewer, a contributor",
         [typeof(InterfaceRecordSource)] = "where the draft came from, written with it; a later accept's change makes its reviewer a contributor",

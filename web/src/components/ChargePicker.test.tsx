@@ -1,6 +1,6 @@
-// The charge picker's options as the catalogue search returns them (Brief Q, write-flow audit item 6): the server lists
-// the charges that cite a statute first, and the picker says "no statute" on a generic one, whose statute, if any, is
-// the DPS marker of a generic Class C code.
+// The charge picker's options as the catalogue search returns them (Brief Q, write-flow audit item 6), in the server's
+// order: the picker says "no statute" on a generic charge, whose statute, if any, is the DPS marker of a generic Class C
+// code.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -114,5 +114,100 @@ describe('ChargePicker', () => {
     expect((await axe(container)).violations).toEqual([]);
     await userEvent.click(screen.getByRole('option', { name: /^Burglary.*no statute/ }));
     expect(chosen).toHaveBeenCalledWith(expect.objectContaining({ id: 'generic' }));
+  });
+});
+
+// Post-MVP item 11: the server finds by shorthand and by value; the picker shows what the answer says.
+const theft = (id: string, literal: string, readable: string, over: Partial<Charge> = {}) =>
+  charge({
+    id,
+    offenseName: literal,
+    readableName: readable,
+    levelLabel: 'Class B misdemeanor',
+    statuteCode: 'PC',
+    statuteCitation: '31.03(e)(2)(A)',
+    statuteLabel: 'PC 31.03(e)(2)(A)',
+    dpsOffenseCode: '23990192',
+    gradedByValue: true,
+    ...over,
+  });
+
+async function type(term: string, rows: Charge[]) {
+  mock.search.mockResolvedValue(rows);
+  const chosen = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChargePicker id="charge" effectiveOn="2026-11-20" onChoose={chosen} />
+    </QueryClientProvider>,
+  );
+  const box = screen.getByRole('combobox', { name: 'Add an offense' });
+  await userEvent.type(box, term);
+  // The list says "Searching…" until the answer comes: wait for the answer's first option.
+  await screen.findAllByRole('option', { name: /theft|burglary/i });
+  return { box, options: screen.getAllByRole('option'), chosen };
+}
+
+describe('ChargePicker, finding faster', () => {
+  it('shows a readable name above the state’s literal, which is what the record will say', async () => {
+    const { options, chosen } = await type('theft', [
+      theft('a', 'THEFT PROP >=$100<$750', 'Theft, $100 to under $750'),
+    ]);
+    expect(options[0]).toHaveAccessibleName(
+      /^Theft, \$100 to under \$750.*THEFT PROP >=\$100<\$750 · Class B misdemeanor/,
+    );
+    expect(options[0]).toHaveTextContent(
+      'THEFT PROP >=$100<$750 · Class B misdemeanor · PC 31.03(e)(2)(A) · DPS 23990192',
+    );
+    await userEvent.click(screen.getByRole('option', { name: /^Theft, \$100 to under/ }));
+    expect(chosen).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', offenseName: 'THEFT PROP >=$100<$750' }));
+  });
+
+  it('marks the charge a typed value suggests, as graded by value alone', async () => {
+    const { box, options } = await type('theft 450', [
+      theft('a', 'THEFT PROP >=$100<$750', 'Theft, $100 to under $750', { suggestedForValue: 450 }),
+      theft('b', 'THEFT PROP <$100', 'Theft, under $100'),
+    ]);
+    expect(options[0]).toHaveTextContent('For a value of $450, by value alone');
+    expect(options[0]).toHaveAccessibleName(/For a value of \$450, by value alone/);
+    expect(options[1]).not.toHaveTextContent('For a value of');
+    // A value is typed: nothing asks for one.
+    expect(box).not.toHaveAccessibleDescription(/Add the value/);
+  });
+
+  it('says what a value does when charges graded by value are listed without one', async () => {
+    const { box } = await type('theft', [
+      theft('a', 'THEFT PROP >=$100<$750', 'Theft, $100 to under $750'),
+      theft('b', 'THEFT PROP <$100', 'Theft, under $100', { levelLabel: 'Class C misdemeanor' }),
+    ]);
+    expect(box).toHaveAccessibleDescription(/Add the value to see its grade, for example: theft 450\./);
+  });
+
+  it('says so where no charge offered is for the value typed, and keeps the others listed', async () => {
+    const { box, options } = await type('theft 450', [
+      theft('b', 'THEFT PROP <$100', 'Theft, under $100', { notForValue: 450 }),
+    ]);
+    expect(options[0]).toHaveTextContent('Not for a value of $450');
+    expect(options[0]).toHaveAccessibleName(/Not for a value of \$450/);
+    expect(box).not.toHaveAccessibleDescription(/Add the value/);
+  });
+
+  it('asks for no value where one grade alone is offered, as on a citation', async () => {
+    // Two charges of it: the agency's own row and the state list's general one.
+    const { box } = await type('theft', [
+      theft('b', 'THEFT PROP <$100', 'Theft, under $100', { levelLabel: 'Class C misdemeanor' }),
+      theft('c', 'THEFT CLASS C', '', { levelLabel: 'Class C misdemeanor' }),
+    ]);
+    expect(box).not.toHaveAccessibleDescription(/Add the value/);
+  });
+
+  it('asks for no value where no charge listed is graded by one', async () => {
+    const { box } = await type('burglary', answer);
+    expect(box).toHaveAccessibleDescription(/Charges in effect on/);
+    expect(box).not.toHaveAccessibleDescription(/Add the value/);
+  });
+
+  it('writes a value with its cents only where there are some', async () => {
+    const { formatChargeValue } = await import('./ChargePicker');
+    expect([450, 1200, 1200.5, 99.99].map(formatChargeValue)).toEqual(['$450', '$1,200', '$1,200.50', '$99.99']);
   });
 });

@@ -62,8 +62,8 @@ public class LoginModel : PageModel
         "This temporary password has expired. Ask your administrator to reset your password.";
 
     /// <summary>
-    /// Shown when a form came without the notice's tick, or from a page that showed another notice or none (one left open since
-    /// before the notice changed). The page comes back with the present notice, and selecting the button again signs in.
+    /// Shown when a sign-in with a password came without the notice's tick, or from a page that showed another notice or none (one
+    /// left open since before the notice changed). The page comes back with the present notice, and selecting the button again signs in.
     /// </summary>
     public const string NoticeNotTickedMessage = "Tick the box to acknowledge the notice, then sign in.";
 
@@ -108,7 +108,7 @@ public class LoginModel : PageModel
     /// <summary>The role chosen in the form shown: the one a refused form sent, else the default.</summary>
     public DemoVisitorRole ChosenDemoRole => DemoVisitorRoles.Find(DemoRole) ?? DemoVisitorRoles.Default;
 
-    /// <summary>The notice shown before every field and every sign-in button (roadmap 1.5 PR 4, D10; CJIS AC-8).</summary>
+    /// <summary>The notice shown before the sign-in card's fields and its button (roadmap 1.5 PR 4, D10; CJIS AC-8).</summary>
     public LogonNotice Notice { get; private set; } = default!;
 
     /// <summary>
@@ -132,7 +132,7 @@ public class LoginModel : PageModel
     /// </summary>
     public bool SignInRefused { get; private set; }
 
-    /// <summary>Whether the form came without the notice, so its message belongs above the notice, which is to be read first.</summary>
+    /// <summary>Whether a sign-in with a password came without the notice, which is then to be read before a field takes the focus.</summary>
     public bool NoticeRefused { get; private set; }
 
     public override void OnPageHandlerExecuting(Microsoft.AspNetCore.Mvc.Filters.PageHandlerExecutingContext context)
@@ -169,7 +169,7 @@ public class LoginModel : PageModel
 
         // The notice first: nothing typed is checked for a form that did not acknowledge it.
         if (!Notice.IsAcknowledgedBy(NoticeVersion, NoticeAcknowledged))
-            return await NoticeNotAcknowledgedAsync("SignInPage", Input?.Email);
+            return await NoticeNotAcknowledgedAsync(Input?.Email);
 
         if (!ModelState.IsValid)
         {
@@ -224,9 +224,9 @@ public class LoginModel : PageModel
     /// Refuses a form that did not acknowledge the notice, recorded as a refused attempt, and shows the page again with the
     /// notice (roadmap 1.5 PR 4). What was typed is kept only as the recorder keeps it.
     /// </summary>
-    private async Task<IActionResult> NoticeNotAcknowledgedAsync(string step, string? attemptedName)
+    private async Task<IActionResult> NoticeNotAcknowledgedAsync(string? attemptedName)
     {
-        await _signInAudit.RecordAnonymousAsync(AuthenticationActions.NoticeNotAcknowledged, step,
+        await _signInAudit.RecordAnonymousAsync(AuthenticationActions.NoticeNotAcknowledged, "SignInPage",
             "Sign-in refused: the notice shown before signing in was not acknowledged.", attemptedName);
         NoticeRefused = true;
         SignInRefused = false;
@@ -234,38 +234,30 @@ public class LoginModel : PageModel
         return Page();
     }
 
+    /// <summary>
+    /// The demo's button. It asks for no acknowledgement of the notice, and the session's row names none: a visitor is not shown it
+    /// (Documents/rulings/1.5.md, 28 December). A form from before that still sends one, which is not read.
+    /// </summary>
     public async Task<IActionResult> OnPostDemoAsync(string? returnUrl = null)
     {
         ReturnUrl = returnUrl;
         DemoRefused = true; // The page is shown again only when the button is refused; otherwise the visitor is redirected.
 
-        // The button has no limit but the visitor accounts' own (D17). A press refused below counts as a wrong try, because each is
-        // a row in the audit trail: with the demo switched off, nothing else would bound them.
-        SignInTry CountRefusal()
-        {
-            using var press = _throttle.Begin(HttpContext, SignInTryKind.SignIn, account: null);
-            return press;
-        }
-
-        // The notice first, where there is a demo to enter.
-        if (DemoOffered && !Notice.IsAcknowledgedBy(NoticeVersion, NoticeAcknowledged))
-        {
-            if (CountRefusal() is { IsRefused: true } tooMany)
-                return Refused(tooMany);
-            // The demo's form has no email or password: their "required" messages are not about it.
-            ModelState.Clear();
-            return await NoticeNotAcknowledgedAsync(DemoEntry.SignInStep, attemptedName: null);
-        }
-
         // Every rule of who gets in, and as what, is there: a server with the demo switched off signs no one in without a password,
         // whoever posts here.
-        var entry = await _demo.EnterAsync(DemoRole, Notice.Version, HttpContext.RequestAborted);
+        var entry = await _demo.EnterAsync(DemoRole, HttpContext.RequestAborted);
         if (entry.Outcome == DemoEntryOutcome.Entered)
             return LocalRedirect(DemoLandingUrl(returnUrl, Url));
 
-        if (CountRefusal() is { IsRefused: true } refusedTooOften)
-            return Refused(refusedTooOften);
+        // The button has no limit but the visitor accounts' own (D17). A refused press counts as a wrong try, because each is a row in
+        // the audit trail: with the demo switched off, nothing else would bound them.
+        using (var press = _throttle.Begin(HttpContext, SignInTryKind.SignIn, account: null))
+        {
+            if (press.IsRefused)
+                return Refused(press);
+        }
         await _demo.RecordRefusalAsync(entry, DemoEntry.SignInStep);
+        // The demo's form has no email or password: their "required" messages are not about it.
         ModelState.Clear();
         ModelState.AddModelError(string.Empty, entry.Outcome switch
         {

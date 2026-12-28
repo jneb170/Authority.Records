@@ -15,7 +15,8 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// Carries out a confirmed order whose lines take whole records away, take a person out of one that stays (PR 5b) or off one that named
 /// them by mistake (PR 8b), or leave them in ordinary use (roadmap 1.20 PR 4b, D31). It deletes for good: the records, everything that
 /// belongs to them, their copies and their files. An order of nondisclosure deletes nothing: it closes its records to every output for the
-/// public (PR 6b, D15), and can be lifted (<see cref="ConfirmCourtOrderLiftCommand"/>). All of it or none: an order it cannot finish is refused, naming the line, and nothing
+/// public (PR 6b, D15), and can be lifted (<see cref="ConfirmCourtOrderLiftCommand"/>). An order that seals deletes nothing either: it closes its records to
+/// everybody but a custodian of records, who alone carries it out (PR 7b-1b, D18). All of it or none: an order it cannot finish is refused, naming the line, and nothing
 /// changes. The audit row names the order alone (D21).
 /// </summary>
 /// <param name="ScopeVersion">The scope the caller was shown: a scope changed since is not what they mean to carry out.</param>
@@ -33,7 +34,8 @@ public sealed class CarryOutCourtOrderValidator : AbstractValidator<CarryOutCour
 }
 
 public sealed class CarryOutCourtOrderHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, ICourtOrderExecutor executor)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, ICourtOrderExecutor executor,
+    IRecordsCustodians custodians)
     : IRequestHandler<CarryOutCourtOrderCommand>
 {
     /// <summary>The code of the refusal of an order that cannot be carried out completely (D31).</summary>
@@ -48,11 +50,19 @@ public sealed class CarryOutCourtOrderHandler(
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         var today = CourtOrderRules.Today(zones, agencyId, DateTime.UtcNow);
+        // A seal is a custodian's of records to carry out (D18). Asked before the scope, the dates or anything on the order is: the refusal tells nothing of it.
+        if (order.Effect == CourtOrders.Seal)
+            (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).RequireCustodian(db.Access);
         order.EnsureScopeAsShown(request.ScopeVersion);
         order.EnsureReadyToCarryOut(today);
         if (order.Effect == CourtOrders.Restrict)
         {
             await RestrictAsync(order, agencyId, request.ScopeVersion, today, cancellationToken);
+            return;
+        }
+        if (order.Effect == CourtOrders.Seal)
+        {
+            await SealAsync(order, agencyId, request.ScopeVersion, today, cancellationToken);
             return;
         }
 
@@ -134,6 +144,62 @@ public sealed class CarryOutCourtOrderHandler(
     }
 
     /// <summary>
+    /// An order that seals (PR 7b-1b, D18): the records stay, and each carries the mark that closes it to everybody but a custodian of records. The mark is
+    /// saved through the context, so that what stands beside the record (its report's counts, its case's clock, its photographs) is worked out again in the
+    /// same save (<c>RecordRestrictionStamper</c>), and no read model is rebuilt meanwhile from what was read before (B15 h). A line that exempts its record
+    /// leaves it as it is, so an order with such lines alone, or with none, is carried out with nothing written but the order (B15 e). From this save on
+    /// the order is a custodian's alone (D21).
+    /// </summary>
+    private async Task SealAsync(CourtOrder order, Guid agencyId, Guid scopeVersion, DateOnly today, CancellationToken cancellationToken)
+    {
+        using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
+            ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was sealed. Try again when that is done.");
+        // Who the custodians are is asked of the accounts before the records are held: their locks on a sealed record stand (B15 d).
+        var keepLocksOf = await custodians.IdsAsync(order.JurisdictionId, agencyId, cancellationToken);
+        // The texts beside the records (B8), by the plan the custodian's look lists them by, in a transaction of its own that ends before the records are
+        // held. A text typed between this look and the seal is read by nobody, as one typed the day after is not.
+        CourtOrderRemovalPlan beside;
+        await using (var look = await executor.BeginAsync(db, order, onlyLook: true, cancellationToken))
+        using (SystemAccess.Begin())
+            beside = await look.PlanAsync(Array.Empty<Guid>().ToLookup(id => id), cancellationToken);
+        await using var marking = await executor.BeginMarkingAsync(db, order, cancellationToken);
+        await RequireStillDecidedAsync(order, agencyId, cancellationToken);
+        await CourtOrderRules.RequireReportsOfCasesAsync(db, db.Access, order, cancellationToken);
+
+        var access = db.Access;
+        var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
+        var notBuilt = lines.Where(l => !CourtOrderStoreRules.IsBuilt(l.Disposition, l.RetainClosed))
+            .Select(l => new CourtOrderObstacle(l.Id, "What it asks for cannot be carried out yet.")).ToList();
+        IReadOnlyList<CourtOrderObstacle> obstacles;
+        using (SystemAccess.Begin())
+            obstacles = await marking.HoldRecordsAsync(cancellationToken);
+        await RefuseAsync(db, access, lines, readable, notBuilt.Concat(obstacles).Concat(beside.Obstacles), "The order was not carried out, and nothing was sealed.", cancellationToken);
+        var texts = beside.Texts ?? [];
+        RefuseUnread(lines, readable, texts, "sealed", "Records that stay open");
+
+        using var system = SystemAccess.Begin();
+        // The names on the records are held, and what was decided of their own fields is asked again of what they hold now (B7).
+        await marking.HoldNamesAsync(await CourtOrderNameFieldReading.NamesAsync(db, order, cancellationToken), cancellationToken);
+        var (names, clear) = await CourtOrderNameFieldReading.ToClearAsync(db, order, cancellationToken);
+        var done = await marking.SealAsync(new CourtOrderSealWork(names, clear, [.. keepLocksOf, tenant.GetUserId()]), cancellationToken);
+        await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, done.Touched, cancellationToken);
+
+        db.CourtOrderStoreCounts.AddRange(done.Counts);
+        // What left the agency before the seal: the custodian has to know whom it told (D30, B15 a). Read last, as for an order of nondisclosure.
+        db.CourtOrderCopiesLeft.AddRange(CourtOrderRepeat.CopiesLeft(
+            order.Id, await CourtOrderCopies.ReadAsync(db, access, lines.Where(l => l.Disposition == CourtOrders.Seal).ToList(), zones.GetTimeZone(agencyId), cancellationToken)));
+        // What was decided of the texts is done with, but where a text was left as it is: it still speaks of the person on a record everybody reads, and
+        // the order's page tells a custodian how many do (B8). The lift deletes those.
+        var left = texts.Where(t => t.Reviewed).Select(t => CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field)).ToHashSet();
+        db.CourtOrderTextReviews.RemoveRange((await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken))
+            .Where(r => r.Decision != CourtOrderTexts.LeftAsItIs || !left.Contains(r.Id)));
+        order.CarryOut(scopeVersion, today, done.Lines, filesToDelete: false, tenant.GetUserId(), DateTime.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+        await marking.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Asked again, as at the confirmation: a record found since, or one that has come to concern somebody else, is a person's to decide, not
     /// this command's.
     /// </summary>
@@ -150,14 +216,16 @@ public sealed class CarryOutCourtOrderHandler(
     /// orders out, as the count of matches nobody could open is (D8), and at which line only where they can open its record: the rest is one number,
     /// as in the review.
     /// </summary>
-    private static void RefuseUnread(List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, IReadOnlyList<CourtOrderText> texts)
+    /// <param name="done">What the order would have done: "deleted", or "sealed" (B8).</param>
+    private static void RefuseUnread(
+        List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable, IReadOnlyList<CourtOrderText> texts, string done = "deleted", string where = "Records that stay")
     {
         var unread = texts.Where(t => !t.Reviewed)
             .GroupBy(t => readable.Contains(t.LineId) ? lines.FindIndex(l => l.Id == t.LineId) + 1 : int.MaxValue).OrderBy(g => g.Key)
             .Select(g => g.Key == int.MaxValue ? $"At records you cannot open: {g.Count()}." : $"Line {g.Key}: {g.Count()}.").ToList();
         if (unread.Count > 0)
             throw new DomainException(CourtOrderTexts.UnreviewedCode,
-                "The order was not carried out, and nothing was deleted. Records that stay have texts that may speak of the person, and nobody has "
+                $"The order was not carried out, and nothing was {done}. {where} have texts that may speak of the person, and nobody has "
                 + $"read them, or they changed since. Texts to read: {string.Join(' ', unread)}");
     }
 

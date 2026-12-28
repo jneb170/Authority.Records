@@ -3,12 +3,13 @@
 // a phone and a tablet: field-recent.spec.ts.
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
-import { createArrest, createIncident, signInAsVisitor, watchForErrors } from './helpers';
+import { createArrest, createIncident, signInAsVisitor, standsStill, watchForErrors } from './helpers';
 
 const openPanel = async (page: Page) => {
   await page.getByRole('button', { name: 'Recent', exact: true }).click();
   const panel = page.getByRole('complementary', { name: 'Recent' });
   await expect(panel.locator('[data-recent-link]').first()).toBeVisible();
+  await standsStill(panel);
   return panel;
 };
 const centre = async (part: Locator) => {
