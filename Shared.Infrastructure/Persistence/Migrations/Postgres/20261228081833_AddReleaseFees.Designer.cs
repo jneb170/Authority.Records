@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261228055011_AddReleaseFees")]
+    [Migration("20261228081833_AddReleaseFees")]
     partial class AddReleaseFees
     {
         /// <inheritdoc />
@@ -4399,6 +4399,231 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("AgencyId", "ReviewStatus");
 
                     b.ToTable("Arrests");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestAffidavit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AffiantBadge")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("AffiantName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("AffiantUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ArrestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChargeLineIds")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("CorrectedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CorrectedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CorrectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DeclarationCounty")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("FirstDeclarationCounty")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("FirstOathGiverName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("FirstOathGiverTitle")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("FirstSwornAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Form")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("MarkedSwornAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("MarkedSwornByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("NarrativeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OathGiverName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("OathGiverTitle")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("OathGiverUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReplacesAffidavitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid?>("SignedFileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SignedHow")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("SwornAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SwornForm")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NarrativeId")
+                        .IsUnique();
+
+                    b.HasIndex("ArrestId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("ArrestAffidavits", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestAffidavitFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AffiantBadge")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("AffiantName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid?>("AffiantUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffidavitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ArrestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Form")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Length")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("OutputId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OutputNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("PlacesFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("PrintedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("StatementFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffidavitId");
+
+                    b.HasIndex("OutputId")
+                        .IsUnique();
+
+                    b.ToTable("ArrestAffidavitFiles", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestChargeLink", b =>
@@ -9517,6 +9742,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AcceptanceStopReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("AcceptanceStoppedUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("AcceptsAutomatically")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -9606,6 +9838,76 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("AgencyId", "Status");
 
                     b.ToTable("InterfaceConnections", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CarriedOverFrom")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ChangedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("OptionsJson")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Position")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("ProposedAtMappingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("ProposedAtRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ProposedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ProposedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProposedOptionsJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ProposedPosition")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConnectionId", "Kind")
+                        .IsUnique();
+
+                    b.ToTable("InterfaceConnectionAcceptances", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange", b =>
@@ -10899,6 +11201,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("LastRefusedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LeftReason")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime?>("LockedSinceUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("MadeUtc")
@@ -17636,6 +17945,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Reviews");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestAffidavit", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Arrest", null)
+                        .WithMany()
+                        .HasForeignKey("ArrestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestAffidavitFile", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.ArrestAffidavit", null)
+                        .WithMany()
+                        .HasForeignKey("AffidavitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestContributor", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Arrest", null)
@@ -18318,6 +18645,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Property<bool>("WasRestricted")
                                 .HasColumnType("boolean");
 
+                            b1.Property<bool>("WasSealed")
+                                .HasColumnType("boolean");
+
                             b1.HasKey("Id");
 
                             b1.HasIndex("RecordType", "RecordId");
@@ -18341,6 +18671,40 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                     b2.HasKey("LineId", "InvolvementId");
 
                                     b2.ToTable("CourtOrderLineInvolvements", (string)null);
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("LineId");
+                                });
+
+                            b1.OwnsMany("Modules.Records.Domain.Entities.CourtOrderLineNameField", "NameFields", b2 =>
+                                {
+                                    b2.Property<Guid>("LineId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<Guid>("NameId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<string>("Field")
+                                        .HasMaxLength(30)
+                                        .HasColumnType("character varying(30)");
+
+                                    b2.Property<bool>("Clear")
+                                        .HasColumnType("boolean");
+
+                                    b2.Property<string>("Digest")
+                                        .IsRequired()
+                                        .HasMaxLength(64)
+                                        .HasColumnType("character varying(64)");
+
+                                    b2.Property<string>("Kept")
+                                        .HasMaxLength(2000)
+                                        .HasColumnType("character varying(2000)");
+
+                                    b2.HasKey("LineId", "NameId", "Field");
+
+                                    b2.HasIndex("NameId");
+
+                                    b2.ToTable("CourtOrderLineNameFields", (string)null);
 
                                     b2.WithOwner()
                                         .HasForeignKey("LineId");
@@ -18373,6 +18737,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 });
 
                             b1.Navigation("Involvements");
+
+                            b1.Navigation("NameFields");
 
                             b1.Navigation("RowDecisions");
                         });
@@ -19885,6 +20251,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .WithOne()
                         .HasForeignKey("Modules.Records.Domain.Entities.Interfaces.CallRemarks", "CallId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Interfaces.InterfaceConnection", null)
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
