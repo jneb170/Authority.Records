@@ -230,7 +230,8 @@ menu and each list's "New" still start one).
 ### What takes no room
 
 Pinned records, recently opened, my recent work and my open locks show nothing at all while they are empty (each was one
-line). Releasing the last lock removes "My open locks" with it.
+line). An empty half of my recent work (no drafts, or no other record) is left out too. Releasing the last lock here leaves
+"No open locks." in place of the list until the person leaves the page, so the press has an answer and the focus a place.
 
 ### Not on the page
 

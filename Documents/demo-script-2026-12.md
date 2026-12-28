@@ -62,8 +62,8 @@ Q&A cheat sheet (six likely questions):
    review, the case queues), **The agency's numbers** at the foot (three counts, the last 28 days against last year), and
    the line under them, **Show them**, which opens the records unit's queues for whoever covers that desk. **My recent
    work** joins the page once you have made or changed a record (see step 4.4).
-   *Why:* home shows the signed-in person's own work first, in the order of their job, and counts only the records
-   they may open.
+   *Why:* home shows the work of the signed-in person's job, leaves out what is somebody else's, and counts only the
+   records they may open.
 
 ### 2. An incident (2.5 min)
 1. Incidents → **26-004512** (burglary of a business, `10000`). Show the offense, narrative, **Property** (the

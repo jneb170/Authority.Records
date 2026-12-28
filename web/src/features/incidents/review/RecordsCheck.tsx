@@ -261,7 +261,8 @@ export function RecordsCheck({ incident, zone, clock, editing = false }: Records
         {noteKept && <p className={styles.reviewNote}>Your note is kept: open the step again to send it.</p>}
       </div>
 
-      {covered && !editing && (a.canCheck || a.canSendBack || a.canAnswer) && (
+      {/* Switched off behind an open dialog: the refusal stands above, and no step is offered on the last reading. */}
+      {on && covered && !editing && (a.canCheck || a.canSendBack || a.canAnswer) && (
         <div role="group" aria-label="Records check actions" className={styles.lifecycleActions}>
           {a.canCheck && (
             <Button variant="primary" isPending={busy} onPress={() => void run('check', reading)}>

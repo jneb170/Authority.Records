@@ -118,7 +118,8 @@ test('a role’s people get the home page it was given, unless they choose their
     if (await choice.isEnabled()) {
       await choice.click();
       await visitor.getByRole('option', { name: 'Not shown', exact: true }).click();
-      await expect(choice).toContainText('Not shown');
+      // Saved, not only chosen: opening another page would cut the request off.
+      await expect(visitor.getByText('Your home page is saved.')).toBeVisible();
       await visitor.goto('/app/');
       await expect(waiting.getByRole('list', { name: 'Review' })).toBeVisible();
       await expect(waiting.getByRole('list', { name: 'Records' })).toHaveCount(0);

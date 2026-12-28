@@ -3,6 +3,7 @@
 // person may already make, asked only where their permissions admit it and their page shows its kind of work: nobody is
 // sent a refusal, and a queue that is not somebody's job is not read (or written to the audit log) until they ask for it.
 // A review queue has no screen of its own: its card opens its list under the cards (HomeScreen.tsx), from the same read.
+import { useState } from 'react';
 import { BriefcaseBusiness, CircleCheck, ClipboardCheck } from 'lucide-react';
 import { Button as AriaButton, Link } from 'react-aria-components';
 import { useAgencySettings } from '../../api/agency';
@@ -243,9 +244,20 @@ interface Toggle {
 
 const isOpen = (queues: QueueKey[], opened: ReadonlySet<QueueKey>) => queues.every((q) => opened.has(q));
 
-/** The lists a card opens, where they hold more than the one it already names; an open list keeps its button until it is closed. */
-const listsOf = (card: WorkCard, opened: ReadonlySet<QueueKey>) =>
-  card.opens && ((card.lists?.total ?? 0) > 1 || isOpen(card.opens, opened)) ? card.opens : undefined;
+/**
+ * The lists a card opens, where they hold more than the one it already names. A button once pressed stays, whatever is left
+ * in the queue: it closes the list it opened, and keeps the focus when it does.
+ */
+function useLists(card: WorkCard, { opened, onToggle }: Toggle) {
+  const [pressed, setPressed] = useState(false);
+  const lists =
+    card.opens && ((card.lists?.total ?? 0) > 1 || pressed || isOpen(card.opens, opened)) ? card.opens : undefined;
+  const toggle = () => {
+    setPressed(true);
+    if (lists) onToggle(lists);
+  };
+  return { lists, toggle };
+}
 
 /** "Show all 4", or "Show 10 of 25" where the page has only the first rows of a longer queue. */
 const showWords = ({ rows, total, what }: NonNullable<WorkCard['lists']>) =>
@@ -258,7 +270,7 @@ export const openedListsId = 'home-opened-lists';
 function YoursItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
   const text = card.brief ?? card.label;
   const alert = card.alert && <span className={styles.workAlert}>{card.alert}</span>;
-  const lists = listsOf(card, opened);
+  const { lists, toggle } = useLists(card, { opened, onToggle });
   // A queue with a screen goes to it; one record alone goes to that record.
   const href = card.href ?? ((card.count ?? 0) <= 1 ? card.next?.href : undefined);
   if (lists)
@@ -267,7 +279,7 @@ function YoursItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
         className={styles.yoursItem}
         aria-expanded={isOpen(lists, opened)}
         aria-controls={isOpen(lists, opened) ? openedListsId : undefined}
-        onPress={() => onToggle(lists)}
+        onPress={toggle}
       >
         {text}
         {alert}
@@ -291,7 +303,7 @@ function YoursItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
 
 function WorkCardItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
   const id = `home-work-${card.key}`;
-  const lists = listsOf(card, opened);
+  const { lists, toggle } = useLists(card, { opened, onToggle });
   return (
     <li className={card.wide ? `${styles.workCard} ${styles.workCardWide}` : styles.workCard} aria-labelledby={id}>
       {card.count !== undefined ? (
@@ -327,7 +339,7 @@ function WorkCardItem({ card, opened, onToggle }: { card: WorkCard } & Toggle) {
             className={styles.workToggle}
             aria-expanded={isOpen(lists, opened)}
             aria-controls={isOpen(lists, opened) ? openedListsId : undefined}
-            onPress={() => onToggle(lists)}
+            onPress={toggle}
           >
             {isOpen(lists, opened) || !card.lists ? 'Hide the list' : showWords(card.lists)}
             <span className="sr-only">: {card.label}</span>

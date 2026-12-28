@@ -44,6 +44,8 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
               lock={lock}
               when={when}
               onRelease={() => setReleased(true)}
+              // Others are still held: one that lapses later is not a release, and must not take the focus.
+              onSettled={(left) => setReleased(left === 0)}
             />
           ))}
         </ul>
@@ -57,12 +59,26 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
   );
 }
 
-function LockRow({ lock, when, onRelease }: { lock: MyLock; when: (utc: string) => string; onRelease: () => void }) {
+function LockRow({
+  lock,
+  when,
+  onRelease,
+  onSettled,
+}: {
+  lock: MyLock;
+  when: (utc: string) => string;
+  onRelease: () => void;
+  /** The release is answered and the list read again: how many locks are left. */
+  onSettled: (left: number) => void;
+}) {
   const queryClient = useQueryClient();
   const release = useMutation({
     mutationFn: () => releaseMyLock(lock),
     // Whatever the answer, read the list again: a refused release is often a lock that lapsed or was taken over.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: myLocksQuery.queryKey }),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: myLocksQuery.queryKey });
+      onSettled(queryClient.getQueryData(myLocksQuery.queryKey)?.locks.length ?? 0);
+    },
   });
   const taken = when(lock.lockedAtUtc);
   const lapses = when(lock.expiresAtUtc);

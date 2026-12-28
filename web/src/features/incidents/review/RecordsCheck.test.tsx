@@ -228,6 +228,7 @@ describe('Records', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
     expect(await screen.findByText(/Records does not check reports here/)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Records check actions' })).toBeNull();
   });
 
   it('is told why somebody else checks a report they wrote, and is offered no step', async () => {

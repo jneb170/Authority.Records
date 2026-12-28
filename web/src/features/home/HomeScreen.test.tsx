@@ -1863,7 +1863,7 @@ describe('the home page', () => {
       await act(() => client.refetchQueries({ queryKey: awaitingReviewQuery.queryKey }));
       await userEvent.click(await screen.findByRole('button', { name: /Hide the list: Reports to review/ }));
       expect(screen.queryByRole('grid', { name: 'Reports awaiting my review' })).toBeNull();
-      expect(screen.queryByRole('button', { name: /: Reports to review/ })).toBeNull();
+      expect(screen.getByRole('button', { name: /Show all 1: Reports to review/ })).toHaveFocus();
     });
 
     it('drops a part the person turned off, though the page read it a moment ago', async () => {
