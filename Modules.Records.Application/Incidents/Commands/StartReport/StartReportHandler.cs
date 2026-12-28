@@ -119,12 +119,12 @@ public sealed class StartReportHandler(
     private sealed record Known(CallForService? Call, IReadOnlyDictionary<int, Guid> NameIds);
 
     /// <summary>
-    /// The report this key started, when the request is the one it was saved from. Read with the filters off, in the agency: a
+    /// The report this key started, when the request is the one it was saved from. Read past two filters, in the agency: a
     /// report since deleted, or one the user can no longer open, still answers its own key, with its id and number alone.
     /// </summary>
     private async Task<StartReportResult?> StartedAsync(Guid startKey, string digest, Where where, CancellationToken cancellationToken)
     {
-        var saved = await db.Incidents.IgnoreQueryFilters().AsNoTracking()
+        var saved = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).AsNoTracking()
             .Where(i => i.JurisdictionId == where.JurisdictionId && i.AgencyId == where.AgencyId && i.StartKey == startKey)
             .Select(i => new { i.Id, i.RecordNumber, i.CreatedBy, i.StartDigest })
             .FirstOrDefaultAsync(cancellationToken);
@@ -396,14 +396,15 @@ public sealed class StartReportHandler(
         if (place is not null)
         {
             var number = await SendAsync(save, StartReportParts.Place, PlacePath, null, place, cancellationToken);
-            locationId = await context.Locations.IgnoreQueryFilters().Where(l => l.RecordNumber == number && l.JurisdictionId == where.JurisdictionId)
+            locationId = await context.Locations.Where(l => l.RecordNumber == number && l.JurisdictionId == where.JurisdictionId)
                 .Select(l => l.Id).SingleAsync(cancellationToken);
         }
 
         var recordNumber = await SendAsync(save, StartReportParts.Report, string.Empty, null,
             new CreateIncidentCommand(details, request.ReportedOn, request.FromCallId, locationId, request.EntryTypeId) { StartedBy = (request.StartKey, digest) },
             cancellationToken);
-        var incident = await context.Incidents.IgnoreQueryFilters().AsNoTracking()
+        // Past the filter on what this user may read: somebody who may start a report need not be able to open it.
+        var incident = await context.Incidents.IgnoreQueryFilters([QueryFilterNames.Visibility]).AsNoTracking()
             .Where(i => i.RecordNumber == recordNumber && i.JurisdictionId == where.JurisdictionId && i.AgencyId == where.AgencyId)
             .Select(i => new { i.Id, i.IncidentNum, i.LocalNum, i.Description, i.CFSNum, i.ReportedOnUtc })
             .SingleAsync(cancellationToken);
@@ -417,7 +418,7 @@ public sealed class StartReportHandler(
             if (people[i].New is { } entry)
             {
                 var created = await SendAsync(save, part, NewPersonPath(i), people[i], entry, cancellationToken);
-                nameId = await context.Names.IgnoreQueryFilters().Where(n => n.RecordNumber == created.RecordNumber && n.JurisdictionId == where.JurisdictionId)
+                nameId = await context.Names.IgnoreQueryFilters([QueryFilterNames.Visibility]).Where(n => n.RecordNumber == created.RecordNumber && n.JurisdictionId == where.JurisdictionId)
                     .Select(n => n.Id).SingleAsync(cancellationToken);
                 if (created.LinkedToExisting)
                     linked.Add(new StartReportLinked(people[i].Ref!, created.RecordNumber, created.DetailsProposed ?? []));
@@ -439,7 +440,7 @@ public sealed class StartReportHandler(
 
         // What the page's follow-up save carries today: when it occurred, the officers of record and the charges. It replaces
         // every field, so it is given the report as the create stored it, and the version the sends before it left.
-        var version = await context.Incidents.IgnoreQueryFilters().AsNoTracking().Where(i => i.Id == incident.Id)
+        var version = await context.Incidents.IgnoreQueryFilters([QueryFilterNames.Visibility]).AsNoTracking().Where(i => i.Id == incident.Id)
             .Select(i => i.ContentVersion).SingleAsync(cancellationToken);
         var stored = details with { IncidentNum = incident.IncidentNum, LocalNum = incident.LocalNum, Description = incident.Description, CFSNum = incident.CFSNum };
         if (FollowUp(request, incident.Id, version, stored, locationId, incident.ReportedOnUtc) is { } followUp)

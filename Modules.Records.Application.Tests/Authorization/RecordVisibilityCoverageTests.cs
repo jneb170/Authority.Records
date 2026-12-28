@@ -587,10 +587,11 @@ public sealed class RecordVisibilityCoverageTests
         // By the ids of the people on a report the order seals, never by typed text; a report with a victim whose name is kept from
         // the caller names nobody (CourtOrderInvolvements.WithheldAsync).
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 1,
-        // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check) shows a protected victim
-        // as any other: leaving them out makes every officer who meets them enter a second record, which is not protected
+        // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check, which the save of a whole new
+        // report asks too) shows a protected victim as any other: leaving them out makes every officer who meets them enter a
+        // second record, which is not protected
         // (Documents/rulings/1.14.md, 15 December 2026; the 1.14 spec's Risks).
-        ["Names/Commands/CreateName/CreateNameHandler.cs"] = 1,
+        ["Names/Commands/CreateName/NameCreateGate.cs"] = 1,
         ["Names/Matching/NameMatchFinder.cs"] = 4,
         // The duplicate queue's pairs, by the names each pair holds, for the reviewer who merges them.
         ["Names/Duplicates/Queries/GetNameDuplicateCandidates/GetNameDuplicateCandidatesHandler.cs"] = 1,

@@ -21,7 +21,7 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
 One per line, so two PRs adding different areas merge cleanly:
 
 - sign-in
-- incidents
+- incidents (4.13 PR 9a: `POST /incidents/start`, a whole new report at once, all or nothing; `startKey` with every try, and a refusal's `part`: `Documents/specs/4.13-entry-by-type.md`, "As built: PR 9a")
 - narratives (post-MVP 12: `kindId` when one is added; a save changes the kind only with `changeKind`; the answer names the kind and who wrote it, `Documents/specs/narrative-kinds.md`)
 - narrative-templates (2.4; 3.11 PR 13a: a role's beside the agency's and `/narrative-templates/{id}/hidden`, the region's at `/region/narrative-templates`, a person's own at `/me/narrative-templates`; 422 `narrative-template.own-not-allowed`; PR 13b: `/narrative-templates/roles`)
 - arrests
@@ -320,6 +320,8 @@ in the remarks on `ApiProblems`:
 | 409 | `area.version-not-draft`, `area.version-date-taken`, `area.version-replaces` | An area version somebody put in force meanwhile, which is not activated again or deleted; a second version of one date without `replacesVersionId`, or with another version's (roadmap 1.12 PR 5a): read the versions again |
 | 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
 | 409 | `vehicle.possible-duplicate` | The vehicle duplicate check (1.9, D10) on a create, a VIN change or a restore, with `matches`, `blocked`, `vinIndexed`, `reasonRequired`, `reasonMissing` |
+| 409 | `report.possible-duplicates` | Every duplicate question of a whole new report at once (`ReportPossibleDuplicatesException`, 4.13 PR 9a), with `place`, `people` and `reports`, each question in its single check's shape |
+| 409 | `report.already-started` | A start key whose report was saved from a request that differed (`ReportAlreadyStartedException`, 4.13 PR 9a), with `incidentId` and `recordNumber`: open that draft and add what it does not hold |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata. An attachment over the host's `Attachments:MaxUploadMegabytes` (the reader stops one byte past it, and answers Kestrel's own refusal of a longer body alike; no audit row) or over the agency's or the demo's limit (the validator's `too-large` error code, audited), both with `errors` keyed `Upload` |
 | 415 | `unsupported-media-type`, `attachment-kind-not-allowed` | A body of a type the route does not take (routing's, from `Accepts`); an attachment whose bytes are no kind the agency takes (the validator's error code, audited), with `errors` |
 | 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
