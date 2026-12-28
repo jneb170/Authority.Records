@@ -263,11 +263,13 @@ public sealed class NarrativeTemplateLayersTests : MasterIndexHarness
         Assert.Equal((From.Role, Officer, "Patrol officer"), (changed.From, changed.Role, changed.RoleName));
         await Assert.ThrowsAsync<ValidationException>(() => Send(new SaveNarrativeTemplateCommand(id, "Patrol report", [], "New text", Investigator, Edition: 2)));
         await Send(new SaveNarrativeTemplateCommand(id, "Patrol report", ["220"], "New text", Edition: 2)); // no change, no row
+        await Send(new SaveNarrativeTemplateCommand(id, "Patrol report", ["220"], "New text", Edition: 2, Kind: NarrativeKinds.Statement));
         Assert.False((await Send(new SetNarrativeTemplateActiveCommand(id, false))).IsActive);
         Assert.Empty(await OfferedAsync(Officer));
         Assert.Equal([
             "Narrative template \"Patrol\" added for the role Patrol officer (0 offense codes).",
             "Narrative template \"Patrol report\" changed for the role Patrol officer (1 offense codes, text changed).",
+            "Narrative template \"Patrol report\" changed for the role Patrol officer (1 offense codes, kind changed).",
             "Narrative template \"Patrol report\" switched off for the role Patrol officer."], (await RowsAsync()).Select(r => r.Message));
         Assert.All(await RowsAsync(), r => Assert.Equal((AgencyA, "NarrativeTemplate"), (r.AgencyId!.Value, r.RecordType)));
 

@@ -1,5 +1,5 @@
-// The form of a narrative template, whoever it is for: a name, the offense codes it is offered for (none: every report) and its
-// text. The agency's screen, the region's and a person's own on My settings each say what comes above the fields, what to ask
+// The form of a narrative template, whoever it is for: a name, the offense codes it is offered for (none: every report), the
+// kind of narrative it starts (post-MVP item 12; none: the form's own) and its text. The agency's screen, the region's and a person's own on My settings each say what comes above the fields, what to ask
 // before saving, and which route saves (roadmap 3.11, D32). A change sends the edition it was made from, so that nobody writes
 // over what they never saw: refused, what was typed stays here, and the list is read again so that opening the template once more
 // shows the newer one.
@@ -7,7 +7,12 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from './Button';
 import { ConfirmDialog } from './ConfirmDialog';
-import { TextField } from './fields';
+import { useQuery } from '@tanstack/react-query';
+import { picklistQuery } from '../api/lookups';
+import { Permissions } from '../auth/permissions';
+import { hasPermission, useSession } from '../auth/session';
+import { SelectField, TextField } from './fields';
+import { narrativeKindPicklist } from './NarrativeKind';
 import { FormDialog } from './FormDialog';
 import { checkTemplate, parseCodes, templateLimits } from './narrativeTemplateForm';
 import { ProblemMessage } from './ProblemMessage';
@@ -19,6 +24,23 @@ export interface NarrativeTemplateBody {
   name: string;
   offenseCodes: string[];
   text: string;
+  /**
+   * The kind of narrative it starts, as the value of an item of the "Narrative Kind" list (never an item's id: a region's
+   * template serves agencies that each have their own items); null or left out for none.
+   */
+  kind?: string | null | undefined;
+}
+
+/**
+ * The kinds a template may name: "No kind", the active items of the list of the agency the user works in (by value), and
+ * the one the template names when it is not among them (another agency's, or one switched off here).
+ */
+export function templateKindOptions(items: readonly { label: string; value: string }[] | undefined, stored: string) {
+  const options = [{ id: '', label: 'No kind' }, ...(items ?? []).map((i) => ({ id: i.value, label: i.label }))];
+  if (stored && !options.some((o) => o.id.toLowerCase() === stored.toLowerCase()))
+    // Only a list that was read says that the kind is not in it.
+    options.push({ id: stored, label: items ? `${stored} (not in your agency's list)` : stored });
+  return options;
 }
 
 export interface NarrativeTemplateDialogProps {
@@ -40,7 +62,7 @@ export interface NarrativeTemplateDialogProps {
   onSaved: (name: string) => Promise<void> | void;
 }
 
-const fields = { Name: 'name', OffenseCodes: 'codes', Text: 'text' } as const;
+const fields = { Name: 'name', OffenseCodes: 'codes', Text: 'text', Kind: 'kind' } as const;
 type Field = (typeof fields)[keyof typeof fields];
 type FieldErrors = Partial<Record<Field, string>>;
 
@@ -76,8 +98,16 @@ export function NarrativeTemplateDialog({
     name: template?.name ?? '',
     codes: (template?.offenseCodes ?? []).join(', '),
     text: template?.text ?? '',
+    kind: template?.kind ?? '',
   });
-  const [{ name, codes, text }, setValues] = useState(original);
+  const [{ name, codes, text, kind }, setValues] = useState(original);
+  // The kinds to choose from are a picklist of the agency the user works in; without the permission to read it, or when
+  // the read fails, the template keeps the kind it has.
+  const mayReadKinds = hasPermission(useSession().data, Permissions.picklistRead);
+  const kinds = useQuery({ ...picklistQuery(narrativeKindPicklist), enabled: mayReadKinds }).data;
+  const kindOptions = templateKindOptions(kinds, original.kind);
+  // The stored kind is shown as the item it names, whatever its letters' case.
+  const kindKey = kindOptions.find((o) => o.id.toLowerCase() === kind.toLowerCase())?.id ?? kind;
   const set = (field: Field) => (value: string) => setValues((v) => ({ ...v, [field]: value }));
   const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
@@ -86,7 +116,8 @@ export function NarrativeTemplateDialog({
 
   const server = serverErrors(problem);
   const code = problem instanceof ApiProblem ? problem.code : undefined;
-  const typed = isChanged || name !== original.name || codes !== original.codes || text !== original.text;
+  const typed =
+    isChanged || name !== original.name || codes !== original.codes || text !== original.text || kind !== original.kind;
 
   const cancel = () => {
     if (busy) return;
@@ -100,7 +131,7 @@ export function NarrativeTemplateDialog({
     setBusy(true);
     setProblem(undefined);
     try {
-      const body = { name: name.trim(), offenseCodes: parseCodes(codes), text };
+      const body = { name: name.trim(), offenseCodes: parseCodes(codes), text, kind: kind || null };
       await save(body, template?.edition);
       await onSaved(body.name);
     } catch (err) {
@@ -156,6 +187,20 @@ export function NarrativeTemplateDialog({
             onChange={set('codes')}
             error={errors.codes ?? server?.fields.codes}
           />
+          {kinds === undefined && original.kind && !server?.fields.kind ? (
+            <TextField label="Kind" value={original.kind} isReadOnly />
+          ) : (
+            (kindOptions.length > 1 || server?.fields.kind) && (
+              <SelectField
+                label="Kind"
+                help="A narrative started from this template is given this kind, unless its writer has chosen one. Where an agency does not offer the kind, the template changes nothing."
+                options={kindOptions}
+                selectedKey={kindKey}
+                onSelectionChange={set('kind')}
+                error={server?.fields.kind}
+              />
+            )
+          )}
           <TextField
             label="Text"
             isRequired

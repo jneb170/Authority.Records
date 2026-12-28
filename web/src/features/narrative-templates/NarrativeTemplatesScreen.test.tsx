@@ -192,7 +192,7 @@ describe('the narrative templates screen', () => {
     await u.type(within(dialog).getByRole('textbox', { name: /^Text/ }), 'Lead:');
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(mock.create).toHaveBeenCalledWith({ name: 'Follow-up', offenseCodes: [], text: 'Lead:', role: 'Investigator' }),
+      expect(mock.create).toHaveBeenCalledWith({ name: 'Follow-up', offenseCodes: [], text: 'Lead:', kind: null, role: 'Investigator' }),
     );
   });
 
@@ -221,7 +221,7 @@ describe('the narrative templates screen', () => {
     await u.type(within(dialog).getByRole('textbox', { name: /^Offense codes/ }), '13a, 13B\n13a');
     await u.type(within(dialog).getByRole('textbox', { name: /^Text/ }), 'Account:');
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(mock.create).toHaveBeenCalledWith({ name: 'Assault', offenseCodes: ['13A', '13B'], text: 'Account:' }));
+    await waitFor(() => expect(mock.create).toHaveBeenCalledWith({ name: 'Assault', offenseCodes: ['13A', '13B'], text: 'Account:', kind: null }));
     expect(await screen.findByText('"Assault" is saved.')).toBeInTheDocument();
   });
 
@@ -269,7 +269,7 @@ describe('the narrative templates screen', () => {
     await u.type(within(dialog).getByRole('textbox', { name: /^Text/ }), ' mine');
     await u.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(mock.update).toHaveBeenCalledWith('t1', { name: 'Burglary', offenseCodes: ['220'], text: 'Entry:\n[how] mine', edition: 3 }),
+      expect(mock.update).toHaveBeenCalledWith('t1', { name: 'Burglary', offenseCodes: ['220'], text: 'Entry:\n[how] mine', kind: null, edition: 3 }),
     );
     // What was typed stays until the dialog is closed; opened again, it holds what somebody else saved.
     expect(await within(dialog).findByText('Not saved: this template has changed since you opened it')).toBeInTheDocument();

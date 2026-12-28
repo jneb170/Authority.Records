@@ -72,10 +72,20 @@ public sealed class NarrativeTemplateTests
         var codesOnly = Assert.IsType<NarrativeTemplateSavedDomainEvent>(Assert.Single(template.DomainEvents));
         Assert.False(codesOnly.Created);
         Assert.False(codesOnly.TextChanged);
+        Assert.False(codesOnly.KindChanged);
 
         template.ClearDomainEvents();
         template.Update("Burglary", ["220", "23H"], "Changed");
         Assert.True(Assert.IsType<NarrativeTemplateSavedDomainEvent>(Assert.Single(template.DomainEvents)).TextChanged);
+
+        // The kind it starts (post-MVP item 12) is said by itself, and leaving it out clears it.
+        foreach (var kind in new[] { NarrativeKinds.Statement, null })
+        {
+            template.ClearDomainEvents();
+            template.Update("Burglary", ["220", "23H"], "Changed", kind);
+            var kindOnly = Assert.IsType<NarrativeTemplateSavedDomainEvent>(Assert.Single(template.DomainEvents));
+            Assert.Equal((false, true), (kindOnly.TextChanged, kindOnly.KindChanged));
+        }
     }
 
     [Fact]

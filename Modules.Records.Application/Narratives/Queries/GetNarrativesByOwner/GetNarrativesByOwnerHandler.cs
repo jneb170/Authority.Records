@@ -14,12 +14,15 @@ public sealed class GetNarrativesByOwnerHandler
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IUserLookupService _users;
 
-    public GetNarrativesByOwnerHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    public GetNarrativesByOwnerHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IUserLookupService users)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
         _currentUser    = currentUser;
+        _users          = users;
     }
 
     public async Task<IReadOnlyList<NarrativeDto>> Handle(
@@ -59,10 +62,18 @@ public sealed class GetNarrativesByOwnerHandler
             : await ScreenPseudonyms.IncidentsOfNarrativesAsync(_dbContext, results.Select(r => r.narrative.Id).ToList(), cancellationToken);
         var screens = await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken);
 
-        return results.Select(r => (r.narrative.ToDto() with
+        var narratives = results.Select(r => (r.narrative.ToDto() with
         {
             IsSupplement = r.IsSupplement,
             SupplementReviewStatus = r.IsSupplement ? reviewStates.GetValueOrDefault(r.narrative.Id) : null,
         }).Screened(screens.For(incidentsOf.GetValueOrDefault(r.narrative.Id, [])))).ToList();
+
+        // What each kind is called, and who wrote and last changed each (post-MVP item 12): staff names, by the owner's agency's
+        // badges. A print names the writers itself.
+        var agencyId = narratives.Count == 0 || request.AsRecorded
+            ? null
+            : await NarrativeKindChoice.AgencyOfOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        return await NarrativeDescriptions.DescribeAsync(
+            _dbContext, _users, jurisdictionId, agencyId, narratives, withWriters: !request.AsRecorded, cancellationToken);
     }
 }

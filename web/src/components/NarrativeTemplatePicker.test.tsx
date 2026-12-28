@@ -68,7 +68,7 @@ describe('the narrative template picker', () => {
     await u.click(await screen.findByRole('option', { name: 'Burglary' }));
     await u.click(screen.getByRole('button', { name: 'Insert template' }));
     expect(mock.offered).toHaveBeenCalledWith(['220']);
-    expect(onInsert).toHaveBeenCalledWith('Entry:\n[how]', 'Entry:\n[how]'.length);
+    expect(onInsert).toHaveBeenCalledWith('Entry:\n[how]', 'Entry:\n[how]'.length, undefined);
   });
 
   it('keeps what was typed, inserting after the cursor, and passes markup on as text', async () => {
@@ -80,7 +80,7 @@ describe('the narrative template picker', () => {
     expect(option.querySelector('b')).toBeNull();
     await u.click(option);
     await u.click(screen.getByRole('button', { name: 'Insert template' }));
-    expect(onInsert).toHaveBeenCalledWith(`Arrived at 0412.\n\n${hostile}`, 16 + 2 + hostile.length);
+    expect(onInsert).toHaveBeenCalledWith(`Arrived at 0412.\n\n${hostile}`, 16 + 2 + hostile.length, undefined);
     expect(document.querySelector('img')).toBeNull();
   });
 
@@ -103,7 +103,7 @@ describe('the narrative template picker', () => {
     ]);
     await u.click(screen.getByRole('option', { name: 'Burglary (Patrol officer)' }));
     await u.click(screen.getByRole('button', { name: 'Insert template' }));
-    expect(onInsert).toHaveBeenCalledWith('The role’s', 'The role’s'.length);
+    expect(onInsert).toHaveBeenCalledWith('The role’s', 'The role’s'.length, undefined);
   });
 
   it('shows nothing when no template is offered', async () => {

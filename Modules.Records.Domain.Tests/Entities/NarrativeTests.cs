@@ -18,6 +18,51 @@ public sealed class NarrativeTests
     private static Narrative CreateTestNarrative() =>
         new(TestJurisdictionId, "Initial Report", "On arrival, officers observed...");
 
+    #region Kind (post-MVP item 12)
+
+    [Fact]
+    public void A_narrative_has_no_kind_unless_it_is_given_one()
+    {
+        Assert.Null(CreateTestNarrative().KindId);
+        var kind = Guid.NewGuid();
+        Assert.Equal(kind, new Narrative(TestJurisdictionId, "Statement of the caller", "Body", kind).KindId);
+    }
+
+    [Fact]
+    public void A_change_of_kind_is_recorded_once_with_what_the_list_called_both()
+    {
+        var (report, statement) = (Guid.NewGuid(), Guid.NewGuid());
+        var narrative = new Narrative(TestJurisdictionId, "Account", "Body", report);
+        narrative.ClearDomainEvents();
+
+        narrative.SetKind(statement, "Report", "Statement", CreateContext());
+        // The same kind again is no change, and records none.
+        narrative.SetKind(statement, "Statement", "Statement", CreateContext());
+
+        Assert.Equal(statement, narrative.KindId);
+        Assert.Equal(
+            new NarrativeKindChangedDomainEvent(narrative.Id, report, statement, "Report", "Statement") with { },
+            Assert.Single(narrative.DomainEvents.OfType<NarrativeKindChangedDomainEvent>()),
+            (a, b) => (a.NarrativeId, a.PreviousKindId, a.KindId, a.PreviousKind, a.Kind) == (b.NarrativeId, b.PreviousKindId, b.KindId, b.PreviousKind, b.Kind));
+
+        narrative.SetKind(null, "Statement", null, CreateContext());
+        Assert.Null(narrative.KindId);
+        Assert.Equal(2, narrative.DomainEvents.OfType<NarrativeKindChangedDomainEvent>().Count());
+    }
+
+    /// <summary>The kind is content: whoever may not change the text (another writer holds its lock) may not change the kind.</summary>
+    [Fact]
+    public void A_kind_is_not_changed_by_somebody_who_may_not_change_the_text()
+    {
+        var narrative = CreateTestNarrative();
+        narrative.AcquireLock(CreateContext(), TimeSpan.FromMinutes(10), Guid.NewGuid());
+
+        Assert.Throws<DomainException>(() => narrative.SetKind(Guid.NewGuid(), null, "Statement", CreateContext(Guid.NewGuid())));
+        Assert.Null(narrative.KindId);
+    }
+
+    #endregion
+
     #region Constructor
 
     [Fact]
