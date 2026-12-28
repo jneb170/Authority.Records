@@ -1,32 +1,50 @@
 // The officer guide (see guides.ts). Plain words, by task, in the order a patrol officer meets them.
+import { Permissions } from '../../auth/permissions';
 import type { Guide } from './guides';
+
+const writesReports = [Permissions.incidentWrite];
 
 export const officerGuide: Guide = {
   id: 'officer',
-  title: 'Officer guide',
-  intro:
-    'How to do the everyday patrol tasks. Your role and your agency’s settings decide what you see, which fields are required and whether a supervisor approves reports. If a screen differs from this guide, follow the screen and your agency’s policy.',
   tasks: [
     {
       id: 'get-around',
       title: 'Get around',
+      topic: 'basics',
+      words: 'menu navigate shortcut keyboard jump sign out log out phone',
       steps: [
         'Choose a screen in the menu. On a phone or an upright tablet, open it with the menu button (three lines) at the top.',
-        'The menu is in groups, such as **Daily work** and **Indexes**. Choose a group’s name to fold it or open it. This device remembers how you leave it.',
-        'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to…** at the top.',
-        'Check **Home** at the start of a shift. It lists your recent work, the records you have open and reports returned to you.',
-        'On an incident report, choose **Sections** at the bottom of the screen to jump to a part of it. **Ctrl K** lists the parts too, under **On this screen**.',
-        'Sign out when you finish, especially on a shared computer. The button is at the top right.',
+        'The menu is in groups, such as **Daily work** and **Indexes**. Choose a group’s name to fold or open it.',
+        'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to** at the top.',
+        'To go back to a record you opened lately, choose **Recent**.',
+        'On an incident report, choose **Sections** at the bottom to jump to a part of it.',
+        'Sign out at the top right when you finish, especially on a shared computer.',
       ],
       notes: [
-        'When you press **Modify**, the record is locked to you. **Save** saves your changes and lets the record go. **Release** lets it go and discards unsaved changes, after asking.',
-        'The lock lapses if you stop typing for too long, and someone with permission can take it over. Save before you step away.',
+        '**Home** shows what is waiting for you. Check it at the start of a shift.',
         'The screen locks after a while without input. Unlock it to carry on where you were.',
+      ],
+    },
+    {
+      id: 'change-a-record',
+      title: 'Change a record: Modify, Save, Release',
+      topic: 'basics',
+      words: 'edit lock locked unlock take over read-only cannot type',
+      steps: [
+        'Open the record and choose **Modify**. The record is now locked to you.',
+        'Make your changes and choose **Save**. That saves them and lets the record go.',
+        'To leave without saving, choose **Release**. It asks first, then discards your changes.',
+      ],
+      notes: [
+        'The lock lapses if you stop typing for too long, and someone with permission can take it over. Save before you step away.',
       ],
     },
     {
       id: 'your-sign-in',
       title: 'Change your password or two-step sign-in',
+      topic: 'basics',
+      menu: 'My settings',
+      words: 'authenticator code MFA phone lost theme dark light',
       steps: [
         'Choose **My settings** in the menu.',
         'Under **Sign-in**, choose **Change your password** or **Two-step sign-in**.',
@@ -35,6 +53,9 @@ export const officerGuide: Guide = {
     {
       id: 'find-a-record',
       title: 'Find a person, vehicle or report',
+      topic: 'basics',
+      menu: 'Search',
+      words: 'look up plate VIN serial address date of birth number name lookup',
       intro: 'Search before you add anyone or anything, so that one person or vehicle does not get two records.',
       steps: [
         'Choose **Search** in the menu.',
@@ -49,55 +70,70 @@ export const officerGuide: Guide = {
     {
       id: 'start-a-report',
       title: 'Start an incident report',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'new offense case number CFS call create draft address',
       steps: [
         'Choose **Incidents** in the menu, then **New incident**.',
-        'Leave **Incident number** blank to get your agency’s next number. Enter the **CFS number** from the call if you have it.',
-        'Enter **Occurred from**. Type the time as 1430, 14:30 or 2:30p, or press **Now**. Use **Occurred to** when you only know a window, as with a car broken into overnight.',
-        'Check **Reported on**. It starts as the time you began the report, so change it if the call came in earlier.',
+        'Leave **Incident number** blank to get the next number. Enter the **CFS number** from the call if you have it.',
+        'Enter **Occurred from**: type the time as 1430, 14:30 or 2:30p, or press **Now**. Use **Occurred to** when you only know a window, as with a car broken into overnight.',
+        'Check **Reported on**. It starts as the time you began, so change it if the call came in earlier.',
         'Choose the **Location** and write a short **Description**.',
-        'Use **Add an offense** to add the charges. Enter when it occurred first, because the list shows the charges in effect then.',
-        'Choose **Create report**. The report opens as a draft, ready for you to keep working.',
-        'Choose **Save**. To change it again, open the report and choose **Modify**.',
+        'Use **Add an offense** for the charges. Enter when it occurred first: the list shows the charges in effect then.',
+        'Choose **Create report**. It opens as a draft for you to keep working, then **Save**.',
       ],
       notes: [
-        'The top of the report shows who, what, when and where. Below it, the report lists what it still needs. Choose an item to go to it.',
-        'Parts with nothing in them yet are gathered under **Not on this report**. Choose the button there to add to one.',
-        'If the address is not in the **Location** list, choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is this address. If you are asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
-        'Your agency may have drafts started for you from dispatch calls that need a report. Look under **My drafts** on **Home** before you start one yourself.',
+        'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
+        'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
+        'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
+        'Your agency may start drafts for you from dispatch calls. Look at your drafts on **Home** before you start one.',
       ],
     },
     {
       id: 'add-people',
       title: 'Add people, vehicles and property',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'victim suspect witness unknown person stolen recovered car item photo file attachment',
       steps: [
         'Open the report and choose **Add person**, under **People** or **Not on this report**.',
-        'Search for the person in **Person**. If there is no record, choose **New name…**. For someone you cannot identify, tick **Not identified (an unknown person)** and describe them.',
+        'Search in **Person**. If there is no record, choose **New name…**. For someone you cannot identify, tick **Not identified (an unknown person)** and describe them.',
         'Choose the **Role**, such as Victim, Suspect or Witness, then **Add to the report**.',
-        'For a vehicle, choose **Add a vehicle**, find it by plate, choose its **Role on this report**, then **Add to report**.',
-        'For a stolen or recovered vehicle, choose **Add a stolen or recovered vehicle** instead. If the report has no vehicle yet, choose **Add a vehicle**, then **Cancel**, to show that button.',
-        'For other property, choose **Add property**, find the item, choose its role, then **Put on the report**.',
+        'Vehicle: choose **Add a vehicle**, find it by plate, choose its **Role on this report**, then **Add to report**.',
+        'Stolen or recovered vehicle: choose **Add a stolen or recovered vehicle** instead. If the report has no vehicle yet, choose **Add a vehicle**, then **Cancel**, to show that button.',
+        'Other property: choose **Add property**, find the item, choose its role, then **Put on the report**.',
       ],
       notes: [
         'If a vehicle or item is not found, the form has a link to add it. It opens in a new tab: add it there, then find it on the report.',
         'The report keeps a copy of how a person was described at the time.',
-        'To add photos and other files, choose **Modify**, then **Add a file**. Choose **Save** when you finish.',
+        'Photos and other files: choose **Modify**, then **Add a file**, then **Save**.',
       ],
     },
     {
       id: 'write-the-narrative',
       title: 'Write the narrative',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'template story text what happened',
       steps: [
         'Open the report. If you have saved it, choose **Modify**.',
         'If there is no **Narratives** part, choose **Add a narrative** under **Not on this report**.',
-        'In **Narratives**, you can pick **Start from a template** and choose **Insert template** to get headings to replace.',
+        'To start from headings, pick **Start from a template** and choose **Insert template**.',
         'Enter a **Title** and write the **Narrative**.',
-        'Choose **Add narrative**. The narrative is saved by itself, so do this before you leave the screen.',
+        'Choose **Add narrative**. It is saved by itself, so do this before you leave the screen.',
       ],
       notes: ['Write what you saw and did, and say who told you the rest. Do not put facts only in coded fields.'],
     },
     {
       id: 'family-violence',
       title: 'Answer the family violence section',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'domestic notice victim photographs',
       steps: [
         'Add the victims and the suspect under **People** first. If you have saved the report, choose **Modify**.',
         'In **Family violence**, choose **Answer the family violence section**.',
@@ -105,13 +141,17 @@ export const officerGuide: Guide = {
         'Choose **Save the family violence section**. It is saved by itself.',
       ],
       notes: [
-        'A Texas agency asks for this section on a report that shows signs of family violence before you can submit it, unless it has changed that setting.',
+        'A Texas agency asks for this section before you can submit a report that shows signs of family violence, unless it has changed that setting.',
         'The section then lists what is still owed, such as a notice or photographs.',
       ],
     },
     {
       id: 'submit-for-review',
       title: 'Submit a report for review',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'approve approval supervisor send finish withdraw',
       steps: [
         'Finish or cancel any person, vehicle or property form you have open. If you are still editing, choose **Save**.',
         'In **Supervisor review**, choose **Submit for review**.',
@@ -124,8 +164,12 @@ export const officerGuide: Guide = {
     {
       id: 'fix-a-returned-report',
       title: 'Fix a report a reviewer returned',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'sent back rejected correction kicked back',
       steps: [
-        'On **Home**, find the report under **Returned to me** and open it.',
+        'On **Home**, open the report that was returned to you.',
         'Read the reviewer’s note after **To fix:** in **Supervisor review**.',
         'Choose **Modify**, make the changes, then choose **Save**.',
         'Choose **Submit for review** again.',
@@ -134,8 +178,12 @@ export const officerGuide: Guide = {
     {
       id: 'add-to-an-approved-report',
       title: 'Add to an approved report',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'supplement follow-up correct amend after approval',
       steps: [
-        'To add new information, such as a follow-up, go to **Narratives**, or choose **Write a supplement** under **Not on this report**. If your agency lets you add a supplement to this report, write it and choose **Write supplement**.',
+        'New information, such as a follow-up: go to **Narratives**, or choose **Write a supplement** under **Not on this report**. If your agency lets you add one to this report, write it and choose **Write supplement**.',
         'If your agency reviews supplements, choose **Submit supplement for review**.',
       ],
       notes: [
@@ -146,8 +194,11 @@ export const officerGuide: Guide = {
     {
       id: 'restrict-a-record',
       title: 'Restrict a sensitive record',
-      intro:
-        'You can do this on an incident, arrest, citation or field contact, if your role allows it. If not, ask a supervisor.',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: [Permissions.recordRestrict],
+      words: 'hide confidential internal affairs employee limit who can see',
+      intro: 'On an incident, arrest, citation or field contact, if your role allows it. If not, ask a supervisor.',
       steps: [
         'Open the record and choose **Restrict** at the top. If it already has a mark, choose **Who can open this**.',
         'Choose **Sensitive** or **Internal** (a record about somebody who works here), and say why. On a record that already has a mark, choose **Mark it** first.',
@@ -161,25 +212,33 @@ export const officerGuide: Guide = {
     {
       id: 'write-a-citation',
       title: 'Write a citation',
+      topic: 'citations-arrests',
+      menu: 'Citations',
+      needs: [Permissions.citationWrite],
+      words: 'ticket traffic stop data print court date issue',
       steps: [
         'Choose **Citations**, then **New citation**.',
         'Check **Issue date and time**, then choose the **Defendant**, or **New name…** if there is no record.',
         'Add each charge with **Add a charge**, and choose the **Location**.',
         'If asked, answer **From a motor vehicle stop?** Link the incident if there is one.',
         'Choose **Create the citation**.',
-        'On the citation, read the message under **Before this citation can be issued:**. It lists what is still missing, such as the court and the date to appear. **Ready to issue.** means nothing is.',
+        'Read the message under **Before this citation can be issued:**. It lists what is missing, such as the court and the date to appear. **Ready to issue.** means nothing is.',
         'Choose **Modify** and fill in anything missing.',
-        'While you are still editing, choose **Issue…**. If the message says something is missing, choose **Cancel** and fill it in. Otherwise choose **Issue**.',
+        'While still editing, choose **Issue…**. If it says something is missing, choose **Cancel** and fill it in. Otherwise choose **Issue**.',
       ],
       notes: [
         'An issued citation is the document the defendant holds. It cannot go back to pending.',
-        'Where your state has a printed form here, print the citation with **Print citation (letter)** or **Print citation (4-inch)**.',
-        'For a traffic stop, where your state asks for stop data, **Save** first and then choose **Record stop data**. Some agencies need it before the citation can be issued.',
+        'Where your state has a printed form here, print it with **Print citation (letter)** or **Print citation (4-inch)**.',
+        'Traffic stop, where your state asks for stop data: **Save** first, then choose **Record stop data**. Some agencies need it before the citation can be issued.',
       ],
     },
     {
       id: 'record-an-arrest',
       title: 'Record an arrest',
+      topic: 'citations-arrests',
+      menu: 'Arrests',
+      needs: [Permissions.arrestWrite],
+      words: 'custody booking jail juvenile magistrate warrant',
       steps: [
         'Choose **Arrests**, then **New arrest**.',
         'Choose the **Arrestee**, or **New name…** if there is no record.',

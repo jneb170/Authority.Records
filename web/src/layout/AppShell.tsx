@@ -1,10 +1,10 @@
 // The signed-in layout: AppFrame with the user's navigation, agency (AgencySwitcher), user menu and preferences.
 import { useEffect, type ReactNode } from 'react';
 import { Link, useRouter, useRouterState } from '@tanstack/react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
 import { Permissions } from '../auth/permissions';
-import { hasPermission, signInOptionsQuery, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
+import { hasPermission, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
 import { RecentButton } from '../features/recent/RecentButton';
@@ -30,8 +30,8 @@ import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
 import { SignInSettingsBanner } from './SignInSettingsBanner';
 import { WhatsNewPanel } from './WhatsNewPanel';
-import { useAgencySettings } from '../api/agency';
-import { currentEntryOf, menuGroups, switchedOnOf, visibleNavigation } from './navigation';
+import { currentEntryOf, menuGroups } from './navigation';
+import { useMenuSections } from './menuSections';
 import styles from './AppShell.module.css';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -63,7 +63,6 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // Here and not beside the controls: the navigation is not on the page while the drawer is closed.
   const display = useDisplayDefaults();
 
-  const { data: signInOptions } = useQuery(signInOptionsQuery);
   // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the
   // shell does not ask for the agency's settings or maintenance notice, which the server refuses the first two (classic
   // B0, D10) and answers the third with no agency's defaults, and shows the classic agency banner's message instead
@@ -72,16 +71,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   const inAgency = worksInAgency(user);
   // Recently opened records (roadmap 5.1) are read like the records themselves.
   const recent = inAgency && hasPermission(user, Permissions.recordsRead);
-  // The one entry that waits for a setting (Records checks approved reports): the settings are asked for here only of
-  // somebody who could open it, and until they answer the entry is not shown.
-  const { data: agencySettings } = useAgencySettings({
-    enabled: inAgency && hasPermission(user, Permissions.incidentRecordsCheck),
-  });
-  const sections = visibleNavigation(
-    user.permissions,
-    signInOptions?.demoSignIn ?? false,
-    switchedOnOf(agencySettings),
-  );
+  const sections = useMenuSections(user);
   const current = currentEntryOf(
     sections.flatMap((section) => section.entries),
     pathname,

@@ -40,6 +40,7 @@ import { releaseRoutes } from './features/release/routes';
 import { searchRoutes } from './features/search/routes';
 import { userRoutes } from './features/users/routes';
 import { geofileRoutes } from './features/geofile/routes';
+import { followScreens } from './features/help/cameFrom';
 import { helpRoutes } from './features/help/routes';
 import { fieldContactRoutes } from './features/field-contacts/routes';
 import { warrantRoutes } from './features/warrants/routes';
@@ -112,13 +113,16 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {
-  return createRouter({
+  const router = createRouter({
     routeTree,
     basepath: '/app',
     context: { queryClient },
     defaultPreload: 'intent',
     scrollRestoration: true,
   });
+  // Help offers first the tasks of the screen the person came from (features/help/cameFrom.ts).
+  followScreens(router);
+  return router;
 }
 
 declare module '@tanstack/react-router' {

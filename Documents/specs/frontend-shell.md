@@ -634,6 +634,27 @@ Tests: `Modules.Records.UI.Tests/Demo/DemoRoleTests.cs`, `DemoVisitorAccountsTes
 ## As built: the Help page
 
 `/app/help` (`web/src/features/help/`), a menu entry under Personal for anybody signed in (roadmap 1.6, control SA-5).
-It shows the guides listed in `guides.ts`, one file each; there are guides for officers (`officerGuide.ts`), records
-clerks (`clerkGuide.ts`) and administrators (`administratorGuide.ts`). A step marks a screen label with `**…**`, shown in bold: check those
-when a screen changes. The page asks the server for nothing and shows no agency's data.
+The text is the guides listed in `guides.ts`, one file each: officers (`officerGuide.ts`), records clerks
+(`clerkGuide.ts`) and administrators (`administratorGuide.ts`). A step marks a screen label with `**…**`, shown in bold:
+check those when a screen changes.
+
+Help answers "what do you want to do?" with little to read or scroll. The first page (`HelpScreen.tsx`) is a search box
+and the tasks' titles under ten topics, one screen at a desk; each task has a page of its own
+(`/app/help/officer-write-a-citation`, `HelpTaskScreen.tsx`) with its steps, "Good to know", a link that opens the
+screen the task starts from, and the other tasks of its topic beside it. A task's address when every guide was on one
+page (`/app/help#officer-write-a-citation`) leads to its page.
+
+- **Whose work a task is follows the menu, never a role's name** (`audience.ts`): a task names the menu entry it starts
+  from (`menu`, the entry's label) and may name permissions it needs besides (`needs`, any one: writing, where the entry
+  asks only for reading). The first page lists the tasks of somebody's work under "Your work" and the rest under "Other
+  help", folded. The shell and Help read the menu's sections through one hook (`layout/menuSections.ts`), so Help makes
+  no request of its own. A test holds each `menu` to an entry the menu has.
+- **The screen the person came from is offered first** ("On Citations"): `cameFrom.ts` notes the path of each screen the
+  router lands on, in memory only, and Help lists the tasks that start from that screen's menu entry. Somebody who opens
+  Help in a new tab, or from a page the host serves, gets no such block.
+- **Search** (`searchHelp.ts`) is over the titles, each task's other `words` (ticket for citation) and its steps, in the
+  browser: every word typed must be in the task, and a title that holds them comes first. What is typed goes nowhere.
+- **A picture only where it finds the place on a busy screen faster than words** (`pictures.ts`, a task's `picture`):
+  one file of each theme, and only the theme's own is shown and loaded. No task has one yet.
+
+The pages show no agency's data.
