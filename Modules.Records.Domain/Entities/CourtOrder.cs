@@ -371,8 +371,6 @@ public sealed class CourtOrderScopeLine
     private void ForgetRows() => _rowDecisions.Clear();
 
     internal void FoundRestricted() => WasRestricted = true;
-
-    internal void FoundSealed() => WasSealed = true;
 }
 
 /// <summary>

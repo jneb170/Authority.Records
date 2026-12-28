@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
@@ -18,11 +19,19 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.Commands.RefreshReportPerson;
+using Modules.Records.Application.Involvements.Commands.RefreshReportProperty;
+using Modules.Records.Application.Involvements.Commands.RefreshReportVehicle;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdateReportPerson;
+using Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.PropertyItems;
@@ -85,6 +94,35 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
                      () => Send(new ExportFilingPacketCommand(filing, null)),
                  })
             Assert.Equal(OutwardCode, (await Assert.ThrowsAsync<DomainException>(packet)).Code);
+    }
+
+    /// <summary>
+    /// An arrest taken off the report after it was filed on is linked to nothing that leads to the case: the filing goes with it from the case's numbers all the
+    /// same. And a later order on the report lists no copy sent with that filing to somebody the seal is closed to.
+    /// </summary>
+    [Fact]
+    public async Task A_filing_on_an_arrest_taken_off_the_report_goes_with_it_too_and_is_no_copy_that_left_to_anybody_but_the_custodian()
+    {
+        var r = await ArrestAsync();
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.NameId, r.ArrestId);
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
+        await DeliverOutboxAsync();
+        Assert.Equal(1, (await Send(new GetCaseByIdQuery(caseId)))!.Summary.FilingsAwaitingDecision);
+
+        await CarryOutAsync(await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        AsCustodian();
+        var summary = (await Send(new GetCaseByIdQuery(caseId)))!.Summary;
+        Assert.Equal((0, 0, null), (summary.FilingDraftCount, summary.FilingsAwaitingDecision, summary.LatestFilingStatus));
+
+        var later = await LogAsync(Today.AddDays(-4), CourtOrderKinds.TexasJuvenileSealing);
+        await Send(new AddCourtOrderScopeLineCommand(later, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.Seal, Instruction: "Adviser: as the order says."));
+        async Task<int> SentToTheProsecutorAsync() => (await CopiesAsync(later)).Copies.Count(c => c.Kind == CourtOrders.ProsecutorFilingCopy);
+        Assert.Equal(1, await SentToTheProsecutorAsync());
+        AsClerk();
+        Assert.Equal(0, await SentToTheProsecutorAsync());
     }
 
     /// <summary>
@@ -276,25 +314,39 @@ public sealed class CourtOrderSealBesideTests : CourtOrderSealHarness
         return await Send(new StartCaseFilingCommand(caseId, defendantId, arrestId, officeId, CaseFilings.InCustody, [new FilingChargeInput(chargeId, 1)], refiles));
     }
 
-    /// <summary>An entry of a person on a sealed report, by an id kept from before the seal, answers as an id that nothing has.</summary>
+    /// <summary>An entry on a sealed report, of a person, of property or of a vehicle, answers by an id kept from before the seal as an id that nothing has.</summary>
     [Fact]
-    public async Task A_person_on_a_sealed_report_is_by_the_id_of_their_entry_no_entry_to_anybody_but_the_custodian()
+    public async Task An_entry_on_a_sealed_report_is_by_its_id_no_entry_to_anybody_but_the_custodian()
     {
         var r = await ArrestAsync();
         var witness = await CreateNameAsync("Harrowgate", "Simone", new DateTime(1984, 2, 9));
         var role = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
         var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, witness, role));
+        var stolen = await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7");
+        var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput { PropertyDescriptionCode = "07", IsIdentifiable = true, Make = "Apple" }))).Id;
+        var property = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, item, stolen, null, new ReportPropertyFactsInput()));
+        var car = (await Send(new CreateVehicleCommand(new VehicleDetailsInput { VinState = VehicleVinStates.Unknown, MakeCode = "HOND", VehicleTypeCode = VehicleTypes.Automobile }, null))).Id;
+        var suspects = await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle");
+        var vehicle = await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, car, suspects, null));
         var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
         await CarryOutAsync(orderId);
 
         AsClerk();
-        foreach (var act in new Func<Guid, Task>[]
+        foreach (var (of, act) in new (Guid, Func<Guid, Task>)[]
                  {
-                     id => Send(new RefreshReportPersonCommand(id)),
-                     id => Send(new UpdateReportPersonCommand(id, role, true, null, null, null)),
+                     (entry, id => Send(new RefreshReportPersonCommand(id))),
+                     (entry, id => Send(new UpdateReportPersonCommand(id, role, true, null, null, null))),
+                     (entry, id => Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, id))),
+                     (property, id => Send(new RefreshReportPropertyCommand(id))),
+                     (property, id => Send(new UpdatePropertyInvolvementCommand(id, new ReportPropertyFactsInput()))),
+                     (property, id => Send(new UpdateInvolvementCommand(MasterIndexTypes.Property, id, stolen, null))),
+                     (property, id => Send(new UnlinkInvolvementCommand(MasterIndexTypes.Property, id))),
+                     (vehicle, id => Send(new RefreshReportVehicleCommand(id))),
+                     (vehicle, id => Send(new UpdateVehicleInvolvementCommand(id, new ReportVehicleFactsInput()))),
+                     (vehicle, id => Send(new UnlinkInvolvementCommand(MasterIndexTypes.Vehicle, id))),
                  })
         {
-            var closed = await Assert.ThrowsAnyAsync<Exception>(() => act(entry));
+            var closed = await Assert.ThrowsAnyAsync<Exception>(() => act(of));
             var never = await Assert.ThrowsAnyAsync<Exception>(() => act(Guid.NewGuid()));
             Assert.Equal((never.GetType(), never.Message), (closed.GetType(), closed.Message));
         }

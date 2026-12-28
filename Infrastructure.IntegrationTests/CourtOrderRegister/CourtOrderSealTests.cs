@@ -487,6 +487,27 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         Assert.Equal(3, Assert.Single((await OrderInDbAsync(orderId)).ScopeLines).NameFields.Count(f => f.Kept is not null));
     }
 
+    /// <summary>A name record that was deleted is still on the record: what it holds is shown to a custodian and decided, or the order could never be confirmed.</summary>
+    [Fact]
+    public async Task What_a_deleted_name_on_the_record_holds_is_decided_and_cleared_too()
+    {
+        var r = await ArrestAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        await using (var db = CreateDb())
+            await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.IsDeleted, true));
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasJuvenileSealing);
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Seal, Instruction: "Adviser: seal it."));
+        var line = Assert.Single((await GetAsync(orderId)).ScopeLines).Id;
+
+        var read = (await Send(new GetCourtOrderNameFieldsQuery(orderId, line)))!;
+        Assert.Equal((0, r.NameId, Fbi), (read.Hidden, Assert.Single(read.Fields).NameId, read.Fields[0].Value));
+        await DecideEveryNameFieldAsync(orderId, clear: true);
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+
+        Assert.Null((await NameAsync(r.NameId)).FbiNumber);
+    }
+
     [Fact]
     public async Task A_name_shows_the_description_that_no_sealed_record_gave()
     {

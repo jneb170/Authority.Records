@@ -197,7 +197,8 @@ internal static class CourtOrderNameFieldReading
         var ids = fields.Select(f => f.NameId).Distinct().ToList();
         var numbers = !access.CanReadNames || ids.Count == 0
             ? []
-            : await db.Names.AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);
+            // A deleted name too: what it holds is asked about as of any other, and nobody could decide what nobody is shown.
+            : await db.Names.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking().Where(n => ids.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);
         return new CourtOrderNameFieldsRead(fields, numbers);
     }
 

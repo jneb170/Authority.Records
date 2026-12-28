@@ -516,6 +516,36 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(await HoldsOnPaperAsync(), rows);
     }
 
+    /// <summary>
+    /// The same property taken in before on a report that a court sealed since has a tag of its own: no paper about the later one names it, whoever prints it, and
+    /// it says, as it does to whoever sees less, that there could be one.
+    /// </summary>
+    [Fact]
+    public async Task A_chain_for_court_names_no_tag_the_property_had_on_a_sealed_report_whoever_prints_it()
+    {
+        var drop = await RoomAsync();
+        var before = await ShelvedItemAsync(drop);
+        await SetStatusAsync<Incident>(before.Incident, RecordStatus.Open);
+        await MissingAsync(before);
+        var request = await ApprovedAsync(EvidenceDispositionKind.WriteOff, GivenUp, before);
+        AsCustodian();
+        await Send(new CarryOutEvidenceDispositionCommand(request, 1, [before.Item]));
+        AsCommander();
+        var incident = await CreateIncidentAsync();
+        var again = await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, incident, await EntryAsync(InvolvementOwnerTypes.Incident, incident, before.Property), EvidenceCustodyReason.Evidence,
+            EvidenceCategories.GeneralEvidence, new EvidenceValuesInput(1, "PaperBag", "S-2"), DropOffLocationId: drop));
+        var held = before with { Incident = incident, Item = again.Id, Tag = again.TagNumber };
+        Assert.Equal($"{before.Tag} (no longer in custody)", FieldOf(await PrintAsync(held), "Same property under another tag"));
+
+        await SealAsync(before.Incident);
+
+        AsCommander(); // a custodian of records
+        var chain = await PrintAsync(held);
+        Assert.DoesNotContain(before.Tag, Words(chain), StringComparison.Ordinal);
+        Assert.DoesNotContain(chain.AlsoNames, s => s.RecordId == before.Item);
+        Assert.Contains("Any custody of the same property under a tag that is not in the printing person's sight", chain.NotIncluded);
+    }
+
     /// <summary>A filing goes with its sealed arrest: what it holds stays held, by a legal hold to whoever the seal is closed to, and the arrest's to a custodian.</summary>
     [Fact]
     public async Task A_filing_on_a_sealed_arrest_holds_the_item_and_is_told_to_nobody_but_a_custodian_of_records()

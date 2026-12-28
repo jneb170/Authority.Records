@@ -176,11 +176,16 @@ public sealed class PrintEvidenceChainHandler(
 
     /// <summary>
     /// The other times the agency took the same property in, of those the caller may see: a thing written off and found, or given back and taken
-    /// again, has a tag and a chain for each time, and a paper about one says that there are others.
+    /// again, has a tag and a chain for each time, and a paper about one says that there are others. A time on a report that a court sealed is on nobody's
+    /// paper, a custodian of records' neither (3.3 B9): the item's page tells them of it.
     /// </summary>
-    private async Task<IReadOnlyList<EvidenceChainOtherTag>> OtherTagsAsync(Guid agencyId, EvidenceItem item, CancellationToken cancellationToken) =>
-        await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => i.PropertyItemId == item.PropertyItemId && i.Id != item.Id)
+    private async Task<IReadOnlyList<EvidenceChainOtherTag>> OtherTagsAsync(Guid agencyId, EvidenceItem item, CancellationToken cancellationToken)
+    {
+        var ofSealed = EvidenceItemRules.OfSealedReports(db, agencyId).Select(i => i.Id);
+        return await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
+            .Where(i => i.PropertyItemId == item.PropertyItemId && i.Id != item.Id && !ofSealed.Contains(i.Id))
             .OrderBy(i => i.TagNumber).Select(i => new EvidenceChainOtherTag(i.Id, i.TagNumber, i.Status != EvidenceStatus.Disposed)).ToListAsync(cancellationToken);
+    }
 
     /// <summary>Every disposition request the item is or was on, as the caller is shown it, the earliest first.</summary>
     private async Task<IReadOnlyList<EvidenceDispositionDto>> RequestsAsync(Guid itemId, CancellationToken cancellationToken)
