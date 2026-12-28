@@ -135,20 +135,24 @@ public sealed partial class CourtOrderRestoreCheck
         var toRepeat = marked.Lift is { } said && stands && order?.Lift?.JournalEntryId != said.Id;
 
         var isNew = added.Count > 0 || toWrite || toRepeat;
-        // What is left for somebody: said once for each order, and again only when it is something else.
-        var left = (order, stands) switch
-            {
-                (null, false) => " The register does not have the order, and it could not be written again: an entry of the journal cannot be relied on.",
-                (_, false) => " The register has the order as not carried out, and that could not be put right: an entry of the journal cannot be relied on.",
-                _ => string.Empty,
-            }
-            + (!stands && emptied.Count > 0 ? " What the seal had emptied on name records is there again, and stays until the order is put right." : string.Empty)
-            + (marked.Lift is not null
-                ? " The journal says that the order was lifted since. Nothing is lifted on its word: the records are sealed, and a custodian of records lifts the order again by the paper."
-                : string.Empty)
-            + (marked.IsLiftInDoubt ? " An entry of the journal says that it was lifted, and cannot be relied on: somebody has to look whether it was." : string.Empty);
+        // What is left for somebody: said once for each order, and again only when it is something else. Which it was is asked of a code in the row's payload: the
+        // message is cut to the length of its column. The sentences are short, so that the longest message there can be fits it.
+        var toDo = new List<(string Code, string Says)>();
+        if (!stands)
+            toDo.Add(order is null
+                ? ("not-in-register", " The register does not have the order, and it could not be written again: an entry of the journal cannot be relied on.")
+                : ("not-carried-out", " The register has the order as not carried out, and that could not be put right: an entry of the journal cannot be relied on."));
+        if (!stands && emptied.Count > 0)
+            toDo.Add(("name-fields", " What it had emptied on name records is there again until that is done."));
+        if (marked.Lift is not null)
+            toDo.Add(("lift-to-repeat", " The journal says that it was lifted since: a custodian of records lifts the order again, by the paper."));
+        if (marked.IsLiftInDoubt)
+            toDo.Add(("lift-in-doubt", " An entry says that it was lifted and cannot be relied on: somebody has to look."));
+        var left = string.Concat(toDo.Select(t => t.Says));
+        var leftToDo = string.Join(',', toDo.Select(t => t.Code));
+        var saidSo = $"\"leftToDo\":\"{leftToDo}\"";
         var untold = left.Length > 0 && !await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
-            .AnyAsync(a => a.EventType == Writer && a.ActionType == IntegrityActions.RestoredSealsSet && a.AggregateId == of.OrderId && a.Message!.Contains(left), cancellationToken);
+            .AnyAsync(a => a.EventType == Writer && a.ActionType == IntegrityActions.RestoredSealsSet && a.AggregateId == of.OrderId && a.Payload.Contains(saidSo), cancellationToken);
         if (!apply || (!isNew && !untold))
             return (false, isNew || left.Length > 0);
 
@@ -213,20 +217,19 @@ public sealed partial class CourtOrderRestoreCheck
                 ? "An order that sealed records was not as it had been carried out, as after a restored backup."
                 : "An order that sealed records could not be held against all that the journal says of it.")
             + (added.Count > 0 ? " Its records are sealed again." : string.Empty)
-            + (cleared.Count > 0 ? " What it had emptied on name records is emptied again, and kept on the order." : string.Empty)
+            + (cleared.Count > 0 ? " What it had emptied on name records is emptied again." : string.Empty)
             + (toWrite, order) switch
             {
-                (true, null) => " The register did not have the order. It was written again with the records it sealed alone: somebody has to enter the rest from the paper, "
-                                + "the records it exempted among it.",
-                (true, _) => " The register had the order as not carried out. It is carried out again, and the records it seals are those the journal says were sealed.",
+                (true, null) => " The register did not have it: it was written again with the records it sealed alone. Somebody has to enter the rest from the paper, what it exempted too.",
+                (true, _) => " The register had it as not carried out: it is carried out again, and seals the records that the journal says were sealed.",
                 _ => string.Empty,
             }
             + left
-            + (keptNumber ? string.Empty : " Its number had been given to another order since, so it has a new one."),
+            + (keptNumber ? string.Empty : " Its number was given to another order since, so it has a new one."),
             new
             {
                 lines = lines.Count, sealedAgain = added.Count, fieldsEmptied = cleared.Count, writtenAgain = toWrite && order is null,
-                liftToRepeat = marked.Lift is not null && stands, orderStands = stands, left = left.Length > 0,
+                liftToRepeat = marked.Lift is not null && stands, orderStands = stands, leftToDo,
             }));
         // Through the context: what stands beside each record is worked out again in the save that seals it (RecordRestrictionStamper).
         await db.SaveChangesAsync(cancellationToken);

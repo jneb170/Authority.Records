@@ -216,6 +216,33 @@ public sealed class CourtOrderSealRestoreTests : CourtOrderSealHarness
     /// A rebuild of the read models would write back what it read of the record before its seal (B15 h). While one runs the check seals nothing: it hides the
     /// record from everybody but those who carry court orders out, and the next check seals it and takes that off.
     /// </summary>
+    /// <summary>The longest that is said of one order: all of it fits the row, and the checks after it find that it was said.</summary>
+    [Fact]
+    public async Task An_order_written_again_that_was_lifted_since_is_told_of_once_and_in_full()
+    {
+        var r = await ArrestAsync();
+        await SetNameFieldsAsync(r.NameId, Fbi);
+        BackUp();
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ClearEveryNameFieldAsync(orderId);
+        await CarryOutAsync(orderId);
+        await LiftSealAsync(orderId);
+
+        await RestoreAsync();
+        // Its number is another order's now.
+        var another = await SealingAsync((CourtOrders.ArrestRecord, (await ArrestAsync("AR-26-CO9", "Greer", "Hollis")).ArrestId));
+        Assert.Equal(2, (await JournalAsync()).Count);
+        for (var i = 0; i < 3; i++)
+            Assert.True((await CheckAsync()).NeedsAttention);
+
+        var said = Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Equal((IntegrityActions.RestoredSealsSet, orderId), (said.ActionType, said.AggregateId));
+        foreach (var part in new[] { "sealed again", "emptied again", "written again with the records it sealed alone", "a custodian of records lifts the order again", "it has a new one." })
+            Assert.Contains(part, said.Message, StringComparison.Ordinal);
+        Assert.Single(await AlertsAsync());
+        Assert.NotEqual((await OrderInDbAsync(another)).Number, (await OrderInDbAsync(orderId)).Number);
+    }
+
     [Fact]
     public async Task While_the_read_models_are_rebuilt_the_record_is_hidden_and_the_next_check_seals_it()
     {

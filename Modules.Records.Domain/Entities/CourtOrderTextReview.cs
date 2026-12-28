@@ -89,8 +89,9 @@ public sealed class CourtOrderTextReview
     }
 
     /// <summary>
-    /// Beside a seal, a decision that put one text's record on the order opened the scope again (B8). That changed nothing about any other text, so the
-    /// decisions made against the scope as it was stand against the new one. Any other change of the scope asks for every text again.
+    /// Beside a seal, a decision that put one text's record on the order opened the scope again (B8), and so does what is decided of the own fields of a name
+    /// on it (B7). Neither says anything of another text, so the decisions made against the scope as it was stand against the new one. Any other change of
+    /// the scope asks for every text again.
     /// </summary>
     public void CarryTo(Guid from, Guid scopeVersion)
     {

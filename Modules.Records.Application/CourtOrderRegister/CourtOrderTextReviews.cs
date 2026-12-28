@@ -360,8 +360,7 @@ public sealed class SealCourtOrderTextRecordHandler(
                 await CourtOrderRules.AddLineAsync(context, tenant, zones, currentUser, order, new AddCourtOrderScopeLineCommand(
                     order.Id, null, request.RecordType, request.RecordId, CourtOrders.Seal, Note: request.Note, Instruction: request.Instruction), cancellationToken);
                 // The line changed the scope, and nothing about any other text: what was decided of those stands against the scope as it is now.
-                foreach (var other in await context.CourtOrderTextReviews.Where(r => r.OrderId == order.Id && r.ScopeVersion == shown).ToListAsync(cancellationToken))
-                    other.CarryTo(shown, order.ScopeVersion);
+                await CourtOrderTextReading.CarryAnswersAsync(context, order, shown, cancellationToken);
             });
     }
 }
@@ -387,6 +386,18 @@ public sealed class CourtOrderTextReading(
     IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, ICourtOrderExecutor executor,
     IRecordsCustodians custodians)
 {
+    /// <summary>
+    /// Beside a seal, carries the answers made against the scope as it was, <paramref name="from"/>, to the scope as it is now
+    /// (<see cref="CourtOrderTextReview.CarryTo"/>). Only for a change that says nothing of any other text (B8). The caller saves.
+    /// </summary>
+    internal static async Task CarryAnswersAsync(IApplicationDbContext db, CourtOrder order, Guid from, CancellationToken cancellationToken)
+    {
+        if (order.Effect != CourtOrders.Seal || order.ScopeVersion == from)
+            return;
+        foreach (var review in await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id && r.ScopeVersion == from).ToListAsync(cancellationToken))
+            review.CarryTo(from, order.ScopeVersion);
+    }
+
     internal static void Decision<T>(AbstractValidator<T> v) where T : ICourtOrderTextDecision
     {
         v.RuleFor(x => x.Id).NotEmpty();

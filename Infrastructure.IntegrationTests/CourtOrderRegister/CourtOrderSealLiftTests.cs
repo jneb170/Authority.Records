@@ -264,6 +264,44 @@ public sealed class CourtOrderSealLiftTests : CourtOrderSealHarness
         Assert.Equal("881200PA4", (await NameAsync(r.NameId)).FbiNumber);
     }
 
+    /// <summary>Whichever is lifted first, the later of the values is the one that is left: an older one never takes its place, and it is never dropped for one.</summary>
+    [Theory]
+    [InlineData(0, 1, 2)]
+    [InlineData(0, 2, 1)]
+    [InlineData(1, 0, 2)]
+    [InlineData(1, 2, 0)]
+    [InlineData(2, 0, 1)]
+    [InlineData(2, 1, 0)]
+    public async Task Of_what_several_orders_kept_of_one_field_the_latest_goes_back_in_whatever_order_they_are_lifted(params int[] liftedAs)
+    {
+        var r = await ArrestAsync();
+        var orders = new List<Guid>();
+        foreach (var (record, value) in new (Func<Task<(string, Guid)>>, string)[]
+                 {
+                     (async () => (CourtOrders.FieldContactRecord, await ContactAsync(r.NameId)), Fbi),
+                     (() => Task.FromResult((CourtOrders.ArrestRecord, r.ArrestId)), "881200PA4"),
+                     (async () => (CourtOrders.FieldContactRecord, await ContactAsync(r.NameId)), "990315TX7"),
+                 })
+        {
+            // Entered again since the order before it, and emptied by this one.
+            await SetNameFieldsAsync(r.NameId, value);
+            var orderId = await SealingAsync(await record());
+            await ClearEveryNameFieldAsync(orderId);
+            await CarryOutAsync(orderId);
+            orders.Add(orderId);
+        }
+
+        foreach (var at in liftedAs)
+        {
+            Assert.Null((await NameAsync(r.NameId)).FbiNumber); // a record still sealed names the person
+            await LiftSealAsync(orders[at]);
+        }
+
+        Assert.Equal("990315TX7", (await NameAsync(r.NameId)).FbiNumber);
+        foreach (var orderId in orders)
+            Assert.All((await OrderInDbAsync(orderId)).ScopeLines, l => Assert.Empty(l.NameFields));
+    }
+
     // ---- The description a record gave (B11) ----
 
     [Fact]

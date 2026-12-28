@@ -236,17 +236,19 @@ public sealed partial class CourtOrder
 
     /// <summary>
     /// Takes over a value that a lifted order kept of a name (B7, B11): a record this order seals still names that person, so the value is not put back
-    /// on the name, and this order's lift decides about it in turn. Where the line keeps a value of that field already, it is the later one, and stays.
+    /// on the name, and this order's lift decides about it in turn. An older value of that field, kept on any of its lines, gives way to it. The caller asks
+    /// first which is the later.
     /// </summary>
-    /// <param name="lineId">A line of this order that sealed a record the name is on.</param>
+    /// <param name="lineId">A line of this order that seals a record.</param>
     public void KeepNameField(Guid lineId, Guid nameId, string field, string value)
     {
         if (Effect != CourtOrders.Seal || CarriedOutAtUtc is null || IsLifted || !CourtOrders.NameFields.Contains(field) || string.IsNullOrEmpty(value))
             throw new InvalidOperationException("Only an order that seals, and is in force, keeps what a name held.");
         var line = _scopeLines.Find(l => l.Id == lineId && l.Disposition == CourtOrders.Seal)
                    ?? throw new InvalidOperationException("The order has no such line that seals.");
-        if (!line.Keep(nameId, field, value))
-            return;
+        foreach (var other in _scopeLines.Where(l => l != line))
+            other.ForgetNameField(nameId, field);
+        line.Keep(nameId, field, value);
         MarkContentChanged();
         AddDomainEvent(Changed("took over what a lifted order kept"));
     }

@@ -153,11 +153,12 @@ public sealed class CourtOrderRepeat
         IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts,
         DateTime carriedOutAtUtc, TimeZoneInfo zone, CancellationToken cancellationToken)
     {
+        var scopeVersion = order.ScopeVersion;
         order.SealAgain(lines, carriedOutAtUtc);
-        // The answers for the texts beside the seal are as the backup has them: those that left a text as it is are kept for the count (B8), and the
-        // rest are done with, as when the order was carried out.
+        // The answers for the texts beside the seal are as the backup has them: those that left a text as it is, made against the scope it has, are kept for
+        // the count (B8), and the rest are done with, as when the order was carried out.
         db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews
-            .Where(r => r.OrderId == order.Id && r.Decision != CourtOrderTexts.LeftAsItIs).ToListAsync(cancellationToken));
+            .Where(r => r.OrderId == order.Id && (r.Decision != CourtOrderTexts.LeftAsItIs || r.ScopeVersion != scopeVersion)).ToListAsync(cancellationToken));
         await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
     }
 

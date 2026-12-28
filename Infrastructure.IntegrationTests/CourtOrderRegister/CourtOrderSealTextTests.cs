@@ -4,6 +4,7 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -205,12 +206,20 @@ public sealed class CourtOrderSealTextTests : CourtOrderSealHarness
         var (stays, read) = (review.Texts.Single(t => t.Records[0].Id == first), review.Texts.Single(t => t.Records[0].Id == second));
         await LeaveAsync(orderId, review, stays);
         await Send(new ConfirmCourtOrderTextCommand(orderId, review.ScopeVersion, read.ItemId, read.Digest, read.DecisionVersion));
+        // And one that was made against an older scope, which the order would not have been carried out on.
+        await using (var db = CreateDb())
+        {
+            var older = new CourtOrderTextReview(orderId, (await OrderInDbAsync(orderId)).ScopeLines[0].Id, "Incidents", second, "Summary");
+            older.Decide(older.LineId, CourtOrderTexts.LeftAsItIs, CourtOrderTexts.Digest(Says), [], Guid.NewGuid(), UserA, DateTime.UtcNow);
+            db.CourtOrderTextReviews.Add(older);
+            await db.SaveChangesAsync();
+        }
         BackUp();
         await CarryOutAsync(orderId);
 
         // The backup has the order from before it was carried out, with both answers: the check carries it out again (B6), and nobody is asked.
         await RestoreAsync();
-        Assert.Equal(2, (await ReviewsAsync(orderId)).Count);
+        Assert.Equal(3, (await ReviewsAsync(orderId)).Count);
         await CheckAsync();
 
         Assert.Equal((Sealed, CourtOrders.CarriedOut), (await MarksOfAsync(arrestId), (await OrderInDbAsync(orderId)).Status));
@@ -259,6 +268,35 @@ public sealed class CourtOrderSealTextTests : CourtOrderSealHarness
         Assert.Equal((Sealed, Sealed, None), (await MarksOfAsync(arrestId), await MarksOfAsync(second), await MarksOfAsync(first)));
         Assert.Equal(1, (await GetAsync(orderId)).TextsLeftAsTheyAre);
         Assert.Equal(first, Assert.Single(await ReviewsAsync(orderId)).RowId);
+    }
+
+    /// <summary>
+    /// The usual case: the person is on the report that joins, and has a number. The custodian decides about it on the new line, which is a change of the
+    /// scope of its own, and says nothing of any text.
+    /// </summary>
+    [Fact]
+    public async Task What_is_decided_of_a_names_own_fields_leaves_the_answers_for_the_texts_as_they_are()
+    {
+        var (arrestId, first, second) = await ArrestOnTwoReportsAsync();
+        Guid nameId;
+        await using (var db = CreateDb())
+            nameId = await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.NameId!.Value).SingleAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, second, nameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        await SetNameFieldsAsync(nameId, "730114KB6");
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, arrestId));
+        var review = await TextsAsync(orderId);
+        await LeaveAsync(orderId, review, review.Texts.Single(t => t.Records[0].Id == first));
+        var joins = review.Texts.First(t => t.Records[0].Id == second);
+        await Send(new SealCourtOrderTextRecordCommand(orderId, review.ScopeVersion, joins.ItemId, joins.Digest, joins.DecisionVersion,
+            CourtOrders.IncidentRecord, second, "Adviser: the second report is the person's alone."));
+        Assert.Equal(CourtOrders.NameFieldsCode, await CodeAsync(() => ConfirmAsync(orderId)));
+
+        await DecideEveryNameFieldAsync(orderId, clear: true);
+        await ConfirmAsync(orderId);
+
+        Assert.Equal(CourtOrderTexts.LeftAsItIs, Assert.Single((await TextsAsync(orderId)).Texts).Decision);
+        await CarryOutAsync(orderId);
+        Assert.Equal((Sealed, Sealed, 1), (await MarksOfAsync(arrestId), await MarksOfAsync(second), (await GetAsync(orderId)).TextsLeftAsTheyAre));
     }
 
     [Fact]

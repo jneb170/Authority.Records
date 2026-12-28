@@ -154,7 +154,7 @@ public class CourtOrderLiftTests
     }
 
     [Fact]
-    public void An_order_in_force_takes_over_what_a_lifted_one_kept_unless_it_keeps_a_value_of_that_field_already()
+    public void An_order_in_force_takes_over_what_a_lifted_one_kept_in_the_place_of_an_older_value_of_that_field()
     {
         var (order, name) = Sealed(kept: null);
         var line = order.ScopeLines[0].Id;
@@ -164,10 +164,11 @@ public class CourtOrderLiftTests
         Assert.Equal((name, CourtOrders.NameFbiNumber, "730114KB6", true, string.Empty), (kept.NameId, kept.Field, kept.Kept, kept.Clear, kept.Digest));
         Assert.Single(order.DomainEvents);
 
-        // The value it keeps already is the later one.
+        // One given later is the later one: whoever gives it asks that first (CourtOrderNameFieldReading.KeptAsync).
         order.KeepNameField(line, name, CourtOrders.NameFbiNumber, "881200PA4");
-        Assert.Equal("730114KB6", Assert.Single(order.ScopeLines[0].NameFields).Kept);
-        Assert.Single(order.DomainEvents);
+        Assert.Equal("881200PA4", Assert.Single(order.ScopeLines[0].NameFields).Kept);
+        order.KeepNameField(line, name, CourtOrders.NameLocalNumber, "L-4471");
+        Assert.Equal(new[] { "881200PA4", "L-4471" }, order.ScopeLines[0].NameFields.Select(f => f.Kept));
 
         Assert.Throws<InvalidOperationException>(() => order.KeepNameField(Guid.NewGuid(), name, CourtOrders.NameFbiNumber, "1"));
         Assert.Throws<InvalidOperationException>(() => order.KeepNameField(line, name, "DateOfBirth", "1"));

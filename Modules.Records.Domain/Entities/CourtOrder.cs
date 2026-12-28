@@ -307,7 +307,7 @@ public sealed class CourtOrderScopeLine
 
     private void KeepAgain(IReadOnlyList<CourtOrderClearedNameField> cleared)
     {
-        _nameFields.Clear();
+        _nameFields.RemoveAll(f => !cleared.Any(c => c.NameId == f.NameId && c.Field == f.Field));
         foreach (var field in cleared)
             Keep(field.NameId, field.Field, field.Value);
     }
@@ -385,18 +385,18 @@ public sealed class CourtOrderScopeLine
     /// <summary>The order was lifted: the line keeps nothing of a name any more (<see cref="CourtOrder.ConfirmLift"/>).</summary>
     internal void GiveBack() => _nameFields.Clear();
 
-    /// <summary>Keeps a value that a lifted order had kept of a name on this line's record (<see cref="CourtOrder.KeepNameField"/>).</summary>
-    /// <returns>False where the line keeps a value of that field already.</returns>
-    internal bool Keep(Guid nameId, string field, string value)
+    /// <summary>Keeps a value of a name's field that was emptied (<see cref="CourtOrder.KeepNameField"/>), in the place of what the line kept of that field.</summary>
+    internal void Keep(Guid nameId, string field, string value)
     {
-        if (_nameFields.Any(f => f.NameId == nameId && f.Field == field))
-            return false;
-        var kept = new CourtOrderLineNameField(Id, nameId, field);
+        // The row that is there is written over, not replaced: its key is the line, the name and the field.
+        var kept = _nameFields.Find(f => f.NameId == nameId && f.Field == field);
+        if (kept is null)
+            _nameFields.Add(kept = new CourtOrderLineNameField(Id, nameId, field));
         kept.Decide(clear: true, string.Empty);
         kept.Cleared(value);
-        _nameFields.Add(kept);
-        return true;
     }
+
+    internal void ForgetNameField(Guid nameId, string field) => _nameFields.RemoveAll(f => f.NameId == nameId && f.Field == field);
 
     /// <summary>
     /// The record of a line removed again after a restore (<see cref="CourtOrder.CarryOutAgain"/>). Whatever an earlier part found
