@@ -1,0 +1,752 @@
+// The Entry types page mounted with the API replaced: the list in its two groups, what the form reads from the server's patterns and
+// sends, the edition every change names, where each refusal lands, a charge's state in words, and the order by keyboard. The charge
+// picker has tests of its own (components/ChargePicker.test.tsx): here a button stands in for it and hands over a charge.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
+import type { CurrentUser } from '../../auth/session';
+import type { EntryPattern, EntryType, EntryTypeCharge, EntryTypeList } from './api';
+import { codeList, filesWords, kindLabel, mayFollowStateCharges, spelt, toRequest, draftOf } from './entryTypes';
+
+const mock = vi.hoisted(() => ({
+  list: vi.fn<() => Promise<EntryTypeList>>(),
+  create: vi.fn(),
+  update: vi.fn(),
+  active: vi.fn(),
+  order: vi.fn(),
+  permissions: ['admin.picklists', 'charge.read'] as string[],
+  required: [] as string[],
+  settingsError: null as unknown,
+}));
+
+vi.mock('../../auth/session', async (original) => ({
+  ...(await original<typeof import('../../auth/session')>()),
+  useCurrentUser: () => ({ userId: 'u', permissions: mock.permissions, roles: [] }) as unknown as CurrentUser,
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () =>
+    mock.settingsError
+      ? { data: undefined, error: mock.settingsError }
+      : { data: { incidentRequiredFields: mock.required }, error: null },
+}));
+vi.mock('../../components/ChargePicker', () => ({
+  ChargePicker: ({
+    id,
+    label,
+    onChoose,
+  }: {
+    id: string;
+    label: string;
+    onChoose: (c: Record<string, unknown>) => void;
+  }) => (
+    <button
+      id={id}
+      type="button"
+      onClick={() =>
+        onChoose({ id: 'c9', offenseName: 'ROBBERY', statuteCitation: 'PC 29.02', chargeLevel: 'F2', ucrCode: '120' })
+      }
+    >
+      {label}
+    </button>
+  ),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  entryTypesQuery: { queryKey: ['entry-types', 'admin'], queryFn: () => mock.list() },
+  createEntryType: (...args: unknown[]) => mock.create(...args) as unknown,
+  updateEntryType: (...args: unknown[]) => mock.update(...args) as unknown,
+  setEntryTypeActive: (...args: unknown[]) => mock.active(...args) as unknown,
+  setEntryTypeOrder: (...args: unknown[]) => mock.order(...args) as unknown,
+}));
+
+const { EntryTypesScreen } = await import('./EntryTypesScreen');
+
+const theftPattern: EntryPattern = {
+  name: 'Theft',
+  group: 'Crime',
+  offenseCodes: ['23A', '23B', '23C', '23D', '23E', '23F', '23G', '23H'],
+  kinds: [
+    { code: 'Shoplifting', offenseCode: '23C' },
+    { code: 'FromBuilding', offenseCode: '23D' },
+  ],
+  parts: ['SuspectVehicle', 'Witness', 'Files'],
+};
+const burglaryPattern: EntryPattern = {
+  name: 'Burglary',
+  group: 'Crime',
+  offenseCodes: ['220'],
+  kinds: [],
+  parts: ['Witness'],
+};
+const informationPattern: EntryPattern = {
+  name: 'Information',
+  group: 'NoCrime',
+  offenseCodes: [],
+  kinds: [],
+  parts: [],
+};
+const patterns = [theftPattern, burglaryPattern, informationPattern];
+
+const charge = (over: Partial<EntryTypeCharge> = {}): EntryTypeCharge => ({
+  id: 'c1',
+  dpsOffenseCode: '23999999',
+  name: 'THEFT CLASS C',
+  statute: 'Class C',
+  level: 'MC',
+  status: 'Offered',
+  outsidePattern: false,
+  ...over,
+});
+
+const type = (over: Partial<EntryType> = {}): EntryType => ({
+  id: 't1',
+  key: 'theft',
+  name: 'Theft',
+  hint: 'Shoplifting, taken from a yard or porch',
+  group: 'Crime',
+  sortOrder: 0,
+  isActive: true,
+  pattern: 'Theft',
+  kind: null,
+  openParts: [],
+  sentencesStartNarrative: true,
+  followsStateCharges: true,
+  charges: [charge(), charge({ id: 'c2', dpsOffenseCode: '23990191', name: 'THEFT PROP >=$100<$750', level: 'MB' })],
+  lastChangedUtc: '2026-12-27T12:00:00',
+  edition: 4,
+  ...over,
+});
+const burglary = type({
+  id: 't2',
+  key: 'burglary',
+  name: 'Burglary',
+  hint: 'Home, business or building',
+  sortOrder: 1,
+  pattern: 'Burglary',
+  followsStateCharges: false,
+  charges: [
+    charge({ id: 'c3', name: 'BURGLARY OF HABITATION', status: 'SwitchedOff' }),
+    charge({ id: 'c4', name: 'CRIMINAL TRESPASS', outsidePattern: true }),
+  ],
+  edition: 2,
+});
+const information = type({
+  id: 't3',
+  key: 'information',
+  name: 'Other information report',
+  hint: '',
+  group: 'NoCrime',
+  sortOrder: 2,
+  pattern: 'Information',
+  followsStateCharges: true,
+  charges: [],
+  edition: 1,
+});
+const shoplifting = type({
+  id: 't4',
+  key: 'own-1a2b3c4d',
+  name: 'Shoplifting',
+  hint: '',
+  sortOrder: 3,
+  isActive: false,
+  kind: 'Shoplifting',
+  openParts: ['Witness'],
+  followsStateCharges: false,
+  charges: [charge()],
+  edition: 7,
+});
+
+const listOf = (...types: EntryType[]): EntryTypeList => ({ types, patterns, orderEdition: 'order-1', maxActive: 40 });
+
+const problem = (status: number, code: string, more: object = {}) =>
+  new ApiProblem(status, { status, code, title: 'Refused', ...more });
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <EntryTypesScreen />
+    </QueryClientProvider>,
+  );
+}
+
+const dialog = () => screen.getByRole('dialog');
+const row = (name: string) =>
+  screen
+    .getAllByRole('listitem')
+    .find((li) => within(li).queryByRole('heading', { level: 3, name }) !== null) as HTMLElement;
+
+/** Opens a select of the dialog and takes an option, by keyboard. */
+async function choose(user: ReturnType<typeof userEvent.setup>, label: RegExp, option: string | RegExp) {
+  within(dialog()).getByRole('button', { name: label }).focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('option', { name: option }));
+}
+
+beforeEach(() => {
+  mock.permissions = ['admin.picklists', 'charge.read'];
+  mock.required = [];
+  mock.settingsError = null;
+  mock.list.mockReset().mockResolvedValue(listOf(type(), burglary, information, shoplifting));
+  mock.create.mockReset().mockResolvedValue(type({ id: 't9', key: 'own-9', name: 'Package taken from a porch' }));
+  mock.update.mockReset().mockResolvedValue(type());
+  mock.active.mockReset().mockResolvedValue(type());
+  mock.order.mockReset().mockResolvedValue(listOf(burglary, type(), information, shoplifting));
+});
+
+describe('the Entry types page', () => {
+  it('lists the types in their two groups with what each is, and passes axe', async () => {
+    const { container } = show();
+    const crime = within(await screen.findByRole('list', { name: 'What happened?' }));
+    const noCrime = within(screen.getByRole('list', { name: 'No crime, but worth a report' }));
+    expect(crime.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Theft',
+      'Burglary',
+      'Shoplifting',
+    ]);
+    expect(noCrime.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Other information report',
+    ]);
+
+    expect(row('Theft')).toHaveTextContent('Shoplifting, taken from a yard or porch');
+    expect(row('Theft')).toHaveTextContent('On');
+    expect(row('Theft')).toHaveTextContent('Asks like Theft · Asks the officer the kind');
+    expect(row('Theft')).toHaveTextContent(
+      'The usual charges for this state. The officer chooses one of its 2 charges.',
+    );
+    expect(
+      within(within(row('Theft')).getByRole('list', { name: 'Charges of Theft' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['THEFT CLASS C', 'THEFT PROP >=$100<$750']);
+
+    expect(row('Shoplifting')).toHaveTextContent('Off');
+    expect(row('Shoplifting')).toHaveTextContent(
+      'Asks like Theft · Kind: From a shop’s shelves (23C) · Starts open: Witness',
+    );
+    expect(row('Shoplifting')).toHaveTextContent('Puts its charge on the report.');
+    expect(row('Other information report')).toHaveTextContent('Puts no charge on the report.');
+
+    expect(screen.getByText(/3 of 4 on; at most 40 can be on at once/)).toBeInTheDocument();
+    expect(screen.getByText('Officers don’t start reports from this list yet')).toBeInTheDocument();
+    // Nothing is deleted: off is the end state.
+    expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says in words why a charge is not offered, and that one outside the pattern fills in no offense', async () => {
+    show();
+    await screen.findByRole('list', { name: 'What happened?' });
+    const charges = within(within(row('Burglary')).getByRole('list', { name: 'Charges of Burglary' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+    expect(charges).toEqual([
+      'BURGLARY OF HABITATION (switched off)',
+      'CRIMINAL TRESPASS (choosing it fills in no offense for the state report)',
+    ]);
+    // Only the one an officer is offered today counts.
+    expect(row('Burglary')).toHaveTextContent('Puts its charge on the report.');
+  });
+
+  it('names a default’s offense code where the catalog has no such charge', async () => {
+    mock.list.mockResolvedValue(
+      listOf(type({ charges: [charge({ id: null, name: null, statute: null, level: null, status: 'NotInCatalog' })] })),
+    );
+    show();
+    await screen.findByRole('list', { name: 'What happened?' });
+    expect(within(row('Theft')).getByRole('list', { name: 'Charges of Theft' })).toHaveTextContent(
+      'Offense code 23999999 (not in the catalog)',
+    );
+    expect(row('Theft')).toHaveTextContent('Puts no charge on the report.');
+  });
+
+  it('says that a type that is no crime still asks for a charge, only where the agency requires one', async () => {
+    const shown = show();
+    await screen.findByRole('list', { name: 'What happened?' });
+    expect(screen.queryByText(/requires a charge on every report/)).toBeNull();
+    shown.unmount();
+
+    mock.required = ['OccurredOn', 'Charge'];
+    show();
+    await screen.findByRole('list', { name: 'What happened?' });
+    expect(screen.getByText(/requires a charge on every report/)).toHaveTextContent(
+      'a type that is no crime (a missing person, found property, a welfare check, an information report) still asks the officer for one',
+    );
+  });
+
+  it('says so when the agency’s requirement cannot be read, and never guesses it', async () => {
+    mock.settingsError = problem(500, 'server-error');
+    show();
+    await screen.findByRole('list', { name: 'What happened?' });
+    expect(
+      screen.getByText(/Could not read whether your agency requires a charge on every report/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/still asks the officer for one/)).toBeNull();
+  });
+
+  it('asks nothing of the server for somebody who may not manage them', () => {
+    mock.permissions = [];
+    show();
+    expect(screen.getByText('Your role cannot manage entry types.')).toBeInTheDocument();
+    expect(mock.list).not.toHaveBeenCalled();
+  });
+});
+
+describe('adding a type', () => {
+  it('reads what the pattern lets it choose from the server, and sends each answer with no edition', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Add a type' }));
+    expect(within(dialog()).getByLabelText(/^Name/)).toHaveFocus();
+    // Nothing of a pattern is asked before one is chosen.
+    expect(within(dialog()).queryByRole('button', { name: /Kind/ })).toBeNull();
+    expect(within(dialog()).queryByRole('group', { name: 'Parts that start open' })).toBeNull();
+
+    await user.type(within(dialog()).getByLabelText(/^Name/), ' Package taken from a porch ');
+    await user.type(within(dialog()).getByLabelText(/^Hint/), 'Delivered, then gone');
+    await choose(user, /Asks like/, 'Theft');
+    // E1: a pattern that files an offense code is only for what the code covers.
+    expect(dialog()).toHaveTextContent(
+      'Fills in one of the offenses 23A to 23H for the state report, by the kind. Only for what that covers: a robbery or a sex offense goes on “Other information report” or the blank report.',
+    );
+    // The group follows the pattern until the administrator moves it.
+    expect(within(dialog()).getByRole('radio', { name: 'What happened?' })).toBeChecked();
+
+    await choose(user, /Kind/, 'From inside a building (23D)');
+    const parts = within(within(dialog()).getByRole('group', { name: 'Parts that start open' }));
+    expect(parts.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual([
+      'Suspect vehicle',
+      'Witness',
+      'Photographs and files',
+    ]);
+    await user.click(parts.getByRole('checkbox', { name: 'Photographs and files' }));
+    await user.click(parts.getByRole('checkbox', { name: 'Suspect vehicle' }));
+    await user.click(within(dialog()).getByRole('checkbox', { name: /Start the narrative from sentences/ }));
+
+    // E3: one charge is put on the report, two or more are a list.
+    const charges = within(dialog()).getByRole('group', { name: 'Charges' });
+    expect(charges).toHaveTextContent(
+      'One charge is put on the report. Two or more are a list the officer chooses from. Now: Puts no charge on the report.',
+    );
+    expect(charges).toHaveTextContent('This type names no charge.');
+    await user.click(within(charges).getByRole('button', { name: 'Add a charge' }));
+    expect(within(charges).getByRole('list', { name: 'This type’s charges' })).toHaveTextContent(
+      'ROBBERYPC 29.02 · F2',
+    );
+    expect(charges).toHaveTextContent('Now: Puts its charge on the report.');
+
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.create).toHaveBeenCalledTimes(1));
+    expect(mock.create).toHaveBeenCalledWith({
+      name: 'Package taken from a porch',
+      hint: 'Delivered, then gone',
+      group: 'Crime',
+      pattern: 'Theft',
+      kind: 'FromBuilding',
+      // In the pattern's order, whatever order they were ticked in.
+      openParts: ['SuspectVehicle', 'Files'],
+      sentencesStartNarrative: false,
+      chargeIds: ['c9'],
+    });
+    expect(await screen.findByText('“Package taken from a porch” is added, switched on.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('asks for a name and a pattern before the server is asked', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Add a type' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    expect(within(dialog()).getByText('Give the type a name.')).toBeInTheDocument();
+    expect(within(dialog()).getByText('Choose what the type asks like.')).toBeInTheDocument();
+    expect(mock.create).not.toHaveBeenCalled();
+    expect(within(dialog()).getByLabelText(/^Name/)).toHaveFocus();
+  });
+
+  it('a pattern that files nothing says so, and asks for neither a kind nor parts', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Add a type' }));
+    await choose(user, /Asks like/, 'Other information report');
+    expect(dialog()).toHaveTextContent('Fills in no offense for the state report. This can’t be changed later.');
+    expect(within(dialog()).getByRole('radio', { name: 'No crime, but worth a report' })).toBeChecked();
+    expect(within(dialog()).queryByRole('button', { name: /Kind/ })).toBeNull();
+    expect(within(dialog()).queryByRole('group', { name: 'Parts that start open' })).toBeNull();
+  });
+
+  it('says that no more can be on at once, and keeps what was entered', async () => {
+    mock.create.mockRejectedValue(
+      problem(422, 'entry-type.too-many-active', {
+        detail: 'At most 40 types can be on at once. Switch one off first.',
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Add a type' }));
+    await user.type(within(dialog()).getByLabelText(/^Name/), 'Porch theft');
+    await choose(user, /Asks like/, 'Burglary');
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog()).findByText('Not added: no more types can be switched on')).toBeInTheDocument();
+    expect(dialog()).toHaveTextContent('At most 40 types can be on at once. Switch one off first.');
+    expect(within(dialog()).getByLabelText(/^Name/)).toHaveValue('Porch theft');
+  });
+
+  it('offers no charge search to somebody who may not read the catalog', async () => {
+    mock.permissions = ['admin.picklists'];
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Add a type' }));
+    expect(within(dialog()).queryByRole('button', { name: 'Add a charge' })).toBeNull();
+    expect(dialog()).toHaveTextContent('Your role cannot search the charge catalog');
+  });
+});
+
+describe('changing a type', () => {
+  it('shows the pattern as fixed and sends the edition the change was made from', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Shoplifting' }));
+    expect(dialog()).toHaveTextContent('Asks like Theft.');
+    expect(dialog()).toHaveTextContent('This can’t be changed: add a type and switch this one off.');
+    expect(within(dialog()).queryByRole('button', { name: /Asks like/ })).toBeNull();
+
+    await user.clear(within(dialog()).getByLabelText(/^Name/));
+    await user.type(within(dialog()).getByLabelText(/^Name/), 'Shop theft');
+    await user.click(within(dialog()).getByRole('radio', { name: 'No crime, but worth a report' }));
+    await choose(user, /Kind/, 'Ask the officer');
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mock.update).toHaveBeenCalledTimes(1));
+    expect(mock.update).toHaveBeenCalledWith('t4', {
+      name: 'Shop theft',
+      hint: '',
+      group: 'NoCrime',
+      pattern: 'Theft',
+      kind: null,
+      openParts: ['Witness'],
+      sentencesStartNarrative: true,
+      chargeIds: ['c1'],
+      edition: 7,
+    });
+  });
+
+  it('a default that follows its state says so, sends no charges, and can choose its own from those offered', async () => {
+    mock.list.mockResolvedValue(
+      listOf(
+        type({ charges: [charge(), charge({ id: 'c2', name: 'THEFT PROP >=$100<$750', status: 'NotInEffect' })] }),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Theft' }));
+    const charges = within(dialog()).getByRole('group', { name: 'Charges' });
+    expect(
+      within(within(charges).getByRole('list', { name: 'The usual charges for this state' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['THEFT CLASS CClass C · MC', 'THEFT PROP >=$100<$750Class C · MCNot in effect today']);
+    // Following the state, nothing is searched for or moved.
+    expect(within(charges).queryByRole('button', { name: 'Add a charge' })).toBeNull();
+
+    await user.type(within(dialog()).getByLabelText(/^Hint/), '!');
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.update).toHaveBeenCalledTimes(1));
+    expect(mock.update.mock.calls[0]?.[1]).not.toHaveProperty('chargeIds');
+    expect(mock.update.mock.calls[0]?.[1]).toMatchObject({ edition: 4 });
+
+    // Its own charges start from the usual ones an officer is offered today: the server would refuse the other as newly chosen.
+    await user.click(await screen.findByRole('button', { name: 'Change Theft' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Choose its own charges' }));
+    expect(
+      within(within(dialog()).getByRole('list', { name: 'This type’s charges' })).getAllByRole('listitem'),
+    ).toHaveLength(1);
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.update).toHaveBeenCalledTimes(2));
+    expect(mock.update.mock.calls[1]?.[1]).toMatchObject({ chargeIds: ['c1'], edition: 4 });
+  });
+
+  it('a default with its own charges can use the usual ones again; a type the agency added cannot', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Burglary' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Use the usual charges again' }));
+    expect(dialog()).toHaveTextContent('Once saved, this type names the usual charges for this state again.');
+    // Its own charges are not shown as the state's, and it can still keep them.
+    expect(within(dialog()).queryByRole('list', { name: 'The usual charges for this state' })).toBeNull();
+    await user.click(within(dialog()).getByRole('button', { name: 'Keep its own charges' }));
+    expect(
+      within(within(dialog()).getByRole('list', { name: 'This type’s charges' })).getAllByRole('listitem'),
+    ).toHaveLength(2);
+    await user.click(within(dialog()).getByRole('button', { name: 'Use the usual charges again' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.update).toHaveBeenCalledTimes(1));
+    expect(mock.update.mock.calls[0]?.[1]).not.toHaveProperty('chargeIds');
+
+    await user.click(await screen.findByRole('button', { name: 'Change Shoplifting' }));
+    expect(within(dialog()).queryByRole('button', { name: 'Use the usual charges again' })).toBeNull();
+  });
+
+  it('reorders and takes out charges by keyboard, and keeps one that has gone off', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Burglary' }));
+    const names = () =>
+      within(within(dialog()).getByRole('list', { name: 'This type’s charges' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent);
+    expect(names()[0]).toContain('BURGLARY OF HABITATION');
+    expect(names()[0]).toContain('Switched off');
+    expect(names()[1]).toContain('Choosing it fills in no offense for the state report');
+
+    within(dialog()).getByRole('button', { name: 'Move CRIMINAL TRESPASS up' }).focus();
+    await user.keyboard('{Enter}');
+    expect(names()[0]).toContain('CRIMINAL TRESPASS');
+    expect(within(dialog()).getByRole('status')).toHaveTextContent('CRIMINAL TRESPASS is now 1 of 2.');
+    // The button pressed is off at the top: the keyboard stays with the charge.
+    await waitFor(() =>
+      expect(within(dialog()).getByRole('button', { name: 'Move CRIMINAL TRESPASS down' })).toHaveFocus(),
+    );
+
+    await user.click(within(dialog()).getByRole('button', { name: 'Add a charge' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Take out CRIMINAL TRESPASS' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.update).toHaveBeenCalledTimes(1));
+    expect(mock.update.mock.calls[0]?.[1]).toMatchObject({ chargeIds: ['c3', 'c9'], edition: 2 });
+  });
+
+  it('says with the save which charges still need a look', async () => {
+    mock.update.mockResolvedValue(burglary);
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Burglary' }));
+    await user.type(within(dialog()).getByLabelText(/^Hint/), '!');
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        '“Burglary” is saved. One of its charges is not offered to officers today. One of its charges fills in no offense for the state report.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('refused because somebody saved it first: says so, keeps what was entered, and reads the list again', async () => {
+    mock.update.mockRejectedValue(problem(409, 'concurrency'));
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Theft' }));
+    await user.clear(within(dialog()).getByLabelText(/^Name/));
+    await user.type(within(dialog()).getByLabelText(/^Name/), 'Theft or shoplifting');
+    expect(mock.list).toHaveBeenCalledTimes(1);
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    expect(
+      await within(dialog()).findByText('Not saved: somebody changed this type since you opened it'),
+    ).toBeInTheDocument();
+    expect(within(dialog()).getByLabelText(/^Name/)).toHaveValue('Theft or shoplifting');
+    await waitFor(() => expect(mock.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('puts each refusal on the field it is about, by its code', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Shoplifting' }));
+    await user.type(within(dialog()).getByLabelText(/^Hint/), 'x');
+
+    mock.update.mockRejectedValueOnce(
+      problem(422, 'entry-type.kind', { detail: "'Shoplifting' is not a kind of the Theft pattern." }),
+    );
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(within(dialog()).getByRole('button', { name: /Kind/ })).toHaveAccessibleDescription(
+        /'Shoplifting' is not a kind of the Theft pattern\./,
+      ),
+    );
+
+    mock.update.mockRejectedValueOnce(
+      problem(422, 'entry-type.parts', { detail: 'Not optional parts of the Theft pattern: Pseudonym.' }),
+    );
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    expect(
+      await within(within(dialog()).getByRole('group', { name: 'Parts that start open' })).findByRole('alert'),
+    ).toHaveTextContent('Not optional parts of the Theft pattern: Pseudonym.');
+
+    mock.update.mockRejectedValueOnce(
+      problem(422, 'entry-type.pattern-fixed', { detail: 'A type stays on the pattern it was added on.' }),
+    );
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    // The pattern is not a field of a change: said under the form.
+    expect(await within(dialog()).findByText('A type stays on the pattern it was added on.')).toBeInTheDocument();
+
+    mock.update.mockRejectedValueOnce(
+      problem(400, 'validation', {
+        errors: {
+          'ChargeIds[0]': ['"ROBBERY" is switched off. Choose an active charge.'],
+          'ChargeIds[1]': ['"THEFT" is not in effect today. Choose the charge in effect.'],
+          Name: ['An agency keeps at most 200 types; change one of them.'],
+        },
+      }),
+    );
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    expect(
+      await within(within(dialog()).getByRole('group', { name: 'Charges' })).findByRole('alert'),
+    ).toHaveTextContent(
+      '"ROBBERY" is switched off. Choose an active charge. "THEFT" is not in effect today. Choose the charge in effect.',
+    );
+    expect(within(dialog()).getByLabelText(/^Name/)).toHaveAccessibleDescription(
+      /An agency keeps at most 200 types; change one of them\./,
+    );
+    expect(within(dialog()).getByLabelText(/^Name/)).toHaveFocus();
+  });
+
+  it('asks before closing with something entered', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Theft' }));
+    await user.type(within(dialog()).getByLabelText(/^Hint/), '!');
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Close without saving?' });
+    await user.click(within(question).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mock.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('switching a type off and on', () => {
+  it('sends the type with its edition, and says what it means', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Switch off Theft' }));
+    await waitFor(() => expect(mock.active).toHaveBeenCalledTimes(1));
+    expect(mock.active).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', edition: 4 }), false);
+    expect(await screen.findByText('“Theft” is switched off: no new report starts from it.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Switch on Shoplifting' }));
+    await waitFor(() => expect(mock.active).toHaveBeenCalledTimes(2));
+    expect(mock.active).toHaveBeenLastCalledWith(expect.objectContaining({ id: 't4', edition: 7 }), true);
+  });
+
+  it('refused because somebody changed it first: says so and shows the list as it is now', async () => {
+    mock.active.mockRejectedValue(problem(409, 'concurrency'));
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Switch off Theft' }));
+    expect(await screen.findByText('Nothing was changed: somebody changed this type first')).toBeInTheDocument();
+    expect(mock.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('refused because too many are on: says to switch one off first', async () => {
+    mock.active.mockRejectedValue(problem(422, 'entry-type.too-many-active'));
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Switch on Shoplifting' }));
+    expect(await screen.findByText('Not switched on: no more types can be on at once')).toBeInTheDocument();
+    expect(screen.getByText('Switch one off first.')).toBeInTheDocument();
+  });
+});
+
+describe('the order', () => {
+  it('moves a type among those of its group by keyboard, and sends every type with the order it was read in', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change the order' }));
+    const crime = within(within(dialog()).getByRole('region', { name: 'What happened?' }));
+    expect(crime.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '1Theft',
+      '2Burglary',
+      '3ShopliftingOff',
+    ]);
+    // The first of a group goes no higher, the last no lower, and the other group's types are not its neighbours.
+    expect(crime.getByRole('button', { name: 'Move Theft up' })).toBeDisabled();
+    expect(crime.getByRole('button', { name: 'Move Shoplifting down' })).toBeDisabled();
+    expect(within(dialog()).getByRole('button', { name: 'Move Other information report up' })).toBeDisabled();
+    expect(within(dialog()).getByRole('button', { name: 'Move Other information report down' })).toBeDisabled();
+
+    crime.getByRole('button', { name: 'Move Burglary up' }).focus();
+    await user.keyboard('{Enter}');
+    expect(crime.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '1Burglary',
+      '2Theft',
+      '3ShopliftingOff',
+    ]);
+    expect(within(dialog()).getByRole('status')).toHaveTextContent('Burglary is now 1 of 3.');
+    await waitFor(() => expect(crime.getByRole('button', { name: 'Move Burglary down' })).toHaveFocus());
+
+    await user.click(within(dialog()).getByRole('button', { name: 'Save the order' }));
+    await waitFor(() => expect(mock.order).toHaveBeenCalledTimes(1));
+    // Each group's types in their order, one group after the other.
+    expect(mock.order).toHaveBeenCalledWith(['t2', 't1', 't4', 't3'], 'order-1');
+    expect(await screen.findByText('The order is saved.')).toBeInTheDocument();
+  });
+
+  it('sends nothing when nothing was moved', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change the order' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Save the order' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mock.order).not.toHaveBeenCalled();
+  });
+
+  it('refused because the list changed: keeps the order made, over the list as it is now, and saves with the new edition', async () => {
+    mock.order.mockRejectedValueOnce(problem(409, 'concurrency'));
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change the order' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Move Burglary up' }));
+    const added = type({ id: 't5', key: 'own-5', name: 'Porch theft', sortOrder: 4 });
+    mock.list.mockResolvedValue({
+      ...listOf(type(), burglary, information, shoplifting, added),
+      orderEdition: 'order-2',
+    });
+    await user.click(within(dialog()).getByRole('button', { name: 'Save the order' }));
+    expect(
+      await within(dialog()).findByText('Not saved: somebody changed the list while you were ordering it'),
+    ).toBeInTheDocument();
+    const crime = within(within(dialog()).getByRole('region', { name: 'What happened?' }));
+    await waitFor(() =>
+      expect(crime.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        '1Burglary',
+        '2Theft',
+        '3ShopliftingOff',
+        '4Porch theft',
+      ]),
+    );
+    mock.order.mockResolvedValue(listOf(burglary, type(), shoplifting, added, information));
+    await user.click(within(dialog()).getByRole('button', { name: 'Save the order' }));
+    await waitFor(() => expect(mock.order).toHaveBeenCalledTimes(2));
+    expect(mock.order).toHaveBeenLastCalledWith(['t2', 't1', 't4', 't5', 't3'], 'order-2');
+  });
+});
+
+describe('the words and the request', () => {
+  it('spells out a name the screen has no words for, so a new pattern, kind or part still shows', () => {
+    expect(spelt('SuspectVehicle')).toBe('Suspect vehicle');
+    expect(kindLabel(theftPattern, 'FromBuilding')).toBe('From inside a building (23D)');
+    expect(kindLabel({ ...theftPattern, kinds: [{ code: 'FromAPorch', offenseCode: '23H' }] }, 'FromAPorch')).toBe(
+      'From a porch (23H)',
+    );
+    expect(kindLabel(undefined, 'Shoplifting')).toBe('Shoplifting');
+  });
+
+  it('says what a pattern fills in from the codes the server lists', () => {
+    expect(codeList(['23A', '23B', '23C'])).toBe('23A to 23C');
+    expect(codeList(['35A', '35B', '520'])).toBe('35A, 35B, 520');
+    expect(codeList(['23F', '23G'])).toBe('23F, 23G');
+    expect(filesWords(burglaryPattern)).toBe('Fills in the offense 220 for the state report.');
+    expect(filesWords(informationPattern)).toBe('Fills in no offense for the state report.');
+  });
+
+  it('takes any key but one the agency’s own types get for a default’s', () => {
+    expect(mayFollowStateCharges({ key: 'theft' })).toBe(true);
+    expect(mayFollowStateCharges({ key: 'own-1a2b3c4d' })).toBe(false);
+  });
+
+  it('sends a type that follows its state with no charges at all, and one of its own with an empty list', () => {
+    expect(toRequest(draftOf(type()), theftPattern, 4)).not.toHaveProperty('chargeIds');
+    expect(toRequest(draftOf(type({ followsStateCharges: false, charges: [] })), theftPattern, 4)).toMatchObject({
+      chargeIds: [],
+      edition: 4,
+    });
+  });
+});
