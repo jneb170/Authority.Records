@@ -30,6 +30,7 @@ const formId = 'release-fees-form';
 export function FeeStatementForm({
   request,
   from,
+  kind,
   submitLabel,
   onSend,
   onDone,
@@ -38,6 +39,8 @@ export function FeeStatementForm({
   request: ReleaseFees;
   /** The statement whose lines the form opens with: the one being changed, or the one before a new one. */
   from: ReleaseFeeStatement | undefined;
+  /** Only an estimate names a less costly way: its letter is where the law wants one. */
+  kind: 'Estimate' | 'FinalCharge';
   submitLabel: string;
   onSend: (body: Omit<SaveFeeStatementBody, 'expectedVersion'>) => Promise<unknown>;
   onDone: () => void;
@@ -45,7 +48,7 @@ export function FeeStatementForm({
 }) {
   const form = useForm<FeeValues>({
     resolver: zodResolver(feeSchema),
-    defaultValues: feeValues(from),
+    defaultValues: { ...feeValues(from), ...(kind === 'FinalCharge' && { lessCostlyWay: '' }) },
     shouldFocusError: false,
   });
   const { control } = form;
@@ -88,7 +91,6 @@ export function FeeStatementForm({
       {fields.length < maxLines && (
         <div>
           <Button
-            variant="quiet"
             onPress={() => {
               setAdded(fields.length);
               append(newLine('Postage'), { shouldFocus: false });
@@ -111,15 +113,17 @@ export function FeeStatementForm({
         />
       )}
       {request.combinable.length > 0 && <Combined control={control} options={request.combinable} />}
-      <FormTextField
-        formId={formId}
-        name="lessCostlyWay"
-        control={control}
-        label="A less costly way to see the records"
-        help="Printed on the statement letter, which must name one where there is one: looking at the records in the office, or a copy by e-mail."
-        placeholder="Looking at them in the office"
-        maxLength={500}
-      />
+      {kind === 'Estimate' && (
+        <FormTextField
+          formId={formId}
+          name="lessCostlyWay"
+          control={control}
+          label="A less costly way to see the records"
+          help="Printed on the statement letter, which must name one where there is one: looking at the records in the office, or a copy by e-mail."
+          placeholder="Looking at them in the office"
+          maxLength={500}
+        />
+      )}
       <div className={styles.formActions}>
         <Button type="submit" variant="primary" isPending={form.formState.isSubmitting}>
           {submitLabel}
@@ -153,16 +157,18 @@ function FeeLine({
   const name = `line ${index + 1}`;
   return (
     <li className={fees.line} aria-label={`Line ${index + 1}`}>
-      <SelectField
-        id={fieldId(formId, `lines.${index}.kind`)}
-        label="What"
-        options={feeLineKinds}
-        selectedKey={line.kind}
-        onSelectionChange={(k) => {
-          kindField.field.onChange(k);
-          purpose.field.onChange(k === 'Labor' ? 'LocateAndCopy' : '');
-        }}
-      />
+      <div className={fees.what}>
+        <SelectField
+          id={fieldId(formId, `lines.${index}.kind`)}
+          label="What"
+          options={feeLineKinds}
+          selectedKey={line.kind}
+          onSelectionChange={(k) => {
+            kindField.field.onChange(k);
+            purpose.field.onChange(k === 'Labor' ? 'LocateAndCopy' : '');
+          }}
+        />
+      </div>
       <FormTextField
         formId={formId}
         name={`lines.${index}.amount`}
@@ -175,25 +181,27 @@ function FeeLine({
         // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus={focus}
       />
-      {labor && !line.note.trim() ? (
-        <SelectField
-          id={fieldId(formId, `lines.${index}.purpose`)}
-          label="What for"
-          options={laborPurposes}
-          selectedKey={line.purpose}
-          onSelectionChange={purpose.field.onChange}
-        />
-      ) : (
-        <FormTextField
-          formId={formId}
-          name={`lines.${index}.note`}
-          control={control}
-          label={otherLaw ? 'The law that sets it' : 'Note'}
-          isRequired={otherLaw}
-          placeholder={otherLaw ? 'Its citation' : 'Prints with the line'}
-          maxLength={200}
-        />
-      )}
+      <div className={fees.about}>
+        {labor && !line.note.trim() ? (
+          <SelectField
+            id={fieldId(formId, `lines.${index}.purpose`)}
+            label="What for"
+            options={laborPurposes}
+            selectedKey={line.purpose}
+            onSelectionChange={purpose.field.onChange}
+          />
+        ) : (
+          <FormTextField
+            formId={formId}
+            name={`lines.${index}.note`}
+            control={control}
+            label={otherLaw ? 'The law that sets it' : 'Note'}
+            isRequired={otherLaw}
+            placeholder={otherLaw ? 'Its citation' : 'Prints with the line'}
+            maxLength={200}
+          />
+        )}
+      </div>
       <Button variant="quiet" className={fees.remove} aria-label={`Remove ${name}`} onPress={onRemove}>
         <Trash2 aria-hidden="true" />
       </Button>

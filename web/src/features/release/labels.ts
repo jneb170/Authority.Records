@@ -254,7 +254,7 @@ export function feeStatementLabel(kind: string): string {
 
 /** ReleaseFeeStatements.Statuses. */
 export function feeStatusLabel(status: string): string {
-  return status === 'Draft' ? 'Draft' : status === 'Sent' ? 'Told the requester' : status;
+  return status === 'Draft' ? 'Draft' : status === 'Sent' ? 'Told' : status;
 }
 
 /** How a line's quantity is typed (ReleaseFeeLineInput): counted, in hours, in minutes, or what the thing cost. */

@@ -106,7 +106,9 @@ export function FeesCard({
   const estimates = statements.filter((s) => s.kind === 'Estimate');
   const lastEstimate = estimates.at(-1);
   const empty = statements.length === 0 && payments.length === 0;
-  const canStart = canWrite && !closed && f.ratesConfirmed && open?.step !== 'new' && open?.step !== 'edit';
+  // While one is being written the others show where they stand, and their steps wait.
+  const writing = open?.step === 'new' || open?.step === 'edit';
+  const canStart = canWrite && !closed && f.ratesConfirmed && !writing;
   // Over the most the law lets it be: the server refuses to tell it, so the draft says so before.
   const over = (s: ReleaseFeeStatement) =>
     s.kind === 'FinalCharge' &&
@@ -133,7 +135,7 @@ export function FeesCard({
             </InfoTip>
           )}
         </div>
-        {canWrite && (
+        {canWrite && !writing && (
           <div className={styles.actions}>
             {canStart && (
               <>
@@ -192,6 +194,7 @@ export function FeesCard({
           <FeeStatementForm
             request={f}
             from={lastEstimate}
+            kind={open.kind}
             submitLabel="Work it out"
             onSend={sending(async (body) => {
               const made = await startFeeStatement(request.id, { ...body, kind: open.kind });
@@ -241,6 +244,7 @@ export function FeesCard({
                 <FeeStatementForm
                   request={f}
                   from={open.statement}
+                  kind={s.kind === 'FinalCharge' ? 'FinalCharge' : 'Estimate'}
                   submitLabel="Work it out again"
                   onSend={sending(async (body) => {
                     const next = await saveFeeStatement(request.id, s.id, {
@@ -253,7 +257,7 @@ export function FeesCard({
                   onDone={close}
                   onCancel={close}
                 />
-              ) : (
+              ) : writing ? null : (
                 <>
                   {s.lines.length > 0 && (shown.has(s.id) || s.status === 'Draft') && <Lines statement={s} />}
                   <div className={fees.steps}>
