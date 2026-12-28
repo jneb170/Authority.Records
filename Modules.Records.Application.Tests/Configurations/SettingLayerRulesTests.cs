@@ -47,6 +47,12 @@ public sealed class SettingLayerRulesTests
             // What an agency gives everyone, or a role, and a person chooses over (D20); and whose settings somebody with several roles gets (D21).
             [ConfigurationKeys.StartingScreen] = (SettingLayers.Agency | SettingLayers.Role | SettingLayers.User, SettingPurpose.Experience),
             [ConfigurationKeys.RoleOrder] = (SettingLayers.Agency, SettingPurpose.Experience),
+            // What the home page shows of the work a person may do (Documents/specs/web-home.md): the agency's, a role's or a person's own.
+            [ConfigurationKeys.HomeReviewWork] = (SettingLayers.Agency | SettingLayers.Role | SettingLayers.User, SettingPurpose.Experience),
+            [ConfigurationKeys.HomeCaseQueues] = (SettingLayers.Agency | SettingLayers.Role | SettingLayers.User, SettingPurpose.Experience),
+            [ConfigurationKeys.HomeRecordsWork] = (SettingLayers.Agency | SettingLayers.Role | SettingLayers.User, SettingPurpose.Experience),
+            [ConfigurationKeys.HomeNewButtons] = (SettingLayers.Agency | SettingLayers.Role | SettingLayers.User, SettingPurpose.Experience),
+            [ConfigurationKeys.HomeNumbers] = (SettingLayers.Agency | SettingLayers.Role | SettingLayers.User, SettingPurpose.Experience),
             // One name index for the region, so no agency of it may link names another way.
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = (SettingLayers.Region, SettingPurpose.Rule),
             [ConfigurationKeys.MustCloseAllArrests] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
@@ -88,19 +94,29 @@ public sealed class SettingLayerRulesTests
         Assert.Equal(
             ListKeys.Concat([
                 ConfigurationKeys.Density, ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyRelease,
-                ConfigurationKeys.HotkeySave, ConfigurationKeys.StartingScreen, ConfigurationKeys.Theme,
+                ConfigurationKeys.HotkeySave, ConfigurationKeys.StartingScreen, ConfigurationKeys.Theme, .. HomeKeys,
             ]).Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(SettingLayerRules.HeldByUser).Select(d => d.Key).Order(StringComparer.Ordinal));
         // What an agency gives a role, and what it may lock (D20, D22): only a setting that a role or a person may hold, so never a rule.
-        Assert.Equal([ConfigurationKeys.StartingScreen], SettingsCatalog.All.Where(SettingLayerRules.HeldByRole).Select(d => d.Key));
-        Assert.Equal([ConfigurationKeys.StartingScreen], SettingsCatalog.All.Where(SettingLayerRules.RoleMayLock).Select(d => d.Key));
+        string[] byRole = [.. HomeKeys, ConfigurationKeys.StartingScreen];
+        Assert.Equal(byRole.Order(StringComparer.Ordinal), SettingsCatalog.All.Where(SettingLayerRules.HeldByRole).Select(d => d.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(byRole.Order(StringComparer.Ordinal), SettingsCatalog.All.Where(SettingLayerRules.RoleMayLock).Select(d => d.Key).Order(StringComparer.Ordinal));
+        string[] agencyLocks =
+        [
+            ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyRelease, ConfigurationKeys.HotkeySave,
+            ConfigurationKeys.StartingScreen, .. HomeKeys,
+        ];
         Assert.Equal(
-            [
-                ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyRelease, ConfigurationKeys.HotkeySave,
-                ConfigurationKeys.StartingScreen,
-            ],
+            agencyLocks.Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(SettingLayerRules.AgencyMayLock).Select(d => d.Key).Order(StringComparer.Ordinal));
     }
+
+    /// <summary>What the home page shows of the work a person may do (Documents/specs/web-home.md).</summary>
+    private static readonly string[] HomeKeys =
+    [
+        ConfigurationKeys.HomeReviewWork, ConfigurationKeys.HomeCaseQueues, ConfigurationKeys.HomeRecordsWork,
+        ConfigurationKeys.HomeNewButtons, ConfigurationKeys.HomeNumbers,
+    ];
 
     /// <summary>The settings of the record lists: each list's columns, and the starting filter of those that have one.</summary>
     private static IEnumerable<string> ListKeys => ListSettings.All.SelectMany(l => l.FilterKey is { } filter ? new[] { l.ColumnsKey, filter } : [l.ColumnsKey]);
