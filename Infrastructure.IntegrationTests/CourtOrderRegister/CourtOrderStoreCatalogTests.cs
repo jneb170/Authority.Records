@@ -85,6 +85,7 @@ public sealed class CourtOrderStoreCatalogTests
         var notProse = new HashSet<string>(StringComparer.Ordinal)
         {
             "ArrestNameSnapshots.PrimaryLocationAddress", "ArrestNameSnapshots.SecondaryLocationAddress", // structured: deleted or replaced with the snapshot
+            "ArrestAffidavits.ChargeLineIds",    // the ids of the arrest's charge lines the affidavit alleges, nothing typed
             "CitationNameSnapshots.PrimaryLocationAddress", "CitationNameSnapshots.SecondaryLocationAddress",
             "NameInvolvements.Address",          // the report's copy of the person: deleted with the involvement
             "FieldContactPersons.Address",       // the contact's copy of the person: removed with the person

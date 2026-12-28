@@ -83,6 +83,7 @@ internal static class ArrestReviewFreeze
         var changedNarratives = new HashSet<Guid>();
         var sameNarratives = new HashSet<Guid>();
         var drugInvolvements = new HashSet<Guid>();
+        var narrativeLinks = new List<(Guid NarrativeId, Guid ArrestId)>();
 
         foreach (var entry in db.ChangeTracker.Entries()
                      .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -136,8 +137,9 @@ internal static class ArrestReviewFreeze
                     content.Add(vehicleNumber.OwnerId);
                     break;
 
+                // Decided below: the link of an affidavit's statement is no part of the report.
                 case NarrativeLink narrativeLink when narrativeLink.OwnerType == NarrativeOwnerTypes.Arrest:
-                    content.Add(narrativeLink.OwnerId);
+                    narrativeLinks.Add((narrativeLink.NarrativeId, narrativeLink.OwnerId));
                     break;
 
                 case Narrative narrative when entry.State != EntityState.Added:
@@ -164,6 +166,20 @@ internal static class ArrestReviewFreeze
                     content.Add(officer.OwnerId);
                     break;
             }
+        }
+
+        // The probable cause affidavit (post-MVP item 12, PR 2) never waits for the report: the magistrate's clock does not stop for a
+        // review, so its statement is written, changed and linked while the arrest waits and after it is approved, as the custody
+        // record is. It makes nobody a contributor, and is not part of what a reviewer approves. Every other narrative stays frozen.
+        if (narrativeLinks.Count > 0 || changedNarratives.Count > 0 || sameNarratives.Count > 0)
+        {
+            var asked = narrativeLinks.Select(l => l.NarrativeId).Concat(changedNarratives).Concat(sameNarratives).Distinct().ToList();
+            var ofAffidavits = db.ChangeTracker.Entries<ArrestAffidavit>().Select(e => e.Entity.NarrativeId).Where(asked.Contains).ToHashSet();
+            ofAffidavits.UnionWith(await db.ArrestAffidavits.AsNoTracking().IgnoreQueryFilters()
+                .Where(a => asked.Contains(a.NarrativeId)).Select(a => a.NarrativeId).ToListAsync(cancellationToken));
+            content.UnionWith(narrativeLinks.Where(l => !ofAffidavits.Contains(l.NarrativeId)).Select(l => l.ArrestId));
+            changedNarratives.ExceptWith(ofAffidavits);
+            sameNarratives.ExceptWith(ofAffidavits);
         }
 
         // A narrative's own row doesn't name its record: its links do.

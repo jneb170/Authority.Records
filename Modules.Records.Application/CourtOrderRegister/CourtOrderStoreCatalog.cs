@@ -166,6 +166,11 @@ public static class CourtOrderStoreCatalog
         // parent told and the adult they were released to (item 6).
         Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests,
             "PlaceName", "MagistrateName", "ParentName", "ParentNote", "StatementWarnedBy", "ReleasedToName").GoesWith("ArrestId"),
+        // The probable cause affidavit (post-MVP item 12, PR 2): the row beside its statement's narrative, and the kept PDF of each
+        // print. The arrest's own: they go or stay with it, and with the narrative.
+        // The names it holds are the affiant's and the oath giver's, not the arrested person's; the reason for a corrected marking is prose.
+        Row("ArrestAffidavits", CourtOrderStoreClass.PartOf, Arrests, "CorrectionReason").GoesWith("ArrestId").GoesWith("NarrativeId", "Narratives"),
+        Row("ArrestAffidavitFiles", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId").GoesWith("AffidavitId", "ArrestAffidavits"),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),

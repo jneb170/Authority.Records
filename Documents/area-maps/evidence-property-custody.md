@@ -39,7 +39,7 @@ Under `Modules.Records.Domain/`:
 | `Common/Primitives/ReportClosing.cs` | 1-19 | `TimeAfter` | PR 4b: `ClosedAtUtc` of an incident, arrest or citation, set through `StatefulAggregateRoot.OnStatusChanged` by a close and emptied by a reopen or a void. |
 | `Evidence/EvidenceHandOff.cs` | 12-137 | `Read` (41), `IsOneActWith` (119) | PR 7a: a hand-off as its receipt says it, read from the chain as its corrections left it, with the terms the replay gives whoever it went to; refuses one withdrawn, set aside or that hands the item to nobody. |
 | `Evidence/Code128.cs` | 8-65 | `Encode` (45), `CheckValue` (55) | PR 7a: a text as Code 128 set B's bars and spaces, with its check character. |
-| `Common/AgencyStates.cs` | 153-194 | `EvidenceSeizureBases` (153), `RecordsEvidencePawnshopFlag` (162), `EvidenceRetentionFloors` (174), `EvidenceDispositionLaw` (187), `HasEvidenceRules` (193) | Texas only (D2, D18). |
+| `Common/AgencyStates.cs` | 160-201 | `EvidenceSeizureBases` (160), `RecordsEvidencePawnshopFlag` (169), `EvidenceRetentionFloors` (181), `EvidenceDispositionLaw` (194), `HasEvidenceRules` (200) | Texas only (D2, D18). |
 | `DomainEvents/EvidenceLocationChangedDomainEvent.cs` | 4-32 | `EvidenceLocationChanges` (4), `EvidenceLocationChangedDomainEvent` (22) | A location's change: code, kind, changed field names. |
 | `DomainEvents/EvidenceItemDomainEvents.cs` | 9-42 | `EvidenceItemTakenInDomainEvent` (9), `EvidenceCustodyEventRecordedDomainEvent` (21), `EvidenceItemNotesUpdatedDomainEvent` (38) | Ids, tag, kind, sequence; never names, typed values, notes or reasons. |
 | `DomainEvents/EvidenceInventoryChangedDomainEvent.cs` | 4-35 | `EvidenceInventoryChanges` (4), `EvidenceInventoryChangedDomainEvent` (19) | A count opened, completed or cancelled: ids and counts by outcome, never a tag or the typed reason. |
@@ -93,7 +93,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RolePermissions.cs` | 75-353 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (322) | Default grants; the restricted three. |
 | `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; applied by `WhereVisibleTo` (PR 3c). |
 | `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
-| `Configurations/Settings/SettingsCatalog.cs` | 1053-1273 | `EvidenceTagSource` (1078), `EvidenceCategoryClasses` (1160), `EvidenceRetentionRules` (1189), `DigitalEvidenceLinkTemplates` (1269) | The ten declarations. |
+| `Configurations/Settings/SettingsCatalog.cs` | 1074-1294 | `EvidenceTagSource` (1099), `EvidenceCategoryClasses` (1181), `EvidenceRetentionRules` (1210), `DigitalEvidenceLinkTemplates` (1290) | The ten declarations. |
 | `Configurations/Settings/SettingWaits.cs` | 13-275 | `WaitingChange` (13), `FormerState` (34), `SettingWaits` (74), `Read` (115), `Plan` (157), `PlanTogether` (178), `Refusal` (193), `SaveAsync` (203) | PR 4b (D27): the 30 days a loosening waits, for the set, reset, delete and import paths. A setting opts in with `SettingDefinition.Loosening`; `AgencySettings` takes a change whose time has come, on read. |
 | `Involvements/ReportProperty/PropertyReportRules.cs` | 61-96 | `EnsureReportMayChangeAsync` (61) | 1.10: when a report's property may change; with `removingItemId`, D26's unlink guard for every report type (PR 3c). The deletes: `SoftDeleteIncidentHandler.RunAsync`, `SoftDeleteArrestHandler.RunAsync`, `SoftDeleteCitationHandler.Handle`. |
 

@@ -768,6 +768,28 @@ public static class SettingsCatalog
         },
 
         // ---- Arrests (post-MVP item 5, Documents/specs/arrest-to-court.md) ----
+        // The probable cause affidavit's closing words (post-MVP item 12, PR 2, Documents/specs/narrative-kinds.md).
+        new()
+        {
+            Key = ConfigurationKeys.AffidavitForm,
+            Area = SettingAreas.Arrests,
+            Title = "How a probable cause affidavit ends",
+            Description = "Oath: the affidavit prints a line for the person who gives the oath (\"Sworn to and subscribed before me\"). " +
+                          "Declaration: it prints the officer's declaration under penalty of perjury instead, with no oath line, and the " +
+                          "officer may still choose the oath for one document. Ask your magistrates and your prosecutor before choosing the " +
+                          "declaration: whether a magistrate takes one in place of a sworn affidavit is local practice.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AffidavitForms.Oath, "Oath: sworn before somebody who may give one"),
+                                    (AffidavitForms.Declaration, "Declaration under penalty of perjury")),
+            // Where the state has no declaration there is nothing to choose: every affidavit ends with the oath.
+            DefaultFor = s => s.Affidavit.HasDeclarationForm ? AffidavitForms.Oath : null,
+            AppliesIn = s => s.Affidavit.HasDeclarationForm,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.AffidavitForm, AffidavitForms.All),
+            LegalBasisFor = s => s.Affidavit.DeclarationLaw is { } law
+                ? $"An unsworn declaration under penalty of perjury may be used in place of an affidavit ({law}), except for an oath that must be taken before a specified official other than a notary."
+                : null,
+        },
         new()
         {
             Key = ConfigurationKeys.ArrestReportDays,

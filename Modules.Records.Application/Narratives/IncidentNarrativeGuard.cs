@@ -85,6 +85,9 @@ public static class IncidentNarrativeGuard
         foreach (var other in allLinks.Where(l => l.OwnerType != NarrativeOwnerTypes.Incident))
             await EnsureMayWriteOwnerRecordAsync(db, currentUser, other.OwnerType, other.OwnerId, cancellationToken);
 
+        // The statement of a sworn affidavit is locked (post-MVP item 12, PR 2): no edit, no lock and no delete, whoever asks.
+        await EnsureNotSwornAffidavitAsync(db, narrativeId, cancellationToken);
+
         foreach (var link in allLinks.Where(l => l.OwnerType == NarrativeOwnerTypes.Incident))
         {
             var incident = await LoadIncidentStateAsync(db, link.OwnerId, cancellationToken);
@@ -131,6 +134,25 @@ public static class IncidentNarrativeGuard
                         : "Only the user who wrote this narrative can change it.");
         }
     }
+
+    /// <summary>
+    /// Refuses a change to the narrative that is the statement of a sworn affidavit (post-MVP item 12, PR 2): what was sworn to stays
+    /// as it was signed, and a correction is a new affidavit that replaces it. A deleted affidavit's row still says so.
+    /// </summary>
+    public static async Task EnsureNotSwornAffidavitAsync(IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken)
+    {
+        var affidavit = await db.ArrestAffidavits.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .FirstOrDefaultAsync(a => a.NarrativeId == narrativeId, cancellationToken);
+        affidavit?.EnsureNotSworn();
+    }
+
+    /// <summary>
+    /// Before an affidavit is started, printed or marked on an arrest: the caller may edit arrests at a scope that covers it, and the
+    /// arrest is not closed, archived, void or deleted. Its review does not matter (the affidavit never waits for the report).
+    /// </summary>
+    public static Task EnsureMayWriteArrestAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid arrestId, CancellationToken cancellationToken) =>
+        EnsureMayWriteOwnerRecordAsync(db, currentUser, NarrativeOwnerTypes.Arrest, arrestId, cancellationToken);
 
     /// <summary>Before renewing a narrative's edit lock: refused if the narrative is a Pending or Approved supplement.</summary>
     public static async Task EnsureSupplementNotFrozenAsync(

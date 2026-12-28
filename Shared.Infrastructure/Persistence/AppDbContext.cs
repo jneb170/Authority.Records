@@ -134,6 +134,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ArrestChargeLink> ArrestChargeLinks => Set<ArrestChargeLink>();
     public DbSet<ArrestTracking> ArrestTrackings => Set<ArrestTracking>();
     public DbSet<ArrestCustody> ArrestCustodies => Set<ArrestCustody>();
+    public DbSet<ArrestAffidavit> ArrestAffidavits => Set<ArrestAffidavit>();
+    public DbSet<ArrestAffidavitFile> ArrestAffidavitFiles => Set<ArrestAffidavitFile>();
     public DbSet<IncidentFamilyViolence> IncidentFamilyViolences => Set<IncidentFamilyViolence>();
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
@@ -1741,6 +1743,13 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<ReleaseCopyFile>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<ReleaseCopyFile>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // The kept PDF of an affidavit's print (post-MVP item 12, PR 2): not an AggregateRoot, so it gets the jurisdiction and agency
+        // filters by hand, named as theirs are.
+        modelBuilder.Entity<ArrestAffidavitFile>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ArrestAffidavitFile>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // A NIBRS submission's file, its responses and their result lines (roadmap 1.15, D24): not AggregateRoots, so the
