@@ -188,4 +188,27 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
         await using var db = CreateDb();
         Assert.Single(await db.Arrests.IgnoreQueryFilters().ToListAsync());
     }
+
+    [Fact]
+    public async Task A_hold_placed_on_the_report_refuses_the_order_until_it_is_lifted()
+    {
+        var r = await WithoutTextArrestAsync();
+        var hold = await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        var refused = await RefusedAsync(orderId);
+
+        Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
+        Assert.Contains("Line 1: A hold placed on its evidence is in force.", refused.Message, StringComparison.Ordinal);
+        await using (var db = CreateDb())
+            Assert.Single(await db.Arrests.IgnoreQueryFilters().ToListAsync());
+
+        await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", hold));
+        await CarryOutAsync(orderId);
+
+        var rows = await RowsAsync();
+        Assert.Equal((0, 0), (rows["EvidenceHolds"], rows["EvidenceHoldReleases"]));
+        await using var after = CreateDb();
+        Assert.Empty(await after.Arrests.IgnoreQueryFilters().ToListAsync());
+    }
 }

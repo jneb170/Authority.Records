@@ -19,6 +19,12 @@ internal sealed partial class CourtOrderRemoval
     private const string EvidenceTakenSince =
         "Evidence was taken in on it since the backup was restored, and is still in custody. Deal with the item as the order directs.";
 
+    private const string HoldInForce =
+        "A hold placed on its evidence is in force. Lift it first, as the order directs.";
+
+    private const string HoldPlacedSince =
+        "A hold was placed on its evidence since the backup was restored, and is in force. Lift it, as the order directs.";
+
     private const string EvidenceStays =
         "Evidence was taken on it. The system cannot take a person out of a chain of custody yet.";
 
@@ -65,6 +71,28 @@ internal sealed partial class CourtOrderRemoval
             foreach (var id in await db.EvidenceItems.IgnoreQueryFilters().AsNoTracking()
                          .Where(i => chunk.Contains(i.Id) && i.Status != EvidenceStatus.Disposed).Select(i => i.Id).ToListAsync(cancellationToken))
                 Refuse(_taken.LineOf("EvidenceItems", id), order.Again ? EvidenceTakenSince : EvidenceInCustody);
+    }
+
+    /// <summary>
+    /// A hold that somebody placed on the report itself, and nobody lifted, says that its evidence is to be kept: the order does not end it
+    /// without a word. Whoever placed it, or a custodian, lifts it first, and then it goes with its release. So a hold saved just before the
+    /// report goes still stops the order (<c>EvidenceReportLock</c>). A hold on one item is not asked: the item answers for it, since one under
+    /// a hold is not disposed of. A removal repeated after a restore does not ask it of a hold the journal names.
+    /// </summary>
+    private async Task CheckEvidenceHoldsAsync(CancellationToken cancellationToken)
+    {
+        var holds = _taken.Ids("EvidenceHolds");
+        if (holds.Count == 0)
+            return;
+        var journaled = order.Again
+            ? _lines.SelectMany(l => l.Journaled?.Rows ?? []).Where(r => r.Table == "EvidenceHolds" && r.Column is null).Select(r => r.Id).ToHashSet()
+            : [];
+        foreach (var chunk in holds.Where(id => !journaled.Contains(id)).Chunk(500))
+            foreach (var id in await db.EvidenceHolds.IgnoreQueryFilters().AsNoTracking()
+                         .Where(h => chunk.Contains(h.Id) && h.EvidenceItemId == null
+                                     && !db.EvidenceHoldReleases.Any(release => release.EvidenceHoldId == h.Id))
+                         .Select(h => h.Id).ToListAsync(cancellationToken))
+                Refuse(_taken.LineOf("EvidenceHolds", id), order.Again ? HoldPlacedSince : HoldInForce);
     }
 
     /// <summary>

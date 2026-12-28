@@ -24,8 +24,9 @@ namespace Shared.Infrastructure.Audit.Integrity;
 /// </para>
 /// <para>
 /// An entry the application emptied (<see cref="AuditTombstoner"/>) does not say any more which event it was about. As many events with no
-/// other entry as the item has such entries could not be checked; where there are more of either, one is missing. Nothing empties an
-/// evidence item's entries today, as an order removes no record that evidence was taken on.
+/// other entry as the item has such entries could not be checked; where there are more of either, one is missing. A court order
+/// empties an item's entries only when it removes the item whole, with every event of it (roadmap 1.20 PR 4d-1): nothing of that item is
+/// left here to compare. No order empties an entry of an item that stays.
 /// </para>
 /// <para>
 /// The chain is read first and the entries after, and an event and its entry are saved together. So every event read has its entry, and an entry

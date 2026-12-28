@@ -468,7 +468,9 @@ public static class CourtOrderStoreCatalog
         // dealt with: the removal refuses one still in custody. Every agency user an event names is kept by name in it (owner, 9 December 2026).
         Row("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName").GoesWith("OwnerId", Reports),
         Row("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName", "RecipientName", "ReceivedByName")
-            .GoesWith("EvidenceItemId"),
+            // An event names the request it was recorded for. A request goes only with the last item that ever had a place on it, so every
+            // event that names it is going with its own item: one that stayed would be an event the request's removal leaves pointing nowhere.
+            .GoesWith("EvidenceItemId").Stops("DispositionRequestId", "EvidenceDispositionRequests"),
         // A field contact (roadmap 1.17, D27) names the people on it, whom an order can cover ("all records relating to the
         // person"). It is not a scope line yet, so these entries say where it holds a person and typed text; whoever disposes of
         // a contact (D20) walks them too. The candidate search lists the contacts that name the person beside the warrants, to

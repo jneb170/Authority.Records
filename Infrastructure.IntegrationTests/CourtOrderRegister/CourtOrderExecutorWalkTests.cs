@@ -49,6 +49,9 @@ public sealed class CourtOrderExecutorWalkTests : CourtOrderExecutorHarness
                             ? [(key.Column, records[of]), ("Status", EvidenceStatus.Disposed)]
                             : [(key.Column, records[of])];
                         planted.Add(new Planted(store.Table, key.Column, await PlantAsync(store.Table, set), records[of], key.Rule));
+                        // A hold that somebody placed on the report goes once it was lifted.
+                        if (store.Table == "EvidenceHolds")
+                            await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", planted[^1].Id));
                     }
                     catch (SqliteException taken) when (taken.Message.Contains("UNIQUE", StringComparison.Ordinal))
                     {

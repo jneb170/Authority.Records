@@ -116,6 +116,7 @@ internal sealed partial class CourtOrderRemoval(
             await CheckOwnersAsync(cancellationToken);
             await CheckStopsAsync(cancellationToken);
             await CheckEvidenceCustodyAsync(cancellationToken);
+            await CheckEvidenceHoldsAsync(cancellationToken);
             await CheckNamesAsync(cancellationToken);
             var emptied = await EmptyPointersAsync(cancellationToken);
             var neighbours = await NeighboursAsync(emptied, cancellationToken);
