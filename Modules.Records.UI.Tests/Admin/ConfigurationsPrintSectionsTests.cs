@@ -32,7 +32,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
-    private static AgencySettingDto Setting(string key, string? stored, string? effective)
+    internal static AgencySettingDto Setting(string key, string? stored, string? effective)
     {
         var d = SettingsCatalog.Get(key);
         return new AgencySettingDto(d.Key, d.Title, d.Description, d.Kind, null, null, null, d.AllowedValues, null, d.Required,

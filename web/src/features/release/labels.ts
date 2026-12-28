@@ -238,3 +238,75 @@ export const unavailabilities: Choice[] = [
   { id: 'InActiveUse', label: 'In active use' },
   { id: 'InStorage', label: 'In storage' },
 ];
+
+// ----- What a request costs (Modules.Records.Domain/Common/ReleaseFees.cs and Entities/ReleaseFeeStatement.cs) ------
+
+/** ReleaseFeeStatements.Kinds. An estimate over the law's amount goes out as a letter; the letter calls it a statement. */
+export function feeStatementLabel(kind: string): string {
+  return kind === 'Estimate'
+    ? 'Estimate'
+    : kind === 'FinalCharge'
+      ? 'Final charge'
+      : kind === 'EarlierUnpaid'
+        ? 'Deposit for earlier unpaid amounts'
+        : kind;
+}
+
+/** ReleaseFeeStatements.Statuses. */
+export function feeStatusLabel(status: string): string {
+  return status === 'Draft' ? 'Draft' : status === 'Sent' ? 'Told' : status;
+}
+
+/** How a line's quantity is typed (ReleaseFeeLineInput): counted, in hours, in minutes, or what the thing cost. */
+export type FeeUnit = 'count' | 'hours' | 'minutes' | 'cost';
+
+/** ReleaseFees.LineKinds, in the order they print, as ReleaseFees.LineLabel words them. */
+export const feeLineKinds: (Choice & { unit: FeeUnit; amount: string })[] = [
+  { id: 'StandardPage', label: 'Standard paper copies', unit: 'count', amount: 'Pages' },
+  { id: 'OversizePage', label: 'Oversize paper copies', unit: 'count', amount: 'Pages' },
+  { id: 'Disc', label: 'CD or diskette', unit: 'count', amount: 'How many' },
+  { id: 'Dvd', label: 'DVD', unit: 'count', amount: 'How many' },
+  { id: 'VhsTape', label: 'VHS video cassette', unit: 'count', amount: 'How many' },
+  { id: 'AudioCassette', label: 'Audio cassette', unit: 'count', amount: 'How many' },
+  { id: 'OtherMedia', label: 'Other media or specialty paper', unit: 'cost', amount: 'Cost ($)' },
+  { id: 'Labor', label: 'Labor', unit: 'hours', amount: 'Hours' },
+  { id: 'Programming', label: 'Programming', unit: 'hours', amount: 'Hours' },
+  { id: 'Mainframe', label: 'Mainframe computer time', unit: 'minutes', amount: 'Minutes' },
+  { id: 'Midsize', label: 'Midsize computer time', unit: 'minutes', amount: 'Minutes' },
+  { id: 'ClientServer', label: 'Client/server computer time', unit: 'minutes', amount: 'Minutes' },
+  { id: 'Pc', label: 'PC or LAN computer time', unit: 'minutes', amount: 'Minutes' },
+  { id: 'Retrieval', label: 'Retrieval from remote storage', unit: 'cost', amount: 'Cost ($)' },
+  { id: 'Supplies', label: 'Supplies', unit: 'cost', amount: 'Cost ($)' },
+  { id: 'Postage', label: 'Postage and shipping', unit: 'cost', amount: 'Cost ($)' },
+  { id: 'CardFee', label: "Card company's transaction fee", unit: 'cost', amount: 'Cost ($)' },
+  { id: 'OtherLaw', label: 'Charge set by another law', unit: 'cost', amount: 'Amount ($)' },
+];
+
+/** ReleaseFees.LaborPurposes. */
+export const laborPurposes: Choice[] = [
+  { id: 'LocateAndCopy', label: 'Locating, compiling and copying' },
+  { id: 'RedactMandatory', label: 'Blacking out what a mandatory exception makes confidential' },
+  { id: 'DecideOrRuling', label: 'Deciding what to withhold, or asking for a ruling' },
+  { id: 'RedactChosen', label: 'Blacking out what the agency chooses to withhold' },
+];
+
+/** ReleaseFeeStatements.Answers (Texas: 552.2615(b)(1) to (3)). */
+export const feeAnswers: Choice[] = [
+  { id: 'Accepted', label: 'Accepted the estimated charges' },
+  { id: 'Modified', label: 'Changed the request' },
+  { id: 'Complained', label: 'Sent a complaint of overcharging to the Attorney General' },
+];
+
+/** ReleaseFeeStatements.WaiverGrounds. */
+export const waiverGrounds: Choice[] = [
+  { id: 'PublicInterest', label: 'In the public interest: the copy primarily benefits the general public' },
+  { id: 'CollectionCostsMore', label: 'Collecting the charge would cost more than the charge' },
+];
+
+/** ReleasePayments.Methods. */
+export const paymentMethods: Choice[] = [
+  { id: 'Cash', label: 'Cash' },
+  { id: 'Check', label: 'Check' },
+  { id: 'MoneyOrder', label: 'Money order' },
+  { id: 'CardAtCounter', label: 'Card at the counter' },
+];

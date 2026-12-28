@@ -73,7 +73,8 @@ public sealed record ReleaseLetterPreviewDto(
     string? SignerName,
     string? SignerTitle,
     IReadOnlyList<string> Enclosures,
-    string Footer);
+    string Footer,
+    ReleaseLetterFeeTable? Fees = null);
 
 /// <param name="TextFingerprint">Of the letter as it prints here. Making it final names it, so a letter that would now print something else is read again first.</param>
 /// <param name="Missing">What the draft still needs; empty when it can be made final, and for a letter that is not a draft.</param>
@@ -207,7 +208,8 @@ internal static class ReleaseLetterLists
 internal static class ReleaseLetterTextCheck
 {
     public static async Task<IReadOnlyList<string>> WarningsAsync(
-        IApplicationDbContext db, ICurrentUserContext currentUser, ReleaseRequest request, ReleaseLetter letter, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext currentUser, ReleaseRequest request, ReleaseLetter letter, CancellationToken cancellationToken,
+        ReleaseLetterFees? fees = null)
     {
         var access = db.Access;
         (string Part, string? Text)[] parts =
@@ -215,6 +217,9 @@ internal static class ReleaseLetterTextCheck
             ("The line about the request", letter.About),
             (letter.Kind == ReleaseLetters.Clarification ? "Your question" : "Your paragraph", letter.Body),
             ("The previous determination", letter.Determination),
+            // What was typed on the estimate prints in its statement letter too.
+            ("The less costly way on the estimate", fees?.Estimate.LessCostlyWay),
+            ("A line's note on the estimate", fees is null ? null : string.Join("\n", fees.Estimate.Lines.Select(l => l.Note).Where(n => !string.IsNullOrWhiteSpace(n)))),
         ];
         // Who is on a report is records.read data, and what else tells who they are is the name index's.
         if (!access.CanReadIncidents || !access.CanReadNames || !currentUser.HasPermission(Permissions.RecordsRead)
@@ -285,19 +290,20 @@ public sealed class GetReleaseLetterHandler(
             ? new ReleaseLetterSigner(letter.SignerName, letter.SignerTitle)
             : await LetterRules.SignerAsync(users, agencyId, letter.SignerUserId, settings, cancellationToken);
         // Its statements too: the state's it was drawn for, whatever the agency's setting says now.
+        var fees = await ReleaseLetterFees.ReadAsync(db, letter, tracked: false, cancellationToken);
         var document = ReleaseLetterComposer.Compose(letter, found, letter.PrintsFor(state), head,
             isFinal ? (letter.Opening ?? opening, letter.Closing ?? closing) : (opening, closing),
-            signer, isFinal ? letter.LetterDate ?? today : today, isFinal ? letter.OutputNumber : null);
+            signer, isFinal ? letter.LetterDate ?? today : today, isFinal ? letter.OutputNumber : null, fees);
         var last = document.Paragraphs.Count - 1;
         var preview = new ReleaseLetterPreviewDto(
             document.AgencyHeading, document.AgencyAddressLine, document.Date, document.RecipientName, document.AddressLines,
             document.ReferenceLines,
             document.Paragraphs.Select((p, i) => new ReleaseLetterParagraphDto(p.Text,
                 i == 0 ? "Opening" : i == last ? "Closing" : p.Fixed ? "Required" : "Typed")).ToList(),
-            document.SignerName, document.SignerTitle, document.Enclosures, document.Footer);
+            document.SignerName, document.SignerTitle, document.Enclosures, document.Footer, document.Fees);
 
         var warnings = letter.IsDraft
-            ? await ReleaseLetterTextCheck.WarningsAsync(db, currentUser, found, letter, cancellationToken)
+            ? await ReleaseLetterTextCheck.WarningsAsync(db, currentUser, found, letter, cancellationToken, fees)
             : [];
 
         var ids = new[] { letter.FinalByUserId, letter.SentByUserId, wording?.ReviewedByUserId }.OfType<Guid>().Distinct().ToList();
@@ -317,14 +323,14 @@ public sealed class GetReleaseLetterHandler(
             ReleaseLetters.Citation(letter.Kind, state), letter.Status,
             letter.RecipientName, letter.Address, letter.About, letter.Body, letter.AvailableOn, letter.AvailableAt, letter.Unavailability,
             letter.Determination, letter.EnclosureConfirmed, letter.SignerUserId, signers, preview, document.TextFingerprint(),
-            letter.IsDraft ? Missing(letter, found, state, signer, localNow) : [],
+            letter.IsDraft ? Missing(letter, found, state, signer, localNow, fees) : [],
             warnings,
             reviewed,
             reviewed && wording!.ReviewedByUserId is { } by ? names.GetValueOrDefault(by) : null,
             reviewed ? wording!.ReviewedAtUtc : null,
             (letter.IsDraft || letter.IsFinal) && letter.PrintsFor(state) == state ? ReleaseLetters.Delivery(letter.Kind, state, found.ReceivedVia) : null,
             letter.IsFinal && letter.PromisePassed(localNow) is not null,
-            letter.IsFinal ? letter.WhyNotSent(found, state)?.Message : null,
+            letter.IsFinal ? (letter.WhyNotSent(found, state) ?? fees?.WhyOld(found))?.Message : null,
             letter.OutputNumber, letter.ContentSha256, letter.FinalAtUtc,
             letter.FinalByUserId is { } finalBy ? names.GetValueOrDefault(finalBy) : null,
             hasFile && outcome == RecordOutputs.Completed,
@@ -338,9 +344,12 @@ public sealed class GetReleaseLetterHandler(
 
     /// <summary>Everything the final step would refuse the draft for, so the page never offers a step the server refuses.</summary>
     private static List<ReleaseLetterMissingDto> Missing(
-        ReleaseLetter letter, ReleaseRequest request, StateProfile state, ReleaseLetterSigner signer, DateTime localNow)
+        ReleaseLetter letter, ReleaseRequest request, StateProfile state, ReleaseLetterSigner signer, DateTime localNow,
+        ReleaseLetterFees? fees)
     {
-        var missing = letter.Gaps(request, state).Select(g => new ReleaseLetterMissingDto(g.Code, g.Message)).ToList();
+        var missing = letter.Gaps(request, state, fees?.Facts(request)).Select(g => new ReleaseLetterMissingDto(g.Code, g.Message)).ToList();
+        if (fees?.WhyOld(request) is { } old)
+            missing.Add(new(old.Code, old.Message));
         if (letter.PromisePassed(localNow) is { } passed)
             missing.Add(new(passed.Code, passed.Message));
         if (letter.SignerUserId is not null && signer.Name is null)

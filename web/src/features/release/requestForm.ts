@@ -77,7 +77,7 @@ function resolved(local: string, timeZone: string): { instant: number; offset: n
 
 const instantOf = (local: string, timeZone: string) => resolved(local, timeZone)?.instant;
 
-const receivedIso = (local: string, timeZone: string) => {
+export const receivedIso = (local: string, timeZone: string) => {
   const r = resolved(local, timeZone);
   return r ? toOffsetIso(r.instant, r.offset) : undefined;
 };

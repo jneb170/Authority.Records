@@ -25,6 +25,13 @@ export type ReleaseLetter = Schemas['ReleaseLetterDto'];
 export type ReleaseLetterSummary = Schemas['ReleaseLetterSummaryDto'];
 export type ReleaseLetterWording = Schemas['ReleaseLetterWordingDto'];
 export type SaveLetterBody = Schemas['SaveReleaseLetterBody'];
+export type ReleaseFees = Schemas['ReleaseFeesDto'];
+export type ReleaseFeeStatement = Schemas['ReleaseFeeStatementDto'];
+export type ReleasePayment = Schemas['ReleasePaymentDto'];
+export type ReleaseFeeLineEntry = Schemas['ReleaseFeeLineEntry'];
+export type StartFeeStatementBody = Schemas['StartReleaseFeeStatementBody'];
+export type SaveFeeStatementBody = Schemas['SaveReleaseFeeStatementBody'];
+export type RecordPaymentBody = Schemas['RecordReleasePaymentBody'];
 
 /** The queue's status filter: every request not closed (the server's default), one status, or every status. */
 export type StatusChoice = RequestStatus | 'NotClosed' | 'All';
@@ -202,6 +209,108 @@ export const letterFile = (requestId: string, letterId: string) => () =>
     ...letterPath(requestId, letterId),
     parseAs: 'blob',
   });
+
+// ----- What a request costs (the same specification, part "Fees") --------------------------------------------------
+// Every change but the three that start something answers the request read back, with its fees.
+
+const feePath = (requestId: string, statementId: string) => ({ params: { path: { id: requestId, statementId } } });
+
+export const startFeeStatement = (requestId: string, body: StartFeeStatementBody) =>
+  unwrap(() => api.POST('/api/v1/release-requests/{id}/fees', { params: { path: { id: requestId } }, body }));
+
+export const saveFeeStatement = (requestId: string, statementId: string, body: SaveFeeStatementBody) =>
+  unwrap(() =>
+    api.PUT('/api/v1/release-requests/{id}/fees/{statementId}', { ...feePath(requestId, statementId), body }),
+  );
+
+export const discardFeeStatement = (requestId: string, statementId: string, expectedVersion: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/discard', {
+      ...feePath(requestId, statementId),
+      body: { expectedVersion },
+    }),
+  );
+
+/** The estimate's letter to the requester: answers the letter's id. */
+export const startFeeLetter = (requestId: string, statementId: string, expectedVersion: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/letter', {
+      ...feePath(requestId, statementId),
+      body: { expectedVersion },
+    }),
+  );
+
+export const tellFee = (
+  requestId: string,
+  statementId: string,
+  body: { sentOn: string; method: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/told', { ...feePath(requestId, statementId), body }),
+  );
+
+export const recordFeeAnswer = (
+  requestId: string,
+  statementId: string,
+  body: { answer: string; answeredOn: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/answer', { ...feePath(requestId, statementId), body }),
+  );
+
+export const askDeposit = (
+  requestId: string,
+  statementId: string,
+  body: { amountCents: number; askedOn: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/deposit', { ...feePath(requestId, statementId), body }),
+  );
+
+export const askEarlierUnpaidDeposit = (
+  requestId: string,
+  body: { amountCents: number; reason: string; askedOn: string; statementsAccepted: boolean; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/earlier-unpaid', { params: { path: { id: requestId } }, body }),
+  );
+
+export const waiveFee = (
+  requestId: string,
+  statementId: string,
+  body: { ground: string; toCents: number; reason: string; expectedVersion: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/waive', { ...feePath(requestId, statementId), body }),
+  );
+
+/** A request changed in answer to a deposit counts as a new one: answers the new request's id and number. */
+export const logChangedRequest = (
+  requestId: string,
+  statementId: string,
+  body: { description: string; receivedVia: string; expectedVersion: string; receivedAt?: string },
+) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/fees/{statementId}/changed-request', {
+      ...feePath(requestId, statementId),
+      body,
+    }),
+  );
+
+export const recordPayment = (requestId: string, body: RecordPaymentBody) =>
+  unwrap(() => api.POST('/api/v1/release-requests/{id}/payments', { params: { path: { id: requestId } }, body }));
+
+export const reversePayment = (requestId: string, paymentId: string, reason: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/release-requests/{id}/payments/{paymentId}/reverse', {
+      params: { path: { id: requestId, paymentId } },
+      body: { reason },
+    }),
+  );
+
+/** A month's payments of the agency's requests as a CSV for the finance office (release.read and records.export). */
+export const paymentsFile = (year: number, month: number) => () =>
+  api.POST('/api/v1/release/payments/export', { body: { year, month }, parseAs: 'blob' });
 
 /** The agency's wording of each letter (admin.config). */
 export const letterWordingQuery = () =>

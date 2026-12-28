@@ -298,13 +298,16 @@ public sealed class FinalizeReleaseLetterHandler(
         if (found.IsClosed)
             throw new Domain.Common.Exceptions.DomainException("release.closed", "The request is closed. Reopen it first.");
         // Before a number is taken: a draft that cannot be made final takes none.
-        letter.EnsureReady(found, state, LocalNow(agencyId, DateTime.UtcNow));
+        var fees = await ReleaseLetterFees.ReadAsync(db, letter, tracked: false, cancellationToken);
+        letter.EnsureReady(found, state, LocalNow(agencyId, DateTime.UtcNow), fees?.Facts(found));
+        if (fees?.WhyOld(found) is { } old)
+            throw new Domain.Common.Exceptions.DomainException(old.Code, old.Message);
         var signer = await LetterRules.SignerAsync(users, agencyId, letter.SignerUserId, settings, cancellationToken);
         if (signer.Name is null || signer.Title is null)
             throw new Domain.Common.Exceptions.DomainException("release.letter.signer", signer.Name is null ? LetterRules.SignerNeeded : LetterRules.TitleNeeded);
         var head = await LetterRules.HeadAsync(db, directory, storage, agencyId, settings, cancellationToken);
         var (opening, closing, _) = await LetterRules.WordingAsync(db, agencyId, letter.Kind, state, cancellationToken);
-        var read = ReleaseLetterComposer.Compose(letter, found, state, head, (opening, closing), signer, default, null).TextFingerprint();
+        var read = ReleaseLetterComposer.Compose(letter, found, state, head, (opening, closing), signer, default, null, fees).TextFingerprint();
         if (!string.Equals(read, request.TextFingerprint, StringComparison.Ordinal))
             throw new Domain.Common.Exceptions.RecordVersionConflictException("letter",
                 "This letter no longer prints as you read it: the agency's wording, heading or signer changed. Read it again before making it final.");
@@ -316,14 +319,14 @@ public sealed class FinalizeReleaseLetterHandler(
         var letterDate = RequestRules.Today(zones, agencyId, now);
 
         // Drawn before the save: a letter that cannot be drawn is never recorded as final.
-        var document = ReleaseLetterComposer.Compose(letter, found, state, head, (opening, closing), signer, letterDate, reservation.DisplayNumber);
+        var document = ReleaseLetterComposer.Compose(letter, found, state, head, (opening, closing), signer, letterDate, reservation.DisplayNumber, fees);
         var file = ReleaseLetterFile.For(letter, renderer.Render(document), now);
         // The output log names the request, never the requester.
         var output = log.AddPrint(reservation, RecordOutputs.ReleaseLetter, RecordOutputs.Pdf, AuditSubjects.ReleaseRequest, found.Id, null,
             [letter.Kind], $"Requester of {found.DisplayNumber}");
         letter.MakeFinal(found, state,
             new ReleaseLetterFinal(opening, closing, signer.Name, signer.Title, letterDate, output.Id, reservation.DisplayNumber, file.Sha256),
-            LocalNow(agencyId, now), tenant.GetUserId(), now);
+            LocalNow(agencyId, now), tenant.GetUserId(), now, fees?.Facts(found));
         db.ReleaseLetterFiles.Add(file);
         try
         {
@@ -359,8 +362,10 @@ public sealed class MarkReleaseLetterSentHandler(IApplicationDbContext db, ITena
                 "This letter's making final was not confirmed in the audit trail. Make it final again to confirm it before sending it.");
         var policy = (await ReleaseSettings.ReadAsync(db, agencyId, cancellationToken)).Policy;
         var now = DateTime.UtcNow;
+        // A statement of estimated charges sends its estimate with it: the estimate writes the request's entry and gets its last day.
+        var fees = await ReleaseLetterFees.ReadAsync(db, letter, tracked: true, cancellationToken);
         letter.MarkSent(found, policy, request.SentOn, request.Method, request.CertifiedMailNumber,
-            RequestRules.Today(zones, agencyId, now), tenant.GetUserId(), now);
+            RequestRules.Today(zones, agencyId, now), tenant.GetUserId(), now, fees?.Estimate, fees?.OfRequest);
         await db.SaveChangesAsync(cancellationToken);
         return letter.ContentVersion.ToString();
     }
@@ -375,7 +380,12 @@ public sealed class DiscardReleaseLetterHandler(IApplicationDbContext db, ITenan
         var letter = await LetterRules.FindAsync(db, request.RequestId, request.Id, cancellationToken);
         letter.EnsureVersion(request.ExpectedVersion);
         var found = await RequestRules.FindAsync(db, letter.RequestId, cancellationToken);
-        letter.Discard(found, request.Reason, tenant.GetUserId(), DateTime.UtcNow);
+        var fees = await ReleaseLetterFees.ReadAsync(db, letter, tracked: true, cancellationToken);
+        letter.Discard(found, request.Reason, tenant.GetUserId(), DateTime.UtcNow, fees?.Estimate);
+        // A statement letter prints words typed on its estimate, which can change again now. The file as drawn would keep the old ones
+        // where no court order's review of typed text could find them (1.20), so it goes; every other letter keeps its own words.
+        if (letter.Kind == ReleaseLetters.CostStatement)
+            db.ReleaseLetterFiles.RemoveRange(await db.ReleaseLetterFiles.Where(f => f.LetterId == letter.Id).ToListAsync(cancellationToken));
         await db.SaveChangesAsync(cancellationToken);
         return letter.ContentVersion.ToString();
     }

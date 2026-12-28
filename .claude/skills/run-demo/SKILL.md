@@ -247,12 +247,13 @@ arrests and citations), and so are the location list and create form, the case l
 So does the site's root, `/`: there is no classic home, and a sign-in lands on the React home (a Super user on
 `/super/jurisdictions`), or on the starting screen of the user's role: the demo gives the dispatchers Search (roadmap 3.11 PR 11).
 
-**Records release** (`Demo/DemoRelease.cs`, made up, run once per agency): `/app/release` holds two requests near
-their deadline, both assigned to the seeded records clerk Jordan Pell (an account with no password, like the
+**Records release** (`Demo/DemoRelease.cs`, made up, run once per agency): `/app/release` holds three requests, two of them near
+their deadline, all assigned to the seeded records clerk Jordan Pell (an account with no password, like the
 investigators): an insurer's for the car break-in `26-004583` (no copy yet) and, second in the queue, a news outlet's for
 the basic information about a stalking report seeded for it (`CFS-26-019160`, the next incident number; its victim has
 the pseudonym "M.V." under CCP ch. 58 subch. D, with the prosecutor's notice outstanding, so the request lists it). That
-request holds a basic information copy the clerk decided in full, for a visitor to issue. The demo's Supervisor role, which
+request holds a basic information copy the clerk decided in full, for a visitor to issue. The third is a law office's, with an
+estimate of $118.00 whose statement letter was sent, for the next steps of a fee (the answer, a deposit, a payment). The demo's Supervisor role, which
 visitors hold, has `release.prepare` and `release.issue`: a visitor can prepare a copy, but the agency's default separation
 refuses the issue of a copy they prepared (another visitor issues it). The stalking report is approved, so it has a case
 in "To screen" too.

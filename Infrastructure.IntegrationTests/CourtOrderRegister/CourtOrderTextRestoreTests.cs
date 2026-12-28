@@ -5,7 +5,9 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Release.Fees;
 using Modules.Records.Application.Release.Letters;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
@@ -174,10 +176,50 @@ public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
         }
     }
 
-    /// <summary>A letter made final, with its file and its line in the output log, as the final step writes them.</summary>
-    private async Task<Guid> FinalLetterAsync(Guid requestId, string? paragraph)
+    /// <summary>
+    /// A statement of estimated charges prints what was typed on its estimate, so its file goes with the words taken out of the estimate, and
+    /// goes again after a restore. What was charged stays.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_statement_letters_file_goes_with_the_words_that_were_taken_out_of_its_estimate(bool onTheLine)
     {
-        var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseFeeRates, ReleaseFeeRules.Texas.StateRates.ToString()));
+        var request = (await Send(new LogReleaseRequestCommand("Avery Quill", null, null, ReleaseRequests.Media, ReleaseRequests.Email, "The report about the shed.",
+            DateTime.UtcNow.AddMinutes(-5), IncidentIds: [r.IncidentId]))).Id;
+        const string typed = "The heron man asks for color.";
+        var estimate = await Send(new StartReleaseFeeStatementCommand(request, ReleaseFeeStatements.Estimate,
+            [new(ReleaseFees.StandardPage, 600), new(ReleaseFees.Postage, 0, 3_15, Note: onTheLine ? typed : "Two boxes")], LessCostlyWay: onTheLine ? null : typed));
+        await FinalLetterAsync(request, null, await Send(new StartReleaseFeeLetterCommand(request, estimate.Id, Guid.Parse(estimate.Version))));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "The heron man");
+        BackUp();
+        await CarryOutAsync(orderId);
+        await NoFileAsync();
+
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.ReleaseLetterFiles.CountAsync());
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 1, RemovedAgain: 1, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+        await NoFileAsync();
+
+        async Task NoFileAsync()
+        {
+            await using var db = CreateDb();
+            Assert.Equal(0, await db.ReleaseLetterFiles.CountAsync());
+            var left = await db.ReleaseFeeStatements.Include(s => s.Lines).SingleAsync();
+            Assert.Equal("[redacted] asks for color.", onTheLine ? left.Lines.Single(l => l.Kind == ReleaseFees.Postage).Note : left.LessCostlyWay);
+            Assert.Equal(63_15, left.TotalCents);
+        }
+    }
+
+    /// <summary>A letter made final, with its file and its line in the output log, as the final step writes them.</summary>
+    private async Task<Guid> FinalLetterAsync(Guid requestId, string? paragraph, Guid? started = null)
+    {
+        var letterId = started ?? await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
         await using var db = CreateDb();
         var letter = await db.ReleaseLetters.SingleAsync(l => l.Id == letterId);
         var request = await db.ReleaseRequests.SingleAsync(x => x.Id == requestId);
@@ -186,8 +228,9 @@ public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
         var file = ReleaseLetterFile.For(letter, System.Text.Encoding.UTF8.GetBytes(paragraph ?? "Nothing was found."), now);
         var output = RecordOutput.Print(letter.JurisdictionId, letter.AgencyId, 2026, 900 + letter.Sequence, RecordOutputs.ReleaseLetter, RecordOutputs.Pdf,
             AuditSubjects.ReleaseRequest, requestId, null, [letter.Kind], $"Requester of {request.DisplayNumber}", UserA, now);
+        var fees = await ReleaseLetterFees.ReadAsync(db, letter, tracked: false, CancellationToken.None);
         letter.MakeFinal(request, StateProfile.Texas, new ReleaseLetterFinal("Opening.", "Closing.", "Dana Signwell", "Records", DateOnly.FromDateTime(now),
-            output.Id, output.DisplayNumber, file.Sha256), now, UserA, now);
+            output.Id, output.DisplayNumber, file.Sha256), now, UserA, now, fees?.Facts(request));
         db.RecordOutputs.Add(output);
         db.ReleaseLetterFiles.Add(file);
         await db.SaveChangesAsync();

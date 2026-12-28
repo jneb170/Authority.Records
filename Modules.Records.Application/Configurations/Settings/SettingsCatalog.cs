@@ -2244,6 +2244,45 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = v => v.Trim().Length <= 200 ? null : "ReleaseLetterAddressLine is at most 200 characters.",
         },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseFeeRates,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Charges for copies of public information",
+            Description = "What the agency charges for copies made for a records request. Where the state sets the amounts, each may be " +
+                          "lower, or higher by no more than the state allows a local body. An agency that charges nothing saves zeros. " +
+                          "Until they are saved, no estimate can be made.",
+            Kind = SettingKind.Structured,
+            UnsetMeans = "Not confirmed: no cost estimate is made",
+            DefaultFor = _ => null,
+            ToCanonical = v => ReleaseFeeRates.TryParse(v)?.ToString() ?? v.Trim(),
+            Check = v => ReleaseFeeRates.TryParse(v) is null
+                ? $"ReleaseFeeRates must give every rate once as Code=cents, separated by commas, each a whole number from 0: {string.Join(", ", ReleaseFees.Rated.Select(r => r.Code))}."
+                : null,
+            CheckForAgency = (v, ctx) =>
+                ReleaseFeeRates.TryParse(v)?.Over(ctx.State.ReleaseFeeRules) is { Count: > 0 } over ? $"ReleaseFeeRates: {over[0]}" : null,
+            LegalBasisFor = s => s.ReleaseFeeRules is { } rules
+                ? $"The Attorney General sets the amounts ({rules.RatesCitation}); a local body may charge up to {rules.LocalCeilingPercent} percent more ({rules.LocalCeilingCitation})."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseLargeStaff,
+            Area = SettingAreas.RecordsRelease,
+            Title = "More than 15 full-time employees",
+            Description = "Whether the governmental body has more than 15 full-time employees. It sets the estimate above which a deposit " +
+                          "may be asked for on a records request. Unset: asked the first time a deposit is.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NibrsSettings.Yes, "Yes"), (NibrsSettings.No, "No")),
+            UnsetMeans = "Not answered",
+            DefaultFor = _ => null,
+            ToCanonical = v => NibrsSettings.Canonical(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.ReleaseLargeStaff, NibrsSettings.YesNo),
+            AppliesIn = s => s.ReleaseFeeRules is not null,
+            LegalBasisFor = s => s.ReleaseFeeRules is { } rules
+                ? $"A deposit may be required when the estimate exceeds {ReleaseFees.Money(rules.DepositOverCents)}, or {ReleaseFees.Money(rules.SmallBodyDepositOverCents)} for a body with fewer than 16 full-time employees ({rules.DepositCitation}(2))."
+                : null,
+        },
 
         // ---- Court orders (roadmap 1.20 and 3.3) ----
         new()

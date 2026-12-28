@@ -333,6 +333,10 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReleaseRedactionNotice, null }, { ConfigurationKeys.ReleaseRedactionNotice, " Ask us about any redaction. " }, { ConfigurationKeys.ReleaseRedactionNotice, new string('N', 501) },
         { ConfigurationKeys.ReleaseOfficerTitle, null }, { ConfigurationKeys.ReleaseOfficerTitle, " Records Supervisor " }, { ConfigurationKeys.ReleaseOfficerTitle, new string('T', 101) },
         { ConfigurationKeys.ReleaseLetterAddressLine, null }, { ConfigurationKeys.ReleaseLetterAddressLine, " 100 Main Street, Example City " }, { ConfigurationKeys.ReleaseLetterAddressLine, new string('A', 201) },
+        { ConfigurationKeys.ReleaseFeeRates, null },
+        { ConfigurationKeys.ReleaseFeeRates, " standardpage = 10, OversizePage=50,Disc=100,Dvd=300,VhsTape=250,AudioCassette=100,Labor=1500,Programming=2850,OverheadPercent=20,Mainframe=1000,Midsize=150,ClientServer=220,Pc=100 " },
+        { ConfigurationKeys.ReleaseFeeRates, "StandardPage=10" },
+        { ConfigurationKeys.ReleaseLargeStaff, null }, { ConfigurationKeys.ReleaseLargeStaff, " yes " }, { ConfigurationKeys.ReleaseLargeStaff, "Maybe" },
         { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
         { ConfigurationKeys.NibrsDrugPriority, null }, { ConfigurationKeys.NibrsDrugPriority, " e; a b,c,d,f,g,h,i,j,k,l,m,n,o,p,u " },
         { ConfigurationKeys.NibrsDrugPriority, "D,H,A" }, { ConfigurationKeys.NibrsDrugPriority, "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,X" },
@@ -839,6 +843,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReleaseRedactionNotice: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).RedactionNotice;
             case ConfigurationKeys.ReleaseOfficerTitle: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).OfficerTitle;
             case ConfigurationKeys.ReleaseLetterAddressLine: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).LetterAddressLine;
+            case ConfigurationKeys.ReleaseFeeRates: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).FeeRates?.ToString();
+            case ConfigurationKeys.ReleaseLargeStaff:
+                return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).LargeStaff switch { true => NibrsSettings.Yes, false => NibrsSettings.No, null => null };
             case ConfigurationKeys.NondisclosureReleaseCitation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).NondisclosureCitation;
             // The agency's structure reads it through AgencySettings (UserOrganizationResolver).
             case ConfigurationKeys.NondisclosureAccess: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);

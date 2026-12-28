@@ -33,6 +33,8 @@ public sealed record CsvExport(
 }
 
 /// <summary>One list's columns, how to read a row, and which rows are a juvenile's.</summary>
+/// <param name="RowId">The row's own id, for a list with several rows about one record (a request's payments); the record's id when left out.</param>
+/// <param name="NumericColumns">Columns whose values are figures the server wrote, kept as numbers (<see cref="Csv.Write"/>); never a typed text.</param>
 internal sealed record ExportShape<TRow>(
     string OutputType,
     string RecordType,
@@ -41,7 +43,13 @@ internal sealed record ExportShape<TRow>(
     Func<TRow, IReadOnlyList<string?>> Cells,
     Func<TRow, ExportedRecord> Record,
     Func<TRow, ExportContext, bool>? IsJuvenile = null,
-    Func<IReadOnlyList<TRow>, CancellationToken, Task>? BeforeWrite = null);
+    Func<IReadOnlyList<TRow>, CancellationToken, Task>? BeforeWrite = null,
+    Func<TRow, Guid>? RowId = null,
+    IReadOnlySet<int>? NumericColumns = null)
+{
+    /// <summary>What tells one row from another: the record's own id, unless a list has several rows about one record (<see cref="RowId"/>).</summary>
+    public Guid IdOf(TRow row) => RowId is null ? Record(row).Id : RowId(row);
+}
 
 /// <summary>What the cells and the juvenile test need to know about the agency doing the export.</summary>
 internal sealed record ExportContext(TimeZoneInfo Zone, DateTime TodayInAgency, int AdultCriminalAge)
@@ -183,9 +191,9 @@ internal sealed class ListExporter(
 
         await readRest();
 
-        // Rows can move between pages while they are read; keep each record once.
+        // Rows can move between pages while they are read; keep each once.
         var seen = new HashSet<Guid>();
-        var unique = rows.Where(r => seen.Add(shape.Record(r).Id)).ToList();
+        var unique = rows.Where(r => seen.Add(shape.IdOf(r))).ToList();
 
         if (shape.BeforeWrite is not null)
             await shape.BeforeWrite(unique, cancellationToken);
@@ -207,15 +215,15 @@ internal sealed class ListExporter(
         if (finalTotal() != unique.Count)
             allNotes.Add($"The list changed while it was exported: it held {Rows(finalTotal())} at the end, this file was read as {Rows(unique.Count)}. Export again for a consistent copy.");
         // The fixed internal-copy line, then the agency's own handling marking and any court order's, as on every print.
-        var restricted = await NondisclosureMarking.ForRecordsAsync(db, kept.Select(r => shape.Record(r).Id).ToList(), cancellationToken);
+        var restricted = await NondisclosureMarking.ForRecordsAsync(db, kept.Select(r => shape.Record(r).Id).Distinct().ToList(), cancellationToken);
         allNotes.Add($"Output {reservation.DisplayNumber}. {NondisclosureMarking.After(marking, restricted)}");
 
-        var content = Csv.Write(shape.Headers, kept.Select(r => shape.Cells(r)), allNotes);
+        var content = Csv.Write(shape.Headers, kept.Select(r => shape.Cells(r)), allNotes, shape.NumericColumns);
         log.AddExport(reservation, shape.OutputType, RecordOutputs.Csv, Description(), kept.Count, withheld);
         await db.SaveChangesAsync(cancellationToken);
 
         var stamp = AgencyTimeZone.ToAgencyTime(reservation.AtUtc, zone).ToString("yyyyMMdd-HHmm", System.Globalization.CultureInfo.InvariantCulture);
         return new CsvExport($"{shape.FilePrefix}-{stamp}.csv", content, kept.Count, withheld, reservation.DisplayNumber,
-            kept.Select(shape.Record).ToList());
+            kept.Select(shape.Record).Distinct().ToList());
     }
 }
