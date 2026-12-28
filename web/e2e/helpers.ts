@@ -5,14 +5,14 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
 
 /**
- * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
- * screen's "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
+ * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the first page's
+ * "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
  * A supervisor unless `role` says otherwise.
  */
 export async function signInAsVisitor(page: Page, role?: 'Patrol officer' | 'Records clerk') {
-  await page.goto('/app/sign-in');
+  await page.goto('/account/login');
   // The name beside the radio button, as a user would press it.
-  if (role) await page.getByRole('radiogroup', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
+  if (role) await page.getByRole('group', { name: 'Choose your role' }).getByText(role, { exact: true }).click();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await page.goto('/app/incidents');

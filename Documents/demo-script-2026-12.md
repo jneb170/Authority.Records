@@ -29,7 +29,8 @@ Checklist:
 - [ ] The demo was reset last night. Home should show, under Waiting for you, **Reports to review 2** and a
   **Cases waiting** card with a count for each case queue (awaiting approval, to screen, unassigned, overdue, to file,
   no recent activity), then **The agency's numbers**.
-- [ ] Sign in fresh: sign out, then press "Explore the live demo". Each press is a new visitor.
+- [ ] Sign in fresh: sign out, press "Explore the live demo" to reach the first page, and stop there: step 1
+  presses its button. Each press of that button is a new visitor.
 - [ ] Browser at 100%, a window about 1366 wide, one tab.
 - [ ] A visitor may create 30 records an hour. This script creates one, and step 15 one more.
 - [ ] For step 15: **Incoming review** in the sidebar shows a number of 3 or more. The simulated dispatch system fills it within a minute of a start.
@@ -57,7 +58,7 @@ Q&A cheat sheet (six likely questions):
 ## The walk
 
 ### 1. Start (1 min)
-1. Press "Explore the live demo". You land on the React home (`/app/`).
+1. On the first page, press "Explore the live demo". You land on the React home (`/app/`).
 2. Point at **Waiting for you** (a card for each queue that holds something: two reports waiting for review, the
    records queues, the case queues, each a link), **The agency's numbers** (the last 28 days against last year, the
    offenses by month and the most reported), and **My recent work** ("Nothing yet": it fills as you work, see step 4.4).

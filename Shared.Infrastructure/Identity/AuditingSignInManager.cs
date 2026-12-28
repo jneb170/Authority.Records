@@ -226,7 +226,7 @@ public sealed class AuditingSignInManager(
 
     /// <summary>
     /// Marks the demo sign-in the caller is about to make as a visitor changing role in the demo they are in, so its rows say so. No
-    /// notice is shown again, and none is named: the visitor acknowledged it on the way in. The new session counts from
+    /// notice is named, as none is on the way in: a visitor is asked to acknowledge nothing. The new session counts from
     /// <paramref name="signedInUtc"/>, when they came in, so changing role does not put off its end.
     /// </summary>
     public static IDisposable ChangingDemoRole(DateTime signedInUtc)
