@@ -84,6 +84,18 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
     [PostgresFact]
     public Task A_request_that_also_has_an_item_of_a_report_that_stays_keeps_its_row_and_its_terms_on_postgres() => ARequestWithAnItemThatStaysKeepsItsRowAsync();
 
+    [PostgresFact]
+    public Task A_hold_on_another_report_that_lists_the_item_stops_the_order_until_it_is_lifted_on_postgres() => AHoldOnAnotherReportThatListsTheItemStopsTheOrderAsync();
+
+    [PostgresFact]
+    public Task After_a_restore_what_was_recorded_of_the_evidence_since_is_asked_on_postgres() => WhatWasRecordedOfTheEvidenceSinceTheRestoreIsAskedAsync(true, true);
+
+    [PostgresFact]
+    public Task A_restored_request_that_was_given_an_item_that_stays_is_kept_on_postgres() => ARestoredRequestWithAnItemThatStaysIsKeptAsync();
+
+    [PostgresFact]
+    public Task A_request_that_two_records_share_waits_for_the_last_of_them_on_postgres() => ARequestThatTwoRecordsShareWaitsForTheLastOfThemAsync();
+
     /// <summary>
     /// Runs one statement in a transaction of its own, which says first that it carries out an order when <paramref name="marker"/> is given, and
     /// answers the SQLSTATE of its refusal, or null when it was let through and committed.

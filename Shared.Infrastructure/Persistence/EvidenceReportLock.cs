@@ -5,8 +5,8 @@ namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
 /// Evidence taken in on a report, a hold placed on one and a release of one name the report with no foreign key. A court order
-/// that removes the report for good (roadmap 1.20, D31) refuses while any of them does, and looks before it commits, so one saved
-/// after that look and before the commit would be left naming nothing. The save that adds one therefore holds the report's row as
+/// that removes the report for good (roadmap 1.20, D31) takes them with it, or refuses while the item is in custody or the hold in force, and looks
+/// before it commits, so one saved after that look and before the commit would be left naming nothing. The save that adds one therefore holds the report's row as
 /// a foreign key would (<see cref="ReportRowLock"/>): it waits for the order and then finds no report, or the order waits for it and
 /// then finds the evidence.
 /// </summary>

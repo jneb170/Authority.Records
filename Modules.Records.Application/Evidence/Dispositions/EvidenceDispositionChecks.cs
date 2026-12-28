@@ -88,7 +88,7 @@ internal sealed class EvidenceDispositionChecks
     /// and so does one that was linked once: the link itself is gone, but ending it left a release that names the report
     /// (<see cref="EvidenceReportGuard.EndLinksAsync"/>). A prosecution counts too where only a case filing brings its arrest to the item: the
     /// filing holds what is on its incident until that arrest's prosecution ends, whether or not the two are linked. Taking a report away
-    /// afterwards frees nobody to approve.
+    /// afterwards frees nobody to approve, but for a court order that removes it: what was recorded on it of a hold goes with it (roadmap 1.20 PR 4d-1).
     /// </summary>
     private static async Task<ILookup<Guid, Guid>> ReleasedByAsync(
         IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)

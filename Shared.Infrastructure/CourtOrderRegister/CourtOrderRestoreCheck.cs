@@ -442,7 +442,13 @@ public sealed partial class CourtOrderRestoreCheck(
                 var table = tables[by.Key.Table];
                 var column = by.Key.Column ?? table.KeyColumns[0];
                 var entries = by.ToLookup(r => r.Id, r => r.Entry);
-                foreach (var row in await tables.SelectAsync(table, column, entries.Select(e => e.Key).ToList(), [column], cancellationToken))
+                var named = entries.Select(e => e.Key).ToList();
+                // A request to dispose of evidence is there for what is on it: while an item on it stays it stays, and an item of the order's that is back says so itself.
+                if (CourtOrderGather.EvidenceRequestTables.Contains(table.Name))
+                    named = table.Name == CourtOrderGather.EvidenceRequests
+                        ? named.Except(await CourtOrderGather.RequestsKeptAsync(tables, new CourtOrderRows(), named, cancellationToken)).ToList()
+                        : []; // its terms are never there without it
+                foreach (var row in await tables.SelectAsync(table, column, named, [column], cancellationToken))
                     back.UnionWith(entries[CourtOrderTables.ToGuid(row[^1])]);
             }
             back.UnionWith(await TextsCameBackAsync(tables, known, cancellationToken));

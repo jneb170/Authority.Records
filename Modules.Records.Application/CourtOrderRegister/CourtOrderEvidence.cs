@@ -14,7 +14,7 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// in, and one held only because it is linked to another report, or because its case is open or filed. Such a hold would end with
 /// the record, with no release and no trace, on evidence that may be on a report that stays, so the order is refused: the item is dealt
 /// with first. So is an order that takes a person out of such a report (the specification, A2), or a wrongly named one off an arrest or a citation that lists
-/// it. Evidence taken in on the record itself, and a hold or a release that names it, refuse it by the store catalog.
+/// it. Evidence taken in on the record itself, and a hold on it, are the removal's own to ask of (CourtOrderRemoval.Evidence).
 /// </summary>
 internal static class CourtOrderEvidence
 {

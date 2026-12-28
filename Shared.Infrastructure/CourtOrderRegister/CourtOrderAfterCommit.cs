@@ -314,7 +314,11 @@ public sealed class CourtOrderAfterCommit(
         var tables = new CourtOrderTables(db);
         var walk = new CourtOrderWalk(tables);
         var rows = new CourtOrderRows();
-        await walk.FollowAsync(rows, gone, null, [CourtOrderKeyRule.GoesWith], cancellationToken);
+        await walk.FollowAsync(rows, gone.Where(g => !CourtOrderGather.EvidenceRequestTables.Contains(g.Table)), null, [CourtOrderKeyRule.GoesWith], cancellationToken);
+        // A request to dispose of evidence that the journal names is there again while an item on it stays: nothing of it is swept then.
+        var requests = gone.Where(g => g.Table == CourtOrderGather.EvidenceRequests).ToList();
+        var kept = await CourtOrderGather.RequestsKeptAsync(tables, rows, requests.Select(r => r.Id).ToList(), cancellationToken);
+        await walk.FollowAsync(rows, requests.Where(r => !kept.Contains(r.Id)), null, [CourtOrderKeyRule.GoesWith], cancellationToken);
         while (await CourtOrderGather.TakeSharedAsync(db, walk, rows, [], cancellationToken))
         {
         }

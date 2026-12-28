@@ -12,12 +12,13 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// <remarks>
 /// <para>
 /// The condition reads no court order: a removal repeated after a restored backup can be of an order the backup does not have (3.3, D29), and
-/// a marker alone could be set by any session. That the report is gone cannot be said by a session: a report is deleted for good only by the
+/// a marker alone could be set by any session. That the report is gone takes more than a setting: a report is deleted for good only by the
 /// executor, which deletes the reports first and the evidence rows after them, in one transaction, and clears the marker when it is done. A
 /// count (<c>EvidenceInventories</c>) is never deleted: it has no exemption.
 /// </para>
 /// <para>
-/// As before, the triggers stop bugs and casual SQL, not the owner of the database. PostgreSQL only; on SQLite, the tests' database, nothing
+/// As before, the triggers stop bugs and casual SQL, not the owner of the database, who can also point an item at a report that is not there:
+/// nothing watches an item's <c>UPDATE</c> (the application's guard does). PostgreSQL only; on SQLite, the tests' database, nothing
 /// refuses a delete, and the source scan (<c>EvidenceAppendOnlyArchitectureTests</c>) and the executor's own checks stand in.
 /// </para>
 /// <para>

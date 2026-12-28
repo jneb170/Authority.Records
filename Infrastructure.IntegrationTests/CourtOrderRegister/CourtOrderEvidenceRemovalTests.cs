@@ -82,8 +82,8 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
 
         await CarryOutAsync(orderId);
 
+        await NoEvidenceIsLeftAsync();
         var rows = await RowsAsync();
-        Assert.All(CourtOrderStoreCatalog.GoesOnceItsReportIsGone, table => Assert.True(rows[table] == 0, $"{table} still has {rows[table]} rows"));
         // The count stays, with the number it expected; so does the print of several, with nothing that names the item.
         Assert.Equal((1, 1, 0), (rows["EvidenceInventories"], rows["RecordOutputs"], rows["RecordOutputSubjects"]));
         await using var db = CreateDb();
@@ -115,8 +115,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         await SetStatusAsync(chain.Item, EvidenceStatus.Disposed);
         Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
 
-        var rows = await RowsAsync();
-        Assert.All(CourtOrderStoreCatalog.GoesOnceItsReportIsGone, table => Assert.True(rows[table] == 0, $"{table} still has {rows[table]} rows"));
+        await NoEvidenceIsLeftAsync();
         Assert.Empty(await TracesAsync(ids, MayNameIt));
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
     }
@@ -143,6 +142,156 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
                 rows["EvidenceDispositionOutcomes"], rows["EvidenceCustodyEvents"]));
     }
 
+    /// <summary>
+    /// A report that stays lists the item that was taken in on the arrest, and a hold is in force on that report: it covers the item (1.11, D11),
+    /// though the item is out of custody. The order waits until the hold is lifted, and leaves it and the property record where they are.
+    /// </summary>
+    protected async Task AHoldOnAnotherReportThatListsTheItemStopsTheOrderAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        var other = await CreateIncidentAsync();
+        var chain = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        await PlantAsync("PropertyInvolvements", ("PropertyItemId", chain.Property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", other));
+        var hold = await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", other));
+        // One on a report that does not list the item is no hold on it.
+        await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        var refused = await RefusedAsync(orderId);
+
+        Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
+        Assert.Contains("Line 1: A hold is in force on another report that lists its evidence.", refused.Message, StringComparison.Ordinal);
+
+        await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", hold));
+        await CarryOutAsync(orderId);
+
+        var rows = await RowsAsync();
+        Assert.Equal((0, 2, 1), (rows["EvidenceItems"], rows["EvidenceHolds"], rows["EvidenceHoldReleases"]));
+        await using var db = CreateDb();
+        Assert.Equal(chain.Property, await db.PropertyItems.IgnoreQueryFilters().Select(p => p.Id).SingleAsync());
+    }
+
+    /// <summary>
+    /// A restored backup brought the arrest and its evidence back as they were before the item was disposed of and the hold on the arrest was lifted.
+    /// The journal names both, so the arrest goes again whatever the backup says of them. Not once somebody has placed a hold on the item, or recorded a
+    /// hand-off of it, since: the journal knows nothing of either, and the arrest waits, hidden, until both are dealt with.
+    /// </summary>
+    protected async Task WhatWasRecordedOfTheEvidenceSinceTheRestoreIsAskedAsync(bool heldSince, bool handledSince)
+    {
+        var r = await WithoutTextArrestAsync();
+        var chain = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId, EvidenceStatus.InStorage);
+        var onArrest = await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        BackUp();
+        await SetStatusAsync(chain.Item, EvidenceStatus.Disposed);
+        await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", onArrest));
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await DrainRefusalChecksAsync();
+
+        if (heldSince || handledSince)
+        {
+            var hold = heldSince ? await PlantAsync("EvidenceHolds", ("EvidenceItemId", chain.Item)) : (Guid?)null;
+            if (handledSince)
+                await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", chain.Item), ("Sequence", 2));
+            var before = await RowsAsync();
+            Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 1, 0), await CheckAsync());
+            await DrainRefusalChecksAsync();
+            Assert.Equal(before, await RowsAsync());
+            if (hold is { } placed)
+                await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", placed));
+            if (handledSince)
+                await SetStatusAsync(chain.Item, EvidenceStatus.Disposed);
+        }
+
+        Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 1, 0, 0, 0), await CheckAsync());
+        await NoEvidenceIsLeftAsync();
+        await using var db = CreateDb();
+        Assert.Empty(await db.Arrests.IgnoreQueryFilters().ToListAsync());
+    }
+
+    /// <summary>
+    /// A request that the order took whole is back with the backup, and an item of a report that stays was put on it since. The arrest goes again with its
+    /// evidence, and the request stays with its terms and what it holds of the other item: it is not taken for something that came back, and the look that
+    /// follows leaves it.
+    /// </summary>
+    protected async Task ARestoredRequestWithAnItemThatStaysIsKeptAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        var other = await CreateIncidentAsync();
+        var going = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await NoEvidenceIsLeftAsync();
+        await RestoreAsync();
+        var staying = await EvidenceAsync(InvolvementOwnerTypes.Incident, other, EvidenceStatus.InStorage);
+        await PlaceAsync(going.Request, staying.Item, staying.Event, EvidenceDispositionItemState.Removed);
+
+        Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 1, 0, 0, 0), await CheckAsync());
+
+        async Task IsAsItShouldBeAsync()
+        {
+            var rows = await RowsAsync();
+            Assert.Equal((1, 1, 2, 2, 2), (rows["EvidenceItems"], rows["EvidenceCustodyEvents"], rows["EvidenceDispositionRequests"], rows["EvidenceDispositionTerms"],
+                rows["EvidenceDispositionItems"]));
+            await using var db = CreateDb();
+            Assert.All(await db.EvidenceDispositionItems.IgnoreQueryFilters().ToListAsync(), place => Assert.Equal(staying.Item, place.EvidenceItemId));
+            Assert.Contains(going.Request, await db.EvidenceDispositionRequests.IgnoreQueryFilters().Select(q => q.Id).ToListAsync());
+        }
+
+        await IsAsItShouldBeAsync();
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc,
+                DateTime.UtcNow - CourtOrderAfterCommit.SweepAgainAfter - TimeSpan.FromMinutes(1)));
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        await IsAsItShouldBeAsync();
+    }
+
+    /// <summary>
+    /// Two records of one order shared a request, which went when both did. After the restore one of them waits for an item taken in on it since: the other
+    /// goes again, the request stays with what it holds of the one that waits, and goes with it in the end.
+    /// </summary>
+    protected async Task ARequestThatTwoRecordsShareWaitsForTheLastOfThemAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        var citationId = await CitationAsync(r.NameId, "CT-26-7");
+        await using (var db = CreateDb())
+            await db.Citations.IgnoreQueryFilters().Where(c => c.Id == citationId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Description, string.Empty));
+        var ofArrest = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var ofCitation = await EvidenceAsync(InvolvementOwnerTypes.Citation, citationId);
+        await PlaceAsync(ofArrest.Request, ofCitation.Item, ofCitation.Event, EvidenceDispositionItemState.Removed);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citationId));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await NoEvidenceIsLeftAsync();
+        await RestoreAsync();
+        var since = await EvidenceAsync(InvolvementOwnerTypes.Citation, citationId, EvidenceStatus.InStorage);
+
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 1, Unresolved: 1, Held: 1, 0), await CheckAsync());
+        await DrainRefusalChecksAsync();
+
+        await using (var db = CreateDb())
+        {
+            Assert.Empty(await db.Arrests.IgnoreQueryFilters().ToListAsync());
+            Assert.Equal(new[] { ofCitation.Item, since.Item }.Order(), (await db.EvidenceItems.IgnoreQueryFilters().Select(i => i.Id).ToListAsync()).Order());
+            Assert.Equal(ofCitation.Item, await db.EvidenceDispositionItems.IgnoreQueryFilters()
+                .Where(p => p.EvidenceDispositionRequestId == ofArrest.Request).Select(p => p.EvidenceItemId).SingleAsync());
+            Assert.True(await db.EvidenceDispositionRequests.IgnoreQueryFilters().AnyAsync(q => q.Id == ofArrest.Request));
+        }
+
+        await SetStatusAsync(since.Item, EvidenceStatus.Disposed);
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync()); // the order is done again as one
+        await NoEvidenceIsLeftAsync();
+    }
+
+    protected async Task NoEvidenceIsLeftAsync()
+    {
+        var rows = await RowsAsync();
+        Assert.All(CourtOrderStoreCatalog.GoesOnceItsReportIsGone, table => Assert.True(rows[table] == 0, $"{table} still has {rows[table]} rows"));
+    }
+
     /// <summary>The item's custody, as a disposal records it: written past the save's guard, which lets it move only with an event.</summary>
     protected async Task SetStatusAsync(Guid item, EvidenceStatus status)
     {
@@ -167,6 +316,22 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
 
     [Fact]
     public Task A_request_that_also_has_an_item_of_a_report_that_stays_keeps_its_row_and_its_terms() => ARequestWithAnItemThatStaysKeepsItsRowAsync();
+
+    [Fact]
+    public Task A_hold_on_another_report_that_lists_the_item_stops_the_order_until_it_is_lifted() => AHoldOnAnotherReportThatListsTheItemStopsTheOrderAsync();
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task After_a_restore_what_the_journal_names_goes_again_and_what_was_recorded_since_is_asked(bool heldSince, bool handledSince) =>
+        WhatWasRecordedOfTheEvidenceSinceTheRestoreIsAskedAsync(heldSince, handledSince);
+
+    [Fact]
+    public Task A_restored_request_that_was_given_an_item_that_stays_is_kept() => ARestoredRequestWithAnItemThatStaysIsKeptAsync();
+
+    [Fact]
+    public Task A_request_that_two_records_share_waits_for_the_last_of_them() => ARequestThatTwoRecordsShareWaitsForTheLastOfThemAsync();
 
     [Theory]
     [InlineData(EvidenceStatus.Submitted)]

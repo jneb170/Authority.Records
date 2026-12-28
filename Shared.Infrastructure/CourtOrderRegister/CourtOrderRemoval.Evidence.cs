@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Evidence;
+using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -19,11 +21,17 @@ internal sealed partial class CourtOrderRemoval
     private const string EvidenceTakenSince =
         "Evidence was taken in on it since the backup was restored, and is still in custody. Deal with the item as the order directs.";
 
+    private const string EvidenceHandledSince =
+        "Something was recorded of its evidence since the backup was restored, and the item is still in custody. Deal with the item as the order directs.";
+
     private const string HoldInForce =
         "A hold placed on its evidence is in force. Lift it first, as the order directs.";
 
     private const string HoldPlacedSince =
         "A hold was placed on its evidence since the backup was restored, and is in force. Lift it, as the order directs.";
+
+    private const string HoldOnAnotherReport =
+        "A hold is in force on another report that lists its evidence. Lift it first, as the order directs.";
 
     private const string EvidenceStays =
         "Evidence was taken on it. The system cannot take a person out of a chain of custody yet.";
@@ -33,67 +41,97 @@ internal sealed partial class CourtOrderRemoval
 
     /// <summary>
     /// A request to dispose of evidence names no report: it goes whole, with its terms and everything recorded on it, when every item on it
-    /// goes. One that also has an item of a report that stays keeps its row and its terms, and loses what it holds of the items that go.
+    /// goes. One that also has an item of a report that stays keeps its row and its terms, and loses what it holds of the items that go. So does one
+    /// that the journal names, when the removal is repeated.
     /// </summary>
     private async Task TakeEvidenceRequestsAsync(CancellationToken cancellationToken)
     {
-        const string Places = "EvidenceDispositionItems";
-        var going = _taken.Ids(Places);
-        if (going.Count == 0)
-            return;
-        var table = _tables[Places];
-        var request = table.Column("EvidenceDispositionRequestId");
-        var of = (await _tables.SelectAsync(table, table.KeyColumns[0], going, [request], cancellationToken))
-            .Select(row => (Place: CourtOrderTables.ToGuid(row[0]), Request: CourtOrderTables.ToGuid(row[^1]))).ToList();
-        var keeps = (await _tables.SelectAsync(table, request, of.Select(x => x.Request).Distinct().ToList(), [request], cancellationToken))
-            .Where(row => !_taken.Has(Places, CourtOrderTables.ToGuid(row[0])))
-            .Select(row => CourtOrderTables.ToGuid(row[^1])).ToHashSet();
-        await _walk.FollowAsync(_taken,
-            of.Where(x => !keeps.Contains(x.Request)).GroupBy(x => x.Request)
-                .Select(g => ("EvidenceDispositionRequests", g.Key, _taken.LineOf(Places, g.First().Place))).ToList(),
+        var lineOf = new Dictionary<Guid, Guid>();
+        foreach (var line in _lines)
+            foreach (var row in (line.Journaled?.Rows ?? []).Where(r => r.Table == CourtOrderGather.EvidenceRequests))
+                lineOf.TryAdd(row.Id, line.Id);
+        var table = _tables[CourtOrderGather.EvidenceRequestItems];
+        foreach (var row in await _tables.SelectAsync(table, table.KeyColumns[0], _taken.Ids(table.Name), [table.Column("EvidenceDispositionRequestId")], cancellationToken))
+            lineOf.TryAdd(CourtOrderTables.ToGuid(row[^1]), _taken.LineOf(table.Name, CourtOrderTables.ToGuid(row[0])));
+        var kept = await CourtOrderGather.RequestsKeptAsync(_tables, _taken, lineOf.Keys, cancellationToken);
+        await _walk.FollowAsync(_taken, lineOf.Where(r => !kept.Contains(r.Key)).Select(r => (CourtOrderGather.EvidenceRequests, r.Key, r.Value)).ToList(),
             null, Follows, cancellationToken);
     }
+
+    /// <summary>The rows of <paramref name="table"/> that the journal says went, for a removal repeated after a restore; none otherwise.</summary>
+    private HashSet<Guid> JournaledOf(string table) => order.Again
+        ? _lines.SelectMany(l => l.Journaled?.Rows ?? []).Where(r => r.Table == table && r.Column is null).Select(r => r.Id).ToHashSet()
+        : [];
 
     /// <summary>
     /// No record of an item goes while the item is in the agency's custody (1.11, D28): it would be in the property room with nothing to say what
     /// it is. Asked of every item the plan takes, by whatever way the walk came to it. A removal repeated after a restore does not ask it of an
-    /// item the journal names: that one was out of custody when the order was carried out, whatever the backup says of it.
+    /// item the journal names: that one was out of custody when the order was carried out, whatever the backup says of it. Unless somebody has
+    /// recorded something of it since, which the journal does not name either: then the item is there after all, or was thought to be.
     /// </summary>
     private async Task CheckEvidenceCustodyAsync(CancellationToken cancellationToken)
     {
-        var items = _taken.Ids("EvidenceItems");
-        if (items.Count == 0)
-            return;
-        var journaled = order.Again
-            ? _lines.SelectMany(l => l.Journaled?.Rows ?? []).Where(r => r.Table == "EvidenceItems" && r.Column is null).Select(r => r.Id).ToHashSet()
-            : [];
-        foreach (var chunk in items.Where(id => !journaled.Contains(id)).Chunk(500))
+        var journaled = JournaledOf("EvidenceItems");
+        var handled = new HashSet<Guid>();
+        if (journaled.Count > 0)
+            foreach (var chunk in _taken.Ids("EvidenceCustodyEvents").Except(JournaledOf("EvidenceCustodyEvents")).Chunk(500))
+                handled.UnionWith(await db.EvidenceCustodyEvents.IgnoreQueryFilters().AsNoTracking()
+                    .Where(e => chunk.Contains(e.Id)).Select(e => e.EvidenceItemId).ToListAsync(cancellationToken));
+        foreach (var chunk in _taken.Ids("EvidenceItems").Where(id => !journaled.Contains(id) || handled.Contains(id)).Chunk(500))
             foreach (var id in await db.EvidenceItems.IgnoreQueryFilters().AsNoTracking()
                          .Where(i => chunk.Contains(i.Id) && i.Status != EvidenceStatus.Disposed).Select(i => i.Id).ToListAsync(cancellationToken))
-                Refuse(_taken.LineOf("EvidenceItems", id), order.Again ? EvidenceTakenSince : EvidenceInCustody);
+                Refuse(_taken.LineOf("EvidenceItems", id),
+                    !order.Again ? EvidenceInCustody : journaled.Contains(id) ? EvidenceHandledSince : EvidenceTakenSince);
     }
 
     /// <summary>
     /// A hold that somebody placed on the report itself, and nobody lifted, says that its evidence is to be kept: the order does not end it
     /// without a word. Whoever placed it, or a custodian, lifts it first, and then it goes with its release. So a hold saved just before the
     /// report goes still stops the order (<c>EvidenceReportLock</c>). A hold on one item is not asked: the item answers for it, since one under
-    /// a hold is not disposed of. A removal repeated after a restore does not ask it of a hold the journal names.
+    /// a hold is not disposed of. A removal repeated after a restore does not ask it of a hold the journal names, and asks it of any other, one on
+    /// an item too: of an item the journal names nothing else asks.
     /// </summary>
     private async Task CheckEvidenceHoldsAsync(CancellationToken cancellationToken)
     {
-        var holds = _taken.Ids("EvidenceHolds");
-        if (holds.Count == 0)
-            return;
-        var journaled = order.Again
-            ? _lines.SelectMany(l => l.Journaled?.Rows ?? []).Where(r => r.Table == "EvidenceHolds" && r.Column is null).Select(r => r.Id).ToHashSet()
-            : [];
-        foreach (var chunk in holds.Where(id => !journaled.Contains(id)).Chunk(500))
-            foreach (var id in await db.EvidenceHolds.IgnoreQueryFilters().AsNoTracking()
-                         .Where(h => chunk.Contains(h.Id) && h.EvidenceItemId == null
-                                     && !db.EvidenceHoldReleases.Any(release => release.EvidenceHoldId == h.Id))
+        var journaled = JournaledOf("EvidenceHolds");
+        var onItems = order.Again;
+        foreach (var chunk in _taken.Ids("EvidenceHolds").Where(id => !journaled.Contains(id)).Chunk(500))
+            foreach (var id in await InForce(db.EvidenceHolds.Where(h => chunk.Contains(h.Id) && (onItems || h.EvidenceItemId == null)))
                          .Select(h => h.Id).ToListAsync(cancellationToken))
                 Refuse(_taken.LineOf("EvidenceHolds", id), order.Again ? HoldPlacedSince : HoldInForce);
+        await CheckHoldsOnOtherReportsAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// A hold on a report covers every item of the agency on that report, in any role (1.11, D11). So one on a report that stays is a hold on the
+    /// records of an item it lists, though the item was taken in on the removed report, and though it is out of custody: a hold can be placed on a
+    /// report after its evidence was disposed of, when what the chain of custody says is all there is to keep. Those reports are held until the end,
+    /// so that one being placed waits for the order, or the order for it.
+    /// </summary>
+    private async Task CheckHoldsOnOtherReportsAsync(CancellationToken cancellationToken)
+    {
+        var lineOf = new Dictionary<(string OwnerType, Guid OwnerId), Guid>();
+        foreach (var chunk in _taken.Ids("EvidenceItems").Chunk(500))
+            foreach (var on in await db.EvidenceItems.IgnoreQueryFilters().AsNoTracking().Where(i => chunk.Contains(i.Id))
+                         .Join(db.PropertyInvolvements.IgnoreQueryFilters().Where(p => !p.IsDeleted && p.AgencyId == order.AgencyId),
+                             i => i.PropertyItemId, p => p.PropertyItemId, (i, p) => new { i.Id, p.OwnerType, p.OwnerId })
+                         .ToListAsync(cancellationToken))
+                if (InvolvementOwnerTypes.IsSupported(on.OwnerType) && !_taken.Has(ReportRowLock.TableOf(on.OwnerType), on.OwnerId))
+                    lineOf.TryAdd((on.OwnerType, on.OwnerId), _taken.LineOf("EvidenceItems", on.Id));
+        foreach (var type in lineOf.Keys.GroupBy(r => r.OwnerType, r => r.OwnerId).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var reports = type.ToList();
+            await _tables.SelectAsync(_tables[ReportRowLock.TableOf(type.Key)], "Id", reports, [], cancellationToken, forUpdate: !order.OnlyLook);
+            foreach (var chunk in reports.Chunk(500))
+                foreach (var held in await InForce(db.EvidenceHolds.Where(h => h.OwnerId != null && chunk.Contains(h.OwnerId.Value)))
+                             .Select(h => h.OwnerId!.Value).Distinct().ToListAsync(cancellationToken))
+                    Refuse(lineOf[(type.Key, held)], HoldOnAnotherReport, (type.Key, held));
+        }
+    }
+
+    /// <summary>Those of <paramref name="holds"/> that nobody lifted.</summary>
+    private IQueryable<EvidenceHold> InForce(IQueryable<EvidenceHold> holds) =>
+        holds.IgnoreQueryFilters().AsNoTracking().Where(h => !db.EvidenceHoldReleases.Any(release => release.EvidenceHoldId == h.Id));
 
     /// <summary>
     /// A person is taken out of a record that stays, or off one that named them by mistake: its evidence stays with it, and what a chain of
