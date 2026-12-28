@@ -199,6 +199,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ReleaseLetter> ReleaseLetters => Set<ReleaseLetter>();
     public DbSet<ReleaseLetterFile> ReleaseLetterFiles => Set<ReleaseLetterFile>();
     public DbSet<ReleaseLetterWording> ReleaseLetterWordings => Set<ReleaseLetterWording>();
+    public DbSet<ReleaseFeeStatement> ReleaseFeeStatements => Set<ReleaseFeeStatement>();
+    public DbSet<ReleasePayment> ReleasePayments => Set<ReleasePayment>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
     public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
@@ -1833,6 +1835,16 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<ReleaseLetterFile>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<ReleaseLetterFile>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // A request's cost statements and payments (roadmap 3.4): not AggregateRoots either, so the same by hand.
+        modelBuilder.Entity<ReleaseFeeStatement>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ReleaseFeeStatement>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<ReleasePayment>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ReleasePayment>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // The kept PDF of an affidavit's print (post-MVP item 12, PR 2): not an AggregateRoot, so it gets the jurisdiction and agency

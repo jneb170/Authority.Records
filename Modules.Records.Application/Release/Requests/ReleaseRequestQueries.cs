@@ -137,7 +137,9 @@ public sealed record ReleaseRequestDto(
     IReadOnlyList<ReleaseIncidentRefDto>? Incidents = null,
     // Roadmap 3.4: the letters written to the requester under the request, and the kinds the agency's state offers.
     IReadOnlyList<Letters.ReleaseLetterSummaryDto>? Letters = null,
-    IReadOnlyList<Letters.ReleaseLetterKindDto>? LetterKinds = null);
+    IReadOnlyList<Letters.ReleaseLetterKindDto>? LetterKinds = null,
+    // Roadmap 3.4, part "Fees": what the request costs, what was paid, and what the state's law allows now.
+    Fees.ReleaseFeesDto? Fees = null);
 
 /// <summary>The agency's nonbusiness weekdays in a range, with why each is one, for the screens' date hints.</summary>
 [RequiresPermission(Permissions.ReleaseRead)]
@@ -388,7 +390,9 @@ public sealed class GetReleaseRequestHandler(
             found.RulingRequestedLate,
             incidents,
             await Letters.ReleaseLetterLists.OfRequestAsync(db, found, cancellationToken),
-            Letters.ReleaseLetterLists.Kinds(state));
+            Letters.ReleaseLetterLists.Kinds(state),
+            await Fees.ReleaseFeeLists.OfRequestAsync(db, users, tenant.GetJurisdictionId(), found, settings,
+                RequestRules.Today(zones, agencyId, DateTime.UtcNow), cancellationToken));
     }
 }
 

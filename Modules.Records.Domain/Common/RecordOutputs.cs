@@ -132,8 +132,17 @@ public static class RecordOutputs
     /// <summary>The daily activity report (roadmap 1.21, D15, D32): one day's or one shift's records, as a PDF or CSV.</summary>
     public const string DailyActivity = "DailyActivity";
 
+    /// <summary>
+    /// A month's payments on public records requests, for the finance office (roadmap 3.4): one row an entry, naming the
+    /// request and never the requester or who paid.
+    /// </summary>
+    public const string ReleasePaymentList = "ReleasePaymentList";
+
     public static readonly IReadOnlyList<string> ExportTypes =
-        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, FieldContactList, ReportResult, ReportRecords, DailyActivity];
+    [
+        IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, EvidenceList, FieldContactList, ReportResult, ReportRecords,
+        DailyActivity, ReleasePaymentList,
+    ];
 
     // ---- Output types: files handed out ----
 
@@ -203,6 +212,7 @@ public static class RecordOutputs
         ReportResult => "Report result",
         ReportRecords => "Report list of records",
         DailyActivity => "Daily activity report",
+        ReleasePaymentList => "Records request payments",
         Attachment => "Attachment",
         _ => outputType,
     };

@@ -1,5 +1,14 @@
 // Fixtures for the release screens' tests: a workbench read and a request as the API sends them (synthetic people).
-import type { ReleaseCopy, ReleaseCopyElement, ReleaseLetter, ReleaseRequest, ReleaseRequestListItem } from './api';
+import type {
+  ReleaseCopy,
+  ReleaseCopyElement,
+  ReleaseFees,
+  ReleaseFeeStatement,
+  ReleaseLetter,
+  ReleasePayment,
+  ReleaseRequest,
+  ReleaseRequestListItem,
+} from './api';
 
 export function element(
   over: Partial<ReleaseCopyElement> & Pick<ReleaseCopyElement, 'key' | 'label'>,
@@ -314,4 +323,145 @@ export function testFinalLetter(over: Partial<ReleaseLetter> = {}): ReleaseLette
     version: 'l2',
     ...over,
   });
+}
+
+const noStep: ReleaseFeeStatement['allowed'] = {
+  edit: false,
+  tell: false,
+  startLetter: false,
+  answer: false,
+  askDeposit: false,
+  recordDeposit: false,
+  waive: false,
+  discard: false,
+  logChangedRequest: false,
+  depositRefused: null,
+};
+
+/** A draft estimate of 1,100 pages and an hour of labor: over $40, so it goes out as a letter. */
+export function testStatement(
+  over: Partial<Omit<ReleaseFeeStatement, 'allowed'>> & { allowed?: Partial<ReleaseFeeStatement['allowed']> } = {},
+): ReleaseFeeStatement {
+  const { allowed, ...rest } = over;
+  return {
+    id: '55555555-5555-4555-8555-555555555551',
+    number: 'R-2026-000003-C1',
+    kind: 'Estimate',
+    status: 'Draft',
+    totalCents: 128_00,
+    dueCents: 128_00,
+    separateBuildingsOrRemoteStorage: false,
+    lessCostlyWay: null,
+    combinedRequestIds: [],
+    reason: null,
+    replacesNumber: null,
+    letterId: null,
+    sentOn: null,
+    sentMethod: null,
+    itemized: false,
+    needsLetter: true,
+    answerDueOn: null,
+    answer: null,
+    answerLabel: null,
+    answeredOn: null,
+    produceByOn: null,
+    unansweredSince: null,
+    depositCents: null,
+    depositAskedOn: null,
+    depositDueBefore: null,
+    depositReceivedOn: null,
+    depositUnpaidSince: null,
+    payByOn: null,
+    waiverGround: null,
+    waivedCents: 0,
+    waiverReason: null,
+    replaced: false,
+    depositMostCents: null,
+    createdAtUtc: '2026-12-03T15:00:00Z',
+    createdByName: 'Dana Clerk',
+    lines: [
+      line('StandardPage', 'Standard paper copies', 1100, '1,100 pages', 10, '$0.10 a page', 110_00),
+      {
+        ...line('Labor', 'Labor: locating, compiling and copying', 4, '1 hour', 1500, '$15.00 an hour', 15_00),
+        purpose: 'LocateAndCopy',
+      },
+      line('Overhead', 'Overhead', 0, '', 20, '20 percent', 3_00),
+    ],
+    version: 'version-1',
+    ...rest,
+    allowed: { ...noStep, ...(allowed ?? { edit: true, startLetter: true, discard: true }) },
+  };
+}
+
+function line(
+  kind: string,
+  label: string,
+  quantity: number,
+  quantityText: string,
+  rateCents: number,
+  rateText: string,
+  amountCents: number,
+): ReleaseFeeStatement['lines'][number] {
+  return {
+    kind,
+    label,
+    purpose: null,
+    quantity,
+    quantityText,
+    rateCents,
+    rateText,
+    amountCents,
+    costCents: null,
+    rule: null,
+    note: null,
+  };
+}
+
+export function testPayment(over: Partial<ReleasePayment> = {}): ReleasePayment {
+  return {
+    id: '66666666-6666-4666-8666-666666666661',
+    sequence: 1,
+    kind: 'Payment',
+    statementId: null,
+    amountCents: 60_00,
+    paidOn: '2026-12-04',
+    method: 'Check',
+    methodLabel: 'Check',
+    receiptNumber: '1187',
+    payerName: null,
+    note: null,
+    createdAtUtc: '2026-12-04T15:00:00Z',
+    byName: 'Dana Clerk',
+    reversed: false,
+    reversalReason: null,
+    ...over,
+  };
+}
+
+/** What a request costs at a Texas agency that confirmed the state's rates, with nothing charged yet. */
+export function testFees(over: Partial<ReleaseFees> = {}): ReleaseFees {
+  return {
+    ratesConfirmed: true,
+    rates: [],
+    hasRules: true,
+    statementOverCents: 40_00,
+    statementCitation: "Gov't Code 552.2615(a)",
+    pagesWithoutLabor: 50,
+    largeStaff: true,
+    depositOverCents: 100_00,
+    finalChargeMaxCents: 40_00,
+    finalChargeLimit:
+      'No itemized statement was sent, so the charge may not exceed $40.00 (1 Tex. Admin. Code 70.7(a)).',
+    statements: [],
+    payments: [],
+    chargedCents: 0,
+    receivedCents: 0,
+    receivedForEarlierCents: 0,
+    balanceCents: 0,
+    chargeTold: false,
+    notices: [],
+    combinable: [],
+    reminders: ["A requester who asks gets a signed statement of the labor time, free (Gov't Code 552.261(b))."],
+    ...over,
+  };
 }

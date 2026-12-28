@@ -106,6 +106,44 @@ public static class ReleaseRequests
     /// <summary>A release copy was issued under the request (written by the application).</summary>
     public const string CopyIssued = "CopyIssued";
 
+    // ---- Costs (roadmap 3.4): each written by the command that makes it ----
+
+    /// <summary>A cost statement, or the notice of a charge under the statement threshold, went to the requester (Texas: 552.2615).</summary>
+    public const string FeeStatementSent = "FeeStatementSent";
+
+    /// <summary>The requester's written answer to a cost statement arrived (Texas: 552.2615(b)).</summary>
+    public const string FeeStatementAnswered = "FeeStatementAnswered";
+
+    /// <summary>A deposit was asked for (Texas: 552.263(a) or (c)).</summary>
+    public const string DepositRequested = "DepositRequested";
+
+    /// <summary>The deposit arrived (Texas: the request then counts as received that day, 552.263(e)).</summary>
+    public const string DepositReceived = "DepositReceived";
+
+    /// <summary>A deposit's arrival, entered by mistake, was taken back: the request's dates are worked out without it.</summary>
+    public const string DepositReversed = "DepositReversed";
+
+    /// <summary>The requester was told the final charge.</summary>
+    public const string ChargeTold = "ChargeTold";
+
+    /// <summary>The charge was waived or reduced (Texas: 552.267).</summary>
+    public const string ChargeWaived = "ChargeWaived";
+
+    public const string PaymentRecorded = "PaymentRecorded";
+    public const string PaymentReversed = "PaymentReversed";
+
+    /// <summary>The requester changed the request in answer to a deposit: a separate request, named in the note (Texas: 552.263(e-1)).</summary>
+    public const string ChangedIntoNewRequest = "ChangedIntoNewRequest";
+
+    /// <summary>The cost entries; those about money already taken or given back are also written on a closed request.</summary>
+    public static readonly IReadOnlyList<string> FeeEntryKinds =
+    [
+        FeeStatementSent, FeeStatementAnswered, DepositRequested, DepositReceived, DepositReversed, ChargeTold, ChargeWaived,
+        PaymentRecorded, PaymentReversed, ChangedIntoNewRequest,
+    ];
+
+    public static readonly IReadOnlyList<string> FeeEntryKindsOnClosed = [PaymentRecorded, PaymentReversed, ChargeWaived];
+
     public const string Note = "Note";
     public const string ClosedEntry = "Closed";
     public const string Reopened = "Reopened";
@@ -126,6 +164,16 @@ public static class ReleaseRequests
         NoRecordsNotice => state.HasPublicInformationAct ? "No responsive information notice (Gov't Code 552.221(f))" : "No responsive information notice",
         PreviousDetermination => state.HasPublicInformationAct ? "Withheld under a previous determination (Gov't Code 552.221(g))" : "Withheld under a previous determination",
         CopyIssued => "Release copy issued",
+        FeeStatementSent => "Cost statement sent",
+        FeeStatementAnswered => "Cost statement answered",
+        DepositRequested => "Deposit asked for",
+        DepositReceived => "Deposit received",
+        DepositReversed => "Deposit entry reversed",
+        ChargeTold => "Requester told the charge",
+        ChargeWaived => "Charge waived or reduced",
+        PaymentRecorded => "Payment recorded",
+        PaymentReversed => "Payment entry reversed",
+        ChangedIntoNewRequest => "Changed into a new request",
         Note => "Note",
         ClosedEntry => "Closed",
         Reopened => "Reopened",

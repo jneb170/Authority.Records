@@ -1039,6 +1039,18 @@ public static class ConfigurationKeys
     public const string ReleaseLetterAddressLine = "ReleaseLetterAddressLine";
 
     /// <summary>
+    /// The agency's rates for copies of public information (roadmap 3.4), in cents, as <c>ReleaseFeeRates</c> writes them.
+    /// Unset: the agency has not confirmed its rates, and no estimate is made.
+    /// </summary>
+    public const string ReleaseFeeRates = "ReleaseFeeRates";
+
+    /// <summary>
+    /// Whether the agency has more than 15 full-time employees, which sets the estimate above which a deposit may be asked
+    /// for (Texas: Gov't Code 552.263(a)(2)). No default: asked the first time a deposit is.
+    /// </summary>
+    public const string ReleaseLargeStaff = "ReleaseLargeStaff";
+
+    /// <summary>
     /// The agency's notice printed on an internal print whose victim pseudonyms replaced the victims' names (roadmap 1.19
     /// PR 6, D26). Its default names the state's pseudonym law where one is on file
     /// (<see cref="StateProfile.VictimPseudonymLawName"/>). Up to <see cref="MaxPseudonymPrintNoticeLength"/> characters;

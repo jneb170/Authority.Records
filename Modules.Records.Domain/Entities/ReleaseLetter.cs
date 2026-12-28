@@ -67,6 +67,9 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
 
     public Guid? SignerUserId { get; private set; }
 
+    /// <summary>For a statement of estimated charges (<see cref="ReleaseLetters.CostStatement"/>): the estimate whose lines it prints.</summary>
+    public Guid? FeeStatementId { get; private set; }
+
     /// <summary>The signer's name and title as printed, kept from when the letter was made final.</summary>
     public string? SignerName { get; private set; }
     public string? SignerTitle { get; private set; }
@@ -117,9 +120,11 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     public bool IsSent => Status == ReleaseLetters.Sent;
 
     /// <summary>What the letter states as fact, with what its request says.</summary>
-    public ReleaseLetterFacts FactsWith(ReleaseRequest request) => new(
+    /// <param name="fees">For a statement of estimated charges: the estimate it carries.</param>
+    public ReleaseLetterFacts FactsWith(ReleaseRequest request, ReleaseFeeStatementFacts? fees = null) => new(
         AvailableOn, AvailableAt, Unavailability, Determination, EnclosureConfirmed, request.RulingWasRequested,
-        Kind == ReleaseLetters.Clarification ? Body : null, request.Status == ReleaseRequests.AwaitingClarification);
+        Kind == ReleaseLetters.Clarification ? Body : null, request.Status == ReleaseRequests.AwaitingClarification,
+        Kind == ReleaseLetters.CostStatement ? fees : null);
 
     /// <summary>The clerk's own paragraph, where the kind has one beside its question.</summary>
     public string? TypedParagraph => Kind == ReleaseLetters.Clarification ? null : Body;
@@ -131,10 +136,33 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         ReleaseRequest request, int sequence, string kind, StateProfile state, Guid byUserId, DateTime nowUtc, bool starterSigns = true)
     {
         ArgumentNullException.ThrowIfNull(request);
-        EnsureOpen(request);
         if (!ReleaseLetters.Kinds.Contains(kind))
             throw new DomainException("release.letter.kind", $"'{kind}' is not a kind of letter.");
-        if (!ReleaseLetters.KindsFor(state).Contains(kind))
+        return New(request, sequence, kind, state, byUserId, nowUtc, starterSigns, null);
+    }
+
+    /// <summary>
+    /// Starts the letter that carries a draft estimate as the itemized statement of estimated charges (Texas: Gov't Code
+    /// 552.2615). The estimate does not change while the letter is being written; throwing the letter away frees it.
+    /// </summary>
+    public static ReleaseLetter StartCostStatement(
+        ReleaseRequest request, int sequence, ReleaseFeeStatement estimate, IReadOnlyCollection<ReleaseFeeStatement> ofRequest, StateProfile state,
+        Guid byUserId, DateTime nowUtc, bool starterSigns = true)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(estimate);
+        if (estimate.RequestId != request.Id)
+            throw new ArgumentException("The estimate is of another request.", nameof(estimate));
+        var letter = New(request, sequence, ReleaseLetters.CostStatement, state, byUserId, nowUtc, starterSigns, estimate.Id);
+        estimate.AttachLetter(letter.Id, state.ReleaseFeeRules, ofRequest);
+        return letter;
+    }
+
+    private static ReleaseLetter New(
+        ReleaseRequest request, int sequence, string kind, StateProfile state, Guid byUserId, DateTime nowUtc, bool starterSigns, Guid? feeStatementId)
+    {
+        EnsureOpen(request);
+        if (!ReleaseLetters.IsOffered(kind, state))
             throw new DomainException("release.letter.kind", "This letter is not offered in the agency's state.");
         if (sequence < 1)
             throw new ArgumentOutOfRangeException(nameof(sequence), "Letters are numbered from 1.");
@@ -156,6 +184,7 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
             RecipientName = request.RequesterName,
             Address = address.Length == 0 ? null : address,
             SignerUserId = starterSigns ? byUserId : null,
+            FeeStatementId = feeStatementId,
             CreatedAtUtc = nowUtc,
             CreatedByUserId = byUserId,
         };
@@ -211,11 +240,12 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         && string.Equals(address.TrimStart().Split('\n')[0].Trim(), request.RequesterOrganization.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What the draft still needs before it can be made final.</summary>
-    public IReadOnlyList<ReleaseLetterGap> Gaps(ReleaseRequest request, StateProfile state)
+    /// <param name="fees">For a statement of estimated charges: the estimate it carries, while that is still its draft.</param>
+    public IReadOnlyList<ReleaseLetterGap> Gaps(ReleaseRequest request, StateProfile state, ReleaseFeeStatementFacts? fees = null)
     {
-        if (!ReleaseLetters.KindsFor(state).Contains(Kind))
+        if (!ReleaseLetters.IsOffered(Kind, state))
             return [new("kind", NotOffered)];
-        var gaps = ReleaseLetters.Gaps(Kind, state, FactsWith(request)).ToList();
+        var gaps = ReleaseLetters.Gaps(Kind, state, FactsWith(request, fees)).ToList();
         if (SignerUserId is null)
             gaps.Add(new("signer", "Choose who signs the letter."));
         return gaps;
@@ -226,13 +256,15 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     /// a fact its statements need is missing. A final letter never changes; a mistake is a new letter.
     /// </summary>
     /// <param name="localNow">The agency's clock now.</param>
-    public void MakeFinal(ReleaseRequest request, StateProfile state, ReleaseLetterFinal final, DateTime localNow, Guid byUserId, DateTime nowUtc)
+    public void MakeFinal(
+        ReleaseRequest request, StateProfile state, ReleaseLetterFinal final, DateTime localNow, Guid byUserId, DateTime nowUtc,
+        ReleaseFeeStatementFacts? fees = null)
     {
         ArgumentNullException.ThrowIfNull(final);
         EnsureOf(request);
         EnsureOpen(request);
         EnsureDraft();
-        EnsureReady(request, state, localNow);
+        EnsureReady(request, state, localNow, fees);
         if (string.IsNullOrWhiteSpace(final.SignerName) || string.IsNullOrWhiteSpace(final.SignerTitle))
             throw new DomainException("release.letter.signer", "The letter needs the name and title of who signs it.");
 
@@ -260,7 +292,7 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     /// </summary>
     private void EnsureOffered(StateProfile state)
     {
-        if (!ReleaseLetters.KindsFor(state).Contains(Kind))
+        if (!ReleaseLetters.IsOffered(Kind, state))
             throw new DomainException("release.letter.kind", NotOffered);
     }
 
@@ -268,11 +300,11 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
 
     /// <summary>Refuses a draft that cannot be made final yet, naming what is missing.</summary>
     /// <param name="localNow">The agency's clock now: the day and hour a letter promises are still to come on it.</param>
-    public void EnsureReady(ReleaseRequest request, StateProfile state, DateTime localNow)
+    public void EnsureReady(ReleaseRequest request, StateProfile state, DateTime localNow, ReleaseFeeStatementFacts? fees = null)
     {
         EnsureDraft();
         EnsureOffered(state);
-        var gaps = Gaps(request, state);
+        var gaps = Gaps(request, state, fees);
         if (gaps.Count > 0)
             throw new DomainException("release.letter.incomplete", string.Join(" ", gaps.Select(g => g.Message)));
         if (AvailableOn is { } day)
@@ -304,7 +336,7 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     public ReleaseLetterGap? WhyNotSent(ReleaseRequest request, StateProfile state)
     {
         EnsureOf(request);
-        if (!ReleaseLetters.KindsFor(state).Contains(Kind))
+        if (!ReleaseLetters.IsOffered(Kind, state))
             return new("release.letter.kind", NotOffered);
         // Its statements are another state's, or are missing this one's: the step would say that the requester was told what the letter does not say.
         if (PrintsFor(state) != state)
@@ -325,9 +357,11 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     /// </summary>
     /// <param name="sentOn">The day it was sent, on the agency's calendar.</param>
     /// <param name="method">One of <see cref="ReleaseLetters.SentMethods"/>.</param>
+    /// <param name="estimate">For a statement of estimated charges: the estimate it carries.</param>
+    /// <param name="costStatements">With <paramref name="estimate"/>: every cost statement of the request.</param>
     public void MarkSent(
         ReleaseRequest request, ReleaseDeadlinePolicy policy, DateOnly sentOn, string method, string? certifiedMailNumber,
-        DateOnly today, Guid byUserId, DateTime nowUtc)
+        DateOnly today, Guid byUserId, DateTime nowUtc, ReleaseFeeStatement? estimate = null, IReadOnlyCollection<ReleaseFeeStatement>? costStatements = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         EnsureOf(request);
@@ -366,6 +400,13 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
                 request.RecordStep(ReleaseRequests.ProductionDateCertified, AvailableOn,
                     $"{how} Sent {sentOn:MM/dd/yyyy}{at}.{why}", today, byUserId, nowUtc);
                 break;
+            case ReleaseLetters.CostStatement:
+                // The estimate writes the request's entry, with the last day for the written answer: sent only through this letter.
+                if (estimate is null || estimate.Id != FeeStatementId || estimate.LetterId != Id)
+                    throw new DomainException("release.letter.estimate", "The estimate this letter carries is no longer its draft. Throw the letter away.");
+                estimate.MarkSent(request, policy, sentOn, method, ReleaseLetters.FormatNumber(request.DisplayNumber, Sequence), null,
+                    costStatements ?? throw new ArgumentNullException(nameof(costStatements)), today, byUserId, nowUtc);
+                break;
             case ReleaseLetters.PreviousDetermination:
                 request.RecordStep(ReleaseRequests.PreviousDetermination, sentOn, $"{ReleaseLetters.DeterminationName(Determination)}. {how}", today, byUserId, nowUtc);
                 break;
@@ -384,7 +425,8 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     }
 
     /// <summary>Throws away a draft, or a final letter that was never sent, with the reason. The row stays.</summary>
-    public void Discard(ReleaseRequest request, string reason, Guid byUserId, DateTime nowUtc)
+    /// <param name="estimate">For a statement of estimated charges: the estimate it carried, which can change again.</param>
+    public void Discard(ReleaseRequest request, string reason, Guid byUserId, DateTime nowUtc, ReleaseFeeStatement? estimate = null)
     {
         EnsureOf(request);
         if (!IsDraft && !IsFinal)
@@ -398,6 +440,8 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         DiscardedAtUtc = nowUtc;
         DiscardedByUserId = byUserId;
         DiscardReason = trimmed;
+        if (estimate is not null && estimate.Id == FeeStatementId)
+            estimate.DetachLetter(Id);
         Changed(request, $"{was} thrown away");
     }
 

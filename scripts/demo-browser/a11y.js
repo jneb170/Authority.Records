@@ -542,6 +542,13 @@ const DEFAULT_PAGES = [
     // Letters to the requester (3.4, post-MVP 17 PR 1): the sent letter the seeded clerk wrote, found by its link on whichever
     // request holds it (the insurer's), and the agency's wording of the letters, which is an administrator's page.
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=0', 'a:has-text("Letter 1")'], waitFor: 'h2:has-text("The letter")', as: 'release letter' },
+    // What a request costs (3.4, post-MVP 17 PR 2): the law office's request, the queue's third row, with its statement sent and
+    // its lines shown; the estimate form with a line added; a payment's dialog; and the dialog of a month's payments.
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=2', 'button:has-text("Show the lines")'], waitFor: 'td:has-text("Standard paper copies")', as: 'records request cost' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=2', 'button:has-text("Estimate again")', 'button:has-text("Add a line")'], waitFor: 'button:has-text("Work it out")', as: 'records request estimate form' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=2', 'button:has-text("Write down a payment")'], waitFor: '[role="dialog"]', as: 'records request payment' },
+    { route: '/app/release', clicks: ['button:has-text("payments")'], waitFor: '[role="dialog"]', as: 'records request month payments' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=2', 'a:has-text("Letter 1")'], waitFor: 'h2:has-text("The letter")', as: 'release statement letter' },
     { route: '/app/release/letter-wording', admin: true, waitFor: 'h2:has-text("Required statements"), h3:has-text("Required statements")' },
     // Reports (1.21 PR 6): the catalog, a report with comparisons, the clearance report's measures side by side, a
     // drill-down, the daily activity report, and the analytics page.

@@ -9,6 +9,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Incidents.RecordsChecks;
+using Modules.Records.Application.Release.Fees;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -586,6 +587,10 @@ public sealed class GetReleaseCopyHandler(
         var attachmentCount = await AttachmentIndex.CountVisibleAsync(db, currentUser, AttachmentOwnerTypes.Incident, build.IncidentId, cancellationToken);
         if (build.Refusal is null && CopyRules.AttachmentNotice(attachmentCount) is { } attachmentNotice)
             warnings.Add(attachmentNotice);
+
+        // Fees (3.4): the copy can go out all the same. Whether to hold it back until the money came is the agency's to decide.
+        if (copy.IsDraft && await ReleaseFeeLists.StillDueAsync(db, copy.RequestId, cancellationToken) is { } due)
+            warnings.Add($"{ReleaseFees.Money(due)} of the final charge on this request is not paid. The copy can be issued now or held back until it is paid.");
 
         var shown = CopyRules.ConfirmationsShown(build, currentUser);
         var confirmations = shown.Select(c => new ReleaseRequiredConfirmationDto(
