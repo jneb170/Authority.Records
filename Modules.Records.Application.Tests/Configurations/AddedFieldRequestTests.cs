@@ -131,6 +131,10 @@ public sealed partial class AddedFieldRequestTests
         "Agency", "Date", "Type", "Where", "measurement", "Description at the time", "Sex / race", "Not identified (an unknown person)",
         "Property description", "The value is unknown", "Value unknown", "Total value (whole dollars)", "Value (whole dollars)",
         "Officer's agency ORI, if not ours", "Property involved: answer",
+        // Records' check after approval (post-MVP item 14): its lists, their filters and buttons, and what changed on a report.
+        "A supplement was added", "A supplement was approved", "A supplement\u2019s text was changed", "Approved", "Changed after approval",
+        "Narrow the list", "Officer", "Pages of reports for Records to check", "Records check actions", "Records check lists", "To check", "Unit",
+        "With the officer",
         // What the submission check says is missing.
         "a description", "a location", "a narrative", "an offense", "the family violence section", "the occurred date and time",
         // The family violence section's headings and what it lists; the assessment is asked only where the agency switched it on.

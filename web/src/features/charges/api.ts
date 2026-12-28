@@ -17,6 +17,9 @@ export type OffenseLevel = components['schemas']['OffenseLevel'];
 export type ChargeBody = components['schemas']['CreateChargeRequest'];
 export type OffenseCodeImportResult = components['schemas']['DpsOffenseCodeImportResult'];
 export type NibrsMappingImportResult = components['schemas']['DpsNibrsMappingImportResult'];
+export type ChargeSearchList = components['schemas']['ChargeSearchListDto'];
+export type ChargeShorthand = components['schemas']['ChargeShorthandDto'];
+export type MovedUpCharge = components['schemas']['MovedUpChargeDto'];
 
 /** What the catalog shows: words typed, and the switches for inactive and superseded rows. */
 export interface CatalogSearch {
@@ -30,6 +33,8 @@ export const chargeKeys = {
   /** Every catalog search, the screen's. */
   catalogs: ['charges', 'admin', 'catalog'] as const,
   catalog: (search: CatalogSearch) => ['charges', 'admin', 'catalog', search] as const,
+  /** The agency's shorthand and the charges it moved up (post-MVP item 11). */
+  searchList: ['charges', 'admin', 'search-list'] as const,
   /** The pickers' reads (api/lookups.ts, the report builder's labels): what a change can make out of date. */
   pickers: [
     ['charges', 'search'],
@@ -96,3 +101,32 @@ export function importNibrsMapping(file: File) {
   form.append('file', file, file.name);
   return postFormWithProgress<NibrsMappingImportResult>('/api/v1/admin/charges/dps-nibrs-mapping', form);
 }
+
+/**
+ * What the agency set for finding a charge (post-MVP item 11): the state's supplied shorthand beside its own, and the
+ * charges it moved up. charge.read; each change below needs admin.charges, and the pickers' answers change with it.
+ */
+export const chargeSearchListQuery = queryOptions({
+  queryKey: chargeKeys.searchList,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/admin/charges/search', { signal })),
+});
+
+/** A line for these words: the agency's own, or one that replaces or switches off the supplied shorthand of the same words. */
+export const addShorthand = (words: string, finds: string[], isEnabled: boolean) =>
+  unwrap(() => api.POST('/api/v1/admin/charges/search/shorthands', { body: { words, finds, isEnabled } }));
+
+export const saveShorthand = (id: string, finds: string[], isEnabled: boolean) =>
+  unwrap(() =>
+    api.PUT('/api/v1/admin/charges/search/shorthands/{id}', { params: { path: { id } }, body: { finds, isEnabled } }),
+  );
+
+export const moveChargeUp = (chargeId: string) =>
+  unwrap(() => api.POST('/api/v1/admin/charges/search/moved-up', { body: { chargeId } }));
+
+/** Every charge moved up, first place first. */
+export const orderMovedUp = (entryIds: string[]) =>
+  unwrap(() => api.PUT('/api/v1/admin/charges/search/moved-up', { body: { entryIds } }));
+
+/** One of the agency's lines: a shorthand (a supplied one it changed is back as supplied) or a charge moved up. */
+export const removeSearchLine = (id: string) =>
+  unwrap(() => api.DELETE('/api/v1/admin/charges/search/{id}', { params: { path: { id } } }));
