@@ -74,7 +74,8 @@ internal sealed record CourtOrderCandidateSet(
 /// of birth;</item>
 /// <item>arrests and citations dated on a day a matter lists;</item>
 /// <item>the incidents linked to any of those, and the cases on every incident proposed;</item>
-/// <item>as the person's other records, every incident, arrest and citation a matched name record is on in any role;</item>
+/// <item>as the person's other records, every incident, arrest and citation a matched name record is on in any role, and every incident whose
+/// crime data names one as an offender or a victim, where the report's own list of people may not have them;</item>
 /// <item>and, as other records no scope line can carry (PR 3b), every warrant whose subject is a matched name record, every
 /// protection order that names one as a party, and every field contact (roadmap 1.17, D27) with a matched name record on it,
 /// or a person whose name as recorded at the time matches the subject's, or linked to a proposed arrest or citation.</item>
@@ -253,6 +254,19 @@ internal static class CourtOrderCandidateSearch
             {
                 var c = At(x.OwnerType, x.OwnerId);
                 c.Reasons.Add(CourtOrders.MatchedPersonInvolved);
+                Person(c, x.NameId);
+            }
+
+            // ---- And every report whose crime data names them, as an offender or a victim: such a row points at a name record of its own, which
+            // need be on the report in no other way, so no entry above leads to it. The filter comes after the join, or SQLite is asked for an APPLY. ----
+            var inCrimeData = (await db.Incidents.AsNoTracking().ReadToDecide(access).SelectMany(i => i.Offenders, (i, o) => new { i.Id, o.NameId })
+                    .Where(o => o.NameId != null && personIds.Contains(o.NameId.Value)).ToListAsync(cancellationToken))
+                .Concat(await db.Incidents.AsNoTracking().ReadToDecide(access).SelectMany(i => i.Victims, (i, v) => new { i.Id, v.NameId })
+                    .Where(v => v.NameId != null && personIds.Contains(v.NameId.Value)).ToListAsync(cancellationToken));
+            foreach (var x in inCrimeData)
+            {
+                var c = At(CourtOrders.IncidentRecord, x.Id);
+                c.Reasons.Add(CourtOrders.MatchedCrimeData);
                 Person(c, x.NameId);
             }
 
@@ -869,7 +883,7 @@ internal static class CourtOrderRecordFacts
     /// The records among <paramref name="records"/> that are not the person's alone, which are removed only on the
     /// adviser's instruction: an incident (and, by its incident, a case) that concerns someone besides the person (D14): a
     /// person on it who is not one of <paramref name="person"/>'s name records, anyone in the victim's role, a victim
-    /// segment for anyone but society, or a linked arrest or citation of anyone else; and an arrest, a citation or a name
+    /// segment for anyone but society, an offender of its crime data who is somebody else, or a linked arrest or citation of anyone else; and an arrest, a citation or a name
     /// record whose arrestee, defendant or name is not one of the person's. A record with no person counts as someone
     /// else's. An arrest or a citation whose seal is closed to the caller is left out, as <see cref="JuvenileAsync"/> leaves it out.
     /// </summary>
@@ -911,8 +925,10 @@ internal static class CourtOrderRecordFacts
             others.Add(x.OwnerId);
 
         var society = NibrsCodes.VictimSociety;
+        var personIds = person.ToList();
         others.UnionWith(await db.Incidents.AsNoTracking().ReadToDecide(access)
-            .Where(i => incidentIds.Contains(i.Id) && i.Victims.Any(v => v.VictimType != society))
+            .Where(i => incidentIds.Contains(i.Id) && (i.Victims.Any(v => v.VictimType != society)
+                                                       || i.Offenders.Any(o => o.NameId != null && !personIds.Contains(o.NameId.Value))))
             .Select(i => i.Id).ToListAsync(cancellationToken));
 
         others.UnionWith((await CourtOrderSealing.LinkedAsync(db, access, incidentIds, cancellationToken, evenSealed))
