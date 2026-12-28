@@ -198,14 +198,6 @@ export const startingCharges = (type: EntryType): DraftCharge[] =>
     .filter((c) => c.status === 'Offered')
     .map((c) => ({ ...draftCharge(c), isNew: true }));
 
-/**
- * Whether a save with no charges makes the type follow its state's usual charges (one of the twelve defaults), not name none.
- * The answer is the server's (`EntryTypeDefaults.IsDefaultKey`) and the list does not carry it yet: a type the agency adds has
- * a key that starts "own-", so every other key is taken for a default's. A type a configuration file brought in under a key of
- * its own making would be offered "Use the usual charges again" and then name none.
- */
-export const mayFollowStateCharges = (type: Pick<EntryType, 'key'>) => !type.key.startsWith('own-');
-
 export const isChanged = (draft: TypeDraft, original: TypeDraft) =>
   draft.name !== original.name ||
   draft.hint !== original.hint ||

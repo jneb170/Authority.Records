@@ -31,7 +31,6 @@ import {
   groups,
   isChanged,
   kindLabel,
-  mayFollowStateCharges,
   partLabel,
   patternLabel,
   startingCharges,
@@ -429,7 +428,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
                     Your role cannot search the charge catalog, so no charge can be added here.
                   </p>
                 )}
-                {type && mayFollowStateCharges(type) && (
+                {type?.canFollowStateCharges && (
                   <div className={styles.actions}>
                     <Button
                       data-charges="usual"

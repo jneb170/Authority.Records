@@ -9,7 +9,7 @@ import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
 import type { EntryPattern, EntryType, EntryTypeCharge, EntryTypeList } from './api';
-import { codeList, filesWords, kindLabel, mayFollowStateCharges, spelt, toRequest, draftOf } from './entryTypes';
+import { codeList, filesWords, kindLabel, spelt, toRequest, draftOf } from './entryTypes';
 
 const mock = vi.hoisted(() => ({
   list: vi.fn<() => Promise<EntryTypeList>>(),
@@ -114,6 +114,7 @@ const type = (over: Partial<EntryType> = {}): EntryType => ({
   openParts: [],
   sentencesStartNarrative: true,
   followsStateCharges: true,
+  canFollowStateCharges: true,
   charges: [charge(), charge({ id: 'c2', dpsOffenseCode: '23990191', name: 'THEFT PROP >=$100<$750', level: 'MB' })],
   lastChangedUtc: '2026-12-27T12:00:00',
   edition: 4,
@@ -147,7 +148,8 @@ const information = type({
 });
 const shoplifting = type({
   id: 't4',
-  key: 'own-1a2b3c4d',
+  // A key a configuration file brought in: neither a default's nor one the server gives a type added here ("own-…").
+  key: 'shop-theft',
   name: 'Shoplifting',
   hint: '',
   sortOrder: 3,
@@ -155,6 +157,7 @@ const shoplifting = type({
   kind: 'Shoplifting',
   openParts: ['Witness'],
   followsStateCharges: false,
+  canFollowStateCharges: false,
   charges: [charge()],
   edition: 7,
 });
@@ -500,6 +503,7 @@ describe('changing a type', () => {
     await waitFor(() => expect(mock.update).toHaveBeenCalledTimes(1));
     expect(mock.update.mock.calls[0]?.[1]).not.toHaveProperty('chargeIds');
 
+    // Whether a type can follow its state is the server's answer, not read from its key.
     await user.click(await screen.findByRole('button', { name: 'Change Shoplifting' }));
     expect(within(dialog()).queryByRole('button', { name: 'Use the usual charges again' })).toBeNull();
   });
@@ -750,11 +754,6 @@ describe('the words and the request', () => {
     expect(codeList(['23F', '23G'])).toBe('23F, 23G');
     expect(filesWords(burglaryPattern)).toBe('Fills in the offense 220 for the state report.');
     expect(filesWords(informationPattern)).toBe('Fills in no offense for the state report.');
-  });
-
-  it('takes any key but one the agency’s own types get for a default’s', () => {
-    expect(mayFollowStateCharges({ key: 'theft' })).toBe(true);
-    expect(mayFollowStateCharges({ key: 'own-1a2b3c4d' })).toBe(false);
   });
 
   it('sends a type that follows its state with no charges at all, and one of its own with an empty list', () => {
