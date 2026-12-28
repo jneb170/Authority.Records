@@ -322,8 +322,9 @@ public sealed class LogonNoticeWithoutTheDemoTests(BuiltByWithoutTheDemoTests.Ag
 
         Assert.Contains("id=\"about-title\"", html);
         Assert.DoesNotContain("handler=Demo", html);
-        Assert.DoesNotContain("Explore the live demo", html);
+        Assert.DoesNotContain("live demo", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("real information", html);
+        Assert.Contains("<title>Sign in — Authority Records</title>", html);
     }
 
     [Fact]

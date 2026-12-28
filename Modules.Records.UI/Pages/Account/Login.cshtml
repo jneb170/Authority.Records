@@ -146,8 +146,15 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Authority Records — Law-enforcement RMS demo</title>
-    <meta name="description" content="Authority Records: a police records management system. One app on a computer, a tablet and a phone, with screens that fit the role. Try the live demo." />
+    @if (Model.DemoOffered)
+    {
+        <title>Authority Records — Law-enforcement RMS demo</title>
+        <meta name="description" content="Authority Records: a police records management system. One app on a computer, a tablet and a phone, with screens that fit the role. Try the live demo." />
+    }
+    else
+    {
+        <title>Sign in — Authority Records</title>
+    }
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/lib/bootstrap/css/bootstrap.min.css" />
     <link rel="stylesheet" href="/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
