@@ -257,6 +257,8 @@ html, body {
     display: flex;
     width: 100%;
     justify-content: center;
+    /* The first page's "Sign in" link opens here, with the notice in view. */
+    scroll-margin-top: 1rem;
 }
 
 .ar-auth-card {
@@ -314,7 +316,7 @@ html, body {
     font-weight: 600;
 }
 
-/* The notice shown before signing in (roadmap 1.5 PR 4, CJIS AC-8): in the card, or across the top. */
+/* The notice shown before signing in (roadmap 1.5 PR 4, CJIS AC-8): in the card, or across the top (Login.cshtml, noticeAcross). */
 .ar-auth-logon-notice {
     margin-bottom: 1.1rem;
     padding: 0.7rem 0.9rem;
@@ -354,19 +356,10 @@ html, body {
     border-color: #5d6b7b;
 }
 
-.ar-auth-about-cta .ar-auth-notice-tick {
-    margin-bottom: 0;
-}
-
 .ar-auth-notice-acknowledged {
     margin: 0.5rem 0 0;
     color: var(--auth-card-muted);
     font-size: 0.8125rem;
-}
-
-.ar-auth-about-cta .ar-auth-notice-acknowledged {
-    margin: 0;
-    color: var(--auth-muted);
 }
 
 .ar-auth-form .form-label {
@@ -384,11 +377,6 @@ html, body {
 .ar-auth-form .form-control:focus {
     border-color: var(--auth-card-focus);
     outline: 2px solid var(--auth-card-focus);
-}
-
-/* The page's "Sign in" link opens on the email field: with the card's heading above it, where the window is tall enough. */
-.ar-auth-layout-split .ar-auth-form #Input_Email {
-    scroll-margin-top: min(16rem, 40vh);
 }
 
 .ar-auth-form .form-control::placeholder {
@@ -782,7 +770,7 @@ html, body {
     }
 }
 
-/* Phones: the notice, the heading and the demo button share the first screen. */
+/* Phones: the heading and the demo button share the first screen, with the notice where it is across the top. */
 @media (max-width: 575.98px) {
     .ar-auth-logon-notice-wide {
         padding: 0.5rem 0.7rem;
