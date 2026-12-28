@@ -3,7 +3,7 @@ import { Permissions } from '../../auth/permissions';
 import { visibleNavigation } from '../../layout/navigation';
 import { entryOf, isWorkOf } from './audience';
 import { cameFrom, forgetScreen, noteScreen } from './cameFrom';
-import { taskAt } from './guides';
+import { helpTasks, taskAt } from './guides';
 
 const entriesFor = (permissions: string[]) => visibleNavigation(permissions, false).flatMap((s) => s.entries);
 const task = (address: string) => {
@@ -23,6 +23,32 @@ describe('whose work a Help task is', () => {
     expect(isWorkOf(task('officer-start-a-report'), entriesFor(reader), reader)).toBe(false);
     expect(isWorkOf(task('officer-start-a-report'), entriesFor(writer), writer)).toBe(true);
     expect(isWorkOf(task('administrator-add-a-user'), entriesFor(writer), writer)).toBe(false);
+  });
+
+  // Reviewers, investigators and evidence staff found nothing of theirs before these were written.
+  it('gives a reviewer, an investigator and a custodian of evidence tasks of their own, by what each may do', () => {
+    const yoursWith = (permissions: string[]) =>
+      helpTasks
+        .filter((t) => t.needs !== undefined && isWorkOf(t, entriesFor(permissions), permissions))
+        .map((t) => t.address);
+    expect(yoursWith([Permissions.incidentRead, Permissions.incidentApprove])).toEqual(['supervisor-review-a-report']);
+    expect(yoursWith([Permissions.fieldContactRead, Permissions.fieldContactReview])).toEqual([
+      'supervisor-review-field-contacts',
+    ]);
+    expect(yoursWith([Permissions.fieldContactRead, Permissions.fieldContactWrite])).toEqual([
+      'officer-record-a-field-contact',
+    ]);
+    expect(yoursWith([Permissions.incidentRead, Permissions.caseRead, Permissions.caseWork])).toEqual([
+      'investigator-work-a-case',
+      'investigator-file-with-the-prosecutor',
+    ]);
+    expect(yoursWith([Permissions.incidentRead, Permissions.caseRead, Permissions.caseSupervise])).toContain(
+      'supervisor-screen-new-cases',
+    );
+    expect(yoursWith([Permissions.incidentRead, Permissions.evidenceIntake])).toEqual([
+      'evidence-take-an-item-into-evidence',
+    ]);
+    expect(yoursWith([Permissions.evidenceRead, Permissions.evidenceCustody])).toEqual(['evidence-keep-custody']);
   });
 
   it('is nobody’s while the agency has its screen switched off', () => {

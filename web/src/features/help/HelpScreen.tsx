@@ -53,7 +53,8 @@ export function HelpScreen() {
           {others.length > 0 && (
             <details className={styles.others}>
               <summary>
-                Other help <span className={styles.quiet}>({others.length} tasks that are not part of your work here)</span>
+                Other help{' '}
+                <span className={styles.quiet}>({others.length} tasks that are not part of your work here)</span>
               </summary>
               <Topics title="Other help" tasks={others} hideTitle />
             </details>

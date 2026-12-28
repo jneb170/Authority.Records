@@ -12,14 +12,18 @@
 // their own (audience.ts).
 import { administratorGuide } from './administratorGuide';
 import { clerkGuide } from './clerkGuide';
+import { evidenceGuide } from './evidenceGuide';
+import { investigatorGuide } from './investigatorGuide';
 import { officerGuide } from './officerGuide';
 import type { HelpPicture } from './pictures';
+import { supervisorGuide } from './supervisorGuide';
 
 /** What the first page lists tasks under, in this order. */
 export const topics = [
   { id: 'basics', title: 'The basics' },
   { id: 'reports', title: 'Incident reports' },
-  { id: 'citations-arrests', title: 'Citations and arrests' },
+  { id: 'citations-arrests', title: 'Citations, arrests and field contacts' },
+  { id: 'investigations', title: 'Cases and evidence' },
   { id: 'names-places', title: 'Names and locations' },
   { id: 'records-desk', title: 'Records desk' },
   { id: 'warrants-orders', title: 'Warrants and protection orders' },
@@ -63,7 +67,15 @@ export interface Guide {
   tasks: readonly GuideTask[];
 }
 
-export const guides: readonly Guide[] = [officerGuide, clerkGuide, administratorGuide];
+/** In this order within a topic: a report is written, then reviewed; a case is screened, worked, then filed. */
+export const guides: readonly Guide[] = [
+  officerGuide,
+  supervisorGuide,
+  investigatorGuide,
+  evidenceGuide,
+  clerkGuide,
+  administratorGuide,
+];
 
 /** A task with its address and the note of its guide. */
 export interface HelpTask extends GuideTask {

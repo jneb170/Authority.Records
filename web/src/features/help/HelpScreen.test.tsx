@@ -38,11 +38,11 @@ describe('HelpScreen', () => {
     const { container } = render(<HelpScreen />);
     expect(screen.getByRole('heading', { level: 1, name: 'Help' })).toBeInTheDocument();
     const work = screen.getByRole('region', { name: 'Your work' });
-    expect(within(work).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
-      'The basics',
-      'Incident reports',
-      'Citations and arrests',
-    ]);
+    expect(
+      within(work)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(['The basics', 'Incident reports', 'Citations, arrests and field contacts']);
     expect(within(work).getByRole('link', { name: 'Write a citation' })).toHaveAttribute(
       'href',
       '/app/help/officer-write-a-citation',
@@ -63,7 +63,9 @@ describe('HelpScreen', () => {
     render(<HelpScreen />);
     // Two entries wait for the demo or for a setting of the agency, which this menu has neither of.
     expect(screen.getByText('Other help', { selector: 'summary' })).toHaveTextContent('2 tasks');
-    expect(within(screen.getByRole('region', { name: 'Your work' })).getByRole('link', { name: 'Add a user' })).toBeVisible();
+    expect(
+      within(screen.getByRole('region', { name: 'Your work' })).getByRole('link', { name: 'Add a user' }),
+    ).toBeVisible();
   });
 
   it('offers first the tasks of the screen the person came from', () => {
@@ -71,7 +73,11 @@ describe('HelpScreen', () => {
     noteScreen('/citations/new', {});
     render(<HelpScreen />);
     const from = screen.getByRole('region', { name: /^On Citations/ });
-    expect(within(from).getAllByRole('link').map((a) => a.textContent)).toEqual(['Write a citation']);
+    expect(
+      within(from)
+        .getAllByRole('link')
+        .map((a) => a.textContent),
+    ).toEqual(['Write a citation']);
   });
 
   it('finds a task by a word, among every task, and says how many', () => {
@@ -93,10 +99,9 @@ describe('HelpTaskScreen', () => {
     permissions = officer;
     const { container } = render(<HelpTaskScreen address="officer-submit-for-review" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Submit a report for review' })).toBeInTheDocument();
-    expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Help' })).toHaveAttribute(
-      'href',
-      '/app/help',
-    );
+    expect(
+      within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Help' }),
+    ).toHaveAttribute('href', '/app/help');
     expect(screen.getAllByRole('listitem').length).toBeGreaterThan(2);
     expect(screen.getAllByText('Submit for review', { selector: 'strong' }).length).toBeGreaterThan(0);
     expect(container.textContent).not.toContain('**');
@@ -105,7 +110,10 @@ describe('HelpTaskScreen', () => {
 
     // Beside it, the officer's other tasks on incident reports, this one marked as the page.
     const beside = screen.getByRole('navigation', { name: 'Incident reports' });
-    expect(within(beside).getByRole('link', { name: 'Submit a report for review' })).toHaveAttribute('aria-current', 'page');
+    expect(within(beside).getByRole('link', { name: 'Submit a report for review' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
     expect(within(beside).getByRole('link', { name: 'Write the narrative' })).toBeInTheDocument();
     expect(within(beside).queryByRole('link', { name: 'Correct an incident number' })).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
@@ -117,7 +125,9 @@ describe('HelpTaskScreen', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Add a user' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^Open / })).not.toBeInTheDocument();
     expect(screen.getByText('Administration', { selector: 'strong' })).toBeInTheDocument();
-    expect(within(screen.getByRole('navigation', { name: 'Users and roles' })).getAllByRole('link').length).toBeGreaterThan(3);
+    expect(
+      within(screen.getByRole('navigation', { name: 'Users and roles' })).getAllByRole('link').length,
+    ).toBeGreaterThan(3);
   });
 
   it('says so when no task has the address', () => {

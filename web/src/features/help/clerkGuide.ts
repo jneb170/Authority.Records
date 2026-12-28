@@ -128,7 +128,8 @@ export const clerkGuide: Guide = {
       topic: 'records-desk',
       menu: 'Duplicate numbers',
       words: 'same number shared twice',
-      intro: 'A number can be used once for a report, an arrest or a citation. Records that already shared one are listed for you.',
+      intro:
+        'A number can be used once for a report, an arrest or a citation. Records that already shared one are listed for you.',
       steps: [
         'Choose **Duplicate numbers** in the menu, and open the records that share a number.',
         'Decide which one keeps it, for example the one whose number is on paper.',
