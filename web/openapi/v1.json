@@ -105,6 +105,18 @@
         },
         "type": "object"
       },
+      "AcceptanceRevisionRequest": {
+        "properties": {
+          "expectedRevision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "type": "object"
+      },
       "AcceptedSuggestionDto": {
         "properties": {
           "incidentId": {
@@ -694,6 +706,279 @@
         ],
         "type": "object"
       },
+      "AffidavitChargeLineDto": {
+        "properties": {
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lineId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offense": {
+            "type": "string"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "lineId",
+          "offense",
+          "statute",
+          "level"
+        ],
+        "type": "object"
+      },
+      "AffidavitChoicesRequest": {
+        "properties": {
+          "affiantIsWriter": {
+            "default": false,
+            "type": "boolean"
+          },
+          "chargeLineIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "form": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "AffidavitFirstMarkingDto": {
+        "properties": {
+          "declarationCounty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "swornAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          }
+        },
+        "required": [
+          "swornAt",
+          "oathGiverName",
+          "oathGiverTitle",
+          "declarationCounty"
+        ],
+        "type": "object"
+      },
+      "AffidavitPrintDto": {
+        "properties": {
+          "canOpen": {
+            "type": "boolean"
+          },
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "form": {
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "outputNumber": {
+            "type": "string"
+          },
+          "printedAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          },
+          "printedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fileId",
+          "outputNumber",
+          "printedAt",
+          "printedBy",
+          "form",
+          "isCurrent",
+          "canOpen"
+        ],
+        "type": "object"
+      },
+      "AffidavitSwornDto": {
+        "properties": {
+          "correctedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "correctedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correctionReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declarationCounty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "first": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AffidavitFirstMarkingDto"
+              }
+            ]
+          },
+          "markedAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          },
+          "markedBy": {
+            "type": "string"
+          },
+          "oathGiverName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signedFileId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signedHow": {
+            "type": "string"
+          },
+          "swornAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          }
+        },
+        "required": [
+          "signedHow",
+          "swornAt",
+          "oathGiverName",
+          "oathGiverTitle",
+          "declarationCounty",
+          "signedFileId",
+          "markedBy",
+          "markedAt",
+          "correctionReason",
+          "correctedBy",
+          "correctedAt",
+          "first"
+        ],
+        "type": "object"
+      },
+      "AffidavitSwornRequest": {
+        "properties": {
+          "declarationCounty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "swornAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "AgencyChoiceResponse": {
         "properties": {
           "code": {
@@ -1254,6 +1539,15 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "fixedWords": {
+            "items": {
+              "$ref": "#/components/schemas/SettingWords"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "inheritedSource": {
@@ -2250,6 +2544,193 @@
         ],
         "type": "object"
       },
+      "ArrestAffidavitDto": {
+        "properties": {
+          "affiant": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "affiantIsWriter": {
+            "type": "boolean"
+          },
+          "affiantUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotPrint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargeLineIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "form": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownForm": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prints": {
+            "items": {
+              "$ref": "#/components/schemas/AffidavitPrintDto"
+            },
+            "type": "array"
+          },
+          "printsAsDraft": {
+            "type": "boolean"
+          },
+          "replacedByNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "replacesNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/NarrativeDto"
+          },
+          "sworn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AffidavitSwornDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "state",
+          "replacesNumber",
+          "replacedByNumber",
+          "statement",
+          "chargeLineIds",
+          "affiantIsWriter",
+          "affiantUserId",
+          "affiant",
+          "form",
+          "ownForm",
+          "missing",
+          "cannotPrint",
+          "printsAsDraft",
+          "prints",
+          "sworn"
+        ],
+        "type": "object"
+      },
+      "ArrestAffidavitsDto": {
+        "properties": {
+          "affidavits": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestAffidavitDto"
+            },
+            "type": "array"
+          },
+          "agencyForm": {
+            "type": "string"
+          },
+          "arrestingOfficer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canWrite": {
+            "type": "boolean"
+          },
+          "chargeLines": {
+            "items": {
+              "$ref": "#/components/schemas/AffidavitChargeLineDto"
+            },
+            "type": "array"
+          },
+          "notOffered": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oathGiverTitles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "oathNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "timeZoneId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "writerChoosesForm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "canWrite",
+          "notOffered",
+          "writerChoosesForm",
+          "agencyForm",
+          "oathGiverTitles",
+          "oathNote",
+          "chargeLines",
+          "arrestingOfficer",
+          "timeZoneId",
+          "affidavits"
+        ],
+        "type": "object"
+      },
       "ArrestAmendmentDto": {
         "properties": {
           "amendmentId": {
@@ -2687,6 +3168,16 @@
               },
               {
                 "$ref": "#/components/schemas/CustodyTimeDto"
+              }
+            ]
+          },
+          "swornAffidavit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SwornAffidavitDto"
               }
             ]
           },
@@ -5062,22 +5553,6 @@
           "verified",
           "nextAllowedUtc",
           "status"
-        ],
-        "type": "object"
-      },
-      "AutomaticAcceptanceRequest": {
-        "properties": {
-          "expectedVersion": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "on": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "on",
-          "expectedVersion"
         ],
         "type": "object"
       },
@@ -10369,6 +10844,30 @@
         ],
         "type": "object"
       },
+      "CourtOrderClosingPropertyDto": {
+        "properties": {
+          "propertyItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "propertyItemId",
+          "recordNumber",
+          "role"
+        ],
+        "type": "object"
+      },
       "CourtOrderClosingRecordDto": {
         "properties": {
           "isSubjects": {
@@ -10449,6 +10948,18 @@
               "integer"
             ]
           },
+          "stolenProperty": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingPropertyDto"
+            },
+            "type": "array"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingVehicleDto"
+            },
+            "type": "array"
+          },
           "warrants": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderClosingWarrantDto"
@@ -10465,7 +10976,38 @@
           "case",
           "evidence",
           "warrants",
-          "notShown"
+          "notShown",
+          "vehicles",
+          "stolenProperty"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingVehicleDto": {
+        "properties": {
+          "effectiveDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicleId",
+          "recordNumber",
+          "status",
+          "effectiveDate"
         ],
         "type": "object"
       },
@@ -11259,6 +11801,110 @@
           "caseNumber",
           "arrestingAgency",
           "stateTrackingNumber"
+        ],
+        "type": "object"
+      },
+      "CourtOrderNameFieldBody": {
+        "properties": {
+          "clear": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "digest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "field": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "field",
+          "digest",
+          "clear"
+        ],
+        "type": "object"
+      },
+      "CourtOrderNameFieldDto": {
+        "properties": {
+          "clear": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "digest": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nameId",
+          "nameRecordNumber",
+          "field",
+          "label",
+          "value",
+          "digest",
+          "clear"
+        ],
+        "type": "object"
+      },
+      "CourtOrderNameFieldsDto": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderNameFieldDto"
+            },
+            "type": "array"
+          },
+          "hidden": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hiddenUndecided": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "hidden",
+          "hiddenUndecided",
+          "fields"
         ],
         "type": "object"
       },
@@ -13326,6 +13972,30 @@
         },
         "required": [
           "rows"
+        ],
+        "type": "object"
+      },
+      "DecideCourtOrderNameFieldsBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderNameFieldBody"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "fields"
         ],
         "type": "object"
       },
@@ -24730,6 +25400,220 @@
         ],
         "type": "object"
       },
+      "InterfaceAcceptanceChange": {
+        "enum": [
+          "Set",
+          "Proposed"
+        ]
+      },
+      "InterfaceAcceptanceDto": {
+        "properties": {
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceRuleDto"
+            },
+            "type": "array"
+          },
+          "retired": {
+            "type": "boolean"
+          },
+          "secondPersonRequired": {
+            "type": "boolean"
+          },
+          "stopped": {
+            "type": "boolean"
+          },
+          "stoppedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "connectionId",
+          "kinds",
+          "secondPersonRequired",
+          "stopped",
+          "stoppedUtc",
+          "retired"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceOptionDto": {
+        "properties": {
+          "default": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "maximum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "minimum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "value": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "unit",
+          "value",
+          "default",
+          "minimum",
+          "maximum"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptancePosition": {
+        "enum": [
+          "Off",
+          "Trial",
+          "On"
+        ]
+      },
+      "InterfaceAcceptanceProposalDto": {
+        "properties": {
+          "lapsesUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "matchingChanged": {
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceOptionDto"
+            },
+            "type": "array"
+          },
+          "position": {
+            "$ref": "#/components/schemas/InterfaceAcceptancePosition"
+          },
+          "proposedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "proposedByMe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "position",
+          "options",
+          "proposedBy",
+          "proposedByMe",
+          "proposedAtUtc",
+          "lapsesUtc",
+          "matchingChanged"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceRuleDto": {
+        "properties": {
+          "carriedOverFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceOptionDto"
+            },
+            "type": "array"
+          },
+          "position": {
+            "$ref": "#/components/schemas/InterfaceAcceptancePosition"
+          },
+          "proposal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceAcceptanceProposalDto"
+              }
+            ]
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sentence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "sentence",
+          "position",
+          "options",
+          "revision",
+          "changedBy",
+          "changedAtUtc",
+          "carriedOverFrom",
+          "proposal"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceSetDto": {
+        "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/InterfaceAcceptanceChange"
+          }
+        },
+        "required": [
+          "outcome",
+          "acceptance"
+        ],
+        "type": "object"
+      },
       "InterfaceAgreementDto": {
         "properties": {
           "destinationKind": {
@@ -25043,10 +25927,6 @@
       },
       "InterfaceConnectionDto": {
         "properties": {
-          "acceptsAutomatically": {
-            "default": false,
-            "type": "boolean"
-          },
           "agreement": {
             "$ref": "#/components/schemas/InterfaceAgreementDto"
           },
@@ -25064,10 +25944,6 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "canAcceptAutomatically": {
-            "default": false,
-            "type": "boolean"
           },
           "connector": {
             "oneOf": [
@@ -27227,6 +28103,12 @@
           "ValueNotValid",
           "DecidedBefore",
           "UploaderCannotChange",
+          "ReportRestricted",
+          "CallAboutChild",
+          "LargeChange",
+          "NumberInUse",
+          "CorrectedOften",
+          "CallMayRepeat",
           null
         ]
       },
@@ -27544,6 +28426,7 @@
       },
       "InterfaceReportField": {
         "enum": [
+          "Unknown",
           "CallNumber",
           "ReportedOn",
           "Location"
@@ -28195,12 +29078,14 @@
       },
       "InterfaceSuggestionKind": {
         "enum": [
+          "Unknown",
           "NewReport",
           "ReportChange"
         ]
       },
       "InterfaceSuggestionRefusal": {
         "enum": [
+          "AnotherReason",
           "NotPermitted",
           "Locked",
           "WaitingForReview",
@@ -28214,6 +29099,7 @@
       },
       "InterfaceSuggestionRejection": {
         "enum": [
+          "AnotherReason",
           "NoReportNeeded",
           "AlreadyReported",
           "DuplicateCall",
@@ -28230,7 +29116,8 @@
           "Accepted",
           "Rejected",
           "Undone",
-          "Withdrawn"
+          "Withdrawn",
+          "Unknown"
         ]
       },
       "InterfaceSystemKind": {
@@ -41448,6 +42335,17 @@
           "id",
           "name"
         ],
+        "type": "object"
+      },
+      "PrintAffidavitRequest": {
+        "properties": {
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "PrintEvidenceChainRequest": {
@@ -54817,6 +55715,40 @@
         ],
         "type": "object"
       },
+      "SetAcceptanceRequest": {
+        "properties": {
+          "expectedRevision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "options": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "position": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceAcceptancePosition"
+              }
+            ]
+          }
+        },
+        "required": [
+          "position",
+          "options",
+          "expectedRevision"
+        ],
+        "type": "object"
+      },
       "SetActiveRequest": {
         "properties": {
           "isActive": {
@@ -55750,6 +56682,28 @@
           "Refused"
         ]
       },
+      "SettingWords": {
+        "properties": {
+          "law": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "where",
+          "text",
+          "law"
+        ],
+        "type": "object"
+      },
       "ShareRequest": {
         "properties": {
           "expectedVersion": {
@@ -56143,6 +57097,18 @@
         ],
         "type": "object"
       },
+      "StartAffidavitRequest": {
+        "properties": {
+          "replacesAffidavitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "StartAmendmentRequest": {
         "properties": {
           "reason": {
@@ -56267,6 +57233,343 @@
         },
         "required": [
           "kind"
+        ],
+        "type": "object"
+      },
+      "StartReportLinked": {
+        "properties": {
+          "detailsNotKept": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "nameRecordNumber",
+          "detailsNotKept"
+        ],
+        "type": "object"
+      },
+      "StartReportNarrativeRequest": {
+        "properties": {
+          "content": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "type": "object"
+      },
+      "StartReportPersonRequest": {
+        "properties": {
+          "differentFromRefs": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "new": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CreateNameRequest"
+              }
+            ]
+          },
+          "ref": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportRoleRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartReportPlaceRequest": {
+        "properties": {
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "new": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocationRequest"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartReportRequest": {
+        "properties": {
+          "cfsNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromCallId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "localNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "narrative": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StartReportNarrativeRequest"
+              }
+            ]
+          },
+          "notTheSameReportAs": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "occurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOnTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredTo": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/OfficerOfRecordRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportPersonRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "place": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StartReportPlaceRequest"
+              }
+            ]
+          },
+          "reportedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startKey": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "startKey"
+        ],
+        "type": "object"
+      },
+      "StartReportResponse": {
+        "properties": {
+          "alreadyStarted": {
+            "type": "boolean"
+          },
+          "incident": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentDto"
+              }
+            ]
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linked": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportLinked"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "alreadyStarted",
+          "linked",
+          "incident"
+        ],
+        "type": "object"
+      },
+      "StartReportRoleRequest": {
+        "properties": {
+          "descriptionAtTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimatedAgeHigh": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "estimatedAgeLow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statementTaken": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "roleId"
         ],
         "type": "object"
       },
@@ -57482,6 +58785,26 @@
           "name",
           "dependsOn",
           "dependsOnName"
+        ],
+        "type": "object"
+      },
+      "SwornAffidavitDto": {
+        "properties": {
+          "isDeclaration": {
+            "type": "boolean"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "swornAt": {
+            "$ref": "#/components/schemas/CustodyTimeDto"
+          }
+        },
+        "required": [
+          "number",
+          "swornAt",
+          "isDeclaration"
         ],
         "type": "object"
       },
@@ -66875,6 +68198,333 @@
         ]
       }
     },
+    "/api/v1/arrests/{id}/affidavits": {
+      "get": {
+        "description": "Needs records.read. title is what the state's law calls the document. Each affidavit has its statement (a narrative: lock, save and delete it through the narrative endpoints while state is Draft), the charge lines ticked, the affiant, the closing words (form: Oath or Declaration), its kept prints and, once sworn, how, when and before whom. missing lists what a print would lack (a warning, not a refusal) and is null for a reader who may not print; printsAsDraft says a print would be marked DRAFT and kept nowhere; a print's isCurrent says the affidavit still reads as that print, so it can be marked as the one signed. notOffered says why none is written on this arrest (a juvenile's, or one a court sealed, said to its custodian of records alone) and cannotPrint why this one is neither printed nor marked. An affidavit never shows among the arrest's narratives.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The arrest's probable cause affidavits, with what each still misses before printing",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "post": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. Every charge of the arrest is ticked to begin with. replacesAffidavitId names a sworn affidavit of this arrest: the new one starts from its statement and choices, and both are kept. Refused on a juvenile's arrest (422 arrest.affidavit.juvenile), for one that is not sworn (arrest.affidavit.replaces.not-sworn) and for one already being replaced (arrest.affidavit.replaces.already). Refused on an arrest that a court sealed (422 sealed-record.outward-paper, to its custodian of records).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StartAffidavitRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Start an affidavit on the arrest, or one that replaces a sworn one",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits/files/{fileId}": {
+      "get": {
+        "description": "Needs records.print and what printing the affidavit needs. Audited as an export of the arrest. A print made before a victim of a linked incident had a pseudonym is opened only by a user who may see the victim's name (422 arrest.affidavit.pseudonym).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The kept PDF of one print, byte for byte: of a sworn affidavit, the paper that was signed",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits/{affidavitId}": {
+      "put": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. affiantIsWriter makes the caller the affiant in place of the arresting officer. form is sent only where writerChoosesForm is true (422 arrest.affidavit.form.agency otherwise). A charge line that is not the arrest's is 422 arrest.affidavit.charge; a sworn affidavit is 422 arrest.affidavit.sworn.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "affidavitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AffidavitChoicesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Save which charges it alleges, whether the writer is the affiant, and its closing words",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits/{affidavitId}/print": {
+      "post": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. Also needs records.print, arrest.read, name.read and charge.read, and incident.read and location.read where the arrest has an incident or a place: it is printed whole or not at all (403). The filled parts are read again from the arrest. With no statement or no affiant it is marked DRAFT and no file is kept. The names the arrest's incidents protect are replaced as on every print; where the arrested person is such a victim it is refused (422 arrest.affidavit.protected-accused). A sworn affidavit is not printed again (422 arrest.affidavit.sworn.print): open its signed print. Optional body: recipient. Refused on an arrest that a court sealed (422 sealed-record.outward-paper, to its custodian of records). Where only its primary incident is sealed it is 403.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "affidavitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintAffidavitRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the affidavit to be signed on paper (PDF); the print's file is kept",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/affidavits/{affidavitId}/sworn": {
+      "post": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. Needs what printing needs. fileId is the print that was signed; it is refused when the statement or a filled part has changed since that print (422 arrest.affidavit.changed). An oath takes who gave it (oathGiverName, with a title; not the affiant: 422 arrest.affidavit.oath-giver.affiant); a declaration takes the county and nobody else. swornAt is the clock in the arrest's zone (timeZoneId), not in the future (422 arrest.affidavit.sworn-at.future). From then on the statement is locked, the signed print's file is the affidavit, and the other prints' files are deleted. Refused on an arrest that a court sealed (422 sealed-record.outward-paper, to its custodian of records).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "affidavitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AffidavitSwornRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record that a print came back signed: when, and before whom",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "put": {
+        "description": "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); the arrest's review does not matter. The signed paper, its file and the statement do not change, and sworn is never taken back. reason is required (400 validation, on reason); a correction that changes nothing is 422 arrest.affidavit.correction.nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "affidavitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AffidavitSwornRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestAffidavitsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct a mistake in the marking of a sworn affidavit, with the reason",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}/amendments": {
       "post": {
         "description": "201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. Refused (422 arrest.amendment.not-approved) on an arrest whose report is not approved, 409 while someone else holds the lock. Use it wherever the review's actions.modifyNeedsAmendment is set: a plain POST /lock on an approved arrest report is refused (422 arrest.amendment.required).",
@@ -74104,6 +75754,99 @@
         ]
       }
     },
+    "/api/v1/court-orders/{id}/scope/{lineId}/name-fields": {
+      "get": {
+        "description": "Needs restricted.sealed, and court-order.read with a line the order shows you (otherwise a 404). For a Seal line of an order not carried out yet: each of FbiNumber, LocalNumber, FingerprintClassification, ModusOperandi that holds something on a name on the line's record, with the name record's number, the field's label, its value, its digest and what was decided (clear: true to empty it when the order is carried out, false to keep it, null while there is no decision or since the field changed). Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of the order, with rows of their own for the record and each name record shown.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderNameFieldsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the names on a record that is to be sealed hold in their own fields, for a custodian of records to clear or keep",
+        "tags": [
+          "Court orders"
+        ]
+      },
+      "post": {
+        "description": "Needs court-order.write and restricted.sealed (otherwise a 422 court-order.custodian, or court-order.no-custodian where the agency has no custodian of records), and a line the order shows you. fields are up to 500, each with nameId, field (FbiNumber, LocalNumber, FingerprintClassification, ModusOperandi) and digest as they were shown, and clear. One that is not among those you were shown, or that changed since, is a 422 court-order.name-fields, and nothing is decided. expectedVersion is required. It is a change to the scope: a declared or confirmed scope is opened again. A scope with a Seal line is not declared, confirmed or carried out while a field is undecided (422 court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideCourtOrderNameFieldsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Decide what the names on a record that is to be sealed keep; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
     "/api/v1/court-orders/{id}/scope/{lineId}/rows": {
       "get": {
         "description": "Needs court-order.read, and a line the order shows you (otherwise a 404). For a ReIdentify line: every alias, date of birth, number, address and other detail (Alias, AdditionalDateOfBirth, Identifier, ScarMarkTattoo, Address, Email, Employer, OrganizationContact, Descriptor, VehicleLink) whose source is the line's record and that is on a name record other than the wrongly named person's, one removed since among them. Each has the content in words, its digest, what may be decided (allowedDecisions), a suggestion (Delete where it repeats the person's name, date of birth or a number of theirs; it decides nothing) and the decision, null while there is none or since the detail changed. goWithThePerson counts those on the person's own name records, which go with the order; one you decided to keep or move and that a merge has put there since is listed again, for Delete alone. nameRecordNumber and name are null for a deleted name record (isNameDeleted) unless you may see deleted names. Those you cannot read (the name record, an address without location.read, a vehicle without vehicle.read) are counted in hidden. Any other line has none. Audited as a view of the order; the details are not named in the trail.",
@@ -78891,6 +80634,47 @@
         ]
       }
     },
+    "/api/v1/incidents/start": {
+      "post": {
+        "description": "Each part passes the permission, field rules and duplicate check of its own request, and a refusal names the part it came from (part: report, place, people[1], charges, narrative; a field as People[1].New.LastOrBusinessName) and saves nothing. Every duplicate question comes at once, as a 409 report.possible-duplicates; send the request again with the answers. The same request sent again (the same startKey) is a 200 with the saved report; sent again with something added it is a 409 report.already-started with incidentId and recordNumber. A demo account that has too few records left for the whole request is a 429 before anything is saved. At most 50 people and organizations, 50 charges and a body of 4 MB. Needs incident.write, and for each part what its own request needs.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartReportResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartReportResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Save a whole new draft report at once: the report, its place, people and organizations, charges and narrative, all or nothing",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}": {
       "delete": {
         "parameters": [
@@ -83011,6 +84795,219 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/acceptance": {
+      "get": {
+        "description": "Needs interface.read. kinds lists the kinds the connection's connector offers, each with the connection's rule: position Off (a person decides; also a kind nobody set, at revision 0) or On (what is clean is accepted, the rest waits in the review queue), its options with their bounds, and a proposal that waits for a second person, if any. stopped says that nothing is accepted whatever the rules say. carriedOverFrom marks a rule the upgrade carried over from the earlier checkbox or agency setting.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a connection accepts without a person, by kind of incoming data",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/carried-over-note/put-away": {
+      "post": {
+        "description": "Needs interface.activate. Clears carriedOverFrom on the connection's rules; the rules themselves stand as they are.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Put away the note on rules the upgrade carried over",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/{kind}": {
+      "put": {
+        "description": "Needs interface.activate. position is Off or On; options left out stay as they are. outcome is Set when the rule stands as asked, and Proposed when it would accept more (Off to On, a larger option) and the agency requires a second person: it then waits for someone else to confirm it, for 7 days. Off and a stricter option always take effect at once and clear a proposal; Off with a larger option turns the kind off at once and proposes the option. What already waits in the review queue stays for a person. Refused (422) for a kind this version does not have (interface.acceptance.kind), On for a connection whose messages bring nothing of that kind (interface.connection.nothing-to-accept), an option out of its bounds (interface.acceptance.options), a trial (interface.acceptance.trial-not-yet) and a retired connection (interface.connection.retired); 409 concurrency when the rule changed since expectedRevision.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceSetDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set a connection's rule for one kind of incoming data",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/{kind}/confirm": {
+      "post": {
+        "description": "Needs interface.activate. Refused (422) to the person who proposed it (interface.second-person), when nothing waits or the proposal is older than 7 days (interface.acceptance.no-proposal), and when another matching went live for the kind's messages since it was proposed (interface.acceptance.proposal-stale): take it back and propose it again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptanceRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm, as the second person, what was proposed for a kind",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/{kind}/proposal": {
+      "delete": {
+        "description": "Needs interface.activate. The proposer or anyone else who may set the rules; the rule stands as it was. expectedRevision is a query parameter. Refused (422) when nothing waits (interface.acceptance.no-proposal).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedRevision",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take back what was proposed for a kind",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/activate": {
       "post": {
         "description": "Needs interface.activate. Refused (422) for a connector that reaches a real system while this server allows no real traffic (interface.live-traffic-off), without a complete agreement or with one past its review date where the connector needs one (interface.agreement-missing, interface.agreement-review-due), and to the person who last changed it when the agency requires a second person (interface.second-person).",
@@ -83090,48 +85087,6 @@
           }
         },
         "summary": "Record the information exchange agreement a connection runs under",
-        "tags": [
-          "Interfaces"
-        ]
-      }
-    },
-    "/api/v1/interfaces/connections/{id}/automatic-acceptance": {
-      "put": {
-        "description": "Needs interface.activate. On: the calls the connection brings start their draft reports and correct the reports made from them without a person, and what cannot be done cleanly still waits in the review queue. Refused (422) for a connection whose messages change no record (interface.connection.nothing-to-accept), and on a live connection when the agency requires a second person to put a change live (interface.second-person): pause it first. Suggestions that wait already stay for a person.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AutomaticAcceptanceRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InterfaceConnectionDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Have what a connection brings accepted automatically, or leave it to a person",
         "tags": [
           "Interfaces"
         ]

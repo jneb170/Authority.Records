@@ -264,6 +264,7 @@ controls:
     evidence:
       - test: SeparationApiTests.Under_Enforce_a_role_save_that_adds_to_a_conflict_is_refused_and_one_that_leaves_it_is_not
       - test: PublicOutputApiTests.A_blotter_is_prepared_read_and_issued_by_a_second_person_and_each_step_is_audited
+      - test: AcceptanceRuleTests.With_a_second_person_required_what_accepts_more_waits_and_what_accepts_less_does_not
 
   - id: "AC-6"
     title: Least privilege
@@ -594,6 +595,7 @@ controls:
       - test: AccessAuditFlowTests.A_refused_request_is_recorded_as_denied
       - test: SignInAuditTests.A_wrong_password_is_a_refusal_in_the_accounts_agency
       - test: AccessAuditFlowTests.A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log
+      - test: AcceptanceRuleTests.Setting_a_rule_is_kept_in_the_history_and_the_audit_log_and_the_column_follows_both_kinds
 
   - id: "AU-3"
     title: Each record says what, when, where, from where, the outcome and who

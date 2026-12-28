@@ -63,6 +63,8 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public DbSet<ArrestChargeLink>              ArrestChargeLinks              => throw new NotImplementedException();
     public DbSet<ArrestTracking>                ArrestTrackings                => throw new NotImplementedException();
     public DbSet<ArrestCustody>                 ArrestCustodies                => throw new NotImplementedException();
+    public DbSet<ArrestAffidavit>               ArrestAffidavits               => throw new NotImplementedException();
+    public DbSet<ArrestAffidavitFile>           ArrestAffidavitFiles           => throw new NotImplementedException();
     public DbSet<IncidentFamilyViolence>        IncidentFamilyViolences        => throw new NotImplementedException();
     public DbSet<CitationChargeLink>            CitationChargeLinks            => throw new NotImplementedException();
     public DbSet<IncidentChargeLink>            IncidentChargeLinks            => throw new NotImplementedException();
@@ -148,6 +150,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Ignore<CourtOrderLineInvolvement>();
         modelBuilder.Ignore<CourtOrderLineRowDecision>();
+        modelBuilder.Ignore<CourtOrderLineNameField>();
         modelBuilder.Entity<Location>(b =>
         {
             b.HasKey(l => l.Id);

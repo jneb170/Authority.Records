@@ -119,35 +119,37 @@ public sealed class SealedListAuditLogTests : AuditLogOfRecordsHarness
             Assert.DoesNotContain(await RowsAsync(asked), r => r.Id == before.Id);
     }
 
-    /// <summary>An export says how many records it had twice: on its own row, and on the row of the entry in the output log that the same request wrote.</summary>
+    /// <summary>
+    /// A list export leaves a sealed record out, for the custodian too (3.3 B9): nothing of it is opened, and no row of that export reads as a
+    /// sealed record's. Nor do the rows of one made before the seal, which say how many records it had twice: on its own row, and on the row
+    /// of the entry in the output log that the same request wrote.
+    /// </summary>
     [Fact]
-    public async Task Every_row_of_an_export_that_had_a_sealed_record_in_it_read_as_a_sealed_records()
+    public async Task An_export_made_after_the_seal_leaves_the_record_out_and_no_row_of_it_reads_as_a_sealed_records()
     {
         var closed = await ReportAsync();
         await ReportAsync();
-        async Task<List<AuditLogEntryDto>> ExportedAsync(params string[] also)
+        async Task<List<AuditLogEntryDto>> ExportedAsync(string rows)
         {
             AsCustodian();
             await Send(new ExportIncidentListCommand(new GetIncidentsPageQuery()));
             var row = (await RowsAsync(new(Category: AuditCategories.Export))).First(r => r.EventType == nameof(ExportIncidentListCommand));
             var all = (await RowsAsync(new(CorrelationId: row.CorrelationId))).ToList();
-            Assert.Equal(new[] { nameof(ExportIncidentListCommand) }.Concat(also).Order(), all.Where(r => r.Category != AuditCategories.Change).Select(r => r.EventType).Order());
-            Assert.Single(all, r => r.Category == AuditCategories.Change && r.Message.Contains("2 rows", StringComparison.Ordinal));
+            // No opening of a sealed record beside it: the export read none.
+            Assert.Equal([nameof(ExportIncidentListCommand)], all.Where(r => r.Category != AuditCategories.Change).Select(r => r.EventType));
+            Assert.Single(all, r => r.Category == AuditCategories.Change && r.Message.Contains(rows, StringComparison.Ordinal));
             return all;
         }
-        var before = await ExportedAsync();
+        var before = await ExportedAsync("2 rows");
         await SealAsync(AuditSubjects.Incident, closed.Id);
-        // The custodian's opening of the sealed one is a row of its own.
-        var after = await ExportedAsync(IRestrictedRecordAccessLog.Opened);
+        var after = await ExportedAsync("1 row");
+        Assert.NotEqual(before[0].CorrelationId, after[0].CorrelationId);
 
         AsReaderWithout(Permissions.RestrictedSealed);
         var shown = (await RowsAsync()).ToDictionary(r => r.Id);
-        Assert.All(after, r => AssertSealed(r, shown[r.Id]));
-        Assert.All(before, r => Assert.Equal((r.Message, r.Payload, false), (shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].RecordRestricted)));
-        Assert.Empty(await RowsAsync(new(CorrelationId: after[0].CorrelationId)));
-        foreach (var asked in after.SelectMany(r => new AuditLogSearchRequest[] { new(RecordType: r.RecordType), new(ActionType: r.ActionType) }).Append(new(SearchText: "2 rows")))
-            Assert.DoesNotContain(await RowsAsync(asked), r => after.Exists(a => a.Id == r.Id));
-        Assert.Equal(before.Count, (await RowsAsync(new(CorrelationId: before[0].CorrelationId))).Count);
+        Assert.All(before.Concat(after), r => Assert.Equal((r.Message, r.Payload, false), (shown[r.Id].Message, shown[r.Id].Payload, shown[r.Id].RecordRestricted)));
+        foreach (var export in new[] { before, after })
+            Assert.Equal(export.Count, (await RowsAsync(new(CorrelationId: export[0].CorrelationId))).Count);
     }
 
     /// <summary>Whatever a list has of a sealed record marks it: the record by its number alone, a case or a citation of one, the first line or the only one.</summary>

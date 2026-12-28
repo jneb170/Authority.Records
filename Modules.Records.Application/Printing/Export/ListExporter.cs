@@ -201,8 +201,12 @@ internal sealed class ListExporter(
         var context = await ContextAsync(cancellationToken);
         var zone = context.Zone;
 
-        var kept = shape.IsJuvenile is null ? unique : unique.Where(r => !shape.IsJuvenile(r, context)).ToList();
-        var withheld = unique.Count - kept.Count;
+        // A record a court sealed is on no list that leaves the screen, its custodian's either (3.3 B9), and nothing says one was left out.
+        var sealedRows = (await SealedMarking.SealedAmongAsync(db, unique.Select(r => shape.Record(r).Id).ToList(), cancellationToken)).ToHashSet();
+        var open = sealedRows.Count == 0 ? unique : unique.Where(r => !sealedRows.Contains(shape.Record(r).Id)).ToList();
+
+        var kept = shape.IsJuvenile is null ? open : open.Where(r => !shape.IsJuvenile(r, context)).ToList();
+        var withheld = open.Count - kept.Count;
 
         var allNotes = new List<string>(notes ?? []);
         if (withheld > 0)

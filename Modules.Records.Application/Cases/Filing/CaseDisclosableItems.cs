@@ -53,7 +53,7 @@ public sealed record DisclosableNarrative(
 
     /// <summary>
     /// The prosecutor on the filing this was read for was last sent the same text with fewer details replaced (<c>FilingRecords</c>): somebody was
-    /// protected since. It holds though the narrative was given another kind since.
+    /// protected since. It holds though the narrative was given another kind, or an affidavit was sworn to, since.
     /// </summary>
     internal bool SaysNothingNew { get; init; }
 
@@ -66,6 +66,12 @@ public sealed record DisclosableNarrative(
 
     /// <inheritdoc cref="KindId"/>
     public string? Kind { get; init; }
+
+    /// <summary>
+    /// Whether an arrest's affidavit was sworn to (one of <see cref="Arrests.Affidavits.AffidavitLines.States"/>), which a packet says in the kind's
+    /// place; null for any other narrative. One sworn to since it was sent is sent again, as one given another kind is.
+    /// </summary>
+    internal string? Affidavit { get; init; }
 
     /// <summary>The title a packet gives it.</summary>
     internal string PacketTitle => string.IsNullOrWhiteSpace(Title) ? "Narrative" : Title;
@@ -321,16 +327,19 @@ public static class CaseDisclosableItems
             .Select(n => new { n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy, n.ModifiedAt, n.KindId })
             .ToListAsync(cancellationToken);
         var kinds = await Narratives.NarrativeKindChoice.LabelsAsync(db, rows.Select(n => n.KindId), cancellationToken);
+        // An affidavit has no kind; whether it was sworn to stands in its place.
+        var affidavits = await Arrests.Affidavits.AffidavitLines.StatesAsync(db, rows.ConvertAll(n => n.Id), cancellationToken);
         return rows
             .OrderBy(n => n.CreatedAt)
             .ThenBy(n => n.RecordNumber)
             .Select(n => new DisclosableNarrative(
                 n.Id, n.RecordNumber, n.Title, n.Content, n.CreatedAt, n.CreatedBy,
                 n.ModifiedAt is { } changed && changed > n.CreatedAt.AddMinutes(1) ? changed : null,
-                NarrativeFingerprint(n.Title, n.Content, n.KindId))
+                NarrativeFingerprint(n.Title, n.Content, n.KindId, affidavits.GetValueOrDefault(n.Id)))
             {
                 KindId = n.KindId,
-                Kind = n.KindId is { } kind ? kinds.GetValueOrDefault(kind) : null,
+                Affidavit = affidavits.GetValueOrDefault(n.Id),
+                Kind = affidavits.GetValueOrDefault(n.Id) ?? (n.KindId is { } kind ? kinds.GetValueOrDefault(kind) : null),
             })
             .ToList();
     }
@@ -374,8 +383,9 @@ public static class CaseDisclosableItems
     /// item's id, so that relabelling an item of the list changes no narrative. One with no kind has the fingerprint it had before
     /// kinds existed, so nothing sent before is offered again.
     /// </summary>
-    public static string NarrativeFingerprint(string title, string content, Guid? kindId = null) =>
-        kindId is { } kind ? Hash("N", title, content, kind.ToString()) : Hash("N", title, content);
+    /// <param name="affidavit"><see cref="DisclosableNarrative.Affidavit"/>, which no kind reads as: a kind's is an id.</param>
+    public static string NarrativeFingerprint(string title, string content, Guid? kindId = null, string? affidavit = null) =>
+        (affidavit ?? kindId?.ToString()) is { } kind ? Hash("N", title, content, kind) : Hash("N", title, content);
 
     /// <summary>
     /// What the prosecutor was told of a file and sent (roadmap 1.8, D26): its bytes, its type and its title. Its description is not

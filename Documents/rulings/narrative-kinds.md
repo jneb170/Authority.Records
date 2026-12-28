@@ -1,7 +1,7 @@
 # Rulings: narrative kinds, the affidavit and signatures (post-MVP item 12)
 
-Format: see [README.md](README.md). Specification: [narrative-kinds.md](../specs/narrative-kinds.md), written by PR 1, which is built.
-Packets: [PR 2](../build-packets/post-mvp-12-pr2.md), [PR 3](../build-packets/post-mvp-12-pr3.md).
+Format: see [README.md](README.md). Specification: [narrative-kinds.md](../specs/narrative-kinds.md), written by PR 1; PRs 1 and 2 are built.
+Packet: [PR 3](../build-packets/post-mvp-12-pr3.md).
 
 ## Owner decisions (24 December, about 23:12 UTC)
 

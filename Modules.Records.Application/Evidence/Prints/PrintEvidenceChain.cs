@@ -76,6 +76,8 @@ public sealed class PrintEvidenceChainHandler(
         EvidencePrintRules.RequireAny(currentUser, modules, agencyId, "a chain of custody", Permissions.EvidenceRead);
         var (item, chain, shown) = await ReadAsync(agencyId, request.ItemId, cancellationToken);
         await EvidencePrintRules.EnsurePrintScopeAsync(db, agencyId, [item.Id], new HashSet<Guid>(), cancellationToken);
+        // A chain of custody is read in court and at a laboratory: not made of an item from a report a court sealed (3.3 B9).
+        await SealedMarking.RefuseOutwardAsync(db, [item.OwnerId], cancellationToken);
 
         var check = EvidenceChainFindings.Of(item, chain, await verification.CheckAsync(db, item, chain, cancellationToken));
         if (check.HasFailed)
@@ -93,7 +95,7 @@ public sealed class PrintEvidenceChainHandler(
         var counts = await CountsAsync(agencyId, item.Id, cancellationToken);
         var reports = await EvidencePrintRules.ReportNumbersAsync(db,
             holds.Where(h => h.OwnerId is not null).Select(h => (h.OwnerType!, h.OwnerId!.Value)).Append((item.OwnerType, item.OwnerId)).Distinct().ToList(), cancellationToken);
-        var sealedRequests = await EvidenceRecipients.WithSealedItemAsync(db, agencyId, onRequests.Select(r => r.Id).ToList(), cancellationToken);
+        var sealedRequests = await EvidenceRecipients.WithSealedItemAsync(db, agencyId, onRequests.Select(r => r.Id).ToList(), cancellationToken, forPaper: true);
         var (release, pseudonyms, toJuvenile) = await ReleaseAsync(agencyId, item, chain, onRequests, sealedRequests, holds, printer, cancellationToken);
 
         var ofVictim = (await EvidencePrintRules.VictimVehiclesAsync(db, [item], pseudonyms, cancellationToken)).Count > 0;
@@ -158,20 +160,32 @@ public sealed class PrintEvidenceChainHandler(
     /// <summary>
     /// The item's holds as the caller is shown them, but for a legal hold in force, which says no more than that. An order of the register reads
     /// as one: beside a legal hold with particulars, one without any would tell whoever gets the paper that an order may be behind it. On the item's
-    /// page the caller must be able to tell a hold they can lift from one they cannot (D24); a paper that leaves the agency has no such need.
+    /// page the caller must be able to tell a hold they can lift from one they cannot (D24); a paper that leaves the agency has no such need. So does a hold
+    /// of another report that a court sealed, which a custodian of records is shown on the page (roadmap 1.20; 3.3 B9); one of its lifted holds is left out, as
+    /// it is for everybody else.
     /// </summary>
-    private async Task<IReadOnlyList<EvidenceHoldDto>> HoldsAsync(Guid itemId, CancellationToken cancellationToken) =>
+    private async Task<IReadOnlyList<EvidenceHoldDto>> HoldsAsync(Guid itemId, CancellationToken cancellationToken)
+    {
+        var holds = (await sender.Send(new GetEvidenceHoldsQuery(itemId, IncludeLifted: true), cancellationToken))?.Holds ?? [];
+        var sealedReports = (await SealedMarking.SealedAmongAsync(db, holds.Select(h => h.OwnerId).OfType<Guid>().ToList(), cancellationToken)).ToHashSet();
+        bool OnSealed(EvidenceHoldDto h) => h.OwnerId is { } on && sealedReports.Contains(on);
         // In the order of what is printed: an order's hold left where its own reason had put it would be told by its place.
-        EvidenceHoldViews.InOrder(((await sender.Send(new GetEvidenceHoldsQuery(itemId, IncludeLifted: true), cancellationToken))?.Holds ?? [])
-            .Select(h => h.CourtOrderId is not null || h is { Reason: EvidenceHoldReason.LegalHold, Lift: null } ? EvidenceHoldViews.Bare(EvidenceHoldReason.LegalHold) : h));
+        return EvidenceHoldViews.InOrder(holds.Where(h => h.Lift is null || !OnSealed(h))
+            .Select(h => h.CourtOrderId is not null || h is { Reason: EvidenceHoldReason.LegalHold, Lift: null } || OnSealed(h) ? EvidenceHoldViews.Bare(EvidenceHoldReason.LegalHold) : h));
+    }
 
     /// <summary>
     /// The other times the agency took the same property in, of those the caller may see: a thing written off and found, or given back and taken
-    /// again, has a tag and a chain for each time, and a paper about one says that there are others.
+    /// again, has a tag and a chain for each time, and a paper about one says that there are others. A time on a report that a court sealed is on nobody's
+    /// paper, a custodian of records' neither (3.3 B9): the item's page tells them of it.
     /// </summary>
-    private async Task<IReadOnlyList<EvidenceChainOtherTag>> OtherTagsAsync(Guid agencyId, EvidenceItem item, CancellationToken cancellationToken) =>
-        await EvidenceItemRules.Visible(db, agencyId).AsNoTracking().Where(i => i.PropertyItemId == item.PropertyItemId && i.Id != item.Id)
+    private async Task<IReadOnlyList<EvidenceChainOtherTag>> OtherTagsAsync(Guid agencyId, EvidenceItem item, CancellationToken cancellationToken)
+    {
+        var ofSealed = EvidenceItemRules.OfSealedReports(db, agencyId).Select(i => i.Id);
+        return await EvidenceItemRules.Visible(db, agencyId).AsNoTracking()
+            .Where(i => i.PropertyItemId == item.PropertyItemId && i.Id != item.Id && !ofSealed.Contains(i.Id))
             .OrderBy(i => i.TagNumber).Select(i => new EvidenceChainOtherTag(i.Id, i.TagNumber, i.Status != EvidenceStatus.Disposed)).ToListAsync(cancellationToken);
+    }
 
     /// <summary>Every disposition request the item is or was on, as the caller is shown it, the earliest first.</summary>
     private async Task<IReadOnlyList<EvidenceDispositionDto>> RequestsAsync(Guid itemId, CancellationToken cancellationToken)

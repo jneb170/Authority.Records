@@ -27,9 +27,9 @@ public sealed class CallDraftWorkerOptions
 }
 
 /// <summary>
-/// Answers the suggestions the engine is to answer itself (roadmap 1G.0, D17): starts the draft reports of calls dispatch marks "report
-/// needed", in the agencies and on the connections that have chosen it, and writes dispatch's corrections on the reports of a connection that
-/// accepts by itself. It takes each suggestion the inbound worker asked it for, oldest first, and has <see cref="CallDraftMaker"/> or
+/// Answers the suggestions the engine is to answer itself (roadmap 1G.0, D17; PR 22, automatic acceptance): starts the draft reports of
+/// calls dispatch marks "report needed", and writes dispatch's corrections on reports, each on the connections whose rule for that kind
+/// of data is on. It takes each suggestion the inbound worker asked it for, oldest first, and has <see cref="CallDraftMaker"/> or
 /// <see cref="CallChangeApplier"/> decide and make it, in system mode pinned to the call's agency, one scope a suggestion. Apart from the inbound worker, so an error here never holds up a message. Register it
 /// in one host only (the UI host).
 /// </summary>
@@ -81,7 +81,10 @@ public sealed class CallDraftWorker(
             using var scope = services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var connections = db.InterfaceConnections.IgnoreQueryFilters();
+            // Every filter is off here (the pass works for all agencies), so the one on known names is asked for in words: a suggestion of
+            // a kind or status a later release stored is not this release's to answer (A26).
             var waiting = db.InterfaceSuggestions.IgnoreQueryFilters().AsNoTracking()
+                .Where(SuggestionNames.Known)
                 .Where(s => s.DraftDueUtc != null && s.DraftDueUtc <= now
                             && (s.Status == InterfaceSuggestionStatus.Waiting
                                 || (s.Status == InterfaceSuggestionStatus.BeingAccepted && s.ClaimedUtc <= claimedBefore))

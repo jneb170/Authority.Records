@@ -793,6 +793,46 @@ public static class SettingsCatalog
         },
 
         // ---- Arrests (post-MVP item 5, Documents/specs/arrest-to-court.md) ----
+        // The probable cause affidavit's closing words (post-MVP item 12, PR 2, Documents/specs/narrative-kinds.md).
+        new()
+        {
+            Key = ConfigurationKeys.AffidavitForm,
+            Area = SettingAreas.Arrests,
+            Title = "How a probable cause affidavit ends",
+            Description = "Oath: the affidavit prints a line for the person who gives the oath (\"Sworn to and subscribed before me\"). " +
+                          "Declaration: it prints the officer's declaration under penalty of perjury instead, with no oath line, and the " +
+                          "officer may still choose the oath for one document. Ask your magistrates and your prosecutor before choosing the " +
+                          "declaration: no Texas ruling was found on an unsworn declaration as an officer's probable cause affidavit, and the justice courts' training center says " +
+                          "the affidavit must be sworn. The wording is the one for an employee of a state agency, a city or a county.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AffidavitForms.Oath, "Oath: sworn before somebody who may give one"),
+                                    (AffidavitForms.Declaration, "Declaration under penalty of perjury")),
+            // Where the state has no declaration there is nothing to choose: every affidavit ends with the oath.
+            DefaultFor = s => s.Affidavit.HasDeclarationForm ? AffidavitForms.Oath : null,
+            AppliesIn = s => s.Affidavit.HasDeclarationForm,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.AffidavitForm, AffidavitForms.All),
+            LegalBasisFor = s => s.Affidavit.DeclarationLaw is { } law
+                ? $"An unsworn declaration under penalty of perjury may be used in place of an affidavit ({law}), except for an oath that must be taken before a specified official other than a notary."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AffidavitAddedLine,
+            Area = SettingAreas.Arrests,
+            Title = "A line your agency adds to its probable cause affidavits",
+            Description = "Printed after the statement and above the officer's signature, so the officer swears to it with the rest. It adds " +
+                          "to the wording and takes nothing out. A print made before a change must be made again before it can be marked as sworn. " +
+                          $"Have your agency's attorney read the wording. At most {ConfigurationKeys.MaxAffidavitAddedLineLength} characters.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxAffidavitAddedLineLength,
+            UnsetMeans = "Nothing is added",
+            DefaultFor = _ => null,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxAffidavitAddedLineLength ? null
+                : $"AffidavitAddedLine is the agency's own line on a probable cause affidavit, from 1 to {ConfigurationKeys.MaxAffidavitAddedLineLength} characters. Reset the setting to add nothing.",
+            FixedWordsFor = s => [.. s.Affidavit.Wording.Select(w => new SettingWords(w.Where, w.Text, w.Law))],
+        },
         new()
         {
             Key = ConfigurationKeys.ArrestReportDays,
@@ -2442,37 +2482,24 @@ public static class SettingsCatalog
         InterfaceWholeNumber(ConfigurationKeys.InterfaceQueueFlagMinutes, "Minutes before the review queue's oldest item is flagged",
             "How many minutes an item may wait in the inbound review queue before the queue flags it.",
             ConfigurationKeys.MinInterfaceQueueFlagMinutes, ConfigurationKeys.MaxInterfaceQueueFlagMinutes, ConfigurationKeys.DefaultInterfaceQueueFlagMinutes),
-        new()
-        {
-            Key = ConfigurationKeys.InterfaceCallDrafts,
-            Area = SettingAreas.Interfaces,
-            Title = "Start a draft report when dispatch says one is needed",
-            Description = "On: a call dispatch marks \"report needed\" starts a draft report for the first officer on the call, who finishes it " +
-                          "and submits it for approval as any report. A call with no matched officer, or that may have a report already, " +
-                          "waits in the review queue for a person. Off: every such call waits there, unless its connection is set to accept incoming data " +
-                          "automatically. Calls already waiting when this is " +
-                          "turned on stay in the queue until dispatch sends something new about them. Before turning it on, check how the connection's matching answers dispatch's " +
-                          "report-needed and officer codes: one wrong answer starts drafts nobody needs.",
-            Kind = SettingKind.Choice,
-            AllowedValues = Choices(
-                (AttachmentSettingValues.On, "On: a draft is started for the officer"),
-                (AttachmentSettingValues.Off, "Off: the call waits in the review queue")),
-            DefaultFor = _ => ConfigurationKeys.DefaultInterfaceCallDrafts,
-            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
-            Check = ChoiceCheck(ConfigurationKeys.InterfaceCallDrafts, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
-            Permission = Abstractions.Permissions.InterfaceConfigure,
-        },
         InterfaceWholeNumber(ConfigurationKeys.InterfaceCallDraftDays, "Days after a call that a draft report is still started",
-            "When draft reports are started from calls: how many days after dispatch received a call one is still started. An older call waits " +
-            "in the review queue, so sending or uploading old calls starts no reports.",
+            "On a connection set to start draft reports from its calls (its page, Incoming data): how many days after dispatch received a call " +
+            "one is still started. An older call waits in the review queue, so sending or uploading old calls starts no reports.",
             ConfigurationKeys.MinInterfaceCallDraftDays, ConfigurationKeys.MaxInterfaceCallDraftDays, ConfigurationKeys.DefaultInterfaceCallDraftDays),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceAcceptLockWaitMinutes, "Minutes to wait for a report that is being edited",
+            "On a connection set to put dispatch's corrections into reports: when somebody is editing the report, the correction is tried again " +
+            "each minute for this long, then left in the review queue for a person. 0: it is left there at the first look. A longer wait changes " +
+            "nothing a shorter one would not: nobody's lock is ever taken or broken.",
+            ConfigurationKeys.MinInterfaceAcceptLockWaitMinutes, ConfigurationKeys.MaxInterfaceAcceptLockWaitMinutes,
+            ConfigurationKeys.DefaultInterfaceAcceptLockWaitMinutes),
         new()
         {
             Key = ConfigurationKeys.InterfaceSecondPersonActivates,
             Area = SettingAreas.Interfaces,
             Title = "A second person must put a change live",
             Description = "On: the person who last changed a connection cannot put it live; someone else who may turn connections on " +
-                          "must. Off: one person may do both.",
+                          "must. A change that has a connection accept more incoming data automatically also waits until someone else " +
+                          "confirms it. Off: one person may do both.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AttachmentSettingValues.On, "On: a second person puts it live"), (AttachmentSettingValues.Off, "Off: one person may do both")),
             DefaultFor = _ => ConfigurationKeys.DefaultInterfaceSecondPersonActivates,

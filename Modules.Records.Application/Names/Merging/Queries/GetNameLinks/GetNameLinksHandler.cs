@@ -63,7 +63,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         // within the reader's case read scope (PR 5).
         var visibleCases = _db.CaseReadModels.WhereVisibleTo(access);
         var filings = !access.CanReadCases ? [] : await _db.CaseFilings
-            .AsNoTracking()
+            .AsNoTracking().WhereArrestOpenTo(access)
             .Where(f => f.DefendantNameId == request.NameId && visibleCases.Any(c => c.Id == f.CaseId))
             .Select(f => new { f.Id, f.IncidentId, f.Number, f.DraftedAtUtc })
             .ToListAsync(cancellationToken);

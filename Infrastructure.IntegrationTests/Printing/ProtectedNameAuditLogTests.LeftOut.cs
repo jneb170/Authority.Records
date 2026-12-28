@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +7,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.SetAuditSettings;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Custody;
@@ -198,9 +200,10 @@ public sealed partial class ProtectedNameAuditLogTests
     public async Task No_row_says_that_an_arrest_or_a_citation_is_held_on_a_report_for_a_protected_name()
     {
         await VictimAsync();
-        AuditLogReadModel Refused(string request, string type, string code) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        // As AuditBehavior writes it: a refused print's row is a print's, and a refused file's an export's.
+        AuditLogReadModel Refused(Type request, string type, string code) => AuditLogReadModel.CreateAccess(new AuditAccessEntry
         {
-            Category = AuditCategories.Command, ActionType = "Update", EventType = request, RequestName = request,
+            Category = AuditCategories.Of(request.GetCustomAttribute<AuditedAttribute>()!.Kind), ActionType = "Update", EventType = request.Name, RequestName = request.Name,
             Outcome = RequestExceptionClassifier.Classify(new DomainException(code, "Held.")), Severity = "Warning", OccurredOnUtc = DateTime.UtcNow,
             JurisdictionId = JurisdictionId, AgencyId = AgencyA, UserId = UserA, Source = "Web", Message = "Refused.",
             Payload = JsonSerializer.Serialize(RequestExceptionClassifier.Describe(new DomainException(code, "Held."))),
@@ -208,16 +211,24 @@ public sealed partial class ProtectedNameAuditLogTests
         }, "User A");
         AuditLogReadModel[] held =
         [
-            Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, ArrestPseudonyms.HeldCode),
-            Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, JuvenileCustody.LinkHeldCode),
-            Refused(nameof(SaveCitationPageCommand), AuditSubjects.Citation, CitationPseudonyms.HeldCode),
-            Refused(nameof(LinkWarrantRecordsCommand), AuditSubjects.Warrant, WarrantPseudonyms.HeldCode),
-            Refused(nameof(LinkProtectionOrderRecordsCommand), AuditSubjects.ProtectionOrder, ProtectionOrderPseudonyms.HeldCode),
+            Refused(typeof(SaveArrestPageCommand), AuditSubjects.Arrest, ArrestPseudonyms.HeldCode),
+            Refused(typeof(SaveArrestPageCommand), AuditSubjects.Arrest, JuvenileCustody.LinkHeldCode),
+            Refused(typeof(PrintArrestAffidavitCommand), AuditSubjects.Arrest, "arrest.affidavit.protected-accused"),
+            Refused(typeof(MarkArrestAffidavitSwornCommand), AuditSubjects.Arrest, "arrest.affidavit.protected-accused"),
+            Refused(typeof(GetArrestAffidavitFileQuery), AuditSubjects.Arrest, "arrest.affidavit.pseudonym"),
+            Refused(typeof(SaveCitationPageCommand), AuditSubjects.Citation, CitationPseudonyms.HeldCode),
+            Refused(typeof(LinkWarrantRecordsCommand), AuditSubjects.Warrant, WarrantPseudonyms.HeldCode),
+            Refused(typeof(LinkProtectionOrderRecordsCommand), AuditSubjects.ProtectionOrder, ProtectionOrderPseudonyms.HeldCode),
         ];
-        var ordinary = Refused(nameof(SaveArrestPageCommand), AuditSubjects.Arrest, "arrest.custody.released-at");
+        Assert.Equal(3, held.Select(r => r.Category).Distinct().Count());
+        AuditLogReadModel[] ordinary =
+        [
+            Refused(typeof(SaveArrestPageCommand), AuditSubjects.Arrest, "arrest.custody.released-at"),
+            Refused(typeof(PrintArrestAffidavitCommand), AuditSubjects.Arrest, "arrest.affidavit.sworn.print"),
+        ];
         await using (var db = CreateDb())
         {
-            db.AuditLogReadModels.AddRange([.. held, ordinary]);
+            db.AuditLogReadModels.AddRange([.. held, .. ordinary]);
             await db.SaveChangesAsync();
         }
 
@@ -226,7 +237,7 @@ public sealed partial class ProtectedNameAuditLogTests
         AsCommand();
         var shown = await RowsAsync();
         Assert.All(held, r => Assert.DoesNotContain(r.Id, shown.Keys));
-        Assert.Contains(ordinary.Id, shown.Keys);
+        Assert.All(ordinary, r => Assert.Contains(r.Id, shown.Keys));
     }
 
     /// <summary>

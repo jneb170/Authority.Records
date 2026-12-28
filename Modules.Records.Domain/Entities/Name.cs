@@ -171,6 +171,9 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
     public DatedHistory<NameDescriptorEntry> DescriptorTimeline => new(_descriptorHistory);
 
+    // Not stored: whoever loads the descriptions to add to them says it (SetSealedSources).
+    private IReadOnlySet<Guid> _sealedSources = new HashSet<Guid>();
+
     /// <summary>The descriptor fields as they stand on the record now.</summary>
     public NameDescriptors CurrentDescriptors => new(HeightInches, WeightLbs, HairColorId, EyeColorId, SkinToneId);
 
@@ -443,7 +446,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             throw new DomainException("name.descriptors.future", "A description cannot take effect in the future.");
 
         EnsureDescriptorBaseline();
-        var inEffect = DescriptorTimeline.AsOf(effectiveDate)?.Descriptors;
+        var inEffect = TimelineFor(source).AsOf(effectiveDate)?.Descriptors;
         var change = AppendDescriptorEntry(effectiveDate, reported.Over(inEffect), source, context.UserId);
         if (change.Recorded is not { } entry)
             return null;
@@ -460,11 +463,13 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         EnsureDescriptorBaseline();
 
         var entry = new NameDescriptorEntry(JurisdictionId, Id, effectiveDate, userId, source, descriptors);
-        var change = DescriptorTimeline.Record(entry);
+        var change = TimelineFor(source).Record(entry);
         if (!change.WasRecorded)
             return change;
 
         _descriptorHistory.Add(entry);
+        if (IsSealed(source?.OwnerId))
+            change = change with { BecameCurrent = false };
         if (change.BecameCurrent)
         {
             HeightInches = descriptors.HeightInches;
@@ -476,6 +481,23 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
         return change;
     }
+
+    /// <summary>
+    /// Says which records a court sealed, among those this name's descriptions came from, or come from now (roadmap 1.20; 3.3 D18). What such a record
+    /// gave stays in the history, closed with it, and the name shows nothing of it: a new description takes no value from it and is not compared with it,
+    /// and one that comes from such a record does not become what the name shows. One answer for everybody, a custodian of records too.
+    /// </summary>
+    public void SetSealedSources(IReadOnlySet<Guid> recordIds)
+    {
+        ArgumentNullException.ThrowIfNull(recordIds);
+        _sealedSources = recordIds;
+    }
+
+    private bool IsSealed(Guid? recordId) => recordId is { } id && _sealedSources.Contains(id);
+
+    /// <summary>What a description from <paramref name="source"/> takes its place in: without what sealed records gave, unless it comes from one itself.</summary>
+    private DatedHistory<NameDescriptorEntry> TimelineFor(SourceReport? source) =>
+        IsSealed(source?.OwnerId) ? DescriptorTimeline : new(_descriptorHistory.Where(e => !IsSealed(e.SourceOwnerId)));
 
     /// <summary>
     /// Names entered before descriptor history existed hold their description in the fields

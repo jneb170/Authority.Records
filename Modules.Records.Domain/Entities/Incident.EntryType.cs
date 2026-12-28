@@ -60,8 +60,31 @@ public sealed partial class Incident
     /// </summary>
     public Guid? StartKey { get; private set; }
 
-    /// <summary>A digest of the request the report was saved from (E22), compared when its key comes again. Written with <see cref="StartKey"/>.</summary>
+    /// <summary>
+    /// A digest of the request the report was saved from (E22), compared when its key comes again. Written with <see cref="StartKey"/>.
+    /// It covers everything the report said then, so a court order that takes something out of the report empties it (roadmap 1.20):
+    /// a report with a key and no digest was saved, and no request that comes with the key is the one it was saved from.
+    /// </summary>
     public string? StartDigest { get; private set; }
+
+    /// <summary>
+    /// Keeps the key and digest of the one request that saves this new report (E22). Once, on a report that is being made:
+    /// a report that has them keeps them.
+    /// </summary>
+    public void StartedBy(Guid startKey, string startDigest)
+    {
+        if (startKey == Guid.Empty)
+            throw new ArgumentException("A start key is not empty.", nameof(startKey));
+        if (string.IsNullOrWhiteSpace(startDigest) || startDigest.Length > MaxStartDigestLength)
+            throw new ArgumentException($"A start digest has 1 to {MaxStartDigestLength} characters.", nameof(startDigest));
+        if (StartKey is not null)
+            throw new InvalidOperationException("This report already has its start key.");
+        StartKey = startKey;
+        StartDigest = startDigest;
+    }
+
+    /// <summary>The longest digest the report keeps (its column's length).</summary>
+    public const int MaxStartDigestLength = 64;
 
     /// <summary>
     /// When the answers filled in for the state report were checked (E14): by the submit for review, or by the open where the

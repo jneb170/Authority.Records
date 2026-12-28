@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Domain.Common;
@@ -67,12 +69,24 @@ internal static class EvidenceHoldFacts
         public EvidenceHoldSource SourceType { get; init; }
         public Guid SourceId { get; init; }
 
-        /// <summary>The order that gives a <see cref="EvidenceHoldReason.CourtOrder"/> hold; the source again for any other.</summary>
+        /// <summary>
+        /// The order that gives a <see cref="EvidenceHoldReason.CourtOrder"/> hold, and the arrest of a filing that a court's seal took with it
+        /// (<see cref="ToldOf"/>); the source again for any other.
+        /// </summary>
         public Guid CauseId { get; init; }
 
         /// <summary>The report that lists the item: the source, or one linked to it.</summary>
         public string ListedOnType { get; init; } = string.Empty;
         public Guid ListedOnId { get; init; }
+
+        /// <summary>
+        /// The report a reader is told the hold of. A filing whose arrest a court sealed goes with it (roadmap 1.20; 3.3 B15 g): its hold is told as the
+        /// arrest's, so that whoever the seal is closed to reads a legal hold and not a prosecution of a report whose case lists none
+        /// (EvidenceHoldViews). What decides by the hold, and does not tell of it, asks the source, which stays the incident: what a removal or the end of a
+        /// link would let go is the same after a seal as before it (<see cref="ThroughLinksAsync"/>, CourtOrderEvidence).
+        /// </summary>
+        public (EvidenceHoldSource Type, Guid Id) ToldOf() =>
+            Reason == EvidenceHoldReason.ProsecutionPending && CauseId != SourceId ? (EvidenceHoldSource.Arrest, CauseId) : (SourceType, SourceId);
     }
 
     /// <summary>A report on a property item, and the report that lists the item through which it is: itself, or one linked to it.</summary>
@@ -187,12 +201,15 @@ internal static class EvidenceHoldFacts
                     SourceType = EvidenceHoldSource.Citation, SourceId = c.Id, CauseId = c.Id,
                     ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
+        // A filing whose arrest a court sealed goes with it: the hold stands, the incident's, and its cause is that arrest (DerivedHold.ToldOf).
+        var sealedRecords = SealedRecords.Ids(db);
         var filed = incidentsOf
-            .Join(PendingFilings(db), p => p.ReportId, f => f.IncidentId,
+            .Join(PendingFilings(db).Select(f => new { f.IncidentId, SealedArrestId = f.ArrestId != null && sealedRecords.Contains(f.ArrestId.Value) ? f.ArrestId : null }),
+                p => p.ReportId, f => f.IncidentId,
                 (p, f) => new DerivedHold
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ProsecutionPending,
-                    SourceType = EvidenceHoldSource.Incident, SourceId = f.IncidentId, CauseId = f.IncidentId,
+                    SourceType = EvidenceHoldSource.Incident, SourceId = f.IncidentId, CauseId = f.SealedArrestId ?? f.IncidentId,
                     ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
                 });
 
@@ -391,8 +408,8 @@ internal static class EvidenceHoldFacts
                 .Where(h => h.EvidenceItemId == item.Id || (h.OwnerType is not null && on.Contains((h.OwnerType, h.OwnerId!.Value))))
                 .Select(EvidenceHoldFact.Of)
                 .Concat(derived.Where(d => d.PropertyItemId == item.PropertyItemId)
-                    .GroupBy(d => (d.Reason, d.SourceType, d.SourceId, d.CauseId))
-                    .Select(d => new EvidenceHoldFact(d.Key.Reason, true, null, d.Key.SourceType.ToString(), d.Key.SourceId,
+                    .GroupBy(d => (d.Reason, Of: d.ToldOf(), d.CauseId))
+                    .Select(d => new EvidenceHoldFact(d.Key.Reason, true, null, d.Key.Of.Type.ToString(), d.Key.Of.Id,
                         d.Key.Reason == EvidenceHoldReason.CourtOrder ? d.Key.CauseId : null,
                         d.Select(x => (x.ListedOnType, x.ListedOnId)).ToList())))
                 .ToList();
@@ -404,13 +421,14 @@ internal static class EvidenceHoldFacts
 
     /// <summary>
     /// What a report gives of the holds a person releases: whether it is voided with its evidence still held, and whether a prosecution
-    /// it leads to is still pending. Whether it lists any evidence is not asked.
+    /// it leads to is still pending. Whether it lists any evidence is not asked. An incident's prosecution is told by the filings the caller
+    /// may know of: one whose arrest's seal is closed to them went with it (roadmap 1.20; 3.3 B15 g).
     /// </summary>
     internal static async Task<(bool VoidedHeld, bool ProsecutionPending)> OnReportAsync(
         IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken) => ownerType switch
     {
         InvolvementOwnerTypes.Incident => (await VoidedIncidents(db).AnyAsync(x => x.Id == ownerId, cancellationToken),
-            await PendingFilings(db).AnyAsync(f => f.IncidentId == ownerId, cancellationToken)),
+            await PendingFilings(db).WhereArrestOpenTo(db.Access).AnyAsync(f => f.IncidentId == ownerId, cancellationToken)),
         InvolvementOwnerTypes.Arrest => (await VoidedArrests(db).AnyAsync(x => x.Id == ownerId, cancellationToken),
             await PendingArrests(db).AnyAsync(x => x.Id == ownerId, cancellationToken)),
         InvolvementOwnerTypes.Citation => (await VoidedCitations(db).AnyAsync(x => x.Id == ownerId, cancellationToken),
@@ -450,7 +468,10 @@ internal static class EvidenceHoldFacts
             .Select(h => (items[h.PropertyItemId], h.SourceType, h.SourceId)).ToList();
     }
 
-    /// <summary>When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude.</summary>
+    /// <summary>
+    /// When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude. By the filings the caller may know of,
+    /// as <see cref="OnReportAsync"/> is, since what this answers refuses a day they give.
+    /// </summary>
     internal static Task<DateTime?> FirstSentAtUtcAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
-        SentFilings(db).Where(f => f.IncidentId == incidentId).MinAsync(f => (DateTime?)(f.FiledAtUtc ?? f.DraftedAtUtc), cancellationToken);
+        SentFilings(db).WhereArrestOpenTo(db.Access).Where(f => f.IncidentId == incidentId).MinAsync(f => (DateTime?)(f.FiledAtUtc ?? f.DraftedAtUtc), cancellationToken);
 }

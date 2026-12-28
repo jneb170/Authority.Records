@@ -380,6 +380,28 @@ public sealed class NameProfileTests
             null, null, name.DateOfBirth, null, null, height, null, null, null, null, null, null, null, null, false, null, Context,
             organizationIdentifierTypeIds: organizationIdentifierTypeIds);
 
+    /// <summary>What a record that a court sealed said of the person (3.3 D18) stays in the history, and the name shows nothing of it.</summary>
+    [Fact]
+    public void WhatASealedRecordGave_IsNotShown_NotBuiltOn_AndNotComparedWith()
+    {
+        var name = Person(height: 70);
+        var arrest = new SourceReport(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
+        name.SetSealedSources(new HashSet<Guid> { arrest.OwnerId });
+
+        var given = name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(71, 185, null, null, null), arrest, Context);
+
+        Assert.NotNull(given);
+        Assert.Equal((70, (int?)null), (name.HeightInches, name.WeightLbs));
+        Assert.False(name.DomainEvents.OfType<NameDescriptorsRecordedDomainEvent>().Last().BecameCurrent);
+
+        name.RecordDescriptors(DateTime.UtcNow.Date, new NameDescriptors(null, null, null, null, Guid.NewGuid()), source: null, Context);
+        Assert.Equal((70, (int?)null), (name.HeightInches, name.WeightLbs));
+
+        var kept = name.DescriptorHistory.Count;
+        UpdateDescriptors(name, 71, name.HairColorId, name.SkinToneId);
+        Assert.Equal((71, kept + 1), (name.HeightInches, name.DescriptorHistory.Count));
+    }
+
     [Fact]
     public void Business_GetsNoDescriptorHistory_AndASwitchToBusinessRecordsNone()
     {

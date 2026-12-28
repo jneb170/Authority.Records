@@ -111,38 +111,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
 
         // Count across every aggregate the demo account can create. IgnoreQueryFilters
         // so soft-deleted junk still counts — deleting doesn't reclaim storage.
-        var created =
-            await CountSince(_db.Incidents, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Arrests, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Citations, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Names, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Locations, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Mugshots, userId, cutoff, cancellationToken)
-            + await CountSince(_db.PropertyItems, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Vehicles, userId, cutoff, cancellationToken)
-            + await CountSince(_db.ProtectionOrders, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Warrants, userId, cutoff, cancellationToken)
-            + await CountSince(_db.FieldContacts, userId, cutoff, cancellationToken)
-            + await CountSince(_db.FieldContactDisposals, userId, cutoff, cancellationToken)
-            + await CountSince(_db.ReleaseRequests, userId, cutoff, cancellationToken)
-            + await CountSince(_db.ReleaseCopies, userId, cutoff, cancellationToken)
-            + await CountSince(_db.ReleaseLetters, userId, cutoff, cancellationToken)
-            // A request's cost statements and payments (3.4) are not aggregate roots: counted by their own creator and time,
-            // in whichever agency of the jurisdiction they were made (neither is ever deleted).
-            + await _db.ReleaseFeeStatements.IgnoreQueryFilters([QueryFilterNames.Agency]).CountAsync(s => s.CreatedByUserId == userId && s.CreatedAtUtc >= cutoff, cancellationToken)
-            + await _db.ReleasePayments.IgnoreQueryFilters([QueryFilterNames.Agency]).CountAsync(p => p.CreatedByUserId == userId && p.CreatedAtUtc >= cutoff, cancellationToken)
-            + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken)
-            + await CountSince(_db.NibrsSubmissions, userId, cutoff, cancellationToken)
-            + await CountSince(_db.EvidenceItems, userId, cutoff, cancellationToken)
-            + await CountSince(_db.EvidenceInventories, userId, cutoff, cancellationToken)
-            + await CountSince(_db.DigitalEvidenceReferences, userId, cutoff, cancellationToken)
-            + await CountSince(_db.EvidenceHolds, userId, cutoff, cancellationToken)
-            + await CountSince(_db.EvidenceHoldReleases, userId, cutoff, cancellationToken)
-            + await CountSince(_db.EvidenceDispositionRequests, userId, cutoff, cancellationToken)
-            + await CountSince(_db.Attachments, userId, cutoff, cancellationToken)
-            + await ResponsesLoadedSince(userId, cutoff, cancellationToken)
-            + await ScansRecordedSince(userId, cutoff, cancellationToken)
-            + await ContactHoldsPlacedSince(userId, cutoff, cancellationToken);
+        var created = await DemoCreates.CountSinceAsync(_db, userId, cutoff, cancellationToken);
 
         if (created >= limit)
             throw new DemoLimitExceededException(
@@ -190,6 +159,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.EvidenceHoldReleases, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceDispositionRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Attachments, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.ArrestAffidavits, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddAffidavitPrintsByPrinter(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddResponsesByLoader(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddScansByRecorder(jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddContactHoldsByPlacer(jurisdictionId, cutoff, perCreator, cancellationToken);
@@ -226,12 +197,9 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     }
 
     /// <summary>
-    /// A NIBRS submission's responses the user loaded (roadmap 1.15): each stores the file, so each is a create, though not an
-    /// aggregate. Read through the tenant and agency filters, the user's own agency's rows (a removed one still counts).
+    /// The responses to NIBRS submissions, by who loaded them (roadmap 1.15): each stores the file, so each is a create, though not an
+    /// aggregate. Read through the tenant and agency filters, the active agency's rows (a removed one still counts).
     /// </summary>
-    private Task<int> ResponsesLoadedSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
-        _db.NibrsSubmissionResponses.CountAsync(r => r.LoadedByUserId == userId && r.LoadedAtUtc >= cutoff, cancellationToken);
-
     private async Task AddResponsesByLoader(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
     {
         var rows = await _db.NibrsSubmissionResponses
@@ -244,14 +212,9 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     }
 
     /// <summary>
-    /// The lines the user's scans added to evidence counts (roadmap 1.11, D19), a full batch of them as one create: they are never
+    /// The lines that scans added to evidence counts, by who recorded them (roadmap 1.11, D19), a full batch of them as one create: they are never
     /// deleted and need no item, so nothing else bounds them. Read through the tenant and agency filters, as the responses are.
     /// </summary>
-    private async Task<int> ScansRecordedSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
-        await _db.EvidenceInventoryLines
-            .CountAsync(l => l.RecordedByUserId == userId && l.RecordedAtUtc >= cutoff && l.ScannedLocationId != null, cancellationToken)
-        / EvidenceInventory.MaxScans;
-
     private async Task AddScansByRecorder(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
     {
         var rows = await _db.EvidenceInventoryLines
@@ -264,12 +227,9 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     }
 
     /// <summary>
-    /// The holds the user placed on field contacts (roadmap 1.17, D19): each is a row with a typed reason, kept when it is released, and
+    /// The holds on field contacts, by who placed them (roadmap 1.17, D19): each is a row with a typed reason, kept when it is released, and
     /// nothing else bounds how many one contact has. Read through the tenant and agency filters, as the responses are.
     /// </summary>
-    private Task<int> ContactHoldsPlacedSince(Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
-        _db.FieldContactHolds.CountAsync(h => h.PlacedByUserId == userId && h.PlacedAtUtc >= cutoff, cancellationToken);
-
     private async Task AddContactHoldsByPlacer(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
     {
         var rows = await _db.FieldContactHolds
@@ -280,6 +240,80 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         foreach (var row in rows)
             perCreator[row.PlacedBy] = perCreator.GetValueOrDefault(row.PlacedBy) + row.Count;
     }
+
+    private async Task AddAffidavitPrintsByPrinter(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
+    {
+        var rows = await _db.ArrestAffidavitFiles
+            .Where(f => f.JurisdictionId == jurisdictionId && f.CreatedAtUtc >= cutoff)
+            .GroupBy(f => f.PrintedByUserId)
+            .Select(g => new { PrintedBy = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        foreach (var row in rows)
+            perCreator[row.PrintedBy] = perCreator.GetValueOrDefault(row.PrintedBy) + row.Count;
+    }
+}
+
+/// <summary>
+/// How many records one demo account has made in the window, as <see cref="DemoRateLimitBehavior{TRequest, TResponse}"/> counts
+/// them for its per-account cap. Written once, so the request that saves a whole new report (roadmap 4.13, entry by type, E24)
+/// asks the same number before it saves anything.
+/// </summary>
+internal static class DemoCreates
+{
+    public static async Task<int> CountSinceAsync(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken)
+    {
+        return
+            await CountSince(db.Incidents, userId, cutoff, cancellationToken)
+            + await CountSince(db.Arrests, userId, cutoff, cancellationToken)
+            + await CountSince(db.Citations, userId, cutoff, cancellationToken)
+            + await CountSince(db.Names, userId, cutoff, cancellationToken)
+            + await CountSince(db.Locations, userId, cutoff, cancellationToken)
+            + await CountSince(db.Mugshots, userId, cutoff, cancellationToken)
+            + await CountSince(db.PropertyItems, userId, cutoff, cancellationToken)
+            + await CountSince(db.Vehicles, userId, cutoff, cancellationToken)
+            + await CountSince(db.ProtectionOrders, userId, cutoff, cancellationToken)
+            + await CountSince(db.Warrants, userId, cutoff, cancellationToken)
+            + await CountSince(db.FieldContacts, userId, cutoff, cancellationToken)
+            + await CountSince(db.FieldContactDisposals, userId, cutoff, cancellationToken)
+            + await CountSince(db.ReleaseRequests, userId, cutoff, cancellationToken)
+            + await CountSince(db.ReleaseCopies, userId, cutoff, cancellationToken)
+            + await CountSince(db.ReleaseLetters, userId, cutoff, cancellationToken)
+            // A request's cost statements and payments (3.4) are not aggregate roots: counted by their own creator and time,
+            // in whichever agency of the jurisdiction they were made (neither is ever deleted).
+            + await db.ReleaseFeeStatements.IgnoreQueryFilters([QueryFilterNames.Agency]).CountAsync(s => s.CreatedByUserId == userId && s.CreatedAtUtc >= cutoff, cancellationToken)
+            + await db.ReleasePayments.IgnoreQueryFilters([QueryFilterNames.Agency]).CountAsync(p => p.CreatedByUserId == userId && p.CreatedAtUtc >= cutoff, cancellationToken)
+            + await CountSince(db.VictimPseudonyms, userId, cutoff, cancellationToken)
+            + await CountSince(db.NibrsSubmissions, userId, cutoff, cancellationToken)
+            + await CountSince(db.EvidenceItems, userId, cutoff, cancellationToken)
+            + await CountSince(db.EvidenceInventories, userId, cutoff, cancellationToken)
+            + await CountSince(db.DigitalEvidenceReferences, userId, cutoff, cancellationToken)
+            + await CountSince(db.EvidenceHolds, userId, cutoff, cancellationToken)
+            + await CountSince(db.EvidenceHoldReleases, userId, cutoff, cancellationToken)
+            + await CountSince(db.EvidenceDispositionRequests, userId, cutoff, cancellationToken)
+            + await CountSince(db.Attachments, userId, cutoff, cancellationToken)
+            + await CountSince(db.ArrestAffidavits, userId, cutoff, cancellationToken)
+            + await AffidavitPrintsKeptSince(db, userId, cutoff, cancellationToken)
+            + await ResponsesLoadedSince(db, userId, cutoff, cancellationToken)
+            + await ScansRecordedSince(db, userId, cutoff, cancellationToken)
+            + await ContactHoldsPlacedSince(db, userId, cutoff, cancellationToken);
+    }
+
+    // The four that are no aggregates, each as the count of all visitors has it (AddResponsesByLoader, AddScansByRecorder, AddContactHoldsByPlacer,
+    // AddAffidavitPrintsByPrinter).
+    private static Task<int> ResponsesLoadedSince(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        db.NibrsSubmissionResponses.CountAsync(r => r.LoadedByUserId == userId && r.LoadedAtUtc >= cutoff, cancellationToken);
+
+    private static async Task<int> ScansRecordedSince(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        await db.EvidenceInventoryLines
+            .CountAsync(l => l.RecordedByUserId == userId && l.RecordedAtUtc >= cutoff && l.ScannedLocationId != null, cancellationToken)
+        / EvidenceInventory.MaxScans;
+
+    private static Task<int> ContactHoldsPlacedSince(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        db.FieldContactHolds.CountAsync(h => h.PlacedByUserId == userId && h.PlacedAtUtc >= cutoff, cancellationToken);
+
+    /// <summary>The prints of affidavits the user made that are kept (post-MVP item 12, PR 2): each stores its PDF.</summary>
+    private static Task<int> AffidavitPrintsKeptSince(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
+        db.ArrestAffidavitFiles.CountAsync(f => f.PrintedByUserId == userId && f.CreatedAtUtc >= cutoff, cancellationToken);
 
     private static Task<int> CountSince<T>(
         DbSet<T> set, Guid userId, DateTime cutoff, CancellationToken cancellationToken)

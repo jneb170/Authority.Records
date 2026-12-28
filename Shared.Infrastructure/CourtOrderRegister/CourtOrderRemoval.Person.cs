@@ -631,6 +631,25 @@ internal sealed partial class CourtOrderRemoval
             _taken.Add("ReleaseCopyFiles", file.Id, redacted[file.RecordId]);
     }
 
+    /// <summary>
+    /// The kept prints of an arrest's affidavits (post-MVP item 12, PR 2) hold the statement and the accused as they were: the prints of one whose
+    /// statement is redacted go, and so do all of an arrest that a person is taken off. The affidavit's row stays, sworn or not, without its print.
+    /// </summary>
+    private async Task TakeAffidavitPrintsAsync(CancellationToken cancellationToken)
+    {
+        var statements = RedactedIn("Narratives");
+        var arrests = _identities.Values.Where(i => i.Table == "Arrests").ToDictionary(i => i.Record, i => i.Line.Id);
+        if (statements.Count == 0 && arrests.Count == 0)
+            return;
+        var (narrativeIds, arrestIds) = (statements.Keys.ToList(), arrests.Keys.ToList());
+        var prints = await (from file in db.ArrestAffidavitFiles.IgnoreQueryFilters().AsNoTracking()
+                            join affidavit in db.ArrestAffidavits.IgnoreQueryFilters() on file.AffidavitId equals affidavit.Id
+                            where narrativeIds.Contains(affidavit.NarrativeId) || arrestIds.Contains(affidavit.ArrestId)
+                            select new { file.Id, affidavit.NarrativeId, affidavit.ArrestId }).ToListAsync(cancellationToken);
+        foreach (var print in prints.Where(p => !_taken.Has("ArrestAffidavitFiles", p.Id)))
+            _taken.Add("ArrestAffidavitFiles", print.Id, statements.TryGetValue(print.NarrativeId, out var line) ? line : arrests[print.ArrestId]);
+    }
+
     private Dictionary<Guid, Guid> RedactedIn(string table) =>
         _edits.Where(e => e.IsRedaction && e.Table == table).GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First().Line);
 

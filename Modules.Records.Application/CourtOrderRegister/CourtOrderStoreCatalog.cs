@@ -166,6 +166,13 @@ public static class CourtOrderStoreCatalog
         // parent told and the adult they were released to (item 6).
         Row("ArrestCustodies", CourtOrderStoreClass.PartOf, Arrests,
             "PlaceName", "MagistrateName", "ParentName", "ParentNote", "StatementWarnedBy", "ReleasedToName").GoesWith("ArrestId"),
+        // The probable cause affidavit (post-MVP item 12, PR 2): the row beside its statement's narrative, and the kept PDF of each
+        // print. The arrest's own: they go or stay with it, and with the narrative.
+        // The names it holds are the affiant's and the oath giver's, not the arrested person's; the reason for a corrected marking is prose.
+        Row("ArrestAffidavits", CourtOrderStoreClass.PartOf, Arrests, "CorrectionReason").GoesWith("ArrestId").GoesWith("NarrativeId", "Narratives"),
+        // A print gives the incident's number and the offense's date and place, so it goes with the incident too; and with a statement that
+        // was redacted, or a person taken off the arrest (CourtOrderRemoval.TakeAffidavitPrintsAsync).
+        Row("ArrestAffidavitFiles", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId").GoesWith("AffidavitId", "ArrestAffidavits").GoesWith("IncidentId", Incidents),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
@@ -542,6 +549,9 @@ public static class CourtOrderStoreCatalog
         new("CourtOrderLineInvolvements", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
         // What was decided of each detail learned from a record a wrongly named person is taken off (PR 8a): the row's id, the decision and a digest.
         new("CourtOrderLineRowDecisions", CourtOrderStoreClass.Register, "CourtOrderScopeLines"),
+        // What a sealing order cleared from a name that others still see, kept for its lift (B7): the person's own number or words. It goes with the
+        // name record when an order removes that, whichever order's line holds it.
+        Row("CourtOrderLineNameFields", CourtOrderStoreClass.Register, "CourtOrderScopeLines").GoesWith("NameId", Names).By(CourtOrderStoreEffect.Deleted),
         new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderLifts", CourtOrderStoreClass.Register, "CourtOrders"),
         // What carrying an order out leaves on it (1.20 PR 4b): the rows cleared per table (D27), the copies that left the
@@ -614,6 +624,8 @@ public static class CourtOrderStoreCatalog
         // about an organization and an agency employee, never a record or a person in one.
         new("InterfaceConnections", CourtOrderStoreClass.NoPersonData),
         new("InterfaceConnectionChanges", CourtOrderStoreClass.NoPersonData),
+        // What a connection accepts by itself, per kind of data (roadmap 1G.0 PR 22): positions, options and who set them.
+        new("InterfaceConnectionAcceptances", CourtOrderStoreClass.NoPersonData),
         // The keys outside systems call in with (1G.0 PR 3): identifiers, hashes and dates of a system's credential, and who made it.
         new("InterfaceKeys", CourtOrderStoreClass.NoPersonData),
         // The interface engine's message store (1G.0, D8, D9, D32, D36): every message's row and its tries are a log, cleared

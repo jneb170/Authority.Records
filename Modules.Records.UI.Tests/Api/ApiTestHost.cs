@@ -339,6 +339,33 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>
+    /// Test arrangement only: a call for service (roadmap 1G.0) dispatch sent <paramref name="agencyId"/>, saved directly, of a type its
+    /// crosswalk does not answer: taken as about a child, so hidden from patrol.
+    /// </summary>
+    public async Task<(Guid Id, string Number)> AddCallAsync(Guid agencyId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var received = new DateTime(2026, 12, 20, 20, 5, 0, DateTimeKind.Utc);
+        var dispatch = Modules.Records.Domain.Entities.Interfaces.InterfaceConnection.Create(
+            JurisdictionId, agencyId, "loopback", "Dispatch " + Guid.NewGuid().ToString("N")[..6], Guid.NewGuid(), received);
+        var call = Modules.Records.Domain.Entities.Interfaces.CallForService.Receive(JurisdictionId, agencyId, dispatch.Id, 1,
+            new Modules.Records.Domain.Entities.Interfaces.CallForServiceDetails
+            {
+                CallNumber = "26-" + Guid.NewGuid().ToString("N")[..8], CallReceivedUtc = received, TypeReceived = "RUNAWAY", TypeReceivedKey = "RUNAWAY",
+            },
+            new Modules.Records.Domain.Entities.Interfaces.CallUpdateStamp(null, null, received, 0), received);
+        db.AddRange(dispatch, call);
+        await db.SaveChangesAsync();
+        return (call.Id, call.CallNumber);
+    }
+
+    /// <summary>
     /// Test check only: the audit rows written for a user (roadmap 1.4), oldest first, once the refusal drain has decided
     /// every refused attempt queued so far (#505), as the host's background service does within seconds.
     /// </summary>
@@ -384,7 +411,14 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return true;
     });
 
-    private async Task<T> InApiScopeAsync<T>(TestAccount account, Func<MediatR.ISender, Task<T>> send)
+    private Task<T> InApiScopeAsync<T>(TestAccount account, Func<MediatR.ISender, Task<T>> send) =>
+        InApiScopeAsync(account, services => send(services.GetRequiredService<MediatR.ISender>()));
+
+    /// <summary>
+    /// Test arrangement only: runs <paramref name="act"/> with the services of a request scope that is
+    /// <paramref name="account"/>'s API request, as <see cref="SendAsAsync{T}(TestAccount, MediatR.IRequest{T})"/> makes it.
+    /// </summary>
+    public async Task<T> InApiScopeAsync<T>(TestAccount account, Func<IServiceProvider, Task<T>> act)
     {
         using var scope = Services.CreateScope();
         var services = scope.ServiceProvider;
@@ -405,7 +439,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             // The agency a new session of the account works in (classic B0, D3, D4), as SessionStateMiddleware would put it.
             if (await services.GetRequiredService<ActiveAgencySwitcher>().NewSessionAsync(user, http.User, CancellationToken.None) is { } active)
                 http.Features.Set(active);
-            return await send(services.GetRequiredService<MediatR.ISender>());
+            return await act(services);
         }
         finally
         {
@@ -1025,6 +1059,22 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Makes the draft reports that calls ask for, as the draft worker's pass does (roadmap 1G.0, D17). Returns how many were made or left to a person.</summary>
     public Task<int> MakeCallDraftsAsync() =>
         ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.CallDraftWorker>(Services).RunOnceAsync(CancellationToken.None);
+
+    /// <summary>
+    /// Test arrangement only: writes a connection's older "accepts automatically" column as the release before roadmap 1G.0 PR 22 does
+    /// after a rollback. That release knows the column and no rule, so nothing of this release's own can write the two apart.
+    /// </summary>
+    public async Task WriteOlderAcceptanceColumnAsync(Guid connectionId, bool accepts)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """UPDATE "InterfaceConnections" SET "AcceptsAutomatically" = $accepts WHERE "Id" = $id""";
+        command.Parameters.AddWithValue("$accepts", accepts);
+        command.Parameters.AddWithValue("$id", connectionId);
+        if (await command.ExecuteNonQueryAsync() != 1)
+            throw new InvalidOperationException("No such connection.");
+    }
 
     /// <summary>The agency's date now, in its time zone: what a NIBRS submission's dates (sent, answered) are checked against.</summary>
     public async Task<DateOnly> AgencyTodayAsync(Guid agencyId)

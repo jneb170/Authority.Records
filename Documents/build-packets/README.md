@@ -105,15 +105,15 @@ Eleven more, for 1.6, were written with its specification at `1704dbd` (9 Decemb
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
-Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 5 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4); `4.13-pr6` was written with PR 5. Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a and 8b are built, which deleted their packets (`4.13-pr8b` was written with PR 8a); PR 8b wrote none, since 9b's needs what 9a builds.
+Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 5 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4); `4.13-pr6` was written with PR 5. Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a, 8b and 9a are built, which deleted their packets (`4.13-pr8b` was written with PR 8a); `4.13-pr9b` was written with PR 9a (28 December 2026).
 Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); each item's first PR wrote its specification from its packet. Items 11, 14 and 17 are built, which deleted their packets and wrote `Documents/specs/charge-search.md`, `Documents/specs/records-review.md` and `Documents/specs/3.4-letters-and-fees.md`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
 Three more, `3.10-pr2` (PR 2a, number books on the server), `3.10-pr3` (their screens) and `3.10-pr4` (the trial of opening
 and unlocking with no connection), were written at `b50ba45c` (27 December 2026) with the offline mode specification
-(`Documents/specs/3.10-offline-mode.md`). 3.10 is a tier 3 item, so they are not in the count above. The packets for its PR 5a
-onward are written once PR 4's results are in.
+(`Documents/specs/3.10-offline-mode.md`). 3.10 is a tier 3 item, so they are not in the count above. PR 4 is built, which deleted
+its packet. The packets for its PR 5a onward are written once PR 4's results are in.
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
@@ -433,6 +433,13 @@ Spec `Documents/specs/1G.0-interface-engine.md`; area map [interfaces](../area-m
 connection, the registry and the loopback connector) is built; it wrote four packets, for PRs 2, 4, 5a and 5b, which are built
 and their packets deleted. The later PRs have no packet: each one's scope is its Progress line.
 
+Automatic acceptance (PRs 22 to 28) has a specification of its own, `Documents/specs/1G.0-automatic-acceptance.md`, attacked before PR 22:
+[1G.0-acceptance-attack-notes](1G.0-acceptance-attack-notes.md), which go when the last of these packets does. Each PR's builder writes the next one's.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1G.0-pr23](1G.0-pr23.md) | decisions, trial, stop and batches | L | Opus `xhigh` |  | 1G.0 PR 22, built, **deployed** in an earlier release; the owner's answer to question 7 for its batches |
+
 ### 3.11 Customization layers
 
 Spec `Documents/specs/3.11-customization-layers.md`; attack notes [3.11-attack-notes](3.11-attack-notes.md). PR 1 (layers in the catalog and the
@@ -508,21 +515,20 @@ Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/sp
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [4.13-pr6](4.13-pr6.md) | editing an incident opens only the part being changed | L | Opus `high` |  | 4.13 PR 5 |
-| [4.13-pr9a](4.13-pr9a.md) | a whole report saved at once, first part | L | Opus `xhigh` | the shared context first, if it proves large | 4.13 PR 8a |
+| [4.13-pr9b](4.13-pr9b.md) | the rest of the save: property, vehicles, the state answers and the list of filled-in ones | M | Opus `xhigh` | the list on its own, if it proves large | 4.13 PR 9a |
 
 ### Post-MVP items 11, 12, 14 and 17
 
 Not core items. Items 11, 14 and 17 are built ([charge-search](../specs/charge-search.md), [records-review](../specs/records-review.md),
-[letters and fees](../specs/3.4-letters-and-fees.md); their packets are gone), and so is item 12's PR 1 ([narrative-kinds](../specs/narrative-kinds.md)). Rulings:
+[letters and fees](../specs/3.4-letters-and-fees.md); their packets are gone), and so are item 12's PRs 1 and 2 ([narrative-kinds](../specs/narrative-kinds.md)). Rulings:
 [charge search](../rulings/charge-search.md), [narrative kinds](../rulings/narrative-kinds.md),
 [records review](../rulings/records-review.md), [3.4](../rulings/3.4.md). The owner answered every question on 24 December.
-The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17; 12 is left. 12 PR 3 is
-Opus work, after them.
+The owner's plan of 24 December: two Fable lanes side by side from 26 December, 11 then 12 (PR 1, PR 2), and 14 then 17; both lanes are done. 12 PR 3 is
+Opus work, and what is left.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [post-mvp-12-pr2](post-mvp-12-pr2.md) | the probable cause affidavit, signed on paper | M | Fable `high` | if over L | 12 PR 1 |
-| [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | 12 PR 2 |
+| [post-mvp-12-pr3](post-mvp-12-pr3.md) | signing on a screen, and an officer's stored signature | M | Opus `xhigh` |  | nothing unmerged |
 
 **What the two lanes share, with each other and with 4.13.** Every one has a records migration: whichever merges second
 regenerates its own (runbook, "Migrations"), and `web/openapi/v1.json`, and re-applies its lines in the other shared files.

@@ -76,7 +76,18 @@ public sealed record ArrestCustodyDto(
     IReadOnlyList<ArrestClockDto> Clocks,
     string? Warning,
     string? AtFiling,
-    JuvenileCustodyDto? Juvenile);
+    JuvenileCustodyDto? Juvenile)
+{
+    /// <summary>
+    /// The arrest's newest sworn probable cause affidavit (post-MVP item 12, PR 2), or null. The line "affidavit written" reads yes
+    /// when the box is ticked or one is sworn, and says which; nothing of an affidavit is written to this record.
+    /// </summary>
+    public SwornAffidavitDto? SwornAffidavit { get; init; }
+}
+
+/// <param name="Number">Its number among the arrest's affidavits.</param>
+/// <param name="IsDeclaration">It ends with a declaration under penalty of perjury, so it was declared, not sworn.</param>
+public sealed record SwornAffidavitDto(int Number, CustodyTimeDto SwornAt, bool IsDeclaration);
 
 /// <summary>
 /// A time of the custody record, or of an incident's family violence section: the clock in the record's zone, that zone's label at the time
@@ -215,6 +226,8 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, ICurrentUs
         }
         // A child's parent can be a victim whom the linked report protects: their name is shown here as in a narrative of the arrest.
         var screen = request.AsRecorded ? ScreenSubstitution.Nothing : await JuvenileCustody.ScreenAsync(db, user, arrest.Id, record.Juvenile, cancellationToken);
+        var sworn = await db.ArrestAffidavits.AsNoTracking().Where(a => a.ArrestId == arrest.Id && a.SignedHow != null)
+            .OrderByDescending(a => a.Number).Select(a => new { a.Number, a.SwornAtUtc, a.SwornForm }).FirstOrDefaultAsync(cancellationToken);
         return new ArrestCustodyDto(
             record.Answer, record.FacilityId, record.PlaceName, Time(record.BookedAtUtc), Time(record.MedicalReleaseAtUtc), Time(record.MagistrateAtUtc),
             record.MagistrateName, Time(record.ProbableCauseAtUtc), Time(record.ReleasedAtUtc), record.ReleaseMethodId, record.AffidavitWritten,
@@ -226,7 +239,10 @@ public sealed class GetArrestCustodyHandler(IApplicationDbContext db, ICurrentUs
             isJuvenile || record.Juvenile is not null
                 ? JuvenileCustody.Dto(isJuvenile, JuvenileCustody.WithholdsNames(isJuvenile, db.Access), record.Juvenile ?? JuvenileCustodyEntry.Empty, screen,
                     [.. juvenileClocks.Select(Clock)], settings.State, Time)
-                : null);
+                : null)
+        {
+            SwornAffidavit = sworn is null ? null : new SwornAffidavitDto(sworn.Number, Time(sworn.SwornAtUtc)!, sworn.SwornForm == AffidavitForms.Declaration),
+        };
     }
 
     private static ArrestClockDto Dto(ArrestClock clock, bool fromDayStart, StateProfile state, Func<DateTime?, CustodyTimeDto?> time)

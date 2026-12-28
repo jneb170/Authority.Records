@@ -44,7 +44,7 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
 
         await EnsureOrganizationFieldsAsync(request, jurisdictionId, agencyId, cancellationToken);
         await EnsureIdentifierTypesAsync(request, cancellationToken);
-        var overridden = await CheckForDuplicatesAsync(request, jurisdictionId, agencyId, cancellationToken);
+        var overridden = await NameCreateGate.CheckForDuplicatesAsync(_dbContext, _agencyClock, request, jurisdictionId, agencyId, cancellationToken);
 
         var name = new Name(
             jurisdictionId,
@@ -93,7 +93,13 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         _dbContext.Names.Add(name);
 
         if (overridden.Count > 0)
-            AddDuplicateOverrideAudit(name, overridden, request.NotDuplicateReason, jurisdictionId, agencyId);
+            _dbContext.AuditLogReadModels.Add(NameDuplicateOverrideAudit.Row(
+                name.Id, name.Version,
+                overridden.Select(m => new NameDuplicateOverrideAudit.Other(m.Candidate.NameId, m.Candidate.RecordNumber)
+                {
+                    Action = m.Action, Evidence = m.Candidate.Evidence.Select(e => e.Code).ToList(),
+                }).ToList(),
+                request.NotDuplicateReason, jurisdictionId, agencyId, _tenantProvider.GetUserId()));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -156,109 +162,6 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
     internal const int MaxListedMatches = 10;
 
     /// <summary>
-    /// Duplicate check on create (issue #128): scores the index against the entry the way the
-    /// possible-matches panel does, and stops the create with a
-    /// <see cref="PossibleDuplicateNameException"/> while a strong match has not been reviewed,
-    /// lacks a reason the agency asks for, or blocks outright (<see cref="NameCreateDuplicateCheck"/>).
-    /// Returns the strong matches the user reviewed and created past, for the audit entry.
-    /// </summary>
-    private async Task<IReadOnlyList<NameCreateMatch>> CheckForDuplicatesAsync(
-        CreateNameCommand request, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
-    {
-        var isPerson = request.NameType == NameTypes.Person;
-        var probe = new NameMatchProfile
-        {
-            NameType = request.NameType,
-            LastOrBusinessName = request.LastOrBusinessName,
-            FirstName = isPerson ? request.FirstName : null,
-            DateOfBirth = isPerson ? request.DateOfBirth : null,
-            SexId = isPerson ? request.SexId : null,
-            DriversLicenseNumber = isPerson ? request.DriversLicenseNumber : null,
-            DriversLicenseStateId = isPerson ? request.DriversLicenseStateId : null,
-            FbiNumber = isPerson ? request.FbiNumber : null,
-            SocialSecurityNumber = isPerson ? request.SocialSecurityNumber : null,
-            Phones = [request.PrimaryPhone, request.WorkPhone, request.OtherPhone],
-            IsUnidentified = isPerson && request.IsUnidentified,
-            // An organization's premises and identifiers (roadmap 1.13, D9): the same name or company-wide number there is strong.
-            LocationIds = !isPerson && request.PremisesLocationId is { } premises ? [premises] : [],
-            OrganizationIdentifiers = isPerson
-                ? []
-                : await OrganizationMatchInputs.ProbeIdentifiersAsync(_dbContext, jurisdictionId, request.Identifiers, cancellationToken)
-        };
-
-        var scored = await new NameMatchFinder(_dbContext, today: DateOnly.FromDateTime(_agencyClock.Now))
-            .FindAsync(jurisdictionId, probe, excludeNameId: null, cancellationToken);
-        if (scored.Count == 0)
-            return [];
-
-        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
-        var identifierBlocks = NameDuplicateIdentifierModes.Blocks(settings.Effective(ConfigurationKeys.NameDuplicateIdentifierMatch));
-        var strongNeedsReason = NameDuplicateStrongMatchModes.RequiresReason(settings.Effective(ConfigurationKeys.NameDuplicateStrongMatch));
-
-        var gated = scored
-            .Select(s => new NameCreateMatch(
-                NameMatchCandidateDto.From(s.Candidate, s.Result),
-                NameCreateDuplicateCheck.ActionFor(s.Result, identifierBlocks, strongNeedsReason)))
-            .Where(m => m.Action != NameCreateMatchAction.None)
-            .OrderByDescending(m => m.Action == NameCreateMatchAction.Block) // a blocking match first, then by score
-            .Take(MaxListedMatches)
-            .ToList();
-        if (gated.Count == 0)
-            return [];
-
-        if (gated.Any(m => m.Action == NameCreateMatchAction.Block))
-            throw new PossibleDuplicateNameException(gated, reasonMissing: false);
-
-        // Confirmation covers the candidates the user was shown. One that has appeared since
-        // (another user's entry, or a change to this one) is shown before anything is created.
-        var reviewed = request.ReviewedMatchNameIds ?? [];
-        if (gated.Any(m => !reviewed.Contains(m.Candidate.NameId)))
-            throw new PossibleDuplicateNameException(gated, reasonMissing: false);
-
-        if (gated.Any(m => m.Action == NameCreateMatchAction.ConfirmWithReason)
-            && string.IsNullOrWhiteSpace(request.NotDuplicateReason))
-            throw new PossibleDuplicateNameException(gated, reasonMissing: true);
-
-        return gated;
-    }
-
-    /// <summary>
-    /// Records that a name was created although the user was shown strong matches: which ones,
-    /// on what evidence (codes only, never the matched values) and the reason given.
-    /// </summary>
-    private void AddDuplicateOverrideAudit(
-        Name name, IReadOnlyList<NameCreateMatch> matches, string? reason, Guid jurisdictionId, Guid agencyId)
-    {
-        var userId = _tenantProvider.GetUserId();
-        _dbContext.AuditLogReadModels.Add(AuditLogReadModel.Create(
-            id: Guid.NewGuid(),
-            eventId: Guid.NewGuid(),
-            eventType: NameDuplicateOverrideAudit.EventType,
-            severity: "Information",
-            occurredOnUtc: DateTime.UtcNow,
-            jurisdictionId: jurisdictionId,
-            aggregateId: name.Id,
-            aggregateVersion: name.Version,
-            recordType: "Name",
-            actionType: NameDuplicateOverrideAudit.ActionType,
-            userId: userId == Guid.Empty ? null : userId,
-            message: NameDuplicateOverrideAudit.Message,
-            payload: JsonSerializer.Serialize(new
-            {
-                NameId = name.Id,
-                Matches = matches.Select(m => new
-                {
-                    m.Candidate.NameId,
-                    m.Candidate.RecordNumber,
-                    Action = m.Action.ToString(),
-                    Evidence = m.Candidate.Evidence.Select(e => e.Code).ToList()
-                }).ToList(),
-                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
-            }),
-            agencyId: agencyId));
-    }
-
-    /// <summary>
     /// Automatic linking (master indices specification, section 11). Off unless an administrator
     /// switches it on. When on, an identified person whose FBI number matches exactly one existing
     /// identified person is not created again: the existing record is returned and an audit entry
@@ -271,42 +174,7 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
     private async Task<CreateNameResult?> TryAutoLinkAsync(
         CreateNameCommand request, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
-        if (request.NameType != NameTypes.Person || request.IsUnidentified)
-            return null;
-
-        var fbiKey = MatchNormalizer.Identifier(request.FbiNumber);
-        if (fbiKey.Length == 0)
-            return null;
-
-        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
-        if (settings.Effective(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier) != AttachmentSettingValues.On)
-            return null;
-
-        var candidateIds = await _dbContext.NameMatchKeyReadModels
-            .AsNoTracking()
-            .Where(k => k.JurisdictionId == jurisdictionId && k.FbiNumberKey == fbiKey)
-            .Select(k => k.NameId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        if (candidateIds.Count == 0)
-            return null;
-
-        // The read model can hold keys for names since deleted; the Names filter removes them.
-        var matches = await _dbContext.Names
-            .AsNoTracking()
-            .Where(n => n.JurisdictionId == jurisdictionId
-                        && candidateIds.Contains(n.Id)
-                        && n.NameType == NameTypes.Person
-                        && !n.IsUnidentified
-                        && n.MergedIntoNameId == null) // a merged-away record is read only
-            .OrderBy(n => n.Id) // only whether there is one matters; ordered, so EF logs no "Take without OrderBy" warning
-            .Take(2)
-            .ToListAsync(cancellationToken);
-        if (matches.Count != 1)
-            return null;
-
-        var match = matches[0];
-        if (Contradicts(request, match))
+        if (await NameCreateGate.FindAutoLinkAsync(_dbContext, request, jurisdictionId, agencyId, cancellationToken) is not { } match)
             return null;
 
         var (fields, values) = DetailsNotHeld(request, match);
@@ -341,16 +209,6 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
 
         return new CreateNameResult(match.RecordNumber, LinkedToExisting: true, fields);
     }
-
-    /// <summary>
-    /// True when the entry and the matched record cannot be the same person as written: a
-    /// different surname, or a date of birth or sex both give and differ on. First names are
-    /// not compared, because nicknames and aliases differ legitimately (Lou and Luis).
-    /// </summary>
-    private static bool Contradicts(CreateNameCommand request, Name match) =>
-        MatchNormalizer.Name(request.LastOrBusinessName) != MatchNormalizer.Name(match.LastOrBusinessName)
-        || (request.DateOfBirth.HasValue && match.DateOfBirth.HasValue && request.DateOfBirth.Value.Date != match.DateOfBirth.Value.Date)
-        || (request.SexId.HasValue && match.SexId.HasValue && request.SexId != match.SexId);
 
     /// <summary>
     /// The fields the entry filled in that the matched record does not hold with the same value,
@@ -421,6 +279,46 @@ public static class NameDuplicateOverrideAudit
     public const string ActionType = "CreatedDespiteMatches";
     public const string Message =
         "Name created after the user confirmed it is not the same as the existing names it matched.";
+
+    /// <summary>A name it matched and was said not to be: what was asked of the user, and the evidence as codes.</summary>
+    internal sealed record Other(Guid NameId, long RecordNumber)
+    {
+        public NameCreateMatchAction Action { get; init; }
+        public IReadOnlyList<string> Evidence { get; init; } = [];
+    }
+
+    /// <summary>
+    /// Records that a name was created although the user was shown strong matches: which ones,
+    /// on what evidence (codes only, never the matched values) and the reason given.
+    /// </summary>
+    internal static AuditLogReadModel Row(
+        Guid nameId, long version, IReadOnlyList<Other> matches, string? reason, Guid jurisdictionId, Guid agencyId, Guid userId) =>
+        AuditLogReadModel.Create(
+            id: Guid.NewGuid(),
+            eventId: Guid.NewGuid(),
+            eventType: EventType,
+            severity: "Information",
+            occurredOnUtc: DateTime.UtcNow,
+            jurisdictionId: jurisdictionId,
+            aggregateId: nameId,
+            aggregateVersion: version,
+            recordType: "Name",
+            actionType: ActionType,
+            userId: userId == Guid.Empty ? null : userId,
+            message: Message,
+            payload: JsonSerializer.Serialize(new
+            {
+                NameId = nameId,
+                Matches = matches.Select(m => new
+                {
+                    m.NameId,
+                    m.RecordNumber,
+                    Action = m.Action.ToString(),
+                    m.Evidence
+                }).ToList(),
+                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+            }),
+            agencyId: agencyId);
 }
 
 /// <summary>Audit log values for an automatic link made on name entry.</summary>

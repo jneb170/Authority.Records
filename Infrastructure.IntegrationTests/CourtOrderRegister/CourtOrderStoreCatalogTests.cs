@@ -85,6 +85,7 @@ public sealed class CourtOrderStoreCatalogTests
         var notProse = new HashSet<string>(StringComparer.Ordinal)
         {
             "ArrestNameSnapshots.PrimaryLocationAddress", "ArrestNameSnapshots.SecondaryLocationAddress", // structured: deleted or replaced with the snapshot
+            "ArrestAffidavits.ChargeLineIds",    // the ids of the arrest's charge lines the affidavit alleges, nothing typed
             "CitationNameSnapshots.PrimaryLocationAddress", "CitationNameSnapshots.SecondaryLocationAddress",
             "NameInvolvements.Address",          // the report's copy of the person: deleted with the involvement
             "FieldContactPersons.Address",       // the contact's copy of the person: removed with the person
@@ -185,8 +186,19 @@ public sealed class CourtOrderStoreCatalogTests
         Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(
             s.Table == CourtOrderStoreRules.RestrictionMarks ? CourtOrderStoreEffect.Marked : CourtOrderStoreEffect.LeftAlone,
             CourtOrderStoreRules.For(s, CourtOrders.Restrict)));
+        // A seal marks the record as well (D18), and on the name records that stay in use it empties what a custodian decided (B7): the rows stay.
+        Assert.True(CourtOrderStoreRules.IsBuilt(CourtOrders.Seal, null));
+        Assert.Contains(CourtOrderStoreCatalog.All, s => s.Table == CourtOrderStoreRules.NamesOfSealedRecords);
+        Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(
+            s.Table == CourtOrderStoreRules.RestrictionMarks ? CourtOrderStoreEffect.Marked
+            : s.Table == CourtOrderStoreRules.NamesOfSealedRecords ? CourtOrderStoreEffect.Stays
+            : CourtOrderStoreEffect.LeftAlone,
+            CourtOrderStoreRules.For(s, CourtOrders.Seal)));
+        // A record the order exempts is left as it is (B15 e).
+        Assert.True(CourtOrderStoreRules.IsBuilt(CourtOrders.Exempt, null));
+        Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(CourtOrderStoreEffect.LeftAlone, CourtOrderStoreRules.For(s, CourtOrders.Exempt)));
         foreach (var disposition in CourtOrders.Dispositions.Except(
-                     [CourtOrders.Remove, CourtOrders.Obliterate, CourtOrders.ReIdentify, CourtOrders.Restrict, CourtOrders.Retain]))
+                     [CourtOrders.Remove, CourtOrders.Obliterate, CourtOrders.ReIdentify, CourtOrders.Restrict, CourtOrders.Retain, CourtOrders.Seal, CourtOrders.Exempt]))
         {
             Assert.False(CourtOrderStoreRules.IsBuilt(disposition, null));
             Assert.All(CourtOrderStoreCatalog.All, s => Assert.Null(CourtOrderStoreRules.For(s, disposition)));

@@ -124,13 +124,12 @@ public static class DependencyInjection
 
         // Expose DbContext through abstraction — transient so each MediatR handler gets
         // its own instance, preventing Blazor Server circuit-scope concurrency conflicts.
-        services.AddTransient<IApplicationDbContext>(sp =>
-            sp.GetRequiredService<AppDbContext>());
-
         // Short-lived contexts for scoped services that look something up on every call (the
         // agency time zone, record lock state). Created and disposed per lookup, so they don't
         // pile up in the circuit-long scope the way resolved transient contexts do.
-        services.Replace(ServiceDescriptor.Scoped<IApplicationDbContextFactory, OwnedAppDbContextFactory>());
+        // Both ask the scope's shared save first (roadmap 4.13, E20): while the request that starts a report has one
+        // open, the commands it sends and their checks share its context and transaction. Nowhere else is one open.
+        services.AddSharedSaveScope();
 
         // -------------------------------------------------------
         // Multi-Tenancy
@@ -383,6 +382,23 @@ public static class DependencyInjection
             ));
 
 
+        return services;
+    }
+
+    /// <summary>
+    /// Registers <see cref="IApplicationDbContext"/> (transient: a new <see cref="AppDbContext"/> for each handler) and
+    /// <see cref="IApplicationDbContextFactory"/> so that both hand out the scope's shared context while a shared save is
+    /// open in it (<see cref="ISharedSaveScope"/>, roadmap 4.13, E20), and the scope itself. Call it after
+    /// <see cref="AppDbContext"/> is registered; a test host that registers its own context calls it too, to get the
+    /// host's wiring.
+    /// </summary>
+    public static IServiceCollection AddSharedSaveScope(this IServiceCollection services)
+    {
+        services.AddScoped<SharedSaveScope>();
+        services.Replace(ServiceDescriptor.Scoped<ISharedSaveScope>(sp => sp.GetRequiredService<SharedSaveScope>()));
+        services.Replace(ServiceDescriptor.Transient<IApplicationDbContext>(sp =>
+            sp.GetRequiredService<SharedSaveScope>().Current ?? sp.GetRequiredService<AppDbContext>()));
+        services.Replace(ServiceDescriptor.Scoped<IApplicationDbContextFactory, SharedAwareAppDbContextFactory>());
         return services;
     }
 

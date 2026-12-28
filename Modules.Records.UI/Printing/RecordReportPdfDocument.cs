@@ -199,6 +199,23 @@ public sealed class RecordReportPdfDocument : IDocument
                 c.Text(note.Text).Italic().FontColor(Muted);
                 break;
 
+            case ReportSigning signing:
+                c.ShowEntire().Column(col =>
+                {
+                    col.Spacing(6);
+                    foreach (var part in signing.Parts)
+                    {
+                        if (part.Text is { } words)
+                            col.Item().Text(words);
+                        if (part.Line is { } under)
+                        {
+                            col.Item().Width(300).Height(28).BorderBottom(0.75f).BorderColor(Colors.Black);
+                            col.Item().Text(under).FontSize(SmallSize).FontColor(Muted);
+                        }
+                    }
+                });
+                break;
+
             case ReportSignatures signatures:
                 c.ShowEntire().Row(row =>
                 {

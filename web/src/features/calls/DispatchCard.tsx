@@ -19,6 +19,8 @@ const fieldLabels: Record<RecordSource['fields'][number], string> = {
   CallNumber: 'the call number',
   ReportedOn: 'when it was reported',
   Location: 'the place',
+  // A part a later release wrote and this one cannot name.
+  Unknown: 'another part of the report',
 };
 
 /** "the call number and the place" */

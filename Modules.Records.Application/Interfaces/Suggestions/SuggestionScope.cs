@@ -81,6 +81,7 @@ internal sealed record SuggestedFieldsOfReport(string CallNumber, DateTime? Repo
     /// <summary>What <paramref name="after"/> holds that this does not.</summary>
     public IReadOnlyList<InterfaceFieldChange> ChangesTo(SuggestedFieldsOfReport after) =>
         Enum.GetValues<InterfaceReportField>()
+            .Where(f => f != InterfaceReportField.Unknown)
             .Select(f => new InterfaceFieldChange(f, Text(f), after.Text(f)))
             .Where(c => c.Before != c.After)
             .ToList();

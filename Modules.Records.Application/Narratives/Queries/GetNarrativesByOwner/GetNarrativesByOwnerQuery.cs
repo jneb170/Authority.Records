@@ -19,4 +19,11 @@ public sealed record GetNarrativesByOwnerQuery(string OwnerType, Guid OwnerId)
     /// substitute pseudonyms themselves and must read the same whoever runs them. Set only from this assembly.
     /// </summary>
     internal bool AsRecorded { get; init; }
+
+    /// <summary>
+    /// An arrest's probable cause affidavits are narratives of it that no list of its narratives shows (post-MVP item 12, PR 2): they
+    /// stand in a section of their own. True gives the statements of the affidavits and nothing else, for that section and its print.
+    /// Set only from this assembly.
+    /// </summary>
+    internal bool Affidavits { get; init; }
 }

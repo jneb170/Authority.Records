@@ -380,7 +380,8 @@ internal static class CourtOrderCopies
         var reports = events.SelectMany(e => e.Incidents).Distinct().ToList();
         // A filing sends what was on every arrest and citation that was on the report then, on it still or not.
         var sentOf = await FilingsSentOfAsync(db, access, events.Select(e => e.RecordId).ToList(), cancellationToken);
-        var filings = await db.CaseFilings.AsNoTracking()
+        // One that went with its sealed arrest is told of to no reader the seal is closed to; what an order stores is read in system mode, and is all of them.
+        var filings = await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(access)
             .Where(f => f.AgencyId == access.AgencyId
                         && (ids.Contains(f.CaseId) || ids.Contains(f.IncidentId) || reports.Contains(f.IncidentId)
                             || (f.ArrestId != null && ids.Contains(f.ArrestId.Value)) || sentOf.Contains(f.Id)))

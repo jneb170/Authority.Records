@@ -20,6 +20,8 @@ export const emptyViews: Record<View, string> = {
 export const kindLabels: Record<SuggestionKind, string> = {
   NewReport: 'New report',
   ReportChange: 'Change to a report',
+  // A kind or status a later release stored: the queue leaves such a row out, so these are only for completeness.
+  Unknown: 'From a later version',
 };
 
 export const statusLabels: Record<SuggestionStatus, string> = {
@@ -29,9 +31,12 @@ export const statusLabels: Record<SuggestionStatus, string> = {
   Rejected: 'Rejected',
   Undone: 'Undone',
   Withdrawn: 'No answer needed',
+  Unknown: 'From a later version',
 };
 
 export const rejectionLabels: Record<Rejection, string> = {
+  // What a later release stored and this one cannot name.
+  AnotherReason: 'Another reason',
   NoReportNeeded: 'No report is needed',
   AlreadyReported: 'A report already covers it',
   DuplicateCall: 'It is a second call about the same event',
@@ -42,6 +47,7 @@ export const rejectionLabels: Record<Rejection, string> = {
 
 /** Why the last accept did not go through, for whoever looks at it next. */
 export const refusalLabels: Record<Refusal, string> = {
+  AnotherReason: 'something else got in the way',
   NotPermitted: 'their role may not change the report',
   Locked: 'someone else was editing the report',
   WaitingForReview: 'the report was waiting for a supervisor’s review',
@@ -53,8 +59,8 @@ export const refusalLabels: Record<Refusal, string> = {
 };
 
 /**
- * Why it was not answered by itself, in an agency that has drafts started from calls or on a connection that accepts by itself (D17):
- * short, for a row of the queue. The server sends `NotMade` for `OfficerCannotStart` and `UploaderCannotChange` too, so that it hints at
+ * Why it was not answered by itself, on a connection whose rule for that kind of incoming data is on (roadmap 1G.0 PR 22): short, for
+ * a row of the queue. The server sends `NotMade` for `OfficerCannotStart` and `UploaderCannotChange` too, so that it hints at
  * neither a colleague's access nor a report the reader may not see.
  */
 const noDraftLabels: Record<NoDraft, string> = {
@@ -72,6 +78,12 @@ const noDraftLabels: Record<NoDraft, string> = {
   ValueNotValid: 'Not changed: a value is not valid',
   DecidedBefore: 'Not changed: a person decided before',
   UploaderCannotChange: 'Not changed automatically',
+  ReportRestricted: 'Not changed: report is restricted',
+  CallAboutChild: 'Not changed: call may be about a child',
+  LargeChange: 'Not changed: a large change of a time',
+  NumberInUse: 'Not changed: the number is in use',
+  CorrectedOften: 'Not changed: corrected often',
+  CallMayRepeat: 'No draft started: may repeat a call',
 };
 
 const notMade =
@@ -96,6 +108,18 @@ const noDraftReasons: Record<NoDraft, string> = {
   DecidedBefore:
     'Someone rejected, undid or changed an earlier correction from dispatch to this report, so a person decides on this one too.',
   UploaderCannotChange: 'Something got in the way. Accept or reject it yourself.',
+  ReportRestricted:
+    'The report is restricted, so nothing from dispatch goes into it by itself. Someone who may see it decides.',
+  CallAboutChild:
+    'This call’s type, or that of another call its report is linked to, is about a child or is not answered in the connection’s codes any more, so a person decides what goes into the report.',
+  LargeChange:
+    'The corrected time is further from the report’s than this connection lets through by itself. That is more often a wrong date than a correction: check it before you accept.',
+  NumberInUse:
+    'Another call or report of about the same time has the corrected number. Check which is right before you accept.',
+  CorrectedOften:
+    'Dispatch’s corrections went into this report three times in a day already. A value that keeps changing is not settled: check it before you accept.',
+  CallMayRepeat:
+    'A draft was started for the same officer at the same address within half an hour of this call. It may be the same event: check before you start another.',
 };
 
 type Left = Pick<SuggestionItem, 'kind' | 'noDraft'>;

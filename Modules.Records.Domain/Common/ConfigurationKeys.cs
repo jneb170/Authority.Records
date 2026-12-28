@@ -908,6 +908,23 @@ public static class ConfigurationKeys
     /// </summary>
     public const string SupplementWriting = "SupplementWriting";
 
+    /// <summary>
+    /// How the agency's probable cause affidavits end (post-MVP item 12, PR 2): one of <see cref="AffidavitForms"/>. "Oath" (default):
+    /// sworn to and subscribed before somebody who may give an oath. "Declaration": the affiant's own declaration under penalty of
+    /// perjury, where the state's law has one (<see cref="AffidavitRules.HasDeclarationForm"/>) and the agency's magistrates take it.
+    /// Offered only in such a state.
+    /// </summary>
+    public const string AffidavitForm = "AffidavitForm";
+
+    /// <summary>
+    /// The agency's own words on its probable cause affidavits (post-MVP item 12, PR 2), printed after the statement and above the
+    /// affiant's signature, so the affiant swears to them with the rest. Unset prints none. It adds to the wording and takes nothing
+    /// out of it: the title, the heading and the closing words are the state profile's (<see cref="AffidavitRules.Wording"/>).
+    /// </summary>
+    public const string AffidavitAddedLine = "AffidavitAddedLine";
+
+    public const int MaxAffidavitAddedLineLength = 500;
+
     // ---- Prints and exports (1.7) ----
 
     /// <summary>
@@ -1523,12 +1540,18 @@ public static class ConfigurationKeys
     public const int MaxInterfaceQueueFlagMinutes = 1440;
 
     /// <summary>
-    /// Whether the engine starts a draft report from a call dispatch marks "report needed" (D17): <c>On</c> or <c>Off</c> (default).
-    /// On: the draft is the call's first officer's to finish, and a call it cannot draft waits in the review queue as before. Off: every
-    /// such call waits there for a person.
+    /// RETIRED with roadmap 1G.0 PR 22 (automatic acceptance, A25): it is no setting any more, and nothing reads it. Whether a connection's
+    /// calls start draft reports is that connection's rule for the kind "draft reports from calls", on its page. The key stays for the
+    /// migration that moved each agency's choice onto its connections and set the stored rows to <c>Off</c> (the release before reads
+    /// them), for the configuration import, which leaves it out of a file that still names it, and for PR 26b, which deletes the rows.
     /// </summary>
     public const string InterfaceCallDrafts = "InterfaceCallDrafts";
-    public const string DefaultInterfaceCallDrafts = "Off";
+
+    /// <summary>The settings that were retired, by key: a configuration file that names one imports without it (<c>ConfigurationImportPlan</c>).</summary>
+    public static readonly IReadOnlyDictionary<string, string> RetiredSettings = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [InterfaceCallDrafts] = "This setting is retired. Whether a connection's calls start draft reports is set on that connection's page, under Incoming data.",
+    };
 
     /// <summary>
     /// How old a call may be, in days since dispatch received it, for its draft to be made (D17): 1 to 30, default 7. An older one waits
@@ -1538,6 +1561,16 @@ public static class ConfigurationKeys
     public const int DefaultInterfaceCallDraftDays = 7;
     public const int MinInterfaceCallDraftDays = 1;
     public const int MaxInterfaceCallDraftDays = 30;
+
+    /// <summary>
+    /// How many minutes the engine goes on looking, once a minute, for a report that somebody is editing before it leaves dispatch's
+    /// correction of it to a person (roadmap 1G.0 PR 22, automatic acceptance): 0 to 120, default 15. 0: it is left at the first look.
+    /// A longer wait makes the engine patient, not bolder: it never takes or breaks a lock.
+    /// </summary>
+    public const string InterfaceAcceptLockWaitMinutes = "InterfaceAcceptLockWaitMinutes";
+    public const int DefaultInterfaceAcceptLockWaitMinutes = 15;
+    public const int MinInterfaceAcceptLockWaitMinutes = 0;
+    public const int MaxInterfaceAcceptLockWaitMinutes = 120;
 
     /// <summary>
     /// Whether a second person must put a change live (D35): <c>On</c> or <c>Off</c> (default). On: the person who last

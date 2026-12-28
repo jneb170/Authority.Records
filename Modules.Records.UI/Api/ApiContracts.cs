@@ -1589,6 +1589,38 @@ public sealed record FamilyViolenceVictimRequest(
         new(InvolvementId, NoticeGivenAt?.ToTime(), NoticeNotGiven, BreathingImpeded, Injury, InjuriesPhotographed, Lethality);
 }
 
+/// <summary>Starts an affidavit on an arrest (post-MVP item 12, PR 2).</summary>
+/// <param name="ReplacesAffidavitId">The sworn affidavit of this arrest that the new one corrects; left out for a first one.</param>
+public sealed record StartAffidavitRequest(Guid? ReplacesAffidavitId = null);
+
+/// <summary>The writer's choices on an affidavit that is not sworn: all of them, each time.</summary>
+/// <param name="ChargeLineIds">The arrest's charge lines it alleges, of the read's <c>chargeLines</c>.</param>
+/// <param name="AffiantIsWriter">True makes the caller the affiant in place of the arresting officer.</param>
+/// <param name="Form"><c>Oath</c> or <c>Declaration</c> for this document alone, where the read's <c>writerChoosesForm</c> is true; null to follow the agency.</param>
+public sealed record AffidavitChoicesRequest(IReadOnlyList<Guid>? ChargeLineIds = null, bool AffiantIsWriter = false, string? Form = null);
+
+/// <param name="Recipient">Who the copy is for, as on any print.</param>
+public sealed record PrintAffidavitRequest(string? Recipient = null);
+
+/// <summary>What the signed paper says of its signing; the same body marks an affidavit as sworn and corrects that marking.</summary>
+/// <param name="FileId">The print that was signed, of the affidavit's <c>prints</c>. Not sent with a correction.</param>
+/// <param name="SwornAt">When it was sworn to, or the declaration signed: the clock in the arrest's zone.</param>
+/// <param name="OathGiverUserId">Who gave the oath, where it was one of the agency's people: their name is then read, not typed.</param>
+/// <param name="OathGiverName">Who gave the oath, up to 256 characters. Not for a declaration.</param>
+/// <param name="OathGiverTitle">Their title, of the read's <c>oathGiverTitles</c> or typed, up to 100 characters.</param>
+/// <param name="DeclarationCounty">The county a declaration was signed in. Not for an oath.</param>
+/// <param name="Reason">Why the marking is corrected, up to 500 characters. Sent with a correction only.</param>
+/// <param name="EntryTimeZoneId">The IANA zone the time was typed in: the read's <c>timeZoneId</c>, which is used when left out.</param>
+public sealed record AffidavitSwornRequest(
+    Guid? FileId = null,
+    CustodyTimeRequest? SwornAt = null,
+    Guid? OathGiverUserId = null,
+    string? OathGiverName = null,
+    string? OathGiverTitle = null,
+    string? DeclarationCounty = null,
+    string? Reason = null,
+    string? EntryTimeZoneId = null);
+
 /// <summary>A time on the clock of the zone the save names, with no offset.</summary>
 /// <param name="Choice">Which of the two, for a time that happens twice when daylight saving time ends.</param>
 public sealed record CustodyTimeRequest(

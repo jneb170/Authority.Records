@@ -64,6 +64,12 @@ public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRo
 /// </param>
 public sealed record LooseningWait(string WaitingKey, Func<string, string, AgencySettings, string> KeptMeanwhile);
 
+/// <summary>Fixed words printed around a setting's value (<see cref="SettingDefinition.FixedWordsFor"/>).</summary>
+/// <param name="Where">Where they stand on the paper.</param>
+/// <param name="Text">The words.</param>
+/// <param name="Law">The law they follow; null where none is on file.</param>
+public sealed record SettingWords(string Where, string Text, string? Law);
+
 /// <summary>
 /// One agency setting, declared once in <see cref="SettingsCatalog"/> (roadmap 1.26): its key, where it is
 /// shown, what it accepts, its recommended default and what the application uses for a stored value.
@@ -166,6 +172,12 @@ public sealed record SettingDefinition
 
     /// <summary>The law or CJIS Security Policy section that bounds the value in the state, shown beside the input; null if none.</summary>
     public Func<StateProfile, string?>? LegalBasisFor { get; init; }
+
+    /// <summary>
+    /// The fixed words the application prints around this setting's value in the state, shown with it for the agency's attorney to read;
+    /// null for a setting that has none. They are no part of the value and nothing changes them.
+    /// </summary>
+    public Func<StateProfile, IReadOnlyList<SettingWords>>? FixedWordsFor { get; init; }
 
     /// <summary>The permission needed to change it.</summary>
     public string Permission { get; init; } = Permissions.AdminConfig;

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common.Scopes;
@@ -28,6 +30,8 @@ namespace Modules.Records.Application.Common.Scopes;
 /// </remarks>
 internal static class RecordScopeCheck
 {
+    private const string InvolvementNotFound = "Involvement not found.";
+    private const string NarrativeNotFound = "Narrative record not found.";
     private const string AttachmentNotFound = Modules.Records.Application.Attachments.AttachmentReads.NotFound;
 
     /// <summary>
@@ -140,11 +144,11 @@ internal static class RecordScopeCheck
                 if (owners.Count == 0)
                 {
                     // A narrative on no record the user can see is out of their reach, as its handler would answer it.
-                    throw new InvalidOperationException("Narrative record not found.");
+                    throw new InvalidOperationException(NarrativeNotFound);
                 }
                 var records = new List<ScopedRecord>();
                 foreach (var owner in owners)
-                    records.AddRange(await OwnerAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken));
+                    records.AddRange(await PartOfAsync(owner.OwnerType, owner.OwnerId, NarrativeNotFound));
                 return records;
             }
             case RecordTargetKind.Involvement:
@@ -153,42 +157,49 @@ internal static class RecordScopeCheck
                             ?? await db.LocationInvolvements.Where(i => i.Id == id).Select(i => new { i.OwnerType, i.OwnerId }).FirstOrDefaultAsync(cancellationToken)
                             ?? await db.PropertyInvolvements.Where(i => i.Id == id).Select(i => new { i.OwnerType, i.OwnerId }).FirstOrDefaultAsync(cancellationToken)
                             ?? await db.VehicleInvolvements.Where(i => i.Id == id).Select(i => new { i.OwnerType, i.OwnerId }).FirstOrDefaultAsync(cancellationToken)
-                            ?? throw new InvalidOperationException("Involvement not found.");
-                return await OwnerAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
+                            ?? throw new InvalidOperationException(InvolvementNotFound);
+                return await PartOfAsync(owner.OwnerType, owner.OwnerId, InvolvementNotFound);
             }
             case RecordTargetKind.CaseTask:
                 return [await PartOfCase(db.CaseTasks.Where(t => t.Id == id).Select(t => (Guid?)t.CaseId).FirstOrDefaultAsync(cancellationToken), "Task")];
             case RecordTargetKind.CaseActivity:
                 return [await PartOfCase(db.CaseActivities.Where(a => a.Id == id).Select(a => (Guid?)a.CaseId).FirstOrDefaultAsync(cancellationToken), "Activity")];
             case RecordTargetKind.CaseFiling:
-                return [await PartOfCase(db.CaseFilings.Where(f => f.Id == id).Select(f => (Guid?)f.CaseId).FirstOrDefaultAsync(cancellationToken), "Filing")];
+                // One whose arrest a court sealed is not there, as its handler answers (roadmap 1.20; CaseFilingSeals).
+                return [await PartOfCase(db.CaseFilings.WhereArrestOpenTo(access).Where(f => f.Id == id).Select(f => (Guid?)f.CaseId).FirstOrDefaultAsync(cancellationToken), "Filing")];
             case RecordTargetKind.Pseudonym:
             {
                 var owner = await db.VictimPseudonyms.Where(p => p.Id == id).Select(p => new { p.OwnerType, p.OwnerId }).FirstOrDefaultAsync(cancellationToken)
-                            ?? throw new InvalidOperationException("Pseudonym not found.");
-                return await OwnerAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
+                            ?? throw new InvalidOperationException(PseudonymRules.NotFound);
+                return await PartOfAsync(owner.OwnerType, owner.OwnerId, PseudonymRules.NotFound);
             }
             case RecordTargetKind.Unit:
                 return [new ScopedRecord(ScopedKind.Unit, id)];
             case RecordTargetKind.Attachment:
             {
                 // The record the file is on (roadmap 1.8, D33): a removed one too, since restoring it names it. Another agency's
-                // attachment is not found (the agency filter), and so is one on a record the user may not see, in the words its
-                // handler would use, so the answer does not tell the two apart from an id that does not exist.
+                // attachment is not found (the agency filter), and so is one on a record the user may not see (PartOfAsync).
                 var owner = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
                                 .Where(a => a.Id == id).Select(a => new { a.OwnerType, a.OwnerId }).FirstOrDefaultAsync(cancellationToken)
                             ?? throw new InvalidOperationException(AttachmentNotFound);
-                try
-                {
-                    return await OwnerAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
-                }
-                catch (InvalidOperationException)
-                {
-                    throw new InvalidOperationException(AttachmentNotFound);
-                }
+                return await PartOfAsync(owner.OwnerType, owner.OwnerId, AttachmentNotFound);
             }
             default:
                 throw new ArgumentOutOfRangeException(nameof(target), target.Kind, "Not a record target.");
+        }
+
+        // An entry, a narrative, a pseudonym or a file on a record out of the user's sight, a sealed one above all (roadmap 1.20): in the words its handler
+        // would use, which are those of an id that nothing has.
+        async Task<IReadOnlyList<ScopedRecord>> PartOfAsync(string? ownerType, Guid ownerId, string notFound)
+        {
+            try
+            {
+                return await OwnerAsync(db, ownerType, ownerId, cancellationToken);
+            }
+            catch (InvalidOperationException)
+            {
+                throw new InvalidOperationException(notFound);
+            }
         }
 
         async Task<ScopedRecord> PartOfCase(Task<Guid?> caseId, string what)

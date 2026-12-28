@@ -80,6 +80,19 @@ internal sealed record CourtOrderCustody(int Custodians, bool HoldsSealedRecord)
     }
 
     /// <summary>
+    /// Refuses what a custodian of records alone does under an order that seals, whatever the agency holds: carrying it out, and deciding what the names on
+    /// its records keep (D18, B7). Asked before what is on the order is looked at.
+    /// </summary>
+    public void RequireCustodian(RecordAccess access)
+    {
+        if (!access.SealedRecordsHidden)
+            return;
+        throw HasCustodian
+            ? new DomainException(CourtOrders.CustodianCode, "A custodian of records does this for an order that seals.")
+            : new DomainException(CourtOrders.NoCustodianCode, NobodyMessage);
+    }
+
+    /// <summary>
     /// Whether <paramref name="order"/> cannot go on until the agency has a custodian of records, from the day it was received: its scope, or its close,
     /// cannot be confirmed (B2), or it seals, which cannot be carried out (D18). A petition that no order followed yet waits for nobody.
     /// </summary>

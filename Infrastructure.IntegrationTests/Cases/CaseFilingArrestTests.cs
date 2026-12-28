@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 using Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
@@ -16,9 +17,11 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -97,6 +100,38 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Equal(["Sent with disclosure 1", "Sent with disclosure 1", "New"], second.Attachments!.Select(a => a.Status));
         Assert.DoesNotContain("except", second.Statement!.Text);
         Assert.Contains(OnEveryCover, second.Notices);
+    }
+
+    /// <summary>
+    /// The prosecutor gets an affidavit's statement as every narrative of the arrest, and is told whether anybody swore to it: also of one sworn to
+    /// since it was sent, whose text is the same.
+    /// </summary>
+    [Fact]
+    public async Task An_affidavit_in_the_packet_says_whether_it_was_sworn()
+    {
+        var s = await CaseAsync();
+        await Send(new StartArrestAffidavitCommand(s.ArrestId, null));
+        var filingId = await DraftAsync(s);
+        Assert.Equal(("Not sworn", "Probable cause affidavit 1"), await SentAsync(null));
+        await FileAsync(filingId);
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+        await using (var db = CreateDb())
+        {
+            await db.ArrestAffidavits.ExecuteUpdateAsync(a => a.SetProperty(x => x.SignedHow, AffidavitSignings.Paper)
+                .SetProperty(x => x.SwornAtUtc, DateTime.UtcNow).SetProperty(x => x.SwornForm, AffidavitForms.Oath));
+        }
+
+        Assert.Contains("Probable cause affidavit 1", Assert.Single((await FilingAsync(s, filingId)).Undisclosed).Label);
+        await DiscloseAsync(filingId);
+        Assert.Equal(("Sworn", "Probable cause affidavit 1"), await SentAsync(2));
+        Assert.Empty((await FilingAsync(s, filingId)).Undisclosed);
+
+        async Task<(string?, string)> SentAsync(int? disclosure)
+        {
+            var packet = await PacketAsync(filingId, disclosure);
+            var narrative = Assert.Single(packet.Narratives, n => n.Record is not null);
+            return (narrative.Kind, narrative.Title);
+        }
     }
 
     /// <summary>
@@ -580,8 +615,8 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
             await HoldForCourtOrderAsync(RestrictableRecordTypes.Arrest, second);
 
         ActWith(NoCustodian);
-        // Whoever may not open it is refused the filing that names it, as before.
-        Assert.Equal(CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(() => FileAsync(naming))).Message);
+        // Whoever may not open it is refused the filing that names it, as before; one that names a sealed arrest went with it (3.3 B15 g).
+        Assert.Equal(isSealed ? "Filing not found." : CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(() => FileAsync(naming))).Message);
         await SaysNothingAsync();
         ActWith(Holder);
         await SaysNothingAsync(); // nor is a custodian told beside it
@@ -791,6 +826,29 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         Assert.Equal(["Original report", "Probable cause"], (await PacketAsync(filingId)).Narratives.Select(n => n.Title));
     }
 
+    /// <summary>
+    /// A packet carries the report's narratives and people to the prosecutor. Of a report a court sealed none is made, for the custodian of
+    /// records neither: not a new one, not the one that went, not its files (3.3 B9).
+    /// </summary>
+    [Fact]
+    public async Task No_packet_is_made_of_a_case_whose_report_a_court_sealed()
+    {
+        var s = await CaseAsync();
+        var filingId = await DraftAsync(s);
+        await FileAsync(filingId);
+        Assert.NotNull(await PacketAsync(filingId));
+        await SealAsync(RestrictableRecordTypes.Incident, s.IncidentId);
+
+        ActWith(Holder);
+        foreach (var packet in new Func<Task>[]
+                 {
+                     () => PacketAsync(filingId),
+                     () => PacketAsync(filingId, null),
+                     () => Send(new ExportFilingPacketBundleCommand(filingId, 1)),
+                 })
+            Assert.Equal(SealedMarking.OutwardCode, (await Assert.ThrowsAsync<DomainException>(packet)).Code);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -809,7 +867,8 @@ public sealed class CaseFilingArrestTests : FilingPacketHarness
         var packet = await PacketAsync(filingId);
         Assert.Contains(Number, isNamedByTheFiling ? packet.Arrest!.ArrestNumber : packet.Statement!.Text);
         ActWith(NoCustodian);
-        Assert.Equal("The packet for that disclosure is no longer held.",
+        // A filing that names the sealed arrest went with it (3.3 B15 g); of another the packet is not held, as before.
+        Assert.Equal(isNamedByTheFiling ? "Filing not found." : "The packet for that disclosure is no longer held.",
             (await Assert.ThrowsAsync<InvalidOperationException>(() => PacketAsync(filingId))).Message);
     }
 

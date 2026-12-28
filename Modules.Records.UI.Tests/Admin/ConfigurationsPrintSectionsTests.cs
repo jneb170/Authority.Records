@@ -39,7 +39,8 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
             CanChange: true, d.Default(StateProfile.Texas), d.UnsetMeans, stored, effective,
             stored is null ? SettingStatus.Default : SettingStatus.Changed, null, null,
             stored is null ? SettingSource.Default : SettingSource.Agency, AtStateMinimum: false, ChangedBy: null,
-            InheritedValue: d.Default(StateProfile.Texas), InheritedSource: SettingSource.Default, RegionLock.None, StoredValueLockedOut: false);
+            InheritedValue: d.Default(StateProfile.Texas), InheritedSource: SettingSource.Default, RegionLock.None, StoredValueLockedOut: false,
+            FixedWords: d.FixedWordsFor?.Invoke(StateProfile.Texas));
     }
 
     private IRenderedComponent<Modules.Records.UI.Pages.Admin.Configurations> Render(params AgencySettingDto[] settings)
@@ -50,6 +51,21 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
 
     private static AngleSharp.Dom.IElement RowOf(IRenderedComponent<Modules.Records.UI.Pages.Admin.Configurations> page, string key) =>
         page.FindAll("tbody tr").Single(r => r.TextContent.Contains(key, StringComparison.Ordinal));
+
+    [Fact]
+    public void Shows_the_wording_that_an_agencys_line_is_printed_with_and_none_for_a_setting_without_one()
+    {
+        var page = Render(Setting(ConfigurationKeys.AffidavitAddedLine, null, null), Setting(ConfigurationKeys.PrintMarking, null, "x"));
+
+        var row = RowOf(page, ConfigurationKeys.AffidavitAddedLine);
+        Assert.Contains("Nothing is added", row.TextContent);
+        var words = row.QuerySelector("details")!;
+        Assert.False(words.HasAttribute("open"));
+        Assert.Equal("Read the wording it is printed with", words.QuerySelector("summary")!.TextContent);
+        Assert.Equal(StateProfile.Texas.Affidavit.Wording.Select(w => w.Text), words.QuerySelectorAll("dd").Select(d => d.TextContent));
+        Assert.Contains(words.QuerySelectorAll("dt"), d => d.TextContent == $"Below an affidavit that is sworn ({StateProfile.Texas.Affidavit.OathLaw})");
+        Assert.Null(RowOf(page, ConfigurationKeys.PrintMarking).QuerySelector("details"));
+    }
 
     [Fact]
     public void Shows_the_sections_that_print_not_the_ones_stored_as_left_out()

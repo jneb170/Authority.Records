@@ -56,8 +56,8 @@ public sealed class UpdateVehicleInvolvementHandler : IRequestHandler<UpdateVehi
     {
         VehicleReportRules.EnsureCanReadVehicles(_currentUser);
         // Through the agency filter: another agency's involvement is not found.
-        var involvement = await _dbContext.VehicleInvolvements
-            .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
+        var involvement = await InvolvementRules.OpenAsync(_dbContext, await _dbContext.VehicleInvolvements
+                .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken), cancellationToken)
             ?? throw new InvalidOperationException("The vehicle is not on this report.");
 
         // A vehicle that leads back to a victim whose name this caller may not see (the owner's ruling of 23 December 2026) came to
