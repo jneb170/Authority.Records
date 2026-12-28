@@ -73,8 +73,7 @@ describe('the incident routes', () => {
       const queryClient = clientWithMySettings();
       if (recordsReviewOn !== undefined) queryClient.setQueryData(['agency', 'settings'], { recordsReviewOn });
       // With no settings in the cache the read is made, and fails here as it would for a session the server refuses.
-      else
-        queryClient.setQueryDefaults(['agency', 'settings'], { queryFn: () => Promise.reject(new Error('refused')) });
+      else queryClient.setQueryDefaults(['agency', 'settings'], { queryFn: () => Promise.reject(new Error('refused')) });
       try {
         await (
           route.options.beforeLoad as unknown as (a: {

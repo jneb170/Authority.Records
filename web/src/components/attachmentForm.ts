@@ -59,9 +59,7 @@ const controlCharactersMultiline =
 
 /** Whether the time typed falls in a repeated hour the agency asks about. */
 export function needsOccurrence(local: string, zone: string, modes: TimeModes): boolean {
-  return (
-    Boolean(local) && resolveLocal(local, zone)?.kind === 'ambiguous' && (modes.ambiguousLocalTime ?? 'Ask') === 'Ask'
-  );
+  return Boolean(local) && resolveLocal(local, zone)?.kind === 'ambiguous' && (modes.ambiguousLocalTime ?? 'Ask') === 'Ask';
 }
 
 /** The instant the time typed means; undefined when there is none or it cannot be read. */

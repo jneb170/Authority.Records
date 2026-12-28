@@ -19,14 +19,7 @@ export interface NarrativeTemplateItemProps {
   children?: ReactNode;
 }
 
-export function NarrativeTemplateItem({
-  template,
-  state,
-  whose,
-  headingLevel,
-  notes,
-  children,
-}: NarrativeTemplateItemProps) {
+export function NarrativeTemplateItem({ template, state, whose, headingLevel, notes, children }: NarrativeTemplateItemProps) {
   const Heading = `h${headingLevel}` as const;
   const { start, isCut } = preview(template.text);
   const kind = useNarrativeKindName(template.kind);
