@@ -1519,9 +1519,31 @@ public sealed class ReleaseCourtOrderHoldHandler(IApplicationDbContext db, ITena
 }
 
 public sealed class ProposeCourtOrderCloseHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, ICourtOrderExecutor executor)
     : IRequestHandler<ProposeCourtOrderCloseCommand>
 {
+    /// <summary>
+    /// A withdrawal ends an order with nothing done to its records. The register cannot say alone that nothing was: after a restored backup it can have
+    /// the order from before its scope was confirmed, while the journal says that it was carried out (D29). Such an order is carried out again, by the
+    /// system or by hand, and never withdrawn (roadmap 1.20 PR 4d-2). Where the journal cannot be read, nobody can tell, and the close waits.
+    /// </summary>
+    internal static async Task RequireNeverCarriedOutAsync(ICourtOrderExecutor executor, CourtOrder order, string? outcome, CancellationToken cancellationToken)
+    {
+        // An order that the register itself says was carried out, or left to the system, is refused by its own rule, in that rule's words.
+        if (outcome != CourtOrders.Withdrawn || !order.IsBeforeCarryOut)
+            return;
+        switch (await executor.WasCarriedOutAsync(order.Id, cancellationToken))
+        {
+            case true:
+                throw new DomainException("court-order.status",
+                    "This order cannot be withdrawn: the journal of carried-out orders says that it was carried out. Its records are back, as after a "
+                    + "restored backup. Confirm its scope and carry it out again.");
+            case null:
+                throw new DomainException("court-order.status",
+                    "Whether this order was carried out cannot be told now, because the journal of carried-out orders cannot be read. It can be withdrawn once it can.");
+        }
+    }
+
     public async Task Handle(ProposeCourtOrderCloseCommand request, CancellationToken cancellationToken)
     {
         var agencyId = CourtOrderRules.RequireAgency(tenant);
@@ -1536,6 +1558,7 @@ public sealed class ProposeCourtOrderCloseHandler(
         var undecided = request.Outcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify && order.Status == CourtOrders.Received
             ? await CourtOrderRules.UndecidedCandidatesAsync(db, tenant, zones, agencyId, order, cancellationToken)
             : 0;
+        await RequireNeverCarriedOutAsync(executor, order, request.Outcome, cancellationToken);
         order.ProposeClose(request.Outcome, request.Note, tenant.GetUserId(), DateTime.UtcNow, undecided);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -1555,7 +1578,8 @@ public sealed class CancelCourtOrderCloseHandler(IApplicationDbContext db, ITena
 }
 
 public sealed class ConfirmCourtOrderCloseHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, IRecordsCustodians custodians)
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, IRecordsCustodians custodians,
+    ICourtOrderExecutor executor)
     : IRequestHandler<ConfirmCourtOrderCloseCommand>
 {
     public async Task Handle(ConfirmCourtOrderCloseCommand request, CancellationToken cancellationToken)
@@ -1568,6 +1592,9 @@ public sealed class ConfirmCourtOrderCloseHandler(
         // rests on no search.
         if (order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify)
             (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).RequireMayConfirm(db.Access);
+        // Asked again: the backup can have been restored between the proposal and this, or have brought the proposal back. Before the records are
+        // asked for: the check hides them from everybody, and "you cannot open them" would send the confirmer nowhere.
+        await ProposeCourtOrderCloseHandler.RequireNeverCarriedOutAsync(executor, order, order.ProposedOutcome, cancellationToken);
         // A withdrawal can end an order with records in its scope, with nothing done to them, and "no records" rests on the
         // candidates set aside: as for the scope, the second person must be able to open what they let go.
         await CourtOrderRules.RequireAllReadableAsync(db, currentUser, db.Access, order, "confirm its close", cancellationToken);

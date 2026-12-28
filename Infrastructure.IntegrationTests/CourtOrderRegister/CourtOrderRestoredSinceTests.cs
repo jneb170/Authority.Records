@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -145,5 +147,44 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         Assert.Single(await db.Names.IgnoreQueryFilters().Where(n => n.Id == name).ToListAsync());
         Assert.Single(await db.RecordOutputs.IgnoreQueryFilters().Where(o => o.Id == theirs).ToListAsync());
         Assert.Empty(await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog));
+    }
+
+    /// <summary>
+    /// The backup has the order from before its scope was confirmed, so the register reads as if nobody carried it out, and the journal says that it
+    /// was: it is not withdrawn, by a new proposal or by confirming one that the backup brought back.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_order_the_journal_says_was_carried_out_is_not_withdrawn(bool proposedInTheBackup)
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.NameRecord, name, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        if (proposedInTheBackup)
+            await Send(new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.Withdrawn, "Reversed on appeal."));
+        BackUp();
+        if (proposedInTheBackup)
+            await Send(new CancelCourtOrderCloseCommand(orderId, null));
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await DrainRefusalChecksAsync();
+        await CheckAsync();
+        var before = await GetAsync(orderId);
+        Assert.NotEqual(CourtOrders.CarriedOut, before.Status);
+
+        var clerk = Acting;
+        if (proposedInTheBackup)
+            ActAs(Supervisor, clerk.AgencyId);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => proposedInTheBackup
+            ? Send(new ConfirmCourtOrderCloseCommand(orderId, CourtOrders.Withdrawn, Guid.Parse(before.Version)))
+            : Send(new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.Withdrawn, "Reversed on appeal.")));
+        ActAs(clerk.UserId, clerk.AgencyId);
+
+        Assert.Equal("court-order.status", refused.Code);
+        Assert.Contains("the journal of carried-out orders says that it was carried out", refused.Message, StringComparison.Ordinal);
+        var after = await GetAsync(orderId);
+        Assert.Equal((before.Status, before.Version), (after.Status, after.Version));
     }
 }
