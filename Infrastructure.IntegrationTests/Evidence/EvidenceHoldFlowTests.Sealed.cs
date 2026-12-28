@@ -15,6 +15,7 @@ using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -537,6 +538,14 @@ public sealed partial class EvidenceHoldFlowTests
         var told = Assert.Single((await Send(new GetEvidenceHoldsQuery(coat.Item)))!.Holds);
         Assert.Equal((EvidenceHoldReason.LegalHold, (Guid?)null), (told.Reason, told.OwnerId));
         Assert.Contains(coat.Item, await ListedAsync(new(OnHold: true)));
+
+        // The report itself is open to them, and what it says of a prosecution, or of the day given for its end, tells of no filing they do not find.
+        Assert.False((await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Incident, coat.Incident)))!.ProsecutionPending);
+        foreach (var day in new[] { new DateOnly(2020, 1, 1), DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-3)) })
+            Assert.Equal("evidence.hold.nothing-to-release",
+                (await Assert.ThrowsAsync<DomainException>(() => ConcludeAsync(InvolvementOwnerTypes.Incident, coat.Incident, day))).Code);
+        AsCommander();
+        Assert.True((await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Incident, coat.Incident)))!.ProsecutionPending);
     }
 
     /// <summary>Its changes are rows of the audit log of their own: of the item, of what holds it, of a request to dispose of it.</summary>

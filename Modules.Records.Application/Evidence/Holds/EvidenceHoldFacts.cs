@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Evidence.Items;
@@ -410,13 +411,14 @@ internal static class EvidenceHoldFacts
 
     /// <summary>
     /// What a report gives of the holds a person releases: whether it is voided with its evidence still held, and whether a prosecution
-    /// it leads to is still pending. Whether it lists any evidence is not asked.
+    /// it leads to is still pending. Whether it lists any evidence is not asked. An incident's prosecution is told by the filings the caller
+    /// may know of: one whose arrest's seal is closed to them went with it (roadmap 1.20; 3.3 B15 g).
     /// </summary>
     internal static async Task<(bool VoidedHeld, bool ProsecutionPending)> OnReportAsync(
         IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken) => ownerType switch
     {
         InvolvementOwnerTypes.Incident => (await VoidedIncidents(db).AnyAsync(x => x.Id == ownerId, cancellationToken),
-            await PendingFilings(db).AnyAsync(f => f.IncidentId == ownerId, cancellationToken)),
+            await PendingFilings(db).WhereArrestOpenTo(db.Access).AnyAsync(f => f.IncidentId == ownerId, cancellationToken)),
         InvolvementOwnerTypes.Arrest => (await VoidedArrests(db).AnyAsync(x => x.Id == ownerId, cancellationToken),
             await PendingArrests(db).AnyAsync(x => x.Id == ownerId, cancellationToken)),
         InvolvementOwnerTypes.Citation => (await VoidedCitations(db).AnyAsync(x => x.Id == ownerId, cancellationToken),
@@ -456,7 +458,10 @@ internal static class EvidenceHoldFacts
             .Select(h => (items[h.PropertyItemId], h.SourceType, h.SourceId)).ToList();
     }
 
-    /// <summary>When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude.</summary>
+    /// <summary>
+    /// When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude. By the filings the caller may know of,
+    /// as <see cref="OnReportAsync"/> is, since what this answers refuses a day they give.
+    /// </summary>
     internal static Task<DateTime?> FirstSentAtUtcAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
-        SentFilings(db).Where(f => f.IncidentId == incidentId).MinAsync(f => (DateTime?)(f.FiledAtUtc ?? f.DraftedAtUtc), cancellationToken);
+        SentFilings(db).WhereArrestOpenTo(db.Access).Where(f => f.IncidentId == incidentId).MinAsync(f => (DateTime?)(f.FiledAtUtc ?? f.DraftedAtUtc), cancellationToken);
 }

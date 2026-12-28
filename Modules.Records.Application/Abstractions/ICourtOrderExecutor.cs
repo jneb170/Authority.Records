@@ -66,7 +66,7 @@ public interface ICourtOrderMarking : IAsyncDisposable
 public sealed record CourtOrderMarkingResult(
     IReadOnlyList<CourtOrderStoreCount> Counts, IReadOnlyDictionary<Guid, CourtOrderLineRemoval> Lines);
 
-/// <param name="Names">Every name on a record the order seals, as <see cref="ICourtOrderMarking.HoldNamesAsync"/> held them.</param>
+/// <param name="Names">Every name on a record the order seals, or that one described, as <see cref="ICourtOrderMarking.HoldNamesAsync"/> held them.</param>
 /// <param name="Clear">The fields a custodian decided to empty, by the line that says so.</param>
 /// <param name="Custodians">The agency's custodians of records: a lock of theirs on a sealed record stands.</param>
 public sealed record CourtOrderSealWork(

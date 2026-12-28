@@ -208,31 +208,28 @@ public sealed partial class CourtOrderRestoreCheck
     }
 
     /// <summary>
-    /// Of entries about marks that cannot be relied on, those whose record says for itself what became of it: it is gone, or under the mark, or the register
-    /// says that their order was lifted. Whether a record was only restored without its mark cannot be told of the others. An entry of a lift
-    /// names no record, so it hides none.
+    /// Of entries about marks that cannot be relied on, and of those about a seal, those whose record says for itself what became of it: it is under the mark, or
+    /// sealed, or the register says that their order was lifted. Whether a record was only restored without its mark cannot be told of the others; one
+    /// that is gone is found to be so when it is to be hidden. An entry of a lift names no record, so it hides none.
     /// </summary>
     private async Task<HashSet<Guid>> AccountedForAsync(IReadOnlyCollection<CourtOrderJournaled> entries, CancellationToken cancellationToken)
     {
-        var accounted = new HashSet<Guid>();
         if (entries.Count == 0)
-            return accounted;
+            return [];
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var orders = entries.Select(e => e.Copies[0].OrderId).Distinct().ToList();
         var lifted = (await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id) && o.Lift!.ConfirmedAtUtc != null)
             .SelectMany(o => o.ScopeLines, (o, l) => new { o.Id, l.RecordId }).ToListAsync(cancellationToken)).Select(l => (l.Id, l.RecordId)).ToHashSet();
-        foreach (var entry in entries)
-        {
-            var ids = entry.Records(CourtOrderRemoval.SubjectTables).Select(r => r.Id).Where(id => !lifted.Contains((entry.Copies[0].OrderId, id))).ToList();
-            // A case carries its report's mark.
-            var reports = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
-            var carriers = ids.Select(id => reports.GetValueOrDefault(id, id)).Distinct().ToList();
-            var under = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
-                .CountAsync(r => carriers.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Nondisclosed) != 0, cancellationToken);
-            if (under == carriers.Count)
-                accounted.Add(entry.Id);
-        }
-        return accounted;
+        var of = entries.Select(e => (e.Id, Flag: e.IsOfSeal ? RecordRestrictions.Sealed : RecordRestrictions.Nondisclosed,
+            Records: e.Records(CourtOrderRemoval.SubjectTables).Select(r => r.Id).Where(id => !lifted.Contains((e.Copies[0].OrderId, id))).ToList())).ToList();
+        // Asked for all of them at once: every seal there is comes here, at each check.
+        var ids = of.SelectMany(e => e.Records).Distinct().ToList();
+        // A case carries its report's mark.
+        var reports = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        var carriers = ids.Select(id => reports.GetValueOrDefault(id, id)).Distinct().ToList();
+        var marks = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking().Where(r => carriers.Contains(r.RecordId))
+            .ToDictionaryAsync(r => r.RecordId, r => (RecordRestrictions)r.Restrictions, cancellationToken);
+        return of.Where(e => e.Records.TrueForAll(id => marks.GetValueOrDefault(reports.GetValueOrDefault(id, id)).HasFlag(e.Flag))).Select(e => e.Id).ToHashSet();
     }
 }

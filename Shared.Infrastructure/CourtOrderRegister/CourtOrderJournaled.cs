@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Modules.Records.Domain.Common;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -65,13 +66,19 @@ internal sealed class CourtOrderJournaled
     /// <summary>It is about a mark, by any copy of it: a line that put one on, or a lift that took them off. Nothing went with it, so its record is always there.</summary>
     public bool IsOfMark => Copies.Any(c => CourtOrderJournalForm.IsOfMark(c.Disposition));
 
+    /// <summary>
+    /// It is about a seal, by any copy of it (PR 7b-1b). Its record stays, as a mark's does. This version can read such an entry and cannot do again what it says
+    /// (7b-2, B6): whether the record still carries the seal is all that is asked of it.
+    /// </summary>
+    public bool IsOfSeal => Copies.Any(c => c.Disposition == CourtOrders.Seal);
+
     /// <summary>What the entry says went, or null when this version does not know its form.</summary>
     public CourtOrderJournalContent? Content => _content ??= Entry switch
     {
         { Format: CourtOrderJournalEntry.FormatOfRows } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: null } content ? content : null,
         { Format: CourtOrderJournalEntry.FormatWithTexts } entry => Read(entry.Content) is { Texts: not null, Identity: null, Mark: null } content ? content : null,
         { Format: CourtOrderJournalEntry.FormatWithIdentity } entry => Read(entry.Content) is { Identity: not null, Mark: null } content ? content : null,
-        { Format: CourtOrderJournalEntry.FormatOfMark } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: not null } content ? content : null,
+        { Format: CourtOrderJournalEntry.FormatOfMark or CourtOrderJournalEntry.FormatOfSeal } entry => Read(entry.Content) is { Texts: null, Identity: null, Mark: not null } content ? content : null,
         _ => null,
     };
 
@@ -106,7 +113,7 @@ internal sealed class CourtOrderJournaled
                 if (content.RootElement.ValueKind != JsonValueKind.Object)
                     continue;
                 if (Text(content.RootElement, "recordType") is { } type && Guid.TryParse(Text(content.RootElement, "recordId"), out var record)
-                    && CourtOrderRemoval.FindTableOf(type) is { } of)
+                    && CourtOrderMarking.FindTableOf(type) is { } of)
                     records.Add((of, record));
                 if (content.RootElement.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Object)
                     foreach (var table in rows.EnumerateObject().Where(t => tables.Contains(t.Name) && t.Value.ValueKind == JsonValueKind.Array))

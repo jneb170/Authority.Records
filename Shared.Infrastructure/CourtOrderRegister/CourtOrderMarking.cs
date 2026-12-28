@@ -227,5 +227,11 @@ internal sealed class CourtOrderMarking(
 
     /// <summary>The table of each kind of line that can be marked: those a removal knows, and a field contact, which only a seal reaches (B4).</summary>
     internal static string TableOf(string recordType) =>
-        recordType == CourtOrders.FieldContactRecord ? "FieldContacts" : CourtOrderRemoval.TableOf(recordType);
+        FindTableOf(recordType) ?? throw new InvalidOperationException("Not a kind of record a scope line names.");
+
+    internal static string? FindTableOf(string recordType) =>
+        recordType == CourtOrders.FieldContactRecord ? "FieldContacts" : CourtOrderRemoval.FindTableOf(recordType);
+
+    /// <summary>The kind of scope line of each table of <see cref="TableOf"/>.</summary>
+    internal static string TypeOf(string table) => CourtOrders.RecordTypes.First(type => FindTableOf(type) == table);
 }

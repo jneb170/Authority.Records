@@ -224,27 +224,88 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
     // ---- A restore from a backup ----
 
     /// <summary>
-    /// Until the check after a restore is taught to seal again (PR 7b-2, B6), it meets an entry it does not understand, and such an entry holds its record
-    /// (A4): closed to everybody but those who carry court orders out. An older version that meets the entry after a rollback does the same.
+    /// The check runs at every start and in every maintenance window, with nothing restored: a record that carries its seal is as the order left it, and nobody
+    /// is told anything. A version from before the seal, back after a rollback, cannot read the entry and hides the record: this one shows it again.
+    /// </summary>
+    [Fact]
+    public async Task With_nothing_restored_the_check_leaves_a_sealed_record_as_it_is_and_takes_off_what_an_older_version_hid_it_with()
+    {
+        var r = await ArrestAsync();
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        var contact = await ContactAsync(r.NameId);
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.CaseRecord, caseId),
+            (CourtOrders.FieldContactRecord, contact));
+        await CarryOutAsync(orderId);
+
+        var report = await CheckAsync();
+
+        Assert.Equal((4, 0, 0, 0, false), (report.Entries, report.Unresolved, report.Held, report.MarksSet, report.NeedsAttention));
+        Assert.All(new[] { r.ArrestId, r.IncidentId, contact }, id => Assert.Equal(Sealed, MarksOfAsync(id).GetAwaiter().GetResult()));
+        Assert.Equal(None, await MarksOfAsync(caseId));
+        Assert.Empty(await RowsOfTheCheckAsync());
+        Assert.Empty(await AlertsAsync());
+
+        await using (var db = CreateDb())
+        {
+            foreach (var mark in await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(m => m.RecordId == r.ArrestId || m.RecordId == contact).ToListAsync())
+                mark.Set(mark.Flags | RecordRestrictions.HeldForCourtOrder, DateTime.UtcNow);
+            db.Set<RestrictedRecord>().Add(RestrictedRecord.HeldForCourtOrder(caseId, JurisdictionId, AgencyA, CourtOrders.CaseRecord, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.False((await CheckAsync()).NeedsAttention);
+
+        Assert.Equal((Sealed, Sealed, None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact), await MarksOfAsync(caseId)));
+        Assert.Equal(IntegrityActions.RestoredRecordsShown, Assert.Single(await RowsOfTheCheckAsync()).ActionType);
+    }
+
+    /// <summary>
+    /// Until the check after a restore is taught to seal again (PR 7b-2, B6), it can only find that a record is without its seal, and holds it (A4): closed to
+    /// everybody but those who carry court orders out, a field contact alone on its order as well. The order carried out again by hand seals it, and the next check
+    /// shows it to its custodian again.
     /// </summary>
     [Fact]
     public async Task After_a_backup_from_before_the_seal_is_restored_the_check_holds_the_record_closed()
     {
         var r = await ArrestAsync();
+        var contact = await ContactAsync(r.NameId);
         var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var ofContact = await SealingAsync((CourtOrders.FieldContactRecord, contact));
         BackUp();
         await CarryOutAsync(orderId);
+        await CarryOutAsync(ofContact);
 
         await RestoreAsync();
-        Assert.Equal(None, await MarksOfAsync(r.ArrestId));
+        Assert.Equal((None, None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
         var report = await CheckAsync();
 
-        Assert.True(report.Held > 0);
-        Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        Assert.Equal((2, 2, true), (report.Unresolved, report.Held, report.NeedsAttention));
+        const RecordRestrictions held = RecordRestrictions.HeldForCourtOrder;
+        Assert.Equal((held, held), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
+        var rows = await RowsOfTheCheckAsync();
+        Assert.Equal(new[] { orderId, ofContact }.Order(), rows.Select(a => a.AggregateId).Order());
+        // Whoever reads it must not take the records for ones a court order had removed.
+        Assert.All(rows, a => Assert.True(a.ActionType == IntegrityActions.RestoredRecordsHeld && a.Message!.Contains("The order removed nothing", StringComparison.Ordinal)));
+        Assert.DoesNotContain(await AlertsAsync(), a => a.Detail!.Contains("removed", StringComparison.Ordinal));
         // A held record is open to whoever carries court orders out, a custodian or not: that is the limit until PR 7b-2 seals again from the journal.
         ActAs(UserB, AgencyA);
         ActWith(new HashSet<string>(NoCustodian.Except([Permissions.CourtOrderCarryOut])));
         Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+
+        AsCustodian();
+        await CarryOutAsync(orderId);
+        await CarryOutAsync(ofContact);
+        Assert.False((await CheckAsync()).NeedsAttention);
+        Assert.Equal((Sealed, Sealed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
+    }
+
+    private async Task<Guid> ContactAsync(Guid nameId)
+    {
+        var place = await CreateLocationAsync("Main " + Guid.NewGuid().ToString("N")[..6]);
+        await using var db = CreateDb();
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place, UserA, TestFieldContacts.Named(await NameAsync(nameId), UserA));
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        return contact.Id;
     }
 
     /// <summary>Until a seal can be lifted as a seal (PR 7b-2, D20, B11), no lift of an order that seals is taken: nothing here would take a seal off.</summary>
@@ -441,5 +502,60 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         Assert.Equal((70, 160), (name.HeightInches, name.WeightLbs));
         await using var db = CreateDb();
         Assert.Equal(2, await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).SelectMany(n => n.DescriptorHistory).CountAsync());
+    }
+
+    /// <summary>
+    /// The description a sealed record gave stays in the name's history, the newest there is. What is recorded of the person later, by a report, by the form or by a
+    /// custodian from the sealed record itself, neither builds on it nor shows it.
+    /// </summary>
+    [Fact]
+    public async Task A_description_recorded_after_the_seal_brings_nothing_of_the_sealed_records_back()
+    {
+        var r = await ArrestAsync();
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-400), 70, 160, null, null, null));
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-30), 71, 185, null, null, null, InvolvementOwnerTypes.Arrest, r.ArrestId));
+        // On the report as well, which stays open: a name that only a sealed record holds is closed with it.
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, r.NameId, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        await CarryOutAsync(await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        async Task<(int? Height, int? Weight)> ShownAsync() => ((await NameAsync(r.NameId)).HeightInches, (await NameAsync(r.NameId)).WeightLbs);
+
+        AsClerk();
+        // Of a day before the sealed record's: the newest that is told of all the same.
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-50), 72, 170, null, null, null));
+        Assert.Equal((72, 170), await ShownAsync());
+        // A height alone: the weight is the one the name shows, and not the sealed record's.
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-20), 69, null, null, null, null));
+        Assert.Equal((69, 170), await ShownAsync());
+        // What the sealed record said, of the days after it: recorded as anything else is, where "nothing changed" would tell of it.
+        Assert.NotNull(await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-25), 71, 185, null, null, null)));
+        Assert.Equal((69, 170), await ShownAsync());
+
+        AsCustodian();
+        Assert.NotNull(await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-1), 75, 200, null, null, null, InvolvementOwnerTypes.Arrest, r.ArrestId)));
+        Assert.Equal((69, 170), await ShownAsync());
+    }
+
+    /// <summary>
+    /// The description a record gave stays on the name it was recorded on, also once the record's person was found to be somebody else and it was linked to another name:
+    /// that name is on no record the order seals, and nobody is asked about its fields.
+    /// </summary>
+    [Fact]
+    public async Task A_name_that_is_not_on_the_record_any_more_loses_the_description_the_record_gave_it()
+    {
+        var r = await ArrestAsync();
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-400), 70, 160, null, null, null));
+        await Send(new RecordNameDescriptorsCommand(r.NameId, DateTime.UtcNow.Date.AddDays(-30), 71, 185, null, null, null, InvolvementOwnerTypes.Arrest, r.ArrestId));
+        var other = await CreateNameAsync("Pruitt", "Dale", new DateTime(1980, 4, 4));
+        await using (var db = CreateDb())
+        {
+            await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.NameId, other));
+            await db.NameInvolvements.IgnoreQueryFilters().Where(i => i.OwnerId == r.ArrestId && i.NameId == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(i => i.NameId, other));
+            await db.ArrestReadModels.IgnoreQueryFilters().Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.NameId, other));
+        }
+
+        await CarryOutAsync(await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        var name = await NameAsync(r.NameId);
+        Assert.Equal((70, 160), (name.HeightInches, name.WeightLbs));
     }
 }

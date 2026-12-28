@@ -53,7 +53,7 @@ internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tab
     /// that no sealed record gave, or nothing where there is none. The descriptions themselves stay, each closed with the record it came from, so a lift
     /// can set the name from them again.
     /// </summary>
-    /// <param name="names">The names on the records that are sealed.</param>
+    /// <param name="names">The names on the records that are sealed, and those the records described that are not on them any more.</param>
     /// <param name="sealedNow">The records that carry the seal as of this transaction: their marks are not saved yet.</param>
     /// <returns>The names whose own fields changed.</returns>
     public async Task<List<Guid>> SetDescriptionsAsync(IReadOnlyCollection<Guid> names, IReadOnlySet<Guid> sealedNow, CancellationToken cancellationToken)

@@ -225,23 +225,30 @@ internal static class CourtOrderNameFieldReading
     /// What carrying the order out empties: each field decided so, as it is now. Asked with the names held against other writers, so it stays the answer
     /// until the seal is saved. Refused like <see cref="RequireDecidedAsync"/> when one changed in the meantime.
     /// </summary>
-    /// <returns>Every name on a record the order seals, and the fields to empty.</returns>
+    /// <returns>The names of <see cref="NamesAsync"/>, and the fields to empty.</returns>
     public static async Task<(IReadOnlyCollection<Guid> Names, IReadOnlyList<CourtOrderNameFieldToClear> Clear)> ToClearAsync(
         IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
     {
         await RequireDecidedAsync(db, order, cancellationToken);
         var lines = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
         var fields = await ReadAsync(db, order.JurisdictionId, lines, cancellationToken);
-        var names = await NamesOnAsync(db, lines.Select(l => l.RecordId).ToList(), cancellationToken);
-        return (names.Values.SelectMany(n => n).Distinct().ToList(),
+        return (await NamesAsync(db, order, cancellationToken),
             lines.SelectMany(l => (fields.GetValueOrDefault(l.Id) ?? []).Where(f => DecisionOn(l, f) == true)
                 .Select(f => new CourtOrderNameFieldToClear(l.Id, f.NameId, f.Field))).ToList());
     }
 
-    /// <summary>Every name on a record the order seals: held against other writers before <see cref="ToClearAsync"/> is asked.</summary>
-    public static async Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
-        (await NamesOnAsync(db, order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => l.RecordId).ToList(), cancellationToken))
-        .Values.SelectMany(n => n).Distinct().ToList();
+    /// <summary>
+    /// Every name the seal can change: each on a record the order seals, whose fields a custodian decided, and each that such a record gave a description,
+    /// also one that is not on it any more (its person was linked to another name since). Held against other writers before <see cref="ToClearAsync"/> is asked.
+    /// </summary>
+    public static async Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
+    {
+        var records = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => l.RecordId).ToList();
+        var names = (await NamesOnAsync(db, records, cancellationToken)).Values.SelectMany(n => n).ToHashSet();
+        names.UnionWith(await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking()
+            .Where(n => n.DescriptorHistory.Any(e => e.SourceOwnerId != null && records.Contains(e.SourceOwnerId.Value))).Select(n => n.Id).ToListAsync(cancellationToken));
+        return names;
+    }
 
     /// <summary>
     /// What these reads look past: a record or an entry that was deleted (it can be restored, and a name still holds its number) and the marks that close a
