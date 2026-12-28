@@ -385,7 +385,7 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         ActInRoles(new HashSet<string> { Permissions.EvidenceRead }, Reserve);
         var theirs = (await Send(new GetMySettingsQuery())).Settings.Single(s => s.Key == Screen);
         Assert.Equal((FirstList, SettingSource.Role, null), (theirs.Value, theirs.Source, theirs.LockedBy));
-        var roles = Assert.Single((await RoleSettingsAsync()).Settings).Roles;
+        var roles = Assert.Single((await RoleSettingsAsync()).Settings, s => s.Key == Screen).Roles;
         Assert.Equal(new RoleSettingDto(Reserve, FirstList, false, FirstList, SettingSource.Role, null, true), roles.Single(r => r.Role == Reserve));
         Assert.Equal(new RoleSettingDto(RoleNames.Officer, null, false, Search, SettingSource.Agency, SettingSource.Agency, true), roles.Single(r => r.Role == RoleNames.Officer));
         await Assert.ThrowsAsync<ValidationException>(() => GiveAsync(RoleNames.Officer, FirstList));
@@ -430,7 +430,7 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         await CustomAsync(Reserve, "Case reader", Permissions.CaseRead);
         await GiveAsync(Reserve, FirstList);
 
-        var role = Assert.Single((await RoleSettingsAsync()).Settings).Roles.Single(r => r.Role == Reserve);
+        var role = Assert.Single((await RoleSettingsAsync()).Settings, s => s.Key == Screen).Roles.Single(r => r.Role == Reserve);
         Assert.Equal((FirstList, Home, false), (role.OwnValue, role.Value, role.CanOpen));
     }
 
@@ -450,15 +450,22 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         var seen = await RoleSettingsAsync();
         Assert.True(seen.OrderIsOwn);
         Assert.Equal([RoleNames.Records, Reserve, .. RoleNames.Agency.Where(r => r != RoleNames.Records)], seen.Order.Select(r => r.Role));
-        var setting = Assert.Single(seen.Settings);
+        var setting = Assert.Single(seen.Settings, s => s.Key == Screen);
+        // The home page's settings are a role's to have too (Documents/specs/web-home.md, "The page by the person's job").
+        Assert.Equal(
+            [
+                ConfigurationKeys.HomeCaseQueues, ConfigurationKeys.HomeNewButtons, ConfigurationKeys.HomeNumbers,
+                ConfigurationKeys.HomeRecordsWork, ConfigurationKeys.HomeReviewWork, Screen,
+            ],
+            seen.Settings.Select(s => s.Key).Order(StringComparer.Ordinal));
         Assert.Equal((Screen, FirstList, SettingSource.Agency, true), (setting.Key, setting.AgencyValue, setting.AgencySource, setting.MayLock));
         Assert.Equal((FirstList, false), (setting.AgencyOwnValue, setting.AgencyLocked));
-        Assert.Equal((null, false), (standard.Settings[0].AgencyOwnValue, standard.Settings[0].AgencyLocked));
+        Assert.Equal((null, false), (standard.Settings.Single(s => s.Key == Screen).AgencyOwnValue, standard.Settings.Single(s => s.Key == Screen).AgencyLocked));
         Assert.Equal(seen.Order.Select(r => r.Role), setting.Roles.Select(r => r.Role));
         Assert.Equal(new RoleSettingDto(RoleNames.Records, Search, true, Search, SettingSource.Role, null, true), setting.Roles[0]);
         Assert.Equal(new RoleSettingDto(RoleNames.Officer, null, false, FirstList, SettingSource.Agency, null, true), setting.Roles.Single(r => r.Role == RoleNames.Officer));
         await AgencyAsync(Screen, Home, locked: true);
-        var lockedForAll = Assert.Single((await RoleSettingsAsync()).Settings);
+        var lockedForAll = Assert.Single((await RoleSettingsAsync()).Settings, s => s.Key == Screen);
         Assert.Equal((Home, true), (lockedForAll.AgencyOwnValue, lockedForAll.AgencyLocked));
         Assert.Equal(new RoleSettingDto(RoleNames.Records, Search, true, Home, SettingSource.Agency, SettingSource.Agency, true), lockedForAll.Roles[0]);
         // An auditor can't open the search, so theirs is passed over for anyone who is only that, and they have the agency's.
