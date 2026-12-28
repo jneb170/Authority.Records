@@ -326,7 +326,9 @@ describe('a connection', () => {
     setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
     await userEvent.click(within(section).getByRole('button', { name: `Turn off ${corrections}` }));
     expect(setAcceptance).toHaveBeenLastCalledWith(connection.id, 'report-correction', 'Off', 3, undefined);
-    expect(await screen.findByText(`${corrections} is off.`)).toBeInTheDocument();
+    const off = await screen.findByText(`${corrections} is off.`);
+    // What became of the change takes the focus in a moment, and what is typed before that would go astray.
+    await waitFor(() => expect(off.closest('[tabindex="-1"]')).toHaveFocus());
     expect(box()).toHaveValue('6');
     expect(unsavedChanges.any()).toBe(true);
 
