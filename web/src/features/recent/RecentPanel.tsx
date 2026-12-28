@@ -6,7 +6,7 @@
 // opened, the strip is pressed or the user goes Back, since the page would otherwise be behind it.
 // While a form is edited (PR 2) it is where the form's people, places and vehicles come from: its rows of a kind the form has a
 // field for are dragged there, or put there with "Use" (PanelRow.tsx, recordFields.tsx).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
@@ -94,6 +94,17 @@ function SidePanel({ column, byHand, close }: { column: boolean; byHand: boolean
   useEffect(() => {
     if (opened) panelElement()?.focus();
   }, [opened]);
+  // Gone without being closed here (the window made narrower, or shut from another tab), it leaves the focus to its tab, not to
+  // nothing.
+  useLayoutEffect(
+    () => () => {
+      if (!panelElement()?.contains(document.activeElement)) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) button()?.focus();
+      });
+    },
+    [],
+  );
   const { state } = useRecordFields();
   const dragging = state.drag !== undefined;
   useEffect(() => {

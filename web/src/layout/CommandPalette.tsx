@@ -120,8 +120,12 @@ function usePlaceOf(box: RefObject<HTMLElement | null>, open: boolean): CSSPrope
         } as CSSProperties);
     };
     measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    if (typeof ResizeObserver === 'undefined') return;
+    // Not the window's own event, which comes before the frame has its menu or its drawer again.
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.documentElement);
+    if (box.current) observer.observe(box.current);
+    return () => observer.disconnect();
   }, [box, open]);
   return place;
 }

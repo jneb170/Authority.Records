@@ -47,3 +47,24 @@ test('the "Go to" box drops down in its own place, over a page that stays as it 
   await expect(box).toBeFocused();
   noErrors();
 });
+
+test('the open "Go to" stays on its box when the window grows past the width where the menu comes back', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'a phone has the icon alone');
+  await signInAsVisitor(page);
+  await page.setViewportSize({ width: 700, height: 800 });
+  await page.keyboard.press('Control+K');
+  const field = page.getByRole('combobox', { name: /Go to a screen/ });
+  await expect(field).toBeVisible();
+  await page.setViewportSize({ width: 1100, height: 800 });
+  const off = async () => {
+    // Hidden from the tree while the dialog is open, so not by its role.
+    const box = await page.locator('header button', { hasText: 'Go to a record or screen' }).boundingBox();
+    const over = await field.boundingBox();
+    const middle = (b: typeof box) => (b?.x ?? 0) + (b?.width ?? 0) / 2;
+    return Math.abs(middle(box) - middle(over));
+  };
+  await expect.poll(off).toBeLessThanOrEqual(2);
+});

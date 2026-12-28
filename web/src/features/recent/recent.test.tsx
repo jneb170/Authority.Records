@@ -75,15 +75,24 @@ let requests: string[] = [];
 
 /** A window this many rem wide. */
 function windowOf(rem: number) {
+  let now = rem;
+  const changed = new Set<() => void>();
   vi.stubGlobal('matchMedia', (query: string) => {
     const [, side, width] = /\((min|max)-width: ([\d.]+)rem\)/.exec(query) ?? [];
     return {
-      matches: side === 'min' ? rem >= Number(width) : side === 'max' ? rem <= Number(width) : false,
+      get matches() {
+        return side === 'min' ? now >= Number(width) : side === 'max' ? now <= Number(width) : false;
+      },
       media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (_: string, listener: () => void) => changed.add(listener),
+      removeEventListener: (_: string, listener: () => void) => changed.delete(listener),
     };
   });
+  /** Makes the open window that wide. */
+  return (width: number) => {
+    now = width;
+    changed.forEach((listener) => listener());
+  };
 }
 
 const json = (status: number, body?: unknown) =>
@@ -441,6 +450,43 @@ describe('on a screen where the lists keep their tables beside it', () => {
     expect(panel()).toBeNull();
     await user.click(screen.getByRole('link', { name: 'Skip to Recent' }));
     expect(panel()).toHaveFocus();
+  });
+
+  it('gives the focus to its tab when the window gets too narrow for it, and takes none from the page', async () => {
+    const resize = windowOf(105);
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    act(() => rows()[1]?.focus());
+    act(() => resize(64));
+    expect(panel()).toBeNull();
+    const tab = await recentButton();
+    await waitFor(() => expect(tab).toHaveFocus());
+
+    act(() => resize(105));
+    await user.click(screen.getByRole('button', { name: 'Dismiss the notice' }));
+    act(() => resize(64));
+    await new Promise(requestAnimationFrame);
+    expect(screen.getByRole('button', { name: 'Dismiss the notice' })).toHaveFocus();
+  });
+
+  it('follows another tab without taking the focus, also when it was opened by hand here', async () => {
+    windowOf(96);
+    const user = userEvent.setup();
+    mount();
+    await user.click(await recentButton());
+    expect(panel()).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Dismiss the notice' }));
+    const elsewhere = (choice: string) =>
+      act(() => {
+        window.localStorage.setItem('ar.recent.u1', choice);
+        window.dispatchEvent(new StorageEvent('storage'));
+      });
+    elsewhere('shut');
+    expect(panel()).toBeNull();
+    elsewhere('open');
+    expect(panel()).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss the notice' })).toHaveFocus();
   });
 
   it('leaves the latest few off the home page, which are the first in it', async () => {

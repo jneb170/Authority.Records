@@ -77,6 +77,17 @@ test('on a wide screen the panel stands open from the start, and stays shut once
   noErrors();
 });
 
+test('the shut panel leaves the lists their tables in a 1280 px window with a scroll bar', async ({ page }) => {
+  await signInAsVisitor(page);
+  // What a scroll bar of 17 px leaves of 1280.
+  await page.setViewportSize({ width: 1263, height: 800 });
+  await expect(page.getByRole('button', { name: 'Recent', exact: true })).toBeVisible();
+  for (const list of ['incidents', 'arrests', 'citations', 'names']) {
+    await page.goto(`/app/${list}`);
+    await expect(page.locator('[data-layout]').first(), list).toHaveAttribute('data-layout', 'table');
+  }
+});
+
 test('a list beside the panel is laid out for the room it has, with nothing under the panel', async ({ page }) => {
   await signInAsVisitor(page);
   await page.goto('/app/incidents');

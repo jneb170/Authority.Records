@@ -67,6 +67,12 @@ export function RecentProvider({ userId, hasPanel, takesPeople, children }: Rece
     setByHand(false);
   }
   const isOpen = hasPanel && (place === 'column' ? choice === 'open' || (choice !== 'shut' && startsOpen) : covering);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (wasOpen !== isOpen) {
+    // Shut from another tab too: when that tab opens it again, this one keeps the focus where the person has it.
+    setWasOpen(isOpen);
+    if (!isOpen) setByHand(false);
+  }
   const state = useMemo(() => {
     const set = (open: boolean) => {
       setByHand(open);

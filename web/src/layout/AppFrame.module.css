@@ -274,6 +274,8 @@
 }
 
 .agency {
+  flex: none;
+  max-width: 16rem;
   display: flex;
   flex-direction: column;
   line-height: 1.2;
@@ -436,6 +438,17 @@
   margin-block: 0;
 }
 
+/* The initials alone where the name would be two letters and dots: My settings says who is signed in. */
+@media (max-width: 64rem) {
+  .agency {
+    flex-shrink: 1;
+  }
+
+  .userText {
+    display: none;
+  }
+}
+
 @media (max-width: 52rem) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
@@ -454,16 +467,14 @@
     display: none;
   }
 
+  /* The agency's name, or the choice of it, before the "Go to" box beside it. */
   .agency {
-    flex: 1;
+    flex: 2 1 12rem;
+    max-width: none;
   }
 
   .user {
     flex: none;
-  }
-
-  .userText {
-    display: none;
   }
 
   .main {
