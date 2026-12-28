@@ -240,8 +240,11 @@ internal static class SuggestionReading
         var names = await users.GetDisplayNamesAsync(
             rows.SelectMany(r => new[] { r.AnsweredByUserId, r.UndoneByUserId, r.LastRefusedByUserId, r.DraftedForUserId }).OfType<Guid>().Distinct(), cancellationToken);
         var reported = await ReportShownAsync(
-            db, rows.Where(r => open.Contains(r.Id) && r.NoDraftReason == InterfaceNoDraftReason.ReportMayExist)
+            db, rows.Where(r => open.Contains(r.Id) && r.Reason == InterfaceNoDraftReason.ReportMayExist)
                 .Select(r => (r.CallId, calls[r.CallId].CallNumber, calls[r.CallId].CallReceivedUtc)).ToList(), cancellationToken);
+        var otherShown = await OtherShownAsync(
+            db, rows.Where(r => open.Contains(r.Id) && r.Reason is InterfaceNoDraftReason.NumberInUse or InterfaceNoDraftReason.CallMayRepeat).ToList(),
+            cancellationToken);
         var overdueAfter = await OverdueAfterAsync(db, rows[0].AgencyId, cancellationToken);
 
         return rows.Select(r =>
@@ -256,7 +259,7 @@ internal static class SuggestionReading
                 open.Contains(r.Id) && nowUtc - r.MadeUtc > overdueAfter,
                 r.LastRefusal, NameOf(names, r.LastRefusedByUserId), r.LastRefusedUtc,
                 r.Rejection, NameOf(names, r.AnsweredByUserId), r.AnsweredUtc, NameOf(names, r.UndoneByUserId), r.UndoneUtc,
-                open.Contains(r.Id) ? ShownReason(r.NoDraftReason, reported.Contains(r.CallId)) : null,
+                open.Contains(r.Id) ? ShownReason(r.Reason, reported.Contains(r.CallId), otherShown.Contains(r.Id)) : null,
                 NameOf(names, r.DraftedForUserId));
         }).ToList();
     }
@@ -265,14 +268,47 @@ internal static class SuggestionReading
     /// Why the engine did not answer it, as the queue says it. What it says of a report a change is for is shown only to who may read that
     /// report, as the suggestion is. A report the reader may not see is not hinted at: it reads as an officer who could not
     /// start it, which is an everyday reason, and both as <see cref="InterfaceNoDraftReason.NotMade"/>, which says neither. So the queue
-    /// tells nothing of a colleague's access either.
+    /// tells nothing of a colleague's access either. The same holds for a number another report has and for a call that may repeat another
+    /// (PR 22): each is said only to who may see that other report or call (<paramref name="otherShown"/>).
     /// </summary>
-    private static InterfaceNoDraftReason? ShownReason(InterfaceNoDraftReason? reason, bool reportShown) => reason switch
+    private static InterfaceNoDraftReason? ShownReason(InterfaceNoDraftReason? reason, bool reportShown, bool otherShown) => reason switch
     {
         InterfaceNoDraftReason.OfficerCannotStart or InterfaceNoDraftReason.UploaderCannotChange => InterfaceNoDraftReason.NotMade,
         InterfaceNoDraftReason.ReportMayExist when !reportShown => InterfaceNoDraftReason.NotMade,
+        InterfaceNoDraftReason.NumberInUse or InterfaceNoDraftReason.CallMayRepeat when !otherShown => InterfaceNoDraftReason.NotMade,
         _ => reason,
     };
+
+    /// <summary>
+    /// Of the suggestions the engine left because another report has the corrected number, or because the call may repeat another, those
+    /// of which the reader may see such a report or such a call, as things stand now. One they may not see is not hinted at. Few rows
+    /// carry either reason, so each is asked by itself.
+    /// </summary>
+    private static async Task<IReadOnlySet<Guid>> OtherShownAsync(
+        IApplicationDbContext db, IReadOnlyList<InterfaceSuggestion> rows, CancellationToken cancellationToken)
+    {
+        var shown = new HashSet<Guid>();
+        foreach (var row in rows)
+        {
+            var call = await db.CallsForService.AsNoTracking().FirstOrDefaultAsync(c => c.Id == row.CallId, cancellationToken);
+            if (call is null)
+                continue;
+            if (row.Reason == InterfaceNoDraftReason.CallMayRepeat)
+            {
+                var others = call.OfficerUserId is { } officerId ? await CallDraftMaker.RepeatedCallsAsync(db, call, officerId, cancellationToken) : [];
+                if (others.Count > 0 && await db.CallsForService.AsNoTracking().WhereVisibleTo(db.Access, db).AnyAsync(c => others.Contains(c.Id), cancellationToken))
+                    shown.Add(row.Id);
+                continue;
+            }
+            if (row.RecordId is not { } reportId || !db.Access.CanReadIncidents
+                || row.Proposed.FirstOrDefault(v => v.Field == CallForServiceMessage.CallNumber)?.Value is not { } number)
+                continue;
+            var holders = await CallNumberHolders.OfAsync(db, call, reportId, number, cancellationToken);
+            if (holders.Count > 0 && await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => holders.Contains(i.Id), cancellationToken))
+                shown.Add(row.Id);
+        }
+        return shown;
+    }
 
     /// <summary>
     /// Of the calls the engine made no draft of because a report of them may exist, those of which the reader may see such a report: one

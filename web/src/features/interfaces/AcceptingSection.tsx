@@ -1,63 +1,203 @@
-// "Accept incoming data automatically", on the connection's own page (roadmap 1G.0, D17): whether what the connection brings waits in
-// Incoming review for a person, or goes into reports by itself where it can do so cleanly. Off unless someone who may turn
-// connections on ticks it. Ticking it asks first, since nobody then looks before a report changes; clearing it does not.
+// "Incoming data", on the connection's own page (roadmap 1G.0 PR 22, automatic acceptance): for each kind of data the connection
+// brings, whether a person answers it in Incoming review (Off) or the clean ones go in by themselves (On). Someone who may
+// turn connections on sets it. Turning a kind on asks first, since nobody then looks before a report changes; turning it off
+// does not. Where the agency requires a second person, a change that accepts more waits until someone else confirms it.
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { CheckboxField } from '../../components/fields';
-import type { Connection } from './api';
+import { TextField } from '../../components/fields';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import {
+  acceptanceQuery,
+  confirmAcceptance,
+  putAwayAcceptanceNote,
+  setAcceptance,
+  takeBackAcceptanceProposal,
+  type Acceptance,
+  type AcceptanceRule,
+  type Connection,
+} from './api';
 import styles from './interfaces.module.css';
+
+/** A change of a rule on its way: what the server answered, and the words that tell it. */
+export type AcceptanceSend = () => Promise<{ acceptance: Acceptance; notice: string }>;
+
+type Option = AcceptanceRule['options'][number];
+
+const positionWords: Record<AcceptanceRule['position'], string> = {
+  Off: 'Off: a person decides each one',
+  Trial: 'On trial: nothing is accepted automatically',
+  On: 'On: clean ones are accepted automatically',
+};
+
+const optionText = (option: Option) => `${option.name.toLowerCase()} ${option.value} ${option.unit}`;
+
+/** What a proposal would change, in the page's words. */
+function proposed(rule: AcceptanceRule): string {
+  const waiting = rule.proposal;
+  if (!waiting) return '';
+  const parts: string[] = [];
+  if (waiting.position !== rule.position) parts.push(waiting.position === 'On' ? 'turn it on' : 'put it on trial');
+  for (const option of waiting.options) {
+    const standing = rule.options.find((o) => o.key === option.key);
+    if (standing?.value !== option.value) parts.push(`set the ${optionText(option)}`);
+  }
+  return parts.length > 0 ? parts.join(', and ') : 'keep it as it is';
+}
 
 export function AcceptingSection({
   connection,
   isBusy,
+  when,
   onChange,
 }: {
   connection: Connection;
   /** While a change of the connection is on its way. */
   isBusy: boolean;
-  /** Saves the choice at the version it was made on. */
-  onChange: (on: boolean, version: number) => void;
+  /** A stored instant in the agency's time. */
+  when: (utc: string) => string;
+  /** Sends a change of a rule; the page tells what became of it. */
+  onChange: (send: AcceptanceSend, refused: string) => void;
 }) {
   const user = useCurrentUser();
-  // The version the question was opened on: a change made meanwhile is refused, not confirmed unseen.
-  const [asking, setAsking] = useState<number>();
-  const on = connection.acceptsAutomatically;
-  const canChange = hasPermission(user, Permissions.interfaceActivate);
-  // The server refuses it too (D35): a second person is to put it live, so it is paused first.
-  const pauseFirst = !on && connection.secondPersonRequired && connection.status === 'Live';
+  const acceptance = useQuery(acceptanceQuery(connection.id));
+  // The rule as the question was opened on it: a change made meanwhile is refused, not confirmed unseen.
+  const [asking, setAsking] = useState<AcceptanceRule>();
+
+  if (acceptance.error)
+    return (
+      <ProblemMessage error={acceptance.error} action="Could not load what this connection accepts automatically" />
+    );
+  const data = acceptance.data;
+  // A connection that brings in nothing to accept has no such part.
+  if (!data || (data.kinds.length === 0 && !data.stopped)) return null;
+
+  const canChange = hasPermission(user, Permissions.interfaceActivate) && !data.retired;
+  const canReview = hasPermission(user, Permissions.interfaceReview);
+  const anyOn = data.kinds.some((k) => k.position === 'On');
+  const carried = data.kinds.some((k) => k.carriedOverFrom !== null);
+  const id = connection.id;
+
+  const set = (rule: AcceptanceRule, position: AcceptanceRule['position'], options?: Record<string, number>) =>
+    onChange(
+      async () => {
+        const answer = await setAcceptance(id, rule.kind, position, rule.revision, options);
+        const what = options ? `${rule.name}: saved.` : `${rule.name} is ${position === 'On' ? 'on' : 'off'}.`;
+        return {
+          acceptance: answer.acceptance,
+          notice:
+            answer.outcome === 'Proposed'
+              ? `${rule.name}: proposed. It takes effect when a second person confirms it.`
+              : what,
+        };
+      },
+      position === 'On' && !options ? `Could not turn on ${rule.name}` : `Could not change ${rule.name}`,
+    );
+
   return (
     <section aria-labelledby="accepting-title" className={styles.section}>
       <h2 id="accepting-title">Incoming data</h2>
-      {canChange ? (
-        <CheckboxField
-          label="Accept incoming data automatically"
-          description={
-            pauseFirst
-              ? 'Your agency requires a second person to put a change live. Pause the connection to turn this on, then have someone else turn the connection on again.'
-              : on
-                ? 'Calls that need a report start a draft, and dispatch’s corrections go into the report, with no one checking first.'
-                : 'Now a person accepts or rejects each correction in Incoming review, and each new report unless your agency has drafts started from its calls.'
+      {data.stopped && (
+        <StatusMessage kind="warning" title="Automatic acceptance is stopped">
+          <p>
+            {data.stoppedUtc ? `Since ${when(data.stoppedUtc)} nothing` : 'Nothing'} this connection brings is accepted
+            automatically, whatever is set below. Each one waits for a person in Incoming review.
+          </p>
+        </StatusMessage>
+      )}
+      {carried && (
+        <StatusMessage
+          kind="info"
+          title="Carried over by the upgrade"
+          actions={
+            canChange ? (
+              <Button
+                isDisabled={isBusy}
+                onPress={() =>
+                  onChange(
+                    async () => ({ acceptance: await putAwayAcceptanceNote(id), notice: 'The note is put away.' }),
+                    'Could not put the note away',
+                  )
+                }
+              >
+                Put this note away
+              </Button>
+            ) : undefined
           }
-          isSelected={on}
-          isDisabled={isBusy || pauseFirst}
-          onChange={(next) => (next ? setAsking(connection.version) : onChange(false, connection.version))}
-        />
-      ) : (
-        <p>
-          {on
-            ? 'Accepted automatically: calls that need a report start a draft, and dispatch’s corrections go into the report.'
-            : 'A person accepts or rejects each correction in Incoming review, and each new report unless the agency has drafts started from its calls.'}
+        >
+          <p>
+            This connection accepted incoming data automatically before the upgrade, and still does, by the kinds below.
+            Three things are stricter now:
+          </p>
+          <ul>
+            <li>
+              A correction of a restricted report, of a report under a nondisclosure order, or of the report of a call
+              about a child waits for a person or is left. Before, a connected system’s went in.
+            </li>
+            <li>
+              A correction that moves a time by more than a day, a fourth correction of one report in a day, a corrected
+              number that is in use, and a second draft for one officer at one address within 30 minutes wait for a
+              person.
+            </li>
+            <li>
+              A report that is being edited is tried again for 15 minutes before it waits. Before, it waited at the
+              first look.
+            </li>
+          </ul>
+        </StatusMessage>
+      )}
+      {!anyOn && !data.stopped && data.kinds.length > 0 && (
+        <p>Nothing is accepted automatically: a person accepts or rejects each one in Incoming review.</p>
+      )}
+      {data.secondPersonRequired && canChange && (
+        <p className={styles.note}>
+          Your agency requires a second person: a change that accepts more waits until someone else confirms it.
         </p>
       )}
-      {on && (
+      <ul className={styles.rules}>
+        {data.kinds.map((rule) => (
+          <Rule
+            // A change of the rule starts the option's box again from what is stored.
+            key={`${rule.kind}:${rule.revision}`}
+            rule={rule}
+            canChange={canChange}
+            isBusy={isBusy}
+            when={when}
+            onTurnOn={() => setAsking(rule)}
+            onTurnOff={() => set(rule, 'Off')}
+            onOption={(key, value) => set(rule, rule.position === 'Trial' ? 'Off' : rule.position, { [key]: value })}
+            onConfirm={() =>
+              onChange(
+                async () => ({
+                  acceptance: await confirmAcceptance(id, rule.kind, rule.revision),
+                  notice: `${rule.name}: confirmed. It is in effect now.`,
+                }),
+                `Could not confirm ${rule.name}`,
+              )
+            }
+            onTakeBack={() =>
+              onChange(
+                async () => ({
+                  acceptance: await takeBackAcceptanceProposal(id, rule.kind, rule.revision),
+                  notice: `${rule.name}: what was proposed is taken back.`,
+                }),
+                `Could not take back what was proposed for ${rule.name}`,
+              )
+            }
+          />
+        ))}
+      </ul>
+      {anyOn && (
         <p className={styles.note}>
-          What cannot be accepted cleanly still waits for a person: a corrected address, a call with no officer matched
-          here, or a report that is being edited, in review, approved or closed, or where a person turned down or
+          What cannot be accepted cleanly still waits for a person, with the reason: a call with no officer matched
+          here, a restricted report, or a report that is in review, approved or closed, or where a person turned down or
           changed an earlier correction.{' '}
-          {hasPermission(user, Permissions.interfaceReview) && (
+          {canReview && (
             <Link to="/incoming" search={{}}>
               Open Incoming review
             </Link>
@@ -66,26 +206,161 @@ export function AcceptingSection({
       )}
       <ConfirmDialog
         isOpen={asking !== undefined}
-        title={`Accept what ${connection.name} brings automatically?`}
-        confirmLabel="Accept automatically"
+        title={`Accept ${asking?.name.toLowerCase() ?? 'them'} from ${connection.name} automatically?`}
+        confirmLabel={data.secondPersonRequired ? 'Propose it' : 'Accept automatically'}
         cancelLabel="Keep a person checking"
         confirmVariant="primary"
         announceBody
         onCancel={() => setAsking(undefined)}
         onConfirm={() => {
-          if (asking !== undefined) onChange(true, asking);
+          if (asking) set(asking, 'On');
           setAsking(undefined);
         }}
       >
-        <p>
-          From then on a call that needs a report starts a draft for the first officer dispatch lists, and a corrected
-          call number or time goes into its report. No one checks them first. No report is approved by this.
-        </p>
+        <p>{asking?.sentence} No one checks them first. No report is approved by this.</p>
         <p>
           What cannot be accepted cleanly waits in Incoming review. What is there now stays until a person answers it or
           dispatch sends something new about the call. Each automatic change is logged and can be undone.
         </p>
+        {data.secondPersonRequired && (
+          <p>Your agency requires a second person: it takes effect when someone else confirms it, within 7 days.</p>
+        )}
       </ConfirmDialog>
     </section>
+  );
+}
+
+function Rule({
+  rule,
+  canChange,
+  isBusy,
+  when,
+  onTurnOn,
+  onTurnOff,
+  onOption,
+  onConfirm,
+  onTakeBack,
+}: {
+  rule: AcceptanceRule;
+  canChange: boolean;
+  isBusy: boolean;
+  when: (utc: string) => string;
+  onTurnOn: () => void;
+  onTurnOff: () => void;
+  onOption: (key: string, value: number) => void;
+  onConfirm: () => void;
+  onTakeBack: () => void;
+}) {
+  const waiting = rule.proposal;
+  return (
+    <li className={styles.rule}>
+      <div className={styles.ruleHead}>
+        <h3>{rule.name}</h3>
+        <span className={rule.position === 'On' ? styles.ruleOn : styles.ruleOff}>{positionWords[rule.position]}</span>
+      </div>
+      <p className={styles.note}>{rule.sentence}</p>
+      {rule.changedBy && rule.changedAtUtc && (
+        <p className={styles.note}>
+          Set by <strong>{rule.changedBy}</strong> on {when(rule.changedAtUtc)}.
+        </p>
+      )}
+      {rule.options.map((option) => (
+        <OptionBox
+          key={option.key}
+          option={option}
+          canChange={canChange}
+          isBusy={isBusy}
+          onSave={(value) => onOption(option.key, value)}
+        />
+      ))}
+      {canChange && (
+        <div className={styles.actions}>
+          {rule.position !== 'On' && (
+            <Button isDisabled={isBusy} onPress={onTurnOn} aria-label={`Turn on ${rule.name}`}>
+              Turn on
+            </Button>
+          )}
+          {rule.position !== 'Off' && (
+            <Button isDisabled={isBusy} onPress={onTurnOff} aria-label={`Turn off ${rule.name}`}>
+              Turn off
+            </Button>
+          )}
+        </div>
+      )}
+      {waiting && (
+        <StatusMessage
+          kind="info"
+          title={`Waiting for a second person: ${proposed(rule)}`}
+          actions={
+            canChange ? (
+              <>
+                {!waiting.proposedByMe && !waiting.matchingChanged && (
+                  <Button variant="primary" isDisabled={isBusy} onPress={onConfirm} aria-label={`Confirm ${rule.name}`}>
+                    Confirm
+                  </Button>
+                )}
+                <Button isDisabled={isBusy} onPress={onTakeBack} aria-label={`Take back ${rule.name}`}>
+                  Take back
+                </Button>
+              </>
+            ) : undefined
+          }
+        >
+          <p>
+            Proposed by <strong>{waiting.proposedBy}</strong> on {when(waiting.proposedAtUtc)}. Until someone else
+            confirms it the kind stays as it is. Unconfirmed, it lapses on {when(waiting.lapsesUtc)}.
+          </p>
+          {waiting.matchingChanged ? (
+            <p>
+              The matching of its fields changed since it was proposed, so it can no longer be confirmed. Take it back
+              and propose it again.
+            </p>
+          ) : (
+            waiting.proposedByMe && canChange && <p>You proposed it, so someone else confirms it.</p>
+          )}
+        </StatusMessage>
+      )}
+    </li>
+  );
+}
+
+/** A number a kind is accepted within, such as how far a corrected time may move the report's. */
+function OptionBox({
+  option,
+  canChange,
+  isBusy,
+  onSave,
+}: {
+  option: Option;
+  canChange: boolean;
+  isBusy: boolean;
+  onSave: (value: number) => void;
+}) {
+  const [text, setText] = useState(String(option.value));
+  if (!canChange)
+    return (
+      <p>
+        {option.name}: <strong>{option.value}</strong> {option.unit}
+      </p>
+    );
+  const typed = /^\d+$/.test(text.trim()) ? Number(text.trim()) : undefined;
+  const fits = typed !== undefined && typed >= option.minimum && typed <= option.maximum;
+  const changed = text.trim() !== String(option.value);
+  return (
+    <div className={styles.ruleOption}>
+      <TextField
+        label={`${option.name} (${option.unit})`}
+        description={`${option.minimum} to ${option.maximum}. ${option.default} unless changed. A larger change waits for a person.`}
+        value={text}
+        onChange={setText}
+        inputMode="numeric"
+        maxLength={3}
+        spellCheck={false}
+        error={changed && !fits ? `Enter a whole number from ${option.minimum} to ${option.maximum}.` : undefined}
+      />
+      <Button isDisabled={isBusy || !changed || !fits} onPress={() => typed !== undefined && onSave(typed)}>
+        Save
+      </Button>
+    </div>
   );
 }

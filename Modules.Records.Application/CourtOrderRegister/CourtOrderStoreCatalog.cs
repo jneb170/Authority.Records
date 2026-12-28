@@ -588,6 +588,8 @@ public static class CourtOrderStoreCatalog
         // about an organization and an agency employee, never a record or a person in one.
         new("InterfaceConnections", CourtOrderStoreClass.NoPersonData),
         new("InterfaceConnectionChanges", CourtOrderStoreClass.NoPersonData),
+        // What a connection accepts by itself, per kind of data (roadmap 1G.0 PR 22): positions, options and who set them.
+        new("InterfaceConnectionAcceptances", CourtOrderStoreClass.NoPersonData),
         // The keys outside systems call in with (1G.0 PR 3): identifiers, hashes and dates of a system's credential, and who made it.
         new("InterfaceKeys", CourtOrderStoreClass.NoPersonData),
         // The interface engine's message store (1G.0, D8, D9, D32, D36): every message's row and its tries are a log, cleared

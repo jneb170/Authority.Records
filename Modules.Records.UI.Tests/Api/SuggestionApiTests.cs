@@ -138,14 +138,17 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
-    public async Task With_the_agencys_choice_on_a_draft_waits_for_the_officer_and_the_rest_says_why_not()
+    public async Task With_the_connections_rule_on_a_draft_waits_for_the_officer_and_the_rest_says_why_not()
     {
         var (agency, admin, connection) = await DispatchAsync(officerFrom: "badge");
         using var _ = admin;
         var account = await host.CreateUserAsync(RoleNames.Officer, agency);
         await JsonAsync(await admin.PutAsync($"{Connections}/{connection}/crosswalks/agency-officer/entries",
             new { theirValue = "412", disposition = "MapTo", ourValue = account.UserId.ToString("D") }));
-        Assert.True((await admin.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.InterfaceCallDrafts}", new { value = "On" })).IsSuccessStatusCode);
+        // The agency's setting of before is retired: each connection has its own rule for it.
+        Assert.False((await admin.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.InterfaceCallDrafts}", new { value = "On" })).IsSuccessStatusCode);
+        Assert.Equal("Set", (await JsonAsync(await admin.PutAsync($"{Connections}/{connection}/acceptance/report-draft", new { position = "On", expectedRevision = 0 })))
+            .GetProperty("outcome").GetString());
         // A day old: a call of last winter gets none.
         string Call(string number, string badge) =>
             string.Create(CultureInfo.InvariantCulture, $"{number},1,{DateTime.UtcNow.AddDays(-1):yyyy-MM-dd'T'HH:mm},THEFT,77 Vellichor Ave,RPT,{Caller},{Remark},{badge}");
@@ -175,30 +178,55 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
-    public async Task A_connection_set_to_accept_by_itself_corrects_the_report_and_says_that_nobody_did()
+    public async Task A_connection_set_to_accept_corrections_corrects_the_report_and_says_that_nobody_did()
     {
         var (agency, admin, connection) = await DispatchAsync();
         using var _ = admin;
-        var path = $"{Connections}/{connection}/automatic-acceptance";
-        async Task<JsonElement> ShownAsync() => await JsonAsync(await admin.GetAsync($"{Connections}/{connection}"));
-        var before = await ShownAsync();
-        Assert.Equal((true, false), (before.GetProperty("canAcceptAutomatically").GetBoolean(), before.GetProperty("acceptsAutomatically").GetBoolean()));
-        var version = before.GetProperty("version").GetInt64();
+        var path = $"{Connections}/{connection}/acceptance";
+        var before = await JsonAsync(await admin.GetAsync(path));
+        var kinds = before.GetProperty("kinds").EnumerateArray().ToList();
+        Assert.Equal(["report-draft", "report-correction"], kinds.Select(k => k.GetProperty("kind").GetString()));
+        Assert.All(kinds, k => Assert.Equal(("Off", 0, JsonValueKind.Null), (k.GetProperty("position").GetString(), k.GetProperty("revision").GetInt32(), k.GetProperty("proposal").ValueKind)));
+        Assert.Equal((false, false, JsonValueKind.Null),
+            (before.GetProperty("stopped").GetBoolean(), before.GetProperty("retired").GetBoolean(), before.GetProperty("stoppedUtc").ValueKind));
+        var option = kinds[1].GetProperty("options").EnumerateArray().Single();
+        Assert.Equal(("largest-time-change-hours", 24, 1, 72),
+            (option.GetProperty("key").GetString(), option.GetProperty("value").GetInt32(), option.GetProperty("minimum").GetInt32(), option.GetProperty("maximum").GetInt32()));
+        // The checkbox of before and its route are gone.
+        Assert.False((await JsonAsync(await admin.GetAsync($"{Connections}/{connection}"))).TryGetProperty("acceptsAutomatically", out var _));
+        Assert.False((await admin.PutAsync($"{Connections}/{connection}/automatic-acceptance", new { on = true, expectedVersion = 1 })).IsSuccessStatusCode);
 
-        // Turning it on takes the right to turn a connection on, the version read and the token.
+        // Setting a rule takes the right to turn a connection on, the rule's revision as read and the token.
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
         using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var corrections = $"{path}/report-correction";
         foreach (var client in new[] { officer, auditor })
-            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsync(path, new { on = true, expectedVersion = version })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await outsider.PutAsync(path, new { on = true, expectedVersion = version })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsync(path, new { on = true, expectedVersion = version - 1 })).StatusCode);
-        Assert.False((await admin.Http.PutAsync(path, System.Net.Http.Json.JsonContent.Create(new { on = true, expectedVersion = version }))).IsSuccessStatusCode);
-        Assert.False((await ShownAsync()).GetProperty("acceptsAutomatically").GetBoolean());
-        var on = await JsonAsync(await admin.PutAsync(path, new { on = true, expectedVersion = version }));
-        Assert.True(on.GetProperty("acceptsAutomatically").GetBoolean());
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsync(corrections, new { position = "On", expectedRevision = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.PutAsync(corrections, new { position = "On", expectedRevision = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(path)).StatusCode);
+        Assert.Equal("concurrency",
+            (await JsonAsync(await admin.PutAsync(corrections, new { position = "On", expectedRevision = 1 }), HttpStatusCode.Conflict)).GetProperty("code").GetString());
+        Assert.False((await admin.Http.PutAsync(corrections, System.Net.Http.Json.JsonContent.Create(new { position = "On", expectedRevision = 0 }))).IsSuccessStatusCode);
+        Assert.False((await admin.PutAsync(corrections, new { expectedRevision = 0 })).IsSuccessStatusCode);
+        foreach (var (kind, body, code) in new (string, object, string)[]
+                 {
+                     ("report-place", new { position = "On", expectedRevision = 0 }, "interface.acceptance.kind"),
+                     ("report-correction", new { position = "Trial", expectedRevision = 0 }, "interface.acceptance.trial-not-yet"),
+                     ("report-correction", new { position = "On", options = new Dictionary<string, int> { ["largest-time-change-hours"] = 73 }, expectedRevision = 0 }, "interface.acceptance.options"),
+                     ("report-correction", new { position = "On", options = new Dictionary<string, int> { ["anything"] = 1 }, expectedRevision = 0 }, "interface.acceptance.options"),
+                 })
+            Assert.Equal(code,
+                (await JsonAsync(await admin.PutAsync($"{path}/{kind}", body), HttpStatusCode.UnprocessableEntity)).GetProperty("code").GetString());
+        Assert.All((await JsonAsync(await admin.GetAsync(path))).GetProperty("kinds").EnumerateArray(), k => Assert.Equal("Off", k.GetProperty("position").GetString()));
+
+        var on = await JsonAsync(await admin.PutAsync(corrections, new { position = "On", expectedRevision = 0 }));
+        var rule = on.GetProperty("acceptance").GetProperty("kinds")[1];
+        Assert.Equal(("Set", "On", 1), (on.GetProperty("outcome").GetString(), rule.GetProperty("position").GetString(), rule.GetProperty("revision").GetInt32()));
+        Assert.Equal(JsonValueKind.String, rule.GetProperty("changedBy").ValueKind);
         var history = (await JsonAsync(await admin.GetAsync($"{Connections}/{connection}/history"))).EnumerateArray().First();
-        Assert.Equal(("AutomaticAcceptance", "Set to accept incoming data automatically."), (history.GetProperty("kind").GetString(), history.GetProperty("summary").GetString()));
+        Assert.Equal(("AutomaticAcceptance", "Dispatch's corrections to reports: set to accept clean ones automatically (largest change of a time 24 hours)."),
+            (history.GetProperty("kind").GetString(), history.GetProperty("summary").GetString()));
 
         await ImportAsync(admin, connection, "26-0001,1,2026-01-05T14:05,THEFT,1 Oak St,,,");
         var call = (await JsonAsync(await officer.GetAsync("/api/v1/calls"))).GetProperty("items")[0].GetProperty("id").GetGuid();
@@ -207,11 +235,12 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
         await ImportAsync(admin, connection, "26-0001,2,2026-01-05T13:45,THEFT,1 Oak St,,,");
         await host.MakeCallDraftsAsync();
 
+        // Nothing of it waits (a reason it was left for would show here), and the report says what dispatch now says.
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        Assert.Empty((await ItemsAsync(supervisor)).Select(i => i.GetRawText()));
         var corrected = await JsonAsync(await officer.GetAsync($"{Incidents}/{report}"));
         Assert.Equal(("2026-01-05T19:45:00Z", "Started from the call"),
             (corrected.GetProperty("reportedOn").GetString(), corrected.GetProperty("details").GetProperty("description").GetString()));
-        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
-        Assert.Empty(await ItemsAsync(supervisor));
         var item = (await ItemsAsync(supervisor, "?view=Accepted")).Single();
         Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (item.GetProperty("answeredBy").ValueKind, item.GetProperty("draftedFor").ValueKind));
         var source = (await JsonAsync(await officer.GetAsync($"{Incidents}/{report}/sources"))).EnumerateArray().Single();
@@ -219,6 +248,55 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
             (source.GetProperty("madeReport").GetBoolean(), source.GetProperty("acceptedBy").ValueKind, source.GetProperty("fields").EnumerateArray().Single().GetString()));
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{Suggestions}/{Id(item)}/undo", new { })).StatusCode);
         Assert.Equal("2026-01-05T20:05:00Z", (await JsonAsync(await officer.GetAsync($"{Incidents}/{report}"))).GetProperty("reportedOn").GetString());
+    }
+
+    [Fact]
+    public async Task With_a_second_person_required_a_rule_that_accepts_more_waits_for_somebody_else()
+    {
+        var (agency, admin, connection) = await DispatchAsync();
+        using var _ = admin;
+        var path = $"{Connections}/{connection}/acceptance";
+        Assert.True((await admin.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.InterfaceSecondPersonActivates}", new { value = "On" })).IsSuccessStatusCode);
+
+        var proposed = await JsonAsync(await admin.PutAsync($"{path}/report-draft", new { position = "On", expectedRevision = 0 }));
+        var drafts = proposed.GetProperty("acceptance").GetProperty("kinds")[0];
+        Assert.Equal(("Proposed", "Off", 1, true, "On"),
+            (proposed.GetProperty("outcome").GetString(), drafts.GetProperty("position").GetString(), drafts.GetProperty("revision").GetInt32(),
+                drafts.GetProperty("proposal").GetProperty("proposedByMe").GetBoolean(), drafts.GetProperty("proposal").GetProperty("position").GetString()));
+        Assert.True(proposed.GetProperty("acceptance").GetProperty("secondPersonRequired").GetBoolean());
+        // Not the proposer's to confirm.
+        Assert.Equal("interface.second-person",
+            (await JsonAsync(await admin.PostAsync($"{path}/report-draft/confirm", new { expectedRevision = 1 }), HttpStatusCode.UnprocessableEntity)).GetProperty("code").GetString());
+
+        using var second = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var seen = (await JsonAsync(await second.GetAsync(path))).GetProperty("kinds")[0].GetProperty("proposal");
+        Assert.Equal((false, false), (seen.GetProperty("proposedByMe").GetBoolean(), seen.GetProperty("matchingChanged").GetBoolean()));
+        Assert.Equal("concurrency",
+            (await JsonAsync(await second.PostAsync($"{path}/report-draft/confirm", new { expectedRevision = 0 }), HttpStatusCode.Conflict)).GetProperty("code").GetString());
+        var confirmed = (await JsonAsync(await second.PostAsync($"{path}/report-draft/confirm", new { expectedRevision = 1 }))).GetProperty("kinds")[0];
+        Assert.Equal(("On", 2, JsonValueKind.Null),
+            (confirmed.GetProperty("position").GetString(), confirmed.GetProperty("revision").GetInt32(), confirmed.GetProperty("proposal").ValueKind));
+        Assert.Equal("interface.acceptance.no-proposal",
+            (await JsonAsync(await second.PostAsync($"{path}/report-draft/confirm", new { expectedRevision = 2 }), HttpStatusCode.UnprocessableEntity)).GetProperty("code").GetString());
+
+        // The other kind, proposed and taken back by somebody else; "a person decides" needs no second person.
+        await JsonAsync(await admin.PutAsync($"{path}/report-correction", new { position = "On", expectedRevision = 0 }));
+        var back = (await JsonAsync(await second.DeleteAsync($"{path}/report-correction/proposal?expectedRevision=1"))).GetProperty("kinds")[1];
+        Assert.Equal(("Off", 2, JsonValueKind.Null), (back.GetProperty("position").GetString(), back.GetProperty("revision").GetInt32(), back.GetProperty("proposal").ValueKind));
+        Assert.Equal("Set",
+            (await JsonAsync(await admin.PutAsync($"{path}/report-draft", new { position = "Off", expectedRevision = 2 }))).GetProperty("outcome").GetString());
+        // Nothing was carried over here, so there is no note to put away, and saying so changes nothing.
+        var shown = await JsonAsync(await admin.PostAsync($"{path}/carried-over-note/put-away", new { }));
+        Assert.All(shown.GetProperty("kinds").EnumerateArray(), k => Assert.Equal(("Off", JsonValueKind.Null), (k.GetProperty("position").GetString(), k.GetProperty("carriedOverFrom").ValueKind)));
+        var history = (await JsonAsync(await admin.GetAsync($"{Connections}/{connection}/history"))).EnumerateArray().Take(5).Select(h => h.GetProperty("summary").GetString()).ToList();
+        Assert.Equal(
+            [
+                "Draft reports from calls: set to a person decides.",
+                "Dispatch's corrections to reports: the proposal that waited for a second person was taken back.",
+                "Dispatch's corrections to reports: accept clean ones automatically (largest change of a time 24 hours) proposed; it waits for a second person.",
+                "Draft reports from calls: set to accept clean ones automatically, confirmed as it was proposed.",
+                "Draft reports from calls: accept clean ones automatically proposed; it waits for a second person.",
+            ], history);
     }
 
     [Fact]

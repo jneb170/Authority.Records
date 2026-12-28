@@ -75,7 +75,7 @@ public abstract class CallHarness : InterfaceMessageHarness
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
-        services.AddSingleton<IUserDirectory>(new Directory(_people));
+        services.AddSingleton<IUserDirectory>(_directory = new Directory(_people));
         services.AddScoped<IncidentFactory>();
     }
 
@@ -219,10 +219,36 @@ public abstract class CallHarness : InterfaceMessageHarness
     /// <summary>What the report form sends for a report with every field left blank: the server numbers it.</summary>
     protected static IncidentDetails Details() => new() { IncidentNum = string.Empty, LocalNum = string.Empty };
 
+    private Directory _directory = null!;
+
+    /// <summary>
+    /// Runs once, the next time anything asks the directory for an agency's users, before it answers: what happens between two steps of
+    /// work that asks it in between (the engine asks for a file's uploader after it has looked at the report's marks).
+    /// </summary>
+    protected Func<Task>? DirectoryHook
+    {
+        get => _directory.Hook;
+        set => _directory.Hook = value;
+    }
+
     private sealed class Directory(Dictionary<Guid, (AgencyUserDto User, Guid AgencyId)> people) : IUserDirectory
     {
-        public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<AgencyUserDto>>(people.Values.Where(p => p.AgencyId == agencyId).Select(p => p.User).OrderBy(u => u.DisplayName).ToList());
+        public Func<Task>? Hook { get; set; }
+
+        public async Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default)
+        {
+            if (Hook is { } hook)
+            {
+                Hook = null;
+                // Outside the caller's flow: what happens meanwhile is somebody else's work, not the engine's (its save guard and
+                // system mode are scopes of the flow that began them).
+                Task meanwhile;
+                using (ExecutionContext.SuppressFlow())
+                    meanwhile = Task.Run(hook);
+                await meanwhile;
+            }
+            return people.Values.Where(p => p.AgencyId == agencyId).Select(p => p.User).OrderBy(u => u.DisplayName).ToList();
+        }
 
         public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult(people.TryGetValue(userId, out var person) && person.AgencyId == agencyId);

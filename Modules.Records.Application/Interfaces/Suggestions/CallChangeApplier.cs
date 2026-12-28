@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Calls;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -13,17 +15,22 @@ using Modules.Records.Domain.Entities.Interfaces;
 namespace Modules.Records.Application.Interfaces.Suggestions;
 
 /// <summary>
-/// Writes dispatch's correction on the report that took the older value from the call, on a connection that accepts by itself (roadmap 1G.0,
-/// D17, <see cref="InterfaceConnection.AcceptsAutomatically"/>; off by default): it answers the waiting "Change to a report" suggestion itself,
-/// so whatever it does not write waits in the review queue as it would without the choice.
+/// Writes dispatch's correction on the report that took the older value from the call, on a connection whose rule has that done (roadmap
+/// 1G.0, D17; PR 22, automatic acceptance: the kind <see cref="InterfaceAcceptanceRegistry.ReportCorrection"/>, off by default): it answers
+/// the waiting "Change to a report" suggestion itself, so whatever it does not write waits in the review queue as it would without the choice.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
 /// <item><b>What it writes</b>: the call number and when it was reported, and only where the report still says what dispatch said before.</item>
 /// <item><b>What it leaves to a person</b>, the whole suggestion each time: a corrected address, whose place of the index is chosen by a person
-/// (D14); a report that is approved or once was, waits for its review, is closed, or is being edited; one that says something else by now; one
-/// where a person has overruled dispatch before (<see cref="OverruledAsync"/>); a value the report cannot hold. The suggestion keeps why
-/// (<see cref="InterfaceNoDraftReason"/>). A report sealed or held for a court order is its custodian's, and nothing is said of it.</item>
+/// (D14); a report that is approved or once was, waits for its review, or is closed; one that says something else by now; one
+/// where a person has overruled dispatch before (<see cref="OverruledAsync"/>); a value the report cannot hold. Since PR 22 also: a report
+/// that carries any restriction, whoever sent the message; the report of a call about a child; a time moved further than the rule's option;
+/// a call number another call's report or another report has (<see cref="CallNumberHolders"/>); and the fourth correction of one report
+/// from one call in a day. The suggestion keeps why (<see cref="InterfaceSuggestion.Reason"/>). A report sealed, held for a court order
+/// or under a nondisclosure order is its custodian's, and nothing is said of it.</item>
+/// <item><b>A report somebody is editing</b> is looked at again each minute for as long as the agency has the engine wait
+/// (<c>InterfaceAcceptLockWaitMinutes</c>), then left to a person. The engine never takes or breaks a lock.</item>
 /// <item><b>Whose word it takes</b>: the connected system's, which the agency chose. A person who uploads a file gets no further than by accepting
 /// it themselves: what they may not change or see, their file does not change.</item>
 /// <item><b>Who did it</b>: nobody. The audit log and the report's Dispatch part say it was automatic, and a person can undo it (D16).</item>
@@ -33,10 +40,22 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// fails whole when the report was changed, locked or submitted meanwhile, or the suggestion answered: the row version of each decides. The
 /// engine's save guard lets that one change through (<see cref="InterfaceEngineWork.AllowChange"/>), and no other change to a record.
 /// </para>
+/// <para>
+/// A restriction and a court order's mark are rows of their own, which the report's row version does not cover. So both are read a second
+/// time inside the transaction of the save, after every other check, and the engine gives up when either has appeared. What is left is the
+/// instant between that read and the commit.
+/// </para>
 /// </remarks>
 public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAccess userAccess, TimeProvider? time = null)
 {
-    private const int ClosedByOrder = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder);
+    /// <summary>The marks of a court order: a report under one is left with nothing said, also to the administrator.</summary>
+    internal const int ClosedByOrder = (int)(RecordRestrictions.Sealed | RecordRestrictions.HeldForCourtOrder | RecordRestrictions.Nondisclosed);
+
+    /// <summary>How many corrections one report takes from one call by itself within <see cref="OftenWithin"/>: the next waits.</summary>
+    public const int CorrectionsBeforeOften = 3;
+
+    /// <summary>The time <see cref="CorrectionsBeforeOften"/> is counted over.</summary>
+    public static readonly TimeSpan OftenWithin = TimeSpan.FromHours(24);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -49,20 +68,30 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
         if (suggestion is null)
             return ended;
 
-        // Switched off since it was asked for: nothing to say, the queue is where such a change waits.
-        if (!await EngineAnswer.IsAutomaticAsync(db, suggestion, cancellationToken))
+        // Switched off or stopped since it was asked for: nothing to say, the queue is where such a change waits.
+        if (await EngineAnswer.RuleAsync(db, suggestion, InterfaceAcceptanceRegistry.ReportCorrection, cancellationToken) is not { } rule)
             return await EngineAnswer.LeaveAsync(db, suggestion, null, cancellationToken);
         var proposed = suggestion.Proposed;
         if (proposed.Any(v => CallSuggestionWriter.PlaceFields.Contains(v.Field)))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.PlaceToChoose, cancellationToken);
+        // A value this kind does not write (a later release may propose more): the whole change is a person's.
+        if (!rule.Kind.AnswersAll(suggestion.Kind, proposed.Select(v => v.Field)))
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.NotMade, cancellationToken);
 
         // A deleted report opens nothing, a voided one is kept as it was, and one a court order closed is its custodian's: nothing is said of any.
         var report = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency])
             .SingleOrDefaultAsync(i => i.Id == suggestion.RecordId && i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId, cancellationToken);
-        if (report is null || report.Status == RecordStatus.Voided
-            || await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Agency])
-                .AnyAsync(r => r.RecordId == report.Id && (r.Restrictions & ClosedByOrder) != 0, cancellationToken))
+        if (report is null || report.Status == RecordStatus.Voided || await IsMarkedAsync(db, report, ClosedByOrder, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, null, cancellationToken);
+        // Any other restriction (juvenile, sensitive, internal): a person who may see the report decides, whoever sent the message.
+        if (await IsMarkedAsync(db, report, ~ClosedByOrder, cancellationToken))
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportRestricted, cancellationToken);
+        // The engine sees every call, so the crosswalk is asked here: a type with any answer but "general", or none, is about a child.
+        var call = await db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .SingleAsync(c => c.Id == suggestion.CallId && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId, cancellationToken);
+        if (!await db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency])
+                .Where(c => c.Id == call.Id && c.AgencyId == agencyId).WhereTypeIsGeneral(db.GeneralCallTypes(agencyId)).AnyAsync(cancellationToken))
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.CallAboutChild, cancellationToken);
 
         var before = SuggestedFieldsOfReport.Of(report);
         var toWrite = proposed.Where(v => !before.Says(v.Field, v.Value)).ToList();
@@ -77,32 +106,98 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportDiffers, cancellationToken);
         if (await OverruledAsync(db, report, before, toWrite, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.DecidedBefore, cancellationToken);
-        if (!await SenderMayChangeAsync(db, suggestion, report, cancellationToken))
+        if (!await SenderMayChangeAsync(db, suggestion, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.UploaderCannotChange, cancellationToken);
 
         var after = toWrite.Aggregate(before, (held, v) => held.With(v));
         if (after.ReportedOnUtc is { } reported && IncidentTimeRules.InFuture(reported, _time))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ValueNotValid, cancellationToken);
-        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        try
+        // Further than the rule allows: more often a wrong date than a correction.
+        if (before.ReportedOnUtc is { } was && after.ReportedOnUtc is { } willBe
+            && (willBe - was).Duration() > TimeSpan.FromHours(rule.Options[InterfaceAcceptanceRegistry.LargestTimeChangeHours]))
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.LargeChange, cancellationToken);
+        if (toWrite.Exists(v => v.Field == CallForServiceMessage.CallNumber)
+            && await CallNumberHolders.OfAsync(db, call, report.Id, after.CallNumber, cancellationToken) is { Count: > 0 } holders)
         {
-            report.CorrectFromDispatch(
-                after.CallNumber, after.ReportedOnUtc, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
-                LockTimeout.FromConfigValue(settings.Effective(ConfigurationKeys.LockTimeoutSeconds)));
+            // Of a report a court order closed nothing is said, so where only such reports have the number the reason kept is the general one.
+            var open = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+                .Where(i => holders.Contains(i.Id) && i.AgencyId == agencyId)
+                .AnyAsync(i => !db.RestrictedRecords.Any(r => r.RecordId == i.Id && r.AgencyId == agencyId && (r.Restrictions & ClosedByOrder) != 0), cancellationToken);
+            return await EngineAnswer.LeaveAsync(
+                db, suggestion, open ? InterfaceNoDraftReason.NumberInUse : InterfaceNoDraftReason.NotMade, cancellationToken);
         }
-        catch (DomainException refusal)
-        {
-            return await EngineAnswer.LeaveAsync(db, suggestion, ReasonOf(refusal), cancellationToken);
-        }
+        if (await CorrectionsTakenAsync(db, suggestion, report, cancellationToken) >= CorrectionsBeforeOften)
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.CorrectedOften, cancellationToken);
 
-        suggestion.AcceptAsChange(Now);
-        db.InterfaceRecordSources.Add(InterfaceRecordSource.Of(suggestion, before.ChangesTo(SuggestedFieldsOfReport.Of(report))));
-        using (InterfaceEngineWork.AllowChange(report.Id))
-            await db.SaveChangesAsync(cancellationToken);
-        return EngineAnswerResult.Made;
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var lockWait = TimeSpan.FromMinutes(InterfaceSettings.From(settings).AcceptLockWaitMinutes);
+        // The save guard lets this report's correction through for as long as the transaction and what follows its commit take: the
+        // read models' copies of the report are written then, by the handlers of what the save raised. Nothing else of the report can
+        // be saved under it meanwhile: the correction checks everything before it writes a field, so a path below that leaves the
+        // suggestion to a person saves the suggestion alone.
+        using var allowed = InterfaceEngineWork.AllowChange(report.Id);
+        return await db.InOneTransactionAsync(
+            async inTransaction =>
+            {
+                // The second look (see the remarks): a mark set since the checks above stops the write, with the same word or none.
+                if (await IsMarkedAsync(db, report, ClosedByOrder, inTransaction))
+                    return await EngineAnswer.LeaveAsync(db, suggestion, null, inTransaction);
+                if (await IsMarkedAsync(db, report, ~ClosedByOrder, inTransaction))
+                    return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportRestricted, inTransaction);
+                try
+                {
+                    report.CorrectFromDispatch(
+                        after.CallNumber, after.ReportedOnUtc, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
+                        LockTimeout.FromConfigValue(settings.Effective(ConfigurationKeys.LockTimeoutSeconds)));
+                }
+                catch (DomainException refusal) when (refusal.Code == LockedCode)
+                {
+                    // Somebody is editing it: the report is as it was, and the engine looks again in a minute for as long as the agency says.
+                    var looksAgain = suggestion.TryAgainAfterLock(Now, lockWait);
+                    await db.SaveChangesAsync(inTransaction);
+                    return looksAgain ? EngineAnswerResult.WaitsForLock : EngineAnswerResult.LeftToPerson;
+                }
+                catch (DomainException refusal)
+                {
+                    return await EngineAnswer.LeaveAsync(db, suggestion, ReasonOf(refusal), inTransaction);
+                }
+
+                suggestion.AcceptAsChange(Now);
+                db.InterfaceRecordSources.Add(InterfaceRecordSource.Of(suggestion, before.ChangesTo(SuggestedFieldsOfReport.Of(report))));
+                await db.SaveChangesAsync(inTransaction);
+                return EngineAnswerResult.Made;
+            },
+            cancellationToken);
     }
 
+    private const string LockedCode = "record.locked";
+
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
+
+    /// <summary>
+    /// Whether the report carries a restriction of <paramref name="marks"/>, read from the rows themselves: the engine works in system mode,
+    /// where every filter by reader lets every record through, so nothing here asks what a reader may see.
+    /// </summary>
+    private static Task<bool> IsMarkedAsync(IApplicationDbContext db, Incident report, int marks, CancellationToken cancellationToken) =>
+        db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .AnyAsync(r => r.RecordId == report.Id && r.AgencyId == report.AgencyId && (r.Restrictions & marks) != 0, cancellationToken);
+
+    /// <summary>
+    /// How many corrections the report has taken from this call by itself within <see cref="OftenWithin"/>, those undone aside: a value
+    /// that keeps changing is not settled, and the next one waits for a person.
+    /// </summary>
+    private async Task<int> CorrectionsTakenAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, Incident report, CancellationToken cancellationToken)
+    {
+        var since = Now - OftenWithin;
+        return await (
+                from source in db.InterfaceRecordSources.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+                join answered in db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking() on source.SuggestionId equals answered.Id
+                where source.RecordId == report.Id && source.AgencyId == report.AgencyId && source.JurisdictionId == report.JurisdictionId
+                      && !source.MadeRecord && source.AcceptedByUserId == Guid.Empty && source.UndoneUtc == null && source.AcceptedUtc >= since
+                      && answered.CallId == suggestion.CallId
+                select source.Id)
+            .CountAsync(cancellationToken);
+    }
 
     /// <summary>
     /// Whether a person has overruled dispatch on this report before, so its next word, the same or another, is not written over theirs: they
@@ -126,13 +221,13 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
 
     /// <summary>
     /// Whether what it proposes came from the connected system, or in a file of a person who could make the change themselves: who holds
-    /// <c>incident.write</c> over the agency's reports, and whose permissions let them see this one. An upload takes <c>interface.review</c> alone.
+    /// <c>incident.write</c> over the agency's reports and reads them all. An upload takes <c>interface.review</c> alone.
     /// </summary>
     /// <remarks>
-    /// The engine works in system mode, where the visibility filters let every record through, so the report's marks are compared with the
-    /// uploader's permissions here. Their own part in a restricted report (a grant, its access list) is not asked: such a change waits for a person.
+    /// Of the report's marks nothing is asked here since PR 22: a report that carries any waits for a person before this
+    /// (<see cref="InterfaceNoDraftReason.ReportRestricted"/>), whoever sent the message.
     /// </remarks>
-    private async Task<bool> SenderMayChangeAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, Incident report, CancellationToken cancellationToken)
+    private async Task<bool> SenderMayChangeAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, CancellationToken cancellationToken)
     {
         var message = await db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(m => m.Id == suggestion.MessageId && m.JurisdictionId == suggestion.JurisdictionId && m.AgencyId == suggestion.AgencyId)
@@ -148,20 +243,52 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
             return false;
         // As the scope applies in the agency: a supervisor's unit is the whole agency until it organizes access by unit (1.3, D8).
         var access = await userAccess.ForAsync(suggestion.AgencyId, userId, cancellationToken);
-        if (access.ScopeFor(Permissions.IncidentWrite) != PermissionScope.Agency || access.ScopeFor(Permissions.IncidentRead) != PermissionScope.Agency)
-            return false;
-        var marks = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
-            .Where(r => r.RecordId == report.Id).Select(r => r.Restrictions).ToListAsync(cancellationToken);
-        return marks.TrueForAll(m => access.UnqualifiedOn(m, report.OwningUnitId) == 0);
+        return access.ScopeFor(Permissions.IncidentWrite) == PermissionScope.Agency && access.ScopeFor(Permissions.IncidentRead) == PermissionScope.Agency;
     }
 
     /// <summary>Why the report refused it, of the queue's fixed list: the refusal's own words can name the report.</summary>
     private static InterfaceNoDraftReason ReasonOf(DomainException refusal) => refusal.Code switch
     {
-        "record.locked" => InterfaceNoDraftReason.ReportLocked,
+        LockedCode => InterfaceNoDraftReason.ReportLocked,
         "incident.review.pending" => InterfaceNoDraftReason.ReportInReview,
         Incident.ApprovedForDispatchCode => InterfaceNoDraftReason.ReportApproved,
         Incident.FinishedForDispatchCode => InterfaceNoDraftReason.ReportFinished,
         _ => InterfaceNoDraftReason.ValueNotValid,
     };
+}
+
+/// <summary>
+/// Which reports have a call number already (roadmap 1G.0 PR 22, <see cref="InterfaceNoDraftReason.NumberInUse"/>): dispatch's corrected
+/// number is not written on a report while another has it. Dispatch uses a number again after
+/// <see cref="CallForService.SameNumberWithin"/>, so only that long either side of the call counts.
+/// </summary>
+internal static class CallNumberHolders
+{
+    /// <summary>
+    /// The reports, deleted and voided ones aside and <paramref name="reportId"/> itself aside, that have <paramref name="number"/>: the
+    /// report of another call of the connection that has it and was received within the days of <paramref name="call"/>, and any other
+    /// report of the agency that says it and was reported within them, call or no call. Every report counts, whoever may see it: what
+    /// decides says nothing of one a reader may not see (<see cref="SuggestionReading.ToItemsAsync"/>).
+    /// </summary>
+    public static async Task<List<Guid>> OfAsync(IApplicationDbContext db, CallForService call, Guid reportId, string number, CancellationToken cancellationToken)
+    {
+        var key = CallReportMatch.KeyOf(number);
+        var (since, until) = (call.CallReceivedUtc - CallForService.SameNumberWithin, call.CallReceivedUtc + CallForService.SameNumberWithin);
+        var ofCalls = await (
+                from other in db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+                join link in db.CallIncidentLinks.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking() on other.Id equals link.CallId
+                join incident in db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking() on link.IncidentId equals incident.Id
+                where other.AgencyId == call.AgencyId && other.JurisdictionId == call.JurisdictionId && other.ConnectionId == call.ConnectionId
+                      && other.Id != call.Id && other.CallNumber.Trim().ToUpper() == key
+                      && other.CallReceivedUtc >= since && other.CallReceivedUtc <= until
+                      && incident.AgencyId == call.AgencyId && incident.Id != reportId && incident.Status != RecordStatus.Voided
+                select incident.Id)
+            .ToListAsync(cancellationToken);
+        var numbered = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(i => i.JurisdictionId == call.JurisdictionId && i.AgencyId == call.AgencyId && i.Id != reportId).WhereNumberedAs([key])
+            .Select(i => new { i.Id, At = i.ReportedOnUtc ?? i.CreatedAt }).ToListAsync(cancellationToken);
+        return ofCalls
+            .Concat(numbered.Where(r => CallReportMatch.AboutWhen(r.At, call.CallReceivedUtc)).Select(r => r.Id))
+            .Distinct().ToList();
+    }
 }

@@ -48,8 +48,9 @@ public sealed class CallDraftTests : SuggestionHarness
 
     private async Task<InterfaceConnection> OnAsync()
     {
-        await DraftsOnAsync();
-        return await DispatchAsync();
+        var connection = await DispatchAsync();
+        await DraftsOnAsync(connection);
+        return connection;
     }
 
     private async Task<OfficerOfRecord> OfficerOfAsync(Guid report)
@@ -77,7 +78,7 @@ public sealed class CallDraftTests : SuggestionHarness
     private async Task WaitsAsync(InterfaceNoDraftReason? why, int reports = 0)
     {
         var suggestion = await StoredSuggestionAsync();
-        Assert.Equal((InterfaceSuggestionStatus.Waiting, why, null), (suggestion.Status, suggestion.NoDraftReason, suggestion.DraftDueUtc));
+        Assert.Equal((InterfaceSuggestionStatus.Waiting, why, null), (suggestion.Status, suggestion.Reason, suggestion.DraftDueUtc));
         Assert.Equal(reports, (await ReportsAsync()).Count);
         Time.Advance(TimeSpan.FromHours(1));
         Assert.Equal(0, await MakeDraftsAsync());
@@ -264,13 +265,45 @@ public sealed class CallDraftTests : SuggestionHarness
     }
 
     [Fact]
+    public async Task A_second_call_for_the_same_officer_at_the_same_address_within_half_an_hour_waits_as_a_possible_repeat()
+    {
+        var connection = await OnAsync();
+        await ImportAsync(connection, Call("26-0001"));
+        await MakeDraftsAsync();
+        AsAdmin();
+        await ImportAsync(connection,
+            // The same address written another way, 25 minutes on: dispatch may have entered the call twice.
+            Call("26-0002") with { Received = "12/20/2026 14:30", Address = "500  oak st" },
+            // 35 minutes after the first: a new call. The one above, which got no draft, does not count against it.
+            Call("26-0003") with { Received = "12/20/2026 14:40" },
+            // Somewhere else, at once.
+            Call("26-0004") with { Received = "12/20/2026 14:10", Address = "12 Elm St" });
+
+        await MakeDraftsAsync();
+
+        Assert.Equal(["26-0001", "26-0003", "26-0004"], (await ReportsAsync()).Select(r => r.Details.CFSNum).Order());
+        var repeat = (await StoredCallAsync("26-0002")).Id;
+        var left = Assert.Single(await StoredSuggestionsAsync(), s => s.CallId == repeat);
+        Assert.Equal((InterfaceSuggestionStatus.Waiting, InterfaceNoDraftReason.CallMayRepeat, null), (left.Status, left.Reason, left.DraftDueUtc));
+        // The release before reads its own column, where this is "not made" (automatic acceptance, A26).
+        Assert.Equal((InterfaceNoDraftReason.NotMade, nameof(InterfaceNoDraftReason.CallMayRepeat)), (left.NoDraftReason, left.LeftReason));
+        // Who may see the first call is told why this one waits, and starts its report or rejects it as a duplicate.
+        As(Supervisor);
+        Assert.Equal(InterfaceNoDraftReason.CallMayRepeat, Assert.Single((await QueueAsync()).Items, i => i.CallId == repeat).NoDraft);
+        // Once it was looked at, it is not tried again.
+        Time.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(0, await MakeDraftsAsync());
+    }
+
+    [Fact]
     public async Task Drafts_take_their_numbers_from_the_agencys_own_sequence_with_its_officers()
     {
         var connection = await OnAsync();
         await ImportAsync(connection, Call("26-0001"), Call("26-0002"));
         await StartAsync(Officer, "26-0001");
         AsAdmin();
-        await ImportAsync(connection, Call("26-0003"));
+        // At another address: a second call for the same officer at the same one within half an hour may repeat the first (PR 22).
+        await ImportAsync(connection, Call("26-0003") with { Address = "12 Elm St" });
 
         await MakeDraftsAsync();
 
@@ -333,7 +366,7 @@ public sealed class CallDraftTests : SuggestionHarness
         // A patrol officer's role does not see children's records; a supervisor's does.
         Assert.Equal("26-0002", Assert.Single(await ReportsAsync()).Details.CFSNum);
         var left = Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting);
-        Assert.Equal(InterfaceNoDraftReason.OfficerCannotStart, left.NoDraftReason);
+        Assert.Equal(InterfaceNoDraftReason.OfficerCannotStart, left.Reason);
     }
 
     [Fact]
@@ -346,7 +379,7 @@ public sealed class CallDraftTests : SuggestionHarness
         await MakeDraftsAsync();
 
         Assert.Equal("26-0002", Assert.Single(await ReportsAsync()).Details.CFSNum);
-        Assert.Equal(InterfaceNoDraftReason.CallTooOld, Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting).NoDraftReason);
+        Assert.Equal(InterfaceNoDraftReason.CallTooOld, Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting).Reason);
     }
 
     [Fact]
@@ -394,7 +427,7 @@ public sealed class CallDraftTests : SuggestionHarness
         await MakeDraftsAsync();
         Assert.True(Assert.Single(await ReportsAsync()).IsDeleted);
         Assert.Equal(InterfaceNoDraftReason.ReportMayExist,
-            Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting).NoDraftReason);
+            Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting).Reason);
 
         // Only who may see deleted reports is told of one.
         As(Supervisor);
@@ -537,8 +570,9 @@ public sealed class CallDraftTests : SuggestionHarness
     [Fact]
     public async Task Switching_it_off_leaves_what_was_asked_for_to_a_person_with_nothing_said()
     {
-        await ImportAsync(await OnAsync(), Call("26-0001"));
-        await SettingAsync(ConfigurationKeys.InterfaceCallDrafts, "Off");
+        var connection = await OnAsync();
+        await ImportAsync(connection, Call("26-0001"));
+        await DraftsOnAsync(connection, on: false);
 
         await MakeDraftsAsync();
         await WaitsAsync(null);
@@ -549,7 +583,7 @@ public sealed class CallDraftTests : SuggestionHarness
     {
         var connection = await DispatchAsync();
         await ImportAsync(connection, Call("26-0001"));
-        await DraftsOnAsync();
+        await DraftsOnAsync(connection);
         Assert.Equal(0, await MakeDraftsAsync());
 
         await ImportAsync(connection, Call("26-0001") with { Seq = "2" });

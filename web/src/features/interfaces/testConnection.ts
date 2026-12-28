@@ -1,5 +1,5 @@
 // The interface screens' test data: three connectors of this release, a connection and a key, as the API answers them.
-import type { Connection, ConnectionActivity, Connector, MappingVersion } from './api';
+import type { Acceptance, AcceptanceRule, Connection, ConnectionActivity, Connector, MappingVersion } from './api';
 import type { ConnectionKey } from './connectionKeys';
 import type { Rule, Rules, SentType } from './rules';
 import type { Sending } from './sending';
@@ -171,8 +171,6 @@ export const aConnection = (change: Partial<Connection> = {}): Connection => ({
   outstandingSteps: [],
   beforeLive: [],
   secondPersonRequired: false,
-  acceptsAutomatically: false,
-  canAcceptAutomatically: false,
   version: 1,
   ...change,
 });
@@ -185,9 +183,53 @@ export const aCadConnection = (change: Partial<Connection> = {}): Connection =>
     agreementMissing: ['the other party', 'the date signed'],
     outstandingSteps: ['match the fields of Call for service'],
     beforeLive: ['match the fields of Call for service', 'record the agreement'],
-    canAcceptAutomatically: true,
     ...change,
   });
+
+/** The rule of "Draft reports from calls" as the API answers it: nobody set one, so it is off at revision 0. */
+export const draftRule = (change: Partial<AcceptanceRule> = {}): AcceptanceRule => ({
+  kind: 'report-draft',
+  name: 'Draft reports from calls',
+  sentence: 'A call that dispatch marks as needing a report starts a draft for the first officer on the call.',
+  position: 'Off',
+  options: [],
+  revision: 0,
+  changedBy: null,
+  changedAtUtc: null,
+  carriedOverFrom: null,
+  proposal: null,
+  ...change,
+});
+
+export const timeOption = (value = 24): AcceptanceRule['options'][number] => ({
+  key: 'largest-time-change-hours',
+  name: 'Largest change of a time',
+  unit: 'hours',
+  value,
+  default: 24,
+  minimum: 1,
+  maximum: 72,
+});
+
+export const correctionRule = (change: Partial<AcceptanceRule> = {}): AcceptanceRule =>
+  draftRule({
+    kind: 'report-correction',
+    name: 'Dispatch’s corrections to reports',
+    sentence: 'A call number or a time received that dispatch corrects goes into the report that took the older value.',
+    options: [timeOption()],
+    ...change,
+  });
+
+/** What a connection accepts without a person; nothing to accept unless kinds are given. */
+export const anAcceptance = (change: Partial<Acceptance> = {}): Acceptance => ({
+  connectionId: aConnection().id,
+  kinds: [],
+  secondPersonRequired: false,
+  stopped: false,
+  stoppedUtc: null,
+  retired: false,
+  ...change,
+});
 
 export const traffic = (change: Partial<ConnectionActivity> = {}): ConnectionActivity => ({
   connectionId: aConnection().id,

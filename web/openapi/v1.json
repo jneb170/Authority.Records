@@ -105,6 +105,18 @@
         },
         "type": "object"
       },
+      "AcceptanceRevisionRequest": {
+        "properties": {
+          "expectedRevision": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "type": "object"
+      },
       "AcceptedSuggestionDto": {
         "properties": {
           "incidentId": {
@@ -4939,22 +4951,6 @@
           "verified",
           "nextAllowedUtc",
           "status"
-        ],
-        "type": "object"
-      },
-      "AutomaticAcceptanceRequest": {
-        "properties": {
-          "expectedVersion": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "on": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "on",
-          "expectedVersion"
         ],
         "type": "object"
       },
@@ -23473,6 +23469,220 @@
         ],
         "type": "object"
       },
+      "InterfaceAcceptanceChange": {
+        "enum": [
+          "Set",
+          "Proposed"
+        ]
+      },
+      "InterfaceAcceptanceDto": {
+        "properties": {
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceRuleDto"
+            },
+            "type": "array"
+          },
+          "retired": {
+            "type": "boolean"
+          },
+          "secondPersonRequired": {
+            "type": "boolean"
+          },
+          "stopped": {
+            "type": "boolean"
+          },
+          "stoppedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "connectionId",
+          "kinds",
+          "secondPersonRequired",
+          "stopped",
+          "stoppedUtc",
+          "retired"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceOptionDto": {
+        "properties": {
+          "default": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "maximum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "minimum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "value": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "unit",
+          "value",
+          "default",
+          "minimum",
+          "maximum"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptancePosition": {
+        "enum": [
+          "Off",
+          "Trial",
+          "On"
+        ]
+      },
+      "InterfaceAcceptanceProposalDto": {
+        "properties": {
+          "lapsesUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "matchingChanged": {
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceOptionDto"
+            },
+            "type": "array"
+          },
+          "position": {
+            "$ref": "#/components/schemas/InterfaceAcceptancePosition"
+          },
+          "proposedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "proposedByMe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "position",
+          "options",
+          "proposedBy",
+          "proposedByMe",
+          "proposedAtUtc",
+          "lapsesUtc",
+          "matchingChanged"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceRuleDto": {
+        "properties": {
+          "carriedOverFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAcceptanceOptionDto"
+            },
+            "type": "array"
+          },
+          "position": {
+            "$ref": "#/components/schemas/InterfaceAcceptancePosition"
+          },
+          "proposal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceAcceptanceProposalDto"
+              }
+            ]
+          },
+          "revision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sentence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "sentence",
+          "position",
+          "options",
+          "revision",
+          "changedBy",
+          "changedAtUtc",
+          "carriedOverFrom",
+          "proposal"
+        ],
+        "type": "object"
+      },
+      "InterfaceAcceptanceSetDto": {
+        "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/InterfaceAcceptanceChange"
+          }
+        },
+        "required": [
+          "outcome",
+          "acceptance"
+        ],
+        "type": "object"
+      },
       "InterfaceAgreementDto": {
         "properties": {
           "destinationKind": {
@@ -23786,10 +23996,6 @@
       },
       "InterfaceConnectionDto": {
         "properties": {
-          "acceptsAutomatically": {
-            "default": false,
-            "type": "boolean"
-          },
           "agreement": {
             "$ref": "#/components/schemas/InterfaceAgreementDto"
           },
@@ -23807,10 +24013,6 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "canAcceptAutomatically": {
-            "default": false,
-            "type": "boolean"
           },
           "connector": {
             "oneOf": [
@@ -25970,6 +26172,12 @@
           "ValueNotValid",
           "DecidedBefore",
           "UploaderCannotChange",
+          "ReportRestricted",
+          "CallAboutChild",
+          "LargeChange",
+          "NumberInUse",
+          "CorrectedOften",
+          "CallMayRepeat",
           null
         ]
       },
@@ -26287,6 +26495,7 @@
       },
       "InterfaceReportField": {
         "enum": [
+          "Unknown",
           "CallNumber",
           "ReportedOn",
           "Location"
@@ -26938,12 +27147,14 @@
       },
       "InterfaceSuggestionKind": {
         "enum": [
+          "Unknown",
           "NewReport",
           "ReportChange"
         ]
       },
       "InterfaceSuggestionRefusal": {
         "enum": [
+          "AnotherReason",
           "NotPermitted",
           "Locked",
           "WaitingForReview",
@@ -26957,6 +27168,7 @@
       },
       "InterfaceSuggestionRejection": {
         "enum": [
+          "AnotherReason",
           "NoReportNeeded",
           "AlreadyReported",
           "DuplicateCall",
@@ -26973,7 +27185,8 @@
           "Accepted",
           "Rejected",
           "Undone",
-          "Withdrawn"
+          "Withdrawn",
+          "Unknown"
         ]
       },
       "InterfaceSystemKind": {
@@ -51113,6 +51326,40 @@
           "unlockNeedsCode",
           "demo",
           "canUnlock"
+        ],
+        "type": "object"
+      },
+      "SetAcceptanceRequest": {
+        "properties": {
+          "expectedRevision": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "options": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "position": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceAcceptancePosition"
+              }
+            ]
+          }
+        },
+        "required": [
+          "position",
+          "options",
+          "expectedRevision"
         ],
         "type": "object"
       },
@@ -78396,6 +78643,219 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/acceptance": {
+      "get": {
+        "description": "Needs interface.read. kinds lists the kinds the connection's connector offers, each with the connection's rule: position Off (a person decides; also a kind nobody set, at revision 0) or On (what is clean is accepted, the rest waits in the review queue), its options with their bounds, and a proposal that waits for a second person, if any. stopped says that nothing is accepted whatever the rules say. carriedOverFrom marks a rule the upgrade carried over from the earlier checkbox or agency setting.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a connection accepts without a person, by kind of incoming data",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/carried-over-note/put-away": {
+      "post": {
+        "description": "Needs interface.activate. Clears carriedOverFrom on the connection's rules; the rules themselves stand as they are.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Put away the note on rules the upgrade carried over",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/{kind}": {
+      "put": {
+        "description": "Needs interface.activate. position is Off or On; options left out stay as they are. outcome is Set when the rule stands as asked, and Proposed when it would accept more (Off to On, a larger option) and the agency requires a second person: it then waits for someone else to confirm it, for 7 days. Off and a stricter option always take effect at once and clear a proposal. What already waits in the review queue stays for a person. Refused (422) for a kind this version does not have (interface.acceptance.kind), On for a connection whose messages bring nothing of that kind (interface.connection.nothing-to-accept), an option out of its bounds (interface.acceptance.options), a trial (interface.acceptance.trial-not-yet) and a retired connection (interface.connection.retired); 409 concurrency when the rule changed since expectedRevision.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceSetDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set a connection's rule for one kind of incoming data",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/{kind}/confirm": {
+      "post": {
+        "description": "Needs interface.activate. Refused (422) to the person who proposed it (interface.second-person), when nothing waits or the proposal is older than 7 days (interface.acceptance.no-proposal), and when another matching went live for the kind's messages since it was proposed (interface.acceptance.proposal-stale): take it back and propose it again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptanceRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Confirm, as the second person, what was proposed for a kind",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/acceptance/{kind}/proposal": {
+      "delete": {
+        "description": "Needs interface.activate. The proposer or anyone else who may set the rules; the rule stands as it was. expectedRevision is a query parameter. Refused (422) when nothing waits (interface.acceptance.no-proposal).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectedRevision",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceAcceptanceDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Take back what was proposed for a kind",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/activate": {
       "post": {
         "description": "Needs interface.activate. Refused (422) for a connector that reaches a real system while this server allows no real traffic (interface.live-traffic-off), without a complete agreement or with one past its review date where the connector needs one (interface.agreement-missing, interface.agreement-review-due), and to the person who last changed it when the agency requires a second person (interface.second-person).",
@@ -78475,48 +78935,6 @@
           }
         },
         "summary": "Record the information exchange agreement a connection runs under",
-        "tags": [
-          "Interfaces"
-        ]
-      }
-    },
-    "/api/v1/interfaces/connections/{id}/automatic-acceptance": {
-      "put": {
-        "description": "Needs interface.activate. On: the calls the connection brings start their draft reports and correct the reports made from them without a person, and what cannot be done cleanly still waits in the review queue. Refused (422) for a connection whose messages change no record (interface.connection.nothing-to-accept), and on a live connection when the agency requires a second person to put a change live (interface.second-person): pause it first. Suggestions that wait already stay for a person.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AutomaticAcceptanceRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InterfaceConnectionDto"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Have what a connection brings accepted automatically, or leave it to a person",
         "tags": [
           "Interfaces"
         ]

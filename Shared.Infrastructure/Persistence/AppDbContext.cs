@@ -177,6 +177,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Modules.Records.Domain.Entities.Areas.AreaStampRun> AreaStampRuns => Set<Modules.Records.Domain.Entities.Areas.AreaStampRun>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance> InterfaceConnectionAcceptances => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent> InterfaceMessageContents => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent>();
     public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
@@ -303,6 +304,31 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         await stage(Database.IsNpgsql() ? await ReportRowLock.HoldThoseThereAsync(this, reports, cancellationToken) : reports, cancellationToken);
         await SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<T> InOneTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    {
+        if (Database.CurrentTransaction is not null)
+            return await work(cancellationToken);
+        // What the saves inside raise is dispatched after the commit, as a save's own events are after its own: before it, a
+        // handler would bring a read model up to date with the record as it was, and only the outbox's later pass would put it right.
+        List<(List<IDomainEvent> Events, Guid? TenantId, List<OutboxMessage> Rows)> held = [];
+        _heldForCommit = held;
+        T result;
+        try
+        {
+            await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+            result = await work(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        finally
+        {
+            _heldForCommit = null;
+        }
+        foreach (var (events, tenantId, rows) in held)
+            await DispatchAndMarkAsync(events, tenantId, rows);
+        return result;
     }
 
     /// <inheritdoc />
@@ -1072,19 +1098,32 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         }
         if (domainEvents.Count > 0)
         {
-            var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
-            // Only an event delivered in the jurisdiction its outbox row names is marked. The handlers read through
-            // this scope's jurisdiction filter, so a record of another jurisdiction is one they cannot see, and they
-            // leave its row alone without failing: a notice for a record saved from a scope with another tenant, or
-            // with none that can be told. The processor delivers each row in the row's own jurisdiction.
-            var deliveredIn = TryGetCurrentTenantId();
-            await MarkDeliveredAsync(delivered
-                .Select(index => outboxMessages[index])
-                .Where(message => message.JurisdictionId == deliveredIn)
-                .ToList());
+            // Inside InOneTransactionAsync nothing is committed yet: the handlers, each on a connection of its own, would
+            // read the records as they were. Its events are dispatched once it has committed.
+            if (_heldForCommit is not null)
+                _heldForCommit.Add((domainEvents, tenantId, outboxMessages));
+            else
+                await DispatchAndMarkAsync(domainEvents, tenantId, outboxMessages);
         }
 
         return result;
+    }
+
+    /// <summary>The saves made inside <see cref="InOneTransactionAsync{T}"/> while it runs: their events wait for its commit.</summary>
+    private List<(List<IDomainEvent> Events, Guid? TenantId, List<OutboxMessage> Rows)>? _heldForCommit;
+
+    private async Task DispatchAndMarkAsync(List<IDomainEvent> domainEvents, Guid? tenantId, List<OutboxMessage> outboxMessages)
+    {
+        var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
+        // Only an event delivered in the jurisdiction its outbox row names is marked. The handlers read through
+        // this scope's jurisdiction filter, so a record of another jurisdiction is one they cannot see, and they
+        // leave its row alone without failing: a notice for a record saved from a scope with another tenant, or
+        // with none that can be told. The processor delivers each row in the row's own jurisdiction.
+        var deliveredIn = TryGetCurrentTenantId();
+        await MarkDeliveredAsync(delivered
+            .Select(index => outboxMessages[index])
+            .Where(message => message.JurisdictionId == deliveredIn)
+            .ToList());
     }
 
     /// <summary>
@@ -1761,6 +1800,16 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, h => h.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<FieldContactHold>()
             .HasQueryFilter(QueryFilterNames.Agency, h => !IsAgencyScoped || h.AgencyId == CurrentAgencyId);
+
+        // A connection's rules by kind of incoming data (roadmap 1G.0 PR 22): part of its connection and not an AggregateRoot, the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        // A suggestion whose kind or status a later release stored is left alone by this one (automatic acceptance, A26): no query that
+        // keeps this filter meets it. Each name is compared as stored, because the unknown one does not read as a member to compare with.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceSuggestion>()
+            .HasQueryFilter(QueryFilterNames.KnownNames, Modules.Records.Application.Interfaces.Suggestions.SuggestionNames.Known);
 
         // An outside system's key (roadmap 1G.0, D28): part of its connection and not an AggregateRoot, so the same by hand.
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceKey>()

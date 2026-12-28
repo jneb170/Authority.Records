@@ -217,6 +217,23 @@ public sealed class ConfigurationImportPlanTests
         Assert.Equal(ImportRowKind.Refused, Row(preview, "IncidentPrintSections").Kind);
     }
 
+    [Fact]
+    public void A_retired_setting_in_an_older_file_is_left_out_with_where_its_choice_went_and_its_stored_row_is_not_listed()
+    {
+        // The agency's own row stays for the release before, which still reads it (roadmap 1G.0 PR 22, A25).
+        var stored = Stored((ConfigurationKeys.InterfaceCallDrafts, "Off"));
+
+        var preview = Plan(Document((ConfigurationKeys.InterfaceCallDrafts, "On")), stored);
+
+        var row = Row(preview, ConfigurationKeys.InterfaceCallDrafts);
+        Assert.Equal((ImportRowKind.Skipped, "On", null), (row.Kind, row.IncomingValue, row.CurrentValue));
+        Assert.Equal(ConfigurationKeys.RetiredSettings[ConfigurationKeys.InterfaceCallDrafts], row.Reason);
+        Assert.Contains("Incoming data", row.Reason);
+        Assert.DoesNotContain(preview.Rows, r => r.Kind == ImportRowKind.Refused);
+        // A file that does not name it says nothing of the stored row either.
+        Assert.DoesNotContain(Plan(Document(), stored).Rows, r => r.Key == ConfigurationKeys.InterfaceCallDrafts);
+    }
+
     private static bool LegacyKey(string key) => Modules.Records.Application.Printing.LegacyPrintSectionSettings.Find(key) is not null;
 
     [Fact]

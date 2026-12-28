@@ -119,15 +119,8 @@ public static class InterfaceApiEndpoints
             .WithSummary("Retire a connection for good")
             .WithDescription("Needs interface.activate. It keeps its history; nothing about it changes again, and it is never deleted.");
 
-        connections.MapPut("/{id:guid}/automatic-acceptance", (Guid id, AutomaticAcceptanceRequest body, ISender sender, CancellationToken ct) =>
-                ChangeAsync(id, new SetAutomaticAcceptanceCommand(id, body.On, body.ExpectedVersion), sender, ct))
-            .Produces<InterfaceConnectionDto>()
-            .WithSummary("Have what a connection brings accepted automatically, or leave it to a person")
-            .WithDescription("Needs interface.activate. On: the calls the connection brings start their draft reports and correct the reports made "
-                + "from them without a person, and what cannot be done cleanly still waits in the review queue. Refused (422) for a connection "
-                + "whose messages change no record (interface.connection.nothing-to-accept), and on a live connection when the agency requires a "
-                + "second person to put a change live (interface.second-person): pause it first. Suggestions that wait already stay for a person.");
-
+        // What it accepts without a person, by kind of incoming data (PR 22).
+        connections.MapInterfaceAcceptanceApi();
         // A connection's mappings, crosswalks and sample (PR 4).
         connections.MapInterfaceMappingApi();
         // The keys a connection's system calls in with (PR 3).
@@ -168,6 +161,7 @@ public static class InterfaceApiEndpoints
         // The rules (PR 12b).
         options.Converters.Add(new JsonStringEnumConverter<InterfaceRuleStatus>());
         InterfaceMessageApiEndpoints.AddJsonConverters(options);
+        InterfaceAcceptanceApiEndpoints.AddJsonConverters(options);
         InterfaceDeliveryApiEndpoints.AddJsonConverters(options);
         InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }
@@ -199,7 +193,4 @@ public static class InterfaceApiEndpoints
 
     /// <summary>The body of the status changes: the version the client loaded.</summary>
     public sealed record ConnectionVersionRequest([property: JsonRequired] long ExpectedVersion);
-
-    /// <summary>The body of <c>PUT /interfaces/connections/{id}/automatic-acceptance</c>.</summary>
-    public sealed record AutomaticAcceptanceRequest([property: JsonRequired] bool On, [property: JsonRequired] long ExpectedVersion);
 }

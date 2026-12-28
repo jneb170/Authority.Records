@@ -13,11 +13,13 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Review.Commands;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Application.Interfaces.Files;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -29,8 +31,9 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.Suggestions;
 
 /// <summary>
-/// "Accept incoming data automatically" on a connection (roadmap 1G.0, D17): from an imported call, through the inbound worker's suggestion
-/// and the engine's own pass with no signed-in user, to the draft or the corrected report. What it does not do cleanly waits for a person.
+/// A connection that accepts both of its kinds of incoming data by itself (roadmap 1G.0, D17; PR 22, the rules "draft reports from calls"
+/// and "dispatch's corrections to reports"): from an imported call, through the inbound worker's suggestion and the engine's own pass with
+/// no signed-in user, to the draft or the corrected report. What it does not do cleanly waits for a person.
 /// </summary>
 public sealed class AutomaticAcceptanceTests : SuggestionHarness
 {
@@ -41,9 +44,8 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
 
     private async Task AcceptByItselfAsync(InterfaceConnection connection, bool on = true)
     {
-        AsAdmin();
-        var shown = await Send(new GetInterfaceConnectionQuery(connection.Id));
-        await Send(new SetAutomaticAcceptanceCommand(connection.Id, on, shown.Version));
+        await RuleAsync(connection, InterfaceAcceptanceKinds.ReportDraft, on);
+        await RuleAsync(connection, InterfaceAcceptanceKinds.ReportCorrection, on);
     }
 
     private async Task<InterfaceConnection> OnAsync()
@@ -80,7 +82,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     {
         Assert.Equal(Taken, (await ReportAsync(report)).ReportedOnUtc);
         var suggestion = await StoredSuggestionAsync();
-        Assert.Equal((InterfaceSuggestionStatus.Waiting, why, null), (suggestion.Status, suggestion.NoDraftReason, suggestion.DraftDueUtc));
+        Assert.Equal((InterfaceSuggestionStatus.Waiting, why, null), (suggestion.Status, suggestion.Reason, suggestion.DraftDueUtc));
         Time.Advance(TimeSpan.FromHours(1));
         Assert.Equal(0, await MakeDraftsAsync());
         Assert.Equal(Taken, (await ReportAsync(report)).ReportedOnUtc);
@@ -103,11 +105,13 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         AsAdmin();
         await ImportAsync(connection, Second, Needed("26-0002") with { Badge = "412" });
 
-        Assert.False((await Send(new GetInterfaceConnectionQuery(connection.Id))).AcceptsAutomatically);
+        Assert.All((await Send(new GetInterfaceAcceptanceQuery(connection.Id))).Kinds,
+            k => Assert.Equal((InterfaceAcceptancePosition.Off, 0), (k.Position, k.Revision)));
+        Assert.Empty(await StoredRulesAsync(connection.Id));
         Assert.Equal(0, await MakeDraftsAsync());
         Assert.Equal(Taken, Assert.Single(await ReportsAsync()).ReportedOnUtc);
         Assert.Equal(report, Assert.Single(await ReportsAsync()).Id);
-        Assert.All(await StoredSuggestionsAsync(), s => Assert.Equal((InterfaceSuggestionStatus.Waiting, null), (s.Status, s.NoDraftReason)));
+        Assert.All(await StoredSuggestionsAsync(), s => Assert.Equal((InterfaceSuggestionStatus.Waiting, null), (s.Status, s.Reason)));
     }
 
     [Fact]
@@ -121,7 +125,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         Assert.Equal((RecordStatus.Draft, "26-0001", Guid.Empty), (report.Status, report.Details.CFSNum, report.CreatedBy));
         var suggestions = await StoredSuggestionsAsync();
         Assert.Equal((Officer, null), Assert.Single(suggestions, s => s.Status == InterfaceSuggestionStatus.Accepted) is var made ? (made.DraftedForUserId, made.AnsweredByUserId) : default);
-        Assert.Equal(InterfaceNoDraftReason.OfficerNotMatched, Assert.Single(suggestions, s => s.Status == InterfaceSuggestionStatus.Waiting).NoDraftReason);
+        Assert.Equal(InterfaceNoDraftReason.OfficerNotMatched, Assert.Single(suggestions, s => s.Status == InterfaceSuggestionStatus.Waiting).Reason);
     }
 
     [Theory]
@@ -276,7 +280,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
 
         Assert.Equal(Taken, (await ReportAsync(report)).ReportedOnUtc);
         var left = Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting);
-        Assert.Equal(InterfaceNoDraftReason.DecidedBefore, left.NoDraftReason);
+        Assert.Equal(InterfaceNoDraftReason.DecidedBefore, left.Reason);
         // A person takes it, as before.
         As(Supervisor);
         await AcceptAsync(left.Id);
@@ -321,7 +325,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         var after = await ReportAsync(report);
         Assert.Equal((Taken, stood.ModifiedBy, stood.Version), (after.ReportedOnUtc, after.ModifiedBy, after.Version));
         var left = Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting);
-        Assert.Equal(InterfaceNoDraftReason.DecidedBefore, left.NoDraftReason);
+        Assert.Equal(InterfaceNoDraftReason.DecidedBefore, left.Reason);
 
         // Of the number nobody said otherwise: a correction of that alone goes in once a person has answered this one.
         As(Supervisor);
@@ -353,26 +357,40 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         var after = await ReportAsync(report);
         Assert.Equal((theirs, Officer), (after.ReportedOnUtc, after.ModifiedBy));
         Assert.Equal(InterfaceNoDraftReason.DecidedBefore,
-            Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting).NoDraftReason);
+            Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting).Reason);
     }
 
     [Fact]
-    public async Task One_correction_after_another_goes_in_and_dispatchs_first_word_again_too()
+    public async Task One_correction_after_another_goes_in_and_dispatchs_first_word_again_too_and_the_fourth_in_a_day_waits()
     {
         var (report, connection) = await ReportedAsync();
         foreach (var (seq, received, says) in new[]
                  {
-                     ("2", "12/20/2026 13:45", Corrected), ("3", "12/20/2026 13:40", Corrected.AddMinutes(-5)), ("4", First.Received, Taken), ("5", "12/20/2026 13:45", Corrected),
+                     ("2", "12/20/2026 13:45", Corrected), ("3", "12/20/2026 13:40", Corrected.AddMinutes(-5)), ("4", First.Received, Taken),
                  })
         {
             await ImportAsync(connection, First with { Seq = seq, Received = received });
             Assert.Equal(1, await MakeDraftsAsync());
             Assert.Equal(says, (await ReportAsync(report)).ReportedOnUtc);
         }
+
+        // A value that keeps changing is not settled: the fourth correction of one report from one call in a day is a person's.
+        await ImportAsync(connection, First with { Seq = "5", Received = "12/20/2026 13:45" });
+        Assert.Equal(1, await MakeDraftsAsync());
+        Assert.Equal(Taken, (await ReportAsync(report)).ReportedOnUtc);
+        var waiting = Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting);
+        Assert.Equal((InterfaceNoDraftReason.CorrectedOften, null), (waiting.Reason, waiting.DraftDueUtc));
+        As(Supervisor);
+        Assert.Equal(InterfaceNoDraftReason.CorrectedOften, Assert.Single((await QueueAsync()).Items).NoDraft);
+
+        // A day later the three are behind it, and dispatch's next word goes in again.
+        Time.Advance(CallChangeApplier.OftenWithin);
+        await ImportAsync(connection, First with { Seq = "6", Received = "12/20/2026 13:50" });
+        Assert.Equal(1, await MakeDraftsAsync());
+        Assert.Equal(Corrected.AddMinutes(5), (await ReportAsync(report)).ReportedOnUtc);
     }
 
     [Theory]
-    [InlineData("restricted from them")]
     [InlineData("may not write reports")]
     [InlineData("no longer active")]
     [InlineData("may write their unit's reports only")]
@@ -381,12 +399,10 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     public async Task A_file_changes_no_report_its_uploader_could_not_change_themselves(string uploader)
     {
         var (report, connection) = await ReportedAsync();
-        // A records clerk works the queue and imports the day's file; a restricted report is not theirs to see.
+        // A records clerk works the queue and imports the day's file.
         var role = uploader is "a supervisor, whose unit is the agency" or "may write their unit's reports only" ? RoleNames.Supervisor : RoleNames.Records;
         ChangeAccount(Investigator, u => u with { Roles = [role] });
         UserRoles[Investigator] = role;
-        if (uploader == "restricted from them")
-            await RestrictAsync(report);
         As(Investigator);
         await ImportAsync(connection, Second);
         if (uploader == "may not write reports")
@@ -412,32 +428,194 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         Assert.Equal(InterfaceNoDraftReason.NotMade, Assert.Single((await QueueAsync()).Items).NoDraft);
     }
 
-    [Fact]
-    public async Task What_the_connected_system_sends_itself_corrects_a_restricted_report_too()
+    [Theory]
+    [InlineData("the connected system", RestrictionCategories.Sensitive)]
+    [InlineData("the connected system", RestrictionCategories.Internal)]
+    [InlineData("a file", RestrictionCategories.Sensitive)]
+    public async Task A_restricted_report_takes_no_correction_by_itself_whoever_sent_it(string sender, string category)
     {
         var (report, connection) = await ReportedAsync();
-        await RestrictAsync(report);
-        await SystemSendsAsync(connection, Second);
+        await RestrictAsync(report, category);
+        if (sender == "a file")
+        {
+            // The supervisor who restricted it could change it themselves: their file still waits for a person.
+            As(Supervisor);
+            await ImportAsync(connection, Second);
+        }
+        else
+            await SystemSendsAsync(connection, Second);
 
         await MakeDraftsAsync();
 
-        Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
+        await LeftAsync(report, InterfaceNoDraftReason.ReportRestricted);
+        var stored = await StoredSuggestionAsync();
+        // The release before reads the older column, and finds a reason it knows there (A26).
+        Assert.Equal(nameof(InterfaceNoDraftReason.ReportRestricted), stored.LeftReason);
+        Assert.Equal(nameof(InterfaceNoDraftReason.NotMade), await StoredTextAsync("NoDraftReason", stored.Id));
+        // Who sees the suggestion may read the report, and is told why it waits.
+        As(Supervisor);
+        Assert.Equal(InterfaceNoDraftReason.ReportRestricted, Assert.Single((await QueueAsync()).Items).NoDraft);
+    }
+
+    [Fact]
+    public async Task A_report_restricted_or_closed_by_an_order_between_the_checks_and_the_save_is_not_written()
+    {
+        var (report, connection) = await ReportedAsync();
+        // A file of somebody who may change the report: the engine asks the directory for them after it has looked at the report's marks.
+        As(Supervisor);
+        await ImportAsync(connection, Second);
+        DirectoryHook = async () =>
+        {
+            await using var db = CreateDb();
+            db.Add(new RestrictedRecord(report, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        };
+
+        await MakeDraftsAsync();
+
+                await LeftAsync(report, InterfaceNoDraftReason.ReportRestricted);
+        Assert.Empty(await SourcesAsync());
+
+        // The same with a court order's mark: nothing written, and nothing said.
+        await using (var db = CreateDb())
+            await db.RestrictedRecords.IgnoreQueryFilters().ExecuteDeleteAsync();
+        As(Supervisor);
+        await ImportAsync(connection, Second with { Seq = "3", Received = "12/20/2026 13:40" });
+        DirectoryHook = async () =>
+        {
+            await using var db = CreateDb();
+            db.Add(new RestrictedRecord(report, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Nondisclosed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        };
+
+        await MakeDraftsAsync();
+
+                await LeftAsync(report, null);
+        Assert.Empty(await SourcesAsync());
+    }
+
+    [Fact]
+    public async Task The_report_of_a_call_about_a_child_takes_no_correction_by_itself()
+    {
+        var connection = await OnAsync();
+        var runaway = First with { Nature = "RUNAWAY" };
+        await ImportAsync(connection, runaway);
+        // An investigator who sees children's records starts the report.
+        var report = await StartAsync(Supervisor, "26-0001");
+        AsAdmin();
+        await SystemSendsAsync(connection, runaway with { Seq = "2", Received = "12/20/2026 13:45" });
+
+        await MakeDraftsAsync();
+
+        await LeftAsync(report, InterfaceNoDraftReason.CallAboutChild);
+        Assert.Equal(nameof(InterfaceNoDraftReason.CallAboutChild), (await StoredSuggestionAsync()).LeftReason);
+    }
+
+    [Fact]
+    public async Task A_time_moved_further_than_the_rule_allows_waits_and_the_rules_option_decides()
+    {
+        var (report, connection) = await ReportedAsync();
+        // 25 hours earlier than the report says: more often a wrong date than a correction.
+        await ImportAsync(connection, First with { Seq = "2", Received = "12/19/2026 13:05" });
+        Assert.Equal(1, await MakeDraftsAsync());
+        await LeftAsync(report, InterfaceNoDraftReason.LargeChange);
+
+        // With the option at 48 hours, dispatch's next word of the same goes in.
+        await RuleAsync(connection, InterfaceAcceptanceKinds.ReportCorrection, options: new Dictionary<string, int> { [InterfaceAcceptanceRegistry.LargestTimeChangeHours] = 48 });
+        await ImportAsync(connection, First with { Seq = "3", Received = "12/19/2026 13:06" });
+        Assert.Equal(1, await MakeDraftsAsync());
+        Assert.Equal(Taken.AddHours(-25).AddMinutes(1), (await ReportAsync(report)).ReportedOnUtc);
+    }
+
+    [Theory]
+    [InlineData("another call's report")]
+    [InlineData("a report with no call")]
+    [InlineData("a call of 20 days ago")]
+    [InlineData("a report under a court order")]
+    public async Task A_corrected_call_number_another_report_has_waits_for_a_person(string holder)
+    {
+        var connection = await OnAsync();
+        // Dispatch's own identifier says it is the same call, whatever its number.
+        await PutLiveAsync(connection.Id, [.. Lines, Copy(CallForServiceMessage.CallId, "Case")]);
+        Guid other;
+        if (holder == "another call's report")
+        {
+            await ImportAsync(connection, new Row("26-0009") { Seq = "1" });
+            other = await StartAsync(Supervisor, "26-0009");
+        }
+        else
+        {
+            if (holder == "a call of 20 days ago")
+            {
+                await ImportAsync(connection, new Row("26-0009") { Seq = "1", Received = "11/30/2026 14:05" });
+                other = await StartAsync(Supervisor, "26-0009");
+            }
+            else
+            {
+                As(Supervisor);
+                var number = await Send(new Modules.Records.Application.Incidents.Commands.CreateIncident.CreateIncidentCommand(
+                    Details() with { CFSNum = "26-0009" }, ReportedOn: new DateTime(2026, 12, 20, 10, 0, 0)));
+                await using var db = CreateDb();
+                other = (await db.Incidents.IgnoreQueryFilters().SingleAsync(i => i.RecordNumber == number && i.AgencyId == AgencyA)).Id;
+            }
+        }
+        if (holder == "a report under a court order")
+        {
+            await using var db = CreateDb();
+            db.Add(new RestrictedRecord(other, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        AsAdmin();
+        var mine = new Row("26-0001") { Seq = "1", Case = "C-1" };
+        await ImportAsync(connection, mine);
+        var report = await StartAsync(Officer, "26-0001");
+        AsAdmin();
+        await ImportAsync(connection, mine with { Number = "26-0009", Seq = "2" });
+
+        await MakeDraftsAsync();
+
+        var stored = Assert.Single(await StoredSuggestionsAsync(), s => s.Kind == InterfaceSuggestionKind.ReportChange);
+        if (holder == "a call of 20 days ago")
+        {
+            Assert.Equal(("26-0009", InterfaceSuggestionStatus.Accepted), ((await ReportAsync(report)).CFSNum, stored.Status));
+            return;
+        }
+        Assert.Equal("26-0001", (await ReportAsync(report)).CFSNum);
+        // Of a report a court order closed nothing is said, also not that it has the number.
+        var why = holder == "a report under a court order" ? InterfaceNoDraftReason.NotMade : InterfaceNoDraftReason.NumberInUse;
+        Assert.Equal((InterfaceSuggestionStatus.Waiting, why, null), (stored.Status, stored.Reason, stored.DraftDueUtc));
+        Assert.Equal(why == InterfaceNoDraftReason.NumberInUse ? nameof(InterfaceNoDraftReason.NumberInUse) : null, stored.LeftReason);
+
+        // Told only to who may see that other report.
+        As(Supervisor);
+        Assert.Equal(why, Assert.Single((await QueueAsync()).Items, i => i.Kind == InterfaceSuggestionKind.ReportChange).NoDraft);
+        if (holder != "a report under a court order")
+        {
+            await RestrictAsync(other);
+            As(Investigator);
+            ActWith(RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.RestrictedSensitive).ToHashSet(StringComparer.Ordinal));
+            Assert.Equal(InterfaceNoDraftReason.NotMade, Assert.Single((await QueueAsync()).Items, i => i.Kind == InterfaceSuggestionKind.ReportChange).NoDraft);
+        }
     }
 
     [Fact]
     public async Task What_a_file_said_first_goes_in_once_the_connected_system_says_it_itself()
     {
         var (report, connection) = await ReportedAsync();
-        await RestrictAsync(report);
+        // An auditor reads and imports, and may not write reports.
         ChangeAccount(Investigator, u => u with { Roles = [RoleNames.Records] });
         UserRoles[Investigator] = RoleNames.Records;
         As(Investigator);
         await ImportAsync(connection, Second);
+        UserRoles[Investigator] = RoleNames.Auditor;
         await MakeDraftsAsync();
         await LeftAsync(report, InterfaceNoDraftReason.UploaderCannotChange);
 
         // The same from another file of theirs changes nothing; from the system itself it is the system's word.
+        UserRoles[Investigator] = RoleNames.Records;
+        As(Investigator);
         await ImportAsync(connection, Second with { Seq = "3" });
+        UserRoles[Investigator] = RoleNames.Auditor;
         await MakeDraftsAsync();
         await LeftAsync(report, InterfaceNoDraftReason.UploaderCannotChange);
         await SystemSendsAsync(connection, Second with { Seq = "4" });
@@ -466,7 +644,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     }
 
     [Fact]
-    public async Task A_report_somebody_is_editing_is_left_until_dispatch_says_something_new()
+    public async Task A_report_somebody_is_editing_is_looked_at_again_each_minute_and_written_once_it_is_free()
     {
         var (report, connection) = await ReportedAsync();
         As(Officer);
@@ -474,16 +652,56 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         AsAdmin();
         await ImportAsync(connection, Second);
 
-        Assert.Equal(1, await MakeDraftsAsync());
-        await LeftAsync(report, InterfaceNoDraftReason.ReportLocked);
-        Assert.Equal((true, Officer), ((await ReportAsync(report)).IsLocked, (await ReportAsync(report)).LockedByUserId));
+        // Looked at, found locked, asked for again in a minute: not one of the tries that count our own errors.
+        for (var look = 0; look < 5; look++)
+        {
+            Assert.Equal(1, await MakeDraftsAsync());
+            var waiting = await StoredSuggestionAsync();
+            Assert.Equal((InterfaceSuggestionStatus.Waiting, null, 0), (waiting.Status, waiting.Reason, waiting.DraftTries));
+            Assert.NotNull(waiting.LockedSinceUtc);
+            Assert.Equal(Time.GetUtcNow().UtcDateTime + InterfaceSuggestion.DraftTryWait, waiting.DraftDueUtc);
+            Assert.Equal(0, await MakeDraftsAsync());
+            Time.Advance(InterfaceSuggestion.DraftTryWait);
+        }
+        Assert.Equal((true, Officer, Taken), ((await ReportAsync(report)).IsLocked, (await ReportAsync(report)).LockedByUserId, (await ReportAsync(report)).ReportedOnUtc));
 
         As(Officer);
         await Send(new ReleaseIncidentLockCommand(report));
-        AsAdmin();
-        await ImportAsync(connection, Second with { Seq = "3" });
         Assert.Equal(1, await MakeDraftsAsync());
+
         Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
+        var accepted = await StoredSuggestionAsync();
+        Assert.Equal((InterfaceSuggestionStatus.Accepted, null), (accepted.Status, accepted.LockedSinceUtc));
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(0)]
+    public async Task A_report_edited_for_longer_than_the_agency_has_the_engine_wait_is_left_to_a_person(int minutes)
+    {
+        var (report, connection) = await ReportedAsync();
+        if (minutes != 15)
+            await SettingAsync(ConfigurationKeys.InterfaceAcceptLockWaitMinutes, minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        As(Officer);
+        await Send(new AcquireIncidentLockCommand(report));
+        AsAdmin();
+        await ImportAsync(connection, Second);
+
+        var looks = 0;
+        while ((await StoredSuggestionAsync()).DraftDueUtc is not null)
+        {
+            Assert.True(looks++ <= minutes, "The engine looked again for longer than the agency's wait.");
+            Assert.Equal(1, await MakeDraftsAsync());
+            // The officer keeps the report open: the page renews the lock as they work.
+            As(Officer);
+            await Send(new AcquireIncidentLockCommand(report));
+            Time.Advance(InterfaceSuggestion.DraftTryWait);
+        }
+
+        Assert.Equal(minutes + 1, looks);
+        await LeftAsync(report, InterfaceNoDraftReason.ReportLocked);
+        Assert.Null((await StoredSuggestionAsync()).LockedSinceUtc);
+        Assert.Equal((true, Officer), ((await ReportAsync(report)).IsLocked, (await ReportAsync(report)).LockedByUserId));
     }
 
     [Theory]
@@ -532,7 +750,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         await MakeDraftsAsync();
         Assert.Equal(written, (await ReportAsync(report)).ReportedOnUtc);
         var left = await StoredSuggestionAsync();
-        Assert.Equal((InterfaceSuggestionStatus.Waiting, InterfaceNoDraftReason.ReportDiffers), (left.Status, left.NoDraftReason));
+        Assert.Equal((InterfaceSuggestionStatus.Waiting, InterfaceNoDraftReason.ReportDiffers), (left.Status, left.Reason));
 
         // Or the very time dispatch gives: nothing is left to answer.
         await SaveAsync(report, d => d, reportedOn: DateTime.SpecifyKind(Corrected, DateTimeKind.Utc));
@@ -554,7 +772,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
 
         Assert.Equal(1, await MakeDraftsAsync());
 
-        Assert.Equal((InterfaceSuggestionStatus.Withdrawn, null), ((await StoredSuggestionAsync()).Status, (await StoredSuggestionAsync()).NoDraftReason));
+        Assert.Equal((InterfaceSuggestionStatus.Withdrawn, null), ((await StoredSuggestionAsync()).Status, (await StoredSuggestionAsync()).Reason));
         Assert.Equal((Corrected, Officer), ((await ReportAsync(report)).ReportedOnUtc, (await ReportAsync(report)).ModifiedBy));
     }
 
@@ -596,6 +814,8 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     [Theory]
     [InlineData(RecordRestrictions.Sealed)]
     [InlineData(RecordRestrictions.HeldForCourtOrder)]
+    [InlineData(RecordRestrictions.Nondisclosed)]
+    [InlineData(RecordRestrictions.Sealed | RecordRestrictions.Sensitive)]
     public async Task A_report_a_court_order_closed_or_deleted_is_left_with_nothing_said_of_it(RecordRestrictions order)
     {
         var (report, connection) = await ReportedAsync();
@@ -648,7 +868,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
 
         Assert.Equal((report, Taken), (Assert.Single(await ReportsAsync()).Id, Assert.Single(await ReportsAsync()).ReportedOnUtc));
         Assert.All(await StoredSuggestionsAsync(),
-            s => Assert.Equal((InterfaceSuggestionStatus.Waiting, null, null), (s.Status, s.NoDraftReason, s.DraftDueUtc)));
+            s => Assert.Equal((InterfaceSuggestionStatus.Waiting, null, null), (s.Status, s.Reason, s.DraftDueUtc)));
     }
 
     [Theory]
@@ -702,10 +922,11 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         Assert.Equal(meanwhile == "report saved" ? Corrected : Taken, after.ReportedOnUtc);
         Assert.Equal(meanwhile switch
         {
-            "report saved" => null,
-            "report locked" => InterfaceNoDraftReason.ReportLocked,
+            // Somebody is editing it: the engine says nothing yet and looks again (PR 22).
+            "report saved" or "report locked" => null,
             _ => InterfaceNoDraftReason.ReportInReview,
-        }, (await StoredSuggestionAsync()).NoDraftReason);
+        }, (await StoredSuggestionAsync()).Reason);
+        Assert.Equal(meanwhile == "report locked", (await StoredSuggestionAsync()).LockedSinceUtc is not null);
         if (meanwhile == "report saved")
             Assert.Equal("Now written.", after.Description);
     }
@@ -793,39 +1014,23 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         return row;
     }
 
-    [Fact]
-    public async Task Who_may_turn_it_on_and_where()
+    private async Task<List<InterfaceRecordSource>> SourcesAsync()
     {
-        var connection = await DispatchAsync();
-        AsAdmin();
-        var shown = await Send(new GetInterfaceConnectionQuery(connection.Id));
-        Assert.Equal((true, false), (shown.CanAcceptAutomatically, shown.AcceptsAutomatically));
-
-        // Matching its fields is not enough: it takes the permission that turns a connection on.
-        ActWith(new HashSet<string>([Permissions.InterfaceRead, Permissions.InterfaceConfigure]));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAutomaticAcceptanceCommand(connection.Id, true, shown.Version)));
-        AsAdmin();
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new SetAutomaticAcceptanceCommand(connection.Id, true, shown.Version - 1)));
-        // One that brings no calls has nothing to accept.
-        var loopback = await ConnectionAsync(InterfaceConnectionStatus.Test);
-        AsAdmin();
-        var other = await Send(new GetInterfaceConnectionQuery(loopback.Id));
-        Assert.False(other.CanAcceptAutomatically);
-        Assert.Equal("interface.connection.nothing-to-accept",
-            (await Assert.ThrowsAsync<DomainException>(() => Send(new SetAutomaticAcceptanceCommand(loopback.Id, true, other.Version)))).Code);
-
-        // A second person is to put a change live: refused while it is live, and off is always possible.
-        await SettingAsync(ConfigurationKeys.InterfaceSecondPersonActivates, "On");
-        Assert.Equal("interface.second-person",
-            (await Assert.ThrowsAsync<DomainException>(() => Send(new SetAutomaticAcceptanceCommand(connection.Id, true, shown.Version)))).Code);
-        await SettingAsync(ConfigurationKeys.InterfaceSecondPersonActivates, "Off");
-        await AcceptByItselfAsync(connection);
-        await SettingAsync(ConfigurationKeys.InterfaceSecondPersonActivates, "On");
-        await AcceptByItselfAsync(connection, on: false);
-
-        var history = await Send(new GetInterfaceConnectionHistoryQuery(connection.Id));
-        Assert.Equal(["Set to leave incoming data to a person.", "Set to accept incoming data automatically."], history.Take(2).Select(h => h.Summary));
         await using var db = CreateDb();
-        Assert.Equal(2, await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync(a => a.AggregateId == connection.Id && a.Message.Contains("incoming data")));
+        return await db.InterfaceRecordSources.IgnoreQueryFilters().AsNoTracking().Where(x => !x.MadeRecord).ToListAsync();
+    }
+
+    /// <summary>A column of the suggestion as the database holds it, read without the model.</summary>
+    private async Task<string?> StoredTextAsync(string column, Guid suggestionId)
+    {
+        await using var db = CreateDb();
+        var connection = db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT \"{column}\" FROM \"InterfaceSuggestions\" WHERE \"Id\" = @id";
+        var id = command.CreateParameter();
+        (id.ParameterName, id.Value) = ("@id", suggestionId);
+        command.Parameters.Add(id);
+        return await command.ExecuteScalarAsync() as string;
     }
 }
