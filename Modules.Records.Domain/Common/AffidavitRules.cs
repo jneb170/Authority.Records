@@ -26,6 +26,12 @@ public static class AffidavitSignings
     public static readonly IReadOnlyList<string> All = [Paper];
 }
 
+/// <summary>One of the fixed parts of an affidavit's wording.</summary>
+/// <param name="Where">Where it stands on the paper.</param>
+/// <param name="Text">The words; a blank line that is signed or filled in by hand is named in square brackets.</param>
+/// <param name="Law">The law on file for it; null for none.</param>
+public sealed record AffidavitWords(string Where, string Text, string? Law = null);
+
 /// <summary>
 /// What the law of an agency's state gives the affidavit written after an arrest (post-MVP item 12, PR 2): its title, the words it
 /// ends with, who may give the oath, and the offenses for which the magistrate is handed more. One member of
@@ -74,6 +80,30 @@ public sealed record AffidavitRules(
 
     /// <summary>What the statute's form prints under the signature line of a declaration.</summary>
     public const string DeclarantLabel = "Declarant";
+
+    /// <summary>What is printed under the blank lines of an affidavit that ends with an oath, in order: the affiant's, then those of whoever gives it.</summary>
+    public const string AffiantSignatureLabel = "Affiant's signature";
+
+    public const string OathGiverSignatureLabel = "Signature of the person giving the oath";
+
+    public const string OathGiverNameLabel = "Printed name and title";
+
+    /// <summary>
+    /// The words every affidavit of this state prints around its statement, with where each stands and the law on file for it: what an
+    /// agency's attorney reads before the agency uses it. No setting changes one.
+    /// </summary>
+    public IReadOnlyList<AffidavitWords> Wording =>
+    [
+        new("Title", Title),
+        new("Above the statement", StatementHeading),
+        new("Below an affidavit that is sworn",
+            $"[{AffiantSignatureLabel}] {OathLine} [Date]. [{OathGiverSignatureLabel}] [{OathGiverNameLabel}]", OathLaw),
+        .. DeclarationLaw is null ? [] : new AffidavitWords[]
+        {
+            new("Below a declaration under penalty of perjury",
+                $"{DeclarationText("[the officer]", "[the agency]")} {DeclarationExecutedLine} [{DeclarantLabel}]", DeclarationLaw),
+        },
+    ];
 
     /// <summary>The code of the penal law <see cref="ProtectiveOrderSections"/> are sections of, as a charge cites it ("PC"); null where there is no rule.</summary>
     public string? ProtectiveOrderCode { get; init; }

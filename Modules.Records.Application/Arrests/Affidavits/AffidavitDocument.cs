@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
@@ -169,7 +170,8 @@ internal sealed class AffidavitDocumentBuilder(
         var replaces = affidavit.ReplacesAffidavitId is not { } replacedId ? null
             : await db.ArrestAffidavits.AsNoTracking().Where(a => a.Id == replacedId).Select(a => new { a.Number, a.SwornAtUtc }).FirstOrDefaultAsync(cancellationToken);
         var number = string.IsNullOrWhiteSpace(arrest.ArrestNum) ? $"#{arrest.RecordNumber}" : arrest.ArrestNum;
-        var form = AffidavitFormChoice.For(await AffidavitFormChoice.SettingAsync(db, arrest.AgencyId, cancellationToken), affidavit.Form);
+        var settings = await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken);
+        var form = AffidavitFormChoice.For(settings.Effective(ConfigurationKeys.AffidavitForm), affidavit.Form);
 
         var sections = new List<ReportSection>
         {
@@ -199,7 +201,8 @@ internal sealed class AffidavitDocumentBuilder(
                 new ReportText("", null, text.Length == 0 ? "No statement is written yet." : text),
             ]),
             new("signing", form == AffidavitForms.Declaration ? "Declaration" : "Oath",
-                [Signing(rules, form, affiantName, affiant, await directory.GetAgencyNameAsync(arrest.AgencyId, cancellationToken) ?? p.Settings.HeaderText)]),
+                [Signing(rules, form, settings.Effective(ConfigurationKeys.AffidavitAddedLine), affiantName, affiant,
+                    await directory.GetAgencyNameAsync(arrest.AgencyId, cancellationToken) ?? p.Settings.HeaderText)]),
         };
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
             sections[0] = sections[0] with { Blocks = [note, .. sections[0].Blocks] };
@@ -210,22 +213,29 @@ internal sealed class AffidavitDocumentBuilder(
             ArrestAffidavitFile.FingerprintOf(form, [rules.Title, affiantUserId?.ToString(), .. Words(sections)]));
     }
 
-    /// <summary>The close: every line is blank, to sign and to write on by hand.</summary>
-    private static ReportSigning Signing(AffidavitRules rules, string form, string? affiantName, string? affiant, string agencyName) =>
-        form == AffidavitForms.Declaration
-            ? new ReportSigning(
-            [
-                new(rules.DeclarationText(affiantName ?? "____________________", OneLine(agencyName))),
-                new(AffidavitRules.DeclarationExecutedLine),
-                new(null, affiant is null ? AffidavitRules.DeclarantLabel : $"{AffidavitRules.DeclarantLabel}: {affiant}"),
-            ])
-            : new ReportSigning(
-            [
-                new(null, affiant is null ? "Affiant's signature" : $"Affiant's signature: {affiant}"),
-                new(rules.OathLine, "Date"),
-                new(null, "Signature of the person giving the oath"),
-                new(null, "Printed name and title"),
-            ]);
+    /// <summary>
+    /// The close: every line is blank, to sign and to write on by hand. The agency's added line stands above the first signature, so
+    /// the affiant swears to it with the rest.
+    /// </summary>
+    private static ReportSigning Signing(AffidavitRules rules, string form, string? addedLine, string? affiantName, string? affiant, string agencyName) =>
+        new(
+        [
+            .. string.IsNullOrWhiteSpace(addedLine) ? [] : new ReportSigningPart[] { new(addedLine.Trim()) },
+            .. form == AffidavitForms.Declaration
+                ? new ReportSigningPart[]
+                {
+                    new(rules.DeclarationText(affiantName ?? "____________________", OneLine(agencyName))),
+                    new(AffidavitRules.DeclarationExecutedLine),
+                    new(null, affiant is null ? AffidavitRules.DeclarantLabel : $"{AffidavitRules.DeclarantLabel}: {affiant}"),
+                }
+                :
+                [
+                    new(null, affiant is null ? AffidavitRules.AffiantSignatureLabel : $"{AffidavitRules.AffiantSignatureLabel}: {affiant}"),
+                    new(rules.OathLine, "Date"),
+                    new(null, AffidavitRules.OathGiverSignatureLabel),
+                    new(null, AffidavitRules.OathGiverNameLabel),
+                ],
+        ]);
 
     private static string OneLine(string text) => string.Join(", ", text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 

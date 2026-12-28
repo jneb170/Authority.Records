@@ -916,6 +916,15 @@ public static class ConfigurationKeys
     /// </summary>
     public const string AffidavitForm = "AffidavitForm";
 
+    /// <summary>
+    /// The agency's own words on its probable cause affidavits (post-MVP item 12, PR 2), printed after the statement and above the
+    /// affiant's signature, so the affiant swears to them with the rest. Unset prints none. It adds to the wording and takes nothing
+    /// out of it: the title, the heading and the closing words are the state profile's (<see cref="AffidavitRules.Wording"/>).
+    /// </summary>
+    public const string AffidavitAddedLine = "AffidavitAddedLine";
+
+    public const int MaxAffidavitAddedLineLength = 500;
+
     // ---- Prints and exports (1.7) ----
 
     /// <summary>

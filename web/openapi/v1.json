@@ -1456,6 +1456,15 @@
               "string"
             ]
           },
+          "fixedWords": {
+            "items": {
+              "$ref": "#/components/schemas/SettingWords"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "inheritedSource": {
             "$ref": "#/components/schemas/SettingSource"
           },
@@ -53497,6 +53506,28 @@
           "SetToDefault",
           "Refused"
         ]
+      },
+      "SettingWords": {
+        "properties": {
+          "law": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "where",
+          "text",
+          "law"
+        ],
+        "type": "object"
       },
       "ShareRequest": {
         "properties": {

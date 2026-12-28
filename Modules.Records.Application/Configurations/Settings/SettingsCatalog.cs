@@ -792,6 +792,23 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.AffidavitAddedLine,
+            Area = SettingAreas.Arrests,
+            Title = "A line your agency adds to its probable cause affidavits",
+            Description = "Printed after the statement and above the officer's signature, so the officer swears to it with the rest. It adds " +
+                          "to the wording and takes nothing out. A print made before a change must be made again before it can be marked as sworn. " +
+                          $"Have your agency's attorney read the wording. At most {ConfigurationKeys.MaxAffidavitAddedLineLength} characters.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxAffidavitAddedLineLength,
+            UnsetMeans = "Nothing is added",
+            DefaultFor = _ => null,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxAffidavitAddedLineLength ? null
+                : $"AffidavitAddedLine is the agency's own line on a probable cause affidavit, from 1 to {ConfigurationKeys.MaxAffidavitAddedLineLength} characters. Reset the setting to add nothing.",
+            FixedWordsFor = s => [.. s.Affidavit.Wording.Select(w => new SettingWords(w.Where, w.Text, w.Law))],
+        },
+        new()
+        {
             Key = ConfigurationKeys.ArrestReportDays,
             Area = SettingAreas.Arrests,
             Title = "Days to report an arrest to the state",

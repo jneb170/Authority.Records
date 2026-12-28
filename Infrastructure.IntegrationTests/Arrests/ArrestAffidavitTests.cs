@@ -519,6 +519,35 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_agencys_added_line_is_printed_above_the_signature_and_a_print_made_before_it_is_no_longer_the_affidavit()
+    {
+        const string line = "I ask that a magistrate find probable cause.";
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        var sworn = await SwornAsync(arrestId);
+        var before = await PrintAsync(arrestId, id);
+        Assert.DoesNotContain(line, TextOf(before));
+
+        await SettingAsync(ConfigurationKeys.AffidavitAddedLine, line);
+        Assert.False(Assert.Single((await AffidavitAsync(arrestId, id)).Prints).IsCurrent);
+        Assert.Equal(MarkArrestAffidavitSwornHandler.ChangedCode,
+            (await Assert.ThrowsAsync<DomainException>(() => SwearAsync(arrestId, id, before.FileId!.Value))).Code);
+
+        var text = TextOf(await PrintAsync(arrestId, id));
+        var at = new[] { Facts, line, AffidavitRules.AffiantSignatureLabel, "Sworn to and subscribed before me on" }
+            .Select(words => text.IndexOf(words, StringComparison.Ordinal)).ToList();
+        Assert.DoesNotContain(-1, at);
+        Assert.Equal(at.Order(), at);
+
+        // It stands above a declaration too, and what was sworn before it says what was signed.
+        await SettingAsync(ConfigurationKeys.AffidavitForm, AffidavitForms.Declaration);
+        text = TextOf(await PrintAsync(arrestId, id));
+        Assert.InRange(text.IndexOf(line, StringComparison.Ordinal), 0, text.IndexOf("I declare under penalty of perjury", StringComparison.Ordinal));
+        var kept = await AffidavitAsync(arrestId, sworn);
+        Assert.DoesNotContain(line, TextOf(await Send(new GetArrestAffidavitFileQuery(arrestId, kept.Sworn!.SignedFileId))));
+    }
+
+    [Fact]
     public async Task An_agency_that_chose_the_declaration_prints_its_words_and_records_a_county_and_nobody_else()
     {
         await SettingAsync(ConfigurationKeys.AffidavitForm, AffidavitForms.Declaration);

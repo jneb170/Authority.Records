@@ -234,13 +234,28 @@ public class ArrestAffidavitTests
             Assert.Empty(rules.ProtectiveOrderSections);
             Assert.Null(rules.ProtectiveOrderReminder);
             Assert.Null(rules.OathLaw);
-            foreach (var text in new[] { rules.Title, rules.StatementHeading, rules.OathLine, rules.JuvenileNote })
+            // Nor in the wording an agency's attorney reads on the settings page, which names no law where none is on file.
+            Assert.Equal(["Title", "Above the statement", "Below an affidavit that is sworn"], rules.Wording.Select(w => w.Where));
+            Assert.All(rules.Wording, w => Assert.Null(w.Law));
+            foreach (var text in rules.Wording.Select(w => w.Text).Append(rules.OathLine).Append(rules.JuvenileNote))
             {
                 Assert.DoesNotContain("Texas", text, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("Code of Criminal Procedure", text, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("peace officer", text, StringComparison.OrdinalIgnoreCase);
             }
         }
+    }
+
+    [Fact]
+    public void TexasWording_HoldsEveryFixedPartWithItsLaw()
+    {
+        var texas = StateProfile.Texas.Affidavit;
+        Assert.Equal(
+            [("Title", null), ("Above the statement", null), ("Below an affidavit that is sworn", texas.OathLaw), ("Below a declaration under penalty of perjury", texas.DeclarationLaw)],
+            texas.Wording.Select(w => (w.Where, w.Law)));
+        Assert.Equal(texas.StatementHeading, texas.Wording[1].Text);
+        Assert.Contains(texas.OathLine, texas.Wording[2].Text);
+        Assert.Contains("I declare under penalty of perjury that the foregoing is true and correct. Executed in", texas.Wording[3].Text);
     }
 
     [Theory]
