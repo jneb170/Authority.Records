@@ -149,15 +149,20 @@ public sealed class PostgresRecordNumberTests : IDisposable
     public async Task Twenty_takers_at_once_each_get_a_number_of_their_own()
     {
         await MigrateAsync();
-        var start = new TaskCompletionSource();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = 20;
+        var allConnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var takers = Enumerable.Range(0, 20).Select(_ => Task.Run(async () =>
         {
             await using var db = Database.CreateAppContext();
             await db.Database.OpenConnectionAsync();
+            if (Interlocked.Decrement(ref waiting) == 0)
+                allConnected.SetResult();
             await start.Task;
             return await AgencyNumbers.TakeNextAsync(
                 db, Database.TenantId, Database.AgencyId, InvolvementOwnerTypes.Citation, new DateTime(2030, 6, 15, 18, 0, 0, DateTimeKind.Utc), CancellationToken.None);
         })).ToList();
+        await allConnected.Task.WaitAsync(TimeSpan.FromMinutes(2));
         start.SetResult();
 
         var taken = await Task.WhenAll(takers).WaitAsync(TimeSpan.FromMinutes(2));

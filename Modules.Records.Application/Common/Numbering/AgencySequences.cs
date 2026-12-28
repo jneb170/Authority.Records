@@ -31,10 +31,6 @@ internal static class AgencySequences
         AgencySequenceCounter? counter = null;
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            // A short random wait, longer each time, so takers that collided don't all read and save together again.
-            if (attempt > 0)
-                await Task.Delay(Random.Shared.Next(Math.Min(5 * attempt, LongestWaitMs) + 1), cancellationToken);
-
             var isNew = false;
             counter ??= await db.AgencySequenceCounters.FirstOrDefaultAsync(c =>
                 c.JurisdictionId == jurisdictionId &&
@@ -62,15 +58,24 @@ internal static class AgencySequences
             }
             catch (DbUpdateConcurrencyException ex) when (!isNew)
             {
+                // The wait is before the read, never between the read and the save, where another's save would cost this try too.
+                await WaitAsync(attempt, cancellationToken);
                 await ex.Entries.Single().ReloadAsync(cancellationToken);
             }
             catch (DbUpdateException) when (isNew)
             {
                 db.Detach(counter);
                 counter = null;
+                await WaitAsync(attempt, cancellationToken);
             }
         }
 
         throw new InvalidOperationException("Could not number this after several attempts. Please try again.");
     }
+
+    /// <summary>A short random wait, longer after each lost try, so takers that collided don't all read and save together again.</summary>
+    private static Task WaitAsync(int attempt, CancellationToken cancellationToken) =>
+        attempt < MaxAttempts - 1
+            ? Task.Delay(Random.Shared.Next(Math.Min(5 * (attempt + 1), LongestWaitMs) + 1), cancellationToken)
+            : Task.CompletedTask;
 }
