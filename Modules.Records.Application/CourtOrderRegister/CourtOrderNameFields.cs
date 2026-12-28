@@ -253,9 +253,12 @@ internal static class CourtOrderNameFieldReading
     /// Every name the seal can change: each on a record the order seals, whose fields a custodian decided, and each that such a record gave a description,
     /// also one that is not on it any more (its person was linked to another name since). Held against other writers before <see cref="ToClearAsync"/> is asked.
     /// </summary>
-    public static async Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)
+    public static Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
+        NamesAsync(db, order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => l.RecordId).ToList(), cancellationToken);
+
+    /// <summary>As above, of records that are sealed whatever the order's lines say: the check after a restore seals by the journal (B6).</summary>
+    public static async Task<IReadOnlyCollection<Guid>> NamesAsync(IApplicationDbContext db, List<Guid> records, CancellationToken cancellationToken)
     {
-        var records = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => l.RecordId).ToList();
         var names = (await NamesOnAsync(db, records, cancellationToken)).Values.SelectMany(n => n).ToHashSet();
         names.UnionWith(await db.Names.IgnoreQueryFilters(PastDeletedAndMarks).AsNoTracking()
             .Where(n => n.DescriptorHistory.Any(e => e.SourceOwnerId != null && records.Contains(e.SourceOwnerId.Value))).Select(n => n.Id).ToListAsync(cancellationToken));

@@ -25,22 +25,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public sealed class CourtOrderSealLiftTests : CourtOrderSealHarness
 {
-    private const string VacatedSeal = "Order of 3 December 2026 vacating the sealing order";
-
     public CourtOrderSealLiftTests() => AsCustodian();
-
-    private async Task<Guid> SealedAsync(params (string Type, Guid Id)[] records)
-    {
-        var orderId = await SealingAsync(records);
-        await CarryOutAsync(orderId);
-        return orderId;
-    }
-
-    private async Task LiftSealAsync(Guid orderId)
-    {
-        await Send(new LiftCourtOrderCommand(orderId, null, VacatedSeal));
-        await ConfirmLiftAsync(orderId);
-    }
 
     [Fact]
     public async Task A_lift_takes_the_seal_off_touches_nothing_else_of_the_records_and_the_order_stays_the_custodians()
@@ -198,14 +183,6 @@ public sealed class CourtOrderSealLiftTests : CourtOrderSealHarness
     }
 
     // ---- What the names on the record get back (B7) ----
-
-    private async Task ClearEveryNameFieldAsync(Guid orderId)
-    {
-        // A decision opens the scope again: decided again, the other way, and confirmed.
-        await Send(new ReopenCourtOrderScopeCommand(orderId, null));
-        await DecideEveryNameFieldAsync(orderId, clear: true);
-        await ConfirmAsync(orderId);
-    }
 
     [Fact]
     public async Task A_lift_puts_back_what_the_seal_emptied_where_nothing_was_entered_since()

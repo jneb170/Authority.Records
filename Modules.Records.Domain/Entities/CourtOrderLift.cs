@@ -26,7 +26,10 @@ public sealed class CourtOrderLift
     /// <summary>Null as well for a lift that the system repeated after a restore: the journal does not say who it was.</summary>
     public Guid? ConfirmedByUserId { get; private set; }
 
-    /// <summary>The entry of the carried-out journal (D29) that says the order was lifted.</summary>
+    /// <summary>
+    /// The entry of the carried-out journal (D29) that says the order was lifted. Set while the lift is not confirmed only for an order that sealed, after a
+    /// restored backup lost its lift (B6): the check does not lift such an order again, and a custodian of records does.
+    /// </summary>
     public Guid? JournalEntryId { get; private set; }
 
     private CourtOrderLift() { }
@@ -37,12 +40,20 @@ public sealed class CourtOrderLift
 
     internal void Confirm(Guid? byUserId, DateTime atUtc, Guid journalEntryId) =>
         (ConfirmedByUserId, ConfirmedAtUtc, JournalEntryId) = (byUserId, atUtc, journalEntryId);
+
+    /// <summary>The journal says that the order was lifted, and nobody has lifted it again (<see cref="CourtOrder.NoteLiftToRepeat"/>).</summary>
+    internal void SaidBy(Guid journalEntryId) => JournalEntryId = journalEntryId;
+
+    /// <summary>Whoever asked takes it back; what the journal says stays.</summary>
+    internal void TakeBack() => (Authority, AskedByUserId, AskedAtUtc) = (null, null, null);
 }
 
 /// <summary>A line of an order that marked its record, as the carried-out journal has it (<see cref="CourtOrder.WriteAgain"/>).</summary>
-/// <param name="PersonNameId">For an incident or a case: the name record of the person the order protects.</param>
-/// <param name="Marked">The entry that says so, and whether not everyone could open the record just before.</param>
-public sealed record CourtOrderMarkedLine(Guid LineId, string RecordType, Guid RecordId, Guid? PersonNameId, CourtOrderLineRemoval Marked);
+/// <param name="PersonNameId">For an incident or a case under an order of nondisclosure: the name record of the person the order protects.</param>
+/// <param name="Marked">The entry that says so, and whether not everyone could open the record just before; of a line that sealed, what was emptied of a name again.</param>
+/// <param name="Disposition">What the line did: <see cref="CourtOrders.Restrict"/>, or <see cref="CourtOrders.Seal"/> (B6).</param>
+public sealed record CourtOrderMarkedLine(
+    Guid LineId, string RecordType, Guid RecordId, Guid? PersonNameId, CourtOrderLineRemoval Marked, string Disposition = CourtOrders.Restrict);
 
 public sealed partial class CourtOrder
 {
@@ -51,6 +62,12 @@ public sealed partial class CourtOrder
 
     /// <summary>The order was lifted: its marks are off, and nothing is kept from the public on its account any more.</summary>
     public bool IsLifted => Lift?.ConfirmedAtUtc is not null;
+
+    /// <summary>
+    /// The carried-out journal says that this order, which sealed, was lifted, and a restored backup brought it back in force (B6). Its records are sealed,
+    /// and stay so until a custodian of records lifts it again, by the paper.
+    /// </summary>
+    public bool IsLiftToRepeat => Lift is { ConfirmedAtUtc: null, JournalEntryId: not null };
 
     /// <summary>
     /// Asks for the lift of a carried-out order (D20). Nothing changes until a second person confirms it (<see cref="ConfirmLift"/>). Asked again
@@ -71,7 +88,11 @@ public sealed partial class CourtOrder
     public void CancelLift()
     {
         EnsureLiftWaits();
-        Lift = null;
+        // That the journal has the order as lifted is not the asker's to take back (B6).
+        if (IsLiftToRepeat)
+            Lift!.TakeBack();
+        else
+            Lift = null;
         MarkContentChanged();
         AddDomainEvent(Changed("lift taken back"));
     }
@@ -122,7 +143,8 @@ public sealed partial class CourtOrder
     /// <param name="lines">Every line the journal has of the order; none only for an order that has none, as all it reaches is handled by hand.</param>
     public void MarkAgain(IReadOnlyCollection<CourtOrderMarkedLine> lines, DateTime carriedOutAtUtc)
     {
-        if (Effect != CourtOrders.Restrict || CarriedOutAtUtc is not null || CourtOrders.FinalOutcomes.Contains(Status) || (lines.Count == 0 && _scopeLines.Count > 0))
+        if (Effect != CourtOrders.Restrict || CarriedOutAtUtc is not null || CourtOrders.FinalOutcomes.Contains(Status) || (lines.Count == 0 && _scopeLines.Count > 0)
+            || lines.Any(l => l.Disposition != CourtOrders.Restrict))
             throw new InvalidOperationException("The order is not one that can have been carried out since.");
         _scopeLines.RemoveAll(l => !lines.Any(j => j.LineId == l.Id && j.RecordType == l.RecordType && j.RecordId == l.RecordId));
         foreach (var line in lines)
@@ -140,9 +162,55 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
+    /// A restored backup brought an order that seals back as it stood before it was carried out, and its records without their seal (D29, B6). The check
+    /// sealed them again, and the carried-out journal says which lines sealed: those are the order's lines that seal now, whatever the backup had. A line
+    /// that exempts its record has no entry in the journal, and stays as the backup has it unless the journal says that its record was sealed.
+    /// </summary>
+    /// <param name="lines">Every line the journal has of the order, each with what the check emptied of a name again.</param>
+    public void SealAgain(IReadOnlyCollection<CourtOrderMarkedLine> lines, DateTime carriedOutAtUtc)
+    {
+        if (Effect != CourtOrders.Seal || CarriedOutAtUtc is not null || CourtOrders.FinalOutcomes.Contains(Status) || lines.Count == 0
+            || lines.Any(l => l.Disposition != CourtOrders.Seal))
+            throw new InvalidOperationException("The order is not one that can have sealed its records since.");
+        _scopeLines.RemoveAll(l => !lines.Any(j => j.LineId == l.Id && j.RecordType == l.RecordType && j.RecordId == l.RecordId)
+                                   && (l.Disposition != CourtOrders.Exempt || lines.Any(j => j.RecordType == l.RecordType && j.RecordId == l.RecordId)));
+        foreach (var line in lines)
+            if (_scopeLines.Find(l => l.Id == line.LineId) is { } there)
+                there.SealedAgain(line, carriedOutAtUtc);
+            else
+                _scopeLines.Add(CourtOrderScopeLine.WrittenAgain(Id, line, carriedOutAtUtc));
+        foreach (var exempt in _scopeLines.Where(l => l.Disposition == CourtOrders.Exempt))
+            exempt.LeftAgain(carriedOutAtUtc);
+        _setAsides.RemoveAll(a => lines.Any(l => l.RecordType == a.RecordType && l.RecordId == a.RecordId));
+        ScopeVersion = Guid.NewGuid();
+        ClearHold();
+        ClearProposedClose();
+        (CarriedOutAtUtc, Status) = (carriedOutAtUtc, CourtOrders.CarriedOut);
+        MarkContentChanged();
+        AddDomainEvent(Changed("carried out again after a restored backup"));
+    }
+
+    /// <summary>
+    /// The carried-out journal says that this order, which sealed, was lifted, and the restored backup has it in force (B6). Nothing is lifted on the
+    /// journal's word: the records are sealed, the order says that its lift is to be done again, and a custodian of records does it by the paper (D20).
+    /// </summary>
+    /// <returns>False when the order says so already.</returns>
+    public bool NoteLiftToRepeat(Guid journalEntryId)
+    {
+        if (Effect != CourtOrders.Seal || CarriedOutAtUtc is null || IsLifted || journalEntryId == Guid.Empty)
+            throw new InvalidOperationException("Only an order that sealed, and is in force, has a lift to do again.");
+        if (Lift?.JournalEntryId == journalEntryId)
+            return false;
+        (Lift ??= new CourtOrderLift(Id)).SaidBy(journalEntryId);
+        MarkContentChanged();
+        AddDomainEvent(Changed("its lift is to be done again after a restored backup"));
+        return true;
+    }
+
+    /// <summary>
     /// Writes a carried-out order again that a restored backup does not have, by what the carried-out journal says of it (D29): its number, its kind and
     /// its lines, so that what marks its records can be lifted. Who it was about, the court and every date but this one are on the
-    /// paper alone.
+    /// paper alone. Of an order that sealed, the lines that exempted a record are on the paper alone as well: the journal has none of them (B6).
     /// </summary>
     /// <param name="number">The order's own number, or another where that one was given out again since.</param>
     public static CourtOrder WriteAgain(
@@ -151,8 +219,10 @@ public sealed partial class CourtOrder
     {
         if (id == Guid.Empty || jurisdictionId == Guid.Empty || agencyId == Guid.Empty || year <= 0 || number <= 0 || lines.Count == 0)
             throw new ArgumentException("A court order belongs to an agency, and has its number and its records.");
-        if (kind.Effect != CourtOrders.Restrict)
+        if (kind.Effect is not (CourtOrders.Restrict or CourtOrders.Seal))
             throw new ArgumentException("Only an order that marks records and deletes nothing is written again.", nameof(kind));
+        if (lines.Any(l => l.Disposition != kind.Effect))
+            throw new ArgumentException("Each line did what the order's kind does.", nameof(lines));
         var order = new CourtOrder
         {
             Id = id, JurisdictionId = jurisdictionId, AgencyId = agencyId, Year = year, Number = number, KindCode = kind.Code, Effect = kind.Effect,
@@ -196,7 +266,7 @@ public sealed partial class CourtOrder
 
     private void EnsureLiftWaits()
     {
-        if (Lift is null || IsLifted)
+        if (Lift?.AskedAtUtc is null || IsLifted)
             throw new DomainException("court-order.status", "No lift of this order waits to be confirmed.");
     }
 }

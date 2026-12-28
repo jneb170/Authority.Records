@@ -139,10 +139,31 @@ public sealed class CourtOrderRepeat
         await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
     }
 
+    /// <summary>
+    /// Writes on an order that seals, which the backup has from before it was carried out, what the journal says was carried out
+    /// (<see cref="CourtOrder.SealAgain"/>, B6), with the copies that left (D30). The caller sealed the records and emptied the names' fields, and saves.
+    /// </summary>
+    public static async Task SealAgainAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts,
+        DateTime carriedOutAtUtc, TimeZoneInfo zone, CancellationToken cancellationToken)
+    {
+        order.SealAgain(lines, carriedOutAtUtc);
+        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
+    }
+
+    /// <summary>
+    /// The names on records that are sealed, and those that took their description from one: the names whose description a seal sets again, and whose
+    /// own fields it can have emptied (B7). In system mode, one answer for everybody.
+    /// </summary>
+    public static Task<IReadOnlyCollection<Guid>> NamesOnSealedAsync(IApplicationDbContext db, IEnumerable<Guid> records, CancellationToken cancellationToken) =>
+        CourtOrderNameFieldReading.NamesAsync(db, records.Distinct().ToList(), cancellationToken);
+
     private static async Task AddOutcomeAsync(
         IApplicationDbContext db, RecordAccess access, CourtOrder order, IEnumerable<CourtOrderStoreCount> counts, TimeZoneInfo zone, CancellationToken cancellationToken)
     {
-        db.CourtOrderCopiesLeft.AddRange(CopiesLeft(order.Id, await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken)));
+        // A record that the order exempts is left as it is: what left the agency of it tells nobody of the order.
+        db.CourtOrderCopiesLeft.AddRange(CopiesLeft(order.Id, await CourtOrderCopies.ReadAsync(
+            db, access, order.ScopeLines.Where(l => l.Disposition != CourtOrders.Exempt).ToList(), zone, cancellationToken)));
         db.CourtOrderStoreCounts.AddRange(counts);
     }
 

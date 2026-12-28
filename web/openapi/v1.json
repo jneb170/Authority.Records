@@ -10918,6 +10918,9 @@
               "null",
               "string"
             ]
+          },
+          "toRepeat": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -10925,7 +10928,8 @@
           "asked",
           "liftedAtUtc",
           "confirmed",
-          "canBeConfirmedByCaller"
+          "canBeConfirmedByCaller",
+          "toRepeat"
         ],
         "type": "object"
       },
@@ -11107,6 +11111,9 @@
           "kindLabel": {
             "type": "string"
           },
+          "liftToRepeat": {
+            "type": "boolean"
+          },
           "needsCustodian": {
             "type": "boolean"
           },
@@ -11161,6 +11168,7 @@
           "onHold",
           "scopeLineCount",
           "needsCustodian",
+          "liftToRepeat",
           "version"
         ],
         "type": "object"

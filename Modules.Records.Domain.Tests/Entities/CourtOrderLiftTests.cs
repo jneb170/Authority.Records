@@ -190,6 +190,78 @@ public class CourtOrderLiftTests
     }
 
     [Fact]
+    public void After_a_restore_an_order_that_seals_is_carried_out_again_by_the_journal_and_a_line_that_exempts_stays()
+    {
+        var order = Confirmed(CourtOrderKinds.TexasJuvenileSealing);
+        var kept = Assert.Single(order.ScopeLines);
+        order.ReopenScope();
+        order.AddScopeLine(CourtOrders.IncidentRecord, Guid.NewGuid(), 43, CourtOrders.Exempt, null, "A record of the kind the law exempts.", null, Clerk, Now);
+        order.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 42, CourtOrders.Seal, null, null, null, Clerk, Now); // the journal does not say that it was sealed
+        var (name, contact) = (Guid.NewGuid(), Guid.NewGuid());
+        CourtOrderMarkedLine[] lines =
+        [
+            new(kept.Id, CourtOrders.ArrestRecord, kept.RecordId, null,
+                new CourtOrderLineRemoval(Guid.NewGuid(), WasRestricted: true, WasSealed: true, [new CourtOrderClearedNameField(name, CourtOrders.NameFbiNumber, "730114KB6")]),
+                CourtOrders.Seal),
+            new(Guid.NewGuid(), CourtOrders.FieldContactRecord, contact, null, new CourtOrderLineRemoval(Guid.NewGuid(), false, WasSealed: true), CourtOrders.Seal),
+        ];
+        Assert.Throws<InvalidOperationException>(() => order.SealAgain([], Now));
+        Assert.Throws<InvalidOperationException>(() => order.SealAgain([lines[0] with { Disposition = CourtOrders.Restrict }], Now));
+
+        order.SealAgain(lines, Now);
+
+        Assert.Equal((CourtOrders.CarriedOut, Now, false), (order.Status, order.CarriedOutAtUtc, order.IsLifted));
+        Assert.Equal(new[] { CourtOrders.ArrestRecord, CourtOrders.FieldContactRecord, CourtOrders.IncidentRecord }, order.ScopeLines.Select(l => l.RecordType).Order());
+        var again = order.ScopeLines.Single(l => l.Id == kept.Id);
+        Assert.Equal((CourtOrders.Seal, true, true, lines[0].Marked.JournalEntryId), (again.Disposition, again.WasSealed, again.WasRestricted, again.JournalEntryId));
+        Assert.Equal((name, CourtOrders.NameFbiNumber, "730114KB6"), Assert.Single(again.NameFields.Select(f => (f.NameId, f.Field, f.Kept))));
+        Assert.True(order.ScopeLines.Single(l => l.RecordId == contact) is { Disposition: CourtOrders.Seal, WasSealed: true, DoneAtUtc: not null });
+        Assert.True(order.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord) is { Disposition: CourtOrders.Exempt, JournalEntryId: null, DoneAtUtc: not null });
+        Assert.Throws<InvalidOperationException>(() => order.SealAgain(lines, Now)); // once
+        Assert.Throws<InvalidOperationException>(() => Confirmed().SealAgain(lines, Now)); // an order of nondisclosure seals nothing
+
+        // An order the backup does not have is written again with the lines that sealed.
+        var written = CourtOrder.WriteAgain(Guid.NewGuid(), Jurisdiction, Agency, 2026, 14, CourtOrderKinds.FindAny(CourtOrderKinds.TexasJuvenileSealing)!, lines, Now);
+        Assert.Equal((CourtOrders.Seal, CourtOrders.CarriedOut, 2), (written.Effect, written.Status, written.ScopeLines.Count));
+        Assert.All(written.ScopeLines, l => Assert.True(l is { Disposition: CourtOrders.Seal, WasSealed: true }));
+        Assert.Equal("730114KB6", Assert.Single(written.ScopeLines.Single(l => l.Id == kept.Id).NameFields).Kept);
+        Assert.Throws<ArgumentException>(() =>
+            CourtOrder.WriteAgain(Guid.NewGuid(), Jurisdiction, Agency, 2026, 14, CourtOrderKinds.FindAny(CourtOrderKinds.TexasNondisclosure)!, lines, Now));
+    }
+
+    [Fact]
+    public void A_lift_that_a_restored_backup_lost_is_noted_on_an_order_that_sealed_and_waits_until_somebody_asks_and_another_confirms()
+    {
+        var (order, _) = Sealed();
+        var said = Guid.NewGuid();
+        Assert.True(order.NoteLiftToRepeat(said));
+        Assert.False(order.NoteLiftToRepeat(said)); // said once
+        Assert.True(order is { IsLiftToRepeat: true, IsLifted: false });
+        Assert.Single(order.ScopeLines[0].NameFields); // nothing is given back on the journal's word
+
+        // Nothing waits to be confirmed: nobody has asked, by the paper.
+        Assert.Equal("court-order.status", Code(() => order.ConfirmLift(Supervisor, anotherUserRequired: true, Guid.NewGuid(), Now)));
+        Assert.Equal("court-order.status", Code(order.CancelLift));
+        order.AskLift(Vacated, Clerk, Now);
+        order.CancelLift();
+        Assert.True(order is { IsLiftToRepeat: true, Lift: { Authority: null, AskedAtUtc: null, AskedByUserId: null } });
+        Assert.Equal(said, order.Lift!.JournalEntryId);
+
+        order.AskLift(Vacated, Clerk, Now);
+        var entry = Guid.NewGuid();
+        order.ConfirmLift(Supervisor, anotherUserRequired: true, entry, Now);
+        Assert.True(order is { IsLifted: true, IsLiftToRepeat: false });
+        Assert.Equal(entry, order.Lift.JournalEntryId);
+        Assert.Throws<InvalidOperationException>(() => order.NoteLiftToRepeat(Guid.NewGuid()));
+
+        // Only of an order that sealed: one of nondisclosure is lifted again by the check itself.
+        var restricted = Confirmed();
+        restricted.CarryOut(restricted.ScopeVersion, Today, Done(restricted), filesToDelete: false, Supervisor, Now);
+        Assert.Throws<InvalidOperationException>(() => restricted.NoteLiftToRepeat(Guid.NewGuid()));
+        Assert.Throws<InvalidOperationException>(() => Confirmed(CourtOrderKinds.TexasJuvenileSealing).NoteLiftToRepeat(Guid.NewGuid())); // not carried out
+    }
+
+    [Fact]
     public void After_a_restore_it_is_carried_out_and_lifted_again_as_the_journal_says()
     {
         var order = Confirmed();

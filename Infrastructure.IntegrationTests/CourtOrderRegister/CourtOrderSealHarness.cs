@@ -66,6 +66,31 @@ public abstract class CourtOrderSealHarness : CourtOrderRestoreHarness
         }
     }
 
+    protected const string VacatedSeal = "Order of 3 December 2026 vacating the sealing order";
+
+    /// <summary>An order to seal, carried out.</summary>
+    protected async Task<Guid> SealedAsync(params (string Type, Guid Id)[] records)
+    {
+        var orderId = await SealingAsync(records);
+        await CarryOutAsync(orderId);
+        return orderId;
+    }
+
+    /// <summary>The custodian who is signed in asks for the lift, and a second one confirms it.</summary>
+    protected async Task LiftSealAsync(Guid orderId)
+    {
+        await Send(new LiftCourtOrderCommand(orderId, null, VacatedSeal));
+        await ConfirmLiftAsync(orderId);
+    }
+
+    /// <summary>A decision opens the scope again: every field decided again, to be emptied, and the scope confirmed.</summary>
+    protected async Task ClearEveryNameFieldAsync(Guid orderId)
+    {
+        await Send(new ReopenCourtOrderScopeCommand(orderId, null));
+        await DecideEveryNameFieldAsync(orderId, clear: true);
+        await ConfirmAsync(orderId);
+    }
+
     protected async Task<CourtOrder> OrderInDbAsync(Guid orderId)
     {
         await using var db = CreateDb();

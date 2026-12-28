@@ -245,46 +245,6 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         Assert.Equal(IntegrityActions.RestoredRecordsShown, Assert.Single(await RowsOfTheCheckAsync()).ActionType);
     }
 
-    /// <summary>
-    /// Until the check after a restore is taught to seal again (PR 7b-2, B6), it can only find that a record is without its seal, and holds it (A4): closed to
-    /// everybody but those who carry court orders out, a field contact alone on its order as well. The order carried out again by hand seals it, and the next check
-    /// shows it to its custodian again.
-    /// </summary>
-    [Fact]
-    public async Task After_a_backup_from_before_the_seal_is_restored_the_check_holds_the_record_closed()
-    {
-        var r = await ArrestAsync();
-        var contact = await ContactAsync(r.NameId);
-        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        var ofContact = await SealingAsync((CourtOrders.FieldContactRecord, contact));
-        BackUp();
-        await CarryOutAsync(orderId);
-        await CarryOutAsync(ofContact);
-
-        await RestoreAsync();
-        Assert.Equal((None, None), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
-        var report = await CheckAsync();
-
-        Assert.Equal((2, 2, true), (report.Unresolved, report.Held, report.NeedsAttention));
-        const RecordRestrictions held = RecordRestrictions.HeldForCourtOrder;
-        Assert.Equal((held, held), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
-        var rows = await RowsOfTheCheckAsync();
-        Assert.Equal(new[] { orderId, ofContact }.Order(), rows.Select(a => a.AggregateId).Order());
-        // Whoever reads it must not take the records for ones a court order had removed.
-        Assert.All(rows, a => Assert.True(a.ActionType == IntegrityActions.RestoredRecordsHeld && a.Message!.Contains("The order removed nothing", StringComparison.Ordinal)));
-        Assert.DoesNotContain(await AlertsAsync(), a => a.Detail!.Contains("removed", StringComparison.Ordinal));
-        // A held record is open to whoever carries court orders out, a custodian or not: that is the limit until PR 7b-2 seals again from the journal.
-        ActAs(UserB, AgencyA);
-        ActWith(new HashSet<string>(NoCustodian.Except([Permissions.CourtOrderCarryOut])));
-        Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
-
-        AsCustodian();
-        await CarryOutAsync(orderId);
-        await CarryOutAsync(ofContact);
-        Assert.False((await CheckAsync()).NeedsAttention);
-        Assert.Equal((Sealed, Sealed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
-    }
-
     // ---- Somebody at the record at that moment ----
 
     [Fact]
