@@ -387,6 +387,16 @@ describe('who', () => {
     expect(sent[0]?.people).toEqual([]);
   });
 
+  it('leaves the keyboard’s Save working in the fields of a person', async () => {
+    mount();
+    await description();
+    await user.click(button('Add a person who is not on file'));
+    await user.type(screen.getByRole('textbox', { name: /^Last name/ }), 'Roe');
+    await user.keyboard('{Alt>}s{/Alt}');
+    expect(await screen.findByText(/this person is not on the report/)).toBeVisible();
+    expect(sent).toHaveLength(0);
+  });
+
   it('asks for the role of each person who has none', async () => {
     mount();
     await description();

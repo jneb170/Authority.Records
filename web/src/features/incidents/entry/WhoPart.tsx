@@ -106,6 +106,9 @@ export function WhoPart({
     e.preventDefault();
     addTyped();
   };
+  // A field that handles keys keeps the rest from the page unless it passes them on: Save and Ctrl+K work from here too.
+  const onPersonKey = (e: Parameters<typeof onEnter>[0] & { continuePropagation: () => void }) =>
+    e.key === 'Enter' ? onEnter(e) : e.continuePropagation();
   const addTyped = () => {
     if (!typing) return;
     const { ref } = typing;
@@ -261,7 +264,7 @@ export function WhoPart({
               <TextField
                 id={lastNameId}
                 label="Last name"
-                onKeyDown={onEnter}
+                onKeyDown={onPersonKey}
                 value={typing.values.lastName}
                 onChange={setPerson('lastName')}
                 error={typingError}
@@ -273,7 +276,7 @@ export function WhoPart({
               />
               <TextField
                 label="First name"
-                onKeyDown={onEnter}
+                onKeyDown={onPersonKey}
                 value={typing.values.firstName}
                 onChange={setPerson('firstName')}
                 maxLength={nameMax}
@@ -283,7 +286,7 @@ export function WhoPart({
               />
               <TextField
                 label="Middle name"
-                onKeyDown={onEnter}
+                onKeyDown={onPersonKey}
                 value={typing.values.middleName}
                 onChange={setPerson('middleName')}
                 maxLength={nameMax}
@@ -293,7 +296,7 @@ export function WhoPart({
               />
               <TextField
                 label="Date of birth"
-                onKeyDown={onEnter}
+                onKeyDown={onPersonKey}
                 type="date"
                 value={typing.values.dateOfBirth}
                 onChange={setPerson('dateOfBirth')}
@@ -301,7 +304,7 @@ export function WhoPart({
               />
               <TextField
                 label="Phone"
-                onKeyDown={onEnter}
+                onKeyDown={onPersonKey}
                 type="tel"
                 inputMode="tel"
                 value={typing.values.phone}

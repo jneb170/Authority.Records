@@ -2,12 +2,12 @@
 // its order and its two groups; the first nine take the keys 1 to 9, typing narrows the list and Enter starts the first one
 // left. A type is never a wall: the blank report and the call list are always below, and with every type off New opens the
 // blank report directly (E2). A call the report is started from is carried into whichever is chosen.
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate } from '@tanstack/react-router';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
-import { TextField } from '../../../components/fields';
+import { TextField, type TextFieldProps } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { PageHeader } from '../../../components/PageHeader';
 import { ProblemMessage } from '../../../components/ProblemMessage';
@@ -76,11 +76,13 @@ export function WhatHappenedScreen({ callId }: { callId?: string | undefined }) 
   const listed = listTypes(types, typed);
   const first = listed[0]?.types[0]?.type;
 
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const byKey = typeForKey(types, e.key, typed);
-    const chosen = byKey ?? (e.key === 'Enter' ? first : undefined);
-    if (!chosen) return;
+  const onKeyDown: TextFieldProps['onKeyDown'] = (e) => {
+    const chosen =
+      e.altKey || e.ctrlKey || e.metaKey
+        ? undefined
+        : (typeForKey(types, e.key, typed) ?? (e.key === 'Enter' ? first : undefined));
+    // Any other key goes on to the page: the box has the focus on arrival, and Ctrl+K has to work from it.
+    if (!chosen) return e.continuePropagation();
     e.preventDefault();
     start(chosen);
   };
