@@ -71,6 +71,13 @@
   margin-top: var(--space-2);
 }
 
+/* A long label takes a second line where the message is narrow, instead of making the page scroll sideways. */
+.actions > button {
+  padding-block: var(--space-1);
+  line-height: 1.25;
+  white-space: normal;
+}
+
 .dismiss {
   flex: none;
   display: grid;
