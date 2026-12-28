@@ -102,6 +102,8 @@ public static class DeletedRecordCatalog
             "A public information request (1.19) is kept, never deleted; were one deleted, no one would see it. A delete added later joins the record types."),
         new("ReleaseCopy", Kind.RemovedForEveryone, null, null, null,
             "A release copy (1.19) is kept with its request, never deleted; were one deleted, no one would see it."),
+        new("ReleaseLetter", Kind.RemovedForEveryone, null, null, null,
+            "A letter to a records requester (3.4) is never deleted: one that did not go out is thrown away with a reason and stays a row."),
         new("CourtOrder", Kind.RemovedForEveryone, null, null, null,
             "A court order is withdrawn or closed, never deleted (roadmap 1.20 and 3.3): no request sets the flag, and a row that carried it would be seen by nobody."),
         new("FieldContactDisposal", Kind.RemovedForEveryone, null, null, null,
@@ -123,7 +125,9 @@ public static class DeletedRecordCatalog
         // Reference data, configuration and logs.
         new("Charge", Kind.NotARecord, null, null, null, "The agency's charge catalog: retired rows leave the pickers; seen by its administrators."),
         new("PicklistItem", Kind.NotARecord, null, null, null, "Picklist values: deactivated, seen by their administrators."),
+        new("ReleaseLetterWording", Kind.NotARecord, null, null, null, "An agency's own wording of a kind of letter (3.4): changed or emptied, never deleted; seen by its administrators."),
         new("NarrativeTemplate", Kind.NotARecord, null, null, null, "An agency's narrative template (2.4): switched off, never deleted; seen by its administrators."),
+        new("ReportEntryType", Kind.NotARecord, null, null, null, "One of an agency's \"What happened?\" types (4.13): switched off, never deleted; seen by its administrators."),
         new("AddedField", Kind.NotARecord, null, null, null, "A field an agency added to its reports (4.11): deleted for good, with its wordings, while no report holds an answer; its change row keeps its name."),
         new("PicklistSetting", Kind.NotARecord, null, null, null, "Picklist configuration."),
         new("AgencyConfiguration", Kind.NotARecord, null, null, null, "An agency setting: deleting it restores the default."),

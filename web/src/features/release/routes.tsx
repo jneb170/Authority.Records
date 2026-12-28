@@ -6,6 +6,8 @@ import { createRoute } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { LetterScreen } from './LetterScreen';
+import { LetterWordingScreen } from './LetterWordingScreen';
 import { LogRequestScreen } from './LogRequestScreen';
 import { ReleaseCopyScreen } from './ReleaseCopyScreen';
 import { ReleaseQueueScreen } from './ReleaseQueueScreen';
@@ -63,4 +65,24 @@ const detail = createRoute({
   },
 });
 
-export const releaseRoutes = [list, create, copy, detail] as const;
+// A letter to the requester (Documents/specs/3.4-letters-and-fees.md): release.read, as its request.
+const letter = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/release/$requestId/letters/$letterId',
+  beforeLoad: readable,
+  component: function ReleaseLetterRoute() {
+    const { requestId, letterId } = letter.useParams();
+    return <LetterScreen key={letterId} requestId={requestId} letterId={letterId} />;
+  },
+});
+
+// The agency's wording of the letters: an administrator's page (admin.config), and it stays reachable while the
+// module is switched off, as the server's requests do. A static segment, ranked before $requestId.
+const letterWording = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/release/letter-wording',
+  beforeLoad: ({ context }) => requireRead(context.user, Permissions.adminConfig),
+  component: LetterWordingScreen,
+});
+
+export const releaseRoutes = [list, create, letterWording, copy, detail, letter] as const;

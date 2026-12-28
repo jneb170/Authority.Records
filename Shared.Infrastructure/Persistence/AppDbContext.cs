@@ -159,6 +159,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NarrativeTemplate> NarrativeTemplates => Set<NarrativeTemplate>();
     public DbSet<LayerNarrativeTemplate> LayerNarrativeTemplates => Set<LayerNarrativeTemplate>();
     public DbSet<HiddenNarrativeTemplate> HiddenNarrativeTemplates => Set<HiddenNarrativeTemplate>();
+    public DbSet<ReportEntryType> ReportEntryTypes => Set<ReportEntryType>();
     public DbSet<AddedField> AddedFields => Set<AddedField>();
     public DbSet<AddedFieldVersion> AddedFieldVersions => Set<AddedFieldVersion>();
     public DbSet<ChargeSearchEntry> ChargeSearchEntries => Set<ChargeSearchEntry>();
@@ -193,6 +194,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CourtOrderPendingFile> CourtOrderPendingFiles => Set<CourtOrderPendingFile>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
+    public DbSet<ReleaseLetter> ReleaseLetters => Set<ReleaseLetter>();
+    public DbSet<ReleaseLetterFile> ReleaseLetterFiles => Set<ReleaseLetterFile>();
+    public DbSet<ReleaseLetterWording> ReleaseLetterWordings => Set<ReleaseLetterWording>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
     public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
@@ -1795,6 +1799,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<ReleaseCopyFile>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<ReleaseCopyFile>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // A final letter's file (roadmap 3.4): the same, by hand.
+        modelBuilder.Entity<ReleaseLetterFile>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ReleaseLetterFile>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // A NIBRS submission's file, its responses and their result lines (roadmap 1.15, D24): not AggregateRoots, so the

@@ -125,6 +125,9 @@ const DEFAULT_PAGES = [
     { route: '/app/about', who: 'anon' },
     { route: '/app/features', who: 'anon' },
     { route: '/app/help' },
+    { route: '/app/help/officer-start-a-report' },
+    // The offline unlock trial (roadmap 3.10, PR 4), before its set-up; "not found" on a host that has it switched off, as a local one has.
+    { route: '/app/offline-trial', admin: true, waitFor: 'h1' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     // Roadmap 5.1: the Recent panel by itself, and beside a record that is being edited where it has a column of its own.
@@ -149,7 +152,10 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
     // Records' check after approval: what waits for Records and for the officer on Home, both of its lists, its box on a
     // report, and the dialog that sends one back.
-    { route: '/app/', recordsCheck: true, waitFor: 'h3:has-text("Sent back by Records")', as: 'home with a report sent back by records' },
+    // Home's cards open their lists under them (the reports waiting for this reviewer); what Records sent back is on the
+    // line of a reviewer's own work, a link to the report while it is the only one.
+    { route: '/app/', clicks: ['button:has-text("Show all")'], waitFor: '#home-opened-lists [role="grid"]', as: 'home with a list opened from its card' },
+    { route: '/app/', recordsCheck: true, waitFor: '[aria-labelledby="home-work-yours"] a:has-text("returned to you")', as: 'home with a report sent back by records' },
     { route: '/app/incidents/records-check', recordsCheck: true, waitFor: 'text=Officer answered: Fixed', as: 'reports to check' },
     { route: '/app/incidents/records-check?list=with-officer', recordsCheck: true, waitFor: 'text=by Rita Records', as: 'reports with the officer' },
     { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW], waitFor: 'button:text-is("Records checked")', as: 'incident records check' },
@@ -274,6 +280,12 @@ const DEFAULT_PAGES = [
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("Hide by role")'], waitFor: '[role="dialog"]', as: 'narrative template roles dialog' },
+    // Entry types (roadmap 4.13, entry by type): the "What happened?" list, the add dialog, a default type's form with its
+    // state's usual charges, and the order. The first type of the list, whichever it is: a test may have added others.
+    { route: '/app/entry-types', waitFor: 'ul[aria-label="What happened?"]' },
+    { route: '/app/entry-types', clicks: ['button:has-text("Add a type")'], waitFor: '[role="dialog"]', as: 'entry type dialog' },
+    { route: '/app/entry-types', clicks: ['ul[aria-label="What happened?"] > li:first-child button:has-text("Change")'], waitFor: '[role="dialog"]', as: 'entry type change dialog' },
+    { route: '/app/entry-types', clicks: ['button:has-text("Change the order")'], waitFor: '[role="dialog"]', as: 'entry type order dialog' },
     // Added fields (roadmap 4.11), as the demo admin (admin.config): the list, the add dialog and the seeded field's
     // preview.
     { route: '/app/admin/added-fields', admin: true },
@@ -520,6 +532,10 @@ const DEFAULT_PAGES = [
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'button:has-text("Record a step")'], waitFor: '[role="dialog"]', as: 'records request step' },
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")'], waitFor: 'h2:has-text("Issue")', as: 'release copy workbench' },
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")', 'button:has-text("Review and decide")', 'button:has-text("Show the preview")'], waitFor: 'text=Withheld from this copy', as: 'release copy review and preview' },
+    // Letters to the requester (3.4, post-MVP 17 PR 1): the sent letter the seeded clerk wrote, found by its link on whichever
+    // request holds it (the insurer's), and the agency's wording of the letters, which is an administrator's page.
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=0', 'a:has-text("Letter 1")'], waitFor: 'h2:has-text("The letter")', as: 'release letter' },
+    { route: '/app/release/letter-wording', admin: true, waitFor: 'h2:has-text("Required statements"), h3:has-text("Required statements")' },
     // Reports (1.21 PR 6): the catalog, a report with comparisons, the clearance report's measures side by side, a
     // drill-down, the daily activity report, and the analytics page.
     { route: '/app/reports' },

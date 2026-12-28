@@ -24,7 +24,8 @@ public sealed record GetEvidenceDispositionQuery(Guid RequestId) : IRequest<Evid
 {
     /// <summary>
     /// It is read for a paper, which names a victim with a pseudonym by it to everyone: the audit row of the print must not say that the true name was
-    /// shown. No caller outside this assembly can set it.
+    /// shown. What a paper that is read outside the agency does not say of a sealed report's item, a custodian of records does not get for one either (3.3 B9).
+    /// No caller outside this assembly can set it.
     /// </summary>
     internal bool IsForPrint { get; init; }
 }
@@ -292,7 +293,7 @@ public sealed class GetEvidenceDispositionHandler(
     {
         var agencyId = tenant.GetAgencyId();
         var me = tenant.GetUserId();
-        var access = await EvidenceDispositionAccess.FindOrDefaultAsync(db, currentUser, agencyId, me, request.RequestId, cancellationToken);
+        var access = await EvidenceDispositionAccess.FindOrDefaultAsync(db, currentUser, agencyId, me, request.RequestId, cancellationToken, forPaper: request.IsForPrint);
         if (access is null)
             return null;
         var disposition = access.Request;

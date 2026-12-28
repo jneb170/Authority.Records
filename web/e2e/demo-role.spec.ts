@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { openWholeMenu, signInAsVisitor, watchForErrors } from './helpers';
 import { expect, test } from './test';
 
 // The demo's three roles (Documents/specs/frontend-shell.md, "As built: the demo's role"): what a visitor sees as each, and the
@@ -22,7 +22,7 @@ test('a visitor enters as a patrol officer, changes to a records clerk on the sa
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page, 'Patrol officer');
   await expect(banner(page)).toContainText('Demo: you are a patrol officer at a fictional agency.');
-  await expect(menu(page).getByRole('link', { name: 'NIBRS work queue' })).toHaveCount(0);
+  await expect((await openWholeMenu(page)).getByRole('link', { name: 'NIBRS work queue' })).toHaveCount(0);
   const officer = await signedInAs(page);
 
   await page.goto('/app/names?type=Person');

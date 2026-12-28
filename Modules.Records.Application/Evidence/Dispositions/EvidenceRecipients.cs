@@ -170,12 +170,13 @@ internal static class EvidenceRecipients
     /// Which of <paramref name="requestIds"/> have, or had, an item from a report sealed to the caller: what was typed on one, or as it was
     /// carried out, and whom it gives its items to, may then be about that item (roadmap 1.20), whoever is named.
     /// </summary>
+    /// <param name="forPaper">For a paper that is read outside the agency: an item from a sealed report whoever prints it, a custodian of records too (3.3 B9).</param>
     public static async Task<IReadOnlySet<Guid>> WithSealedItemAsync(
-        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> requestIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<Guid> requestIds, CancellationToken cancellationToken, bool forPaper = false)
     {
         if (requestIds.Count == 0)
             return new HashSet<Guid>();
-        var sealedToThem = EvidenceItemRules.SealedToCaller(db, agencyId).Select(i => i.Id);
+        var sealedToThem = (forPaper ? EvidenceItemRules.OfSealedReports(db, agencyId) : EvidenceItemRules.SealedToCaller(db, agencyId)).Select(i => i.Id);
         return await db.EvidenceDispositionItems.AsNoTracking()
             .Where(i => i.AgencyId == agencyId && requestIds.Contains(i.EvidenceDispositionRequestId) && sealedToThem.Contains(i.EvidenceItemId))
             .Select(i => i.EvidenceDispositionRequestId).ToHashSetAsync(cancellationToken);

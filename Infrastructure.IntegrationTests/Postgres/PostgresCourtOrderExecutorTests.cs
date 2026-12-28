@@ -570,4 +570,100 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         Assert.IsType<DomainException>(await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)));
         Assert.NotNull(await Send(new GetArrestByIdQuery(r.ArrestId)));
     }
+
+    /// <summary>A final order to seal, confirmed, whose custodian decided to clear every field the names on its records hold (PR 7b-1b, B7).</summary>
+    private async Task<Guid> SealingAsync(params (string Type, Guid Id)[] records)
+    {
+        var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasJuvenileSealing);
+        foreach (var (type, id) in records)
+            await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, id, CourtOrders.Seal, Instruction: "Adviser: as the order says."));
+        foreach (var line in (await GetAsync(orderId)).ScopeLines)
+        {
+            var read = (await Send(new GetCourtOrderNameFieldsQuery(orderId, line.Id)))!;
+            if (read.Fields.Count > 0)
+                await Send(new DecideCourtOrderNameFieldsCommand(orderId, Guid.Parse(read.Version), line.Id,
+                    read.Fields.Select(f => new CourtOrderNameFieldInput(f.NameId, f.Field, f.Digest, Clear: true)).ToList()));
+        }
+        await ConfirmAsync(orderId);
+        return orderId;
+    }
+
+    /// <summary>
+    /// A seal (PR 7b-1b, D18, B7) on PostgreSQL: the mark, the fields of the name that were to be cleared, and the journal, in one transaction on the real
+    /// server. Somebody who saves the record at that moment waits for the order: the seal holds the record until it commits, and the save that follows
+    /// leaves it sealed.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_seal_is_carried_out_on_postgres_and_a_save_that_meets_it_waits_and_leaves_the_record_sealed()
+    {
+        var r = await ArrestAsync();
+        await using (var db = CreateDb())
+            await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.FbiNumber, "730114KB6"));
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        Task<int>? other = null;
+        Executor.AfterIntent = _ =>
+        {
+            other = Task.Run(async () =>
+            {
+                await using var db = CreateDb();
+                return await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.ArrestNum, "AR-26-LATE"));
+            });
+            // It has reached the row and waits: the executor holds the record until it commits.
+            WaitUntilSomebodyWaits();
+        };
+
+        await CarryOutAsync(orderId);
+
+        Assert.Equal(1, await other!.WaitAsync(TimeSpan.FromMinutes(1)));
+        Assert.Equal((RecordRestrictions.Sealed, RecordRestrictions.Sealed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(r.IncidentId)));
+        await using (var db = CreateDb())
+        {
+            Assert.Null(await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).Select(n => n.FbiNumber).SingleAsync());
+            var order = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().SingleAsync(o => o.Id == orderId);
+            Assert.Equal(CourtOrders.CarriedOut, order.Status);
+            Assert.All(order.ScopeLines, l => Assert.True(l is { DoneAtUtc: not null, JournalEntryId: not null, WasSealed: true }));
+            Assert.Equal("730114KB6", Assert.Single(order.ScopeLines.SelectMany(l => l.NameFields)).Kept);
+        }
+        // Closed to whoever is no custodian of records, and the order with it.
+        ActAs(UserB, AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed])));
+        Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+        Assert.Null(await Send(new GetIncidentByIdQuery(r.IncidentId)));
+        Assert.Null(await Send(new GetCourtOrderQuery(orderId)));
+    }
+
+    /// <summary>
+    /// A backup from before a seal, restored (PR 7b-1b; A4, B6): the check after a restore meets the seal's entry, which it is not taught yet (PR 7b-2), and
+    /// holds the record, which keeps it closed. A seal that failed leaves nothing on the server.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_seal_that_fails_leaves_nothing_on_postgres_and_one_restored_over_is_held()
+    {
+        var r = await ArrestAsync();
+        await using (var db = CreateDb())
+            await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).ExecuteUpdateAsync(s => s.SetProperty(n => n.FbiNumber, "730114KB6"));
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Executor.JournalFails = new IOException("No space left on device");
+        Assert.Equal("court-order.journal", (await RefusedAsync(orderId)).Code);
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+        await using (var db = CreateDb())
+            Assert.Equal("730114KB6", await db.Names.IgnoreQueryFilters().Where(n => n.Id == r.NameId).Select(n => n.FbiNumber).SingleAsync());
+        Executor.JournalFails = null;
+
+        BackUp();
+        await CarryOutAsync(orderId);
+        Assert.Equal(RecordRestrictions.Sealed, await MarksOfAsync(r.ArrestId));
+        // Carried out once: a second attempt is refused and changes nothing.
+        await RefusedAsync(orderId);
+
+        await RestoreAsync();
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+        var report = await CheckAsync();
+        Assert.True(report.Held > 0);
+        Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        ActAs(UserB, AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSealed, Permissions.CourtOrderCarryOut])));
+        Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+    }
 }

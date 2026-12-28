@@ -257,6 +257,11 @@ public sealed class ExportReportResultHandler(
         var to = run.Period.Current.To;
         var description = BuilderOutputLayout.Describe(plan, from, to, ReportComparison.None);
         var format = request.Format == ReportFileFormat.Csv ? RecordOutputs.Csv : RecordOutputs.Pdf;
+        // A record a court sealed is on no list that leaves the screen, its custodian's either (3.3 B9), and nothing says one was left out: it is out before
+        // anything is counted.
+        var sealedRows = await StandardReportRuns.Guarded(async () => (await SealedMarking.SealedAmongAsync(db, list.Rows.Select(r => r.Record.Id).Distinct().ToList(), cancellationToken)).ToHashSet());
+        if (sealedRows.Count > 0)
+            list = new BuilderRowList(plan, list.Rows.Where(r => !sealedRows.Contains(r.Record.Id)).ToList(), list.Lookups, list.Labels);
         // The cap counts every row before any is withheld, so a file over it is refused, and the refusal logged, before the
         // juvenile reads run; a file under it takes its number once they have.
         var (limit, _) = await PrintSettings.ExportSettingsAsync(db, tenant.GetAgencyId(), cancellationToken);
@@ -346,6 +351,7 @@ public sealed class ExportReportResultHandler(
         var report = await sender.Send(new GetDailyActivityQuery(window.Date, window.From, window.To) { AsRecorded = true }, cancellationToken);
         // Roadmap 1.19 PR 6 (D26): a victim's pseudonym in force replaces their name in the file.
         report = await DailyActivityPseudonyms.ApplyAsync(db, currentUser, report, cancellationToken);
+        report = await WithoutSealedAsync(report, cancellationToken);
         var juveniles = await DailyActivityJuveniles.DecideAsync(db, tenant.GetAgencyId(), report, printer.Zone, printer.AdultCriminalAge, cancellationToken);
         // D15: an address only for a reader of locations; for anyone else the column is left out and named.
         var withAddresses = db.Access.CanReadLocations;
@@ -385,6 +391,20 @@ public sealed class ExportReportResultHandler(
                 header, "Daily activity", about, report.Captions, ReportOutputLayout.DailyNotes(report), notIncluded, tables, howCounted,
                 ReportOutputLayout.Wide(tables), FileName(prefix, header.OutputNumber, "pdf")),
             cancellationToken);
+    }
+
+    /// <summary>A record a court sealed is on no list that leaves the screen, its custodian's either, and nothing says one was left out (3.3 B9).</summary>
+    private async Task<DailyActivityDto> WithoutSealedAsync(DailyActivityDto report, CancellationToken cancellationToken)
+    {
+        var records = report.GetAuditSubjects().Select(s => s.RecordId).OfType<Guid>().ToList();
+        var sealedRecords = (await SealedMarking.SealedAmongAsync(db, records, cancellationToken)).ToHashSet();
+        return sealedRecords.Count == 0 ? report : report with
+        {
+            Incidents = report.Incidents?.Where(i => !sealedRecords.Contains(i.IncidentId)).ToList(),
+            Arrests = report.Arrests?.Where(a => !sealedRecords.Contains(a.ArrestId)).ToList(),
+            Citations = report.Citations?.Where(c => !sealedRecords.Contains(c.CitationId)).ToList(),
+            Cases = report.Cases?.Where(c => !sealedRecords.Contains(c.CaseId)).ToList(),
+        };
     }
 
     private static List<ReportDocumentField> DailyAbout(DailyActivityDto report, ReportPrinter printer)

@@ -50,7 +50,8 @@ public sealed class GetCaseFilingsHandler(
         if (caseRecord is null || await CaseVisibility.IsHiddenAsDeletedAsync(db, caseRecord.IncidentId, cancellationToken))
             return null;
 
-        var filings = await db.CaseFilings.AsNoTracking()
+        // A filing whose arrest a court sealed goes with it (3.3 B15 g): left out whole, for all but a custodian of records.
+        var filings = await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(access)
             .Where(f => f.CaseId == caseRecord.Id)
             .OrderBy(f => f.Number)
             .ToListAsync(cancellationToken);

@@ -228,6 +228,7 @@ builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationServi
 builder.Services.AddScoped<IPicklistService, PicklistService>();
 // A release copy is drawn inside its issue command (roadmap 1.19).
 builder.Services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer, Modules.Records.UI.Printing.ReleaseCopyPdfRenderer>();
+builder.Services.AddSingleton<Modules.Records.Application.Release.Letters.IReleaseLetterRenderer, Modules.Records.UI.Printing.ReleaseLetterPdfRenderer>();
 // So is a filing packet that goes with its files (roadmap 1.8, D26).
 builder.Services.AddSingleton<Modules.Records.Application.Cases.Filing.IFilingPacketRenderer, Modules.Records.UI.Printing.FilingPacketPdfRenderer>();
 builder.Services.AddSingleton<Modules.Records.Application.Reports.Public.IPublicOutputRenderer, Modules.Records.UI.Printing.PublicOutputPdfRenderer>();
@@ -255,6 +256,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddRecordsHealthChecks();
 builder.Services.AddSecurityTxt();
 builder.Services.AddOptions<SecurityHeadersOptions>().BindConfiguration(SecurityHeadersOptions.SectionName);
+builder.Services.AddOptions<OfflineOptions>().BindConfiguration(OfflineOptions.SectionName);
 
 RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
 
@@ -316,6 +318,7 @@ app.UseWhen(http => !Modules.Records.UI.Api.ApiRoutes.IsSystemsRequest(http), we
 
 app.BlockLegacyUploadPaths(); // must precede UseStaticFiles
 app.UseWebAppIndexNoStore(); // likewise: /app/index.html by name is never cached
+app.UseServiceWorker(); // likewise: the app's service worker and its files, whatever state the session is in (roadmap 3.10)
 app.UseStaticFiles();
 app.MapStaticAssets();
 

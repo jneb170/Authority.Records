@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
@@ -40,23 +41,30 @@ internal static class CaseTaskQueries
                 .Select(id => id!.Value),
             cancellationToken);
 
-        return tasks.Select(t => ToDto(t, labels, names, clock)).ToList();
+        var closedMoments = await CaseFilingSeals.MomentsOfClosedAsync(db, tasks.Select(t => t.CaseId).Distinct().ToList(), cancellationToken);
+        return tasks.Select(t => ToDto(t, labels, names, clock, closedMoments)).ToList();
     }
 
+    /// <param name="closedMoments">
+    /// From <see cref="CaseFilingSeals.MomentsOfClosedAsync"/>. The task that a prosecutor's return of a filing gave quotes the filing and the prosecutor:
+    /// where the filing is closed to the reader with its sealed arrest (3.3 B15 g), the task asks for what its type says and no more.
+    /// </param>
     public static CaseTaskDto ToDto(
         CaseTask t,
         IReadOnlyDictionary<string, string> labels,
         IReadOnlyDictionary<Guid, string> names,
-        CaseClock clock)
+        CaseClock clock,
+        IReadOnlySet<(Guid CaseId, DateTime OnUtc)> closedMoments)
     {
         var overdue = t.IsOverdueOn(clock.Today);
+        var typeLabel = labels.GetValueOrDefault(t.TypeCode) ?? t.TypeCode;
         string? Name(Guid? id) => id is { } v ? names.GetValueOrDefault(v) ?? "Unknown user" : null;
         return new CaseTaskDto(
             t.Id,
             t.CaseId,
             t.TypeCode,
-            labels.GetValueOrDefault(t.TypeCode) ?? t.TypeCode,
-            t.Instructions,
+            typeLabel,
+            closedMoments.Contains((t.CaseId, t.AssignedOnUtc)) ? typeLabel : t.Instructions,
             t.AssigneeUserId,
             Name(t.AssigneeUserId),
             t.DueOn,

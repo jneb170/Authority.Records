@@ -112,42 +112,42 @@ test('an administration page the host serves shows the same menu, whose links op
   await signInAsAdmin(page);
   const menu = page.getByRole('navigation', { name: 'Primary' });
   const entries = () => menu.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-  await page.goto('/app/admin/roles');
-  await expect(menu.getByRole('link', { name: 'Roles', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.goto('/app/admin/units');
+  await expect(menu.getByRole('link', { name: 'Units', exact: true })).toHaveAttribute('aria-current', 'page');
   // Administration starts folded, with the page's own entry alone; once opened it stays so, on the host's pages too.
   const administration = menu.getByRole('button', { name: /^Administration/ });
   await expect(administration).toHaveAttribute('aria-expanded', 'false');
-  await expect(menu.getByRole('link', { name: 'Logs', exact: true })).toHaveCount(0);
+  await expect(menu.getByRole('link', { name: 'Hotkey settings', exact: true })).toHaveCount(0);
   await administration.click();
   // The one entry that waits for an answer: whether this is a demo.
   await expect(menu.getByRole('link', { name: 'Added fields', exact: true })).toBeVisible();
   const ofTheApp = await entries();
-  const logs = menu.getByRole('link', { name: 'Logs', exact: true });
-  await expect(logs).not.toBeInViewport();
+  const hotkeys = menu.getByRole('link', { name: 'Hotkey settings', exact: true });
+  await expect(hotkeys).not.toBeInViewport();
 
-  await logs.click();
-  await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
-  await expect(logs).toHaveAttribute('aria-current', 'page');
+  await hotkeys.click();
+  await expect(page).toHaveURL(/\/admin\/hotkeys$/);
+  await expect(hotkeys).toHaveAttribute('aria-current', 'page');
   // Asked again until it holds: the circuit draws the menu afresh once it starts.
   await expect.poll(entries).toEqual(ofTheApp);
-  await expect(logs).toBeInViewport({ ratio: 1 });
+  await expect(hotkeys).toBeInViewport({ ratio: 1 });
 
   // Folded there, it keeps the page's own entry, and stays folded after the page is loaded again.
   await administration.click();
   await expect(administration).toHaveAttribute('aria-expanded', 'false');
-  await expect(menu.getByRole('link', { name: 'Roles', exact: true })).toBeHidden();
+  await expect(menu.getByRole('link', { name: 'Units', exact: true })).toBeHidden();
   await page.reload();
   await expect(administration).toHaveAttribute('aria-expanded', 'false');
-  await expect(logs).toBeVisible();
+  await expect(hotkeys).toBeVisible();
 
-  for (const name of ['Home', 'Incidents']) {
+  for (const name of ['Home', 'Users']) {
     await page.goto('/admin/logs');
     await expect(async () => {
       await page.locator('.list-filter-card-header').click();
       await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeHidden({ timeout: 2000 });
     }).toPass({ timeout: 20000 });
     await menu.getByRole('link', { name, exact: true }).click();
-    await expect(page).toHaveURL(name === 'Incidents' ? /\/app\/incidents$/ : /\/app\/$/);
+    await expect(page).toHaveURL(name === 'Users' ? /\/app\/admin\/users$/ : /\/app\/$/);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   }
   noErrors();
@@ -276,7 +276,6 @@ test('an Auditor signs in to the React app and reaches the logs from its menu', 
   await expect(auditor).toHaveURL(/\/app\/evidence$/);
   await expect(auditor.getByRole('heading', { level: 1, name: 'Evidence' })).toBeVisible();
   const auditorMenu = auditor.getByRole('navigation', { name: 'Primary' });
-  await auditorMenu.getByRole('button', { name: /^Administration/ }).click();
   await auditorMenu.getByRole('link', { name: /^Logs/ }).click();
   await expect(auditor).toHaveURL(/\/admin\/logs$/);
   await expect(auditor.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();

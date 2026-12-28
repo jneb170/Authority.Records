@@ -28,6 +28,9 @@ internal sealed record PicklistChange(ImportRowKind Kind, string Type, string Va
 /// <summary>A picklist whose "a value must be chosen" flag the import sets.</summary>
 internal sealed record PicklistRequiredChange(string Type, bool IsRequired);
 
+/// <summary>A kind of letter whose opening and closing the import sets; both null puts back the supplied text.</summary>
+internal sealed record LetterWordingChange(string Kind, string? Opening, string? Closing);
+
 /// <summary>What an import would do: the rows the preview shows and the changes the import applies, from one comparison.</summary>
 /// <param name="RolesAfter">The agency's roles as the import leaves them, which what it opens is judged by (roadmap 1.3R, R10).</param>
 internal sealed record ConfigurationPlan(
@@ -36,6 +39,8 @@ internal sealed record ConfigurationPlan(
     IReadOnlyList<RoleChange> Roles,
     IReadOnlyList<PicklistChange> Picklists,
     IReadOnlyList<PicklistRequiredChange> PicklistRequired,
+    IReadOnlyList<EntryTypeChange> EntryTypes,
+    IReadOnlyList<LetterWordingChange> Letters,
     ChargeSearchChanges? ChargeSearch = null);
 
 /// <summary>What an import does to the agency's shorthand and the charges it moved up (post-MVP item 11).</summary>
@@ -304,6 +309,73 @@ internal static partial class ConfigurationImportPlan
             added.Count > 0 ? "adds " + string.Join(", ", added) : null,
             removed.Count > 0 ? "removes " + string.Join(", ", removed) : null,
         }.OfType<string>());
+
+    /// <summary>
+    /// The wording of the letters to records requesters in the file (roadmap 3.4). A kind the file gives a text for takes it; a
+    /// kind the agency wrote its own text for that the file leaves out goes back to the supplied text, as a setting the file
+    /// leaves out goes back to its default. The supplied text is that of <paramref name="state"/>, the state the agency will
+    /// be in, and a text equal to it is stored as none of the agency's own. A change of the text takes the attorney's review
+    /// mark off, which the file never carries; a kind left unchanged keeps its mark.
+    /// </summary>
+    private static List<ImportRow> PlanLetters(
+        IReadOnlyList<ExportedLetterWording> letters, ConfigurationTarget target, StateProfile state, List<LetterWordingChange> changes)
+    {
+        const string markNote = "Any review by your attorney is no longer recorded for this letter: mark the wording again once it is reviewed.";
+        static string? Clean(string? text, string supplied) =>
+            string.IsNullOrWhiteSpace(text) || text.Trim() == supplied ? null : text.Trim();
+        static string? Shown(string? opening, string? closing) => opening is null && closing is null
+            ? null
+            : $"Opening: {opening ?? "(the supplied text)"} Closing: {closing ?? "(the supplied text)"}";
+        static string Title(string kind) => $"Letter: {ReleaseLetters.Label(kind)}";
+
+        var rows = new List<ImportRow>();
+        var offered = ReleaseLetters.KindsFor(state);
+        var inFile = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var letter in letters)
+        {
+            var kind = letter.Kind.Trim();
+            inFile.Add(kind);
+            var stored = target.LetterWordings.FirstOrDefault(w => w.Kind == kind);
+            var current = Shown(stored?.Opening, stored?.Closing);
+            if (!ReleaseLetters.Kinds.Contains(kind))
+            {
+                rows.Add(new(ConfigurationSections.Letters, kind, null, ImportRowKind.Skipped, null, null, "Not a letter this version writes."));
+                continue;
+            }
+            if (!offered.Contains(kind))
+            {
+                rows.Add(new(ConfigurationSections.Letters, kind, Title(kind), ImportRowKind.Skipped, current, null,
+                    $"This letter is not written in {state.Code}, so its wording is left as it is."));
+                continue;
+            }
+            var supplied = ReleaseLetters.Supplied(kind, state);
+            var (opening, closing) = (Clean(letter.Opening, supplied.Opening), Clean(letter.Closing, supplied.Closing));
+            var incoming = Shown(opening, closing);
+            if (opening is { Length: > ReleaseLetters.WordingMaxLength } || closing is { Length: > ReleaseLetters.WordingMaxLength })
+            {
+                rows.Add(new(ConfigurationSections.Letters, kind, Title(kind), ImportRowKind.Refused, current, null,
+                    $"The opening and the closing of a letter are each at most {ReleaseLetters.WordingMaxLength} characters."));
+                continue;
+            }
+            if (opening == stored?.Opening && closing == stored?.Closing)
+            {
+                rows.Add(new(ConfigurationSections.Letters, kind, Title(kind), ImportRowKind.Unchanged, current, incoming, null));
+                continue;
+            }
+            changes.Add(new LetterWordingChange(kind, opening, closing));
+            rows.Add(new(ConfigurationSections.Letters, kind, Title(kind),
+                incoming is null ? ImportRowKind.ResetToDefault : stored is null ? ImportRowKind.Add : ImportRowKind.Change,
+                current, incoming, markNote));
+        }
+        // The agency's own text for a kind the file leaves out: the file means the supplied text.
+        foreach (var stored in target.LetterWordings.Where(w => !inFile.Contains(w.Kind) && (w.Opening is not null || w.Closing is not null)))
+        {
+            changes.Add(new LetterWordingChange(stored.Kind, null, null));
+            rows.Add(new(ConfigurationSections.Letters, stored.Kind, Title(stored.Kind), ImportRowKind.ResetToDefault,
+                Shown(stored.Opening, stored.Closing), null, markNote));
+        }
+        return rows;
+    }
 
     /// <summary>
     /// The picklists in the file. Items are matched by value without regard to case, so every database behaves the same;

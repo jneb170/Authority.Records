@@ -257,6 +257,40 @@ describe('settings by role', () => {
     );
   });
 
+  it('folds many roles that have the same as everyone into one line, until they are asked for', async () => {
+    const many = [
+      ...order.slice(0, 3),
+      ...['Supervisor', 'Investigator', 'Dispatcher', 'Analyst', 'Auditor'].map((role) => ({
+        role,
+        name: role,
+        isRetired: false,
+      })),
+    ];
+    mock.read.mockResolvedValue({
+      ...answer(many.map((r) => given(r.role, r.role === 'Dispatcher' ? { ownValue: 'Search', value: 'Search' } : {}))),
+      order: many,
+    });
+    const { container } = show();
+    const names = async () => (await rows()).map((r) => within(r).queryByRole('heading')?.textContent ?? r.textContent);
+
+    // What was set shows; the seven others are one line.
+    expect(await names()).toEqual([
+      'Everyone',
+      'Dispatcher',
+      '7 other roles have the same as everyone.Show all roles: Starting screen',
+    ]);
+    expect((await axe(container)).violations).toEqual([]);
+
+    await press('Show all roles: Starting screen');
+    expect((await names()).slice(0, -1)).toEqual(['Everyone', ...many.map((r) => r.name)]);
+    expect(screen.getByRole('button', { name: 'Show only what was set: Starting screen' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    // A role is given a value from the whole list.
+    expect(screen.getByRole('button', { name: 'Change for Supervisor' })).toBeInTheDocument();
+  });
+
   it('says so when the settings cannot be read', async () => {
     mock.read.mockRejectedValue(new ApiProblem(503, { status: 503, title: 'Unavailable' }));
     show();

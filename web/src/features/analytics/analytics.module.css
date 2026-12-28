@@ -115,6 +115,18 @@
   font-size: var(--font-size-200);
 }
 
+/* A tile still being read holds its room with its name alone to see. */
+.tilePending > :not(.tileHead),
+.tilePending .tileLink {
+  visibility: hidden;
+}
+
+/* Where the summary of "How this is counted" will stand, at its size. */
+.howCountedPlace {
+  padding: var(--space-2) 0;
+  min-height: var(--touch-target);
+}
+
 .howCounted summary {
   display: list-item;
   padding: var(--space-2) 0;
@@ -170,6 +182,43 @@
   padding: 0;
   font-weight: 600;
   line-height: var(--touch-target);
+}
+
+/* The "Window" field and the words that stand in for it are as wide as each other: were one narrower, the controls would
+   fit beside the title with it and drop under the title with the other, and the checkbox below would jump on a phone. */
+.window {
+  flex: 0 0 10rem;
+  min-width: 0;
+}
+
+/* The heat map's days, in the place and at the height of the "Window" field they stand in for: words, not a control. */
+.fixedWindow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.fixedWindowLabel {
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
+}
+
+.fixedWindowDays {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  font-weight: var(--value-weight);
+}
+
+/* The map and its list, the last things on the page: at least a screen of them, so that while a long list gives way to
+   the squares' short one, or to a refusal, the page is never too short to stay where the reader is. */
+.activity {
+  min-height: 100svh;
 }
 
 .mapBlock {
@@ -289,6 +338,19 @@
 }
 
 .chartNotes a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+
+/* The notes under charts still being read hold their room unseen. */
+.unseen {
+  visibility: hidden;
+}
+
+/* Where a link under a chart will stand, at its size. */
+.linkPlace {
   display: inline-flex;
   align-items: center;
   min-width: var(--touch-target);

@@ -127,6 +127,7 @@ public abstract class MasterIndexHarness : IDisposable
         // The rebuild recomputes record restrictions (roadmap 1.3), as AddInfrastructure registers it.
         services.AddTransient<IRecordRestrictionMaintenance, RecordRestrictionMaintenance>();
         services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer>(new Release.TextReleaseCopyRenderer());
+        services.AddSingleton<Modules.Records.Application.Release.Letters.IReleaseLetterRenderer>(new Release.TextReleaseLetterRenderer());
         services.AddSingleton<Modules.Records.Application.Reports.Public.IPublicOutputRenderer>(new Reports.TextPublicOutputRenderer());
         // The outbox processor's pass, as the host runs it (DeliverOutboxAsync).
         services.AddSingleton(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly));

@@ -390,6 +390,26 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         Assert.Equal([(0, "30"), (1, null), (2, "47"), (7, "61")], lines.Select(l => (l.OffenderSequenceNumber, l.OffenderAge)));
     }
 
+    /// <summary>What the entry page filled in on a person's entry (4.13 entry by type, E13) goes with the entry: a value left on the list would say what it held.</summary>
+    [Fact]
+    public async Task The_filled_in_answers_on_the_persons_own_entry_go_with_it_and_the_others_stay()
+    {
+        var r = await SharedReportAsync();
+        Dictionary<int, Guid> offenders;
+        await using (var db = CreateDb())
+            offenders = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId)).Offenders.ToDictionary(o => o.SequenceNumber, o => o.Id);
+        foreach (var entry in offenders.Values)
+            await PlantAsync("IncidentFilledAnswers", ("IncidentId", r.IncidentId), ("Answer", "38"), ("EntryId", entry), ("Value", "M"), ("Kind", FilledAnswerKind.FromEntries));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        await CarryOutAsync(orderId);
+
+        await using var after = CreateDb();
+        var listed = (await after.Incidents.AsNoTracking().SingleAsync(i => i.Id == r.IncidentId)).FilledAnswers;
+        Assert.Equal(offenders[2], Assert.Single(listed).EntryId);
+        Assert.Empty(await PlacesOfPersonAsync(r, offenders[1]));
+    }
+
     /// <summary>An offender can be listed before anybody knows who it is. While the person is on the report as one and none is linked to them, it can be them.</summary>
     [Fact]
     public async Task An_offender_the_crime_data_names_nobody_for_is_not_left_there_unsaid()

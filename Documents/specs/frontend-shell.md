@@ -281,17 +281,44 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   `web/src/layout/navigation.tsx`. Entries without a React screen are plain links to the page the host
   still serves (full page load, same cookie); they move into the app as screens land. Collapses to a
   drawer on phone width.
-- The menu's entries stand in groups of like kind: Daily work, Indexes, Investigations, Records, Reports,
-  Administration (in three parts: People and access, Lists and templates, System) and Personal; a Super user's own
-  pages are a group too. Each person sees only what their role can open, and a group with nothing in it is left out.
-  A group's heading folds it. Administration starts folded, except for somebody with no other work in the menu; what a
-  person folds or opens is kept for them on the device (`layout/menuFolds.ts`), in `localStorage` as the theme is. A
-  folded group still shows the entry of the page that is open, and beside its heading how much waits in the entries it
+- The menu opens with **Daily work**: Home, Search and the few places the person's own job uses, by the standard roles
+  they hold (`layout/dailyWork.ts`; the table is below). What they may open is wider than what they come for, since a
+  role is given permissions for coverage too, so the rest stands in groups of like kind, folded, one press away: Patrol,
+  Indexes, Investigations, Records, Reports and Administration (in three parts: People and access, Lists and templates,
+  System). A place under Daily work is taken out of its group, so each is in the menu once, and a group with nothing
+  left is not shown. Personal (My settings, Help) stays open; Display, the theme and density, is the last fold. Each
+  person sees only what their role can open.
+- A role the agency made is not in the table: its work is read from what it may do (writing reports, holding evidence,
+  submitting to the state, reviewing what comes in). Beside a standard role only the kinds of work that make a job count,
+  not writing or reviewing. Somebody whose roles name no place (one that only reads, a Super user) finds the first of
+  the groups open instead.
+- What a person folds or opens is kept for them on the device (`layout/menuFolds.ts`), in `localStorage` as the theme is.
+  A folded group still shows the entry of the page that is open, and beside its heading how much waits in the entries it
   hides (Incoming review, Interfaces).
+- A row of the menu is `--menu-row`: 36 px with a mouse or where Standard was chosen, 32 px under Compact, and the
+  touch target on a touch screen with no density chosen, under Touch and in the drawer. A patrol officer's whole menu is about 725 px high; every
+  role's Daily work is on a laptop's first screen, and what a longer menu leaves below the edge is its last headings.
 - The host draws the same menu and header around the pages it still serves (`NavMenu.razor`, `MainLayout.razor`), so
   opening one does not look like leaving the app: the entries come from `Modules.Records.UI/Shared/menu.json` and the
   colours from `wwwroot/css/tokens.css`, both written from `web/` by `npm run menu`, and `hostFrame.test.tsx` fails when
   either is behind. Both menus start with the page's own entry in view, and fold the same groups (`js/menu.js`).
+  `HostMenu.Groups` works out Daily work as `menuGroups` does, from the same lists: `npm run menu` writes them too.
+
+  | Standard role | Daily work, after Home and Search |
+  | --- | --- |
+  | Patrol officer | Incidents, Arrests, Citations, Field contacts, Calls, Names, Vehicles |
+  | Patrol supervisor | Incidents, Arrests, Citations, Field contacts, Calls, Cases, Reports |
+  | Investigator | Cases, Incidents, Arrests, Names, Vehicles, Evidence, Warrants |
+  | Investigations supervisor | Cases, Incidents, Arrests, Names, Warrants, Reports |
+  | Records clerk, records supervisor | Incidents, Arrests, Names, Incoming review, Records requests, Reports to check (where on), NIBRS work queue, Possible duplicate names |
+  | Evidence technician | Evidence, Property, Incidents, Names |
+  | Command staff | Reports, Analytics, Public outputs, Incidents, Cases |
+  | Crime analyst | Reports, Analytics, Incidents, Calls, Field contacts, Beats and districts |
+  | Agency administrator | Users, Roles, Personnel, Picklist items, Agency Settings, Interfaces, Logs |
+  | Dispatcher | Calls, Names, Locations, Vehicles, Warrants, Protection orders |
+  | Auditor | Logs, Evidence, Interfaces (no Home or Search: the role reads no records) |
+  | Internal affairs investigator | Incidents, Arrests, Names, Reports |
+  | Custodian of records | Adds none: the role is held beside one that reads records |
 - A demo banner (`role="status"`) for demo users, as in Blazor.
 
 ## Shared components
@@ -677,6 +704,34 @@ leads to another account (`Demo:LoginEmail`), the role is still written as "Supe
 ## As built: the Help page
 
 `/app/help` (`web/src/features/help/`), a menu entry under Personal for anybody signed in (roadmap 1.6, control SA-5).
-It shows the guides listed in `guides.ts`, one file each; there are guides for officers (`officerGuide.ts`), records
-clerks (`clerkGuide.ts`) and administrators (`administratorGuide.ts`). A step marks a screen label with `**…**`, shown in bold: check those
-when a screen changes. The page asks the server for nothing and shows no agency's data.
+The text is the guides listed in `guides.ts`, one file each: officers (`officerGuide.ts`), reviewers
+(`supervisorGuide.ts`), investigators (`investigatorGuide.ts`), evidence (`evidenceGuide.ts`), records clerks
+(`clerkGuide.ts`) and administrators (`administratorGuide.ts`). A guide's name is only the first part of its tasks'
+addresses: whose work a task is never follows it. A step marks a screen label with `**…**`, shown in bold: check those
+when a screen changes.
+
+Help answers "what do you want to do?" with little to read or scroll. The first page (`HelpScreen.tsx`) is a search box
+and the tasks' titles under eleven topics, about a screen at a desk; each task has a page of its own
+(`/app/help/officer-write-a-citation`, `HelpTaskScreen.tsx`) with its steps, a link that opens the screen the task
+starts from, "Good to know", a picture where one helps, and the other tasks of its topic beside it. A task's address when every guide was on one
+page (`/app/help#officer-write-a-citation`) leads to its page.
+
+- **Whose work a task is follows the menu, never a role's name** (`audience.ts`): a task names the menu entry it starts
+  from (`menu`, the entry's label) and may name permissions it needs besides (`needs`, any one: writing, where the entry
+  asks only for reading). The first page lists the tasks of somebody's work under "Your work" and the rest under "Other
+  help", folded. The shell and Help read the menu's sections through one hook (`layout/menuSections.ts`), so Help makes
+  no request of its own. Tests hold each `menu` to an entry the menu has, and list the few tasks somebody who only
+  reads is offered: a new task whose steps write names its permission in `needs`.
+- **The screen the person came from is offered first** ("On Citations"): `cameFrom.ts` notes the path of each screen the
+  router lands on, in memory only, and Help lists the tasks that start from that screen's menu entry. Somebody who opens
+  Help in a new tab, or from a page the host serves, gets no such block.
+- **Search** (`searchHelp.ts`) is over the titles, each task's other `words` (ticket for citation) and its steps, in the
+  browser: every word typed must be in the task, and a title that holds them comes first. What is typed goes nowhere.
+- **A picture only where it finds the place on a busy screen faster than words** (`pictures.ts`, a task's `picture`):
+  one file of each theme, and only the theme's own is shown and loaded, smaller than the screen it shows; it opens at
+  full size. Two tasks have one: the top of a draft report with the list of what it still needs, and the Supervisor
+  review box. `scripts/demo-browser/help-pictures.js` takes them from a local demo, as a demo visitor: run it when one
+  of those screens changes. None is of a screen that was changing when they were taken (Home, Recent, "Go to", sign-in,
+  the heat map).
+
+The pages show no agency's data.

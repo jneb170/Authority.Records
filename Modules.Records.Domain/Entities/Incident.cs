@@ -166,6 +166,10 @@ public sealed partial class Incident
 
         Status = RecordStatus.Draft;
 
+        // Roadmap 4.13, entry by type (E5): the type it begins from, an aid to entry that nothing else reads.
+        if (request.EntryType is { } entryType)
+            BeginFrom(entryType);
+
         AddDomainEvent(new IncidentCreatedDomainEvent(Id, Guid.Empty, ReportedOnUtc, ReportedOnOffsetMinutes, LocationId));
     }
 

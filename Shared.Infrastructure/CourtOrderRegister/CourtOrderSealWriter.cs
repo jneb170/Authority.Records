@@ -1,0 +1,134 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.CourtOrderRegister;
+
+/// <summary>
+/// What a seal writes beside the mark (roadmap 1.20 PR 7b-1b; 3.3 D18, B7, B15 d), each directly, so that no event, no audit change row and no review
+/// freeze of a record tells of it (D31, B15 c): the own fields of the names on the record that a custodian decided to empty, the description of a name that
+/// a sealed record gave, and the locks. The caller holds the records and the names, writes the read models again, and saves.
+/// </summary>
+internal sealed class CourtOrderSealWriter(AppDbContext db, CourtOrderTables tables)
+{
+    private static readonly string[] Lock = [nameof(Name.LockedByUserId), nameof(Name.LockedAtUtc)];
+
+    /// <summary>
+    /// Empties each field that holds something, and gives the name another version, so that a form read before it is refused when it saves.
+    /// </summary>
+    /// <returns>What each held, for every line that said to empty it: the line keeps it for a lift.</returns>
+    public async Task<List<(Guid LineId, Guid NameId, string Field, string Value)>> ClearNameFieldsAsync(
+        IReadOnlyCollection<CourtOrderNameFieldToClear> clear, CancellationToken cancellationToken)
+    {
+        var done = new List<(Guid, Guid, string, string)>();
+        if (clear.Count == 0)
+            return done;
+        var table = tables["Names"];
+        var fields = CourtOrders.NameFields;
+        foreach (var row in await tables.SelectAsync(
+                     table, "Id", clear.Select(c => c.NameId).Distinct().ToList(), fields.Select(table.Column).ToList(), cancellationToken, forUpdate: true))
+        {
+            var id = CourtOrderTables.ToGuid(row[0]);
+            var set = new Dictionary<string, object?>(StringComparer.Ordinal);
+            for (var i = 0; i < fields.Count; i++)
+            {
+                var wanted = clear.Where(c => c.NameId == id && c.Field == fields[i]).ToList();
+                if (wanted.Count == 0 || row[table.KeyColumns.Count + i] is not string { Length: > 0 } value)
+                    continue;
+                set[table.Column(fields[i])] = null;
+                done.AddRange(wanted.Select(c => (c.LineId, id, fields[i], value)));
+            }
+            if (set.Count == 0)
+                continue;
+            set[table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid();
+            await tables.UpdateAsync(table, id, set, cancellationToken);
+        }
+        return done;
+    }
+
+    /// <summary>
+    /// A name shows the height, weight, hair, eyes and skin tone of the newest description that no sealed record gave. Where a record sealed now gave the one
+    /// it shows, also under a newer one of a record that was sealed before, the name shows the newest that is left, or nothing where there is none. The
+    /// descriptions themselves stay, each closed with the record it came from, so a lift can set the name from them again.
+    /// </summary>
+    /// <param name="names">The names on the records that are sealed, and those the records described that are not on them any more.</param>
+    /// <param name="sealedNow">The records that carry the seal as of this transaction: their marks are not saved yet.</param>
+    /// <returns>The names whose own fields changed.</returns>
+    public async Task<List<Guid>> SetDescriptionsAsync(IReadOnlyCollection<Guid> names, IReadOnlySet<Guid> sealedNow, CancellationToken cancellationToken)
+    {
+        var changed = new List<Guid>();
+        if (names.Count == 0 || sealedNow.Count == 0)
+            return changed;
+        var ids = names.ToList();
+        var history = await db.Set<Name>().IgnoreQueryFilters().AsNoTracking().Where(n => ids.Contains(n.Id)).SelectMany(n => n.DescriptorHistory)
+            .ToListAsync(cancellationToken);
+        var sources = history.Select(e => e.SourceOwnerId).OfType<Guid>().Distinct().ToList();
+        var closed = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => sources.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
+        // What was closed before this order: the name shows nothing of it already.
+        closed.ExceptWith(sealedNow);
+
+        var table = tables["Names"];
+        foreach (var of in history.GroupBy(e => e.SubjectId).OrderBy(g => g.Key))
+        {
+            var entries = of.Where(e => !From(e, closed)).OrderBy(e => e.EffectiveDate).ThenBy(e => e.RecordedAtUtc).ToList();
+            // The last of these is what the name shows: only where a record sealed now gave it does the name show something of one.
+            if (entries.Count == 0 || !From(entries[^1], sealedNow))
+                continue;
+            var open = entries.LastOrDefault(e => !From(e, sealedNow))?.Descriptors;
+            var set = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                [table.Column(nameof(Name.HeightInches))] = open?.HeightInches,
+                [table.Column(nameof(Name.WeightLbs))] = open?.WeightLbs,
+                [table.Column(nameof(Name.HairColorId))] = open?.HairColorId,
+                [table.Column(nameof(Name.EyeColorId))] = open?.EyeColorId,
+                [table.Column(nameof(Name.SkinToneId))] = open?.SkinToneId,
+                [table.Column(nameof(Name.ContentVersion))] = Guid.NewGuid(),
+            };
+            await tables.UpdateAsync(table, of.Key, set, cancellationToken);
+            changed.Add(of.Key);
+        }
+        return changed;
+
+        static bool From(NameDescriptorEntry entry, IReadOnlySet<Guid> records) => entry.SourceOwnerId is { } source && records.Contains(source);
+    }
+
+    /// <summary>
+    /// Ends the lock on each sealed record that somebody other than a custodian of records holds (B15 d): they could not open it any more, and nobody else
+    /// could until it ran out.
+    /// </summary>
+    /// <returns>The records whose lock was ended.</returns>
+    public async Task<List<(string RecordType, Guid RecordId)>> EndLocksAsync(
+        IReadOnlyCollection<(string RecordType, Guid RecordId)> records, IReadOnlyCollection<Guid> custodians, CancellationToken cancellationToken)
+    {
+        var ended = new List<(string, Guid)>();
+        foreach (var group in records.GroupBy(r => r.RecordType).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var table = tables[CourtOrderMarking.TableOf(group.Key)];
+            if (Lock.Any(c => table.Columns(c).Count == 0))
+                continue; // a case is not locked
+            foreach (var row in await tables.SelectAsync(
+                         table, "Id", group.Select(r => r.RecordId).Distinct().ToList(), [table.Column(Lock[0])], cancellationToken))
+            {
+                if (row[table.KeyColumns.Count] is not { } holder || custodians.Contains(CourtOrderTables.ToGuid(holder)))
+                    continue;
+                var id = CourtOrderTables.ToGuid(row[0]);
+                await tables.UpdateAsync(table, id, Lock.ToDictionary(table.Column, _ => (object?)null, StringComparer.Ordinal), cancellationToken);
+                ended.Add((group.Key, id));
+            }
+        }
+        return ended;
+    }
+
+    /// <summary>
+    /// Ends whatever lock is held on a name whose own fields the seal changed: its holder has a form that shows what was emptied, and would save it back.
+    /// </summary>
+    public async Task EndNameLocksAsync(IReadOnlyCollection<Guid> names, CancellationToken cancellationToken)
+    {
+        var table = tables["Names"];
+        foreach (var id in names.Distinct().Order())
+            await tables.UpdateAsync(table, id, Lock.ToDictionary(table.Column, _ => (object?)null, StringComparer.Ordinal), cancellationToken);
+    }
+}

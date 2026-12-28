@@ -1013,6 +1013,15 @@ public static class ConfigurationKeys
     public const string ReleaseRedactionNotice = "ReleaseRedactionNotice";
 
     /// <summary>
+    /// The title printed under the name of whoever signs a letter to a requester (roadmap 3.4). Its default is the state's
+    /// name for the office where its public records law is on file (Texas: the officer for public information).
+    /// </summary>
+    public const string ReleaseOfficerTitle = "ReleaseOfficerTitle";
+
+    /// <summary>The agency's address and contact line, printed under its heading on a letter to a requester (roadmap 3.4).</summary>
+    public const string ReleaseLetterAddressLine = "ReleaseLetterAddressLine";
+
+    /// <summary>
     /// The agency's notice printed on an internal print whose victim pseudonyms replaced the victims' names (roadmap 1.19
     /// PR 6, D26). Its default names the state's pseudonym law where one is on file
     /// (<see cref="StateProfile.VictimPseudonymLawName"/>). Up to <see cref="MaxPseudonymPrintNoticeLength"/> characters;
@@ -1665,6 +1674,72 @@ public static class ConfigurationKeys
     /// nothing about access, and no permission check reads it.
     /// </summary>
     public const string RoleOrder = "RoleOrder";
+
+    // ---- The home page (Documents/specs/web-home.md, "The page by the person's job"): what a person's home page shows of the
+    // work they may do. None gives or takes away access: each card is still read with its own permission. ----
+
+    /// <summary>Whether home shows the queues of reports, arrests and field contacts waiting for review: one of <see cref="HomeWork"/>.</summary>
+    public const string HomeReviewWork = "HomeReviewWork";
+
+    /// <summary>Whether home shows the case queues a supervisor of investigations works: one of <see cref="HomeWork"/>.</summary>
+    public const string HomeCaseQueues = "HomeCaseQueues";
+
+    /// <summary>Whether home shows the records unit's queues: one of <see cref="HomeWork"/>.</summary>
+    public const string HomeRecordsWork = "HomeRecordsWork";
+
+    /// <summary>Where home has the buttons that start a new record: one of <see cref="HomeNewButtonPlaces"/>.</summary>
+    public const string HomeNewButtons = "HomeNewButtons";
+
+    /// <summary>How much of the agency's numbers home shows: one of <see cref="HomeNumberSizes"/>.</summary>
+    public const string HomeNumbers = "HomeNumbers";
+}
+
+/// <summary>
+/// Values for the settings that say whether the home page shows a kind of work (<see cref="ConfigurationKeys.HomeReviewWork"/>,
+/// <see cref="ConfigurationKeys.HomeCaseQueues"/>, <see cref="ConfigurationKeys.HomeRecordsWork"/>). The web app reads them
+/// (<c>web/src/features/home/layout.ts</c>).
+/// </summary>
+public static class HomeWork
+{
+    /// <summary>By the person's roles: a standard role's page as the product ships it, any other role's by what it may act on.</summary>
+    public const string Automatic = "Automatic";
+    public const string Shown = "Shown";
+    public const string Hidden = "Hidden";
+    public const string Default = Automatic;
+
+    public static readonly IReadOnlyList<string> All = [Automatic, Shown, Hidden];
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.HomeNewButtons"/>.</summary>
+public static class HomeNewButtonPlaces
+{
+    public const string Automatic = "Automatic";
+
+    /// <summary>Before everything else on the page, for somebody who writes reports in the field.</summary>
+    public const string First = "First";
+
+    /// <summary>Under what is waiting.</summary>
+    public const string Lower = "Lower";
+    public const string Hidden = "Hidden";
+    public const string Default = Automatic;
+
+    public static readonly IReadOnlyList<string> All = [Automatic, First, Lower, Hidden];
+}
+
+/// <summary>Values for <see cref="ConfigurationKeys.HomeNumbers"/>.</summary>
+public static class HomeNumberSizes
+{
+    public const string Automatic = "Automatic";
+
+    /// <summary>The counts, the trend by month and the most reported offenses.</summary>
+    public const string Full = "Full";
+
+    /// <summary>Three counts on one row.</summary>
+    public const string Brief = "Brief";
+    public const string Hidden = "Hidden";
+    public const string Default = Automatic;
+
+    public static readonly IReadOnlyList<string> All = [Automatic, Full, Brief, Hidden];
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.StartingScreen"/>.</summary>

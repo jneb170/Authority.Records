@@ -93,7 +93,22 @@ export function ReleaseQueueScreen({ params }: { params: ReleaseListParams }) {
       width: 9.5,
       cell: (r) => daysLeftText(r.businessDaysLeft) ?? <span className={styles.muted}>Nothing due</span>,
     },
-    { id: 'flag', header: 'Flag', width: 7.5, phone: 'badge', cell: (r) => <FlagBadge flag={r.flag} /> },
+    {
+      id: 'flag',
+      header: 'Flag',
+      width: 7.5,
+      phone: 'badge',
+      cell: (r) => (
+        <span className={styles.badges}>
+          <FlagBadge flag={r.flag} />
+          {(r.lettersNotSent ?? 0) > 0 && (
+            <span className={`${styles.badge} ${styles.danger}`}>
+              {r.lettersNotSent === 1 ? 'Letter not sent' : `${r.lettersNotSent} letters not sent`}
+            </span>
+          )}
+        </span>
+      ),
+    },
     {
       id: 'status',
       header: 'Status',

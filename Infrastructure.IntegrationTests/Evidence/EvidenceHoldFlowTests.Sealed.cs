@@ -12,8 +12,10 @@ using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -428,9 +430,12 @@ public sealed partial class EvidenceHoldFlowTests
             Assert.Equal("name.link.not-found", await CodeAsync(() =>
                 Send(new RelinkNameRecordCommand(NameLinkRecordTypes.EvidenceRecipient, asked, guess, guess == owner ? other : owner, "Typed for the wrong person"))));
 
+        // The custodian of records prints the knife's own papers. The request's record would name the coat, and goes to whoever received
+        // the items: none is made while the coat's report is sealed (3.3 B9).
         AsCommander();
         Assert.Contains("Taken by: Theo Brooks", Words(await PrintAsync(knife)), StringComparison.Ordinal);
-        Assert.Equal("Brooks, Hannah (JUVENILE)", FieldOf(await PrintRequestAsync(asked), "Back to"));
+        Assert.Equal(SealedMarking.OutwardCode, await CodeAsync(() => PrintRequestAsync(asked)));
+        Assert.False((await ReadAsync(asked)).Terms.RecipientNotShown); // on the page it is theirs to read
         await Send(receipt);
     }
 
@@ -469,6 +474,108 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(("Walrus: written up at noon.", false), ((await EndOfAsync(alone)).Reason, (await EndOfAsync(alone)).WordsWithheld));
         AsCommander();
         Assert.Equal(("Walrus: written up at noon.", false), ((await EndOfAsync(knife)).Reason, (await EndOfAsync(knife)).WordsWithheld));
+        // On the page the custodian of records reads it. The knife's chain is read in court, where it may tell of the coat, whoever prints it (3.3 B9).
+        var forCourt = Words(await PrintAsync(knife));
+        Assert.Contains("Reason: Not shown to the person who printed this", forCourt, StringComparison.Ordinal);
+        foreach (var typed in new[] { "Walrus", "Zebra", "Yak" })
+            Assert.DoesNotContain(typed, forCourt, StringComparison.Ordinal);
+        Assert.Contains("Walrus: written up at noon.", Words(await PrintAsync(alone)), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The chain of an item that is not a sealed report's is read in court: another report that lists the item, once a court has sealed it, holds it by a legal
+    /// hold on the paper, for a custodian of records' print as for anybody's, and a hold of it that was lifted is not on the paper (3.3 B9).
+    /// </summary>
+    [Fact]
+    public async Task A_chain_for_court_names_no_sealed_report_that_holds_the_item_whoever_prints_it()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        AsCommander();
+        var second = await SecondReportAsync(coat);
+        await SetStatusAsync<Incident>(second, RecordStatus.Open);
+        var lifted = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: second, Note: "Walrus: kept for the plea."));
+        await Send(new LiftEvidenceHoldCommand(lifted, "Zebra: the plea is in."));
+        await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, OwnerType: InvolvementOwnerTypes.Incident, OwnerId: second, Note: "Yak: kept for the appeal."));
+        async Task<string[]> HoldsOnPaperAsync() => [.. RowsOf(await PrintAsync(coat), "holds").Select(row => string.Join("|", row))];
+        var before = await HoldsOnPaperAsync();
+        Assert.Equal((3, 3), (before.Length, before.Count(h => h.Contains("Incident", StringComparison.Ordinal))));
+
+        await SealAsync(second);
+
+        AsCommander();
+        var shown = (await Send(new GetEvidenceHoldsQuery(coat.Item, IncludeLifted: true)))!.Holds;
+        Assert.Equal(3, shown.Count(h => h.OwnerId == second)); // on the page they are the custodian's to read
+        var custodians = await PrintAsync(coat);
+        var rows = await HoldsOnPaperAsync();
+        Assert.All(rows, h => Assert.DoesNotContain("Incident", h, StringComparison.Ordinal));
+        foreach (var typed in new[] { "Walrus", "Zebra", "Yak" })
+            Assert.DoesNotContain(typed, Words(custodians), StringComparison.Ordinal);
+        Assert.DoesNotContain(custodians.AlsoNames, s => s.RecordId == second);
+        AsRoomBoss();
+        Assert.Equal(await HoldsOnPaperAsync(), rows);
+    }
+
+    /// <summary>
+    /// The same property taken in before on a report that a court sealed since has a tag of its own: no paper about the later one names it, whoever prints it, and
+    /// it says, as it does to whoever sees less, that there could be one.
+    /// </summary>
+    [Fact]
+    public async Task A_chain_for_court_names_no_tag_the_property_had_on_a_sealed_report_whoever_prints_it()
+    {
+        var drop = await RoomAsync();
+        var before = await ShelvedItemAsync(drop);
+        await SetStatusAsync<Incident>(before.Incident, RecordStatus.Open);
+        await MissingAsync(before);
+        var request = await ApprovedAsync(EvidenceDispositionKind.WriteOff, GivenUp, before);
+        AsCustodian();
+        await Send(new CarryOutEvidenceDispositionCommand(request, 1, [before.Item]));
+        AsCommander();
+        var incident = await CreateIncidentAsync();
+        var again = await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, incident, await EntryAsync(InvolvementOwnerTypes.Incident, incident, before.Property), EvidenceCustodyReason.Evidence,
+            EvidenceCategories.GeneralEvidence, new EvidenceValuesInput(1, "PaperBag", "S-2"), DropOffLocationId: drop));
+        var held = before with { Incident = incident, Item = again.Id, Tag = again.TagNumber };
+        Assert.Equal($"{before.Tag} (no longer in custody)", FieldOf(await PrintAsync(held), "Same property under another tag"));
+
+        await SealAsync(before.Incident);
+
+        AsCommander(); // a custodian of records
+        var chain = await PrintAsync(held);
+        Assert.DoesNotContain(before.Tag, Words(chain), StringComparison.Ordinal);
+        Assert.DoesNotContain(chain.AlsoNames, s => s.RecordId == before.Item);
+        Assert.Contains("Any custody of the same property under a tag that is not in the printing person's sight", chain.NotIncluded);
+    }
+
+    /// <summary>A filing goes with its sealed arrest: what it holds stays held, by a legal hold to whoever the seal is closed to, and the arrest's to a custodian.</summary>
+    [Fact]
+    public async Task A_filing_on_a_sealed_arrest_holds_the_item_and_is_told_to_nobody_but_a_custodian_of_records()
+    {
+        var drop = await RoomAsync();
+        var coat = await ShelvedItemAsync(drop);
+        AsCommander();
+        await SetStatusAsync<Incident>(coat.Incident, RecordStatus.Closed);
+        var arrest = await ArrestAsync(coat.Incident);
+        await FilingAsync(await CaseAsync(coat.Incident, CaseStatus.Closed), arrest);
+        Assert.Equal(new[] { $"ProsecutionPending {arrest}", "ProsecutionPending report" }.Order(StringComparer.Ordinal), await HoldsAsync(coat));
+
+        await SaveAsync(db => db.Set<RestrictedRecord>().Add(new RestrictedRecord(arrest, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed, Now)));
+
+        AsCommander();
+        Assert.All(await HoldsAsync(coat), h => Assert.Equal($"ProsecutionPending {arrest}", h));
+        var custodians = Assert.Single((await Send(new GetEvidenceHoldsQuery(coat.Item)))!.Holds);
+        Assert.Equal((EvidenceHoldReason.ProsecutionPending, (Guid?)arrest), (custodians.Reason, custodians.OwnerId));
+        AsRoomBoss();
+        var told = Assert.Single((await Send(new GetEvidenceHoldsQuery(coat.Item)))!.Holds);
+        Assert.Equal((EvidenceHoldReason.LegalHold, (Guid?)null), (told.Reason, told.OwnerId));
+        Assert.Contains(coat.Item, await ListedAsync(new(OnHold: true)));
+
+        // The report itself is open to them, and what it says of a prosecution, or of the day given for its end, tells of no filing they do not find.
+        Assert.False((await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Incident, coat.Incident)))!.ProsecutionPending);
+        foreach (var day in new[] { new DateOnly(2020, 1, 1), DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-3)) })
+            Assert.Equal("evidence.hold.nothing-to-release",
+                (await Assert.ThrowsAsync<DomainException>(() => ConcludeAsync(InvolvementOwnerTypes.Incident, coat.Incident, day))).Code);
+        AsCommander();
+        Assert.True((await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Incident, coat.Incident)))!.ProsecutionPending);
     }
 
     /// <summary>Its changes are rows of the audit log of their own: of the item, of what holds it, of a request to dispose of it.</summary>
@@ -667,8 +774,10 @@ public sealed partial class EvidenceHoldFlowTests
 
         AsRoomBoss(Permissions.EvidenceCustody);
         await Assert.ThrowsAsync<InvalidOperationException>(() => PrintAsync(coat));
+        // A chain of custody is read in court and at a laboratory: of a sealed report's item none is made, for the custodian of records neither (3.3 B9).
         AsCommander();
-        Assert.Contains(coat.Tag, Words(await PrintAsync(coat)), StringComparison.Ordinal);
+        Assert.Equal(SealedMarking.OutwardCode, await CodeAsync(() => PrintAsync(coat)));
+        Assert.NotNull(await Send(new GetEvidenceChainQuery(coat.Item)));
     }
 
     /// <summary>Who handed an item over prints its receipt though they see the item no more: not once its report is sealed.</summary>
@@ -695,7 +804,8 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(LegalHoldCode, await CodeAsync(() => Send(byCustodian)));
         As(Reader, RoleNames.Officer);
         Assert.Equal(EvidenceItemRules.NotFoundMessage, (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(byOfficer))).Message);
+        // A receipt is handed to its receiver: the custodian of records is told why none is made (3.3 B9).
         AsCommander();
-        await Send(byOfficer);
+        Assert.Equal(SealedMarking.OutwardCode, await CodeAsync(() => Send(byOfficer)));
     }
 }

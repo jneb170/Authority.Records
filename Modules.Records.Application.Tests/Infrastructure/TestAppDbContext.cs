@@ -148,6 +148,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Ignore<CourtOrderLineInvolvement>();
         modelBuilder.Ignore<CourtOrderLineRowDecision>();
+        modelBuilder.Ignore<CourtOrderLineNameField>();
         modelBuilder.Entity<Location>(b =>
         {
             b.HasKey(l => l.Id);

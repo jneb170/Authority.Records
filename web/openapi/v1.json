@@ -742,6 +742,15 @@
               }
             ]
           },
+          "entryTypes": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedEntryType"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "exportedAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -752,6 +761,15 @@
           "inherited": {
             "items": {
               "$ref": "#/components/schemas/InheritedSetting"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "letters": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedLetterWording"
             },
             "type": [
               "null",
@@ -814,6 +832,11 @@
           "agencyId": {
             "format": "uuid",
             "type": "string"
+          },
+          "entryTypesSeeded": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
           },
           "evidenceLocationsSeeded": {
             "default": 0,
@@ -7640,6 +7663,65 @@
         ],
         "type": "object"
       },
+      "ChangeIncidentEntryTypeRequest": {
+        "properties": {
+          "addChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "addOffenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "entryTypeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "removeChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "removeOffenseIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "entryTypeId",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "ChangeInvolvementRoleRequest": {
         "properties": {
           "involvedOn": {
@@ -10218,6 +10300,30 @@
         ],
         "type": "object"
       },
+      "CourtOrderClosingPropertyDto": {
+        "properties": {
+          "propertyItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "propertyItemId",
+          "recordNumber",
+          "role"
+        ],
+        "type": "object"
+      },
       "CourtOrderClosingRecordDto": {
         "properties": {
           "isSubjects": {
@@ -10298,6 +10404,18 @@
               "integer"
             ]
           },
+          "stolenProperty": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingPropertyDto"
+            },
+            "type": "array"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingVehicleDto"
+            },
+            "type": "array"
+          },
           "warrants": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderClosingWarrantDto"
@@ -10314,7 +10432,38 @@
           "case",
           "evidence",
           "warrants",
-          "notShown"
+          "notShown",
+          "vehicles",
+          "stolenProperty"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingVehicleDto": {
+        "properties": {
+          "effectiveDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicleId",
+          "recordNumber",
+          "status",
+          "effectiveDate"
         ],
         "type": "object"
       },
@@ -11111,6 +11260,110 @@
         ],
         "type": "object"
       },
+      "CourtOrderNameFieldBody": {
+        "properties": {
+          "clear": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "digest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "field": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "field",
+          "digest",
+          "clear"
+        ],
+        "type": "object"
+      },
+      "CourtOrderNameFieldDto": {
+        "properties": {
+          "clear": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "digest": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nameId",
+          "nameRecordNumber",
+          "field",
+          "label",
+          "value",
+          "digest",
+          "clear"
+        ],
+        "type": "object"
+      },
+      "CourtOrderNameFieldsDto": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderNameFieldDto"
+            },
+            "type": "array"
+          },
+          "hidden": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hiddenUndecided": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "hidden",
+          "hiddenUndecided",
+          "fields"
+        ],
+        "type": "object"
+      },
       "CourtOrderOtherRecordDto": {
         "properties": {
           "decision": {
@@ -11801,6 +12054,13 @@
             ]
           },
           "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTypeId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -13171,6 +13431,30 @@
         ],
         "type": "object"
       },
+      "DecideCourtOrderNameFieldsBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderNameFieldBody"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
       "DecideEvidenceDispositionRequest": {
         "properties": {
           "approve": {
@@ -13452,6 +13736,27 @@
         "type": "object"
       },
       "DiscardReleaseCopyBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "DiscardReleaseLetterBody": {
         "properties": {
           "expectedVersion": {
             "format": "uuid",
@@ -14149,6 +14454,382 @@
         "required": [
           "endsOn",
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "EntryPatternDto": {
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPatternKindDto"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "offenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "offenseCodes",
+          "kinds",
+          "parts"
+        ],
+        "type": "object"
+      },
+      "EntryPatternKindDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "offenseCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "offenseCode"
+        ],
+        "type": "object"
+      },
+      "EntryTypeAddedOffenseDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offenseCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "offenseCode"
+        ],
+        "type": "object"
+      },
+      "EntryTypeAnswersLeftBehindDto": {
+        "properties": {
+          "elements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "offenseCode": {
+            "type": "string"
+          },
+          "offenseId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offenseId",
+          "offenseCode",
+          "elements"
+        ],
+        "type": "object"
+      },
+      "EntryTypeChargeDto": {
+        "properties": {
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outsidePattern": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EntryTypeChargeStatus"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "dpsOffenseCode",
+          "name",
+          "statute",
+          "level",
+          "status",
+          "outsidePattern"
+        ],
+        "type": "object"
+      },
+      "EntryTypeChargeStatus": {
+        "enum": [
+          "Offered",
+          "SwitchedOff",
+          "NotInEffect",
+          "OtherState",
+          "NotInCatalog"
+        ]
+      },
+      "EntryTypeChoiceChargeDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "outsidePattern": {
+            "type": "boolean"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "statute",
+          "level",
+          "outsidePattern"
+        ],
+        "type": "object"
+      },
+      "EntryTypeChoiceDto": {
+        "properties": {
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeChoiceChargeDto"
+            },
+            "type": "array"
+          },
+          "group": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "openParts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "putsChargeOn": {
+            "type": "boolean"
+          },
+          "sentencesStartNarrative": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "hint",
+          "group",
+          "pattern",
+          "kind",
+          "openParts",
+          "sentencesStartNarrative",
+          "putsChargeOn",
+          "charges"
+        ],
+        "type": "object"
+      },
+      "EntryTypeChoicesDto": {
+        "properties": {
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPatternDto"
+            },
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeChoiceDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "patterns"
+        ],
+        "type": "object"
+      },
+      "EntryTypeDto": {
+        "properties": {
+          "canFollowStateCharges": {
+            "type": "boolean"
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeChargeDto"
+            },
+            "type": "array"
+          },
+          "edition": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "followsStateCharges": {
+            "type": "boolean"
+          },
+          "group": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastChangedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "openParts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "sentencesStartNarrative": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "hint",
+          "group",
+          "sortOrder",
+          "isActive",
+          "pattern",
+          "kind",
+          "openParts",
+          "sentencesStartNarrative",
+          "followsStateCharges",
+          "canFollowStateCharges",
+          "charges",
+          "lastChangedUtc",
+          "edition"
+        ],
+        "type": "object"
+      },
+      "EntryTypeListDto": {
+        "properties": {
+          "maxActive": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "orderEdition": {
+            "type": "string"
+          },
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPatternDto"
+            },
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "orderEdition",
+          "patterns",
+          "maxActive"
         ],
         "type": "object"
       },
@@ -17559,6 +18240,137 @@
           "words",
           "finds",
           "enabled"
+        ],
+        "type": "object"
+      },
+      "ExportedEntryType": {
+        "properties": {
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedEntryTypeCharge"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "group": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "openParts": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "sentencesStartNarrative": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "hint",
+          "group",
+          "pattern",
+          "kind",
+          "openParts",
+          "sentencesStartNarrative",
+          "isActive",
+          "sortOrder"
+        ],
+        "type": "object"
+      },
+      "ExportedEntryTypeCharge": {
+        "properties": {
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "dpsOffenseCode",
+          "statuteCode",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ExportedLetterWording": {
+        "properties": {
+          "closing": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "opening": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "opening",
+          "closing"
         ],
         "type": "object"
       },
@@ -21122,6 +21934,56 @@
         ],
         "type": "object"
       },
+      "FinalReleaseLetterDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "outputNumber": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "outputNumber",
+          "sha256",
+          "version"
+        ],
+        "type": "object"
+      },
+      "FinalizeReleaseLetterBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "textChecked": {
+            "default": false,
+            "type": "boolean"
+          },
+          "textFingerprint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "FindLocationMatchesQuery": {
         "properties": {
           "aptSuite": {
@@ -22236,6 +23098,16 @@
           "details": {
             "$ref": "#/components/schemas/IncidentDetails"
           },
+          "entryType": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentEntryTypeDto"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -22430,6 +23302,116 @@
           "modifiedBy",
           "createdAtUtc",
           "updatedAtUtc"
+        ],
+        "type": "object"
+      },
+      "IncidentEntryTypeChangeDto": {
+        "properties": {
+          "addedChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "addedOffenses": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeAddedOffenseDto"
+            },
+            "type": "array"
+          },
+          "alreadyLinkedChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "alreadyReportedOffenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "answersLeftBehind": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeAnswersLeftBehindDto"
+            },
+            "type": "array"
+          },
+          "entryType": {
+            "$ref": "#/components/schemas/IncidentEntryTypeDto"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "keptChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keptOffenseIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removedChargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removedOffenseIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "version",
+          "entryType",
+          "removedOffenseIds",
+          "keptOffenseIds",
+          "addedOffenses",
+          "alreadyReportedOffenseCodes",
+          "removedChargeIds",
+          "keptChargeIds",
+          "addedChargeIds",
+          "alreadyLinkedChargeIds",
+          "answersLeftBehind"
+        ],
+        "type": "object"
+      },
+      "IncidentEntryTypeDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "pattern"
         ],
         "type": "object"
       },
@@ -30392,6 +31374,58 @@
         },
         "required": [
           "expectedRevision"
+        ],
+        "type": "object"
+      },
+      "MarkReleaseLetterSentBody": {
+        "properties": {
+          "certifiedMailNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "method": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sentOn",
+          "method"
+        ],
+        "type": "object"
+      },
+      "MarkReleaseLetterWordingReviewedBody": {
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reviewed"
         ],
         "type": "object"
       },
@@ -46883,6 +47917,568 @@
         ],
         "type": "object"
       },
+      "ReleaseLetterDto": {
+        "properties": {
+          "about": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "availableAt": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "availableOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "body": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotSend": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "certifiedMailNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "citation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "delivery": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "determination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discardReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discardedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "earliestSentOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "enclosureConfirmed": {
+            "type": "boolean"
+          },
+          "fileReady": {
+            "type": "boolean"
+          },
+          "finalAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finalByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "kindLabel": {
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseLetterMissingDto"
+            },
+            "type": "array"
+          },
+          "nameWarnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "number": {
+            "type": "string"
+          },
+          "outputNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preview": {
+            "$ref": "#/components/schemas/ReleaseLetterPreviewDto"
+          },
+          "promisePassed": {
+            "type": "boolean"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "requestClosed": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "requestNumber": {
+            "type": "string"
+          },
+          "sentByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signerUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signers": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseLetterSignerDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "type": "string"
+          },
+          "textFingerprint": {
+            "type": "string"
+          },
+          "unavailability": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unconfirmed": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          },
+          "wordingReviewed": {
+            "type": "boolean"
+          },
+          "wordingReviewedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "wordingReviewedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "requestNumber",
+          "requestClosed",
+          "sequence",
+          "number",
+          "kind",
+          "kindLabel",
+          "citation",
+          "status",
+          "recipientName",
+          "address",
+          "about",
+          "body",
+          "availableOn",
+          "availableAt",
+          "unavailability",
+          "determination",
+          "enclosureConfirmed",
+          "signerUserId",
+          "signers",
+          "preview",
+          "textFingerprint",
+          "missing",
+          "nameWarnings",
+          "wordingReviewed",
+          "wordingReviewedBy",
+          "wordingReviewedAtUtc",
+          "delivery",
+          "promisePassed",
+          "cannotSend",
+          "outputNumber",
+          "sha256",
+          "finalAtUtc",
+          "finalByName",
+          "fileReady",
+          "unconfirmed",
+          "sentOn",
+          "sentMethod",
+          "certifiedMailNumber",
+          "sentByName",
+          "discardedAtUtc",
+          "discardReason",
+          "earliestSentOn",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ReleaseLetterKindDto": {
+        "properties": {
+          "citation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "citation"
+        ],
+        "type": "object"
+      },
+      "ReleaseLetterMissingDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ReleaseLetterParagraphDto": {
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ReleaseLetterPreviewDto": {
+        "properties": {
+          "addressLines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agencyAddressLine": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "agencyHeading": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "enclosures": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "footer": {
+            "type": "string"
+          },
+          "paragraphs": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseLetterParagraphDto"
+            },
+            "type": "array"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "referenceLines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "signerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "signerTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "agencyHeading",
+          "agencyAddressLine",
+          "date",
+          "recipientName",
+          "addressLines",
+          "referenceLines",
+          "paragraphs",
+          "signerName",
+          "signerTitle",
+          "enclosures",
+          "footer"
+        ],
+        "type": "object"
+      },
+      "ReleaseLetterSignerDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ReleaseLetterSummaryDto": {
+        "properties": {
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finalAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "kindLabel": {
+            "type": "string"
+          },
+          "notSent": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "string"
+          },
+          "outputNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "number",
+          "kind",
+          "kindLabel",
+          "status",
+          "notSent",
+          "createdAtUtc",
+          "finalAtUtc",
+          "sentOn",
+          "sentMethod",
+          "outputNumber"
+        ],
+        "type": "object"
+      },
+      "ReleaseLetterWordingDto": {
+        "properties": {
+          "citation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "closing": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "opening": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requiredStatements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reviewed": {
+            "type": "boolean"
+          },
+          "reviewedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suppliedClosing": {
+            "type": "string"
+          },
+          "suppliedOpening": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "citation",
+          "suppliedOpening",
+          "suppliedClosing",
+          "opening",
+          "closing",
+          "requiredStatements",
+          "fingerprint",
+          "reviewed",
+          "reviewedBy",
+          "reviewedAtUtc"
+        ],
+        "type": "object"
+      },
       "ReleaseMandatorySpanDto": {
         "properties": {
           "length": {
@@ -47213,6 +48809,24 @@
               "string"
             ]
           },
+          "letterKinds": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseLetterKindDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "letters": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseLetterSummaryDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "number": {
             "type": "string"
           },
@@ -47379,6 +48993,11 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "lettersNotSent": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
           },
           "nextDate": {
             "format": "date",
@@ -47682,6 +49301,31 @@
           "requestedByName",
           "requestedAtUtc",
           "reason"
+        ],
+        "type": "object"
+      },
+      "ReorderEntryTypesRequest": {
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "orderEdition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "ids",
+          "orderEdition"
         ],
         "type": "object"
       },
@@ -51231,6 +52875,79 @@
         ],
         "type": "object"
       },
+      "SaveEntryTypeRequest": {
+        "properties": {
+          "chargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "group": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "openParts": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "pattern": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentencesStartNarrative": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "hint",
+          "group",
+          "pattern",
+          "kind",
+          "openParts"
+        ],
+        "type": "object"
+      },
       "SaveIncidentOffenderRequest": {
         "properties": {
           "details": {
@@ -51473,6 +53190,86 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SaveReleaseLetterBody": {
+        "properties": {
+          "about": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "availableAt": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "availableOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "body": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "determination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enclosureConfirmed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recipientName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "saveAddressToRequest": {
+            "default": false,
+            "type": "boolean"
+          },
+          "signerUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unavailability": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recipientName"
+        ],
         "type": "object"
       },
       "SaveReportRequest": {
@@ -52666,6 +54463,24 @@
         ],
         "type": "object"
       },
+      "SetEntryTypeActiveRequest": {
+        "properties": {
+          "edition": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ],
+        "type": "object"
+      },
       "SetExceptionalClearanceRequest": {
         "properties": {
           "code": {
@@ -52996,6 +54811,29 @@
         "required": [
           "decisions"
         ],
+        "type": "object"
+      },
+      "SetReleaseLetterWordingBody": {
+        "properties": {
+          "closing": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fingerprint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "opening": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "SetRoleOrderRequest": {
@@ -53766,6 +55604,20 @@
           "prosecutorOfficeId",
           "custodyStatus",
           "charges"
+        ],
+        "type": "object"
+      },
+      "StartReleaseLetterBody": {
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },
@@ -63043,7 +64895,7 @@
     },
     "/api/v1/analytics/hot-spots": {
       "get": {
-        "description": "Needs reports.run and location.read. Counts the reportable incidents you may open, and the arrests and citations too when includeArrests or includeCitations is true (both false by default: they are police-initiated, so they show where police were, and the result then carries that caveat in howCounted). Drafts and voided records are never counted, and a juvenile, sensitive, internal or sealed record you cannot open never adds to a square. Each record is placed by its own date, over the agency's window (setting HotSpotWindowDays, ending today), in squares of the agency's size (HotSpotCellMeters). A square is left out, and counted in cellsSuppressed, unless it holds at least HotSpotMinimumCount records (never below 3) and each kind of record in it has none or at least that many, so two reads that differ in includeArrests or includeCitations cannot be taken apart to find a kind below the minimum. No total of the records read is returned. cells hold each shown square's edges and its count; no record, identifier or coordinate of a record is returned. recordsWithoutCoordinates counts records in the window with no place on the map. refreshing is true while the figures are being refreshed. Audited as a Report (no record is named).",
+        "description": "Needs reports.run and location.read. Counts the reportable incidents you may open, and the arrests and citations too when includeArrests or includeCitations is true (both false by default: they are police-initiated, so they show where police were, and the result then carries that caveat in howCounted). Drafts and voided records are never counted, and a juvenile, sensitive, internal or sealed record you cannot open never adds to a square. Each record is placed by its own date, over the agency's window (setting HotSpotWindowDays, ending today), in squares of the agency's size (HotSpotCellMeters). A square is left out, and counted in cellsSuppressed, unless it holds at least HotSpotMinimumCount records (never below 3), of whatever kinds: adding a kind never takes a square away or lowers its count. No total of the records read is returned. cells hold each shown square's edges and its count; no record, identifier or coordinate of a record is returned. recordsWithoutCoordinates counts records in the window with no place on the map. refreshing is true while the figures are being refreshed. Audited as a Report (no record is named).",
         "parameters": [
           {
             "in": "query",
@@ -70358,7 +72210,7 @@
     },
     "/api/v1/configuration/export": {
       "get": {
-        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is). with admin.charges, chargeSearch: the agency's shorthand lines for charges (words, finds, enabled) and the charges it moved up in order, each named by the state's code or by its statute and name, never a count of use. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is); with admin.charges, chargeSearch: the agency's shorthand lines for charges (words, finds, enabled) and the charges it moved up in order, each named by the state's code or by its statute and name, never a count of use; with admin.picklists, entryTypes: every type of the agency's \"What happened?\" list, on or off, in its order, with the charges the agency chose for it, each named the same way (left out while a type follows its state's usual charges). letters: the agency's own opening and closing of each letter to a records requester, only when it wrote any, never the attorney's review mark. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
         "responses": {
           "200": {
             "content": {
@@ -70379,7 +72231,7 @@
     },
     "/api/v1/configuration/import": {
       "post": {
-        "description": "All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview (preview again); a 409 last-administrator when what the file's roles grant would leave the agency with no administrator on a day, today or later, on which it has one, with date, the first such day; a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then picklists, in one save. Every change is audited.",
+        "description": "All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview (preview again); a 409 last-administrator when what the file's roles grant would leave the agency with no administrator on a day, today or later, on which it has one, with date, the first such day; a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, picklists, the charge search and the entry types, in one save. Every change is audited.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -70410,7 +72262,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a default role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one (Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists, roles admin.roles and chargeSearch admin.charges, or they are skipped. chargeSearch is taken whole: a shorthand line of this agency's that the file leaves out is removed (ResetToDefault; a supplied shorthand is then as supplied again), the charges moved up take the file's order, and a line or charge named by a state code is Skipped where the agency's state publishes no code list. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a default role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one (Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists, roles admin.roles, chargeSearch admin.charges and entryTypes admin.picklists, or they are skipped. entryTypes are matched by key: a type the file leaves out is left as it is, a charge the agency does not have, or that fits more than one of its charges, is left off the type with the reason, and a type on another pattern than the agency's type of the same key is Refused. chargeSearch is taken whole: a shorthand line of this agency's that the file leaves out is removed (ResetToDefault; a supplied shorthand is then as supplied again), the charges moved up take the file's order, and a line or charge named by a state code is Skipped where the agency's state publishes no code list. letters, where the file has it, is taken whole: a kind of letter it leaves out goes back to the supplied wording (ResetToDefault), and a change takes the attorney's review mark off. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -71541,6 +73393,99 @@
         ]
       }
     },
+    "/api/v1/court-orders/{id}/scope/{lineId}/name-fields": {
+      "get": {
+        "description": "Needs restricted.sealed, and court-order.read with a line the order shows you (otherwise a 404). For a Seal line of an order not carried out yet: each of FbiNumber, LocalNumber, FingerprintClassification, ModusOperandi that holds something on a name on the line's record, with the name record's number, the field's label, its value, its digest and what was decided (clear: true to empty it when the order is carried out, false to keep it, null while there is no decision or since the field changed). Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of the order, with rows of their own for the record and each name record shown.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderNameFieldsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the names on a record that is to be sealed hold in their own fields, for a custodian of records to clear or keep",
+        "tags": [
+          "Court orders"
+        ]
+      },
+      "post": {
+        "description": "Needs court-order.write and restricted.sealed (otherwise a 422 court-order.custodian, or court-order.no-custodian where the agency has no custodian of records), and a line the order shows you. fields are up to 500, each with nameId, field (FbiNumber, LocalNumber, FingerprintClassification, ModusOperandi) and digest as they were shown, and clear. One that is not among those you were shown, or that changed since, is a 422 court-order.name-fields, and nothing is decided. expectedVersion is required. It is a change to the scope: a declared or confirmed scope is opened again. A scope with a Seal line is not declared, confirmed or carried out while a field is undecided (422 court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideCourtOrderNameFieldsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Decide what the names on a record that is to be sealed keep; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
     "/api/v1/court-orders/{id}/scope/{lineId}/rows": {
       "get": {
         "description": "Needs court-order.read, and a line the order shows you (otherwise a 404). For a ReIdentify line: every alias, date of birth, number, address and other detail (Alias, AdditionalDateOfBirth, Identifier, ScarMarkTattoo, Address, Email, Employer, OrganizationContact, Descriptor, VehicleLink) whose source is the line's record and that is on a name record other than the wrongly named person's, one removed since among them. Each has the content in words, its digest, what may be decided (allowedDecisions), a suggestion (Delete where it repeats the person's name, date of birth or a number of theirs; it decides nothing) and the decision, null while there is none or since the detail changed. goWithThePerson counts those on the person's own name records, which go with the order; one you decided to keep or move and that a merge has put there since is listed again, for Delete alone. nameRecordNumber and name are null for a deleted name record (isNameDeleted) unless you may see deleted names. Those you cannot read (the name record, an address without location.read, a vehicle without vehicle.read) are counted in hidden. Any other line has none. Audited as a view of the order; the details are not named in the trail.",
@@ -71728,6 +73673,192 @@
         "summary": "Take a set-aside back, so its record is undecided again; 200 with the order",
         "tags": [
           "Court orders"
+        ]
+      }
+    },
+    "/api/v1/entry-types": {
+      "get": {
+        "description": "Needs admin.picklists. types are in the agency's order; an agency that has none yet is given the twelve defaults first. Each has a key (fixed, what a configuration file matches it by), a name, a hint, a group (Crime or NoCrime), the pattern it is on (fixed), the kind chosen ahead or none, the optional parts that start open, and its charges in order. followsStateCharges is true while a default names its state's usual charges, looked up in the agency's catalog each time; a charge's status says whether an officer is offered it today (Offered, SwitchedOff, NotInEffect, OtherState, NotInCatalog), and outsidePattern is true where its NIBRS codes are known and hold none of the pattern's. patterns lists what a type on each pattern may choose; orderEdition is sent back with a reorder; maxActive is the most types that can be on at once.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeListDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every type of the agency's \"What happened?\" list, switched-off ones too",
+        "tags": [
+          "Entry types"
+        ]
+      },
+      "post": {
+        "description": "Needs admin.picklists. name (at most 60 characters) and hint (at most 120) are plain text on one line. pattern is one of the patterns' names; kind and openParts are the pattern's own, or a 422 says which are. chargeIds are charges of the agency's catalog, at most 20, each active, of the agency's state and in effect today (400 under errors.ChargeIds otherwise); none sent, the type names none. The type is added last, switched on: with 40 on already it is a 422 entry-type.too-many-active. A type asks nothing new of an officer: it sets only what its pattern lets it choose.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEntryTypeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a type on one of the patterns",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
+    "/api/v1/entry-types/for-entry": {
+      "get": {
+        "description": "Needs incident.write. The types that are on, in the agency's order, each with the charges an officer is offered today: active, of the agency's state and in effect. A charge that is off, out of effect or gone from the catalog is left out. putsChargeOn is true where the type names exactly one charge, the one listed, and puts it on the report; otherwise the officer chooses from the list, also where one of several is left on it. outsidePattern on a charge means that choosing it fills in no offense. patterns says which NIBRS offense code each pattern and each of its kinds files. With every type off, the list is empty and a new report starts blank.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeChoicesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The types an officer starting a report chooses from",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
+    "/api/v1/entry-types/order": {
+      "put": {
+        "description": "Needs admin.picklists. ids lists every type of the agency once, on or off, in the new order (400 under errors.Ids otherwise). orderEdition is the one the list was read with: 409 concurrency when a type was added or the order changed in between. Answers the whole list, as GET does.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderEntryTypesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeListDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Put the agency's types in a new order",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
+    "/api/v1/entry-types/{id}": {
+      "put": {
+        "description": "Needs admin.picklists. The pattern is sent as it is and never changes (422 entry-type.pattern-fixed): add a type on the other pattern and switch this one off. chargeIds left out on one of the twelve defaults makes it follow its state's usual charges again; on a type the agency added it names none. A charge the type already named may have gone off since and stays until it is taken out; only a newly chosen one is checked. Reports already begun from the type are not changed. edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the type in between. Another agency's type is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEntryTypeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change a type's name, hint, group, kind, open parts and charges",
+        "tags": [
+          "Entry types"
+        ]
+      }
+    },
+    "/api/v1/entry-types/{id}/active": {
+      "put": {
+        "description": "Needs admin.picklists. A type is never deleted; one switched off is no longer on the list a new report starts from, and a draft is not changed to it. Switching one on with 40 on already is a 422 entry-type.too-many-active. edition is the one the change was made from: 400 without it, 409 concurrency when somebody saved the type in between. ",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetEntryTypeActiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryTypeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Switch a type off or on",
+        "tags": [
+          "Entry types"
         ]
       }
     },
@@ -76853,6 +78984,48 @@
         "summary": "Withdraw a digital evidence reference recorded wrongly, with the reason (it is kept, marked withdrawn)",
         "tags": [
           "Digital evidence"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/entry-type": {
+      "put": {
+        "description": "Needs incident.write at the report's scope. Only a draft's type changes: past Draft it is a 422 incident.entry-type.not-draft, and while somebody else holds the draft's lock a 409 record.lock.ownership. expectedVersion is the report's version the change was made from (400 without it, 409 concurrency on an older one). entryTypeId is one of the agency's types that is on (404 for another agency's, 422 incident.entry-type.off for one switched off). removeOffenseIds and removeChargeIds name what the old type put on that should go: each goes only while it is on the report's list of filled-in answers and nobody has changed it since, and the rest stays and comes back in keptOffenseIds and keptChargeIds. addOffenseCodes are the NIBRS offense codes the new type puts on, each one of its pattern's, or its kind's where one is chosen ahead (422 incident.entry-type.offense otherwise); a code the report already has is not added a second time. addChargeIds is the one charge the new type puts on, only where the type names exactly one and an officer is offered it today (422 incident.entry-type.charge otherwise). What is added is listed as filled in from the type, never as the officer's own answer. version is the report's version after the change.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeIncidentEntryTypeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentEntryTypeChangeDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change the type of a draft",
+        "tags": [
+          "Incidents"
         ]
       }
     },
@@ -92801,6 +94974,342 @@
         ]
       }
     },
+    "/api/v1/release-requests/{id}/letters": {
+      "post": {
+        "description": "Needs release.write, on an open request. kind is one of Clarification, MoreTime, InUseOrStorage, NoRecords, PreviousDetermination, RulingNotice; RulingNotice and PreviousDetermination only where the agency's state has those steps (422 release.letter.kind elsewhere). The draft is addressed from the request's requester and contact. Nothing is recorded on the request until the letter is marked sent. Read it from GET /release-requests/{id}/letters/{letterId}.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartReleaseLetterBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Start a draft letter to the requester; 201 with the letter's id",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/letters/{letterId}": {
+      "get": {
+        "description": "Needs release.read. preview holds every line of the letter in order; a paragraph's source is Opening or Closing (the agency's wording), Required (a statement the system prints, never edited) or Typed. missing lists what a draft needs before it can be made final. nameWarnings says where the typed text holds a name or a detail of a victim who has a pseudonym on a linked report, only for reports you can open and whose protected names you may see, and never the word; an empty list does not mean the text was checked against every report, or for anything else that must be withheld. delivery says how the letter has to go out for what it says to hold, where the law sets a way. unconfirmed is a final letter whose making final must be repeated before it is opened or marked sent. A letter of another request is a 404. Audited as a view of the request.",
+        "operationId": "api.v1.release-letters.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "letterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseLetterDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One letter: what was typed, the letter as it prints, what it still needs",
+        "tags": [
+          "Records release"
+        ]
+      },
+      "put": {
+        "description": "Needs release.write. Every field of the draft (a field left out is cleared); expectedVersion is the version you read (required). availableOn and availableAt (a wall-clock time in the agency's zone, HH:mm:ss) are for MoreTime and InUseOrStorage; unavailability (InActiveUse, InStorage) for InUseOrStorage; determination for PreviousDetermination; enclosureConfirmed for RulingNotice. signerUserId is an active user of the agency (422 if not in it). saveAddressToRequest also writes the address into the request's contact field, without the line of the requester's organization above it (422 release.letter.address when nothing is under it). A final letter never changes (422 release.letter.not-draft). The address, the line about the request and the paragraphs are left out of the audit trail.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "letterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReleaseLetterBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseLetterDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save what was typed on a draft letter; 200 with the letter",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/letters/{letterId}/discard": {
+      "post": {
+        "description": "Needs release.write. The row and, for a final letter, its file and output number stay. A sent letter is never thrown away (422 release.letter.not-open).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "letterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscardReleaseLetterBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseLetterDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Throw away a draft, or a final letter that was never sent, with the reason; 200 with the letter",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/letters/{letterId}/file": {
+      "get": {
+        "description": "Needs release.read. A draft, or a letter thrown away, is a 404. 422 release.unconfirmed if its making final was never confirmed in the audit trail: make it final again to confirm it. Audited as an Export of the request.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "letterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The stored PDF of a final letter, byte for byte as it was drawn",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/letters/{letterId}/final": {
+      "post": {
+        "description": "Needs release.write. expectedVersion is required, and textChecked must be true: the clerk has read the letter and it holds nothing the agency withholds (422 release.letter.unchecked). 422 release.letter.incomplete while a fact a required statement needs is missing, release.letter.signer without a signer with a name and a title, release.letter.date when the day or hour the information will be available has passed. textFingerprint is required too, from the letter as you read it: 409 concurrency when it would now print something else, as after a change of the agency's wording, and when somebody else makes it final at the same moment. The answer carries the output number and the SHA-256 of the stored file; nothing is recorded as sent. Audited as a Print of the request, with an output log row.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "letterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinalizeReleaseLetterBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinalReleaseLetterDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Make a draft letter final: the PDF is drawn, numbered and stored, and never changes again",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/letters/{letterId}/sent": {
+      "post": {
+        "description": "Needs release.write. sentOn is the day it went out (required, not in the future and not before the letter's date); method is one of FirstClassMail, CertifiedMail, Email, InPerson, Fax; certifiedMailNumber is required for CertifiedMail. The request's entry is written by the same rules as a step recorded by hand, with the letter's number in its note: a clarification's method decides whether the request can count as withdrawn. 422 release.letter.not-final for a draft, a sent or a thrown-away letter, release.unconfirmed if its making final was never confirmed in the audit trail, release.closed on a closed request, release.letter.state when the agency's state is no longer the one the letter was made final for.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "letterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkReleaseLetterSentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseLetterDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that a final letter was sent; the request gets the entry for that step",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
     "/api/v1/release-requests/{id}/reopen": {
       "post": {
         "parameters": [
@@ -92927,6 +95436,118 @@
           }
         },
         "summary": "The agency's nonbusiness weekdays between two dates, with why each is one",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release/letter-wording": {
+      "get": {
+        "description": "Needs admin.config. One row for each letter the agency's state offers. opening and closing are null where the agency uses the supplied text. requiredStatements are printed by the system between them and cannot be changed. reviewed says whether the agency's attorney is recorded as having reviewed the wording as it reads now; fingerprint names that wording, for a change or a review of it.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReleaseLetterWordingDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's wording of each letter: its own opening and closing, the supplied text, the required statements",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release/letter-wording/{kind}": {
+      "put": {
+        "description": "Needs admin.config. opening and closing are each at most 2000 characters; blank, or the supplied text itself, goes back to the supplied text. A change takes the attorney's review mark off. fingerprint is the wording's as you read it, and is required: 409 concurrency when somebody changed it since. Letters already final keep the wording they were printed with.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReleaseLetterWordingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReleaseLetterWordingDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set the agency's own opening and closing for a kind of letter; 200 with every kind's wording",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release/letter-wording/{kind}/review": {
+      "post": {
+        "description": "Needs admin.config. reviewed is required, and with true the fingerprint of the wording that was reviewed, as you read it (409 concurrency when it has changed since). The mark names who set it and when, and stands only while the opening, the closing and the required statements stay as they were.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkReleaseLetterWordingReviewedBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReleaseLetterWordingDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record that the agency's attorney reviewed a kind's wording, or take the mark off",
         "tags": [
           "Records release"
         ]
@@ -98325,6 +100946,9 @@
     },
     {
       "name": "Region"
+    },
+    {
+      "name": "Entry types"
     },
     {
       "name": "Added fields"

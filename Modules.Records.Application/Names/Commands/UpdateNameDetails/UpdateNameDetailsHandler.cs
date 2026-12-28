@@ -58,6 +58,7 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
 
         var name = await query.FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
+        await NameProfileRules.SetSealedSourcesAsync(_dbContext, name, newSource: null, cancellationToken);
 
         var organizationIdentifierTypeIds = becomesPerson
             ? await NameProfileRules.OrganizationIdentifierTypeIdsAsync(

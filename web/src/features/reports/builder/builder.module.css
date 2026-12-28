@@ -305,6 +305,10 @@ button.barRowButton:focus-visible {
   padding: var(--space-3);
 }
 
+.lineChartPending > :not(figcaption) {
+  visibility: hidden;
+}
+
 .lineCaption {
   display: flex;
   flex-direction: column;
