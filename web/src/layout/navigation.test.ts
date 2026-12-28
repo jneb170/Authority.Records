@@ -299,6 +299,16 @@ describe('menuGroups', () => {
       'Evidence',
       'Property',
     ]);
+    // An agency's own records role: what comes in, and duplicate names, are its work too, but not beside a standard role.
+    const clerk = [...reads, 'incident.write', 'interface.review', 'name.merge'];
+    expect(daily(menuOf(['custom-1'], clerk))).toEqual([
+      'Home',
+      'Search',
+      'Incidents',
+      'Incoming review',
+      'Possible duplicate names',
+    ]);
+    expect(daily(menuOf(['Auditor', 'custom-1'], clerk))).toEqual(['Home', 'Search', 'Evidence']);
     // One that only reads: its first group is open.
     const reader = menuOf(['custom-1'], reads);
     expect(daily(reader)).toEqual(['Home', 'Search']);

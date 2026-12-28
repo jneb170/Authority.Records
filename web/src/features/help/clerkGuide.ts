@@ -62,7 +62,7 @@ export const clerkGuide: Guide = {
       menu: 'Location review',
       words: 'verify hazard note dog gate code address review',
       steps: [
-        'Choose **Location review** in the menu. Each place says why it is listed and what settles it.',
+        'Choose **Location review** in the menu, under **Records**. Each place says why it is listed and what settles it.',
         'If the address is right as recorded, choose **Verify**. Otherwise open the location and correct it.',
         'For a hazard note, open the location. Choose **Still true** if it holds, **Change** to correct it, or **Remove** and say why it no longer holds.',
       ],
@@ -131,7 +131,7 @@ export const clerkGuide: Guide = {
       intro:
         'A number can be used once for a report, an arrest or a citation. Records that already shared one are listed for you.',
       steps: [
-        'Choose **Duplicate numbers** in the menu, and open the records that share a number.',
+        'Choose **Duplicate numbers** in the menu, under **Records**, and open the records that share a number.',
         'Decide which one keeps it, for example the one whose number is on paper.',
         'For a report, choose **Correct incident number**. For an arrest or a citation, choose **Modify** (**Correct issued citation…** on an issued one), type another number, then choose **Save**.',
       ],

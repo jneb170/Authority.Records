@@ -64,7 +64,7 @@ export const placesOfJob: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * And what somebody writes, only where none of their roles is a standard one: many standard roles may write for coverage
+ * And what somebody writes or decides, only where none of their roles is a standard one: many standard roles may write for coverage
  * what is not their daily work, and the permissions are the person's, not each role's.
  */
 export const placesOfWriting: Readonly<Record<string, readonly string[]>> = {
@@ -75,6 +75,8 @@ export const placesOfWriting: Readonly<Record<string, readonly string[]>> = {
   [Permissions.caseWork]: ['/cases'],
   [Permissions.nameWrite]: ['/names'],
   [Permissions.warrantWrite]: ['/warrants'],
+  [Permissions.interfaceReview]: ['/incoming'],
+  [Permissions.nameMerge]: ['/names/duplicates'],
 };
 
 /** The addresses of the person's daily places, the first first. The menu shows those it has an entry for. */

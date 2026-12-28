@@ -700,6 +700,12 @@
     ],
     "warrant.write": [
       "/app/warrants"
+    ],
+    "interface.review": [
+      "/app/incoming"
+    ],
+    "name.merge": [
+      "/app/names/duplicates"
     ]
   }
 }
