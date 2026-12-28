@@ -339,6 +339,33 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>
+    /// Test arrangement only: a call for service (roadmap 1G.0) dispatch sent <paramref name="agencyId"/>, saved directly, of a type its
+    /// crosswalk does not answer: taken as about a child, so hidden from patrol.
+    /// </summary>
+    public async Task<(Guid Id, string Number)> AddCallAsync(Guid agencyId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var received = new DateTime(2026, 12, 20, 20, 5, 0, DateTimeKind.Utc);
+        var dispatch = Modules.Records.Domain.Entities.Interfaces.InterfaceConnection.Create(
+            JurisdictionId, agencyId, "loopback", "Dispatch " + Guid.NewGuid().ToString("N")[..6], Guid.NewGuid(), received);
+        var call = Modules.Records.Domain.Entities.Interfaces.CallForService.Receive(JurisdictionId, agencyId, dispatch.Id, 1,
+            new Modules.Records.Domain.Entities.Interfaces.CallForServiceDetails
+            {
+                CallNumber = "26-" + Guid.NewGuid().ToString("N")[..8], CallReceivedUtc = received, TypeReceived = "RUNAWAY", TypeReceivedKey = "RUNAWAY",
+            },
+            new Modules.Records.Domain.Entities.Interfaces.CallUpdateStamp(null, null, received, 0), received);
+        db.AddRange(dispatch, call);
+        await db.SaveChangesAsync();
+        return (call.Id, call.CallNumber);
+    }
+
+    /// <summary>
     /// Test check only: the audit rows written for a user (roadmap 1.4), oldest first, once the refusal drain has decided
     /// every refused attempt queued so far (#505), as the host's background service does within seconds.
     /// </summary>

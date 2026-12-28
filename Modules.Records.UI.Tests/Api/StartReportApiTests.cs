@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Interfaces.Messages;
@@ -437,6 +438,281 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         Assert.Equal("report.already-started", Problem.Code(problem));
         Assert.Equal(won.GetProperty("incidentId").GetGuid(), problem.GetProperty("incidentId").GetGuid());
         Assert.Equal(rows.Incidents + 1, (await RowsAsync(agency)).Incidents);
+    }
+
+    /// <summary>The officer's own permissions, <paramref name="without"/> taken away and <paramref name="grants"/> put in their place.</summary>
+    private static string[] OfficerBut(string without, params string[] grants) =>
+        [.. RolePermissions.For(RoleNames.Officer).Where(p => p != without), .. grants];
+
+    /// <summary>The refusal leaves nothing, whatever its status: under 500, with the part of the page it came from.</summary>
+    private async Task<JsonElement> RefusedAsync(HttpResponseMessage response, string part, Guid agency, Rows before)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True((int)response.StatusCode is >= 400 and < 500, $"{(int)response.StatusCode}: {text}");
+        var problem = JsonSerializer.Deserialize<JsonElement>(text, ApiClient.Json);
+        Assert.Equal(part, problem.GetProperty("part").GetString());
+        Assert.Equal(before, await RowsAsync(agency));
+        return problem;
+    }
+
+    /// <summary>
+    /// What a role holds for its own reports, or its unit's, covers a report that is not committed yet: the check of each command's
+    /// scope reads the report, its author and its unit through the shared context (E20). Read on another connection it would not be
+    /// there, and every person, detail and narrative would be refused as not found.
+    /// </summary>
+    [Theory]
+    [InlineData(PermissionScope.Own)]
+    [InlineData(PermissionScope.Unit)]
+    public async Task A_scope_narrower_than_the_agency_covers_the_report_being_saved(PermissionScope scope)
+    {
+        var agency = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency);
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.OrganizationScope, OrganizationScopes.Units);
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer, OfficerBut(Permissions.RecordsWrite, PermissionScopes.Grant(Permissions.RecordsWrite, scope)));
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var unit = (await ReadAsync(await admin.PostAsync("/api/v1/units", new { name = Unique("North"), kind = 0 }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ReadAsync(await admin.PostAsync($"/api/v1/personnel/{officer.UserId}/assignments",
+            new { unitId = unit, position = 0, kind = 0, startsOn = (await host.AgencyTodayAsync(agency)).AddDays(-30).ToString("yyyy-MM-dd") }), HttpStatusCode.Created);
+        using var client = await host.SignedInAsync(officer);
+        var witness = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Witness", "Witness");
+
+        var saved = await ReadAsync(await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(),
+            description = "Alarm",
+            people = new object[] { new { @ref = "p1", @new = NewPerson(Unique("Lindqvist"), "Bo"), roles = new[] { new { roleId = witness, statementTaken = true } } } },
+            narrative = new { title = "Narrative", content = "Checked the doors." },
+        }), HttpStatusCode.Created);
+
+        using var services = host.Services.CreateScope();
+        var id = saved.GetProperty("incidentId").GetGuid();
+        Assert.Equal(unit, await services.ServiceProvider.GetRequiredService<AppDbContext>().Incidents.IgnoreQueryFilters()
+            .Where(i => i.Id == id).Select(i => i.OwningUnitId).SingleAsync());
+    }
+
+    [Fact]
+    public async Task A_place_takes_a_reader_of_locations_one_that_exists_and_a_new_one()
+    {
+        var agency = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency);
+        Guid there;
+        using (var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency)))
+            there = await ApiRecords.CreateLocationAsync(admin);
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer, OfficerBut(Permissions.LocationRead));
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var rows = await RowsAsync(agency);
+
+        // One that exists is refused as one that does not: the answer says nothing of whether it is there.
+        var known = await RefusedAsync(await client.PostAsync(Route, new { startKey = Guid.NewGuid(), description = "At a place", place = new { locationId = there } }), "place", agency, rows);
+        var unknown = await RefusedAsync(await client.PostAsync(Route, new { startKey = Guid.NewGuid(), description = "At a place", place = new { locationId = Guid.NewGuid() } }), "place", agency, rows);
+        Assert.Equal(unknown.GetProperty("detail").GetString(), known.GetProperty("detail").GetString());
+        Assert.Equal(unknown.GetProperty("status").GetInt32(), known.GetProperty("status").GetInt32());
+
+        var made = await RefusedAsync(await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(), description = "At a new place", place = new { @new = new { streetAddress = $"9 {Unique("Juniper")} Way", city = "Plano" } },
+        }), "place", agency, rows);
+        Assert.Equal("forbidden", Problem.Code(made));
+    }
+
+    /// <summary>A name that is only a juvenile's is hidden from an officer who can see none of its records (roadmap 1.3, D15): it is not there for them here either.</summary>
+    [Fact]
+    public async Task A_name_the_user_cannot_see_is_refused_as_one_that_does_not_exist()
+    {
+        var agency = Guid.NewGuid();
+        var suspect = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Suspect", "Suspect");
+        using var author = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var last = Unique("Younger");
+        var juvenile = (await ReadAsync(await author.PostAsync("/api/v1/names", NewPerson(last, "Sam", DateTime.UtcNow.Date.AddYears(-14).ToString("yyyy-MM-dd"))),
+            HttpStatusCode.Created)).GetProperty("name").GetProperty("id").GetGuid();
+        var theirs = await ApiRecords.CreateIncidentAsync(author);
+        await ReadAsync(await author.PostAsync($"/api/v1/incidents/{theirs}/persons", new { nameId = juvenile, roleId = suspect }), HttpStatusCode.Created);
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var rows = await RowsAsync(agency);
+        object With(Guid name) => new { startKey = Guid.NewGuid(), description = "With somebody", people = new[] { new { nameId = name, roles = new[] { new { roleId = suspect } } } } };
+
+        var hidden = await RefusedAsync(await outsider.PostAsync(Route, With(juvenile)), "people[0]", agency, rows);
+        var absent = await RefusedAsync(await outsider.PostAsync(Route, With(Guid.NewGuid())), "people[0]", agency, rows);
+
+        Assert.Equal((absent.GetProperty("status").GetInt32(), Problem.Code(absent), absent.GetProperty("detail").GetString()),
+            (hidden.GetProperty("status").GetInt32(), Problem.Code(hidden), hidden.GetProperty("detail").GetString()));
+        Assert.DoesNotContain(last, hidden.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        // The author, who can see them, adds them.
+        await ReadAsync(await author.PostAsync(Route, With(juvenile)), HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task A_report_from_a_call_carries_it_and_takes_somebody_who_can_see_the_call_while_the_module_is_on()
+    {
+        var agency = Guid.NewGuid();
+        await host.EnsureAgencyAsync(agency);
+        var call = await host.AddCallAsync(agency);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var rows = await RowsAsync(agency);
+        object From(Guid id) => new { startKey = Guid.NewGuid(), description = "From a call", fromCallId = id };
+
+        // Hidden from patrol, and refused as a call that is not there.
+        var hidden = await RefusedAsync(await officer.PostAsync(Route, From(call.Id)), "report", agency, rows);
+        var absent = await RefusedAsync(await officer.PostAsync(Route, From(Guid.NewGuid())), "report", agency, rows);
+        Assert.Equal(absent.GetProperty("detail").GetString(), hidden.GetProperty("detail").GetString());
+        Assert.DoesNotContain(call.Number, hidden.GetRawText(), StringComparison.Ordinal);
+
+        var saved = await ReadAsync(await supervisor.PostAsync(Route, From(call.Id)), HttpStatusCode.Created);
+        var incident = saved.GetProperty("incident");
+        Assert.Equal(call.Number, incident.GetProperty("details").GetProperty("cfsNum").GetString());
+        using (var scope = host.Services.CreateScope())
+        {
+            var link = await scope.ServiceProvider.GetRequiredService<AppDbContext>().CallIncidentLinks.IgnoreQueryFilters().SingleAsync(l => l.CallId == call.Id);
+            Assert.Equal(saved.GetProperty("incidentId").GetGuid(), link.IncidentId);
+        }
+
+        // With the module of calls off nobody starts a report from one, and with incidents off nobody starts one at all.
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Interfaces}", new { enabled = false, expectedVersion = 0 })).StatusCode);
+        await RefusedAsync(await supervisor.PostAsync(Route, From(call.Id)), "report", agency, await RowsAsync(agency));
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Incidents}", new { enabled = false, expectedVersion = 0 })).StatusCode);
+        rows = await RowsAsync(agency);
+        var off = await Problem.ReadAsync(await supervisor.PostAsync(Route, new { startKey = Guid.NewGuid(), description = "No call" }), HttpStatusCode.Forbidden);
+        Assert.Equal("module-switched-off", Problem.Code(off));
+        Assert.Equal(rows, await RowsAsync(agency));
+    }
+
+    [Fact]
+    public async Task A_new_person_the_agency_links_by_itself_is_no_question_and_the_answer_names_them_by_the_pages_key()
+    {
+        var jurisdiction = Guid.NewGuid();
+        var agency = Guid.NewGuid();
+        await host.EnableNameAutoLinkingAsync(jurisdiction);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency, jurisdictionId: jurisdiction);
+        using var client = await host.SignedInAsync(officer);
+        var witness = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Witness", "Witness", jurisdictionId: jurisdiction);
+        var last = Unique("Linked");
+        var existing = (await ReadAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = last, firstName = "Ike", fbiNumber = "FBI88421" }), HttpStatusCode.Created)).GetProperty("name");
+        var rows = await RowsAsync(agency);
+
+        var saved = await ReadAsync(await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(),
+            description = "Somebody known",
+            people = new object[]
+            {
+                new { @ref = "new", @new = NewPerson(Unique("Maddox"), "Al"), roles = new[] { new { roleId = witness } } },
+                new { @ref = "known", @new = new { nameType = "Person", lastOrBusinessName = last, firstName = "Ike", fbiNumber = "FBI88421", heightInches = 70 }, roles = new[] { new { roleId = witness } } },
+            },
+        }), HttpStatusCode.Created);
+
+        var linked = Assert.Single(saved.GetProperty("linked").EnumerateArray());
+        Assert.Equal("known", linked.GetProperty("ref").GetString());
+        Assert.Equal(existing.GetProperty("recordNumber").GetInt64(), linked.GetProperty("nameRecordNumber").GetInt64());
+        // Names of fields, never what was typed in them.
+        Assert.Contains("Height", linked.GetProperty("detailsNotKept").EnumerateArray().Select(d => d.GetString()));
+        Assert.DoesNotContain("FBI88421", linked.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(rows.Names + 1, (await RowsAsync(agency)).Names);
+        var persons = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{saved.GetProperty("incidentId").GetGuid()}/persons"), HttpStatusCode.OK);
+        Assert.Contains(existing.GetProperty("id").GetGuid().ToString(), persons.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_new_place_that_may_be_on_file_is_a_question_whether_or_not_the_request_asked()
+    {
+        var agency = Guid.NewGuid();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var street = $"412 {Unique("Sorrel")} St";
+        var there = await ApiRecords.CreateLocationAsync(client, street);
+        var rows = await RowsAsync(agency);
+        var key = Guid.NewGuid();
+        object At(Guid[]? different = null) => new { startKey = key, description = "At a place on file", place = new { @new = new { streetAddress = street, city = "Plano", confirmedDifferentFrom = different } } };
+
+        var problem = await Problem.ReadAsync(await client.PostAsync(Route, At()), HttpStatusCode.Conflict);
+
+        Assert.Equal("report.possible-duplicates", Problem.Code(problem));
+        Assert.Equal(there, Assert.Single(problem.GetProperty("place").GetProperty("matches").EnumerateArray()).GetProperty("locationId").GetGuid());
+        Assert.Empty(problem.GetProperty("people").EnumerateArray());
+        Assert.DoesNotContain(street, problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal(rows, await RowsAsync(agency));
+
+        // "Not the same" makes the place; "Use this one" is the same request with its id, and makes none.
+        await ReadAsync(await client.PostAsync(Route, At([there])), HttpStatusCode.Created);
+        Assert.Equal(rows.Locations + 1, (await RowsAsync(agency)).Locations);
+        var used = await ReadAsync(await client.PostAsync(Route, new { startKey = Guid.NewGuid(), description = "At that place", place = new { locationId = there } }), HttpStatusCode.Created);
+        Assert.Equal(there, used.GetProperty("incident").GetProperty("locationId").GetGuid());
+        Assert.Equal(rows.Locations + 1, (await RowsAsync(agency)).Locations);
+    }
+
+    [Fact]
+    public async Task A_match_the_agency_blocks_is_answered_only_with_the_record_that_exists_and_the_refusal_is_on_the_trail()
+    {
+        var agency = Guid.NewGuid();
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(officer);
+        var witness = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Witness", "Witness");
+        var last = Unique("Blockwell");
+        var existing = (await ReadAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = last, firstName = "Ira", dateOfBirth = "1980-04-05", fbiNumber = "FBI55190" }), HttpStatusCode.Created)).GetProperty("name").GetProperty("id").GetGuid();
+        var rows = await RowsAsync(agency);
+        var key = Guid.NewGuid();
+        object With(object person) => new { startKey = key, description = "Blocked", people = new[] { person } };
+        var roles = new[] { new { roleId = witness } };
+
+        // Confirmed and with a reason, as a match that is only a question would be answered.
+        var problem = await Problem.ReadAsync(await client.PostAsync(Route, With(new
+        {
+            @ref = "p1", roles,
+            @new = new
+            {
+                nameType = "Person", lastOrBusinessName = last, firstName = "Ira", dateOfBirth = "1980-04-05", fbiNumber = "FBI55190",
+                reviewedMatchNameIds = new[] { existing }, notDuplicateReason = "Somebody else",
+            },
+        })), HttpStatusCode.Conflict);
+
+        var question = Assert.Single(problem.GetProperty("people").EnumerateArray());
+        Assert.True(question.GetProperty("blocked").GetBoolean());
+        Assert.Equal(existing, Assert.Single(question.GetProperty("matches").EnumerateArray()).GetProperty("candidate").GetProperty("nameId").GetGuid());
+        Assert.DoesNotContain("FBI55190", problem.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(rows, await RowsAsync(agency));
+
+        // One row of the attempt: refused, naming who was shown, and nothing of what was typed.
+        var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.RequestName == nameof(StartReportCommand));
+        Assert.NotEqual(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.Equal((AuditSubjects.Name, existing), (row.RecordType, row.AggregateId)); // one record lives on the row itself
+        foreach (var typed in new[] { "FBI55190", last, "Somebody else", "1980-04-05" })
+            Assert.DoesNotContain(typed, row.Message + row.Payload, StringComparison.OrdinalIgnoreCase);
+
+        // "Use this one".
+        await ReadAsync(await client.PostAsync(Route, With(new { nameId = existing, roles })), HttpStatusCode.Created);
+        Assert.Equal(rows.Names, (await RowsAsync(agency)).Names);
+    }
+
+    /// <summary>
+    /// A court order that took something out of the report emptied its digest and left its key (roadmap 1.20): whatever is sent with the
+    /// key now, the page's own request too, is answered that the report is saved. So no guess at what was taken out is told right from
+    /// wrong, and no second report is made with it.
+    /// </summary>
+    [Fact]
+    public async Task After_a_court_order_emptied_the_digest_every_request_with_the_key_is_answered_alike_and_makes_nothing()
+    {
+        var agency = Guid.NewGuid();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var witness = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Witness", "Witness");
+        var key = Guid.NewGuid();
+        object With(string last) => new { startKey = key, description = "Taken out later", people = new[] { new { @ref = "p1", @new = NewPerson(last, "Kit"), roles = new[] { new { roleId = witness } } } } };
+        var name = Unique("Ordered");
+        var id = (await ReadAsync(await client.PostAsync(Route, With(name)), HttpStatusCode.Created)).GetProperty("incidentId").GetGuid();
+        using (var scope = host.Services.CreateScope())
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().Incidents.IgnoreQueryFilters().Where(i => i.Id == id)
+                .ExecuteUpdateAsync(set => set.SetProperty(i => i.StartDigest, (string?)null)));
+        var rows = await RowsAsync(agency);
+
+        var right = await Problem.ReadAsync(await client.PostAsync(Route, With(name)), HttpStatusCode.Conflict);
+        var wrong = await Problem.ReadAsync(await client.PostAsync(Route, With(Unique("Guessed"))), HttpStatusCode.Conflict);
+
+        Assert.Equal("report.already-started", Problem.Code(right));
+        Assert.Equal(id, right.GetProperty("incidentId").GetGuid());
+        Assert.Equal(Problem.WithoutTrace(right.GetRawText()), Problem.WithoutTrace(wrong.GetRawText()));
+        Assert.Equal(rows, await RowsAsync(agency));
     }
 
     [Fact]
