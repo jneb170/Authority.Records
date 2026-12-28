@@ -66,8 +66,8 @@ describe('online only (R8)', () => {
   // The sixth is the demo's guided tour: the stop a visitor is at, by name, and never a record (features/tour).
   const storageFiles = [
     'features/tour/tourProgress.ts',
+    'layout/deviceChoice.ts',
     'layout/maintenanceNotice.ts',
-    'layout/menuFolds.ts',
     'layout/releaseNotes.ts',
     'main.tsx',
     'theme/preferences.ts',

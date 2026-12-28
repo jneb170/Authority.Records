@@ -28,7 +28,14 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock('../../auth/session', async (original) => ({
   ...(await original<typeof import('../../auth/session')>()),
-  useCurrentUser: () => ({ userId: 'me', permissions: mock.permissions, roles: [] }) as unknown as CurrentUser,
+  useCurrentUser: () =>
+    ({
+      userId: 'me',
+      displayName: 'Dana Ortiz',
+      permissions: mock.permissions,
+      roles: [],
+      roleNames: ['Patrol supervisor', 'Investigations supervisor'],
+    }) as unknown as CurrentUser,
 }));
 vi.mock('../../api/mySettings', async (original) => ({
   ...(await original<typeof import('../../api/mySettings')>()),
@@ -523,6 +530,13 @@ describe('sign-in', () => {
     mock.read.mockReturnValue(new Promise<MySettings>(() => {}));
     show();
     expect(links()).toEqual([passwordPage, '/account/mfa']);
+  });
+
+  it('says who is signed in, with every role, which the header cuts short', () => {
+    show();
+    expect(screen.getByText('Dana Ortiz').closest('p')).toHaveTextContent(
+      'Signed in as Dana Ortiz (Patrol supervisor, Investigations supervisor).',
+    );
   });
 
   it('keeps the links where the settings do not load', async () => {
