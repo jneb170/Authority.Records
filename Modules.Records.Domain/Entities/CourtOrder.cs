@@ -1071,6 +1071,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             throw new DomainException("court-order.matter", "List the arrest or conduct the order covers before declaring its scope complete.");
         EnsureCandidatesDecided(undecidedCandidates);
         EnsureIdentitiesSaid();
+        EnsureRetainedTermsSaid();
         SetStatus(CourtOrders.Scoped);
         ScopedAtUtc = nowUtc;
         ScopedByUserId = byUserId;
@@ -1103,6 +1104,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             throw new DomainException("court-order.second-person", "The scope must be confirmed by someone other than the person who declared it complete.");
         EnsureCandidatesDecided(undecidedCandidates);
         EnsureIdentitiesSaid();
+        EnsureRetainedTermsSaid();
         SetStatus(CourtOrders.Confirmed);
         ConfirmedAtUtc = nowUtc;
         ConfirmedByUserId = byUserId;

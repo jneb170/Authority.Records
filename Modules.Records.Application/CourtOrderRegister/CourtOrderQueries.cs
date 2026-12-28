@@ -487,7 +487,9 @@ public sealed class GetCourtOrderHandler(
             ? await CourtOrderIdentities.OpenAsync(db, access, order, cancellationToken)
             : CourtOrderIdentitiesOpen.None;
         // Only a custodian of records reads an order that sealed (D21), so the count is theirs alone.
+        // So is the count beside a record that an order to destroy keeps closed, while its line is in force (PR 7b-3).
         int? textsLeft = order is { Effect: CourtOrders.Seal, CarriedOutAtUtc: not null, IsLifted: false }
+                         || (!access.SealedRecordsHidden && order.ScopeLines.Any(l => l.KeepsClosed))
             ? await db.CourtOrderTextReviews.AsNoTracking().CountAsync(r => r.OrderId == order.Id && r.Decision == CourtOrderTexts.LeftAsItIs, cancellationToken)
             : null;
         return new CourtOrderDto(
@@ -523,7 +525,9 @@ public sealed class GetCourtOrderHandler(
                 .ToList(),
             undecided,
             order.ScopeVersion.ToString(),
-            order.Status == CourtOrders.Scoped && !order.IsOnHold && custody.MayConfirm(access) && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
+            order.Status == CourtOrders.Scoped && !order.IsOnHold && custody.MayConfirm(access)
+                // A record the order keeps closed is sealed when it is carried out: that scope is a custodian's to confirm (B3).
+                && !(order.HasClosedRetainedLine && access.SealedRecordsHidden) && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
                 && allReadable && !hidesDetail && undecided is null or 0 && linesNeedingInstruction == 0 && identities.IsNothing
                 && order.ScopeLines.All(l => !CourtOrders.NeedsIdentityBasis(l.Disposition) || l.IdentityBasis is not null),
             order.Lift is not { } lift ? null : new CourtOrderLiftDto(

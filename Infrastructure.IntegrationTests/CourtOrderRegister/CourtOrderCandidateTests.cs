@@ -816,7 +816,7 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         var logged = await LogAsync(subject: "Zebedee Nobodyknows", birth: new DateOnly(1950, 1, 1), matterDay: DateOnly.FromDateTime(DaysAgo(30)));
         await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, arrest)], CourtOrders.DifferentPerson));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Retain, null,
-            "Paragraph 3: the agency may retain the report.", true));
+            "Paragraph 3: the agency may retain the report.", false));
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         ActAs(Supervisor, AgencyA);
         Assert.True((await Send(new GetCourtOrderQuery(logged.Id)))!.CanBeConfirmedByCaller);
@@ -838,7 +838,7 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         Assert.Equal("court-order.instruction", declared.Code);
         var lineId = Assert.Single(order.ScopeLines).Id;
         await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Retain, null,
-            "Paragraph 3: the agency may retain the report.", true, "Adviser: the order covers the adult's arrest; retain."));
+            "Paragraph 3: the agency may retain the report.", false, "Adviser: the order covers the adult's arrest; retain."));
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         ActAs(Supervisor, AgencyA);
         order = (await Send(new GetCourtOrderQuery(logged.Id)))!;

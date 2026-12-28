@@ -15,10 +15,11 @@ public sealed class CourtOrderExecutor(
     ILogger<CourtOrderExecutor> logger)
     : ICourtOrderExecutor
 {
-    public async Task<ICourtOrderRemoval> BeginAsync(IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken)
+    public async Task<ICourtOrderRemoval> BeginAsync(
+        IApplicationDbContext db, CourtOrder order, bool onlyLook, CancellationToken cancellationToken, bool besideClosed = false)
     {
         var (context, transaction) = await BeginTransactionAsync(db, cancellationToken);
-        return new CourtOrderRemoval(context, transaction, CourtOrderSubject.Of(order, onlyLook), scopes, journal, afterCommit, tombstones, logger);
+        return new CourtOrderRemoval(context, transaction, CourtOrderSubject.Of(order, onlyLook, besideClosed), scopes, journal, afterCommit, tombstones, logger);
     }
 
     public async Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken)

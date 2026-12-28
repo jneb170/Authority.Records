@@ -24,8 +24,9 @@ public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Gui
     /// <summary>
     /// The records an order seals, read as a removal of the same records would be to find the texts beside them and the person they are about (B8).
     /// </summary>
+    /// <remarks>So are the records an order to destroy lets the agency keep closed (D16, PR 7b-3).</remarks>
     public static List<CourtOrderRemovedRecord> OfSealed(IEnumerable<CourtOrderScopeLine> lines) =>
-        lines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
+        lines.Where(l => l.Seals).Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
 }
 
 /// <summary>

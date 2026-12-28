@@ -48,22 +48,6 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
     }
 
     [Fact]
-    public async Task A_line_that_asks_for_something_not_built_refuses_the_whole_order_and_is_named_by_its_place()
-    {
-        var r = await WithoutTextArrestAsync();
-        var citation = await CitationAsync(r.NameId, "CT-26-KEEP");
-        var orderId = await LogAsync(Today.AddDays(-5));
-        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
-        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.CitationRecord, citation, CourtOrders.Retain,
-            Note: "Paragraph 6 of the order.", RetainClosed: true));
-        await ConfirmAsync(orderId);
-
-        var said = await LineRefusedAsync(orderId);
-        Assert.Contains("Line 2: What it asks for cannot be carried out yet.", said, StringComparison.Ordinal);
-        Assert.DoesNotContain("Line 1", said, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task Only_a_confirmed_final_order_off_hold_at_the_scope_shown_is_carried_out()
     {
         var r = await WithoutTextArrestAsync();
