@@ -998,7 +998,7 @@ export function StepForm({
               timeZone={ctx.zone}
               label="Done on"
               isRequired
-              description={`On the agency's clock (${ctx.zone}). Not in the future.`}
+              description="Not in the future."
             />
             {needsOccurrence(when, ctx.zone, ctx.modes) && (
               <CodeField

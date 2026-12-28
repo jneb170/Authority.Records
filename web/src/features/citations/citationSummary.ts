@@ -25,7 +25,7 @@ type Cited = Pick<Citation, 'atTimeOfName' | 'offenseDetails' | 'courtAppearance
 function headlineOf(citation: Cited, charges: CitationSources['charges']): { headline: string; sentence?: string } {
   const primary = citation.offenseDetails?.primaryViolationDescription?.trim();
   if (primary) return { headline: primary };
-  if (charges.status === 'loading') return { headline: 'Loading the violation…' };
+  if (charges.status === 'loading') return { headline: 'Citation report' };
   // Why there is no violation to name, which nothing else in the header says.
   if (charges.status === 'notAllowed')
     return {

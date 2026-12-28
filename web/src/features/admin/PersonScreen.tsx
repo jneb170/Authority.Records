@@ -532,7 +532,6 @@ function AssignDialog({
           label="Starts on"
           type="date"
           isRequired
-          description="A date in the agency's time zone."
           value={values.startsOn}
           onChange={set('startsOn')}
           error={fieldError('startsOn')}
@@ -623,8 +622,7 @@ function EndDialog({
     <FormDialog isOpen title={`End the assignment to ${assignment.unitName}`} onCancel={onCancel}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         <p className={styles.note}>
-          {assignmentDates(assignment)}. The assignment holds through its last day, in the agency's time zone: a day
-          before today ends it at once.
+          {assignmentDates(assignment)}. The assignment holds through its last day: a day before today ends it at once.
         </p>
         <TextField
           label="Last day"
