@@ -70,8 +70,8 @@ public static class EntryTypeApiEndpoints
             .Produces<EntryTypeChoicesDto>()
             .WithSummary("The types an officer starting a report chooses from")
             .WithDescription("Needs incident.write. The types that are on, in the agency's order, each with the charges an officer is offered today: active, of the agency's "
-                + "state and in effect. A charge that is off, out of effect or gone from the catalog is left out. A type with exactly one charge puts it on the report; two or more "
-                + "are a list the officer chooses from. outsidePattern on a charge means that choosing it fills in no offense. patterns says which NIBRS offense code each "
+                + "state and in effect. A charge that is off, out of effect or gone from the catalog is left out. putsChargeOn is true where the type names exactly one charge, "
+                + "the one listed, and puts it on the report; otherwise the officer chooses from the list, also where one of several is left on it. outsidePattern on a charge means that choosing it fills in no offense. patterns says which NIBRS offense code each "
                 + "pattern and each of its kinds files. With every type off, the list is empty and a new report starts blank.");
 
         api.MapGroup("/incidents").WithTags("Incidents")
@@ -86,7 +86,7 @@ public static class EntryTypeApiEndpoints
                 + "that should go: each goes only while it is on the report's list of filled-in answers and nobody has changed it since, and the rest stays and comes back in "
                 + "keptOffenseIds and keptChargeIds. addOffenseCodes are the NIBRS offense codes the new type puts on, each one of its pattern's, or its kind's where one is "
                 + "chosen ahead (422 incident.entry-type.offense otherwise); a code the report already has is not added a second time. addChargeIds is the one charge the new "
-                + "type puts on, only where the type names exactly one an officer is offered today (422 incident.entry-type.charge otherwise). What is added is listed as "
+                + "type puts on, only where the type names exactly one and an officer is offered it today (422 incident.entry-type.charge otherwise). What is added is listed as "
                 + "filled in from the type, never as the officer's own answer. version is the report's version after the change.");
 
         return types;

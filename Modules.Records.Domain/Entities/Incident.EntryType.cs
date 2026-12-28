@@ -66,7 +66,7 @@ public sealed partial class Incident
     /// <summary>
     /// When the answers filled in for the state report were checked (E14): by the submit for review, or by the open where the
     /// agency does not review incident reports. Null while a report has filled-in answers nobody has checked, and for one that
-    /// never had any. Written by 4.13 PR 9b.
+    /// never had any. Written by 4.13 PR 10a's submit, and by nothing before it.
     /// </summary>
     public DateTime? StateAnswersCheckedOnUtc { get; private set; }
 
@@ -155,7 +155,8 @@ public sealed partial class Incident
         Guid expectedVersion, IModificationContext context)
     {
         EnsureDraftForEntry(context, "Only a draft's type can be changed.");
-        // The dialog listed what goes from the report as it was read: a report changed since is read again first.
+        // The dialog listed what goes from the report as it was read: one whose version moved since is read again first. A saved state
+        // answer does not move the version and loses nothing here: the officer's answers are read below, as they are now.
         EnsureVersion(expectedVersion, "incident");
         EnsureTypeOfferedHere(type);
 

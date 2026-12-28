@@ -161,6 +161,9 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
                 ? (EntryTypeDefaults.IsDefaultKey(incoming.Key) ? null : [])
                 : Found(incoming.Charges, state, stored?.ChargeIds ?? [], left);
             var value = Summary(content.Name, content.Pattern, incoming.IsActive, incoming.SortOrder, chargeIds);
+            // A charge deleted from the catalog is named by no file, the agency's own included, and leaves the type with the import.
+            if (chargeIds is not null)
+                left = left with { Gone = (stored?.ChargeIds ?? []).Count(id => Catalog.All(c => c.Id != id)) };
             var reason = left.InWords();
 
             var same = stored is not null
@@ -192,7 +195,7 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
     /// The agency's charges a file's charges name, in the file's order: each by state offense code where the file gives one, else
     /// by statute and name, else by name alone. Only charges that follow the law of <paramref name="state"/>, so no other
     /// state's charge is put on a type. One the type has already is kept, offered today or not, as a save of the type keeps it: so
-    /// an agency's own file changes nothing. Any other must be one an officer is offered today, as for a save (E3): the state's
+    /// an agency's own file changes nothing, but for a charge deleted from its catalog, which no file can name. Any other must be one an officer is offered today, as for a save (E3): the state's
     /// list keeps rows it replaced, and one loaded ahead has rows not in effect yet. A name that fits several names none of them: a
     /// type with one charge puts it on reports by itself, so the import never guesses which.
     /// </summary>
@@ -238,7 +241,8 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
     }
 
     /// <summary>The charges of a type an import leaves off, by why.</summary>
-    private sealed record LeftOff(List<string> Missing, List<string> NotOffered, List<string> Unclear)
+    /// <param name="Gone">How many the type has that are deleted from the catalog, and have no name left to say.</param>
+    private sealed record LeftOff(List<string> Missing, List<string> NotOffered, List<string> Unclear, int Gone = 0)
     {
         public string? InWords()
         {
@@ -249,6 +253,8 @@ internal sealed record ConfigurationEntryTypes(IReadOnlyList<StoredEntryType> Ty
                 reasons.Add($"Switched off or not in effect today in this agency's charges, so left off the type: {string.Join("; ", NotOffered)}.");
             if (Unclear.Count > 0)
                 reasons.Add($"More than one of this agency's charges fits, so left off the type: {string.Join("; ", Unclear)}. Choose the charge on the type.");
+            if (Gone > 0)
+                reasons.Add($"No longer in this agency's charges, so taken off the type: {Gone} {(Gone == 1 ? "charge" : "charges")}.");
             return reasons.Count == 0 ? null : string.Join(' ', reasons);
         }
     }

@@ -2,6 +2,7 @@ using FluentValidation;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Charges.Commands.DeleteCharge;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromIncident;
 using Modules.Records.Application.Configurations;
@@ -536,6 +537,32 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_type_that_names_two_charges_puts_none_on_by_itself_while_only_one_of_them_is_offered()
+    {
+        var graffiti = await AddChargeAsync("Graffiti", "290");
+        var mischief = await AddChargeAsync("Criminal mischief", "290");
+        var two = await AddTypeAsync("Damage", EntryPatterns.Vandalism, graffiti, mischief);
+        var one = await AddTypeAsync("Tagging", EntryPatterns.Vandalism, graffiti);
+        await using (var db = CreateDb())
+        {
+            (await db.Charges.SingleAsync(c => c.Id == mischief)).Deactivate();
+            await db.SaveChangesAsync();
+        }
+
+        // One is left on the officer's list, to choose: only the type that names no other says it puts its charge on.
+        var offered = (await Send(new GetEntryTypesForEntryQuery())).Types;
+        Assert.Equal([(two.Id, false, graffiti), (one.Id, true, graffiti)],
+            offered.Where(t => t.Id == two.Id || t.Id == one.Id).Select(t => (t.Id, t.PutsChargeOn, Assert.Single(t.Charges).Id)));
+
+        var id = await DraftAsync();
+        var refused = await Assert.ThrowsAsync<DomainException>(async () =>
+            await Send(new ChangeIncidentEntryTypeCommand(id, two.Id, await VersionAsync(id), AddChargeIds: [graffiti])));
+        Assert.Equal(ChangeIncidentEntryTypeCommand.ChargeNotOfTypeCode, refused.Code);
+        Assert.Contains("names 2 charges", refused.Message);
+        Assert.Equal([graffiti], (await Send(new ChangeIncidentEntryTypeCommand(id, one.Id, await VersionAsync(id), AddChargeIds: [graffiti]))).AddedChargeIds);
+    }
+
+    [Fact]
     public async Task A_drafts_type_is_changed_under_its_lock_by_whoever_may_write_it_and_never_past_draft()
     {
         var tagging = await AddTypeAsync("Tagging", EntryPatterns.Vandalism);
@@ -739,6 +766,22 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         var again = RowOf(await PreviewAsync(file), type.Key);
         Assert.Equal(ImportRowKind.Unchanged, again.Kind);
         Assert.Contains("(29990042, switched off)", again.CurrentValue);
+    }
+
+    [Fact]
+    public async Task An_agencys_own_file_says_that_it_takes_a_deleted_charge_off_a_type()
+    {
+        var graffiti = await AddChargeAsync("Graffiti", "290", dps: "29990042");
+        var mischief = await AddChargeAsync("Criminal mischief", "290", dps: "29990043");
+        var type = await AddTypeAsync("Damage", EntryPatterns.Vandalism, graffiti, mischief);
+        await Send(new DeleteChargeCommand(mischief));
+
+        // No file can name a charge that is gone, so the type would have one charge where it had two: the row says why.
+        var row = RowOf(await PreviewAsync(await Send(new ExportAgencyConfigurationQuery())), type.Key);
+
+        Assert.Equal(ImportRowKind.Change, row.Kind);
+        Assert.Contains("a charge no longer in the catalog", row.CurrentValue);
+        Assert.Equal("No longer in this agency's charges, so taken off the type: 1 charge.", row.Reason);
     }
 
     [Fact]

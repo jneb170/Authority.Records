@@ -127,6 +127,14 @@ internal sealed class EntryTypeCharges
     public IReadOnlyList<EntryTypeChargeDto> OfferedOf(ReportEntryType type) =>
         [.. Of(type).Where(c => c.Status == EntryTypeChargeStatus.Offered && c.Id is not null).DistinctBy(c => c.Id)];
 
+    /// <summary>
+    /// The charge the type puts on a report by itself (E3), or null: the only one it names, while an officer is offered it. A type
+    /// that names two or more puts none on, also where one of them is offered today: a theft by value whose other levels are
+    /// switched off is still the officer's to choose.
+    /// </summary>
+    public EntryTypeChargeDto? PutOnBy(ReportEntryType type) =>
+        Of(type) is [{ Status: EntryTypeChargeStatus.Offered, Id: not null } only] ? only : null;
+
     private EntryTypeChargeDto Row(Charge charge, EntryPattern pattern) =>
         new(charge.Id, charge.DpsOffenseCode, charge.OffenseName, charge.StatuteCitation, charge.ChargeLevel, StatusOf(charge),
             IsOutside(charge, pattern));
