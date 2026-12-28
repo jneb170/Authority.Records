@@ -109,7 +109,7 @@ export function EntryTypesScreen() {
           <p className={`${styles.facts} ${styles.note}`}>
             {[
               ...factsOf(t, patternOf(t)),
-              `${t.followsStateCharges ? 'The usual charges for this state. ' : ''}${chargeRule(offered)}`,
+              `${t.followsStateCharges ? 'The usual charges for this state. ' : ''}${chargeRule(t.charges.length, offered)}`,
             ].join(' · ')}
           </p>
           {t.charges.length > 0 && (

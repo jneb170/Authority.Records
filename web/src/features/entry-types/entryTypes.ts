@@ -248,10 +248,20 @@ export function toRequest(
   };
 }
 
-/** What a type does with its charges on a report (E3), by how many an officer is offered today. */
-export function chargeRule(offered: number) {
-  if (offered === 0) return 'Puts no charge on the report.';
-  if (offered === 1) return 'Puts its charge on the report.';
+/**
+ * What a type does with its charges on a report (E3). It puts a charge on by itself only where it names exactly one, and an
+ * officer is offered that one today. A type that names two or more puts none on, also while only one of them is offered: the
+ * officer chooses it or not. The rule is the server's (`putsChargeOn` of the list an officer is given).
+ */
+export function chargeRule(named: number, offered: number) {
+  if (named === 0) return 'Puts no charge on the report.';
+  if (named === 1) {
+    return offered === 1
+      ? 'Puts its charge on the report.'
+      : 'Puts no charge on the report: its charge is not offered today.';
+  }
+  if (offered === 0) return `Puts no charge on the report: none of its ${named} charges is offered today.`;
+  if (offered === 1) return `The officer chooses its charge or none: 1 of its ${named} charges is offered today.`;
   return `The officer chooses one of its ${offered} charges.`;
 }
 

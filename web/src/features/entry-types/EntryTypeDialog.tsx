@@ -208,11 +208,15 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
   // A type that follows its state shows the usual charges as the list gave them; its own are the form's. One that will follow
   // its state again once saved has not been told its usual charges yet: the list gave its own.
   const returning = draft.followsState && type !== undefined && !type.followsStateCharges;
-  const offered = returning
+  // How many charges the type names, and how many of them an officer is offered today.
+  const counted = returning
     ? undefined
     : draft.followsState
-      ? (type?.charges ?? []).filter((c) => c.status === 'Offered' && c.id != null).length
-      : draft.charges.filter((c) => c.status === 'Offered').length;
+      ? {
+          named: (type?.charges ?? []).length,
+          offered: (type?.charges ?? []).filter((c) => c.status === 'Offered' && c.id != null).length,
+        }
+      : { named: draft.charges.length, offered: draft.charges.filter((c) => c.status === 'Offered').length };
 
   return (
     <>
@@ -331,7 +335,7 @@ export function EntryTypeDialog({ type, patterns, onCancel, onChangedMeanwhile, 
             <legend>Charges</legend>
             <p id={chargeRuleId} className={styles.note}>
               One charge is put on the report. Two or more are a list the officer chooses from.
-              {offered !== undefined && ` Now: ${chargeRule(offered)}`}
+              {counted !== undefined && ` Now: ${chargeRule(counted.named, counted.offered)}`}
             </p>
             {returning ? (
               <>

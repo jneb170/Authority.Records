@@ -9,7 +9,7 @@ import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
 import type { EntryPattern, EntryType, EntryTypeCharge, EntryTypeList } from './api';
-import { codeList, filesWords, kindLabel, spelt, toRequest, draftOf } from './entryTypes';
+import { chargeRule, codeList, filesWords, kindLabel, spelt, toRequest, draftOf } from './entryTypes';
 
 const mock = vi.hoisted(() => ({
   list: vi.fn<() => Promise<EntryTypeList>>(),
@@ -250,8 +250,10 @@ describe('the Entry types page', () => {
       'BURGLARY OF HABITATION (switched off)',
       'CRIMINAL TRESPASS (choosing it fills in no offense for the state report)',
     ]);
-    // Only the one an officer is offered today counts.
-    expect(row('Burglary')).toHaveTextContent('Puts its charge on the report.');
+    // It names two, so it puts none on by itself, also while an officer is offered only one of them.
+    expect(row('Burglary')).toHaveTextContent(
+      'The officer chooses its charge or none: 1 of its 2 charges is offered today.',
+    );
   });
 
   it('names a default’s offense code where the catalog has no such charge', async () => {
@@ -263,7 +265,7 @@ describe('the Entry types page', () => {
     expect(within(row('Theft')).getByRole('list', { name: 'Charges of Theft' })).toHaveTextContent(
       'Offense code 23999999 (not in the catalog)',
     );
-    expect(row('Theft')).toHaveTextContent('Puts no charge on the report.');
+    expect(row('Theft')).toHaveTextContent('Puts no charge on the report: its charge is not offered today.');
   });
 
   it('says that a type that is no crime still asks for a charge, only where the agency requires one', async () => {
@@ -754,6 +756,17 @@ describe('the words and the request', () => {
     expect(codeList(['23F', '23G'])).toBe('23F, 23G');
     expect(filesWords(burglaryPattern)).toBe('Fills in the offense 220 for the state report.');
     expect(filesWords(informationPattern)).toBe('Fills in no offense for the state report.');
+  });
+
+  it('puts a charge on the report only for a type that names exactly one, offered today', () => {
+    expect(chargeRule(0, 0)).toBe('Puts no charge on the report.');
+    expect(chargeRule(1, 1)).toBe('Puts its charge on the report.');
+    expect(chargeRule(1, 0)).toBe('Puts no charge on the report: its charge is not offered today.');
+    // Two named with one offered is still the officer's choice: the server puts none on.
+    expect(chargeRule(2, 1)).toBe('The officer chooses its charge or none: 1 of its 2 charges is offered today.');
+    expect(chargeRule(3, 0)).toBe('Puts no charge on the report: none of its 3 charges is offered today.');
+    expect(chargeRule(7, 7)).toBe('The officer chooses one of its 7 charges.');
+    expect(chargeRule(7, 5)).toBe('The officer chooses one of its 5 charges.');
   });
 
   it('sends a type that follows its state with no charges at all, and one of its own with an empty list', () => {
