@@ -382,7 +382,10 @@ public static class ReleaseLetters
     /// </summary>
     /// <param name="receivedVia">How the request arrived (<see cref="ReleaseRequests.ReceivedVia"/>).</param>
     public static string? Delivery(string kind, StateProfile state, string receivedVia) =>
-        kind != Clarification || !state.HasPublicInformationAct ? null
+        !state.HasPublicInformationAct ? null
+        : kind == CostStatement
+            ? "Hand it over or mail it, or send it by e-mail or fax where the requester agreed to receive it that way (section 552.2615(e))."
+        : kind != Clarification ? null
         : receivedVia == ReleaseRequests.Email
             ? "The request came by e-mail: send this letter by e-mail to the address it came from, or to another the requester gave, or by " +
               "certified mail to the mailing address the request gave. Sent another way, no answer does not withdraw the request (section 552.222(f) and (g))."

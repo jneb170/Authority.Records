@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus, Receipt, Search, X } from 'lucide-react';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -16,6 +16,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { CheckboxField, SelectField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatWallDate } from '../../time/wallClock';
+import { MonthPaymentsDialog } from './MonthPaymentsDialog';
 import { releaseListQuery, type ReleaseListParams, type ReleaseRequestListItem, type StatusChoice } from './api';
 import { FlagBadge, RequestStatusBadge } from './ReleaseBadges';
 import { dueChoices, nextDateLabel, statusChoices, type DueWindow } from './labels';
@@ -41,6 +42,7 @@ export function ReleaseQueueScreen({ params }: { params: ReleaseListParams }) {
   const navigate = useNavigate({ from: '/release' });
   const user = useCurrentUser();
   const { data: page, error, isFetching } = useQuery(releaseListQuery(params, user.userId));
+  const [monthly, setMonthly] = useState(false);
   const canLog = hasPermission(user, Permissions.releaseWrite);
   const bindings = useShortcuts({ new: canLog ? () => void navigate({ to: '/release/new' }) : undefined });
 
@@ -137,15 +139,23 @@ export function ReleaseQueueScreen({ params }: { params: ReleaseListParams }) {
         title="Records requests"
         meta={total !== undefined ? `${total.toLocaleString()} requests` : 'Public information requests'}
         actions={
-          canLog && (
-            <Link className={styles.primaryLink} to="/release/new">
-              <Plus aria-hidden="true" />
-              Log a request
-              {bindings?.new && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </Link>
-          )
+          <>
+            {hasPermission(user, Permissions.recordsExport) && (
+              <Button onPress={() => setMonthly(true)}>
+                <Receipt aria-hidden="true" />A month&apos;s payments
+              </Button>
+            )}
+            {canLog && (
+              <Link className={styles.primaryLink} to="/release/new">
+                <Plus aria-hidden="true" />
+                Log a request
+                {bindings?.new && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+              </Link>
+            )}
+          </>
         }
       />
+      {monthly && <MonthPaymentsDialog onClose={() => setMonthly(false)} />}
       <p className={styles.note}>
         Each request counts to the earliest date still to be met, on the agency&apos;s business-day calendar. The
         requester&apos;s details are on the request itself, never in this list.

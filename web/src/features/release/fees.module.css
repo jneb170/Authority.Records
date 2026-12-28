@@ -1,0 +1,226 @@
+/* What a request costs (Documents/specs/3.4-letters-and-fees.md, part "Fees"): the statements, the money and the form of
+   lines. Tokens only; the card, its facts and its badges come from release.module.css. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.head h2 {
+  margin: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.money {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: var(--space-3) 0 0;
+}
+
+.money dd {
+  margin: 0;
+  font-size: var(--font-size-400);
+  font-variant-numeric: tabular-nums;
+}
+
+.money dt {
+  font-size: var(--font-size-200);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.statements {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.statement {
+  padding: var(--space-3) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.statementHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.statementHead h3 {
+  margin: 0;
+  font-size: var(--font-size-300);
+}
+
+.total {
+  font-weight: var(--value-weight);
+  color: var(--color-value);
+  font-variant-numeric: tabular-nums;
+}
+
+.before {
+  font-weight: 400;
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+.state {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.table {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+  font-size: var(--font-size-200);
+}
+
+.table th {
+  padding: var(--space-1) var(--space-2);
+  font-weight: 400;
+  text-align: left;
+  color: var(--color-text-muted);
+}
+
+.table tfoot th {
+  border-top: var(--border-width) solid var(--color-border-strong);
+}
+
+.table td {
+  padding: var(--space-1) var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.table .number {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.table .amount {
+  font-weight: var(--value-weight);
+  color: var(--color-value);
+}
+
+.caption {
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  font-weight: 600;
+}
+
+/* Why the law changed a line, under the line it changed. */
+.rule {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(11rem, 4fr) minmax(6rem, 1fr) minmax(12rem, 5fr) auto;
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* The remove button stands beside the fields' boxes, not their labels. */
+.remove {
+  margin-top: calc(var(--font-size-200) * 1.5 + var(--space-1));
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.group legend {
+  padding: 0 0 var(--space-1);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.payments {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.payment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: var(--border-width) solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+@media (max-width: 48rem) {
+  .line {
+    grid-template-columns: minmax(0, 1fr) minmax(6rem, 8rem);
+    padding-bottom: var(--space-3);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .line > :nth-child(3) {
+    grid-column: 1;
+  }
+
+  /* On a phone a line of the table is its name with the amount beside it, the rest under them. */
+  .table .rate {
+    display: none;
+  }
+}
