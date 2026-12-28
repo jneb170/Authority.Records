@@ -30,9 +30,8 @@ export function RegionPicklistsScreen() {
         meta="Lists every agency of your region can share, such as jails, courts and prosecutors"
       />
       <p className={styles.note}>
-        Publishing a list copies its items into each agency&rsquo;s own list. What an agency changed stays its own,
-        unless you lock the list: then every agency uses exactly the region&rsquo;s. You see what changes in each agency
-        before anything is saved. The official NCIC and NIBRS code tables are not here: no region chooses their codes.
+        Publishing copies a list to each agency, which keeps its own changes. A lock puts those out of use, without deleting them, so every agency uses the region’s list. You see what
+        changes before anything is saved. NCIC and NIBRS code tables are not published here.
       </p>
       {!data ? (
         error ? (

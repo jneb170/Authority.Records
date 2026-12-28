@@ -233,7 +233,7 @@ function OrganizationDetailsDialog({
           value={closedOn}
           onChange={setClosedOn}
           error={errors.closedOn}
-          help="The day it closed or stopped operating. A closed organization stays in the index and can still be linked to reports."
+          help="A closed organization can still be linked to reports."
         />
         <div className={names.dialogActions}>
           <Button type="submit" variant="primary" isDisabled={sending}>
