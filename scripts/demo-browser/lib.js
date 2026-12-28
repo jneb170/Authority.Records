@@ -36,6 +36,9 @@ async function start({ width = 1440, height = 2200, hasTouch = false, login = 'd
   const browser = await chromium.launch({ proxy, executablePath });
   try {
     const ctx = await browser.newContext({ viewport: { width, height }, hasTouch, acceptDownloads: true });
+    // Says that this is one of the project's own checks, so the list of who has tried the demo sets it apart from people
+    // (DemoEntry.OwnCheckCookie). It changes nothing else.
+    await ctx.addCookies([{ name: 'ar-demo-check', value: '1', url: BASE }]);
 
     const page = await ctx.newPage();
     const events = [];

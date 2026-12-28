@@ -631,6 +631,48 @@ banner without the button.
 Tests: `Modules.Records.UI.Tests/Demo/DemoRoleTests.cs`, `DemoVisitorAccountsTests`, `DemoRateLimitBehaviorTests` (court orders),
 `web/src/layout/DemoBanner.test.tsx`, `web/e2e/demo-role.spec.ts`.
 
+## As built: the demo's visits
+
+Who has tried the public demo, for the installation's operator: whether anybody does, and how (roadmap 0.1; the owner's decisions are in
+[`rulings/0.1.md`](../rulings/0.1.md)). An agency's own installation records nothing: only the demo's entry (`Demo/DemoEntry.cs`) does.
+
+**What is kept.** One row for each visit (`RecordedDemoVisit`, table `DemoVisits`): when the visitor came in, the latest sign of them, the
+roles they took, the address they came from, and the city, region and country that address is roughly in. A change of role stays one visit.
+Never what a visitor opened, and nothing the browser is asked for. A row is deleted after a year (`RecordedDemoVisit.KeptFor`).
+
+**Where.** In the accounts database (`authority_auth`), because a reset of the demo sets the records database aside, the audit log with
+it, and because a visitor's account and sessions are removed after two weeks. Restoring that database from a snapshot takes the list back
+with it, and the copy a deploy makes of it (`authority_auth_predeploy`) keeps its entries, a year old or not, until the next deploy replaces it.
+
+**The address** is the connection's as the server sees it (`UiAuditOrigin.AddressOf`, the audit log's own). Behind Caddy that is the last
+entry of `X-Forwarded-For`, which Caddy writes itself, replacing what a visitor sent. An address that is not one of the public internet's
+(`PublicAddresses`) is kept, and has no place.
+
+**The place** is found on this server, never by asking another one about a visitor. `IpPlaceDatabase` fetches DB-IP's free "IP to City
+Lite" file (about 60 MB, 120 MB unpacked, no account) from `download.db-ip.com` when a visit from a public address first waits for it, into
+`Demo:Visits:PlacesPath` (the system's temporary folder unless set, so in a container it is fetched again after each deploy), and again when a new
+month begins. It sends the month and nothing else. `Demo:Visits:FindPlaces` = `false`
+switches it off. A place is a guess: a phone or a VPN can show another city.
+
+**A visitor does not wait for a place, and a failure stops nobody.** One row is written after the sign-in; if it cannot be, the log names the
+kind of error, without the address, and the visitor comes in all the same. At most 300 visits an hour are recorded
+(`DemoVisitLog.MostInAnHour`), and 30 of them from one address (`MostFromOneAddressInAnHour`), counted one visitor at a time, so a machine pressing the button neither fills the
+list nor keeps the people of that hour out of it; many machines together could. An IPv6 address counts as its /64. Only coming in adds an entry: a
+change of role adds none, so somebody whose visit was not recorded stays unrecorded. `DemoVisitUpkeep` does the rest every minute: how long each visit has lasted, copied from its session; the places of the new ones; and once a day the rows past their year. Until the file is there, places wait.
+
+**Who sees it.** `/app/demo-visits` ("Demo visits", System; `features/installation/DemoVisitsScreen.tsx`) from
+`GET /api/v1/installation/demo-visits`, with `super.audit-read`, which only Super holds: no role of an agency, so no visitor. The menu
+has it, and the page exists, only where the demo is offered. Where it no longer is, the visits stay until their year is up, unseen in the menu; the
+request still answers Super. No address of a visit is in the audit log's account changes (`AccountChangeReader`
+leaves the table out) or in the application's log. The demo agency's audit log has the address of each sign-in, as it had before (roadmap 1.4),
+for the holders of `audit.read` until the next reset; no role a visitor takes holds it.
+
+**The project's own checks** (after a deploy and a reset, and on demand) come in by the same button. `scripts/demo-browser/lib.js` sends
+the cookie `ar-demo-check`, and those visits are listed apart and left out of the count. Anybody can send it, which hides them among the checks and does nothing else.
+
+**Not recorded:** somebody who types the demo account's address and password on the sign-in form instead of using the button. Where the button
+leads to another account (`Demo:LoginEmail`), the role is still written as "Supervisor", the demo's name for the button's own.
+
 ## As built: the Help page
 
 `/app/help` (`web/src/features/help/`), a menu entry under Personal for anybody signed in (roadmap 1.6, control SA-5).

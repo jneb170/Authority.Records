@@ -81,6 +81,14 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Contains("href=\"/app/about\"", html);
     }
 
+    /// <summary>The button the public site shows: pressed twice, it is one visit in the list of who tried the demo (roadmap 0.1).</summary>
+    [Fact]
+    public async Task The_panel_s_demo_button_is_sent_once()
+    {
+        using var client = host.NewClient();
+        Demo.DemoVisitsTests.AssertDemoButtonIsSentOnce(await client.Http.GetStringAsync("/account/login"), "Explore the live demo");
+    }
+
     /// <summary>With nobody named, no empty line and no link out of the site.</summary>
     [Fact]
     public async Task The_page_names_nobody_and_links_to_no_repository_when_nothing_is_configured()
