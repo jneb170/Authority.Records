@@ -83,6 +83,17 @@ public sealed class ArrestAffidavitApiTests(ApiTestHost host) : IClassFixture<Ap
         Assert.Equal("arrest.affidavit.sworn",
             Problem.Code(await Problem.ReadAsync(await officer.PostAsync($"/api/v1/narratives/{statement}/lock"), HttpStatusCode.UnprocessableEntity)));
 
+        // A mistake in the marking is put right with the reason, and the paper stays the one that was signed.
+        var correction = new { swornAt = new { at = signedAt }, oathGiverName = "Mara Whitfield", oathGiverTitle = "Judge", reason = "The title was mistyped." };
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.PutAsync($"{affidavit}/sworn", correction with { reason = "" })).StatusCode);
+        var corrected = Only(await JsonAsync(await officer.PutAsync($"{affidavit}/sworn", correction))).GetProperty("sworn");
+        Assert.Equal(("Judge", "The title was mistyped.", "Magistrate", fileId),
+            (corrected.GetProperty("oathGiverTitle").GetString(), corrected.GetProperty("correctionReason").GetString(),
+                corrected.GetProperty("first").GetProperty("oathGiverTitle").GetString(), corrected.GetProperty("signedFileId").GetGuid()));
+        Assert.Equal("arrest.affidavit.correction.nothing",
+            Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"{affidavit}/sworn", correction), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(SHA256.HashData(signed), SHA256.HashData(await (await officer.GetAsync($"{path}/files/{fileId}")).Content.ReadAsByteArrayAsync()));
+
         // The custody record says so, and no narrative list shows it.
         Assert.Equal(1, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/custody"))).GetProperty("swornAffidavit").GetProperty("number").GetInt32());
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/narratives"))).EnumerateArray());
@@ -109,6 +120,7 @@ public sealed class ArrestAffidavitApiTests(ApiTestHost host) : IClassFixture<Ap
             await other.PutAsync($"{path}/{affidavit}", new { affiantIsWriter = true }),
             await other.PostAsync($"{path}/{affidavit}/print", new { }),
             await other.PostAsync($"{path}/{affidavit}/sworn", new { fileId = Guid.NewGuid(), swornAt = new { at = "2026-11-20T18:05:00" }, oathGiverName = "x" }),
+            await other.PutAsync($"{path}/{affidavit}/sworn", new { swornAt = new { at = "2026-11-20T18:05:00" }, oathGiverName = "x", reason = "x" }),
             await other.GetAsync($"{path}/files/{Guid.NewGuid()}"),
         })
             Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");

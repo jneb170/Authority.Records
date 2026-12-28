@@ -159,7 +159,11 @@ internal sealed class AffidavitDocumentBuilder(
             if (incident.LocationId is null)
                 missing.Add("The place of the offense: the incident has no location.");
             else
+            {
                 (offensePlace, offenseCounty) = await PlaceAsync(incident.LocationId, incidentId, protections, cancellationToken);
+                if (offensePlace is null)
+                    missing.Add("The place of the offense: the incident's location is no longer on file.");
+            }
         }
         var (arrestPlace, _) = await PlaceAsync(arrest.LocationId, primaryIncidentId, protections, cancellationToken);
         // Said only to one who may read every part, and as the arrest's print says it: that a pseudonym is why, only to one who may open the
@@ -343,7 +347,7 @@ internal sealed class AffidavitDocumentBuilder(
     /// as a filing packet does (<see cref="Release.Pseudonyms.ScreenPseudonyms.ForFilingAsync"/>), and not only for a printer whose
     /// screens hide it (<see cref="ReportPrinter.PlaceCellAsync"/>).
     /// </summary>
-    /// <returns>The place, and its county where nothing of the place was left out (art. 15.05: the place "as definitely as can be done").</returns>
+    /// <returns>None where the location was deleted, which closes a print to nobody. Else the place, and its county where nothing of the place was left out (art. 15.05: the place "as definitely as can be done").</returns>
     private async Task<(string? Text, string? County)> PlaceAsync(Guid? locationId, Guid? incidentId, Protections protections, CancellationToken cancellationToken)
     {
         if (locationId is not { } id)
@@ -351,7 +355,9 @@ internal sealed class AffidavitDocumentBuilder(
         Require(Permissions.LocationRead, "read locations");
         var place = await sender.Send(new Locations.Queries.GetLocationById.GetLocationByIdQuery(id) { AsRecorded = true }, cancellationToken);
         var stored = await db.Locations.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
-        if (place is null || stored is null)
+        if (stored is null)
+            return (null, null);
+        if (place is null)
             throw new UnauthorizedAccessException(NotOpenMessage);
         var recorded = PrintedPlace.Of(place);
         var cell = protections.Place(id, recorded);

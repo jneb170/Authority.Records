@@ -325,17 +325,20 @@ function useChoices({ arrestId, affidavit, onChanged }: Pick<AffidavitProps, 'ar
       while (next.current) {
         const body = next.current;
         next.current = undefined;
-        const now = await saveAffidavitChoices(arrestId, affidavit.id, {
-          ...body,
-          chargeLineIds: [...body.chargeLineIds],
-        });
-        if (!next.current) await onChanged(now);
+        try {
+          const now = await saveAffidavitChoices(arrestId, affidavit.id, {
+            ...body,
+            chargeLineIds: [...body.chargeLineIds],
+          });
+          if (!next.current) await onChanged(now);
+        } catch (e) {
+          // What is on file is shown again, with why the choice was refused. A choice made from here on is saved like any other.
+          next.current = undefined;
+          setWanted(undefined);
+          setProblem(e);
+          await onChanged(undefined);
+        }
       }
-    } catch (e) {
-      // What is on file is shown again, with why the choice was refused.
-      next.current = undefined;
-      setProblem(e);
-      await onChanged(undefined);
     } finally {
       sending.current = false;
       setWanted(undefined);

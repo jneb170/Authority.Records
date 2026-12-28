@@ -18,6 +18,9 @@ public static class ArrestAffidavitApiEndpoints
         "Needs records.write and arrest.write over the arrest, which is not closed, archived, void or deleted (422 arrest.narrative.closed and so on); "
         + "the arrest's review does not matter. ";
 
+    /// <summary>The refusal of a paper that is read outside the agency (3.3 B9); a sealed arrest is 404 to everybody but its custodian of records.</summary>
+    private const string Sealed = " Refused on an arrest that a court sealed (422 sealed-record.outward-paper, to its custodian of records).";
+
     public static void MapArrestAffidavitApi(this RouteGroupBuilder arrests)
     {
         var affidavits = arrests.MapGroup("/{id:guid}/affidavits");
@@ -29,14 +32,15 @@ public static class ArrestAffidavitApiEndpoints
                 + "words (form: Oath or Declaration), its kept prints and, once sworn, how, when and before whom. missing lists what a print would "
                 + "lack (a warning, not a refusal) and is null for a reader who may not print; printsAsDraft says a print would be marked DRAFT and "
                 + "kept nowhere; a print's isCurrent says the affidavit still reads as that print, so it can be marked as the one signed. "
-                + "notOffered says why none is written on this arrest (a juvenile's). An affidavit never shows among the arrest's narratives.");
+                + "notOffered says why none is written on this arrest (a juvenile's, or one a court sealed, said to its custodian of records alone) and "
+                + "cannotPrint why this one is neither printed nor marked. An affidavit never shows among the arrest's narratives.");
 
         affidavits.MapPost("/", StartAsync).Produces<ArrestAffidavitsDto>()
             .WithSummary("Start an affidavit on the arrest, or one that replaces a sworn one")
             .WithDescription(Refusals + "Every charge of the arrest is ticked to begin with. replacesAffidavitId names a sworn affidavit of this "
                 + "arrest: the new one starts from its statement and choices, and both are kept. Refused on a juvenile's arrest (422 "
                 + "arrest.affidavit.juvenile), for one that is not sworn (arrest.affidavit.replaces.not-sworn) and for one already being replaced "
-                + "(arrest.affidavit.replaces.already).");
+                + "(arrest.affidavit.replaces.already)." + Sealed);
 
         affidavits.MapPut("/{affidavitId:guid}", SaveChoicesAsync).Produces<ArrestAffidavitsDto>()
             .WithSummary("Save which charges it alleges, whether the writer is the affiant, and its closing words")
@@ -51,7 +55,8 @@ public static class ArrestAffidavitApiEndpoints
                 + "where the arrest has an incident or a place: it is printed whole or not at all (403). The filled parts are read again from the "
                 + "arrest. With no statement or no affiant it is marked DRAFT and no file is kept. The names the arrest's incidents protect are "
                 + "replaced as on every print; where the arrested person is such a victim it is refused (422 arrest.affidavit.protected-accused). "
-                + "A sworn affidavit is not printed again (422 arrest.affidavit.sworn.print): open its signed print. Optional body: recipient.");
+                + "A sworn affidavit is not printed again (422 arrest.affidavit.sworn.print): open its signed print. Optional body: recipient." + Sealed
+                + " Where only its primary incident is sealed it is 403.");
 
         affidavits.MapPost("/{affidavitId:guid}/sworn", MarkSwornAsync).Produces<ArrestAffidavitsDto>()
             .WithSummary("Record that a print came back signed: when, and before whom")
@@ -59,12 +64,12 @@ public static class ArrestAffidavitApiEndpoints
                 + "filled part has changed since that print (422 arrest.affidavit.changed). An oath takes who gave it (oathGiverName, with a title; "
                 + "not the affiant: 422 arrest.affidavit.oath-giver.affiant); a declaration takes the county and nobody else. swornAt is the "
                 + "clock in the arrest's zone (timeZoneId), not in the future (422 arrest.affidavit.sworn-at.future). From then on the statement "
-                + "is locked, the signed print's file is the affidavit, and the other prints' files are deleted.");
+                + "is locked, the signed print's file is the affidavit, and the other prints' files are deleted." + Sealed);
 
         affidavits.MapPut("/{affidavitId:guid}/sworn", CorrectMarkingAsync).Produces<ArrestAffidavitsDto>()
             .WithSummary("Correct a mistake in the marking of a sworn affidavit, with the reason")
             .WithDescription(Refusals + "The signed paper, its file and the statement do not change, and sworn is never taken back. reason is "
-                + "required (422 arrest.affidavit.correction.reason); a correction that changes nothing is 422 arrest.affidavit.correction.nothing.");
+                + "required (400 validation, on reason); a correction that changes nothing is 422 arrest.affidavit.correction.nothing.");
 
         affidavits.MapGet("/files/{fileId:guid}", GetFileAsync)
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)

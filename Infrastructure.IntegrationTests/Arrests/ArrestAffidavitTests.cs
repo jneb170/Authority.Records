@@ -7,6 +7,7 @@ using Modules.Records.Application.Arrests.Affidavits;
 using Modules.Records.Application.Arrests.Custody;
 using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
@@ -694,6 +695,38 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, signed.FileId.Value)));
     }
 
+    /// <summary>A location is deleted by itself, whatever names it: that closes no print, and stops none.</summary>
+    [Fact]
+    public async Task A_deleted_place_closes_no_print_and_the_next_says_that_none_is_recorded()
+    {
+        var arrestId = await ArrestWithOfficerAsync(linked: false);
+        var incidentId = await PrimaryIncidentAsync(arrestId);
+        await OccurredAsync(incidentId);
+        var sworn = await WrittenAsync(arrestId);
+        var signed = await PrintAsync(arrestId, sworn);
+        Assert.Contains("Place of offense: 100 Main St", TextOf(signed));
+        await SwearAsync(arrestId, sworn, signed.FileId!.Value);
+        var next = await Send(new StartArrestAffidavitCommand(arrestId, sworn));
+        Guid place;
+        await using (var db = CreateDb())
+        {
+            place = (await db.Incidents.SingleAsync(i => i.Id == incidentId)).LocationId!.Value;
+            // The arrest was made there too.
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LocationId, place));
+            await db.ArrestReadModels.Where(a => a.Id == arrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LocationId, place));
+        }
+        await Send(new SoftDeleteLocationCommand(place));
+
+        Assert.True(Assert.Single((await AffidavitAsync(arrestId, sworn)).Prints).CanOpen);
+        Assert.Equal(signed.Content, (await Send(new GetArrestAffidavitFileQuery(arrestId, signed.FileId.Value))).Content);
+        Assert.Contains("The place of the offense: the incident's location is no longer on file.", (await AffidavitAsync(arrestId, next)).Missing!);
+        var again = await PrintAsync(arrestId, next);
+        Assert.Contains("Place of offense: Not recorded", TextOf(again));
+        Assert.Contains("Place of arrest: Not recorded", TextOf(again));
+        await SwearAsync(arrestId, next, again.FileId!.Value);
+        Assert.Equal("Sworn", (await AffidavitAsync(arrestId, next)).State);
+    }
+
     // ---- Court orders (roadmap 1.20) ----
 
     /// <summary>
@@ -745,13 +778,14 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
         foreach (var refused in new Func<Task>[] { () => PrintAsync(arrestId, id), () => SwearAsync(arrestId, id, printed) })
             Assert.Equal(SealedMarking.OutwardMessage, (await Assert.ThrowsAsync<UnauthorizedAccessException>(refused)).Message);
         var read = await AffidavitAsync(arrestId, id);
-        Assert.Null(read.Missing);
-        Assert.Null(read.CannotPrint);
+        Assert.Equal((null, SealedMarking.OutwardMessage), (read.Missing, read.CannotPrint));
         Assert.Contains(Facts, TextOf(await Send(new GetArrestAffidavitFileQuery(arrestId, printed))), StringComparison.Ordinal);
 
         AsNoCustodian();
         Assert.Equal(AffidavitDocumentBuilder.NotOpenMessage, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PrintAsync(arrestId, id))).Message);
-        Assert.False(Assert.Single((await AffidavitAsync(arrestId, id)).Prints).CanOpen);
+        var untold = await AffidavitAsync(arrestId, id);
+        Assert.Equal((null, null), (untold.Missing, untold.CannotPrint));
+        Assert.False(Assert.Single(untold.Prints).CanOpen);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, printed)));
     }
 

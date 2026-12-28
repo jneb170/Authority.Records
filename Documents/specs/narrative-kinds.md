@@ -222,7 +222,7 @@ and its row stays (`CourtOrderRemoval.TakeAffidavitPrintsAsync`): the screen say
 
 It is a paper that is read outside the agency, so it follows the rule for those (3.3, amendment B9). On an arrest that a court sealed none is
 started, printed or marked, and its custodian of records is told so (`sealed-record.outward-paper`); to anybody else there is no such arrest. Where the
-arrest is not sealed but its primary incident is, nobody prints or marks one: the custodian is told why, everybody else reads what a closed part
+arrest is not sealed but its primary incident is, nobody prints or marks one: the custodian is told why (`CannotPrint` too), everybody else reads what a closed part
 always says, and the refusal has no code of its own, since its row in the audit log is the open arrest's. A print kept from before is opened by
 whoever may open the arrest and the incident it was printed for. No print says that an order of nondisclosure is on the arrest or a report of it, as the
 arrest's own internal print does (`NondisclosureMarking`).
@@ -249,6 +249,7 @@ the arrest, which is not closed, archived, void or deleted (`AffidavitAccess.Wri
 - `PrintArrestAffidavitCommand` (also `records.print`, `arrest.read`, `name.read`, `charge.read`, and `incident.read` and
   `location.read` where the arrest has an incident or a place: printed whole or refused). Where the primary incident is one the caller may
   not open it is refused without naming the incident, never printed as if the arrest had none. One that was deleted counts as none for everybody.
+  A place whose location was deleted prints as "Not recorded", and the list of what is missing says so of the offense's.
 - `MarkArrestAffidavitSwornCommand`, `CorrectArrestAffidavitMarkingCommand`: the marking and its correction.
 - `GetArrestAffidavitFileQuery` (`records.print` and what printing needs, the incident it was printed for included, audited as `Export`): the
   kept PDF, byte for byte. `CanOpen` of each print in the read says whether the screen offers it. An incident deleted since closes no print to

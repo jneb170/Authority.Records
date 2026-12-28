@@ -72,9 +72,13 @@ internal static class AffidavitAccess
     /// </summary>
     public static async Task EnsureNoSealedPartAsync(IApplicationDbContext db, AffidavitDocument document, CancellationToken cancellationToken)
     {
-        if (document.IncidentId is { } incidentId && (await SealedMarking.SealedAmongAsync(db, [incidentId], cancellationToken)).Count > 0)
+        if (await HasSealedPartAsync(db, document, cancellationToken))
             throw new UnauthorizedAccessException(SealedMarking.OutwardMessage);
     }
+
+    /// <summary>True only for the custodian of records: the document is built for nobody else to whom the incident is closed.</summary>
+    public static async Task<bool> HasSealedPartAsync(IApplicationDbContext db, AffidavitDocument document, CancellationToken cancellationToken) =>
+        document.IncidentId is { } incidentId && (await SealedMarking.SealedAmongAsync(db, [incidentId], cancellationToken)).Count > 0;
 
     /// <summary>The caller as the affiant, or null where they are the arrest's arresting officer, who is the affiant without being chosen.</summary>
     public static async Task<Guid?> WriterAsAffiantAsync(IApplicationDbContext db, Guid arrestId, Guid caller, CancellationToken cancellationToken) =>
@@ -177,8 +181,10 @@ public sealed class GetArrestAffidavitsHandler(
                 try
                 {
                     var built = await builder.BuildAsync(a, cancellationToken);
-                    await AffidavitAccess.EnsureNoSealedPartAsync(db, built, cancellationToken);
-                    document = built;
+                    if (await AffidavitAccess.HasSealedPartAsync(db, built, cancellationToken))
+                        cannotPrint = SealedMarking.OutwardMessage;
+                    else
+                        document = built;
                 }
                 catch (DomainException refused) when (refused.Code == AffidavitDocumentBuilder.ProtectedAccusedCode) { cannotPrint = refused.Message; }
                 catch (UnauthorizedAccessException) { }

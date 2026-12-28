@@ -37,6 +37,7 @@ let reads = 0;
 const calls: [string, ...unknown[]][] = [];
 let refusal: ApiProblem | undefined;
 let held: Promise<void> | undefined;
+let heldRead: Promise<void> | undefined;
 
 vi.mock('@tanstack/react-router', () => ({ useBlocker: () => ({ status: 'idle' }) }));
 vi.mock('../../api/download', () => ({
@@ -69,9 +70,10 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   arrestAffidavitsQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'affidavits'],
-    queryFn: () => {
+    queryFn: async () => {
       reads++;
-      return Promise.resolve(stored);
+      await heldRead;
+      return stored;
     },
   }),
   startAffidavit: (id: string, replaces?: string) => {
@@ -232,6 +234,7 @@ beforeEach(() => {
   reads = 0;
   refusal = undefined;
   held = undefined;
+  heldRead = undefined;
 });
 
 describe('an arrest without an affidavit', () => {
@@ -309,6 +312,26 @@ describe('one that is not sworn', () => {
     refusal = new ApiProblem(422, { status: 422, code: 'arrest.affidavit.charge', detail: 'Not on this arrest.' });
     await userEvent.click(theft);
     expect(await screen.findByText(/Not on this arrest/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Theft/ })).toBeChecked();
+  });
+
+  it('saves a choice made while what is on file is read again after a refusal', async () => {
+    show(read([draft({ statement: narrative() })]));
+    const theft = await screen.findByRole('checkbox', { name: /Theft/ });
+    let release = () => {};
+    heldRead = new Promise((done) => (release = done));
+    refusal = new ApiProblem(422, { status: 422, code: 'arrest.affidavit.charge', detail: 'Not on this arrest.' });
+    await userEvent.click(theft);
+    expect(await screen.findByText(/Not on this arrest/)).toBeInTheDocument();
+    await waitFor(() => expect(reads).toBe(2));
+    refusal = undefined;
+    await userEvent.click(screen.getByRole('checkbox', { name: /Evading arrest/ }));
+    release();
+    await waitFor(() => expect(called('choices')).toHaveLength(2));
+    // The one that was refused doesn't go with it.
+    expect(called('choices')[1]?.[2]).toEqual({ chargeLineIds: ['l1'], affiantIsWriter: false, form: null });
+    await waitFor(async () => expect(await button('Print to sign')).toBeEnabled());
+    expect(screen.getByRole('checkbox', { name: /Evading arrest/ })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: /Theft/ })).toBeChecked();
   });
 
