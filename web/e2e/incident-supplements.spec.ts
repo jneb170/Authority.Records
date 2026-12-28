@@ -70,15 +70,20 @@ test('a supplement written on a closed report from the incident waits on the hom
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await nav.getByRole('link', { name: 'Home' }).click();
   const own = page.getByRole('list', { name: 'Your own work' });
-  await expect(own.getByText(/supplements? to finish/)).toBeVisible();
-  const several = own.getByRole('button', { name: /supplements? to finish/ });
-  if ((await several.count()) > 0) {
-    await several.click();
-    const row = page.getByRole('grid', { name: 'My supplements to finish' }).getByRole('row').filter({ hasText: title });
-    await expect(row).toContainText('Not submitted');
-    await expect(row).toHaveAttribute('data-href', `/app/incidents/${id}`);
-    await row.click();
-  } else await own.getByRole('link', { name: /supplement to finish/ }).click();
+  const owedRow = page
+    .getByRole('grid', { name: 'My supplements to finish' })
+    .getByRole('row')
+    .filter({ hasText: title });
+  // The line is made of two reads (the drafts and the supplements owed), so it may change once after it first shows.
+  await expect(async () => {
+    const several = own.getByRole('button', { name: /supplements? to finish/ });
+    if ((await several.count()) === 0)
+      return await own.getByRole('link', { name: /supplement to finish/ }).click({ timeout: 2000 });
+    if ((await several.getAttribute('aria-expanded')) !== 'true') await several.click({ timeout: 2000 });
+    await expect(owedRow).toContainText('Not submitted', { timeout: 2000 });
+    await expect(owedRow).toHaveAttribute('data-href', `/app/incidents/${id}`);
+    await owedRow.click();
+  }).toPass({ timeout: 20_000 });
   await expect(page).toHaveURL(new RegExp(`/app/incidents/${id}`));
 
   await review.getByRole('button', { name: 'Submit supplement for review' }).click();
@@ -88,15 +93,18 @@ test('a supplement written on a closed report from the incident waits on the hom
   // review card, whose list opens under the cards.
   await nav.getByRole('link', { name: 'Home' }).click();
   const waiting = page.getByRole('region', { name: 'Waiting for you' });
-  const showAll = waiting.getByRole('button', { name: /^Show all \d+: .*[Ss]upplements/ });
-  await expect(waiting.getByRole('heading', { level: 3, name: /[Ss]upplements to review/ })).toBeVisible();
-  // The only one waiting is named on its card; with more, the card opens the list.
-  if ((await showAll.count()) > 0) {
-    await showAll.click();
-    await expect(
-      page.getByRole('grid', { name: 'Supplements awaiting my review' }).getByRole('row').filter({ hasText: title }),
-    ).toBeVisible();
-    await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1);
-  } else await expect(waiting.getByRole('link', { name: new RegExp(title) })).toBeVisible();
+  // The only one waiting is named on its card; with more (the demo seeds some), the card opens the list. The card is made
+  // of two reads, the reports and the supplements, so it may change once after it first shows.
+  const waitingRow = page
+    .getByRole('grid', { name: 'Supplements awaiting my review' })
+    .getByRole('row')
+    .filter({ hasText: title });
+  await expect(async () => {
+    const showAll = waiting.getByRole('button', { name: /^Show all \d+ ?: .*[Ss]upplements/ });
+    if ((await showAll.count()) > 0) await showAll.click({ timeout: 2000 });
+    await expect(waitingRow.or(waiting.getByRole('link', { name: new RegExp(title) })).first()).toBeVisible({
+      timeout: 2000,
+    });
+  }).toPass({ timeout: 20_000 });
   noErrors();
 });

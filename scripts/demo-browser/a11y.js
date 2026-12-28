@@ -149,7 +149,10 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")'], waitFor: '[role="menu"]', as: 'incident sections menu' },
     // Records' check after approval: what waits for Records and for the officer on Home, both of its lists, its box on a
     // report, and the dialog that sends one back.
-    { route: '/app/', recordsCheck: true, waitFor: 'h3:has-text("Sent back by Records")', as: 'home with a report sent back by records' },
+    // Home's cards open their lists under them (the reports waiting for this reviewer); what Records sent back is on the
+    // line of a reviewer's own work, a link to the report while it is the only one.
+    { route: '/app/', clicks: ['button:has-text("Show all")'], waitFor: '#home-opened-lists [role="grid"]', as: 'home with a list opened from its card' },
+    { route: '/app/', recordsCheck: true, waitFor: '[aria-labelledby="home-work-yours"] a:has-text("returned to you")', as: 'home with a report sent back by records' },
     { route: '/app/incidents/records-check', recordsCheck: true, waitFor: 'text=Officer answered: Fixed', as: 'reports to check' },
     { route: '/app/incidents/records-check?list=with-officer', recordsCheck: true, waitFor: 'text=by Rita Records', as: 'reports with the officer' },
     { route: '/app/incidents?q=26-004596', recordsCheck: true, clicks: [APP_FREE_ROW], waitFor: 'button:text-is("Records checked")', as: 'incident records check' },

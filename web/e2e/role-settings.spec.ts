@@ -20,7 +20,7 @@ async function give(page: Page, role: string, value: string) {
   // The roles with nothing of their own are one line of the list until they are asked for.
   const change = byRole(page).getByRole('button', { name: `Change for ${role}`, exact: true });
   if ((await change.count()) === 0)
-    await page.getByRole('button', { name: 'Show all roles: Starting screen' }).click();
+    await page.getByRole('button', { name: /^Show all roles ?: Starting screen$/ }).click();
   await expect(change).toBeVisible();
   await change.click();
   const dialog = page.getByRole('dialog', { name: `Starting screen for ${role}` });
