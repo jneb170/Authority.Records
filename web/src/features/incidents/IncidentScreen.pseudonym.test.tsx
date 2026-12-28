@@ -106,16 +106,17 @@ async function mount() {
 const descriptionField = () => screen.getByRole('textbox', { name: /^Description/ });
 
 describe('the incident description and victim pseudonyms (roadmap 1.27)', () => {
-  it('keeps a description shown with a victim’s details replaced read-only while editing, and says why', async () => {
+  it('keeps a description shown with a victim’s details replaced as text while editing, and says why', async () => {
     state.mode = 'editing';
     state.incident = incident({
       details: { incidentNum: '26-004101', description: '[A.B.] called.', cfsNum: '', localNum: '' },
       descriptionWithheld: true,
     });
     await mount();
-    const description = descriptionField();
-
-    expect(description).toHaveAttribute('readonly');
+    // It reads as it does before Modify: no field, and no button that would open one.
+    expect(screen.getByText('[A.B.] called.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /^Description/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change Description' })).not.toBeInTheDocument();
     expect(screen.getByText(/Only a user who may see the victim’s name can change it/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Replace the victim’s details/ })).not.toBeInTheDocument();
   });
@@ -124,10 +125,11 @@ describe('the incident description and victim pseudonyms (roadmap 1.27)', () => 
     state.mode = 'editing';
     state.incident = incident({ descriptionWithPseudonym: '[A.B.] called.' });
     await mount();
-    const description = descriptionField();
-
-    expect(description).not.toHaveAttribute('readonly');
+    // Said and offered without opening the part; the correction opens it, as something not saved.
+    expect(screen.queryByRole('textbox', { name: /^Description/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Replace the victim’s details with the pseudonym/ }));
+    const description = descriptionField();
+    expect(description).not.toHaveAttribute('readonly');
     expect(description).toHaveValue('[A.B.] called.');
     expect(screen.getByRole('button', { name: /Replace the victim’s details/ })).toBeDisabled();
   });

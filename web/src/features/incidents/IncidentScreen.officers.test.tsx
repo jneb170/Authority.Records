@@ -67,14 +67,22 @@ vi.mock('./api', async (original) => ({
   incidentReviewQuery: () => ({ queryKey: ['review'], queryFn: () => null, enabled: false }),
   incidentChargesQuery: () => ({ queryKey: ['charges'], queryFn: () => [], enabled: false }),
 }));
-// The section is stood in for: it shows what the screen passes it and stages a change through onChange.
-vi.mock('./OfficersSection', () => ({
-  OfficersSection: ({
+// The parts are stood in for: they show what the screen passes them and stage a change through onChange.
+vi.mock('./OfficersSection', async (original) => ({
+  ...(await original<typeof import('./OfficersSection')>()),
+  OfficersList: ({ officers }: { officers: { role: string; name: string }[] }) => (
+    <p data-testid="officers">{officers.map((o) => `${o.role}:${o.name}`).join(', ')}</p>
+  ),
+  OfficersEditor: ({
     officers,
     onChange,
+    typed,
+    onTyped,
   }: {
     officers: { role: string; userId?: string | null; name: string }[];
     onChange: (next: unknown[]) => void;
+    typed: { name: string };
+    onTyped: (typed: object) => void;
   }) => (
     <>
       <p data-testid="officers">{officers.map((o) => `${o.role}:${o.name}`).join(', ')}</p>
@@ -89,6 +97,14 @@ vi.mock('./OfficersSection', () => ({
       >
         Stage officers
       </button>
+      <button type="button" onClick={() => onChange([{ role: 'Reporting', userId: 'me', name: 'Oscar Officer' }])}>
+        Put them back
+      </button>
+      <input
+        aria-label="Name"
+        value={typed.name}
+        onChange={(e) => onTyped({ ...typed, name: e.currentTarget.value })}
+      />
     </>
   ),
 }));
@@ -126,7 +142,8 @@ async function mount() {
   return client;
 }
 
-const form = () => screen.getByRole<HTMLFormElement>('form', { name: 'Incident details' });
+/** The form the bar's Save submits, by its id. */
+const form = () => document.getElementById('incident') as HTMLFormElement;
 const sentBody = () => saveIncident.mock.calls.at(-1)?.[1] as { officers?: unknown } | undefined;
 
 describe('the officers of record on the incident screen', () => {
@@ -144,6 +161,7 @@ describe('the officers of record on the incident screen', () => {
     const client = await mount();
     const marks = ['restrictions', 'incidents', '11111111-1111-4111-8111-111111111111', 'marks'];
     client.setQueryData(marks, { categories: [], canRestrict: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Change Officers' }));
     await userEvent.click(screen.getByRole('button', { name: 'Stage officers' }));
     expect(screen.getByTestId('officers')).toHaveTextContent('Reporting:Olga Officer, Assisting:Tom Trooper');
     await act(async () => form().requestSubmit());
@@ -155,5 +173,30 @@ describe('the officers of record on the incident screen', () => {
     await waitFor(() => expect(screen.getByTestId('officers')).toHaveTextContent('Reporting:Oscar Officer'));
     // The date it happened, saved with it, can mark it Juvenile: the line at its top is read again.
     expect(client.getQueryState(marks)?.isInvalidated).toBe(true);
+  });
+
+  it('has nothing to save once the officers are put back as the report has them', async () => {
+    await mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Change Officers' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Stage officers' }));
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Put them back' }));
+    expect(screen.queryByText('Not saved')).not.toBeInTheDocument();
+    await act(async () => form().requestSubmit());
+    expect(sentBody()?.officers).toBeNull();
+  });
+
+  it('keeps an officer typed and not added in view, and holds the Save that would leave them out', async () => {
+    await mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Change Officers' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Tom Trooper');
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close Officers' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('banner')).toHaveTextContent(/^Add the officer of another agency you typed, or clear/);
+    await act(async () => form().requestSubmit());
+    expect(saveIncident).not.toHaveBeenCalled();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
+    expect(screen.getByTestId('banner')).toHaveTextContent('Save');
+    expect(screen.getByRole('button', { name: 'Close Officers' })).toBeInTheDocument();
   });
 });

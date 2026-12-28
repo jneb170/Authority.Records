@@ -1,9 +1,8 @@
 // One entry of a record's part as a short row that opens in place (roadmap 4.13, D4): a heading, a few facts, one button,
 // and below it a slot for what the entry's card holds. The part decides when a row may be closed: a row whose slot holds
-// a form, a question or a message is `held` open, so nothing typed is ever behind a closed row. While the record is
-// edited the same element is a card that is always open (`opens` false): the entry keeps its place in the tree, so what
-// is typed in its slot survives the change of layout.
-import { useEffect, useEffectEvent, useId, useState, type ReactNode, type Ref } from 'react';
+// a form, a question or a message is `held` open, so nothing typed is ever behind a closed row. The rows are the same
+// while the record is edited (D6).
+import { useEffect, useId, useState, type ReactNode, type Ref } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button } from './Button';
 import styles from './OpeningRow.module.css';
@@ -22,27 +21,20 @@ export interface OpeningRowProps {
   facts?: ReactNode;
   /** Lines that never fold: a warning, a withheld note, something that needs doing. */
   always?: ReactNode;
-  /** False draws a card that is always open and has no button. */
-  opens?: boolean | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The slot holds a form, a question or a message: the row stays open and offers no button to close it. */
   held?: boolean | undefined;
-  /** The card's own look, used while the row does not open. */
-  cardClassName?: string | undefined;
-  headClassName?: string | undefined;
-  titleClassName?: string | undefined;
   children: ReactNode;
 }
 
 /**
  * Whether a row is open. A row that the address links to (`#person-…`) opens, on arrival and when a link is followed
- * later, and a row that was opened stays so for the visit. So does one that something held open while it was a row
- * (`heldAsRow`): what opened its form or question is in the slot, and takes the focus back when that closes.
+ * later, and a row that was opened stays so for the visit. So does one that something held open (`held`): what opened its form or question is in the slot, and takes the focus back when that closes.
  */
-export function useOpenedRow(headingId: string, heldAsRow: boolean) {
+export function useOpenedRow(headingId: string, held: boolean) {
   const [opened, setOpened] = useState(() => isLinkedRow(headingId));
-  if (heldAsRow && !opened) setOpened(true);
+  if (held && !opened) setOpened(true);
   useEffect(() => {
     const onHashChange = () => isLinkedRow(headingId) && setOpened(true);
     window.addEventListener('hashchange', onHashChange);
@@ -61,52 +53,28 @@ export function OpeningRow({
   marks,
   facts,
   always,
-  opens = true,
   open,
   onOpenChange,
   held = false,
-  cardClassName,
-  headClassName,
-  titleClassName,
   children,
 }: OpeningRowProps) {
   const slotId = useId();
-  // Where the focus is in the card when the cards become rows (Save or Release by its shortcut, a lapsed lock), the row is
-  // open: closed, it would take the button that has the focus off the page.
-  const [focusInCard, setFocusInCard] = useState(false);
-  const shown = !opens || open || held || focusInCard;
-  const keepOpen = useEffectEvent(() => onOpenChange(true));
-  useEffect(() => {
-    if (opens && focusInCard) keepOpen();
-  }, [opens, focusInCard]);
+  const shown = open || held;
   const title = (
-    <h3
-      id={headingId}
-      ref={headingRef}
-      tabIndex={-1}
-      className={[titleClassName, opens ? styles.title : ''].filter(Boolean).join(' ')}
-    >
+    <h3 id={headingId} ref={headingRef} tabIndex={-1} className={styles.title}>
       {heading}
     </h3>
   );
   return (
-    // It only notes whether the focus is in it: the controls inside are what is worked.
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-    <li
-      className={opens ? [styles.row, shown ? styles.open : ''].filter(Boolean).join(' ') : cardClassName}
-      aria-labelledby={headingId}
-      onFocus={() => setFocusInCard(!opens)}
-      onBlur={() => setFocusInCard(false)}
-    >
-      <div className={opens ? styles.head : headClassName}>
-        {/* The heading, its tags and the short facts wrap among themselves; the button keeps the end of the first line. The
-            heading has one parent in both looks, so it keeps the focus when the look changes. */}
-        <div className={opens ? styles.words : styles.cardWords}>
+    <li className={[styles.row, shown ? styles.open : ''].filter(Boolean).join(' ')} aria-labelledby={headingId}>
+      <div className={styles.head}>
+        {/* The heading, its tags and the short facts wrap among themselves; the button keeps the end of the first line. */}
+        <div className={styles.words}>
           {title}
           {marks}
           {!shown && facts != null && <p className={styles.facts}>{facts}</p>}
         </div>
-        {opens && !held && (
+        {!held && (
           <OpenToggle about={about} open={shown} controls={shown ? slotId : undefined} onOpenChange={onOpenChange} />
         )}
       </div>

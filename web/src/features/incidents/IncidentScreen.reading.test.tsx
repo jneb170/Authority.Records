@@ -1,13 +1,14 @@
-// The reading layout of an incident (roadmap 4.13, D4): a report that is not being edited reads like a report, in
-// another order than its form, and nothing typed is lost when the layout changes. The parts that hold forms of their own
+// How an incident is laid out (roadmap 4.13, D4 and D6): it reads like a report, Modify leaves everything where it is and
+// each part of its one form opens in place, and nothing typed is lost on the way. The parts that hold forms of their own
 // are stood in for by inputs that keep their text only while they are not mounted anew, so the test is about the screen's
-// wiring: each part has one parent and one key in both layouts. What a row or a folded form does with its own text is in
-// the parts' own tests (PeopleSection, IncidentPropertySection, NarrativesSection, OpeningRow).
-import type { ReactNode } from 'react';
+// wiring. What a row or a folded form does with its own text is in the parts' own tests (PeopleSection,
+// IncidentPropertySection, NarrativesSection, OpeningRow), and what a part of the form does in FormPart.test.tsx.
+import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { useReportTyping } from '../../components/useReportTyping';
 import { incidentSections } from './incidentSections';
 
 type Mode = 'view' | 'acquiring' | 'editing' | 'lapsed' | 'lost';
@@ -34,6 +35,15 @@ const state = vi.hoisted(() => {
     },
   };
 });
+
+const saveIncident = vi.fn();
+
+/** A picker's search box: what is typed in it is its own until something is chosen. */
+function SearchBox({ label, onTyping }: { label: string; onTyping: (typing: boolean) => void }) {
+  const [text, setText] = useState('');
+  useReportTyping(text, onTyping);
+  return <input aria-label={label} value={text} onChange={(e) => setText(e.currentTarget.value)} />;
+}
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -66,9 +76,15 @@ vi.mock('../../api/lookups', async (original) => ({
   }),
 }));
 vi.mock('../../components/LocationPicker', () => ({
-  LocationPicker: () => null,
+  LocationPicker: ({ onTyping }: { onTyping: (typing: boolean) => void }) => (
+    <SearchBox label="Search for a place" onTyping={onTyping} />
+  ),
   locationLine: (l: { streetAddress: string }) => l.streetAddress,
   locationSub: (l: { city: string; postalCode: string }) => `${l.city} ${l.postalCode}`,
+}));
+vi.mock('./OffensesSection', () => ({
+  OffensesSection: ({ isEditing, onTyping }: { isEditing: boolean; onTyping: (typing: boolean) => void }) =>
+    isEditing && <SearchBox label="Search for a charge" onTyping={onTyping} />,
 }));
 vi.mock('../../locks/useRecordLock', async () => {
   const { useSyncExternalStore } = await import('react');
@@ -93,11 +109,32 @@ vi.mock('../../locks/useRecordLock', async () => {
   };
 });
 vi.mock('../../locks/LockBanner', () => ({
-  LockBanner: ({ onModify }: { onModify: () => void }) => (
-    <button type="button" onClick={onModify}>
-      Modify
-    </button>
-  ),
+  LockBanner: ({
+    lock,
+    onModify,
+    onRelease,
+    saveBlocked,
+  }: {
+    lock: { mode: string };
+    onModify: () => void;
+    onRelease: () => void;
+    saveBlocked?: string;
+  }) =>
+    lock.mode === 'editing' ? (
+      <div data-editing-bar="">
+        <button type="button" onClick={onRelease}>
+          Release
+        </button>
+        <button type="submit" form="incident">
+          Save
+        </button>
+        <p data-testid="save-blocked">{saveBlocked}</p>
+      </div>
+    ) : (
+      <button type="button" onClick={onModify}>
+        Modify
+      </button>
+    ),
 }));
 vi.mock('../../locks/AmendmentReasonDialog', () => ({ AmendmentReasonDialog: () => null }));
 vi.mock('./api', async (original) => ({
@@ -105,6 +142,7 @@ vi.mock('./api', async (original) => ({
   incidentQuery: () => ({ queryKey: ['incident-under-test'], queryFn: () => state.incident }),
   incidentReviewQuery: () => ({ queryKey: ['review'], queryFn: () => null, enabled: false }),
   incidentChargesQuery: () => ({ queryKey: ['charges'], queryFn: () => [], enabled: false }),
+  saveIncident: (...args: unknown[]) => saveIncident(...args),
   incidentReadinessQuery: () => ({ queryKey: ['readiness'], queryFn: () => state.readiness, enabled: false }),
 }));
 vi.mock('./nibrs/api', async (original) => ({
@@ -141,28 +179,13 @@ const Heading = ({ id, children }: { id: string; children: ReactNode }) => (
 );
 
 vi.mock('./PeopleSection', () => ({
-  PeopleSection: ({ rows }: { rows?: boolean }) => (
-    <>
-      <Draft label="A person half entered" />
-      <span data-testid="people-rows">{String(rows)}</span>
-    </>
-  ),
+  PeopleSection: () => <Draft label="A person half entered" />,
 }));
 vi.mock('../property/IncidentPropertySection', () => ({
-  IncidentPropertySection: ({ rows }: { rows?: boolean }) => (
-    <>
-      <Draft label="An item half entered" />
-      <span data-testid="property-rows">{String(rows)}</span>
-    </>
-  ),
+  IncidentPropertySection: () => <Draft label="An item half entered" />,
 }));
 vi.mock('../vehicles/IncidentVehiclesSection', () => ({
-  IncidentVehiclesSection: ({ rows }: { rows?: boolean }) => (
-    <>
-      <Draft label="A vehicle half entered" />
-      <span data-testid="vehicle-rows">{String(rows)}</span>
-    </>
-  ),
+  IncidentVehiclesSection: () => <Draft label="A vehicle half entered" />,
 }));
 vi.mock('../../components/NarrativesSection', () => ({
   NarrativesSection: ({ foldAddLabel }: { foldAddLabel?: string }) => (
@@ -191,11 +214,13 @@ vi.mock('./FamilyViolenceSection', () => ({
   FamilyViolenceSection: () => <Heading id="sec-family-violence">Family violence</Heading>,
 }));
 vi.mock('./nibrs/NibrsSection', () => ({
-  NibrsSection: ({ headingId, reading }: { headingId: string; reading: boolean }) => (
+  NibrsSection: ({ headingId, onDraft }: { headingId: string; onDraft: (draft: boolean) => void }) => (
     <>
       <Heading id={headingId}>NIBRS</Heading>
       <Draft label="A NIBRS entry half made" />
-      <span data-testid="nibrs-line">{String(reading)}</span>
+      <button type="button" onClick={() => onDraft(true)}>
+        Pick a drug type
+      </button>
     </>
   ),
 }));
@@ -211,7 +236,6 @@ for (const [path, name] of [
   ['./StateBanners', 'StateBanners'],
   ['./ReadinessPanel', 'ReadinessPanel'],
   ['./DuplicateWarning', 'DuplicateWarning'],
-  ['./OffensesSection', 'OffensesSection'],
   ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
   ['../calls/DispatchCard', 'DispatchCard'],
   ['../../components/RestrictionsPanel', 'RestrictionsPanel'],
@@ -282,7 +306,27 @@ beforeEach(() => {
   state.locationReads = 0;
   state.readiness = null;
   state.lockAnswer = undefined;
+  saveIncident.mockReset().mockResolvedValue(undefined);
 });
+
+// The screen watches the focus for about a second after a button goes (focusAfterDialog.ts): one test's watch must not
+// move the focus of the next.
+const frame = window.requestAnimationFrame;
+beforeEach(() => {
+  let over = false;
+  const frames = vi
+    .spyOn(window, 'requestAnimationFrame')
+    .mockImplementation((run) => frame((at) => (over ? undefined : run(at))));
+  return () => {
+    over = true;
+    frames.mockRestore();
+  };
+});
+
+const field = (name: RegExp) => screen.queryByRole('textbox', { name });
+const partButton = (name: string) => screen.queryByRole('button', { name });
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+const later = () => act(() => new Promise((done) => setTimeout(done, 100)));
 
 describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
   it('reads in the report’s order: what happened, who and what, then the record in the side column', async () => {
@@ -306,39 +350,143 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
       'sec-officers',
       'sec-evidence-holds',
     ]);
-    // The people, the property and the vehicles are short rows, the state report is one line (D5), and an empty
-    // supplement form waits behind its button.
-    for (const part of ['people-rows', 'property-rows', 'vehicle-rows', 'nibrs-line'])
-      expect(screen.getByTestId(part)).toHaveTextContent('true');
   });
 
-  it('is edited in the form’s order, with the evidence holds still in the side column', async () => {
+  it('is edited where it is read: Modify moves nothing, draws no field, and gives each part its one button', async () => {
+    await mount();
+    const reading = headingsOnPage();
+    expect(screen.queryByRole('button', { name: /^Change / })).not.toBeInTheDocument();
+    await setLock('editing');
+    expect(headingsOnPage()).toEqual(reading);
+    expect(screen.getAllByRole('button', { name: /^Change / }).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Change Description',
+      'Change Offenses',
+      'Change When and where',
+      'Change Report numbers',
+      'Change Officers',
+    ]);
+    expect(screen.getByText('Rear door forced overnight.')).toBeInTheDocument();
+    for (const name of [/^Description/, /^CFS number/, /^Local number/]) expect(field(name)).not.toBeInTheDocument();
+  });
+
+  it('opens one part to its fields in its place, and closes it again', async () => {
     await mount();
     await setLock('editing');
-    expect(headingsOnPage()).toEqual([
-      'sec-numbers',
-      'sec-when',
-      'sec-officers',
-      'sec-offenses',
-      'sec-desc',
-      'sec-narratives',
-      'sec-attachments',
-      'sec-property',
-      'sec-digital-evidence',
-      'sec-vehicles',
-      'sec-people',
-      'sec-family-violence',
-      'sec-arrests',
-      'sec-citations',
-      'sec-nibrs',
-      'facts-title',
-      'sec-evidence-holds',
-    ]);
-    for (const part of ['people-rows', 'property-rows', 'vehicle-rows', 'nibrs-line'])
-      expect(screen.getByTestId(part)).toHaveTextContent('false');
+    const order = headingsOnPage();
+    await press('Change Report numbers');
+    await waitFor(() => expect(field(/^CFS number/)).toHaveFocus());
+    expect(headingsOnPage()).toEqual(order);
+    expect(field(/^Description/)).not.toBeInTheDocument();
+    // Said once: the text gave way to the fields.
+    expect(screen.queryByText('CFS-26-018834')).not.toBeInTheDocument();
+    await press('Close Report numbers');
+    expect(field(/^CFS number/)).not.toBeInTheDocument();
+    expect(screen.getByText('CFS-26-018834')).toBeInTheDocument();
+    await waitFor(() => expect(partButton('Change Report numbers')).toHaveFocus());
   });
 
-  it('has every section’s heading on the page in both layouts, each once', async () => {
+  it('opens by itself what a new draft lacks, and what the agency requires and is missing', async () => {
+    state.incident = incident({
+      status: 'Draft',
+      locationId: null,
+      details: { incidentNum: '26-004101', description: '', cfsNum: '', localNum: '' },
+    });
+    state.readiness = { isComplete: false, missing: ['Description'], missingText: 'a description' };
+    await mount();
+    await screen.findByRole('button', { name: 'Add a description' });
+    await setLock('editing');
+    for (const name of ['Close Report numbers', 'Close When and where', 'Close Description', 'Change Officers'])
+      expect(partButton(name)).toBeInTheDocument();
+    // Closed by the officer, it stays closed.
+    await press('Close Report numbers');
+    await press('Change Officers');
+    expect(partButton('Change Report numbers')).toBeInTheDocument();
+  });
+
+  it('sends what was typed in a part though another was opened since, and says what is not saved', async () => {
+    const user = userEvent.setup();
+    await mount();
+    await setLock('editing');
+    await press('Change Report numbers');
+    await user.type(await screen.findByRole('textbox', { name: /^Local number/ }), 'L-77');
+    // Not saved: in view, and with no button that would hide it.
+    const numbers = within(screen.getByRole('region', { name: 'Report numbers' }));
+    expect(numbers.getByText('Not saved')).toBeInTheDocument();
+    expect(partButton('Close Report numbers')).not.toBeInTheDocument();
+    await press('Change Description');
+    await user.type(await screen.findByRole('textbox', { name: /^Description/ }), ' No one hurt.');
+    expect(field(/^Local number/)).toHaveValue('L-77');
+    await press('Save');
+    await waitFor(() => expect(saveIncident).toHaveBeenCalledTimes(1));
+    expect(saveIncident.mock.calls[0]?.[1]).toMatchObject({
+      localNum: 'L-77',
+      description: 'Rear door forced overnight. No one hurt.',
+      cfsNum: 'CFS-26-018834',
+      expectedVersion: 1,
+    });
+  });
+
+  it.each([
+    ['a place', 'When and where', 'Search for a place'],
+    ['a charge', 'Offenses', 'Search for a charge'],
+  ])('offers no Close that would drop a search typed for %s, and closes with the edit', async (_, title, box) => {
+    const user = userEvent.setup();
+    await mount();
+    await setLock('editing');
+    await press(`Change ${title}`);
+    const search = await screen.findByRole('textbox', { name: box });
+    await user.type(search, '900 Elm');
+    expect(partButton(`Close ${title}`)).not.toBeInTheDocument();
+    await user.clear(search);
+    expect(partButton(`Close ${title}`)).toBeInTheDocument();
+    await user.type(search, '900 Elm');
+    // A search is nothing to save: once the box is gone with the lock, the part reads as text.
+    await setLock('lapsed');
+    expect(within(screen.getByRole('region', { name: title })).queryByText('Not saved')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: box })).not.toBeInTheDocument();
+  });
+
+  it('saves with Enter in a field of any part', async () => {
+    const user = userEvent.setup();
+    await mount();
+    await setLock('editing');
+    await press('Change Report numbers');
+    await user.type(await screen.findByRole('textbox', { name: /^Local number/ }), 'L-78{Enter}');
+    await waitFor(() => expect(saveIncident).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens a closed part for the error the server finds in it', async () => {
+    const { ApiProblem } = await import('../../api/problems');
+    saveIncident.mockRejectedValue(
+      new ApiProblem(400, {
+        code: 'validation',
+        title: 'Validation failed',
+        errors: { 'Details.CfsNum': ['The CFS number is in use.'] },
+      }),
+    );
+    await mount();
+    await setLock('editing');
+    await press('Save');
+    expect(await screen.findByRole('textbox', { name: /^CFS number/ })).toBeInTheDocument();
+    expect(partButton('Close Report numbers')).not.toBeInTheDocument();
+    // The summary's link ends at the field.
+    await userEvent.click(screen.getByRole('link', { name: /^CFS number/ }));
+    await waitFor(() => expect(field(/^CFS number/)).toHaveFocus());
+    // Nothing was typed: with the edit over, neither the field nor a summary that links to it is left.
+    await setLock('view');
+    expect(field(/^CFS number/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^CFS number/ })).not.toBeInTheDocument();
+  });
+
+  it('asks before Release while anything typed would go: the form’s own values, and a NIBRS entry', async () => {
+    await mount();
+    await setLock('editing');
+    await press('Pick a drug type');
+    await press('Release');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/NIBRS entry/);
+  });
+
+  it('keeps every section’s heading, and the place a link names, on the page read or edited, each once', async () => {
     await mount();
     const reading = headingsOnPage();
     expect(new Set(reading).size).toBe(reading.length);
@@ -347,8 +495,8 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     expect(document.getElementById('incident-location')).toHaveTextContent('2300 E Wrenfield Blvd');
     await setLock('editing');
     const editing = headingsOnPage();
-    expect(new Set(editing).size).toBe(editing.length);
-    expect([...editing].sort()).toEqual([...reading].sort());
+    expect(editing).toEqual(reading);
+    expect(document.getElementById('incident-location')).toHaveTextContent('2300 E Wrenfield Blvd');
   });
 
   it('draws the report as text while it is read: no field of its form is on the page', async () => {
@@ -381,6 +529,8 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     typed();
     await setLock('editing');
     typed();
+    await press('Change Report numbers');
+    typed();
     expect(screen.getByRole('textbox', { name: /^CFS number/ })).toBeInTheDocument();
     // Save or Release: the report is read again.
     await setLock('view');
@@ -394,10 +544,11 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     typed();
   });
 
-  it('keeps the form and its typed values on screen after a lapsed or lost lock, also while Modify takes it again', async () => {
+  it('keeps typed values on screen after a lapsed or lost lock, also while Modify takes it again', async () => {
     const user = userEvent.setup();
     await mount();
     await setLock('editing');
+    await press('Change Report numbers');
     const cfs = screen.getByRole('textbox', { name: /^CFS number/ });
     await user.clear(cfs);
     await user.type(cfs, 'CFS-TYPED');
@@ -412,19 +563,19 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     kept();
     await setLock('lost');
     kept();
-    // The rest of the page keeps the editing layout with it, the state report in full too.
-    expect(screen.getByTestId('nibrs-line')).toHaveTextContent('false');
-    // The form is on the page once: the side column does not say the numbers beside it.
+    // Said to be not saved, with no button that would hide it; the parts nobody changed read as text again.
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Change|Close) / })).not.toBeInTheDocument();
+    expect(field(/^Description/)).not.toBeInTheDocument();
+    // The numbers are on the page once.
     expect(screen.queryByText('CFS-26-018834')).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading', { name: 'Report numbers' })).toHaveLength(1);
   });
 
-  it('puts the focus in the form’s first field after Modify, where the form was not on the page', async () => {
-    const user = userEvent.setup();
+  it('puts the focus on the bar’s first button after Modify, whose own button is gone', async () => {
     await mount();
-    await user.click(screen.getByRole('button', { name: 'Modify' }));
-    // The incident number is read-only: the first field that takes input is the next one.
-    await waitFor(() => expect(screen.getByRole('textbox', { name: /^CFS number/ })).toHaveFocus());
+    await press('Modify');
+    await waitFor(() => expect(partButton('Release')).toHaveFocus());
   });
 
   it('leaves the focus with somebody who goes on typing while Modify waits for the lock', async () => {
@@ -439,11 +590,10 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
       take();
       await state.lockAnswer;
     });
-    const cfs = await screen.findByRole('textbox', { name: /^CFS number/ });
-    await act(() => new Promise((done) => setTimeout(done, 100)));
+    await screen.findByRole('button', { name: 'Release' });
+    await later();
     await user.keyboard('said he saw');
     expect(supplement).toHaveValue('The caller said he saw');
-    expect(cfs).toHaveValue('CFS-26-018834');
   });
 
   it('leaves the focus with somebody who goes on typing while an Add waits for the lock', async () => {
@@ -472,20 +622,21 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     await mount({ startEditing: true });
     const heading = screen.getByRole('heading', { level: 1 });
     act(() => heading.focus());
-    await screen.findByRole('textbox', { name: /^CFS number/ });
-    await act(() => new Promise((done) => setTimeout(done, 100)));
+    await screen.findByRole('button', { name: 'Change Report numbers' });
+    await later();
     expect(heading).toHaveFocus();
   });
 
   it.each([
-    ['Save or Release', 'view', /^Description/, 'sec-desc'],
-    ['Save or Release', 'view', /^CFS number/, 'sec-numbers'],
-    ['a lapsed lock', 'lapsed', /^Description/, 'sec-desc'],
+    ['Save or Release', 'view', /^Description/, 'sec-desc', 'Description'],
+    ['Save or Release', 'view', /^CFS number/, 'sec-numbers', 'Report numbers'],
+    ['a lapsed lock', 'lapsed', /^Description/, 'sec-desc', 'Description'],
   ] as const)(
     'takes the focus, after %s (%s), from a field of the form to where the report says that part',
-    async (_, mode, name, headingId) => {
+    async (_, mode, name, headingId, part) => {
       await mount();
       await setLock('editing');
+      await press(`Change ${part}`);
       act(() => screen.getByRole('textbox', { name }).focus());
       await setLock(mode);
       await waitFor(() => expect(document.getElementById(headingId)).toHaveFocus());
@@ -502,23 +653,22 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
     expect(person).toHaveFocus();
   });
 
-  it('leaves the focus where it is when Modify takes the lock again over a form that stayed', async () => {
+  it('moves the focus to the bar when Modify takes the lock again, and not into the fields that stayed', async () => {
     const user = userEvent.setup();
     await mount();
     await setLock('editing');
-    const cfs = screen.getByRole('textbox', { name: /^CFS number/ });
-    await user.type(cfs, '-X');
+    await press('Change Report numbers');
+    await user.type(await screen.findByRole('textbox', { name: /^CFS number/ }), '-X');
     await setLock('lapsed');
-    const modify = screen.getByRole('button', { name: 'Modify' });
-    await user.click(modify);
-    // Longer than the second the focus is looked for.
-    await act(() => new Promise((done) => setTimeout(done, 100)));
-    expect(document.activeElement).toBe(modify);
+    await press('Modify');
+    await waitFor(() => expect(partButton('Release')).toHaveFocus());
+    expect(field(/^CFS number/)).toHaveValue('CFS-26-018834-X');
   });
 
   it('reads like a report again after a lapsed lock with nothing typed', async () => {
     await mount();
     await setLock('editing');
+    await press('Change Report numbers');
     await setLock('lapsed');
     expect(screen.queryByRole('textbox', { name: /^CFS number/ })).not.toBeInTheDocument();
     expect(screen.getByText('CFS-26-018834')).toBeInTheDocument();

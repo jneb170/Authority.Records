@@ -53,6 +53,21 @@ export function focusIfLost(target: () => HTMLElement | null | undefined, frames
   look(frames);
 }
 
+/**
+ * Moves the focus to `target` once the control that had it has gone from the page, or the dialog that control opened has
+ * closed. Where the person has put the focus on something else, it stays there, and is no longer watched: a menu they
+ * open and close a moment later loses the focus for a frame too.
+ */
+export function focusIfLostByNow(target: () => HTMLElement | null | undefined, frames = 60) {
+  const look = (left: number) =>
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body) focusWhenPresent(target);
+      else if (left > 1 && active.closest('[role="dialog"], [role="alertdialog"]')) look(left - 1);
+    });
+  afterDialog(() => look(frames));
+}
+
 /** Whether somebody is typing or choosing: the focus is in a field, an open list or a dialog, and must not be taken from it. */
 export const isTyping = () =>
   Boolean(
@@ -61,13 +76,19 @@ export const isTyping = () =>
     ),
   );
 
+/** The first field inside `element` that takes input; a list to choose from is its button, not the hidden select in it. */
+export function firstEditableIn(element: Element): HTMLElement | null {
+  const fields = element.querySelectorAll<HTMLElement>(
+    'input:not([type="hidden"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), select:not([disabled]), button[aria-haspopup="listbox"]:not([disabled])',
+  );
+  return [...fields].find((field) => !field.closest('[aria-hidden="true"]')) ?? null;
+}
+
 /** The first field of the form `formId` that takes input, to focus when editing starts from a dialog. */
 export function firstEditableField(formId: string): HTMLElement | null {
-  return (
-    document
-      .getElementById(formId)
-      ?.querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), select:not([disabled])',
-      ) ?? null
-  );
+  const form = document.getElementById(formId);
+  return form && firstEditableIn(form);
 }
+
+/** The first button of the bar that says the record is being edited: where the focus goes when Modify, which had it, is gone. */
+export const editingBarButton = () => document.querySelector<HTMLElement>('[data-editing-bar] button');

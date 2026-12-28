@@ -1,5 +1,5 @@
-// The frame of the incident's NIBRS part (roadmap 4.13, D5): while the report is read it is one line, the heading with
-// what the check says, that opens in place to the rest; while the report is edited it is open. NibrsSection.tsx decides
+// The frame of the incident's NIBRS part (roadmap 4.13, D5 and D6): it is one line, the heading with what the check says,
+// that opens in place to the rest, while the report is read and while it is edited. NibrsSection.tsx decides
 // what stays under the closed line (what is found, what the state sent back, a message) and draws every block once.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isTyping } from '../../../components/focusAfterDialog';
@@ -46,38 +46,31 @@ export function useHold(report: HoldReporter | undefined, key: string, holds: bo
 }
 
 export interface PartOpening {
-  /** Everything is drawn: the report is edited, or the part was opened. */
+  /** Everything is drawn: the part was opened. */
   shown: boolean;
-  /** The part has a button now: it is being read, and nothing in it holds it open. */
+  /** The part has a button now: nothing in it holds it open. */
   toggles: boolean;
   setOpened: (open: boolean) => void;
-  /** Notes that the focus is in the part while the report is edited; for the part's own element. */
-  noteFocus: (inside: boolean) => void;
 }
 
 /**
- * Whether the part is open. While the report is read it is closed until its button, or a link to one of its headings,
- * opens it, and then it stays open for the visit. What it holds (`held`: something typed, a question, a refusal) keeps it
- * open, and so does the focus in it when editing ends. `settled` once the part was read, or could not be: a link is then
+ * Whether the part is open. It is closed until its button, or a link to one of its headings, opens it, and then it stays
+ * open for the visit. What it holds (`held`: something typed, a question, a refusal) keeps it open. `settled` once the part was read, or could not be: a link is then
  * followed to its heading.
  */
 export function usePartOpening({
   headingId,
-  reading,
   held,
   settled,
 }: {
   headingId: string;
-  reading: boolean;
   held: boolean;
   settled: boolean;
 }): PartOpening {
   const [linked, setLinked] = useState(() => linkedHeading(headingId));
   const [opened, setOpened] = useState(linked !== undefined);
-  const [focusInside, setFocusInside] = useState(false);
-  if (reading && focusInside) setFocusInside(false);
-  if (reading && (held || focusInside) && !opened) setOpened(true);
-  const shown = !reading || opened;
+  if (held && !opened) setOpened(true);
+  const shown = opened;
 
   useEffect(() => {
     const onHashChange = () => {
@@ -109,7 +102,7 @@ export function usePartOpening({
     if (!movedOn(linked.from)) goToSection(document.getElementById(linked.id) ? linked.id : headingId);
   }, [settled, linked, headingId]);
 
-  return { shown, toggles: reading && !held, setOpened, noteFocus: (inside) => setFocusInside(inside && !reading) };
+  return { shown, toggles: !held, setOpened };
 }
 
 /** The heading's line, and below it whatever of the part is drawn now. The same elements in every state of the part. */
@@ -146,14 +139,7 @@ export function NibrsPart({
           <OpenToggle about="NIBRS" open={opening.shown} controls={bodyId} onOpenChange={opening.setOpened} />
         )}
       </div>
-      {/* It only notes whether the focus is in it: the controls inside are what is worked. */}
-      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-      <div
-        id={bodyId}
-        className={styles.stack}
-        onFocus={() => opening.noteFocus(true)}
-        onBlur={() => opening.noteFocus(false)}
-      >
+      <div id={bodyId} className={styles.stack}>
         {children}
       </div>
     </>

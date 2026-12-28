@@ -1,8 +1,7 @@
-// The incident screen's side column: what is about the report and not about what happened. While the report is read
-// (roadmap 4.13, D4) it also holds what the form's first cards hold while it is edited: the times with their zone and the
-// place, the report's numbers and its officers, each under the heading id the form's card has, so that a link to one
-// finds it in both layouts. The evidence holds stand here in both, at the same place among the column's children: a
-// reason half typed in one of their forms is kept when Modify changes the layout.
+// The incident screen's side column: what is about the report and not about what happened (roadmap 4.13, D4): when and
+// where, the record, its numbers and its officers, the case, the call and the evidence holds. The times and the place, the
+// numbers and the officers are parts of the report's form, changed here where they are read (D6); IncidentScreen.tsx gives
+// them, and what each says as text is below.
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -17,10 +16,11 @@ import { Dd, StandIn } from '../../components/Value';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { DispatchCard } from '../calls/DispatchCard';
 import { IncidentCaseCard } from '../cases/IncidentCaseCard';
+import type { RecentRecord } from '../recent/api';
+import { recentLabel } from '../recent/recentList';
+import { useRecordField } from '../recent/recordFields';
 import type { Incident } from './api';
 import { timeFields } from './incidentForm';
-import { OfficersSection } from './OfficersSection';
-import { fromRecord } from './officers';
 import { timeLabels } from './WhenFields';
 import styles from './incidents.module.css';
 
@@ -30,20 +30,13 @@ export interface IncidentSideColumnProps {
   user: CurrentUser;
   zone: string;
   clock: string;
-  /**
-   * The report is read, not edited: the column also says the times, the place, the numbers and the officers, which are the
-   * form's first cards otherwise.
-   */
-  reading: boolean;
-  /** The form's names for the three numbers. */
-  numberLabels: { incidentNum: string; cfsNum: string; localNum: string };
-  /** Opens the dialog that corrects the incident number; undefined where this user may not, or not now. */
-  onCorrectNumber: (() => void) | undefined;
-  /** The evidence holds' card: the last of the column in both layouts. */
+  /** The parts of the report's form that stand here, each read and changed in its place (IncidentScreen.tsx). */
+  when: ReactNode;
+  numbers: ReactNode;
+  officers: ReactNode;
+  /** The evidence holds' card: the last of the column. */
   holds: ReactNode;
 }
-
-const noChange = () => {};
 
 export function IncidentSideColumn({
   incident,
@@ -51,40 +44,14 @@ export function IncidentSideColumn({
   user,
   zone,
   clock,
-  reading,
-  numberLabels,
-  onCorrectNumber,
+  when,
+  numbers,
+  officers,
   holds,
 }: IncidentSideColumnProps) {
-  const numbers = [
-    [numberLabels.incidentNum, incident.details.incidentNum],
-    [numberLabels.cfsNum, incident.details.cfsNum],
-    [numberLabels.localNum, incident.details.localNum],
-  ] as const;
   return (
     <div className={styles.side}>
-      {/* What the header's When and Where do not say: each time with its zone, and the place's second line. */}
-      {reading && (
-        <section className={styles.card} aria-labelledby="sec-when">
-          <h2 id="sec-when" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-            When and where
-          </h2>
-          <dl className={styles.sideFacts}>
-            {timeFields.map((field) => {
-              const stored = incident[field];
-              // The time it happened is always said, also when it is not known yet; the other two only when recorded.
-              if (!stored && field !== 'occurredOn') return null;
-              return (
-                <div key={field}>
-                  <dt>{timeLabels[field]}</dt>
-                  <Dd>{stored ? formatInstant(utcInstant(stored), zone, clock) : 'Not recorded'}</Dd>
-                </div>
-              );
-            })}
-            <LocationText id={incident.locationId} asFact />
-          </dl>
-        </section>
-      )}
+      {when}
       <aside className={styles.card} aria-labelledby="facts-title">
         <h2 id="facts-title" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
           Record
@@ -108,35 +75,8 @@ export function IncidentSideColumn({
           <dt>Updated</dt>
           <Dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</Dd>
         </dl>
-        {reading && (
-          <section className={styles.sidePart} aria-labelledby="sec-numbers">
-            <h3 id="sec-numbers" tabIndex={-1} className={`${styles.sideTitle} ${styles.anchorTarget}`}>
-              Report numbers
-            </h3>
-            <dl className={styles.facts}>
-              {numbers.map(
-                ([label, value], index) =>
-                  // The incident number is always said; a number that was never given takes no line.
-                  (index === 0 || value) && (
-                    <div key={label} className={styles.factPair}>
-                      <dt>{label}</dt>
-                      <Dd className={styles.sideNumber}>{value || 'Not recorded'}</Dd>
-                    </div>
-                  ),
-              )}
-            </dl>
-            <NumberCorrection incident={incident} zone={zone} clock={clock} onCorrect={onCorrectNumber} />
-          </section>
-        )}
-        {reading && (
-          <OfficersSection
-            compact
-            officers={fromRecord(incident.officers)}
-            editing={false}
-            me={{ userId: user.userId ?? '', name: user.displayName ?? 'You' }}
-            onChange={noChange}
-          />
-        )}
+        {numbers}
+        {officers}
         <IncidentCaseCard incident={incident} />
         <DispatchCard incidentId={incident.id} settings={settings} />
         {/* The related records (classic retirement B3); GetRecordRelationshipsQuery needs records.read, which a customised
@@ -154,6 +94,85 @@ export function IncidentSideColumn({
       </aside>
       {holds}
     </div>
+  );
+}
+
+/** Each time with its zone, and the place's second line: what the header's When and Where do not say. */
+export function WhenText({
+  incident,
+  zone,
+  clock,
+  takePlace,
+}: {
+  incident: Incident;
+  zone: string;
+  clock: string;
+  /** While the report is edited: a place from the Recent panel goes here too, and opens the part (roadmap 5.1). */
+  takePlace?: ((record: RecentRecord) => void) | undefined;
+}) {
+  const recent = useRecordField({
+    kind: 'place',
+    label: 'Location',
+    hint: 'Drop here to make this the location.',
+    enabled: takePlace !== undefined,
+    value: incident.locationId,
+    passesOn: true,
+    take: (record) => {
+      if (record.recordId === incident.locationId) return { text: `Location is already ${recentLabel(record)}.` };
+      takePlace?.(record);
+      return undefined;
+    },
+  });
+  const facts = (
+    <dl className={styles.sideFacts}>
+      {timeFields.map((field) => {
+        const stored = incident[field];
+        // The time it happened is always said, also when it is not known yet; the other two only when recorded.
+        if (!stored && field !== 'occurredOn') return null;
+        return (
+          <div key={field}>
+            <dt>{timeLabels[field]}</dt>
+            <Dd>{stored ? formatInstant(utcInstant(stored), zone, clock) : 'Not recorded'}</Dd>
+          </div>
+        );
+      })}
+      <LocationText id={incident.locationId} asFact />
+    </dl>
+  );
+  return (
+    <div {...recent.fieldProps}>
+      {facts}
+      {recent.note}
+    </div>
+  );
+}
+
+export function NumbersText({
+  incident,
+  labels,
+}: {
+  incident: Incident;
+  /** The form's names for the three numbers. */
+  labels: { incidentNum: string; cfsNum: string; localNum: string };
+}) {
+  const numbers = [
+    [labels.incidentNum, incident.details.incidentNum],
+    [labels.cfsNum, incident.details.cfsNum],
+    [labels.localNum, incident.details.localNum],
+  ] as const;
+  return (
+    <dl className={styles.facts}>
+      {numbers.map(
+        ([label, value], index) =>
+          // The incident number is always said; a number that was never given takes no line.
+          (index === 0 || value) && (
+            <div key={label} className={styles.factPair}>
+              <dt>{label}</dt>
+              <Dd className={styles.sideNumber}>{value || 'Not recorded'}</Dd>
+            </div>
+          ),
+      )}
+    </dl>
   );
 }
 

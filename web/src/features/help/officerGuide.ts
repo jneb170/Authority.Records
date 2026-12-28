@@ -48,6 +48,7 @@ export const officerGuide: Guide = {
       words: 'edit lock locked unlock take over read-only cannot type',
       steps: [
         'Open the record and choose **Modify**. The record is now locked to you.',
+        'On an incident report, choose **Change** beside the part to correct. The rest stays as you read it.',
         'Make your changes and choose **Save**. That saves them and lets the record go.',
         'To leave without saving, choose **Release**. If you changed anything, it asks before it discards your changes.',
       ],
@@ -138,7 +139,7 @@ export const officerGuide: Guide = {
       words: 'template story text what happened',
       steps: [
         'Open the report. If you have saved it, choose **Modify**.',
-        'If there is no **Narratives** part, choose **Add a narrative** under **Not on this report**.',
+        'Choose **Add a narrative**, unless its form is open already. If there is no **Narratives** part, the button is under **Not on this report**.',
         'To start from headings, pick **Start from a template** and choose **Insert template**.',
         'Enter a **Title** and write the **Narrative**. Where the form offers kinds, such as a statement or a follow-up, choose one.',
         'Choose **Add narrative**. It is saved by itself, so do this before you leave the screen.',

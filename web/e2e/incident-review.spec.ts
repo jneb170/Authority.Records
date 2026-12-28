@@ -181,8 +181,8 @@ test('Modify on an approved report asks why, opens an amendment and edits, and t
   await dialog.getByRole('button', { name: 'Change the report' }).click();
 
   await expect(page.getByText('You are editing')).toBeVisible();
-  // The Modify button that opened the dialog is gone: focus goes to the form's first field.
-  await expect(page.locator('#incident :focus')).toHaveCount(1);
+  // The Modify button that opened the dialog is gone: the focus goes to the first button of the bar that took its place.
+  await expect(page.getByRole('button', { name: /^Release/ })).toBeFocused();
   // An approved report's own narratives are fixed, even in an amendment.
   await expect(page.getByText(/its narratives are fixed/)).toBeVisible();
   await review.getByText(/^Amendments after approval/).click();

@@ -82,7 +82,7 @@ it.each([
   expect(placeOf(key, 'empty', rules({ readiness: undefined }))).toBe('open');
 });
 
-it('leaves the description in the form while it is edited, and folds the empty lists', () => {
-  expect(placeOf('description', 'empty', rules({ editing: true }))).toBe('open');
+it('folds the empty description while the report is edited, as it folds the empty lists', () => {
+  expect(placeOf('description', 'empty', rules({ editing: true }))).toBe('folded');
   expect(placeOf('narratives', 'empty', rules({ editing: true }))).toBe('folded');
 });

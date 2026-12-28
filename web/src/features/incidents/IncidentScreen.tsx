@@ -3,11 +3,13 @@
 // Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests,
 // citations, the supplements' reviews and the whole NIBRS section (its segments, arrestees, the Texas segments and the
 // report's status) are here; the classic page is gone (classic retirement B4), and its address opens this screen.
-import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
+import { FormPart } from '../../components/FormPart';
+import { useFormParts } from '../../components/useFormParts';
 import { usePartFolding } from '../../components/usePartFolding';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
@@ -17,7 +19,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { ErrorSummary, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { PrintReportButton } from '../../components/DownloadButtons';
 import { PseudonymCorrection, textWithheldHint } from '../../components/PseudonymNote';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
@@ -28,8 +30,8 @@ import { RestrictionsPanel } from '../../components/RestrictionsPanel';
 import { SectionNav } from '../../components/SectionNav';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
-import { OfficersSection } from './OfficersSection';
-import { fromRecord, toOfficersRequest, type StagedOfficer } from './officers';
+import { describeTypedOfficer, isTypedOfficer, noOtherOfficer, OfficersEditor, OfficersList } from './OfficersSection';
+import { fromRecord, sameOfficers, toOfficersRequest, type StagedOfficer } from './officers';
 import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
 import { withErrors } from '../../layout/screenSections';
 import { LockBanner } from '../../locks/LockBanner';
@@ -58,9 +60,9 @@ import { familyViolenceFormId, familyViolenceHeadingId } from './familyViolence'
 import { FamilyViolenceSection } from './FamilyViolenceSection';
 import {
   afterDialog,
-  firstEditableField,
+  editingBarButton,
   focusAfterDialog,
-  focusIfLost,
+  focusIfLostByNow,
   focusWhenPresent,
   isTyping,
 } from '../../components/focusAfterDialog';
@@ -87,10 +89,11 @@ import { PeopleSection } from './PeopleSection';
 import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
 import { incidentSections } from './incidentSections';
+import { incidentFormParts, type IncidentFormPart } from './incidentFormParts';
 import { foldingParts, incidentPartStates, placeOf, type PartKey, type PartPlace } from './incidentParts';
 import { incidentSummary } from './incidentSummary';
 import { useIncidentSources } from './useIncidentSources';
-import { IncidentSideColumn, LocationText, NumberCorrection } from './IncidentSideColumn';
+import { IncidentSideColumn, LocationText, NumberCorrection, NumbersText, WhenText } from './IncidentSideColumn';
 import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
 import { isSettledReview } from './review/isSettledReview';
 import { ReviewSlot } from './review/ReviewSlot';
@@ -125,9 +128,10 @@ const formId = 'incident';
 
 /** Where each required item is supplied: the readiness panel's links, and the reviewer's (ReviewChecks). */
 const readinessTargets: ReadinessTargets = {
-  // The last of each list is on the page while the report is read too: its field is not, then.
+  // The last of each list is on the page while its part is read too: the field is not, then. Going to it opens the part
+  // while the report is edited, and the field is there (components/FormPart.tsx).
   OccurredOn: [fieldId(formId, 'occurredOn'), 'sec-when'],
-  Location: [fieldId(formId, 'locationId'), 'incident-location'],
+  Location: [fieldId(formId, 'locationId'), 'incident-location', 'sec-when'],
   Description: [fieldId(formId, 'description'), 'sec-desc'],
   Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
   Narrative: ['new-narrative-title', 'sec-narratives'],
@@ -153,41 +157,14 @@ const serverFields: Record<string, keyof IncidentFormValues> = {
   locationid: 'locationId',
 };
 
-/** The wide column's parts. `form` is there while the report is edited; `description` and `offenses` while it is read. */
-type ColumnPart =
-  | 'form'
-  | 'description'
-  | 'offenses'
-  | 'narratives'
-  | 'attachments'
-  | 'property'
-  | 'digitalEvidence'
-  | 'vehicles'
-  | 'people'
-  | 'familyViolence'
-  | 'arrests'
-  | 'citations'
-  | 'nibrs'
-  | 'notOnReport';
+/** The wide column's parts. */
+type ColumnPart = PartKey | 'offenses' | 'familyViolence' | 'nibrs' | 'notOnReport';
 
-/** While the report is edited: its form first, then the parts in the order they always had. */
-const editingOrder: readonly ColumnPart[] = [
-  'form',
-  'narratives',
-  'attachments',
-  'property',
-  'digitalEvidence',
-  'vehicles',
-  'people',
-  'familyViolence',
-  'arrests',
-  'citations',
-  'nibrs',
-  'notOnReport',
-];
-
-/** While it is read (roadmap 4.13, D4): what happened first, in the report's own words, then who and what. */
-const readingOrder: readonly ColumnPart[] = [
+/**
+ * Their order (roadmap 4.13, D4), read or edited: what happened first, in the report's own words, then who and what.
+ * Modify moves nothing (D6). When and where, the numbers and the officers stand in the side column.
+ */
+const columnOrder: readonly ColumnPart[] = [
   'narratives',
   'description',
   'people',
@@ -202,6 +179,9 @@ const readingOrder: readonly ColumnPart[] = [
   'nibrs',
   'notOnReport',
 ];
+
+/** In "When and where" as text: the place, which a link may name. */
+const whenAnchors = ['incident-location'];
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -266,6 +246,11 @@ function IncidentEditor({
   const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
   // The officers of record as changed on screen (post-MVP item 1); null while unchanged, so the save leaves them.
   const [stagedOfficers, setStagedOfficers] = useState<StagedOfficer[] | null>(null);
+  // An officer of another agency typed and not added yet: kept here, as their part's fields leave the page.
+  const [typedOfficer, setTypedOfficer] = useState(noOtherOfficer);
+  const officerDraft = isTypedOfficer(typedOfficer);
+  // Text in the search for a place or a charge that nothing was chosen from: it goes with the box, so its part stays open.
+  const [searching, setSearching] = useState({ when: false, offenses: false });
   // An Add person or Add property form holding input: it is saved by itself, so Submit waits for it.
   const [personDraft, setPersonDraft] = useState(false);
   const [propertyDraft, setPropertyDraft] = useState(false);
@@ -366,6 +351,7 @@ function IncidentEditor({
     reset(valuesOf(fresh, zone));
     setStaged(noStagedCharges);
     setStagedOfficers(null);
+    setTypedOfficer(noOtherOfficer);
     baseVersion.current = fresh.version;
     setSaveError(undefined);
   };
@@ -483,7 +469,7 @@ function IncidentEditor({
   const askingModify = useRef(false);
   /** The part whose Add takes Modify first: shown, with its Add form, once the report is being edited. */
   const addAfterModify = useRef<PartKey>(undefined);
-  const focusFormAfterModify = useRef(false);
+  const focusBarAfterModify = useRef(false);
   const modify = async (thenAdd?: PartKey, onArrival = false) => {
     if (askingModify.current) return;
     addAfterModify.current = thenAdd;
@@ -504,10 +490,8 @@ function IncidentEditor({
       setAskAmendment(true);
       return;
     }
-    // While the report is read the form is not on the page: Modify puts it first, so the focus goes to its first field,
-    // which also brings it into view from wherever the reader was. A form that stayed (typed text after a lost lock)
-    // keeps the focus where it is, and an arrival leaves it on the page's heading, with the form right below.
-    focusFormAfterModify.current = !onArrival && document.getElementById(formId) === null;
+    // The focus follows Modify's own button to the bar (below); an arrival leaves it on the page's heading.
+    focusBarAfterModify.current = !onArrival;
     // The server may still say a reason is needed (the report was approved meanwhile, or the user's amendment lapsed
     // since the review was read): its refusal opens the dialog rather than leave the user to press Modify again.
     let amendmentRequired = false;
@@ -523,34 +507,31 @@ function IncidentEditor({
       void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
       setAskAmendment(true);
     } else if (!editingNow) addAfterModify.current = undefined;
-    if (!editingNow) focusFormAfterModify.current = false;
+    if (!editingNow) focusBarAfterModify.current = false;
   };
   // The arrival with ?edit=1 (above) goes through Modify, from an effect.
   const modifyOnArrival = useEffectEvent(() => void modify(undefined, true));
   // Somebody typing elsewhere by then keeps the focus: the part is on the page, and its Add waits for them.
-  const addOnceEditing = useEffectEvent((part: PartKey) => (isTyping() ? folding.keep(part) : startAdding(part)));
-  const focusFormAfterAmendment = useRef(false);
+  const addOnceEditing = useEffectEvent((part: PartKey) => {
+    if (!isTyping()) return startAdding(part);
+    folding.keep(part);
+    if (part === 'description') formParts.open(part);
+  });
   useEffect(() => {
     if (!editing) return;
     const part = addAfterModify.current;
-    const amended = focusFormAfterAmendment.current;
-    const formIsNew = focusFormAfterModify.current;
+    const pressed = focusBarAfterModify.current;
     addAfterModify.current = undefined;
-    focusFormAfterAmendment.current = false;
-    focusFormAfterModify.current = false;
-    if (part) {
-      // Once the amendment's dialog, if there was one, has closed and given the focus back.
-      afterDialog(() => addOnceEditing(part));
-      return;
-    }
-    // The dialog closed and the Modify button that opened it is gone: focus goes to the form, as after a take-over.
-    if (amended) focusAfterDialog(() => firstEditableField(formId));
-    // The lock takes a moment: somebody who has gone back to a supplement or a hold's reason meanwhile keeps typing there.
-    else if (formIsNew && !isTyping()) focusWhenPresent(() => firstEditableField(formId));
+    focusBarAfterModify.current = false;
+    // Once the amendment's dialog, if there was one, has closed and given the focus back.
+    if (part) afterDialog(() => addOnceEditing(part));
+    // Nothing on the page moves, so nor does the focus, unless it was on the Modify button, which is gone (or on the
+    // dialog that button opened).
+    else if (pressed) focusIfLostByNow(editingBarButton);
   }, [editing]);
   const amend = async (reason: string) => {
     let refusal: unknown;
-    focusFormAfterAmendment.current = true;
+    focusBarAfterModify.current = true;
     const editingNow = await lock.startEditing(async () => {
       try {
         return await startAmendment(incident.id, reason);
@@ -559,7 +540,7 @@ function IncidentEditor({
         throw error;
       }
     });
-    if (!editingNow) focusFormAfterAmendment.current = false;
+    if (!editingNow) focusBarAfterModify.current = false;
     // The review now lists the amendment, or the refusal changed what Modify needs.
     void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
     // A refused reason stays in the dialog, on its field, and a failure to get an answer (offline, 429, 5xx) leaves the
@@ -586,6 +567,20 @@ function IncidentEditor({
       placeOf(key, partStates[key], { editing, isDeleted: incident.isDeleted, readiness, kept: folding.kept, drafts }),
     ]),
   ) as Record<PartKey, PartPlace>;
+  // The parts of the report's own form: each stands where it is read and opens there to its fields (roadmap 4.13, D6).
+  // An error outlives the edit only with what was typed: without it the summary's link would end at no field.
+  const keepsErrors = editing || pending;
+  const shownErrors = keepsErrors ? formState.errors : {};
+  const formParts = useFormParts<IncidentFormPart>(
+    incidentFormParts(incident, {
+      dirty: formState.dirtyFields,
+      errors: shownErrors,
+      staged: { officers: stagedOfficers !== null || officerDraft, offenses: hasStagedCharges(staged) },
+      searching,
+      readiness,
+    }),
+    editing,
+  );
   // On an approved report, people, property and vehicles change under the user's amendment, which Modify opens.
   const amendmentOpen = editing || hasOpenAmendment(review, user);
   const offersModify = canEdit && !editing && !lock.takenOver;
@@ -593,11 +588,16 @@ function IncidentEditor({
   const approvedChange = { amendmentOpen, canModify: canEdit };
   // A person or a vehicle from the Recent panel (roadmap 5.1) that a folded part opens with.
   const [startWith, setStartWith] = useState<RecentRecord>();
+  // A place from it that "When and where", closed, was given: the part opens with it.
+  const [placeGiven, setPlaceGiven] = useState<RecentRecord>();
   const startAdding = (key: PartKey, record?: RecentRecord) => {
     folding.open(key, { adding: true });
     setStartWith(record);
     // The other parts' Add forms take the focus as they open.
-    if (key === 'description') focusWhenPresent(() => document.getElementById(fieldId(formId, 'description')));
+    if (key === 'description') {
+      formParts.open('description');
+      focusWhenPresent(() => document.getElementById(fieldId(formId, 'description')));
+    }
     if (key === 'narratives') focusWhenPresent(() => document.getElementById('new-narrative-title'));
   };
   const listed = <T,>(...actions: (T | undefined)[]) => actions.filter((action) => action !== undefined);
@@ -660,7 +660,7 @@ function IncidentEditor({
   /** What a folded part takes from the Recent panel: what its open part takes, while the report is being edited. */
   const takesFromRecent = (key: PartKey): EmptyPart['takes'] => {
     const kind = key === 'people' ? 'person' : key === 'vehicles' ? 'vehicle' : undefined;
-    if (!kind || reading) return undefined;
+    if (!kind || !holdsEdit) return undefined;
     const canAdd =
       key === 'people'
         ? peopleRules(incident, user, approvedChange).canAdd
@@ -680,12 +680,15 @@ function IncidentEditor({
   // (roadmap 1.23, the owner's ruling on question 4): a NIBRS editor saves under the report's lock, which Save lets
   // go, and on an approved report Save ends the amendment, which closes a person's row being edited and stops the
   // Add form. The subform is saved or cancelled first.
+  const officerToAdd = officerDraft
+    ? 'Add the officer of another agency you typed, or clear their name, agency and number, first: saving the report leaves them out.'
+    : undefined;
   const heldBy = nibrsDraft ? 'the NIBRS entry' : violenceDraft ? 'the family violence section' : undefined;
   const saveBlocked = heldBy
     ? `Save or cancel ${heldBy} first: saving the report ends your edit.`
     : incident.reviewStatus === 'Approved' && (personDraft || personEditDraft)
       ? 'Save or cancel the person first: saving the report ends the amendment.'
-      : undefined;
+      : officerToAdd;
 
   const bindings = useShortcuts({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
@@ -697,14 +700,16 @@ function IncidentEditor({
   });
 
   const [confirmRelease, setConfirmRelease] = useState(false);
+  const ownDraft = pending || officerDraft;
   const release = async () => {
-    if (pending) setConfirmRelease(true);
+    // What is typed in a part saved by itself is asked about too: some of it goes with the lock.
+    if (ownDraft || nibrsDraft || violenceDraft) setConfirmRelease(true);
     else await lock.stopEditing();
   };
 
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
-  const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
+  const unsaved = ownDraft && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useUnsavedGuard(unsaved || nibrsDraft || violenceDraft);
   /** What is typed in the parts saved by themselves, for the question before leaving. */
   const typing = [
@@ -748,27 +753,19 @@ function IncidentEditor({
     document.title = `${title} — Authority Records`;
   }, [title]);
 
-  // The reading layout (roadmap 4.13, D4): a report that is not being edited reads like a report. The form's fields are
-  // drawn only while there is something to edit or to keep: after a lapsed or lost lock, a refused save and a handover
-  // from "Create report" the values typed are still unsaved (`unsaved`), and while Modify takes the lock again after one
-  // of those the lock's mode is `acquiring`, where neither `editing` nor `unsaved` holds and the values are still there.
-  const showsForm = editing || unsaved || (lock.mode === 'acquiring' && pending);
-  const reading = !showsForm;
-  // The form leaves the page when editing ends (Save or Release by its shortcut, Enter in a field, a lapsed lock). Who was
-  // in one of its fields is taken to where the report now says that part, or to the page's heading.
-  const partLeft = useRef<string>(undefined);
-  useEffect(() => {
-    const headingId = partLeft.current;
-    partLeft.current = undefined;
-    if (!reading || headingId === undefined) return;
-    focusIfLost(() => document.getElementById(headingId) ?? document.querySelector<HTMLElement>('[data-page-heading]'));
-  }, [reading]);
+  // Something is being edited or kept: after a lapsed or lost lock, a refused save and a handover from "Create report" the
+  // values typed are still unsaved (`unsaved`), and while Modify takes the lock again after one of those the lock's mode
+  // is `acquiring`, where neither `editing` nor `unsaved` holds and the values are still there.
+  const holdsEdit = editing || unsaved || (lock.mode === 'acquiring' && ownDraft);
+  /** Enter in a field of a part, and the bar's Save through the form it names: held as the bar's Save is, with the reason there. */
+  const submitForm = (event: FormEvent<HTMLFormElement>) => {
+    if (saveBlocked) event.preventDefault();
+    else void submit(event);
+  };
 
-  const offensesCard = (
-    <section className={styles.card} aria-labelledby="sec-offenses">
-      <h2 id="sec-offenses" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-        Offenses
-      </h2>
+  /** The offenses as they stand, with what is staged; `changing`, with the picker and each one's Remove. */
+  const offenses = (changing: boolean) => (
+    <>
       {!canReadCharges && (
         <p className={styles.muted}>Your role cannot read charges, so the offenses are not shown here.</p>
       )}
@@ -781,199 +778,91 @@ function IncidentEditor({
           onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
           onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId, charges.data ?? []))}
           onUndoRemove={(chargeId) => stage((s) => unstageRemove(s, chargeId))}
-          isEditing={editing}
-          canSearch={hasPermission(user, Permissions.chargeRead)}
+          isEditing={changing}
+          canSearch={canReadCharges}
           occurredOnDate={occurredOnDate(watch('occurredOn'))}
           pickerId={fieldId(formId, 'charge')}
+          onTyping={(typing) => setSearching((now) => ({ ...now, offenses: typing }))}
         />
       )}
-    </section>
+    </>
   );
+  const officers = stagedOfficers ?? fromRecord(incident.officers);
   const descriptionMissing = places.description === 'missing' && (
     <MissingPart headingId="sec-desc" label="Description" note={missingNote} add={addTo('description')} />
   );
 
-  // The wide column's parts by name. Each has one parent (the column) and one key in both layouts, and only the order
-  // differs: React moves a keyed part and keeps what is typed in it, where a part given another parent would start anew.
+  // The wide column's parts by name. Each has one parent (the column) and one key, whether the report is read or edited: a
+  // part given another would start anew and lose what is typed in it.
   const parts: Record<ColumnPart, ReactNode> = {
-    form: showsForm && (
-      <Form
-        id={formId}
-        label="Incident details"
-        // Enter in a field submits too: held as the bar's Save is, with the reason beside it there.
-        onSubmit={(e) => {
-          if (saveBlocked) e.preventDefault();
-          else void submit(e);
-        }}
-        className={styles.column}
-      >
-        <OnLeavingForm onLeave={(headingId) => (partLeft.current = headingId)} />
-        <section className={styles.card} aria-labelledby="sec-numbers">
-          <h2 id="sec-numbers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-            Report numbers
-          </h2>
-          <div className={styles.grid3}>
-            <FormTextField
-              formId={formId}
-              control={control}
-              name="incidentNum"
-              label={labels.incidentNum}
-              isRequired
-              mono
-              // Set when the report was created, and not changed after (owner, 14 Dec): see the rulings file.
-              isReadOnly
-              maxLength={incidentLimits.incidentNum}
-            />
-            <FormTextField
-              formId={formId}
-              control={control}
-              name="cfsNum"
-              label={labels.cfsNum}
-              mono
-              isReadOnly={!editing}
-              maxLength={incidentLimits.number}
-            />
-            <FormTextField
-              formId={formId}
-              control={control}
-              name="localNum"
-              label={labels.localNum}
-              mono
-              isReadOnly={!editing}
-              maxLength={incidentLimits.number}
-            />
-          </div>
-          <NumberCorrection
-            incident={incident}
-            zone={zone}
-            clock={clock}
-            onCorrect={mayCorrectNumber ? () => setCorrectingNumber(true) : undefined}
-          />
-        </section>
-
-        <section className={styles.card} aria-labelledby="sec-when">
-          <h2 id="sec-when" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-            When and where
-          </h2>
-          <div className={styles.grid2}>
-            <div className={styles.times}>
-              <WhenFields
-                formId={formId}
-                control={control}
-                values={watch()}
-                errors={formState.errors}
-                setValue={form.setValue}
-                zone={zone}
-                ambiguousLocalTime={settings.ambiguousLocalTime}
-                isReadOnly={!editing}
-              />
-            </div>
-            {editing ? (
-              <LocationPicker
-                id={fieldId(formId, 'locationId')}
-                value={location.value}
-                onChange={location.onChange}
-                canRead={hasPermission(user, Permissions.locationRead)}
-                canCreate={
-                  hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
-                }
-                canReadPicklists={hasPermission(user, Permissions.picklistRead)}
-                agencyState={settings.state}
-                error={formState.errors.locationId?.message}
-                takesRecent
-                saved={formState.defaultValues?.locationId}
-              />
-            ) : (
-              <LocationText id={location.value} />
-            )}
-          </div>
-        </section>
-
-        <OfficersSection
-          officers={stagedOfficers ?? fromRecord(incident.officers)}
-          editing={editing}
-          me={{ userId: user.userId ?? '', name: user.displayName ?? 'You' }}
-          onChange={(next) => {
-            lock.noteActivity();
-            setStagedOfficers(next);
-          }}
-        />
-
-        {editing && incident.status === 'Draft' && (
-          <DuplicateWarning
-            request={{
-              cfsNumber: watch('cfsNum'),
-              locationId: location.value,
-              occurredOn: occurredOnIso(watch(), zone, settings),
-              excludeIncidentId: incident.id,
-            }}
-            zone={zone}
-            clock={clock}
-          />
-        )}
-        {offensesCard}
-
-        {descriptionMissing}
-        {places.description === 'open' && (
-          <section className={styles.card} aria-labelledby="sec-desc">
-            <h2 id="sec-desc" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-              Description
-            </h2>
-            <FormTextField
-              formId={formId}
-              control={control}
-              name="description"
-              label={labels.description}
-              multiline
-              rows={4}
-              // Roadmap 1.27: shown with a victim's details replaced, it is kept as recorded; only a user who may see
-              // the victim's name can change it, so it is not offered here.
-              isReadOnly={!editing || incident.descriptionWithheld}
-              description={incident.descriptionWithheld ? textWithheldHint : undefined}
-              maxLength={incidentLimits.description}
-            />
-            <PseudonymCorrection
-              corrected={incident.descriptionWithPseudonym}
-              editing={editing}
-              changed={watch('description') !== (incident.details.description ?? '')}
-              onApply={() =>
-                form.setValue('description', incident.descriptionWithPseudonym ?? '', {
-                  shouldDirty: true,
-                  shouldValidate: true,
-                })
-              }
-            />
-          </section>
-        )}
-      </Form>
-    ),
-    // The report's own words as text, from the saved record: its field is in the form.
-    description: reading && (
+    description: (
       <>
         {descriptionMissing}
         {places.description === 'open' && (
-          <section className={styles.card} aria-labelledby="sec-desc">
-            <h2 id="sec-desc" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-              Description
-            </h2>
-            {incident.details.description?.trim() ? (
-              <p className={styles.reportText}>{incident.details.description}</p>
-            ) : (
-              <p className={styles.muted}>No description on this report yet.</p>
+          <FormPart
+            headingId="sec-desc"
+            title="Description"
+            className={styles.card}
+            part={formParts.of('description')}
+            // Roadmap 1.27: shown with a victim's details replaced, it is kept as recorded; only a user who may see the
+            // victim's name can change it, so it is not offered here.
+            canChange={!incident.descriptionWithheld}
+            onSubmit={submitForm}
+            // The report's own words, from the saved record.
+            text={
+              <>
+                {incident.details.description?.trim() ? (
+                  <p className={styles.reportText}>{incident.details.description}</p>
+                ) : (
+                  <p className={styles.muted}>No description on this report yet.</p>
+                )}
+                {incident.descriptionWithheld && <p className={styles.muted}>{textWithheldHint}</p>}
+              </>
+            }
+            always={
+              <PseudonymCorrection
+                corrected={incident.descriptionWithPseudonym}
+                editing={editing}
+                changed={watch('description') !== (incident.details.description ?? '')}
+                onApply={() =>
+                  form.setValue('description', incident.descriptionWithPseudonym ?? '', {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  })
+                }
+              />
+            }
+          >
+            {() => (
+              <FormTextField
+                formId={formId}
+                control={control}
+                name="description"
+                label={labels.description}
+                multiline
+                rows={4}
+                isReadOnly={!editing || incident.descriptionWithheld}
+                maxLength={incidentLimits.description}
+              />
             )}
-            {/* Roadmap 1.27: shown with a victim's details replaced, as the form's field says of it. */}
-            {incident.descriptionWithheld && <p className={styles.muted}>{textWithheldHint}</p>}
-            <PseudonymCorrection
-              corrected={incident.descriptionWithPseudonym}
-              editing={false}
-              changed={false}
-              onApply={() => {}}
-            />
-          </section>
+          </FormPart>
         )}
       </>
     ),
-    offenses: reading && offensesCard,
+    offenses: (
+      <FormPart
+        headingId="sec-offenses"
+        title="Offenses"
+        className={styles.card}
+        part={formParts.of('offenses')}
+        canChange={canReadCharges}
+        onSubmit={submitForm}
+        text={offenses(false)}
+      >
+        {() => offenses(editing)}
+      </FormPart>
+    ),
+
     narratives: (
       <>
         {/* Outside the report's form: a narrative is saved by itself, under its own lock. */}
@@ -1035,10 +924,13 @@ function IncidentEditor({
               settings={settings}
               addTitleId="new-narrative-title"
               headingId="sec-narratives"
-              // A supplement is written without the report's lock, so its form would always stand open: it waits behind its
-              // button until somebody asks for it, or while it holds text.
-              foldAddLabel={writesSupplements ? 'Write a supplement' : undefined}
-              startAdding={folding.adding === 'narratives'}
+              // An empty form takes no room: it waits behind its button until somebody asks for it, but for a narrative the
+              // agency requires and the report lacks.
+              foldAddLabel={writesSupplements ? 'Write a supplement' : 'Add a narrative'}
+              startAdding={
+                folding.adding === 'narratives' ||
+                (editing && !writesSupplements && readiness?.missing.includes('Narrative') === true)
+              }
             />
           </section>
         )}
@@ -1083,7 +975,6 @@ function IncidentEditor({
               onDraft={setPropertyDraft}
               approval={approvedChange}
               startAdding={folding.adding === 'property'}
-              rows={reading}
             />
           </section>
         )}
@@ -1118,7 +1009,7 @@ function IncidentEditor({
               approval={approvedChange}
               startAdding={folding.adding === 'vehicles'}
               startWith={folding.adding === 'vehicles' ? startWith : undefined}
-              rows={reading}
+              takesRecent={holdsEdit}
             />
           </section>
         )}
@@ -1148,7 +1039,7 @@ function IncidentEditor({
               onEditDraft={setPersonEditDraft}
               startAdding={folding.adding === 'people'}
               startWith={folding.adding === 'people' ? startWith : undefined}
-              rows={reading}
+              takesRecent={holdsEdit}
             />
           </section>
         )}
@@ -1203,7 +1094,6 @@ function IncidentEditor({
               user={user}
               settings={settings}
               editing={editing}
-              reading={reading}
               canChange={editability.sections.nibrs && !lock.takenOver}
               headingId="sec-nibrs"
               onActivity={() => lock.noteActivity()}
@@ -1223,7 +1113,10 @@ function IncidentEditor({
             headingId,
             label,
             add: addTo(key),
-            onOpen: () => folding.open(key),
+            onOpen: () => {
+              folding.open(key);
+              if (key === 'description' && editing) formParts.open(key);
+            },
             takes: takesFromRecent(key),
           }))}
       />
@@ -1350,7 +1243,7 @@ function IncidentEditor({
 
       {reviewBelow && reviewSlot}
 
-      <SectionNav sections={withErrors(incidentSections, formState.errors)} />
+      <SectionNav sections={withErrors(incidentSections, shownErrors)} />
       {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}
       <AmendmentReasonDialog
         isOpen={askAmendment}
@@ -1371,7 +1264,7 @@ function IncidentEditor({
         incident={incident}
         actions={actions}
         pending={pending}
-        heldBy={heldBy}
+        heldBy={heldBy ?? (officerDraft ? 'the officer of another agency' : undefined)}
         isSaving={sending}
         save={saveForTransition}
         onEditingEnded={async (a) => {
@@ -1385,6 +1278,7 @@ function IncidentEditor({
           reset(valuesOf(latest, zone));
           setStaged(noStagedCharges);
           setStagedOfficers(null);
+          setTypedOfficer(noOtherOfficer);
         }}
         onDone={(a) => {
           setSaved(false);
@@ -1401,15 +1295,17 @@ function IncidentEditor({
         />
       )}
 
+      {/* What the bar's Save submits, by its id: the fields are in the parts, each with a form of its own for Enter. */}
+      {editing && <form id={formId} hidden noValidate onSubmit={submitForm} />}
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
+        errors={shownErrors}
         labels={labels}
-        other={unplaced}
+        other={keepsErrors ? unplaced : []}
         submitCount={failedSubmits}
       />
 
-      <div className={reading ? `${styles.layout} ${styles.reading}` : styles.layout}>
+      <div className={styles.layout}>
         <div
           className={styles.column}
           // A part somebody is working in stays, though its list turns out empty.
@@ -1418,7 +1314,7 @@ function IncidentEditor({
               if (places[key] === 'open' && e.target.closest(`[aria-labelledby~="${headingId}"]`)) folding.keep(key);
           }}
         >
-          {(reading ? readingOrder : editingOrder).map((key) => (
+          {columnOrder.map((key) => (
             <Fragment key={key}>{parts[key]}</Fragment>
           ))}
         </div>
@@ -1429,9 +1325,182 @@ function IncidentEditor({
           user={user}
           zone={zone}
           clock={clock}
-          reading={reading}
-          numberLabels={labels}
-          onCorrectNumber={mayCorrectNumber ? () => setCorrectingNumber(true) : undefined}
+          when={
+            <FormPart
+              headingId="sec-when"
+              title="When and where"
+              className={styles.card}
+              part={{
+                ...formParts.of('when'),
+                open: () => {
+                  // Opened by hand, it has nothing of a place given earlier.
+                  setPlaceGiven(undefined);
+                  formParts.open('when');
+                },
+              }}
+              anchors={whenAnchors}
+              onSubmit={submitForm}
+              text={
+                <WhenText
+                  incident={incident}
+                  zone={zone}
+                  clock={clock}
+                  takePlace={
+                    editing && hasPermission(user, Permissions.locationRead)
+                      ? (record) => {
+                          setPlaceGiven(record);
+                          formParts.open('when');
+                        }
+                      : undefined
+                  }
+                />
+              }
+            >
+              {() => (
+                <div className={styles.times}>
+                  <WhenFields
+                    formId={formId}
+                    control={control}
+                    values={watch()}
+                    errors={formState.errors}
+                    setValue={form.setValue}
+                    zone={zone}
+                    ambiguousLocalTime={settings.ambiguousLocalTime}
+                    isReadOnly={!editing}
+                  />
+                  {editing ? (
+                    <LocationPicker
+                      id={fieldId(formId, 'locationId')}
+                      value={location.value}
+                      onChange={(id) => {
+                        setPlaceGiven(undefined);
+                        location.onChange(id);
+                      }}
+                      startWith={placeGiven}
+                      onTyping={(typing) => setSearching((now) => ({ ...now, when: typing }))}
+                      canRead={hasPermission(user, Permissions.locationRead)}
+                      canCreate={
+                        hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
+                      }
+                      canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+                      agencyState={settings.state}
+                      error={formState.errors.locationId?.message}
+                      takesRecent
+                      saved={formState.defaultValues?.locationId}
+                    />
+                  ) : (
+                    <LocationText id={location.value} />
+                  )}
+                </div>
+              )}
+            </FormPart>
+          }
+          numbers={
+            <>
+              <FormPart
+                headingId="sec-numbers"
+                title="Report numbers"
+                level={3}
+                className={styles.sidePart}
+                part={formParts.of('numbers')}
+                onSubmit={submitForm}
+                text={<NumbersText incident={incident} labels={labels} />}
+                always={
+                  <NumberCorrection
+                    incident={incident}
+                    zone={zone}
+                    clock={clock}
+                    onCorrect={mayCorrectNumber ? () => setCorrectingNumber(true) : undefined}
+                  />
+                }
+              >
+                {() => (
+                  <div className={styles.times}>
+                    <FormTextField
+                      formId={formId}
+                      control={control}
+                      name="incidentNum"
+                      label={labels.incidentNum}
+                      isRequired
+                      mono
+                      // Set when the report was created, and not changed after (owner, 14 Dec): see the rulings file.
+                      isReadOnly
+                      maxLength={incidentLimits.incidentNum}
+                    />
+                    <FormTextField
+                      formId={formId}
+                      control={control}
+                      name="cfsNum"
+                      label={labels.cfsNum}
+                      mono
+                      isReadOnly={!editing}
+                      maxLength={incidentLimits.number}
+                    />
+                    <FormTextField
+                      formId={formId}
+                      control={control}
+                      name="localNum"
+                      label={labels.localNum}
+                      mono
+                      isReadOnly={!editing}
+                      maxLength={incidentLimits.number}
+                    />
+                  </div>
+                )}
+              </FormPart>
+              {/* Between the fields it is about, the time, the place and the CFS number, and what stands below: it moves
+                  none of them while they are typed in. */}
+              {editing && incident.status === 'Draft' && (
+                <DuplicateWarning
+                  request={{
+                    cfsNumber: watch('cfsNum'),
+                    locationId: location.value,
+                    occurredOn: occurredOnIso(watch(), zone, settings),
+                    excludeIncidentId: incident.id,
+                  }}
+                  zone={zone}
+                  clock={clock}
+                />
+              )}
+            </>
+          }
+          officers={
+            <FormPart
+              headingId="sec-officers"
+              title="Officers"
+              level={3}
+              className={styles.sidePart}
+              part={formParts.of('officers')}
+              onSubmit={submitForm}
+              text={<OfficersList officers={officers} />}
+            >
+              {() =>
+                editing ? (
+                  <OfficersEditor
+                    officers={officers}
+                    me={{ userId: user.userId ?? '', name: user.displayName ?? 'You' }}
+                    onChange={(next) => {
+                      lock.noteActivity();
+                      // Put back as the report has them, nothing is staged.
+                      setStagedOfficers(sameOfficers(next, fromRecord(incident.officers)) ? null : next);
+                    }}
+                    typed={typedOfficer}
+                    onTyped={(typed) => {
+                      lock.noteActivity();
+                      setTypedOfficer(typed);
+                    }}
+                  />
+                ) : (
+                  <>
+                    <OfficersList officers={officers} />
+                    {officerDraft && (
+                      <p className={styles.muted}>Typed, not added: {describeTypedOfficer(typedOfficer)}</p>
+                    )}
+                  </>
+                )
+              }
+            </FormPart>
+          }
           holds={
             <>
               {/* What holds the report's evidence (roadmap 1.11, D11): for who reads evidence, while the module is on. It needs no lock on
@@ -1446,20 +1515,23 @@ function IncidentEditor({
 
       <ConfirmDialog
         isOpen={confirmRelease}
-        title="Discard your changes?"
-        confirmLabel={editing ? 'Discard and release' : 'Discard and show the newest version'}
+        title={ownDraft ? 'Discard your changes?' : 'Release without saving?'}
+        confirmLabel={!ownDraft ? 'Release' : editing ? 'Discard and release' : 'Discard and show the newest version'}
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
           reset(defaults);
           setStaged(noStagedCharges);
           setStagedOfficers(null);
+          setTypedOfficer(noOtherOfficer);
           void lock.stopEditing();
         }}
       >
-        {editing
-          ? 'Releasing the lock without saving loses the changes you made.'
-          : 'These changes were not saved. Copy anything you need first: the form then shows the newest saved version.'}
+        {!ownDraft
+          ? `${sentence(typing)} is not saved. Some of it may be lost when you release the lock.`
+          : editing
+            ? `Releasing the lock without saving loses the changes you made${typing ? `, and may lose ${typing}` : ''}.`
+            : 'These changes were not saved. Copy anything you need first: the form then shows the newest saved version.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
@@ -1470,7 +1542,7 @@ function IncidentEditor({
       >
         {unsaved
           ? `You have unsaved changes to this incident${typing ? `, and ${typing}` : ''}. Leaving discards them and releases the lock.`
-          : `${typing.charAt(0).toUpperCase()}${typing.slice(1)} is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
+          : `${sentence(typing)} is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
       </ConfirmDialog>
     </>
   );
@@ -1487,20 +1559,4 @@ function valuesOf(incident: Incident, zone: string): IncidentFormValues {
   };
 }
 
-/**
- * Inside the form: says, as the form is taken off the page, which part had the focus, by the part's heading id. Read in
- * the layout effect's cleanup, which runs while the focused field is still in the document.
- */
-function OnLeavingForm({ onLeave }: { onLeave: (headingId: string) => void }) {
-  const marker = useRef<HTMLSpanElement>(null);
-  const leave = useEffectEvent(onLeave);
-  useLayoutEffect(() => {
-    const form = marker.current?.closest('form');
-    return () => {
-      const focused = document.activeElement;
-      if (focused && form?.contains(focused))
-        leave(focused.closest('section[aria-labelledby]')?.getAttribute('aria-labelledby') ?? '');
-    };
-  }, []);
-  return <span ref={marker} hidden />;
-}
+const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;

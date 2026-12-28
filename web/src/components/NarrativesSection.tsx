@@ -202,9 +202,8 @@ export interface NarrativesSectionProps {
   /** The section heading's id: the focus goes there after a narrative is deleted. */
   headingId: string;
   /**
-   * The add form waits behind a button with this label until it is asked for (the incident's supplements while the report
-   * is read, roadmap 4.13 D4): an empty form takes no room on a report somebody only reads. A form that holds text is
-   * never folded. Left out, the form stands open whenever it may be used.
+   * The add form waits behind a button with this label until it is asked for (the incident's, roadmap 4.13 D4 and D6): an
+   * empty form takes no room on a report. A form that holds text is never folded. Left out, the form stands open whenever it may be used.
    */
   foldAddLabel?: string | undefined;
   /** Opens with the add form showing, though it would be folded: its button on another part of the page was pressed. */
@@ -251,16 +250,17 @@ export function NarrativesSection({
   const [addHasText, setAddHasText] = useState(false);
   const tellAddHasText = useEffectEvent((hasText: boolean) => owner.onAddHasText?.(hasText));
   useEffect(() => tellAddHasText(addHasText), [addHasText]);
-  // A folded add form (`foldAddLabel`) once asked for: it stays for the visit, or until it is cancelled.
-  // A form asked for that does not fold (the report's own narrative, in Modify) does not open the other one after it.
-  const [addOpen, setAddOpen] = useState(startAdding && foldAddLabel !== undefined);
+  // The folded add form (`foldAddLabel`) asked for, by its label: one kind of narrative's form does not open another's. It
+  // stays until it is cancelled or nothing can be written any more, and never goes while it holds text.
+  const [addOpen, setAddOpen] = useState(startAdding ? foldAddLabel : undefined);
   const [askedToStart, setAskedToStart] = useState(startAdding);
   if (startAdding !== askedToStart) {
     setAskedToStart(startAdding);
-    if (startAdding && foldAddLabel !== undefined) setAddOpen(true);
+    if (startAdding) setAddOpen(foldAddLabel);
   }
+  if (addOpen !== undefined && !isEditing && !addHasText) setAddOpen(undefined);
   const foldButton = useRef<HTMLButtonElement>(null);
-  const addFolded = foldAddLabel !== undefined && !addOpen && !addHasText;
+  const addFolded = foldAddLabel !== undefined && addOpen !== foldAddLabel && !addHasText;
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
 
   if (!mayRead) return <p className={styles.muted}>Your role cannot read narratives.</p>;
@@ -335,7 +335,7 @@ export function NarrativesSection({
           <Button
             ref={foldButton}
             onPress={() => {
-              setAddOpen(true);
+              setAddOpen(foldAddLabel);
               focusWhenPresent(() => document.getElementById(addTitleId));
             }}
           >
@@ -359,7 +359,7 @@ export function NarrativesSection({
           onClose={
             foldAddLabel !== undefined
               ? () => {
-                  setAddOpen(false);
+                  setAddOpen(undefined);
                   focusWhenPresent(() => foldButton.current);
                 }
               : undefined
