@@ -802,6 +802,22 @@ async function gotoReady(page, route, waitForIdle) {
   }
 }
 
+// Wait until what moves has arrived: the CSS transitions and animations that end (a spinner's does not), such as the Recent
+// panel sliding in, which is outside the window until then.
+async function atRest(page) {
+  await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    if (finite.length) {
+      await Promise.race([
+        Promise.allSettled(finite.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 500)),
+      ]);
+    }
+    await new Promise((r) => requestAnimationFrame(r));
+  });
+}
+
 // Switch color scheme in place; on React pages wait until preferences.ts updates html[data-theme] and any
 // CSS color/background transitions (e.g. Button.module.css var(--transition-fast)) finish before axe reads contrast.
 async function setColorScheme(page, dark, react) {
@@ -810,17 +826,7 @@ async function setColorScheme(page, dark, react) {
   if (react !== null) {
     // The classic pages follow the system setting too (js/theme.js, roadmap 5.4), so both wait for html[data-theme].
     await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, scheme, { timeout: 3000 });
-    await page.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
-      if (finite.length) {
-        await Promise.race([
-          Promise.allSettled(finite.map((a) => a.finished)),
-          new Promise((r) => setTimeout(r, 500)),
-        ]);
-      }
-      await new Promise((r) => requestAnimationFrame(r));
-    });
+    await atRest(page);
   }
 }
 
@@ -974,6 +980,7 @@ async function runAxe(page) {
       return found.length;
     };
     const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await atRest(page);
     let n = await measure(vp, layout.rulesAt(vp.name));
     if (vp.name === 'phone') {
       await page.setViewportSize({ width: layout.FLOOR.width, height: layout.FLOOR.height });
