@@ -279,14 +279,20 @@ describe('a part of a record’s form', () => {
       render(<Screen />);
       edit();
       const red = screen.getByText('Red');
+      // The press says it was a mouse; the click after it does not, as in some browsers.
       const press = (detail: number) => {
-        fireEvent.pointerDown(red);
-        const click = new MouseEvent('click', { bubbles: true, detail });
-        Object.defineProperty(click, 'pointerType', { value: 'mouse' });
-        fireEvent(red, click);
+        const down = new MouseEvent('pointerdown', { bubbles: true });
+        Object.defineProperty(down, 'pointerType', { value: 'mouse' });
+        fireEvent(red, down);
+        fireEvent(red, new MouseEvent('click', { bubbles: true, detail }));
       };
       press(1);
       press(2);
+      act(() => vi.advanceTimersByTime(doubleClickWait * 2));
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      // A press elsewhere in that time: the work went on, and nothing opens under it.
+      press(1);
+      fireEvent.pointerDown(screen.getByRole('heading', { name: 'Record' }));
       act(() => vi.advanceTimersByTime(doubleClickWait * 2));
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
       press(1);

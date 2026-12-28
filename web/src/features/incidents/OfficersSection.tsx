@@ -299,7 +299,8 @@ export function OfficersEditor({
           <fieldset
             className={styles.column}
             onFocus={() => setInOther(true)}
-            onBlur={(e) => setInOther(e.currentTarget.contains(e.relatedTarget))}
+            // With no next element the window may only have lost the focus: the field still has it then.
+            onBlur={(e) => setInOther(e.currentTarget.contains(e.relatedTarget ?? document.activeElement))}
           >
             <legend className={styles.subTitle}>
               {parts.transporting ? 'An officer of another agency' : 'Or an officer of another agency'}

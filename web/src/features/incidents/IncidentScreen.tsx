@@ -577,6 +577,14 @@ function IncidentEditor({
   // An error outlives the edit only with what was typed: without it the summary's link would end at no field.
   const keepsErrors = editing || pending;
   const shownErrors = keepsErrors ? formState.errors : {};
+  // And they go with it, or the next Modify would open a part for them, with no Close, before anything is saved.
+  const clearRefusals = useEffectEvent(() => {
+    form.clearErrors();
+    setUnplaced([]);
+  });
+  useEffect(() => {
+    if (!keepsErrors) clearRefusals();
+  }, [keepsErrors]);
   const formParts = useFormParts<IncidentFormPart>(
     incidentFormParts(incident, {
       dirty: formState.dirtyFields,

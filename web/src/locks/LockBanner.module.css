@@ -99,14 +99,12 @@
     flex: 1;
   }
 
-  .actions kbd {
+  /* Three words and, at 320 px, no room for their icons: they would lie on each other. */
+  .actions svg {
     display: none;
   }
-}
 
-@media (max-width: 22.5rem) {
-  /* Three words and no room for their icons: they would lie on each other. */
-  .actions svg {
+  .actions kbd {
     display: none;
   }
 }

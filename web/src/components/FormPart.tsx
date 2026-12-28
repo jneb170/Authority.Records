@@ -5,6 +5,7 @@
 // form and one Save: opening a part changes what is drawn, never what is sent (`useFormParts` says which are open). What
 // holds something not saved, or an error, offers no Close and says so.
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
@@ -142,29 +143,38 @@ export function FormPart({
   };
 
   const waiting = useRef<number>(undefined);
-  const stopWaiting = () => window.clearTimeout(waiting.current);
-  const pressedAt = useRef<number>(undefined);
-  const press = (event: PointerEvent) => {
-    stopWaiting();
-    pressedAt.current = event.timeStamp;
-  };
+  // The next press anywhere ends the wait: the second click of a double click, or work gone on to somewhere else.
+  const stopWaiting = useCallback(function stop() {
+    window.clearTimeout(waiting.current);
+    document.removeEventListener('pointerdown', stop, true);
+  }, []);
   // Nothing opens after the part stopped offering it (Save, Release, a lapse), or left the page.
-  useEffect(() => stopWaiting, [opens]);
+  useEffect(() => stopWaiting, [opens, stopWaiting]);
+  // Some browsers' click does not say what made it, so the press that began it is asked.
+  const pressed = useRef<{ at: number; by: string }>(undefined);
+  const press = (event: PointerEvent) => {
+    pressed.current = { at: event.timeStamp, by: event.pointerType };
+  };
 
   const openFromClick = (event: MouseEvent<HTMLElement>) => {
     const at = event.target as Element;
     const whole = event.currentTarget;
     stopWaiting();
-    const held = pressedAt.current !== undefined && event.timeStamp - pressedAt.current >= longPress;
-    pressedAt.current = undefined;
+    const press = pressed.current;
+    pressed.current = undefined;
+    const held = press !== undefined && event.timeStamp - press.at >= longPress;
     // A dialog drawn from inside the part passes its clicks here though it is not on it.
     if (held || event.defaultPrevented || !whole.contains(at) || at.closest(controls) || selectedIn(whole)) return;
     const name = at.closest<HTMLElement>('[data-edit]')?.dataset.edit;
-    if ((event.nativeEvent as Partial<globalThis.PointerEvent>).pointerType !== 'mouse') openAt(name);
-    else if (event.detail < 2)
+    const by = press?.by || (event.nativeEvent as Partial<globalThis.PointerEvent>).pointerType;
+    if (by !== 'mouse') openAt(name);
+    else if (event.detail < 2) {
       waiting.current = window.setTimeout(() => {
+        stopWaiting();
         if (!selectedIn(whole)) openAt(name);
       }, doubleClickWait);
+      document.addEventListener('pointerdown', stopWaiting, true);
+    }
   };
 
   const Heading = level === 2 ? 'h2' : 'h3';
