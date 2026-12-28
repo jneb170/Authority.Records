@@ -298,4 +298,59 @@ public class CourtOrderRetainedLineTests
         Assert.Throws<InvalidOperationException>(() => order.NoteRetainedLineEndToRepeat(line.Id, Guid.Empty));
         Assert.Throws<InvalidOperationException>(() => order.NoteRetainedLineEndToRepeat(order.ScopeLines.Single(l => l.Id != line.Id).Id, Guid.NewGuid()));
     }
+
+    [Fact]
+    public void HoldsSeal_ALineInForceDoes_AndOneThatEndedDoesNot()
+    {
+        var (open, waiting) = Open();
+        Assert.False(open.HoldsSeal(open.ScopeLines.Single(l => l.Id == waiting)));
+
+        var (order, line, _) = CarriedOut();
+        Assert.True(order.HoldsSeal(line));
+        Assert.False(order.HoldsSeal(order.ScopeLines.Single(l => l.Id != line.Id)));
+        order.AskRetainedLineEnd(line.Id, CourtOrders.EndedAsLifted, Charged, Custodian, Now);
+        order.ConfirmRetainedLineEnd(line.Id, SecondCustodian, true, Guid.NewGuid(), Now);
+        Assert.False(order.HoldsSeal(line));
+    }
+
+    [Fact]
+    public void Scope_IsNeitherDeclaredNorConfirmedUntilTheClosedLineSaysItsTerms()
+    {
+        var (order, retained) = Open();
+        Assert.Equal(CourtOrders.RetainedLineCode, Code(() => order.DeclareScopeComplete(Clerk, Now, 0)));
+        order.SetRetainedLineTerms(retained, Condition, null, noReviewDate: true);
+        order.DeclareScopeComplete(Clerk, Now, 0);
+        order.Confirm(order.ScopeVersion, Custodian, true, Now, 0);
+        Assert.Equal(CourtOrders.Confirmed, order.Status);
+    }
+
+    [Fact]
+    public void CarriedOutAgainAfterARestore_TheClosedLineHasNoEntry_UntilTheCheckSealsItsRecordAgain()
+    {
+        var (order, retained) = Open();
+        order.SetRetainedLineTerms(retained, Condition, ReviewOn, noReviewDate: false);
+        var name = Guid.NewGuid();
+        order.DecideNameFields(retained, [new CourtOrderNameFieldChoice(name, CourtOrders.NameFbiNumber, new string('a', CourtOrders.DigestLength), Clear: true)]);
+        order.DeclareScopeComplete(Clerk, Now, 0);
+        order.Confirm(order.ScopeVersion, Custodian, true, Now, 0);
+        var removed = order.ScopeLines.Single(l => l.Id != retained).Id;
+        var said = new CourtOrderLineRemoval(Guid.NewGuid(), false, WasSealed: true, [new CourtOrderClearedNameField(name, CourtOrders.NameFbiNumber, "730114KB6")]);
+        // Before the order is carried out again nothing is written on its line.
+        Assert.Throws<InvalidOperationException>(() => order.NoteRetainedLineSealedAgain(retained, said));
+
+        // The system removes the one record again on the journal's word: the order is carried out, and the closed line is in force with no entry yet.
+        order.CarryOutAgain([removed], new Dictionary<Guid, CourtOrderLineRemoval> { [removed] = new(Guid.NewGuid(), false) }, new HashSet<Guid>(), Now);
+        var line = order.ScopeLines.Single(l => l.Id == retained);
+        Assert.Equal(CourtOrders.CarriedOut, order.Status);
+        Assert.True(line is { KeepsClosed: true, JournalEntryId: null, WasSealed: false });
+        Assert.True(order.HoldsSeal(line));
+
+        // The check sealed its record again: the line says so as the journal has it, once.
+        Assert.True(order.NoteRetainedLineSealedAgain(retained, said));
+        Assert.False(order.NoteRetainedLineSealedAgain(retained, said));
+        Assert.True(line is { KeepsClosed: true, WasSealed: true });
+        Assert.Equal(said.JournalEntryId, line.JournalEntryId);
+        Assert.Equal("730114KB6", Assert.Single(line.NameFields).Kept);
+        Assert.Throws<InvalidOperationException>(() => order.NoteRetainedLineSealedAgain(removed, new CourtOrderLineRemoval(Guid.NewGuid(), false, WasSealed: true)));
+    }
 }

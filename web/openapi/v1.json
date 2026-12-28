@@ -12175,6 +12175,83 @@
         ],
         "type": "object"
       },
+      "CourtOrderRetainedDto": {
+        "properties": {
+          "canConfirmEnd": {
+            "type": "boolean"
+          },
+          "endAsked": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "endAskedAs": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endAuthority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endToRepeat": {
+            "type": "boolean"
+          },
+          "ended": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderStepDto"
+              }
+            ]
+          },
+          "endedAs": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "liftCondition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noReviewDate": {
+            "type": "boolean"
+          },
+          "reviewOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "liftCondition",
+          "reviewOn",
+          "noReviewDate",
+          "endAskedAs",
+          "endAuthority",
+          "endAsked",
+          "endedAs",
+          "ended",
+          "canConfirmEnd",
+          "endToRepeat"
+        ],
+        "type": "object"
+      },
       "CourtOrderScopeLineDto": {
         "properties": {
           "addedAtUtc": {
@@ -12268,6 +12345,16 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "retained": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CourtOrderRetainedDto"
+              }
             ]
           },
           "substituteNameId": {

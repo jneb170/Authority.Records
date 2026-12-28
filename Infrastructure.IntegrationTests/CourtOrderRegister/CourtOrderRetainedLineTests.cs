@@ -1,6 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Restrictions;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -164,6 +170,17 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         Assert.Equal(Sealed, await MarksOfAsync(order.Kept.ArrestId));
     }
 
+    /// <summary>Whether the arrest is ordered away, and whether it is sealed, as what is sent for a booking is decided on.</summary>
+    private async Task<(bool OrderedAway, bool Sealed)> ForBookingAsync(Guid arrestId)
+    {
+        await using var scope = Provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        using var system = SystemAccess.Begin();
+        var settings = await AgencySettings.ReadAsync(db, AgencyA, CancellationToken.None);
+        var facts = (await ArrestForBookingReader.StatesAsync(db, settings, AgencyA, [arrestId], CancellationToken.None)).Single().Facts;
+        return (facts.OrderedAway, facts.Sealed);
+    }
+
     private async Task<CourtOrderRetainedDto> RetainedOfAsync(Retaining order) =>
         (await GetAsync(order.OrderId)).ScopeLines.Single(l => l.Id == order.LineId).Retained!;
 
@@ -175,6 +192,7 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         var order = await ConfirmedRetainingAsync(removed, kept, clear: true);
         await CarryOutAsync(order.OrderId);
         Assert.True(await RetainedOfAsync(order) is { LiftCondition: LiftCondition, EndAskedAs: null, EndedAs: null, CanConfirmEnd: false, EndToRepeat: false });
+        Assert.Equal((true, true), await ForBookingAsync(kept.ArrestId));
 
         // Nobody but a custodian of records asks for it, takes it back or confirms it.
         AsClerk();
@@ -217,6 +235,9 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         var lifted = Assert.Single(await JournalAsync(), e => e.Disposition == CourtOrderJournalEntry.Lifted);
         Assert.Equal((order.OrderId, order.LineId, line.EndJournalEntryId), (lifted.OrderId, lifted.LineId, lifted.Id));
         Assert.True(await RetainedOfAsync(order) is { EndedAs: CourtOrders.EndedAsLifted, Ended: not null, CanConfirmEnd: false });
+
+        // The arrest is in ordinary use again: nothing orders it away from what is sent for a booking.
+        Assert.Equal((false, false), await ForBookingAsync(kept.ArrestId));
 
         // It ended once: nothing more is asked of it. What it said stays a custodian's to read.
         Assert.Equal("court-order.status", (await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(order))).Code);
