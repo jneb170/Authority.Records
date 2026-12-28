@@ -1,0 +1,164 @@
+// "What happened?" (roadmap 4.13, entry by type, E7): the first screen of a new report. The agency's types that are on, in
+// its order and its two groups; the first nine take the keys 1 to 9, typing narrows the list and Enter starts the first one
+// left. A type is never a wall: the blank report and the call list are always below, and with every type off New opens the
+// blank report directly (E2). A call the report is started from is carried into whichever is chosen.
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link, Navigate, useNavigate } from '@tanstack/react-router';
+import { Permissions } from '../../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../../auth/session';
+import { TextField } from '../../../components/fields';
+import { focusWhenPresent } from '../../../components/focusAfterDialog';
+import { PageHeader } from '../../../components/PageHeader';
+import { ProblemMessage } from '../../../components/ProblemMessage';
+import { StatusMessage } from '../../../components/StatusMessage';
+import { callQuery } from '../../calls/api';
+import styles from '../incidents.module.css';
+import { entryChoicesQuery } from './api';
+import { listTypes, typeForKey } from './chooser';
+import own from './entry.module.css';
+
+const narrowId = 'what-happened-narrow';
+
+export function WhatHappenedScreen({ callId }: { callId?: string | undefined }) {
+  const user = useCurrentUser();
+  const navigate = useNavigate();
+  const mayStart = hasPermission(user, Permissions.incidentWrite);
+  const choices = useQuery({ ...entryChoicesQuery, enabled: mayStart });
+  // The call is read for its number only: the page it is carried to reads it again and decides what to show of it.
+  const call = useQuery({ ...callQuery(callId ?? ''), enabled: callId !== undefined && mayStart });
+  const [typed, setTyped] = useState('');
+  useEffect(() => {
+    document.title = 'What happened? — Authority Records';
+  }, []);
+  // The box takes the focus once the list is there, so a number or a word can be typed at once.
+  const loaded = choices.data !== undefined;
+  useEffect(() => {
+    if (loaded) focusWhenPresent(() => document.getElementById(narrowId));
+  }, [loaded]);
+
+  const search = callId ? { call: callId } : {};
+  // Every pattern opens the blank report until its own entry page is built; the address carries the call either way.
+  const start = () => void navigate({ to: '/incidents/new', search });
+
+  if (!mayStart)
+    return (
+      <>
+        <PageHeader title="What happened?" />
+        <StatusMessage kind="info">
+          You can read incident reports but not start one.{' '}
+          <Link to="/incidents" search={{}}>
+            Back to the incidents
+          </Link>
+        </StatusMessage>
+      </>
+    );
+  if (choices.error)
+    return (
+      <>
+        <PageHeader eyebrow="New incident" title="What happened?" />
+        <ProblemMessage error={choices.error} action="Could not load your agency's list of reports" />
+        <Link className="standaloneLink" to="/incidents/new" search={search}>
+          Start with a blank report
+        </Link>
+      </>
+    );
+  if (!choices.data) return <p aria-busy="true">Loading…</p>;
+
+  const types = choices.data.types;
+  // With every type off, New opens the blank report directly, as before there was a list (E2).
+  if (types.length === 0) return <Navigate to="/incidents/new" search={search} replace />;
+
+  const listed = listTypes(types, typed);
+  const first = listed[0]?.types[0]?.type;
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const byKey = typeForKey(types, e.key, typed);
+    const chosen = byKey ?? (e.key === 'Enter' ? first : undefined);
+    if (!chosen) return;
+    e.preventDefault();
+    start();
+  };
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <Link to="/incidents" search={{}}>
+              Incidents
+            </Link>
+          </li>
+          <li aria-current="page">New incident</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow="New incident"
+        title="What happened?"
+        meta={
+          <span>
+            {call.data && `From call ${call.data.callNumber}. `}Press a number, or type to narrow the list and press
+            Enter.
+          </span>
+        }
+      />
+      <div className={own.narrow}>
+        <TextField
+          id={narrowId}
+          label="Find a kind of report"
+          value={typed}
+          onChange={setTyped}
+          onKeyDown={onKeyDown}
+          autoComplete="off"
+          enterKeyHint="go"
+        />
+      </div>
+      <p role="status" className="sr-only">
+        {typed.trim() === ''
+          ? ''
+          : first
+            ? `${listed.reduce((n, g) => n + g.types.length, 0)} left. Enter starts ${first.name}.`
+            : 'Nothing on the list fits. The blank report is below.'}
+      </p>
+      {listed.map((group) => (
+        <section key={group.id} className={own.group} aria-labelledby={`what-happened-${group.id}`}>
+          <h2 id={`what-happened-${group.id}`} className={own.groupTitle}>
+            {group.label}
+          </h2>
+          <ul className={own.types}>
+            {group.types.map(({ type, key }) => (
+              <li key={type.id}>
+                <Link
+                  className={own.type}
+                  to="/incidents/new"
+                  search={search}
+                  data-first={typed.trim() !== '' && type.id === first?.id}
+                >
+                  {key ? <kbd aria-hidden="true">{key}</kbd> : <span aria-hidden="true" />}
+                  <span className={own.typeName}>{type.name}</span>
+                  {type.hint && <span className={own.typeHint}>{type.hint}</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {listed.length === 0 && <StatusMessage kind="info">Nothing on the list fits “{typed.trim()}”.</StatusMessage>}
+      <ul className={own.others}>
+        <li>
+          <Link to="/incidents/new" search={search}>
+            Start with a blank report
+          </Link>
+        </li>
+        {!callId && hasPermission(user, Permissions.callRead) && (
+          <li>
+            <Link to="/calls" search={{}}>
+              Start from a call
+            </Link>
+          </li>
+        )}
+      </ul>
+    </>
+  );
+}

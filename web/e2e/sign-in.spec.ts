@@ -110,6 +110,7 @@ test('another user signing in from another tab starts the first tab afresh, aski
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.getByRole('link', { name: /New incident/ }).click();
+  await page.getByRole('link', { name: 'Start with a blank report' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Typed by the first user, never saved.');
@@ -143,6 +144,7 @@ test("Sign out with a form's input unsaved asks first: Cancel keeps it signed in
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.getByRole('link', { name: /New incident/ }).click();
+  await page.getByRole('link', { name: 'Start with a blank report' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Typed, never saved.');

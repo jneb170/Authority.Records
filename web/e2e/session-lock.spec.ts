@@ -61,6 +61,7 @@ test('the page is covered at the lock time on its own timer, keeps its unsaved t
   await openShell(page, '/app/incidents');
   // Into the form within the app, so the list is the entry before it in this page's own history.
   await page.getByRole('link', { name: /New incident/ }).click();
+  await page.getByRole('link', { name: 'Start with a blank report' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Typed before the lock, never saved.');
@@ -105,6 +106,7 @@ test('Sign out on the lock screen goes to sign-in with no prompt, though the pag
   await signInAsVisitor(page);
   await openShell(page, '/app/incidents');
   await page.getByRole('link', { name: /New incident/ }).click();
+  await page.getByRole('link', { name: 'Start with a blank report' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Description' }).fill('Typed before the lock, never saved.');
 

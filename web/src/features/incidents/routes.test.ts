@@ -26,19 +26,24 @@ const notFound = (attempt: () => void) => {
 };
 
 const pathOf = (r: (typeof incidentRoutes)[number]) => (r.options as { path?: string }).path;
+const startRoutes = ['/incidents/new', '/incidents/start'];
 const readRoutes = incidentRoutes.filter(
-  (r) => pathOf(r) !== '/incidents/new' && pathOf(r) !== '/incidents/records-check',
+  (r) => !startRoutes.includes(pathOf(r) ?? '') && pathOf(r) !== '/incidents/records-check',
 );
 
 describe('the incident routes', () => {
-  it('/incidents/new needs incident.write, whether or not the role reads incidents, as the classic create does', () => {
-    const create = incidentRoutes.find((r) => pathOf(r) === '/incidents/new');
-    if (!create) throw new Error('No /incidents/new route');
-    expect(notFound(guard(create, user('incident.write')))).toBe(false);
-    expect(notFound(guard(create, user('incident.read', 'incident.write')))).toBe(false);
-    expect(notFound(guard(create, user('incident.read', 'arrest.read')))).toBe(true);
-    expect(notFound(guard(create, user()))).toBe(true);
-  });
+  // The blank report and "What happened?" (roadmap 4.13, E7), which leads to it: one rule for both.
+  it.each(startRoutes)(
+    '%s needs incident.write, whether or not the role reads incidents, as the classic create does',
+    (path) => {
+      const create = incidentRoutes.find((r) => pathOf(r) === path);
+      if (!create) throw new Error(`No ${path} route`);
+      expect(notFound(guard(create, user('incident.write')))).toBe(false);
+      expect(notFound(guard(create, user('incident.read', 'incident.write')))).toBe(false);
+      expect(notFound(guard(create, user('incident.read', 'arrest.read')))).toBe(true);
+      expect(notFound(guard(create, user()))).toBe(true);
+    },
+  );
 
   it('reads ?edit=1 on an incident by its number as on the incident itself, and nothing else (classic retirement B4)', () => {
     const search = (path: string) => {
@@ -73,7 +78,8 @@ describe('the incident routes', () => {
       const queryClient = clientWithMySettings();
       if (recordsReviewOn !== undefined) queryClient.setQueryData(['agency', 'settings'], { recordsReviewOn });
       // With no settings in the cache the read is made, and fails here as it would for a session the server refuses.
-      else queryClient.setQueryDefaults(['agency', 'settings'], { queryFn: () => Promise.reject(new Error('refused')) });
+      else
+        queryClient.setQueryDefaults(['agency', 'settings'], { queryFn: () => Promise.reject(new Error('refused')) });
       try {
         await (
           route.options.beforeLoad as unknown as (a: {

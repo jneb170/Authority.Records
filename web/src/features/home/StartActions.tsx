@@ -23,7 +23,7 @@ const actions: Action[] = [
     key: 'incident',
     needs: [Permissions.incidentRead, Permissions.incidentWrite],
     link: (props, children) => (
-      <Link {...props} to="/incidents/new" search={{}}>
+      <Link {...props} to="/incidents/start" search={{}}>
         {children}
       </Link>
     ),

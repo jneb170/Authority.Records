@@ -12,6 +12,7 @@ import { IncidentByNumberScreen } from './IncidentByNumberScreen';
 import { IncidentCreateScreen } from './IncidentCreateScreen';
 import { IncidentListScreen } from './IncidentListScreen';
 import { IncidentScreen } from './IncidentScreen';
+import { WhatHappenedScreen } from './entry/WhatHappenedScreen';
 import { listSearch, withDefaults } from './listSearch';
 import { RecordsCheckScreen } from './RecordsCheckScreen';
 import { recordsCheckSearch } from './recordsCheckSearch';
@@ -44,6 +45,19 @@ const create = createRoute({
     const { call } = create.useSearch();
     // Another call, or none, is another report: what was typed for the first is not carried into it.
     return <IncidentCreateScreen key={call ?? ''} callId={call} />;
+  },
+});
+
+// "What happened?" (roadmap 4.13, entry by type, E7): where New leads. The agency's list of reports to start from, with the
+// blank report below it; the same permission as the create, and the call carried on to whichever is chosen.
+const start = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/incidents/start',
+  beforeLoad: ({ context }) => requireRead(context.user, Permissions.incidentWrite, 'incidents'),
+  validateSearch: z.object({ call: z.guid().optional().catch(undefined) }),
+  component: function WhatHappenedRoute() {
+    const { call } = start.useSearch();
+    return <WhatHappenedScreen key={call ?? ''} callId={call} />;
   },
 });
 
@@ -99,4 +113,4 @@ const recordsCheck = createRoute({
   },
 });
 
-export const incidentRoutes = [list, create, recordsCheck, byNumber, detail] as const;
+export const incidentRoutes = [list, create, start, recordsCheck, byNumber, detail] as const;
