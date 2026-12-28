@@ -1,21 +1,23 @@
-// The home page (Documents/specs/web-home.md): the work at once, in the order of this person's work. Under the welcome
-// line: their notifications (Notifications.tsx); what is waiting for them, a card per queue that holds something
-// (WorkWaiting.tsx); the agency's numbers, the counts against last year with a trend and the offense mix
-// (AgencyNumbers.tsx, for reports.run); quick ways to start a record (StartActions.tsx); then the detail of the report
-// review queues, the pinned records, "My recent work" and the user's open locks. Someone who writes their own reports
-// gets the "New" actions first and their own work before the queues; someone whose permissions make other people's
-// records their work (approving, records, cases) gets the queues first. The order follows what the person may do, never
-// a role's name (leadOf, workCards.ts): agencies make their own roles. No section is asked for, or shown, without the
-// permission its read needs, and one with nothing in it takes no room.
+// The home page (Documents/specs/web-home.md): the work at once, by this person's job. Permission says what a person may
+// do; home shows what their job is (layout.ts). Under the welcome line: the buttons that start a record, first only for
+// somebody who writes their own reports (StartActions.tsx); their notifications (Notifications.tsx); what is waiting for
+// them, a card per queue of their kinds of work that holds something (WorkWaiting.tsx), and the lists a card opened; the
+// records they pinned, opened and worked on and their open locks, each only while it holds something; the agency's
+// numbers at the foot, in full, as three counts or not at all (AgencyNumbers.tsx, for reports.run); and one line that
+// offers the other queues the person may work, which are read only when they ask. Which kinds of work, where the buttons
+// stand and how much of the numbers come from the roles the person holds, and an agency, a role or the person can
+// choose otherwise (the five Home settings). No section is asked for, or shown, without the permission its read needs.
 //
 // Every figure is read through a request the person may already send. The numbers are the reports' own, counted over
 // the records this reader may open and audited as a report run; a queue's card reads one row of its list and shows
 // that row, so the audit trail names nothing the page did not show.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAgencySettings } from '../../api/agency';
+import { mySettingsQuery } from '../../api/mySettings';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser, type CurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -43,9 +45,10 @@ import { PinnedRecords } from '../pins/PinnedRecords';
 import { RecentlyOpened } from '../recent/RecentlyOpened';
 import { StartActions } from './StartActions';
 import { TourStartPanel } from '../tour/TourStartPanel';
-import { leadOf } from './workCards';
+import { areaNames, homeLayout, otherAreas, type WorkArea } from './layout';
+import { reviewQueues, type QueueKey } from './workCards';
 import { sentBackByRecordsQuery, type RecordsCheckItem } from './workQueries';
-import { WorkWaiting } from './WorkWaiting';
+import { openedListsId, WorkWaiting } from './WorkWaiting';
 import styles from './home.module.css';
 
 /** Today in the agency's zone, as the classic page's header: "Friday, November 27, 2026". */
@@ -84,7 +87,34 @@ export function HomeScreen() {
     Permissions.nameRead,
   ].some(can);
   const name = user.displayName || user.email || 'Officer';
-  const lead = leadOf(can);
+  // The person's own choice, their role's or their agency's, over the page of their roles. Where the settings could not
+  // be read, the page of their roles: a preference never keeps the page from showing. Until they are read (the shell has
+  // usually read them already), the parts they decide wait: a queue the person's page leaves out is not read first and
+  // then taken away.
+  // One try, as the other screens that wait for them. Once they have been asked for, the page stays: a later read that fails
+  // again must not take it away and read every list anew.
+  const mine = useQuery({ ...mySettingsQuery, retry: false });
+  const ready = mine.isFetched || !mine.isLoading;
+  const chosen = homeLayout(user.roles, can, mine.data);
+  // The other queues the person may work, shown for this visit once they ask (the line at the foot).
+  const [more, setMore] = useState(false);
+  const others = otherAreas(chosen, can);
+  const areas: WorkArea[] = more ? [...chosen.areas, ...others] : chosen.areas;
+  // The lists opened from the cards.
+  const [opened, setOpened] = useState<ReadonlySet<QueueKey>>(new Set());
+  const toggle = (queues: QueueKey[]) =>
+    setOpened((now) => {
+      const next = new Set(now);
+      const open = queues.every((q) => next.has(q));
+      for (const q of queues) {
+        if (open) next.delete(q);
+        else next.add(q);
+      }
+      return next;
+    });
+  // A review list stands only while the page shows that work: "Hide them" takes its list with its card.
+  const listed = areas.includes('review') ? opened : new Set([...opened].filter((q) => !reviewQueues.has(q)));
+  const start = <StartActions can={can} />;
   return (
     <>
       <PageHeader
@@ -102,117 +132,171 @@ export function HomeScreen() {
       )}
       {/* For a demo visitor: the guided tour. */}
       <TourStartPanel />
-      {lead === 'field' && <StartActions can={can} />}
-      {/* What happened to the user's work (roadmap 4.4). */}
-      {can(Permissions.recordsRead) && <Notifications />}
-      <WorkWaiting can={can} lead={lead} />
-      {can(Permissions.reportsRun) && (
-        <AgencyNumbers can={can} timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
+      {ready ? (
+        <>
+          {chosen.newButtons === 'first' && start}
+          {/* What happened to the user's work (roadmap 4.4). */}
+          {can(Permissions.recordsRead) && <Notifications />}
+          <WorkWaiting
+            can={can}
+            areas={areas}
+            // What the agency owes on its calls: for somebody whose page starts reports, shown with their own work, or
+            // with the reports they review. Not on a page that shows other work only (the records unit's, the case queues).
+            agencyCalls={chosen.newButtons !== 'none' && (chosen.areas.length === 0 || chosen.areas.includes('review'))}
+            ownFirst={chosen.areas.length === 0}
+            opened={listed}
+            onToggle={toggle}
+          />
+          {listed.size > 0 && (
+            <OpenedLists
+              user={user}
+              opened={listed}
+              timeZone={settings?.timeZoneId}
+              clock={settings?.timeDisplayFormat}
+            />
+          )}
+          {chosen.newButtons === 'lower' && start}
+          {/* Beside "My recent work": the records the user pinned, read through the same visibility rules as everything else. */}
+          {can(Permissions.recordsRead) && <PinnedRecords />}
+          {/* The latest five the user opened, by the same rules; the Recent panel has them all (roadmap 5.1). */}
+          {can(Permissions.recordsRead) && <RecentlyOpened />}
+          {readsRecords && (
+            <MyRecentWork
+              timeZone={settings?.timeZoneId}
+              clock={settings?.timeDisplayFormat}
+              showsDrafts={[Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].some(can)}
+            />
+          )}
+          {/* The user's own open locks, with a way to open each record or let the lock go; the server lists only theirs. */}
+          {can(Permissions.recordsRead) && (
+            <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
+          )}
+          {chosen.numbers !== 'none' && can(Permissions.reportsRun) && (
+            <AgencyNumbers
+              can={can}
+              timeZone={settings?.timeZoneId}
+              clock={settings?.timeDisplayFormat}
+              size={chosen.numbers}
+              cases={areas.includes('cases')}
+            />
+          )}
+          {others.length > 0 && <OtherWork areas={others} shown={more} onChange={setMore} />}
+        </>
+      ) : (
+        // One wait for the whole page: a part shown first would read its lists, and its neighbour would read them again.
+        <p className={styles.muted} role="status">
+          Checking what is waiting…
+        </p>
       )}
-      {lead === 'desk' && <StartActions can={can} />}
-      {/* The arrest queues need arrest.approve or arrest.write alone, so a reviewer or author of arrests who doesn't read
-          incidents still sees them. */}
-      {(can(Permissions.incidentRead) || can(Permissions.arrestApprove) || can(Permissions.arrestWrite)) && (
-        <ReviewQueues
-          user={user}
-          incidents={can(Permissions.incidentRead)}
-          recordsReview={settings?.recordsReviewOn === true}
-          timeZone={settings?.timeZoneId}
-          clock={settings?.timeDisplayFormat}
-        />
-      )}
-      {/* Beside "My recent work": the records the user pinned, read through the same visibility rules as everything else. */}
-      {can(Permissions.recordsRead) && <PinnedRecords />}
-      {/* The latest five the user opened, by the same rules; the Recent panel has them all (roadmap 5.1). */}
-      {can(Permissions.recordsRead) && <RecentlyOpened />}
-      {readsRecords && (
-        <MyRecentWork
-          timeZone={settings?.timeZoneId}
-          clock={settings?.timeDisplayFormat}
-          showsDrafts={[Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].some(can)}
-        />
-      )}
-      {/* The user's own open locks, with a way to open each record or let the lock go; the server lists only theirs. */}
-      {can(Permissions.recordsRead) && <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />}
       <FeaturesLink />
     </>
+  );
+}
+
+const sentence = (words: string[]) =>
+  words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+
+/**
+ * The queues the person may work that their page leaves out: a night sergeant covering for the records unit is one press
+ * away from its queues, and until that press none of them is read.
+ */
+function OtherWork({
+  areas,
+  shown,
+  onChange,
+}: {
+  areas: WorkArea[];
+  shown: boolean;
+  onChange: (shown: boolean) => void;
+}) {
+  const names = sentence(areas.map((area) => areaNames[area]));
+  return (
+    <section className={styles.otherWork} aria-label="Other work you can do">
+      <p>
+        {shown
+          ? `Showing ${names} under “Waiting for you”, until you leave this page.`
+          : `You can also work ${names}. Your home page leaves them out.`}
+      </p>
+      <Button variant="quiet" aria-expanded={shown} onPress={() => onChange(!shown)}>
+        {shown ? 'Hide them' : 'Show them'}
+      </Button>
+    </section>
   );
 }
 
 const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.recordNumber}`;
 
 /**
- * The report review queues (roadmap 1.1), as the classic ReviewQueuesSection: reports awaiting this reviewer
- * (incident.approve), supplements awaiting this reviewer (incident.approve, 1.1 PR 6: each opens its report, whose narratives
- * carry its review; post-MVP item 3 wrote supplements on reports with no case), reports returned to this author (incident.write), approved reports
- * Records sent back to this author for a correction (incident.write, only while the agency has Records check reports: post-MVP item 14), the supplements this
- * writer still owes, not submitted or returned (records.write with incident.read, post-MVP item 3 PR 2), arrest reports awaiting this reviewer
- * (arrest.approve, 1.1 PR 7), arrest reports returned to this author with what to fix (arrest.write, #499) and requests to reopen a closed report awaiting this decider (incident.reopen, 1.1 PR 8),
- * each only for a role its route admits. The section shows only when one of them holds a report, or a read failed.
+ * The lists a card of "Waiting for you" opened (WorkWaiting.tsx): the queues that have no screen of their own. Reports
+ * awaiting this reviewer and supplements awaiting this reviewer (incident.approve: each opens its report, whose narratives
+ * carry the supplement's review), arrest reports awaiting this reviewer (arrest.approve), requests to reopen a closed
+ * report awaiting this decider (incident.reopen), reports returned to this author (incident.write), approved reports
+ * Records sent back to this author (incident.write, while the agency has Records check reports: post-MVP item 14), the
+ * supplements this writer still owes (records.write with incident.read) and arrest reports returned to this author
+ * (arrest.write). Each is the read its card already made, so opening a list asks the server nothing new, and a list is
+ * asked for only where its card is.
  */
-function ReviewQueues({
+// The card's own answer: a list opening is not another read of its queue, nor another line in the audit log.
+const asRead = { refetchOnMount: false, staleTime: Infinity } as const;
+
+function OpenedLists({
   user,
-  incidents,
-  recordsReview,
+  opened,
   timeZone,
   clock,
 }: {
   user: CurrentUser;
-  /** The user reads incidents: only then are the incident queues asked for. */
-  incidents: boolean;
-  /** The agency has Records check approved reports. */
-  recordsReview: boolean;
+  opened: ReadonlySet<QueueKey>;
   timeZone: string | undefined;
   clock: string | undefined;
 }) {
+  const incidents = hasPermission(user, Permissions.incidentRead);
   const approver = incidents && hasPermission(user, Permissions.incidentApprove);
   const author = incidents && hasPermission(user, Permissions.incidentWrite);
-  const awaiting = useQuery({ ...awaitingReviewQuery, enabled: approver });
-  const supplements = useQuery({ ...awaitingSupplementReviewQuery, enabled: approver });
-  const returned = useQuery({ ...returnedToMeQuery, enabled: author });
-  const sentBack = useQuery({ ...sentBackByRecordsQuery, enabled: author && recordsReview });
+  const awaiting = useQuery({ ...awaitingReviewQuery, ...asRead, enabled: approver && opened.has('awaiting') });
+  const supplements = useQuery({
+    ...awaitingSupplementReviewQuery,
+    ...asRead,
+    enabled: approver && opened.has('supplements'),
+  });
+  const returned = useQuery({ ...returnedToMeQuery, ...asRead, enabled: author && opened.has('returned') });
+  const sentBack = useQuery({ ...sentBackByRecordsQuery, ...asRead, enabled: author && opened.has('sentBack') });
   // A supplement's writer need not write reports (a case's investigator, a named officer): records.write is what
   // submitting one asks, and the server lists only the reports the user can read.
   const supplementWriter = incidents && hasPermission(user, Permissions.recordsWrite);
-  const toFinish = useQuery({ ...supplementsToFinishQuery, enabled: supplementWriter });
+  const toFinish = useQuery({
+    ...supplementsToFinishQuery,
+    ...asRead,
+    enabled: supplementWriter && opened.has('toFinish'),
+  });
   const arrestApprover = hasPermission(user, Permissions.arrestApprove);
-  const arrests = useQuery({ ...awaitingArrestReviewQuery, enabled: arrestApprover });
+  const arrests = useQuery({
+    ...awaitingArrestReviewQuery,
+    ...asRead,
+    enabled: arrestApprover && opened.has('arrests'),
+  });
   const arrestAuthor = hasPermission(user, Permissions.arrestWrite);
-  const returnedArrests = useQuery({ ...arrestsReturnedToMeQuery, enabled: arrestAuthor });
+  const returnedArrests = useQuery({
+    ...arrestsReturnedToMeQuery,
+    ...asRead,
+    enabled: arrestAuthor && opened.has('returnedArrests'),
+  });
   const reopener = incidents && hasPermission(user, Permissions.incidentReopen);
-  const reopenRequests = useQuery({ ...awaitingReopenRequestsQuery, enabled: reopener });
+  const reopenRequests = useQuery({
+    ...awaitingReopenRequestsQuery,
+    ...asRead,
+    enabled: reopener && opened.has('reopen'),
+  });
   const when = (utc: string | null | undefined) =>
     utc && timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '—';
-  const awaitingItems = awaiting.data?.items ?? [];
-  const supplementItems = supplements.data?.items ?? [];
-  const returnedItems = returned.data?.items ?? [];
-  const sentBackItems = sentBack.data?.items ?? [];
-  const toFinishItems = toFinish.data?.items ?? [];
-  const arrestItems = arrests.data?.items ?? [];
-  const returnedArrestItems = returnedArrests.data?.items ?? [];
-  const reopenItems = reopenRequests.data?.items ?? [];
-  const error =
-    awaiting.error ??
-    supplements.error ??
-    returned.error ??
-    sentBack.error ??
-    toFinish.error ??
-    arrests.error ??
-    returnedArrests.error ??
-    reopenRequests.error;
-  if (
-    awaitingItems.length === 0 &&
-    supplementItems.length === 0 &&
-    returnedItems.length === 0 &&
-    sentBackItems.length === 0 &&
-    toFinishItems.length === 0 &&
-    arrestItems.length === 0 &&
-    returnedArrestItems.length === 0 &&
-    reopenItems.length === 0 &&
-    !error
-  )
-    return null;
-
+  const awaitingItems = (opened.has('awaiting') && awaiting.data?.items) || [];
+  const supplementItems = (opened.has('supplements') && supplements.data?.items) || [];
+  const returnedItems = (opened.has('returned') && returned.data?.items) || [];
+  const sentBackItems = (opened.has('sentBack') && sentBack.data?.items) || [];
+  const toFinishItems = (opened.has('toFinish') && toFinish.data?.items) || [];
+  const arrestItems = (opened.has('arrests') && arrests.data?.items) || [];
+  const returnedArrestItems = (opened.has('returnedArrests') && returnedArrests.data?.items) || [];
+  const reopenItems = (opened.has('reopen') && reopenRequests.data?.items) || [];
   const awaitingColumns: DataColumn<ReviewQueueItem>[] = [
     { id: 'report', header: 'Report', width: 7, isRowHeader: true, phone: 'title', cell: (i) => identifier(i) },
     { id: 'description', header: 'Description', width: 16, cell: (i) => i.description || '—' },
@@ -311,14 +395,11 @@ function ReviewQueues({
     { id: 'requested', header: 'Asked', cell: (i) => when(i.requestedAtUtc) },
   ];
   return (
-    <section className={styles.section} aria-labelledby="home-review-title">
-      <div className={styles.sectionHeader}>
-        <span className={styles.kicker}>Report review</span>
-        <h2 id="home-review-title" className={styles.sectionTitle}>
-          Reports needing you
-        </h2>
-      </div>
-      {error ? <ProblemMessage error={error} action="Could not load the review queues" /> : null}
+    // What a read could not load is said in "Waiting for you", whose cards make the same reads.
+    <section id={openedListsId} className={styles.section} aria-labelledby="home-review-title">
+      <h2 id="home-review-title" className="sr-only">
+        The lists you opened
+      </h2>
       {awaitingItems.length > 0 && (
         <div className={styles.queue}>
           <h3 className={styles.queueTitle}>

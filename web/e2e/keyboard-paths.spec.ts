@@ -232,3 +232,34 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
   noErrors();
 });
+
+test('a section gone to stays in place while the report above it is still loading (R6)', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // Everything that fills the report's parts is held back until the section has been gone to.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/api\/v1\/(?!incidents\/(search|[0-9a-f-]{36}($|\/lock)))/, async (route) => {
+    if (route.request().method() === 'GET' && !route.request().url().includes('/auth/')) await held;
+    await route.continue();
+  });
+  await openFreeIncident(page, 0);
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: /Go to a screen/ }).fill('attach');
+  await page.keyboard.press('Enter');
+  const heading = page.getByRole('heading', { level: 2, name: 'Attachments' });
+  await expect(heading).toBeFocused();
+  release();
+  await page.waitForLoadState('networkidle');
+  // Where scrolling to its card puts it: the card's top at the page's scroll padding, under the header.
+  await expect
+    .poll(() =>
+      heading.evaluate((h) => {
+        const card = h.closest(`[aria-labelledby~="${h.id}"]`) ?? h;
+        const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+        return Math.abs(card.getBoundingClientRect().top - padding);
+      }),
+    )
+    .toBeLessThan(2);
+  noErrors();
+});

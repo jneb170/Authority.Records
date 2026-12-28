@@ -5,13 +5,14 @@ import type { Guide } from './guides';
 
 export const administratorGuide: Guide = {
   id: 'administrator',
-  title: 'Administrator guide',
-  intro:
-    'How to set up and look after your agency in the records system. Most screens are under Administration in the menu, which starts folded: choose its name to open it. Each shows only to somebody whose role allows it. A change to roles, settings or accounts is recorded in the audit log. When you change accounts, roles, agencies or sign-in settings, you are asked for your password again if a few minutes have passed since you last gave it, or every time if an agency you belong to is set up that way.',
+  note: 'An administrator’s menu opens with the screens used most, under **Daily work**. The rest are under **Administration**: choose its name to open it. Your changes are recorded in the audit log. Before a change to accounts, roles, agencies or sign-in settings you are asked for your password again if a few minutes have passed, or every time where an agency you belong to is set up that way.',
   tasks: [
     {
       id: 'add-a-user',
       title: 'Add a user',
+      topic: 'access',
+      menu: 'Users',
+      words: 'new account officer employee hire temporary password',
       steps: [
         'Choose **Users**, then **New user**.',
         'Enter the **First name**, **Last name** and **Email**. The user signs in with that address.',
@@ -26,6 +27,9 @@ export const administratorGuide: Guide = {
     {
       id: 'help-someone-sign-in',
       title: 'Help someone who cannot sign in',
+      topic: 'access',
+      menu: 'Users',
+      words: 'locked out forgot password reset unlock authenticator lost phone',
       intro: 'Confirm who is asking before you reset anything.',
       steps: [
         'Choose **Users** and find the person.',
@@ -37,6 +41,9 @@ export const administratorGuide: Guide = {
     {
       id: 'when-someone-leaves',
       title: 'When someone leaves',
+      topic: 'access',
+      menu: 'Users',
+      words: 'deactivate remove resign retire terminate off-boarding',
       steps: [
         'Choose **Users**, open the person, clear **Active** and choose **Save**. Do this on their last day. It signs them out and keeps their name on their records.',
         'Open the person again. If they kept narrative templates of their own, choose **Delete their templates**, then **Delete**. They are deleted without being shown to you.',
@@ -50,6 +57,9 @@ export const administratorGuide: Guide = {
     {
       id: 'set-what-a-role-can-do',
       title: 'Set what a role can do',
+      topic: 'access',
+      menu: 'Roles',
+      words: 'permissions access rights new role',
       steps: [
         'Choose **Roles**, then the role.',
         'Under **Permissions**, open a part of the system, or choose **Open all**. Tick or clear the permissions. Each line says what it allows, and some let you choose whose records it reaches.',
@@ -67,6 +77,9 @@ export const administratorGuide: Guide = {
     {
       id: 'choose-where-roles-start',
       title: 'Choose where each role starts',
+      topic: 'access',
+      menu: 'Settings by role',
+      words: 'starting screen home default landing',
       steps: [
         'Choose **Settings by role**.',
         'Next to **Everyone** or a role, choose **Change**, pick the **Value** and choose **Save**.',
@@ -80,6 +93,9 @@ export const administratorGuide: Guide = {
     {
       id: 'set-up-units-and-shifts',
       title: 'Set up units, shifts and assignments',
+      topic: 'access',
+      menu: 'Units',
+      words: 'division squad badge assignment personnel organization',
       steps: [
         'Choose **Units**, then **New unit**. Give it a **Name** and **Kind**, choose what it is **Under**, and save.',
         'Choose **Shifts**, then **New shift**, with its **Starts at** and **Ends at** times.',
@@ -92,6 +108,9 @@ export const administratorGuide: Guide = {
     {
       id: 'change-agency-settings',
       title: 'Change agency settings',
+      topic: 'setup',
+      menu: 'Agency Settings',
+      words: 'configuration options defaults export import',
       steps: [
         'Choose **Agency Settings**, then an area.',
         'Read what the setting does, and any legal basis under it. Choose **Edit**, enter the value and choose **Save**.',
@@ -107,16 +126,22 @@ export const administratorGuide: Guide = {
     {
       id: 'lists-and-charges',
       title: 'Keep picklists and charges current',
+      topic: 'setup',
+      menu: 'Picklist items',
+      words: 'codes offense statute dropdown DPS',
       steps: [
         'Choose **Picklist items**, find the list and open it. Use **Add item**, **Change** or **Switch off**.',
-        'Choose **Charges** to find a charge. **Add charge** makes one, and **Switch off** takes it out of the pickers for new records.',
-        'Where your state has a code list to load, choose **Import DPS files** when a new one is published.',
+        'Choose **Charges** to find a charge. If your role keeps the charges, **Add charge** makes one, and **Switch off** takes it out of the pickers for new records.',
+        'Where your state has a code list to load, choose **Import DPS files** on the **Charges** screen when a new one is published.',
       ],
       notes: ['Switching an item off leaves the records that already use it as they are.'],
     },
     {
       id: 'narrative-templates',
       title: 'Offer narrative templates',
+      topic: 'setup',
+      menu: 'Narrative templates',
+      words: 'boilerplate headings',
       steps: [
         'Choose **Narrative templates**, then **New template**.',
         'Enter a **Name**, choose who it is **For** (the agency or one role) and write the **Text**: headings and prompts in square brackets.',
@@ -133,8 +158,11 @@ export const administratorGuide: Guide = {
     {
       id: 'added-fields',
       title: 'Add your own fields to incident reports',
+      topic: 'setup',
+      menu: 'Added fields',
+      words: 'custom field',
       intro:
-        'For now the menu shows Added fields only on the demo. Officers cannot fill these in yet, and no report shows or prints them. For now you can set them up and try them.',
+        'For now only the demo’s menu shows Added fields. Officers cannot fill these in yet and no report shows or prints them: you can set them up and try them.',
       steps: [
         'Choose **Added fields**. Use a field the report already has when there is one.',
         'Choose **Add a field**. Enter a **Name**, answer **What kind of answer?** and **Who is it about?**, then choose **Save, switched off**.',
@@ -145,6 +173,9 @@ export const administratorGuide: Guide = {
     {
       id: 'switch-modules',
       title: 'Choose which parts your agency uses',
+      topic: 'setup',
+      menu: 'Modules',
+      words: 'turn off feature hide',
       steps: [
         'Choose **Modules**.',
         'Choose **Switch off** on a part your agency does not use, and confirm.',
@@ -155,6 +186,9 @@ export const administratorGuide: Guide = {
     {
       id: 'check-the-audit-log',
       title: 'Check the audit log',
+      topic: 'setup',
+      menu: 'Logs',
+      words: 'who looked audit trail history sign-ins',
       steps: [
         'Choose **Logs**.',
         'Pick what to **Show** (**Everything** includes sign-ins and account changes), narrow it by user, record type or dates, then choose **Search**.',
@@ -166,6 +200,9 @@ export const administratorGuide: Guide = {
     {
       id: 'run-a-region',
       title: 'For a region administrator',
+      topic: 'setup',
+      menu: 'Region settings',
+      words: 'jurisdiction county shared agencies lock',
       intro: 'These screens show only to the administrator of a region, not to an agency’s administrator.',
       steps: [
         'Choose **Region settings** to give every agency a starting value. Choose **Change**, then **Review the change** and **Save for the region**.',
