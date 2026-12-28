@@ -414,6 +414,10 @@ public sealed class RecordVisibilityCoverageTests
         // or a name merged into it (roadmap 1.13, D2, D17); only ids are read, and the refusal names an incident only when
         // the caller may open it and see the person there.
         ["Incidents/Nibrs/NibrsNameLinkKinds.cs"] = 1,
+        // A request that starts a whole report and is sent again finds the report its key made, though the person who saved it can no longer
+        // open it, so nothing is saved twice (roadmap 4.13, entry by type, E22): its id and number alone are told, and to that person alone.
+        // And the report the request itself just made is found for the parts that follow it, by somebody who may start one and not read one.
+        ["Incidents/Commands/StartReport/StartReportHandler.cs"] = 2,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);
