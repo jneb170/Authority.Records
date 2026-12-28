@@ -460,12 +460,12 @@ export function FeaturesScreen() {
   );
 }
 
-/** Home for somebody signed in; anybody else is taken to sign-in, where the demo's button is. */
+/** The site's root, outside the app: a signed-in person's starting screen, or the first page, where the demo's roles and button are. */
 function OpenDemo() {
   return (
-    <Link className={styles.primaryLink} to="/">
+    <a className={styles.primaryLink} href="/">
       Open the demo
-    </Link>
+    </a>
   );
 }
 

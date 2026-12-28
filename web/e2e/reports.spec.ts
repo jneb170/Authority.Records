@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { Locator } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
@@ -114,14 +115,53 @@ test('the analytics page shows its figures with their reports, and the records o
 
   // A hot spot says how many incidents it held, and choosing it lists them with their links. Without the demo's year of
   // history one square just reaches the minimum, and another test's visitor may take a report out of it: then the page says so.
-  await page.getByRole('checkbox', { name: 'Heat map (hot spots)' }).check({ force: true });
+  // The box pressed stays under the pointer: the page neither goes to its top nor moves as the squares come. The charts
+  // above it are waited for first: the test's browser does not hold its place when something above grows.
+  await expect(page.getByRole('region', { name: 'The last 12 months' })).not.toHaveAttribute('aria-busy');
+  const heat = page.locator('label', { hasText: 'Heat map (hot spots)' });
+  await heat.evaluate((label) => label.scrollIntoView({ block: 'center' }));
+  const topOf = async (label: Locator) => (await label.boundingBox())?.y ?? Number.NaN;
+  const pressed = await topOf(heat);
+  const nextSquares = async () => {
+    const answer = await page.waitForResponse((r) => r.url().includes('/api/v1/analytics/hot-spots') && r.ok());
+    return ((await answer.json()) as { cells: { south: number; west: number; count: number }[] }).cells;
+  };
+  const first = nextSquares();
+  await heat.click();
+  let cells = await first;
+  await expect(page.getByRole('checkbox', { name: 'Heat map (hot spots)' })).toBeChecked();
   const squares = page.getByRole('button', { name: /in this square: press to list them$/ });
   await expect(squares.or(page.getByText('No hot spots to show')).first()).toBeVisible();
+  expect(Math.abs((await topOf(heat)) - pressed)).toBeLessThan(4);
   if ((await squares.count()) > 0) {
     await squares.first().click();
     const square = page.getByRole('region', { name: /^[\d,]+ incidents in the square chosen/ });
     await expect(square.getByRole('link', { name: /^Incident / }).first()).toBeVisible();
   }
+  // Counting arrests and citations too only adds: no square goes, and none holds fewer. The answers are compared, then the
+  // squares drawn are the last answer's.
+  for (const kind of ['Arrests', 'Citations']) {
+    const reading = nextSquares();
+    await page.locator('label', { hasText: new RegExp(`^${kind}$`) }).click();
+    const more = await reading;
+    for (const { south, west, count } of cells)
+      expect(more.find((c) => c.south === south && c.west === west)?.count ?? 0).toBeGreaterThanOrEqual(count);
+    cells = more;
+  }
+  const [most] = cells;
+  if (most) await expect(squares.first()).toHaveAccessibleName(new RegExp(`^${most.count} records? in this square`));
+  // On a phone's width too, where the controls above the box stand under the title: unticked and ticked, it stays put.
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await heat.evaluate((label) => label.scrollIntoView({ block: 'center' }));
+  const narrow = await topOf(heat);
+  for (const ticked of [false, true]) {
+    await heat.click();
+    await expect(page.getByRole('checkbox', { name: 'Heat map (hot spots)' })).toBeChecked({ checked: ticked });
+    await expect(page.getByRole('button', { name: /Window/ })).toHaveCount(ticked ? 0 : 1);
+    expect(Math.abs((await topOf(heat)) - narrow)).toBeLessThan(4);
+  }
+  if (wide) await page.setViewportSize(wide);
 
   await arrests.getByRole('link', { name: 'See the report for arrests' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Arrests by charge' })).toBeVisible();

@@ -1,7 +1,7 @@
 // Release on the home page's open locks: it sends the record's own release route for the record's type, takes the lock
 // off the list once the server agrees, and shows the server's refusal when it does not.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
@@ -41,8 +41,9 @@ const arrest = {
   expiresAtUtc: '2026-11-27T15:30:00',
 };
 
+let client: QueryClient;
 function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MyLocks timeZone="America/Chicago" clock="24h" />
@@ -64,7 +65,24 @@ describe('releasing an open lock', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: 'Release lock on Arrest 26-A-5' }));
     expect(delete_).toHaveBeenCalledWith('/api/v1/arrests/{id}/lock', { params: { path: { id: 'a1' } } });
-    expect(await screen.findByText(/No open locks/)).toBeInTheDocument();
+    // The pressed button went with its row: the section says what is left, and holds the focus.
+    expect(await screen.findByText('No open locks.')).toHaveFocus();
+    expect(screen.queryByRole('list', { name: 'My open locks' })).toBeNull();
+  });
+
+  it('leaves the focus alone when a lock kept after a release lapses later', async () => {
+    const other = { ...arrest, recordId: 'a2', identifier: '26-A-6' };
+    locks = [arrest, other];
+    delete_.mockImplementation(() => {
+      locks = [other];
+      return Promise.resolve({ data: undefined });
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Release lock on Arrest 26-A-5' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: '26-A-5' })).toBeNull());
+    locks = [];
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'My open locks' })).toBeNull());
   });
 
   it("shows the server's refusal and keeps the lock listed", async () => {

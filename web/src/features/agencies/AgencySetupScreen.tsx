@@ -208,7 +208,7 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
       <PageHeader
         eyebrow="Administration"
         title="Set up an agency"
-        meta="A new agency in your jurisdiction, on the region’s values and the recommended defaults. What you choose here can be changed later on its settings page."
+        meta="Starts on the region’s values and the recommended defaults. You can change them later in its settings."
       />
 
       <ol className={styles.steps} aria-label="Setup steps">
@@ -366,7 +366,7 @@ function AgencyStep({ defaults, control, labels }: StepProps) {
         label={labels.state}
         isRequired
         options={(state?.allowedValues ?? []).map((s) => ({ id: s.code, label: `${s.label} (${s.code})` }))}
-        help="Decides the state's legal minimums and forms, checked against every value that follows. Your jurisdiction's state is chosen to start."
+        help="Decides the state's legal minimums and forms."
       />
     </div>
   );
@@ -438,9 +438,8 @@ function TimeStep({ defaults, control, labels }: StepProps) {
       <fieldset className={styles.group}>
         <legend>Record numbers</legend>
         <p className={styles.muted}>
-          yyyy or yy is the year, mm the month, dd the day, and one run of x the sequence, zero-padded to its length.
-          The year is required because the sequence restarts every year. Keep a prefix or a dash: nine or ten bare
-          digits look like a social security or telephone number, which the audit trail masks.
+          yyyy or yy is the year, mm the month, dd the day, x the zero-padded sequence. The year is required. Keep a
+          prefix or a dash: the audit trail masks nine or ten bare digits as a social security or telephone number.
         </p>
         {numberFields.map((name) => (
           <NumberFormatField key={name} name={name} control={control} label={labels[name]} now={now} zone={value} />

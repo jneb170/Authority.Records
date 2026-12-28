@@ -81,7 +81,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
     {
       id: 'photo',
       header: 'Photo',
-      width: 4,
+      width: 4.25,
       phone: 'hidden',
       cell: (a) =>
         a.primaryMugshotUrl ? (
@@ -160,7 +160,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       // Post-MVP item 1: the officer who answers for the arrest, as the incident list shows the reporting officer.
       id: 'arrestingOfficer',
       header: 'Officer',
-      width: 8,
+      width: 7.75,
       phoneLabel: 'Arresting officer',
       cell: (a) => {
         const arresting = answeringOf(fromRecord(a.officers));

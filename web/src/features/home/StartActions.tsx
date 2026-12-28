@@ -1,6 +1,7 @@
 // Quick ways to start a record (Documents/specs/web-home.md, "Start"): one compact row, a button for each kind the person
-// may write, to its new-record form, and Search. It leads the page for someone who writes their own reports and stands
-// under the queues for someone at a desk, and is small in both places: what is waiting is what home is for. A kind the
+// may write, to its new-record form, and Search. It leads the page of somebody who writes their own reports, stands under
+// the queues of a reviewer who also writes, and is left off a page whose job starts none (layout.ts; the "New" button of
+// each list and the menu still start one). It is small wherever it stands: what is waiting is what home is for. A kind the
 // person cannot read or write, its module switched off or the permission missing, has no button.
 import { Link } from '@tanstack/react-router';
 import { FileText, Gavel, MessageSquareText, Search, Ticket } from 'lucide-react';
