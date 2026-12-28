@@ -3,12 +3,19 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.StartReport;
+using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.Vehicles;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure;
@@ -134,5 +141,70 @@ public sealed class PostgresStartReportTests : MasterIndexHarness
                 numbers.Add(await SequenceAsync(id));
             Assert.Equal(4, numbers.Distinct().Count());
         }
+    }
+
+    /// <summary>
+    /// The parts PR 9b added, on PostgreSQL: the last of them, the list of filled-in answers, refuses an answer the report does not
+    /// hold, when the person, the vehicle, the item, the offense, the offender and the victim were saved. Nothing of them is left, in
+    /// the indexes either; put right, the same key saves the report whole.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_refusal_in_the_last_new_part_leaves_no_vehicle_item_or_state_answer_on_postgres()
+    {
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        var involved = await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle");
+        var stolen = await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7");
+        var key = Guid.NewGuid();
+        StartReportCommand Burglary(string attempted) => Report("Quarry Bend", victim, key: key) with
+        {
+            Vehicles =
+            [
+                new StartReportVehicle("v1", New: new CreateVehicleCommand(
+                        new VehicleDetailsInput { VinState = VehicleVinStates.Unknown, ModelYear = 2015, MakeCode = "FORD", Model = "Focus", PrimaryColorCode = "BLU", VehicleTypeCode = VehicleTypes.Automobile },
+                        new VehiclePlateInput("QRY4471", "TX", false, 2027, false, null, null, null, null, null)),
+                    Roles: [new StartReportVehicleRole(involved, OwnerRef: "p1")]),
+            ],
+            Property =
+            [
+                new StartReportItem("i1", New: new CreatePropertyItemCommand(new PropertyItemDetailsInput
+                    {
+                        PropertyDescriptionCode = "07", IsIdentifiable = true, Make = "Dell", SerialNumberState = PropertySerialStates.Known, SerialNumber = "QRY5CG1204",
+                    }),
+                    Roles: [new StartReportItemRole(stolen, Facts: new ReportPropertyFactsInput { Value = 900 }, OwnerRef: "p1")]),
+            ],
+            Offenses = [new StartReportOffense("o1", "23F", new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "18" })],
+            UnknownOffender = true,
+            Victims = [new StartReportVictim("vi1", "p1", new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["23F"] })],
+            FilledAnswers =
+            [
+                new StartReportFilledAnswer(FilledAnswerRules.VictimOffenses, "vi1", "23F", FilledAnswerKind.FromEntries),
+                new StartReportFilledAnswer("7", "o1", attempted, FilledAnswerKind.FromEntries),
+            ],
+        };
+        async Task<(int Vehicles, int Items, int VehicleLinks, int ItemLinks)> ThingsAsync()
+        {
+            await using var db = CreateDb();
+            return (await db.Vehicles.IgnoreQueryFilters().CountAsync(), await db.PropertyItems.IgnoreQueryFilters().CountAsync(),
+                await db.VehicleInvolvements.IgnoreQueryFilters().CountAsync(), await db.PropertyInvolvements.IgnoreQueryFilters().CountAsync());
+        }
+        var rows = await RowsAsync();
+        var things = await ThingsAsync();
+
+        var refused = await Record.ExceptionAsync(() => Send(Burglary(attempted: "A")));
+
+        Assert.Equal(Incident.FilledAnswerDiffersCode, Assert.IsType<DomainException>(refused).Code);
+        Assert.Equal(StartReportParts.FilledAnswer(1), StartReportParts.Of(refused));
+        Assert.Equal(rows, await RowsAsync());
+        Assert.Equal(things, await ThingsAsync());
+
+        var saved = await Send(Burglary(attempted: "C"));
+
+        Assert.False(saved.AlreadyStarted);
+        Assert.Equal((things.Vehicles + 1, things.Items + 1, things.VehicleLinks + 1, things.ItemLinks + 1), await ThingsAsync());
+        await using var read = CreateDb();
+        var incident = await read.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == saved.IncidentId);
+        Assert.Equal(["24", "7"], incident.FilledAnswers.Select(a => a.Answer).Order(StringComparer.Ordinal));
+        Assert.True(Assert.Single(incident.Offenders).IsUnknown);
+        Assert.False(await read.OutboxMessages.AnyAsync(m => m.ProcessedOnUtc == null));
     }
 }

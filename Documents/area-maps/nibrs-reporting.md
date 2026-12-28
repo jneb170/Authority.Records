@@ -44,7 +44,8 @@ Under `Modules.Records.Domain/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Entities/Incident.Nibrs.cs` | 36-545 | `AddOffense`, `SetOffensePropertyLoss` (101), `MoveNibrsNameLinks` (352), `EnsureSegmentVersion` (538) | Owned segments; saves raise `IncidentNibrsSegmentChangedDomainEvent`. DE 2A, 4, 5: `Incident.NibrsAdministrative.cs`. |
+| `Entities/Incident.Nibrs.cs` | 36-557 | `AddOffense`, `SetOffensePropertyLoss` (101), `MoveNibrsNameLinks` (362), `EnsureSegmentVersion` (550) | Owned segments; saves raise `IncidentNibrsSegmentChangedDomainEvent`. DE 2A, 4, 5: `Incident.NibrsAdministrative.cs`. |
+| `Entities/Incident.FilledAnswers.cs` | whole | `FilledAnswerRules`, `ListFilledAnswer`, `FollowFilledAnswer` | Which answers the entry page filled in and nobody chose (4.13 PR 9b): what may be listed, how a listed answer follows a later entry, and that only the officer's own change takes one off the list. |
 | `Entities/NibrsReportState.cs` | 17-370 | `RecordAcceptance` (104), `RecordDeletion` (245), `ApplyCurrent` (294), `WithoutArresteeDetail` (348) | One agency-owned row per accepted report; writes only itself. |
 | `Entities/NibrsSubmission.cs` | 26-619 | `IncludedReports` (77), `AddItem` (182), `MarkPrepared` (219), `RecordSent` (317), `RecordOutcome` (461), `EnsureLinesFit` (565) | A month's batch, with the clerk's additions kept (1.15 PR 4b); transitions in the comment at 11-25. |
 | `Entities/NibrsSubmission.cs` | 623-941 | `NibrsSubmissionItem`, `Held` (647), `HeldRules` (649), `NibrsSubmissionEntry` (915) | An item: written with lines, or held with reasons and no line. |

@@ -22413,6 +22413,86 @@
         ],
         "type": "object"
       },
+      "FilledAnswerFollowedDto": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "answer",
+          "entryId",
+          "outcome",
+          "value"
+        ],
+        "type": "object"
+      },
+      "FilledAnswerToFollow": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "entryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "answer",
+          "entryId",
+          "value"
+        ],
+        "type": "object"
+      },
+      "FilledAnswersFollowedDto": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/FilledAnswerFollowedDto"
+            },
+            "type": "array"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "version",
+          "answers"
+        ],
+        "type": "object"
+      },
       "FinalReleaseLetterDto": {
         "properties": {
           "id": {
@@ -22823,6 +22903,23 @@
           "firstName",
           "lastName",
           "email"
+        ],
+        "type": "object"
+      },
+      "FollowFilledAnswersRequest": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/FilledAnswerToFollow"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "answers"
         ],
         "type": "object"
       },
@@ -56145,6 +56242,279 @@
         ],
         "type": "object"
       },
+      "StartReportFamilyViolenceRequest": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "childrenPresent": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "deadlyWeapon": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "earlierViolence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fosterHome": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "fosterHomeReportedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "militaryNoticeAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "orderRequestedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suspectMilitary": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "victims": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportFamilyViolenceVictimRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartReportFamilyViolenceVictimRequest": {
+        "properties": {
+          "breathingImpeded": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "injuriesPhotographed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "injury": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lethality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noticeGivenAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustodyTimeRequest"
+              }
+            ]
+          },
+          "noticeNotGiven": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "personRef",
+          "roleId"
+        ],
+        "type": "object"
+      },
+      "StartReportFilledAnswerRequest": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ref": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "type": "object"
+      },
+      "StartReportItemRequest": {
+        "properties": {
+          "differentFromRefs": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "new": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CreatePropertyItemCommand"
+              }
+            ]
+          },
+          "propertyItemId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ref": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportItemRoleRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "vehicleRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartReportItemRoleRequest": {
+        "properties": {
+          "facts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPropertyFactsInput"
+              }
+            ]
+          },
+          "involvedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "roleId"
+        ],
+        "type": "object"
+      },
       "StartReportLinked": {
         "properties": {
           "detailsNotKept": {
@@ -56194,6 +56564,75 @@
           "title",
           "content"
         ],
+        "type": "object"
+      },
+      "StartReportOffenderRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentOffenderDetails"
+              }
+            ]
+          },
+          "personRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ref": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartReportOffenseRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentOffenseDetails"
+              }
+            ]
+          },
+          "drugTypesNotSeized": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "offenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyLoss": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ref": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "StartReportPersonRequest": {
@@ -56264,8 +56703,35 @@
         },
         "type": "object"
       },
+      "StartReportRelationshipRequest": {
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenderRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "offenderRef",
+          "code"
+        ],
+        "type": "object"
+      },
       "StartReportRequest": {
         "properties": {
+          "cargoTheft": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "cfsNum": {
             "type": [
               "null",
@@ -56293,6 +56759,25 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "familyViolence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StartReportFamilyViolenceRequest"
+              }
+            ]
+          },
+          "filledAnswers": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportFilledAnswerRequest"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "fromCallId": {
@@ -56354,6 +56839,24 @@
               "string"
             ]
           },
+          "offenders": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportOffenderRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "offenses": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportOffenseRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "officers": {
             "items": {
               "$ref": "#/components/schemas/OfficerOfRecordRequest"
@@ -56382,6 +56885,15 @@
               }
             ]
           },
+          "property": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportItemRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "reportedOn": {
             "format": "date-time",
             "type": [
@@ -56394,6 +56906,30 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "unknownOffender": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportVehicleRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "victims": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportVictimRequest"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           }
         },
@@ -56480,6 +57016,132 @@
         "required": [
           "roleId"
         ],
+        "type": "object"
+      },
+      "StartReportVehicleRequest": {
+        "properties": {
+          "differentFromRefs": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "new": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CreateVehicleRequest"
+              }
+            ]
+          },
+          "ref": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportVehicleRoleRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartReportVehicleRoleRequest": {
+        "properties": {
+          "driverRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "facts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportVehicleFactsInput"
+              }
+            ]
+          },
+          "involvedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "roleId"
+        ],
+        "type": "object"
+      },
+      "StartReportVictimRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentVictimDetails"
+              }
+            ]
+          },
+          "personRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ref": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "relationships": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportRelationshipRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
         "type": "object"
       },
       "StateReportCountsDto": {
@@ -79483,7 +80145,7 @@
     },
     "/api/v1/incidents/start": {
       "post": {
-        "description": "Each part passes the permission, field rules and duplicate check of its own request, and a refusal names the part it came from (part: report, place, people[1], charges, narrative; a field as People[1].New.LastOrBusinessName) and saves nothing. Every duplicate question comes at once, as a 409 report.possible-duplicates; send the request again with the answers. The same request sent again (the same startKey) is a 200 with the saved report; sent again with something added it is a 409 report.already-started with incidentId and recordNumber. A demo account that has too few records left for the whole request is a 429 before anything is saved. At most 50 people and organizations, 50 charges and a body of 4 MB. Needs incident.write, and for each part what its own request needs.",
+        "description": "Each part passes the permission, field rules and duplicate check of its own request, and a refusal names the part it came from (part: report, place, people[1], charges, property[0], vehicles[0], offenses[0], offenders[0], victims[0], familyViolence, filledAnswers[0], narrative; a field as People[1].New.LastOrBusinessName) and saves nothing. Every duplicate question comes at once, as a 409 report.possible-duplicates; send the request again with the answers. The same request sent again (the same startKey) is a 200 with the saved report; sent again with something added it is a 409 report.already-started with incidentId and recordNumber. A demo account that has too few records left for the whole request is a 429 before anything is saved. At most 50 people and organizations, 50 charges, 50 property items, 20 vehicles and a body of 4 MB. Needs incident.write, and for each part what its own request needs.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -79516,7 +80178,7 @@
             "description": "Created"
           }
         },
-        "summary": "Save a whole new draft report at once: the report, its place, people and organizations, charges and narrative, all or nothing",
+        "summary": "Save a whole new draft report at once: the report, its place, people, charges, property, vehicles, state answers and narrative, all or nothing",
         "tags": [
           "Incidents"
         ]
@@ -80385,6 +81047,48 @@
         "summary": "The field contacts linked to this incident that you can see, newest first",
         "tags": [
           "Field contacts"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/filled-answers/follow": {
+      "post": {
+        "description": "Needs incident.write at the report's scope. Only on a draft (422 incident.entry-type.not-draft past it; 409 record.lock.ownership while somebody else holds its lock). answers names each answer a later entry would change: answer is the NIBRS data element's number, one that follows the entries (7, 8, 9, 11, 13, 14, 24, 25, 33, 35 or 2A; any other is a 422 incident.filled-answer.not-fillable); entryId is the offense or victim it is on, left out for 2A; value is what it should now hold, as the report stores it, left out to empty it. Each is compared and set: it changes only while it is on the report's list of filled-in answers and still holds the listed value. The answer gives an outcome for each: Followed, Unchanged, NotListed (the officer's own answer, never changed) or Differs (listed, and changed since: left alone). A followed answer is one nobody has checked, so the report's record of the check is emptied. version is the report's version after the request.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowFilledAnswersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilledAnswersFollowedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Keep a draft's untouched filled-in answers in step with a later entry",
+        "tags": [
+          "Incidents"
         ]
       }
     },

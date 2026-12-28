@@ -105,7 +105,7 @@ Eleven more, for 1.6, were written with its specification at `1704dbd` (9 Decemb
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 all four are built (#814, #818, #829 and PR 5b) and their packets deleted.
-Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 5 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4); `4.13-pr6` was written with PR 5. Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a, 8b and 9a are built, which deleted their packets (`4.13-pr8b` was written with PR 8a); `4.13-pr9b` was written with PR 9a (28 December 2026).
+Two more, `4.13-pr1` and `4.13-pr2`, were written at `23a55e5e` (24 December 2026) with that item's specification, which also rewrote `1.23-pr7`. PRs 1 to 5 are built, which deleted their packets (`4.13-pr3` was written with PR 2, `4.13-pr4` with PR 3, `4.13-pr5` with PR 4); `4.13-pr6` was written with PR 5. Two more, `4.13-pr8a` and `4.13-pr9a`, were written at `81198ae8` (27 December 2026) with the specification of entry by type (`Documents/specs/4.13-entry-by-type.md`), which deleted the sources note gathered for it. PRs 8a, 8b, 9a and 9b are built, which deleted their packets (`4.13-pr8b` was written with PR 8a, `4.13-pr9b` with PR 9a); `4.13-pr10a` was written with PR 9b (28 December 2026).
 Seven more, for post-MVP items 11, 12, 14 and 17, were written at `b3d467c2` (24 December 2026); those items have no specification yet, so each item's first PR writes one from its packet. Items 11 and 14 are built, which deleted their packets and wrote `Documents/specs/charge-search.md` and `Documents/specs/records-review.md`.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
@@ -515,7 +515,7 @@ Spec `Documents/specs/4.13-record-screens.md`, and for PRs 8 to 13 `Documents/sp
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [4.13-pr6](4.13-pr6.md) | editing an incident opens only the part being changed | L | Opus `high` |  | 4.13 PR 5 |
-| [4.13-pr9b](4.13-pr9b.md) | the rest of the save: property, vehicles, the state answers and the list of filled-in ones | M | Opus `xhigh` | the list on its own, if it proves large | 4.13 PR 9a |
+| [4.13-pr10a](4.13-pr10a.md) | "What happened?", the entry page's frame, the state report block, the sentences, and the Vehicle burglary and Information patterns | L | Opus `xhigh` | the frame with the Information pattern first | 4.13 PR 9b, 4.13 PR 6 |
 
 ### Post-MVP items 11, 12, 14 and 17
 
