@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -23,7 +25,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
     {
         var property = await PlantAsync("PropertyItems", ("RecordNumber", ++_planted), ("Status", RecordStatus.Open));
         var item = await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", ownerType), ("OwnerId", ownerId),
-            ("Status", status), ("TagNumber", $"E-{_planted}"));
+            ("Status", status), ("TagNumber", $"E-{_planted}"), ("RetentionClass", EvidenceRetentionClasses.General));
         var custody = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 1));
         var onItem = await PlantAsync("EvidenceHolds", ("EvidenceItemId", item));
         await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", onItem));
@@ -172,6 +174,69 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         Assert.Equal(chain.Property, await db.PropertyItems.IgnoreQueryFilters().Select(p => p.Id).SingleAsync());
     }
 
+    /// <summary>What else there is of the evidence whose days count from the arrest that goes.</summary>
+    public enum KeptBy
+    {
+        /// <summary>Nothing: the day would come sooner, and the order waits.</summary>
+        Nothing,
+        HoldOnItem,
+        HoldOnReport,
+        AnotherProsecution,
+
+        /// <summary>The report closed after the prosecution ended, so the days count from that.</summary>
+        ReportClosedLater,
+
+        /// <summary>The days have run: it can be looked at for disposal with the arrest as without it.</summary>
+        DayCome,
+    }
+
+    /// <summary>
+    /// Evidence of a closed incident is kept for ninety days from the end of the prosecution of an arrest that the order takes away (1.11, D12). Without the
+    /// arrest those days would count from the incident's close, long ago. So the order waits until somebody places a hold on that evidence, and goes
+    /// through at once where the day would not come sooner, or something that stays keeps the item.
+    /// </summary>
+    protected async Task ADayThatCountsFromTheArrestIsNotBroughtForwardAsync(KeptBy keptBy)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var concludedOn = today.AddDays(keptBy == KeptBy.DayCome ? -120 : -30);
+        var r = await WithoutTextArrestAsync();
+        async Task ConcludedAsync(Guid arrest) => await PlantAsync("EvidenceHoldReleases", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", arrest),
+            ("Kind", EvidenceHoldReleaseKind.ProsecutionConcluded), ("ProsecutionConcludedOn", concludedOn), ("RecordedAtUtc", DateTime.UtcNow),
+            ("CoversFilingsUntilUtc", DateTime.UtcNow));
+        await ConcludedAsync(r.ArrestId);
+        if (keptBy == KeptBy.AnotherProsecution)
+            await Send(new CreateArrestCommand(await CreateNameAsync("Underhill", "Tamsin", new DateTime(1988, 2, 3)),
+                DateTime.UtcNow.Date.AddDays(-30).AddHours(11), [r.IncidentNumber], "AR-26-OTHER"));
+        var closed = DateTime.UtcNow.AddDays(keptBy == KeptBy.ReportClosedLater ? -10 : -400);
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == r.IncidentId)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, RecordStatus.Closed).SetProperty(i => i.ClosedAtUtc, closed));
+        var chain = await EvidenceAsync(InvolvementOwnerTypes.Incident, r.IncidentId, EvidenceStatus.InStorage);
+        await PlantAsync("PropertyInvolvements", ("PropertyItemId", chain.Property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId));
+        if (keptBy == KeptBy.HoldOnItem)
+            await PlantAsync("EvidenceHolds", ("EvidenceItemId", chain.Item));
+        if (keptBy == KeptBy.HoldOnReport)
+            await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        if (keptBy == KeptBy.Nothing)
+        {
+            var refused = await RefusedAsync(orderId);
+
+            Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
+            Assert.Contains("Line 1: Evidence on another report is kept for a time that counts from this record", refused.Message, StringComparison.Ordinal);
+            await using (var db = CreateDb())
+                Assert.True(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == r.ArrestId));
+
+            await PlantAsync("EvidenceHolds", ("EvidenceItemId", chain.Item));
+        }
+        await CarryOutAsync(orderId);
+
+        await using var after = CreateDb();
+        Assert.False(await after.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == r.ArrestId));
+        Assert.Equal(chain.Item, await after.EvidenceItems.IgnoreQueryFilters().Select(i => i.Id).SingleAsync());
+    }
+
     /// <summary>
     /// The item is put on another report, and that report under a hold, between the look and the commit: the report was not there to be held when the
     /// order looked. It is found before the commit, nothing goes, and the next try says why.
@@ -260,7 +325,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
 
     /// <summary>
     /// A request that the order took whole is back with the backup, and an item of a report that stays was put on it since. The arrest goes again with its
-    /// evidence, and the request stays with its terms and what it holds of the other item: it is not taken for something that came back, and the look that
+    /// evidence, and the request stays with its terms, its print in the log and what it holds of the other item: it is not taken for something that came back, and the look that
     /// follows leaves it.
     /// </summary>
     protected async Task ARestoredRequestWithAnItemThatStaysIsKeptAsync()
@@ -268,10 +333,12 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         var r = await WithoutTextArrestAsync();
         var other = await CreateIncidentAsync();
         var going = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var print = await PlantAsync("RecordOutputs", ("SubjectId", going.Request), ("SubjectRecordType", "EvidenceDispositionRequest"), ("Year", 2026), ("Number", 1L));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
         BackUp();
         await CarryOutAsync(orderId);
         await NoEvidenceIsLeftAsync();
+        Assert.Equal(0, (await RowsAsync())["RecordOutputs"]);
         await RestoreAsync();
         var staying = await EvidenceAsync(InvolvementOwnerTypes.Incident, other, EvidenceStatus.InStorage);
         await PlaceAsync(going.Request, staying.Item, staying.Event, EvidenceDispositionItemState.Removed);
@@ -286,6 +353,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             await using var db = CreateDb();
             Assert.All(await db.EvidenceDispositionItems.IgnoreQueryFilters().ToListAsync(), place => Assert.Equal(staying.Item, place.EvidenceItemId));
             Assert.Contains(going.Request, await db.EvidenceDispositionRequests.IgnoreQueryFilters().Select(q => q.Id).ToListAsync());
+            Assert.Equal(print, await db.Set<Modules.Records.Domain.Entities.RecordOutput>().IgnoreQueryFilters().Select(o => o.Id).SingleAsync());
         }
 
         await IsAsItShouldBeAsync();
@@ -373,6 +441,41 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
 
     [Fact]
     public Task An_incident_takes_its_evidence_with_it() => AnIncidentTakesItsEvidenceWithItAsync();
+
+    /// <summary>A case closed after its report counts as an arrest's prosecution does, and it can be the only line of an order.</summary>
+    [Fact]
+    public async Task A_day_that_counts_from_a_case_is_not_brought_forward()
+    {
+        var incidentId = await CreateIncidentAsync();
+        await WithoutTextAsync(incidentId);
+        var caseId = await OpenCaseAsync(incidentId);
+        await using (var db = CreateDb())
+        {
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, RecordStatus.Closed).SetProperty(i => i.ClosedAtUtc, DateTime.UtcNow.AddDays(-400)));
+            await db.Cases.IgnoreQueryFilters().Where(c => c.Id == caseId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CaseStatus.Closed).SetProperty(c => c.ClosedAtUtc, DateTime.UtcNow.AddDays(-30)));
+        }
+        var chain = await EvidenceAsync(InvolvementOwnerTypes.Incident, incidentId, EvidenceStatus.InStorage);
+        await PlantAsync("PropertyInvolvements", ("PropertyItemId", chain.Property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", incidentId));
+        var orderId = await ConfirmedAsync((CourtOrders.CaseRecord, caseId));
+
+        Assert.Contains("Line 1: Evidence on another report is kept for a time that counts from this record", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+
+        await PlantAsync("EvidenceHolds", ("EvidenceItemId", chain.Item));
+        await CarryOutAsync(orderId);
+        await using var after = CreateDb();
+        Assert.False(await after.Cases.IgnoreQueryFilters().AnyAsync(c => c.Id == caseId));
+    }
+
+    [Theory]
+    [InlineData(KeptBy.Nothing)]
+    [InlineData(KeptBy.HoldOnItem)]
+    [InlineData(KeptBy.HoldOnReport)]
+    [InlineData(KeptBy.AnotherProsecution)]
+    [InlineData(KeptBy.ReportClosedLater)]
+    [InlineData(KeptBy.DayCome)]
+    public Task A_day_that_counts_from_the_arrest_is_not_brought_forward(KeptBy keptBy) => ADayThatCountsFromTheArrestIsNotBroughtForwardAsync(keptBy);
 
     [Theory]
     [InlineData(false, false)]

@@ -45,13 +45,15 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>
     /// The rows the journal names, whether they are back or not: a row that is not can still be named by one that is. Each is
     /// followed as any removed row is, since the backup can hold rows of it that were gone before the order was carried out. A request to dispose of
-    /// evidence is not taken on the journal's word: it goes once nothing on it stays (<see cref="TakeEvidenceRequestsAsync"/>).
+    /// evidence, with its terms and its prints, is not taken on the journal's word: it goes once nothing on it stays (<see cref="TakeEvidenceRequestsAsync"/>).
     /// </summary>
     private async Task TakeJournaledAsync(CancellationToken cancellationToken)
     {
+        var withRequests = await CourtOrderGather.WithRequestsAsync(
+            _tables, _lines.SelectMany(l => l.Journaled?.Rows ?? []).Where(r => r.Column is null).Select(r => (r.Table, r.Id)).ToList(), cancellationToken);
         foreach (var line in _lines)
         {
-            var rows = line.Journaled?.Rows.Where(r => !CourtOrderGather.EvidenceRequestTables.Contains(r.Table)).ToList() ?? [];
+            var rows = line.Journaled?.Rows.Where(r => !withRequests.Contains((r.Table, r.Id))).ToList() ?? [];
             await _walk.FollowAsync(_taken, rows.Where(r => r.Column is null).Select(r => (r.Table, r.Id, line.Id)), null, Follows, cancellationToken);
             foreach (var by in rows.Where(r => r.Column is not null).GroupBy(r => (r.Table, r.Column)))
             {

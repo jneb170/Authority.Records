@@ -95,6 +95,27 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
     public Task An_incident_takes_its_evidence_with_it_on_postgres() => AnIncidentTakesItsEvidenceWithItAsync();
 
     [PostgresFact]
+    public Task A_day_that_counts_from_the_arrest_is_not_brought_forward_on_postgres() => ADayThatCountsFromTheArrestIsNotBroughtForwardAsync(KeptBy.Nothing);
+
+    /// <summary>A refusal by the product's own triggers would come each time: it is an error to look into, not a change at the same moment to try again after.</summary>
+    [PostgresFact]
+    public async Task What_the_triggers_refuse_is_an_error_and_nothing_to_try_again()
+    {
+        var r = await WithoutTextArrestAsync();
+        var item = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlRawAsync(EvidenceCourtOrderExemption.Drop().Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
+
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => CarryOutAsync(orderId));
+
+        Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState, refused.SqlState);
+        await using var after = CreateDb();
+        Assert.Equal(item.Item, await after.EvidenceItems.IgnoreQueryFilters().Select(i => i.Id).SingleAsync());
+        Assert.True(await after.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == r.ArrestId));
+    }
+
+    [PostgresFact]
     public Task A_hold_on_a_report_the_item_was_put_on_while_the_order_ran_stops_it_on_postgres() => AHoldOnAReportTheItemWasPutOnMeanwhileStopsTheOrderAsync();
 
     [PostgresFact]
