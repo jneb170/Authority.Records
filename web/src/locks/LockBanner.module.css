@@ -103,3 +103,10 @@
     display: none;
   }
 }
+
+@media (max-width: 22.5rem) {
+  /* Three words and no room for their icons: they would lie on each other. */
+  .actions svg {
+    display: none;
+  }
+}

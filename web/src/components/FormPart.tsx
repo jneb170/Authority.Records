@@ -1,8 +1,21 @@
 // One part of a record's form, in the place where the record says it (roadmap 4.13, D6): read, it is its heading and its
-// text; while the record is edited it has one button, "Change", which puts its fields there instead. The screen has one
+// text; while the record is edited it has one button, "Change", which puts its fields there instead, and a click or tap
+// anywhere on it does the same, going to the field of the value clicked (`data-edit` names it: a field's id, or the
+// `data-field` of what holds it). The screen has one
 // form and one Save: opening a part changes what is drawn, never what is sent (`useFormParts` says which are open). What
 // holds something not saved, or an error, offers no Close and says so.
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type FormEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronUp, Pencil } from 'lucide-react';
 import { declareFolded } from '../layout/screenSections';
 import { Button } from './Button';
@@ -35,6 +48,20 @@ export interface FormPartProps {
 
 const noAnchors: readonly string[] = [];
 const hasFocus = () => document.activeElement !== null && document.activeElement !== document.body;
+
+/** What does something of its own when pressed. */
+const controls = 'a, button, input, select, textarea, label, summary, [role="button"], [role="link"]';
+/** A mouse's click waits this long for a second one: a double click selects a word to copy, and must open nothing. */
+export const doubleClickWait = 250;
+/** Held this long it is a press to select text, not a tap, whatever click a browser sends after it. */
+export const longPress = 500;
+
+/** Somebody has selected text in `element`, to copy it. */
+function selectedIn(element: Element): boolean {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed) return false;
+  return element.contains(selection.anchorNode) || element.contains(selection.focusNode);
+}
 
 export function FormPart({
   headingId,
@@ -88,13 +115,68 @@ export function FormPart({
     [headingId],
   );
 
+  // The field of the value named, or the part's first where none was, or it takes no input (the incident number).
+  const fieldOf = (name: string | undefined) => {
+    const form = body.current;
+    if (!form) return null;
+    const holder = name ? (document.getElementById(name) ?? form.querySelector(`[data-field="${name}"]`)) : null;
+    if (holder && form.contains(holder)) {
+      if (holder.matches('input:not([readonly]), textarea:not([readonly])')) return holder as HTMLElement;
+      const inside = firstEditableIn(holder);
+      if (inside) return inside;
+    }
+    return firstEditableIn(form);
+  };
+
+  // Drawn and focused at once, not a frame later: a phone raises its keyboard only for a focus made by the tap itself.
+  const openAt = (name: string | undefined) => {
+    flushSync(() => part.open());
+    const field = fieldOf(name);
+    if (!field) {
+      focusWhenPresent(() => fieldOf(name));
+      return;
+    }
+    field.focus();
+    // A time is retyped whole, not corrected a character at a time.
+    if (name?.endsWith('-time') && field instanceof HTMLInputElement) field.select();
+  };
+
+  const waiting = useRef<number>(undefined);
+  const stopWaiting = () => window.clearTimeout(waiting.current);
+  const pressedAt = useRef<number>(undefined);
+  const press = (event: PointerEvent) => {
+    stopWaiting();
+    pressedAt.current = event.timeStamp;
+  };
+  // Nothing opens after the part stopped offering it (Save, Release, a lapse), or left the page.
+  useEffect(() => stopWaiting, [opens]);
+
+  const openFromClick = (event: MouseEvent<HTMLElement>) => {
+    const at = event.target as Element;
+    const whole = event.currentTarget;
+    stopWaiting();
+    const held = pressedAt.current !== undefined && event.timeStamp - pressedAt.current >= longPress;
+    pressedAt.current = undefined;
+    // A dialog drawn from inside the part passes its clicks here though it is not on it.
+    if (held || event.defaultPrevented || !whole.contains(at) || at.closest(controls) || selectedIn(whole)) return;
+    const name = at.closest<HTMLElement>('[data-edit]')?.dataset.edit;
+    if ((event.nativeEvent as Partial<globalThis.PointerEvent>).pointerType !== 'mouse') openAt(name);
+    else if (event.detail < 2)
+      waiting.current = window.setTimeout(() => {
+        if (!selectedIn(whole)) openAt(name);
+      }, doubleClickWait);
+  };
+
   const Heading = level === 2 ? 'h2' : 'h3';
   return (
-    // It only notes whether the focus is in it: the controls inside are what is worked.
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    // It notes whether the focus is in it, and a click on it is a shortcut for its button: the keyboard and a screen
+    // reader have the button.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
     <section
       ref={section}
-      className={className}
+      className={[className, opens && styles.opens].filter(Boolean).join(' ')}
+      onClick={opens ? openFromClick : undefined}
+      onPointerDown={press}
       aria-labelledby={headingId}
       onFocus={() => (inside.current = true)}
       onBlur={() => (inside.current = false)}

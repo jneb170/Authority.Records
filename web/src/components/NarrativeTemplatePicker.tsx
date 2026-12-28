@@ -27,7 +27,13 @@ export interface NarrativeTemplatePickerProps {
   onInsert: (content: string, caret: number, kind: string | undefined) => void;
 }
 
-export function NarrativeTemplatePicker({ user, offenseCodes, contentRef, content, onInsert }: NarrativeTemplatePickerProps) {
+export function NarrativeTemplatePicker({
+  user,
+  offenseCodes,
+  contentRef,
+  content,
+  onInsert,
+}: NarrativeTemplatePickerProps) {
   const mayRead = offenseCodes !== undefined && hasPermission(user, Permissions.picklistRead);
   const { data, error } = useQuery({ ...narrativeTemplatesForReportQuery(offenseCodes ?? []), enabled: mayRead });
   const [chosen, setChosen] = useState<string>();
@@ -39,7 +45,12 @@ export function NarrativeTemplatePicker({ user, offenseCodes, contentRef, conten
   const insert = () => {
     if (!template) return;
     const box = contentRef.current;
-    const at = insertTemplate(content, template.text, box?.selectionStart ?? content.length, box?.selectionEnd ?? content.length);
+    const at = insertTemplate(
+      content,
+      template.text,
+      box?.selectionStart ?? content.length,
+      box?.selectionEnd ?? content.length,
+    );
     onInsert(at.content, at.caret, template.kind ?? undefined);
   };
 

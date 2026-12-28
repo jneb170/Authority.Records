@@ -39,3 +39,21 @@
   font-size: var(--font-size-100);
   font-weight: 600;
 }
+
+/* While the record is edited, a closed part opens where it is clicked: it says so under the pointer, and when its button
+   has the focus. */
+.opens {
+  cursor: pointer;
+}
+
+.opens:focus-within {
+  outline: var(--border-width) dashed var(--color-focus);
+  outline-offset: var(--space-1);
+}
+
+@media (hover: hover) {
+  .opens:hover {
+    outline: var(--border-width) dashed var(--color-focus);
+    outline-offset: var(--space-1);
+  }
+}

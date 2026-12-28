@@ -213,8 +213,8 @@ export function NarrativeTemplateDialog({
           />
           {code === ProblemCodes.concurrency ? (
             <StatusMessage kind="error" title="Not saved: this template has changed since you opened it">
-              What you typed is still here. Copy what you want to keep, close this, and open the template again to see it as
-              it is now.
+              What you typed is still here. Copy what you want to keep, close this, and open the template again to see
+              it as it is now.
             </StatusMessage>
           ) : code === ProblemCodes.notFound && template ? (
             <StatusMessage kind="error" title="Not saved: this template is no longer there">

@@ -44,12 +44,10 @@ function show(over: { offenseCodes?: readonly string[] | undefined; who?: Curren
 }
 
 beforeEach(() => {
-  mock.offered
-    .mockReset()
-    .mockResolvedValue([
-      { id: 't1', name: 'Burglary', offenseCodes: ['220'], text: 'Entry:\n[how]', from: 'Agency', roleName: null },
-      { id: 't2', name: '<b>Odd</b>', offenseCodes: [], text: hostile, from: 'Agency', roleName: null },
-    ]);
+  mock.offered.mockReset().mockResolvedValue([
+    { id: 't1', name: 'Burglary', offenseCodes: ['220'], text: 'Entry:\n[how]', from: 'Agency', roleName: null },
+    { id: 't2', name: '<b>Odd</b>', offenseCodes: [], text: hostile, from: 'Agency', roleName: null },
+  ]);
 });
 
 describe('the narrative template picker', () => {

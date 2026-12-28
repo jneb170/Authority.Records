@@ -9,7 +9,12 @@ export interface Insertion {
   caret: number;
 }
 
-export function insertTemplate(content: string, templateText: string, selectionStart: number, selectionEnd: number): Insertion {
+export function insertTemplate(
+  content: string,
+  templateText: string,
+  selectionStart: number,
+  selectionEnd: number,
+): Insertion {
   if (content.trim() === '') return { content: templateText, caret: templateText.length };
   // After the selection, so selected text is kept; a position outside the text (a box never focused) is the end.
   const at = Math.min(Math.max(selectionEnd >= selectionStart ? selectionEnd : selectionStart, 0), content.length);
@@ -25,7 +30,11 @@ export function insertTemplate(content: string, templateText: string, selectionS
  * The template's name in the writer's list, with whose it is after it. An agency's own says nothing, being the usual case, so a
  * list of only those reads as it always did; two of one name from different layers are told apart.
  */
-export function templateLabel({ name, from, roleName }: Pick<NarrativeTemplateChoice, 'name' | 'from' | 'roleName'>): string {
+export function templateLabel({
+  name,
+  from,
+  roleName,
+}: Pick<NarrativeTemplateChoice, 'name' | 'from' | 'roleName'>): string {
   switch (from) {
     case 'User':
       return `${name} (my own)`;

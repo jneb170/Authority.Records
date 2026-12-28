@@ -83,16 +83,20 @@ export function OfficersList({
   const assisting = assistingOf(officers);
   return (
     <dl className={styles.facts}>
-      <dt>{parts.answeringLabel}</dt>
-      <Dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</Dd>
+      <dt data-edit="officer-answering">{parts.answeringLabel}</dt>
+      <Dd data-edit="officer-answering">
+        {answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}
+      </Dd>
       {parts.transporting && (
         <>
-          <dt>Transporting officer</dt>
-          <Dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</Dd>
+          <dt data-edit="officer-transporting">Transporting officer</dt>
+          <Dd data-edit="officer-transporting">
+            {transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}
+          </Dd>
         </>
       )}
-      <dt>Assisting officers</dt>
-      <Dd>
+      <dt data-edit="officer-assisting">Assisting officers</dt>
+      <Dd data-edit="officer-assisting">
         {assisting.length === 0 ? (
           <span className={styles.muted}>None</span>
         ) : (
@@ -216,7 +220,7 @@ export function OfficersEditor({
         />
       )}
       {parts.transporting && (
-        <div>
+        <div data-field="officer-transporting">
           <h3 className={styles.subTitle} id={`${id}-transporting-heading`}>
             Transporting officer
           </h3>
@@ -252,7 +256,7 @@ export function OfficersEditor({
           />
         </div>
       )}
-      <div>
+      <div data-field="officer-assisting">
         <h3 className={styles.subTitle} id={`${id}-assisting-heading`}>
           Assisting officers
         </h3>

@@ -95,12 +95,14 @@ describe('the label', () => {
     expect(checkDetails({ ...emptyDetails, title: 'Scene' }, rules, now)).toEqual({});
   });
 
-  it("needs a type only where the agency requires one", () => {
+  it('needs a type only where the agency requires one', () => {
     const titled = { ...emptyDetails, title: 'Scene' };
     expect(checkDetails(titled, { ...rules, attachmentTypeRequired: true }, now).typeCode).toBe(
       'Choose a type for the attachment.',
     );
-    expect(checkDetails({ ...titled, typeCode: 'Receipt' }, { ...rules, attachmentTypeRequired: true }, now)).toEqual({});
+    expect(checkDetails({ ...titled, typeCode: 'Receipt' }, { ...rules, attachmentTypeRequired: true }, now)).toEqual(
+      {},
+    );
     expect(checkDetails(titled, rules, now)).toEqual({});
   });
 
@@ -115,9 +117,7 @@ describe('the label', () => {
     expect(checkDetails({ ...base, takenAt: '2026-12-11T09:00' }, rules, now).takenAt).toMatch(/future/);
     expect(checkDetails({ ...base, takenAt: '2026-03-08T02:30' }, rules, now).takenAt).toMatch(/does not exist/);
     expect(checkDetails({ ...base, takenAt: '2026-11-01T01:30' }, rules, now).occurrence).toMatch(/two times/);
-    expect(
-      checkDetails({ ...base, takenAt: '2026-11-01T01:30', occurrence: 'later' }, rules, now),
-    ).toEqual({});
+    expect(checkDetails({ ...base, takenAt: '2026-11-01T01:30', occurrence: 'later' }, rules, now)).toEqual({});
     expect(checkDetails({ ...base, takenAt: '1899-12-31T12:00' }, rules, now).takenAt).toMatch(/Check/);
   });
 

@@ -1,13 +1,13 @@
 // One part of a record's form that opens where it is read (roadmap 4.13, D6): what opens it, what holds it open, where the
 // focus goes, and that what is typed in it is kept and sent whatever else is open.
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { vi } from 'vitest';
 import { goToSection } from '../layout/screenSections';
-import { FormPart } from './FormPart';
+import { doubleClickWait, FormPart, longPress } from './FormPart';
 import { FormTextField } from './form';
 import { useFormParts } from './useFormParts';
 
@@ -21,7 +21,15 @@ const sent = vi.fn();
 let api: { setEditing: (now: boolean) => void; refuse: (field: keyof Values) => void; release: () => void };
 
 /** A record with two parts of one form, and a third the agency requires (`asks`). */
-function Screen({ asks = false, mayChangeNotes = true }: { asks?: boolean; mayChangeNotes?: boolean }) {
+function Screen({
+  asks = false,
+  mayChangeNotes = true,
+  all = false,
+}: {
+  asks?: boolean;
+  mayChangeNotes?: boolean;
+  all?: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const form = useForm<Values>({ defaultValues: record });
   const { dirtyFields, errors } = form.formState;
@@ -35,6 +43,7 @@ function Screen({ asks = false, mayChangeNotes = true }: { asks?: boolean; mayCh
       notes: { ...facts('notes'), asks },
     },
     editing,
+    { on: all },
   );
   useEffect(() => {
     api = {
@@ -60,7 +69,13 @@ function Screen({ asks = false, mayChangeNotes = true }: { asks?: boolean; mayCh
         title="Vehicle"
         part={parts.of('vehicle')}
         anchors={['vehicle-plate']}
-        text={<p id="vehicle-plate">Plate TX-1</p>}
+        text={
+          <>
+            <p id="vehicle-plate">Plate TX-1</p>
+            <p data-edit="t-color">Red</p>
+            <a href="#elsewhere">Its history</a>
+          </>
+        }
         always={<p>Checked on patrol.</p>}
         onSubmit={(e) => void submit(e)}
       >
@@ -226,6 +241,98 @@ describe('a part of a record’s form', () => {
     act(() => focused().focus());
     act(() => api.release());
     expect(screen.getByRole('heading', { name: 'Vehicle' })).toHaveFocus();
+  });
+
+  it('opens where it is clicked, at the field of the value clicked, and only while the record is edited', async () => {
+    const user = userEvent.setup();
+    render(<Screen />);
+    await user.click(screen.getByText('Red'));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    edit();
+    await user.click(screen.getByText('Red'));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Colour' })).toHaveFocus());
+  });
+
+  it('opens at its first field where no value was clicked', async () => {
+    const user = userEvent.setup();
+    render(<Screen />);
+    edit();
+    await user.click(screen.getByRole('heading', { name: 'Vehicle' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Plate' })).toHaveFocus());
+  });
+
+  it('stays closed for a link in it, and for text selected to be copied', async () => {
+    const user = userEvent.setup();
+    render(<Screen />);
+    edit();
+    await user.click(screen.getByRole('link', { name: 'Its history' }));
+    const red = screen.getByText('Red');
+    window.getSelection()?.selectAllChildren(red);
+    fireEvent.click(red);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    window.getSelection()?.removeAllRanges();
+  });
+
+  it('waits for a mouse’s second click, so a double click selects a word and opens nothing', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Screen />);
+      edit();
+      const red = screen.getByText('Red');
+      const press = (detail: number) => {
+        fireEvent.pointerDown(red);
+        const click = new MouseEvent('click', { bubbles: true, detail });
+        Object.defineProperty(click, 'pointerType', { value: 'mouse' });
+        fireEvent(red, click);
+      };
+      press(1);
+      press(2);
+      act(() => vi.advanceTimersByTime(doubleClickWait * 2));
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      press(1);
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(doubleClickWait));
+      expect(screen.getByRole('textbox', { name: 'Colour' })).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('has every part open with "Open all", closes one by one, and going back keeps what is not saved', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Screen all />);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    edit();
+    expect(screen.getAllByRole('textbox')).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: 'Close Notes' }));
+    expect(screen.queryByRole('textbox', { name: 'Your notes' })).not.toBeInTheDocument();
+    rerender(<Screen />);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    rerender(<Screen all />);
+    await user.type(screen.getByRole('textbox', { name: 'Plate' }), '2');
+    rerender(<Screen />);
+    expect(screen.getByRole('textbox', { name: 'Plate' })).toHaveValue('TX-12');
+    expect(screen.queryByRole('textbox', { name: 'Your notes' })).not.toBeInTheDocument();
+    // Put back as it was, the field does not go from under whoever is typing.
+    await user.type(screen.getByRole('textbox', { name: 'Plate' }), '{Backspace}');
+    expect(screen.getByRole('textbox', { name: 'Plate' })).toBeInTheDocument();
+  });
+
+  it('takes a press held to select text for no tap', () => {
+    render(<Screen />);
+    edit();
+    const red = screen.getByText('Red');
+    const at = (type: string, timeStamp: number) => {
+      const event = new MouseEvent(type, { bubbles: true, detail: 1 });
+      Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+      fireEvent(red, event);
+    };
+    at('pointerdown', 1000);
+    at('click', 1000 + longPress);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    at('pointerdown', 3000);
+    at('click', 3080);
+    expect(screen.getByRole('textbox', { name: 'Colour' })).toHaveFocus();
   });
 
   it('offers no change to somebody who may not make one', () => {
