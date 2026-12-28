@@ -1132,6 +1132,8 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             throw new DomainException("court-order.status", "Only an order whose scope is confirmed can be carried out.");
         if (IsOnHold)
             throw new DomainException("court-order.hold", "The order is on hold.");
+        // Asked at confirmation too: an order confirmed before the terms were asked for has none.
+        EnsureRetainedTermsSaid();
         if (!CourtOrders.NeedsFinalDate(Effect))
             return;
         if (FinalOn is not { } final)

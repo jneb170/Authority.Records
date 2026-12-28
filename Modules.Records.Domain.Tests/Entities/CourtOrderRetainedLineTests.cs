@@ -91,6 +91,22 @@ public class CourtOrderRetainedLineTests
     }
 
     [Fact]
+    public void Terms_AreAskedAtCarryOutToo_OfAnOrderConfirmedWithoutThem()
+    {
+        var (order, retained) = Open();
+        order.SetRetainedLineTerms(retained, Condition, ReviewOn, false);
+        order.DeclareScopeComplete(Clerk, Now, 0);
+        order.Confirm(order.ScopeVersion, Custodian, true, Now, 0);
+        order.EnsureReadyToCarryOut(Today);
+
+        // As the image before the terms confirmed one.
+        var line = order.ScopeLines.Single(l => l.Id == retained);
+        typeof(CourtOrderScopeLine).GetProperty(nameof(CourtOrderScopeLine.LiftCondition))!.SetValue(line, null);
+
+        Assert.Equal(CourtOrders.RetainedLineCode, Code(() => order.EnsureReadyToCarryOut(Today)));
+    }
+
+    [Fact]
     public void Terms_ArePartOfTheScope_ADeclaredScopeIsOpenAgain_AndTheSameTermsChangeNothing()
     {
         var (order, retained) = Open();

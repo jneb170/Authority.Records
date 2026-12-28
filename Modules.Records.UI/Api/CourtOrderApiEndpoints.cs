@@ -56,8 +56,8 @@ public static class CourtOrderApiEndpoints
                 + "every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its "
                 + "kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the "
                 + "agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. "
-                + "needsCustodian marks an order that cannot go on until the agency has a custodian of records: it seals records, or the agency holds a sealed "
-                + "one, so that nobody can confirm its scope. "
+                + "needsCustodian marks an order that cannot go on until the agency has a custodian of records: it seals records or keeps one closed, or the "
+                + "agency holds a sealed one, so that nobody can confirm its scope. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Audited as a List naming "
                 + "the orders.");
 
@@ -86,6 +86,7 @@ public static class CourtOrderApiEndpoints
                 + "or a record linked to such an arrest that you can open, or that puts somebody in a wrongly named "
                 + "person's place whose name record is closed to you, or that is on a field contact that keeps something from you, "
                 + "or, unless you may see every victim's name in the agency, a carried-out line that removed an incident or a case or took a person out of one (then a line or a set-aside on that incident's case too, and for mistaken identity on an arrest on it), "
+                + "or, unless you are a custodian of records, that keeps or kept its record closed on an order to destroy that was carried out, "
                 + "has readable false and nothing of it but its id (of a line, when and by whom it was added too). canBeConfirmedByCaller and "
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. confirmedByCustodian says that the scope, and a close as no records or cannot identify, is a "
@@ -93,9 +94,9 @@ public static class CourtOrderApiEndpoints
                 + "has none and the order waits for one. An order to seal that was carried out is a 404 for anyone but a custodian. Audited as a view of the order.");
 
         orders.MapGet("/{id:guid}/closes-with", ClosesWithAsync).Produces<CourtOrderClosesWithDto>()
-            .WithSummary("For a custodian of records: what closes with each report an order to seal closes")
+            .WithSummary("For a custodian of records: what closes with each report an order seals or keeps closed")
             .WithDescription("Needs restricted.sealed, which only the Custodian of records role holds (403 for anyone else), and court-order.read (otherwise a 404). "
-                + "For each incident with a Seal line: the other people on it, the arrests and citations on it that the order does not seal and that lose their "
+                + "For each incident with a Seal line, or a Retain line that keeps it closed: the other people on it, the arrests and citations on it that the order neither seals nor removes and that lose their "
                 + "report, its case with who works it and its filings to the prosecutor, the items of evidence taken in from it and the warrants entered from it. "
                 + "What you cannot open is counted in notShown; otherPeople is null, and counted in otherPeopleNotShown, without name.read or where a victim on "
                 + "the report has a pseudonym you may not see behind. filingsThatStay are the filings against the order's subject that name no arrest, on a "

@@ -17,9 +17,9 @@ using Modules.Records.Domain.Entities.Evidence;
 namespace Modules.Records.Application.CourtOrderRegister;
 
 /// <summary>
-/// What closes with each report an order seals, for a custodian of records to look at before they confirm its scope (roadmap 1.20; 3.3, amendments B5 (4) and
-/// B15 (g)): a seal closes the whole report, with whoever and whatever else is on it. Null for an order the caller may not see. An order that seals nothing
-/// has nothing in it.
+/// What closes with each report an order seals, or an order to destroy lets the agency keep closed (D16), for a custodian of records to look at before they
+/// confirm its scope (roadmap 1.20; 3.3, amendments B5 (4) and B15 (g)): a seal closes the whole report, with whoever and whatever else is on it. Null for an
+/// order the caller may not see. An order that seals nothing has nothing in it.
 /// </summary>
 /// <remarks>
 /// It shows what the caller could open anyway, record by record, and counts the rest. Audited as a view of the order: the register's rows never name a record
@@ -50,7 +50,7 @@ public sealed record CourtOrderClosesWithDto(
 /// the caller may not see the name.
 /// </param>
 /// <param name="OtherPeopleNotShown">How many more there are, or how many there are in all when <paramref name="OtherPeople"/> is null.</param>
-/// <param name="LoseTheirReport">Arrests and citations linked to the report that the order does not seal: they stay open, and no longer show it.</param>
+/// <param name="LoseTheirReport">Arrests and citations linked to the report that the order neither seals nor removes: they stay open, and no longer show it.</param>
 /// <param name="Case">The case on the report, which is not read without it; null when there is none the caller can open.</param>
 /// <param name="Evidence">Items of evidence taken in from the report, by their tag.</param>
 /// <param name="Warrants">Warrants entered from the report or its case. A warrant itself is not sealed.</param>
@@ -123,13 +123,15 @@ public sealed class GetCourtOrderClosesWithHandler(
         if (order is null)
             return null;
 
-        var sealing = order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).ToList();
-        if (sealing.Count == 0)
+        if (!order.ScopeLines.Any(l => l.Seals))
             return new CourtOrderClosesWithDto(order.Id, [], 0, [], 0);
+        // What does not stay open: the records it seals, and those an order to destroy removes whole. From a report it only removes the person's entries.
+        var closing = order.ScopeLines.Where(l => l.Seals || l.Disposition == CourtOrders.Obliterate
+            || (l.Disposition == CourtOrders.Remove && l.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord)).ToList();
 
         var person = await CourtOrderCandidateSearch.PersonAsync(db, access, tenant.GetJurisdictionId(), order, cancellationToken);
         var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
-        var reports = sealing.Where(l => l.RecordType == CourtOrders.IncidentRecord).ToList();
+        var reports = closing.Where(l => l.Seals && l.RecordType == CourtOrders.IncidentRecord).ToList();
         var shown = reports.Where(l => readable.Contains(l.Id)).ToList();
         var incidentIds = shown.Select(l => l.RecordId).ToList();
         // Who is on a report with a victim whose name is kept from the caller, and whether something on it is the subject's, is not theirs to know.
@@ -137,7 +139,7 @@ public sealed class GetCourtOrderClosesWithHandler(
             db, currentUser, access, incidentIds.Select(id => (CourtOrders.IncidentRecord, id)), withArrests: false, cancellationToken);
 
         var people = await PeopleAsync(incidentIds, person, cancellationToken);
-        var linked = await LinkedAsync(incidentIds, sealing, cancellationToken);
+        var linked = await LinkedAsync(incidentIds, closing, cancellationToken);
         var cases = await CasesAsync(incidentIds, cancellationToken);
         var evidence = await EvidenceAsync(incidentIds, cancellationToken);
         var warrants = await WarrantsAsync(incidentIds, cases.IncidentOf, cancellationToken);
@@ -193,7 +195,7 @@ public sealed class GetCourtOrderClosesWithHandler(
                 propertyOnIt.Select(p => p.Seen).OfType<CourtOrderClosingPropertyDto>().OrderBy(p => p.RecordNumber).ThenBy(p => p.Role, StringComparer.Ordinal).ToList());
         }).OrderBy(r => r.RecordNumber).ThenBy(r => r.IncidentId).ToList();
 
-        var (staying, notShown) = await StayingAsync(filingRows, sealing, person, cancellationToken);
+        var (staying, notShown) = await StayingAsync(filingRows, closing, person, cancellationToken);
         await RecordShownAsync(items, cancellationToken);
         return new CourtOrderClosesWithDto(order.Id, items, reports.Count - shown.Count,
             staying.OrderBy(f => f.CaseId).ThenBy(f => f.Number).Select(Filing).ToList(), notShown);
@@ -246,15 +248,15 @@ public sealed class GetCourtOrderClosesWithHandler(
     }
 
     /// <summary>
-    /// The arrests and citations on each report that the order does not seal, with the number of those the caller may open. A deleted one shows nobody its
+    /// The arrests and citations on each report that the order neither seals nor removes, with the number of those the caller may open. A deleted one shows nobody its
     /// report today, so it loses nothing.
     /// </summary>
     private async Task<ILookup<Guid, (string RecordType, Guid RecordId, Guid? NameId, long? RecordNumber)>> LinkedAsync(
-        IReadOnlyList<Guid> incidentIds, IReadOnlyList<CourtOrderScopeLine> sealing, CancellationToken cancellationToken)
+        IReadOnlyList<Guid> incidentIds, IReadOnlyList<CourtOrderScopeLine> closing, CancellationToken cancellationToken)
     {
         var access = db.Access;
         var staying = (await CourtOrderSealing.LinkedAsync(db, access, incidentIds, cancellationToken))
-            .Where(l => !sealing.Any(s => s.RecordType == l.RecordType && s.RecordId == l.RecordId)).ToList();
+            .Where(l => !closing.Any(c => c.RecordType == l.RecordType && c.RecordId == l.RecordId)).ToList();
         var arrestIds = staying.Where(l => l.RecordType == CourtOrders.ArrestRecord).Select(l => l.RecordId).Distinct().ToList();
         var citationIds = staying.Where(l => l.RecordType == CourtOrders.CitationRecord).Select(l => l.RecordId).Distinct().ToList();
         var numbers = await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => arrestIds.Contains(a.Id))
@@ -360,10 +362,10 @@ public sealed class GetCourtOrderClosesWithHandler(
     /// the defendant of, and how many more.
     /// </summary>
     private async Task<(IReadOnlyList<CaseFiling> Shown, int NotShown)> StayingAsync(
-        IReadOnlyList<CaseFiling> filings, IReadOnlyList<CourtOrderScopeLine> sealing, IReadOnlySet<Guid> person, CancellationToken cancellationToken)
+        IReadOnlyList<CaseFiling> filings, IReadOnlyList<CourtOrderScopeLine> lines, IReadOnlySet<Guid> person, CancellationToken cancellationToken)
     {
         var access = db.Access;
-        var closing = sealing.Select(l => l.RecordId).ToHashSet();
+        var closing = lines.Select(l => l.RecordId).ToHashSet();
         var staying = filings.Where(f => f.ArrestId is null && person.Contains(f.DefendantNameId) && !closing.Contains(f.IncidentId) && !closing.Contains(f.CaseId)).ToList();
         if (staying.Count == 0)
             return ([], 0);

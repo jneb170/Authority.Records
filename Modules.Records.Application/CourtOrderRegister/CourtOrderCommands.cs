@@ -860,21 +860,25 @@ internal static class CourtOrderRules
     /// A case has no mark of its own: it carries its report's. So an order that restricts or seals one does nothing while the order does not do that to the
     /// report, and the line is refused before anybody takes it for done (the owner's default, 1.20 PR 6b). For the same reason a case is not exempt
     /// from sealing while its report is sealed. A case that an order to destroy lets the agency keep closed is sealed by its report's seal too, so the report
-    /// is retained and closed on the same order (D16, PR 7b-3).
+    /// is retained and closed on the same order (D16, PR 7b-3), and a case is not kept in ordinary use while its report is kept closed.
     /// </summary>
     public static async Task RequireReportOfCaseAsync(
         IApplicationDbContext db, RecordAccess access, CourtOrder order, string recordType, Guid recordId, string disposition, CancellationToken cancellationToken,
         bool? retainClosed = null)
     {
-        if (recordType == CourtOrders.CaseRecord && FollowsItsReport(disposition, retainClosed)
-            && await IsAnyWithoutReportAsync(db, access, order, [(recordId, disposition)], cancellationToken))
-            throw new DomainException(CourtOrders.CaseAloneCode, disposition == CourtOrders.Exempt
-                ? "A case is closed with its report, which this order seals. Change what the order does to the report first."
-                : "A case takes this restriction from its report, which is not on this order in the same way. Put the report on the order first.");
+        if (recordType == CourtOrders.CaseRecord && FollowsItsReport(disposition)
+            && await IsAnyWithoutReportAsync(db, access, order, [(recordId, disposition, retainClosed == true)], cancellationToken))
+            throw new DomainException(CourtOrders.CaseAloneCode, disposition switch
+            {
+                CourtOrders.Exempt => "A case is closed with its report, which this order seals. Change what the order does to the report first.",
+                CourtOrders.Retain when retainClosed != true =>
+                    "A case is closed with its report, which this order keeps closed. Keep the case closed too, or change what the order does to the report first.",
+                _ => "A case takes this restriction from its report, which is not on this order in the same way. Put the report on the order first.",
+            });
     }
 
-    private static bool FollowsItsReport(string disposition, bool? retainClosed) =>
-        disposition is CourtOrders.Restrict or CourtOrders.Seal or CourtOrders.Exempt || (disposition == CourtOrders.Retain && retainClosed == true);
+    private static bool FollowsItsReport(string disposition) =>
+        disposition is CourtOrders.Restrict or CourtOrders.Seal or CourtOrders.Exempt or CourtOrders.Retain;
 
     /// <summary>
     /// The same of every line, for a scope that lost the report since. It is said to whoever declares the scope complete, who may not be able to open
@@ -882,8 +886,8 @@ internal static class CourtOrderRules
     /// </summary>
     public static async Task RequireReportsOfCasesAsync(IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
     {
-        var cases = order.ScopeLines.Where(l => l.RecordType == CourtOrders.CaseRecord && FollowsItsReport(l.Disposition, l.RetainClosed))
-            .Select(l => (l.RecordId, l.Disposition)).ToList();
+        var cases = order.ScopeLines.Where(l => l.RecordType == CourtOrders.CaseRecord && FollowsItsReport(l.Disposition))
+            .Select(l => (l.RecordId, l.Disposition, l.IsRetainedClosed)).ToList();
         if (await IsAnyWithoutReportAsync(db, access, order, cases, cancellationToken))
             throw new DomainException(CourtOrders.CaseAloneCode,
                 "Something on this order takes its restriction from a record that the order does not treat the same way. Open the scope again, and put that record "
@@ -891,11 +895,11 @@ internal static class CourtOrderRules
     }
 
     /// <summary>
-    /// Whether one of the cases has a line that its report's makes untrue: restricted or sealed while the order does not do that to the report, or exempt while it
-    /// seals the report. A case that is gone has none.
+    /// Whether one of the cases has a line that its report's makes untrue: restricted, sealed or kept closed while the order does not do that to the report, exempt
+    /// while it seals the report, or kept in ordinary use while it keeps the report closed. A case that is gone has none.
     /// </summary>
     private static async Task<bool> IsAnyWithoutReportAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<(Guid CaseId, string Disposition)> cases,
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<(Guid CaseId, string Disposition, bool Closed)> cases,
         CancellationToken cancellationToken)
     {
         if (cases.Count == 0)
@@ -903,12 +907,15 @@ internal static class CourtOrderRules
         var caseIds = cases.Select(c => c.CaseId).ToList();
         var reportOf = await db.Cases.AsNoTracking().ReadToDecide(access).Where(c => caseIds.Contains(c.Id))
             .Select(c => new { c.Id, c.IncidentId }).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
-        bool HasReportLine(Guid caseId, string disposition) =>
+        bool IsReport(Guid caseId, string disposition) =>
             order.ScopeLines.Any(l => l.RecordType == CourtOrders.IncidentRecord && l.RecordId == reportOf[caseId] && l.Disposition == disposition
-                                      && (disposition != CourtOrders.Retain || l.RetainClosed == true));
-        return cases.Where(c => reportOf.ContainsKey(c.CaseId)).Any(c => c.Disposition == CourtOrders.Exempt
-            ? HasReportLine(c.CaseId, CourtOrders.Seal)
-            : !HasReportLine(c.CaseId, c.Disposition));
+                                      && (disposition != CourtOrders.Retain || l.IsRetainedClosed));
+        return cases.Where(c => reportOf.ContainsKey(c.CaseId)).Any(c => c.Disposition switch
+        {
+            CourtOrders.Exempt => IsReport(c.CaseId, CourtOrders.Seal),
+            CourtOrders.Retain when !c.Closed => IsReport(c.CaseId, CourtOrders.Retain),
+            _ => !IsReport(c.CaseId, c.Disposition),
+        });
     }
 
     /// <summary>The person a scope line names must be a name record the caller can read; otherwise not found.</summary>

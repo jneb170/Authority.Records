@@ -7,6 +7,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Release;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
@@ -299,6 +300,10 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         var ofCase = await RetainAsync(CourtOrders.CaseRecord, caseId);
         await DecideKeptNameFieldsAsync(report, clear: true);
         await DecideKeptNameFieldsAsync(ofCase, clear: true);
+        // What closes with the report is shown before the scope is confirmed (B15 (g)): the arrest on it stays, and no longer shows it. One the order removes does not stay.
+        var closes = (await Send(new GetCourtOrderClosesWithQuery(orderId)))!;
+        var closing = Assert.Single(closes.Reports);
+        Assert.Equal((kept.IncidentId, caseId, kept.ArrestId), (closing.IncidentId, closing.Case?.CaseId, Assert.Single(closing.LoseTheirReport).RecordId));
         await ConfirmAsync(orderId);
         await ReadTextsAsync(orderId);
         await LeaveEveryTextAsync(orderId);
@@ -312,6 +317,8 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         }
         Assert.Equal(Sealed, await MarksOfAsync(kept.IncidentId));
         Assert.False(await ClerkOpensTheCaseAsync());
+        var inspections = (Report: await InspectionOfAsync(CourtOrders.IncidentRecord, kept.IncidentId), Case: await InspectionOfAsync(CourtOrders.CaseRecord, caseId));
+        async Task<(string, string)> InspectionsAsync() => ((await GetAsync(inspections.Report)).Status, (await GetAsync(inspections.Case)).Status);
 
         // Ended first, the report's line would open a case that the register says is closed.
         var refused = await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(report));
@@ -323,12 +330,123 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         await ConfirmEndAsync(ofCase);
         Assert.Equal(Sealed, await MarksOfAsync(kept.IncidentId));
         Assert.False(await ClerkOpensTheCaseAsync());
+        // It is sealed by its report still, so an order that lets somebody see it stays open (B12 (3)).
+        Assert.Equal((CourtOrders.CarriedOut, CourtOrders.CarriedOut), await InspectionsAsync());
 
         // Then the report's, and both are in ordinary use, with what the seal had emptied of the name.
         await AskEndAsync(report);
         await ConfirmEndAsync(report);
         Assert.Equal((None, Fbi), (await MarksOfAsync(kept.IncidentId), (await NameAsync(kept.NameId)).FbiNumber));
         Assert.True(await ClerkOpensTheCaseAsync());
+        Assert.Equal((CourtOrders.Verified, CourtOrders.Verified), await InspectionsAsync());
+    }
+
+    /// <summary>An order that lets a prosecutor see one record that is closed, opened.</summary>
+    private async Task<Guid> InspectionOfAsync(string type, Guid recordId)
+    {
+        var orderId = (await Send(new LogCourtOrderCommand(
+            CourtOrderKinds.TexasJuvenileInspection, Court, "JV-2026-0091", "Example", Today.AddDays(-10), null, SubjectName, new DateOnly(1990, 4, 12),
+            ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
+            Inspection: new CourtOrderInspectionInput(CourtOrderKinds.TexasProsecutor, "Example County District Attorney", "Review before a hearing", Today.AddDays(30), null)))).Id;
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, type, recordId, CourtOrders.Inspect));
+        await Send(new OpenCourtOrderInspectionCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
+        return orderId;
+    }
+
+    /// <summary>A case has no mark but its report's, so a line that says it stays in ordinary use beside a report that is closed says what is not so.</summary>
+    [Fact]
+    public async Task A_case_is_not_kept_in_ordinary_use_while_the_order_keeps_its_report_closed()
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        var caseId = await OpenCaseAsync(kept.IncidentId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, removed.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        Task<Guid> RetainAsync(string type, Guid recordId, bool closed) => Send(new AddCourtOrderScopeLineCommand(orderId, null, type, recordId, CourtOrders.Retain,
+            Note: Clause, RetainClosed: closed, Instruction: "Adviser: as the order says."));
+        Task ChangeAsync(Guid lineId, bool closed) => Send(new ChangeCourtOrderScopeLineCommand(orderId, null, lineId, CourtOrders.Retain, null, Clause,
+            RetainClosed: closed, Instruction: "Adviser: as the order says."));
+
+        // Its report first: refused when it is put on the order, and when a line that keeps it closed is changed.
+        var report = await RetainAsync(CourtOrders.IncidentRecord, kept.IncidentId, closed: true);
+        await SayTermsAsync(new Retaining(orderId, removed, kept, report));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => RetainAsync(CourtOrders.CaseRecord, caseId, closed: false));
+        Assert.Equal(CourtOrders.CaseAloneCode, refused.Code);
+        Assert.Contains("which this order keeps closed", refused.Message, StringComparison.Ordinal);
+        var ofCase = await RetainAsync(CourtOrders.CaseRecord, caseId, closed: true);
+        Assert.Equal(CourtOrders.CaseAloneCode, (await Assert.ThrowsAsync<DomainException>(() => ChangeAsync(ofCase, closed: false))).Code);
+
+        // Both in ordinary use says no more than is so. The report closed afterwards makes the case's line untrue, and the scope is not declared.
+        await ChangeAsync(report, closed: false);
+        await ChangeAsync(ofCase, closed: false);
+        await ChangeAsync(report, closed: true);
+        await SayTermsAsync(new Retaining(orderId, removed, kept, report));
+        await DecideKeptNameFieldsAsync(new Retaining(orderId, removed, kept, report), clear: false);
+        Assert.Equal(CourtOrders.CaseAloneCode, (await Assert.ThrowsAsync<DomainException>(() => ConfirmAsync(orderId))).Code);
+        await ChangeAsync(ofCase, closed: true);
+        await SayTermsAsync(new Retaining(orderId, removed, kept, ofCase));
+        await DecideKeptNameFieldsAsync(new Retaining(orderId, removed, kept, ofCase), clear: false);
+        await ConfirmAsync(orderId);
+    }
+
+    /// <summary>A print of a record kept closed says so on every page, with the law of the order that keeps it.</summary>
+    [Fact]
+    public async Task A_print_of_a_record_kept_closed_is_marked_with_the_orders_law_until_its_line_ends()
+    {
+        var order = await RetainedAsync();
+        var law = CourtOrderKinds.FindAny(CourtOrderKinds.TexasExpunction)!.Authority!;
+
+        Assert.EndsWith($"Sealed by court order ({law}). For the custodian of records only. Not for release.",
+            (await Send(new PrintArrestReportCommand(order.Kept.ArrestId))).Header.Marking);
+
+        await AskEndAsync(order);
+        await ConfirmEndAsync(order);
+        Assert.DoesNotContain("Sealed", (await Send(new PrintArrestReportCommand(order.Kept.ArrestId))).Header.Marking);
+    }
+
+    /// <summary>
+    /// What was emptied of a name is not put back while another record of the same person is sealed (B7): the line that ends hands it to the order that seals
+    /// the other record, and an order that is lifted hands it to the line that keeps its record closed.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_was_kept_of_a_name_goes_to_whichever_still_seals_a_record_of_the_same_person(bool lineFirst)
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        await SetNameFieldsAsync(kept.NameId, Fbi);
+        var contact = await ContactAsync(kept.NameId);
+        Guid sealing;
+        Retaining order;
+        if (lineFirst)
+        {
+            order = await ConfirmedRetainingAsync(removed, kept, clear: true);
+            await CarryOutAsync(order.OrderId);
+            sealing = await SealedAsync((CourtOrders.FieldContactRecord, contact));
+        }
+        else
+        {
+            sealing = await SealingAsync((CourtOrders.FieldContactRecord, contact));
+            await ClearEveryNameFieldAsync(sealing);
+            await CarryOutAsync(sealing);
+            order = await ConfirmedRetainingAsync(removed, kept);
+            await CarryOutAsync(order.OrderId);
+        }
+        async Task EndAsync()
+        {
+            await AskEndAsync(order);
+            await ConfirmEndAsync(order);
+        }
+        async Task<string?> KeptByAsync(Guid orderId, Guid recordId) =>
+            (await OrderInDbAsync(orderId)).ScopeLines.Single(l => l.RecordId == recordId).NameFields.SingleOrDefault(f => f.Kept is not null)?.Kept;
+
+        await (lineFirst ? EndAsync() : LiftSealAsync(sealing));
+
+        Assert.Equal((lineFirst ? None : Sealed, lineFirst ? Sealed : None), (await MarksOfAsync(kept.ArrestId), await MarksOfAsync(contact)));
+        Assert.Null((await NameAsync(kept.NameId)).FbiNumber);
+        Assert.Equal(lineFirst ? (null, Fbi) : (Fbi, null), (await KeptByAsync(order.OrderId, kept.ArrestId), await KeptByAsync(sealing, contact)));
+
+        await (lineFirst ? LiftSealAsync(sealing) : EndAsync());
+        Assert.Equal(Fbi, (await NameAsync(kept.NameId)).FbiNumber);
     }
 
     [Fact]

@@ -32,8 +32,8 @@ public sealed record GetCourtOrdersQuery(
 /// <param name="DaysLeft">Calendar days from today to <paramref name="DueOn"/>; negative when it has passed. Null once the order is closed.</param>
 /// <param name="NoticeDueOn">The last day to tell the court the order cannot be matched or nothing is held, where the law sets one; null once the scope is declared.</param>
 /// <param name="NeedsCustodian">
-/// True when the order needs a custodian of records and the agency has none: it seals records, or the agency holds a record a court sealed, so that nobody
-/// can confirm the order (D18, B2). From the day the order was received.
+/// True when the order needs a custodian of records and the agency has none: it seals records or keeps one closed (D16), or the agency holds a record a court
+/// sealed, so that nobody can confirm the order (D18, B2). From the day the order was received.
 /// </param>
 /// <param name="LiftToRepeat">
 /// True for an order that sealed, when the carried-out journal says that it was lifted and a restored backup brought it back in force (B6): it is listed
@@ -173,8 +173,9 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// </param>
 /// <param name="NeedsCustodian">As in the queue (<see cref="CourtOrderListItemDto"/>).</param>
 /// <param name="TextsLeftAsTheyAre">
-/// Of an order that sealed and is in force: how many texts of records that stay open a custodian of records left as they were, though they speak of the
-/// person or may (B8). Nothing was taken out of them. Null for any other order, before it is carried out and after its lift.
+/// Of an order that sealed and is in force, or an order to destroy with a record it still keeps closed (D16): how many texts of records that stay open a
+/// custodian of records left as they were, though they speak of the person or may (B8). Nothing was taken out of them. Null for any other order, before it is
+/// carried out, and after its lift or the end of its last closed line.
 /// </param>
 /// <param name="Inspection">
 /// Of an order that lets somebody see sealed records (D19): whom it names, why, until when, and every print made under it. Null for any other order.
