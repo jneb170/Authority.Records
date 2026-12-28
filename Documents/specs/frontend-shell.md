@@ -692,7 +692,8 @@ page (`/app/help#officer-write-a-citation`) leads to its page.
   from (`menu`, the entry's label) and may name permissions it needs besides (`needs`, any one: writing, where the entry
   asks only for reading). The first page lists the tasks of somebody's work under "Your work" and the rest under "Other
   help", folded. The shell and Help read the menu's sections through one hook (`layout/menuSections.ts`), so Help makes
-  no request of its own. A test holds each `menu` to an entry the menu has.
+  no request of its own. Tests hold each `menu` to an entry the menu has, and list the few tasks somebody who only
+  reads is offered: a new task whose steps write names its permission in `needs`.
 - **The screen the person came from is offered first** ("On Citations"): `cameFrom.ts` notes the path of each screen the
   router lands on, in memory only, and Help lists the tasks that start from that screen's menu entry. Somebody who opens
   Help in a new tab, or from a page the host serves, gets no such block.

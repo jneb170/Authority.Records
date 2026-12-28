@@ -5,6 +5,7 @@ import { Fragment, useEffect } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ArrowRight } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import type { NavEntry } from '../../layout/navigation';
 import { useHelpAudience } from './audience';
 import { helpTasks, taskAt, topicTitle, type HelpTask } from './guides';
 import { helpFootnote, Links } from './HelpScreen';
@@ -58,14 +59,7 @@ function Task({ task }: { task: HelpTask }) {
               </li>
             ))}
           </ol>
-          {entry?.to !== undefined && entry.to !== '/help' && (
-            <p className={styles.open}>
-              <Link className={styles.openLink} to={entry.to}>
-                Open {entry.label}
-                <ArrowRight aria-hidden="true" />
-              </Link>
-            </p>
-          )}
+          {entry && <OpenScreen entry={entry} />}
           {task.notes && (
             <section aria-labelledby="help-notes" className={styles.notes}>
               <h2 id="help-notes">Good to know</h2>
@@ -94,6 +88,29 @@ function Task({ task }: { task: HelpTask }) {
         )}
       </div>
     </>
+  );
+}
+
+/** The way to the screen the task starts from: a screen of this app, or a page the host still serves (`href`). */
+function OpenScreen({ entry }: { entry: NavEntry }) {
+  const content = (
+    <>
+      Open {entry.label}
+      <ArrowRight aria-hidden="true" />
+    </>
+  );
+  return (
+    <p className={styles.open}>
+      {entry.to !== undefined ? (
+        <Link className={styles.openLink} to={entry.to}>
+          {content}
+        </Link>
+      ) : (
+        <a className={styles.openLink} href={entry.href}>
+          {content}
+        </a>
+      )}
+    </p>
   );
 }
 

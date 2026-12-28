@@ -37,9 +37,8 @@ export function HelpScreen() {
         maxLength={60}
         className={styles.search}
       />
-      {searching ? (
-        <Found tasks={searchHelp(helpTasks, typed)} />
-      ) : (
+      <Found tasks={searching ? searchHelp(helpTasks, typed) : undefined} />
+      {!searching && (
         <>
           {from && (
             <TaskList
@@ -54,7 +53,10 @@ export function HelpScreen() {
             <details className={styles.others}>
               <summary>
                 Other help{' '}
-                <span className={styles.quiet}>({others.length} tasks that are not part of your work here)</span>
+                <span className={styles.quiet}>
+                  ({others.length === 1 ? '1 task that is' : `${others.length} tasks that are`} not part of your work
+                  here)
+                </span>
               </summary>
               <Topics title="Other help" tasks={others} hideTitle />
             </details>
@@ -66,21 +68,31 @@ export function HelpScreen() {
   );
 }
 
-/** What a search found, the nearest first; said aloud as the person types. */
-function Found({ tasks }: { tasks: readonly HelpTask[] }) {
+/**
+ * What a search found, the nearest first; said aloud as the person types. The line that says it is on the page, empty,
+ * before anybody searches: a screen reader says what changes in it, not what it arrives with.
+ */
+function Found({ tasks }: { tasks: readonly HelpTask[] | undefined }) {
   return (
-    <section aria-label="Search results" className={styles.found}>
+    <div className={tasks ? styles.found : 'sr-only'}>
       <p role="status" className={styles.quiet}>
-        {tasks.length === 0
-          ? 'Nothing in Help has those words. Try one word, or another word for it.'
-          : tasks.length === 1
-            ? '1 task'
-            : `${tasks.length} tasks`}
+        {tasks && countOf(tasks.length)}
       </p>
-      {tasks.length > 0 && <Links tasks={tasks} />}
-    </section>
+      {tasks && tasks.length > 0 && (
+        <section aria-label="Search results">
+          <Links tasks={tasks} />
+        </section>
+      )}
+    </div>
   );
 }
+
+const countOf = (found: number) =>
+  found === 0
+    ? 'Nothing in Help has those words. Try one word, or another word for it.'
+    : found === 1
+      ? '1 task'
+      : `${found} tasks`;
 
 /** The tasks under their topics, each topic a short list; a topic with none of the tasks is left out. */
 function Topics({ title, tasks, hideTitle }: { title: string; tasks: readonly HelpTask[]; hideTitle: boolean }) {

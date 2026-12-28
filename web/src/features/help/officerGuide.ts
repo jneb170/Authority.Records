@@ -5,6 +5,19 @@ import { reportTop } from './pictures';
 
 const writesReports = [Permissions.incidentWrite];
 
+/** Writing any of the records that open with **Modify**. */
+const changesRecords = [
+  Permissions.incidentWrite,
+  Permissions.arrestWrite,
+  Permissions.citationWrite,
+  Permissions.nameWrite,
+  Permissions.locationWrite,
+  Permissions.propertyWrite,
+  Permissions.vehicleWrite,
+  Permissions.warrantWrite,
+  Permissions.protectionOrderWrite,
+];
+
 export const officerGuide: Guide = {
   id: 'officer',
   tasks: [
@@ -30,11 +43,12 @@ export const officerGuide: Guide = {
       id: 'change-a-record',
       title: 'Change a record: Modify, Save, Release',
       topic: 'basics',
+      needs: changesRecords,
       words: 'edit lock locked unlock take over read-only cannot type',
       steps: [
         'Open the record and choose **Modify**. The record is now locked to you.',
         'Make your changes and choose **Save**. That saves them and lets the record go.',
-        'To leave without saving, choose **Release**. It asks first, then discards your changes.',
+        'To leave without saving, choose **Release**. If you changed anything, it asks before it discards your changes.',
       ],
       notes: [
         'The lock lapses if you stop typing for too long, and someone with permission can take it over. Save before you step away.',
@@ -89,7 +103,7 @@ export const officerGuide: Guide = {
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
         'Your agency may start drafts for you from dispatch calls. Look at your drafts on **Home** before you start one.',
-        'If the form lists reports that may be of the same call, open them before you choose **Create anyway**.',
+        'If the form lists reports that may be of the same call, open them before you choose **Create anyway: it is a different call, or I have checked**.',
       ],
       picture: reportTop,
     },
@@ -160,6 +174,7 @@ export const officerGuide: Guide = {
         'In **Supervisor review**, choose **Submit for review**.',
       ],
       notes: [
+        'If **Submit for review** is greyed out, the line above it says what the report still needs, such as a location.',
         'While it waits, you cannot change the report. To take it back, choose **Withdraw submission**.',
         'If your agency does not require approval, choose **Modify**, then **Open report**, to make the draft part of the record.',
       ],
@@ -183,7 +198,8 @@ export const officerGuide: Guide = {
       title: 'Add to an approved report',
       topic: 'reports',
       menu: 'Incidents',
-      needs: writesReports,
+      // Whoever works the report's case writes supplements on it without writing reports (SupplementWriting.cs).
+      needs: [...writesReports, Permissions.caseWork, Permissions.caseSupervise],
       words: 'supplement follow-up correct amend after approval',
       steps: [
         'New information, such as a follow-up: choose **Write a supplement**, under **Narratives** or **Not on this report**. The button is there when your agency lets you add one to this report.',

@@ -73,7 +73,7 @@ test('a patrol officer finds other people’s work one step away, and any task b
   await expect(results.getByRole('link').first()).toHaveText('Write a citation');
   await expect(page.getByRole('region', { name: 'Your work' })).toHaveCount(0);
   await search.fill('zebra');
-  await expect(results.getByRole('status')).toContainText('Nothing in Help has those words');
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing in Help has those words' })).toBeVisible();
 
   await search.fill('ticket');
   await results.getByRole('link', { name: 'Write a citation' }).click();

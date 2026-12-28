@@ -133,10 +133,11 @@ export const clerkGuide: Guide = {
       steps: [
         'Choose **Duplicate numbers** in the menu, and open the records that share a number.',
         'Decide which one keeps it, for example the one whose number is on paper.',
-        'For a report, choose **Correct incident number**. For an arrest or a citation, choose **Modify**, type another number, then choose **Save**.',
+        'For a report, choose **Correct incident number**. For an arrest or a citation, choose **Modify** (**Correct issued citation…** on an issued one), type another number, then choose **Save**.',
       ],
       notes: [
         'The number leaves the list once only one record has it.',
+        'An issued citation’s number can be corrected, but not left blank. The defendant’s copy still shows the old one.',
         'A closed arrest or citation, or a voided or archived report, can’t be changed. Give the other record the new number.',
       ],
     },
@@ -163,14 +164,23 @@ export const clerkGuide: Guide = {
       title: 'Keep warrants current',
       topic: 'warrants-orders',
       menu: 'Warrants',
+      needs: [
+        Permissions.warrantServe,
+        Permissions.warrantRecall,
+        Permissions.warrantValidate,
+        Permissions.warrantWrite,
+      ],
       words: 'validate validation recall served service confirmation hit TCIC NCIC',
       steps: [
-        'Choose **Warrants**, then **Validation worklist**.',
-        'Contact the court, its clerk or the prosecutor, choose **Validate**, and record who you spoke to and what they said. If it is no longer valid, also **Record a recall or other closing**: validating does not close it.',
-        'On a warrant, record what happens to it: **Record a confirmation**, **Record a service attempt**, **Record service** or **Record a recall or other closing**.',
+        'Choose **Warrants** and open the warrant.',
+        'Record what happens to it: **Record a confirmation**, **Record a service attempt**, **Record service** or **Record a recall or other closing**.',
         'Record what was done in the state file with **Record a state file entry**.',
+        'To validate the ones that are due, choose **Validation worklist** on the **Warrants** screen. Contact the court, its clerk or the prosecutor, choose **Validate**, and record who you spoke to and what they said. If it is no longer valid, also **Record a recall or other closing**: validating does not close it.',
       ],
-      notes: ['Confirm a warrant with the court, and in the state file and NCIC, before anyone acts on it.'],
+      notes: [
+        'You see only the buttons your role may use. Validating and the state file are usually the warrants desk’s work.',
+        'Confirm a warrant with the court, and in the state file and NCIC, before anyone acts on it.',
+      ],
     },
     {
       id: 'enter-a-protection-order',
@@ -183,7 +193,7 @@ export const clerkGuide: Guide = {
         'Choose **Protection orders**, then **New protection order**.',
         'Enter it as the court’s document states it, with the restrained person, protected people, conditions and places.',
         'Choose **Enter the order**.',
-        'To add contact details and places’ descriptions, choose **Modify**, **Show confidential details**, **Edit confidential details**, then **Save confidential details**.',
+        'To add contact details and places’ descriptions, if your role may see them, choose **Modify**, **Show confidential details**, **Edit confidential details**, then **Save confidential details**.',
         'When it is served, choose **Record service**. For later changes use **Record a modification**, **Change the expiry** or **Record a termination**.',
       ],
       notes: ['Each time confidential details are shown is recorded in the access audit.'],
@@ -193,6 +203,7 @@ export const clerkGuide: Guide = {
       title: 'Log a public records request',
       topic: 'release',
       menu: 'Records requests',
+      needs: [Permissions.releaseWrite],
       words: 'open records PIA requester deadline ten days',
       steps: [
         'Choose **Records requests**, then **Log a request**.',
@@ -209,6 +220,7 @@ export const clerkGuide: Guide = {
       title: 'Prepare and issue a release copy',
       topic: 'release',
       menu: 'Records requests',
+      needs: [Permissions.releasePrepare, Permissions.releaseIssue],
       words: 'redact redaction withhold open records PDF public copy',
       steps: [
         'Open the request. Under the incident, choose **Prepare basic information** or **Prepare a release copy**.',
@@ -228,6 +240,7 @@ export const clerkGuide: Guide = {
       title: 'Send the monthly NIBRS file',
       topic: 'nibrs',
       menu: 'NIBRS submissions',
+      needs: [Permissions.nibrsSubmit],
       words: 'state report DPS UCR submission error response',
       steps: [
         'Choose **NIBRS submissions**, check the month and choose **Prepare**. Check the counts and choose **Prepare** again.',

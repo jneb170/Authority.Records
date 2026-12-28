@@ -39,6 +39,7 @@ describe('whose work a Help task is', () => {
       'officer-record-a-field-contact',
     ]);
     expect(yoursWith([Permissions.incidentRead, Permissions.caseRead, Permissions.caseWork])).toEqual([
+      'officer-add-to-an-approved-report',
       'investigator-work-a-case',
       'investigator-file-with-the-prosecutor',
     ]);
@@ -49,6 +50,34 @@ describe('whose work a Help task is', () => {
       'evidence-take-an-item-into-evidence',
     ]);
     expect(yoursWith([Permissions.evidenceRead, Permissions.evidenceCustody])).toEqual(['evidence-keep-custody']);
+  });
+
+  // The menu shows these entries to people who only read there: the task must ask for what its steps do.
+  it('offers no writing to somebody who only reads', () => {
+    const readers = Object.values(Permissions).filter((p) => p.endsWith('.read') || p === Permissions.nibrsReport);
+    expect(helpTasks.filter((t) => isWorkOf(t, entriesFor(readers), readers)).map((t) => t.address)).toEqual([
+      'officer-get-around',
+      'officer-your-sign-in',
+      'officer-find-a-record',
+      'clerk-work-the-nibrs-queue',
+      'administrator-check-the-audit-log',
+    ]);
+  });
+
+  it('gives each part of the records desk’s work to whoever may do that part', () => {
+    const is = (address: string, ...permissions: string[]) =>
+      isWorkOf(task(address), entriesFor(permissions), permissions);
+    expect(is('clerk-log-a-records-request', Permissions.releaseRead, Permissions.releaseWrite)).toBe(true);
+    expect(is('clerk-release-a-copy', Permissions.releaseRead, Permissions.releaseWrite)).toBe(false);
+    expect(is('clerk-release-a-copy', Permissions.releaseRead, Permissions.releaseIssue)).toBe(true);
+    expect(is('clerk-send-the-monthly-nibrs-file', Permissions.nibrsReport, Permissions.nibrsSubmit)).toBe(true);
+    expect(is('clerk-keep-warrants-current', Permissions.warrantRead, Permissions.warrantServe)).toBe(true);
+  });
+
+  it('gives a supplement to whoever works the case too, not only to writers of reports', () => {
+    const supervisesCases = [Permissions.incidentRead, Permissions.caseSupervise];
+    const address = 'officer-add-to-an-approved-report';
+    expect(isWorkOf(task(address), entriesFor(supervisesCases), supervisesCases)).toBe(true);
   });
 
   it('is nobody’s while the agency has its screen switched off', () => {

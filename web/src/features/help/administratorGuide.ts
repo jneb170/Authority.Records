@@ -131,8 +131,8 @@ export const administratorGuide: Guide = {
       words: 'codes offense statute dropdown DPS',
       steps: [
         'Choose **Picklist items**, find the list and open it. Use **Add item**, **Change** or **Switch off**.',
-        'Choose **Charges** to find a charge. **Add charge** makes one, and **Switch off** takes it out of the pickers for new records.',
-        'Where your state has a code list to load, choose **Import DPS files** when a new one is published.',
+        'Choose **Charges** to find a charge. If your role keeps the charges, **Add charge** makes one, and **Switch off** takes it out of the pickers for new records.',
+        'Where your state has a code list to load, choose **Import DPS files** on the **Charges** screen when a new one is published.',
       ],
       notes: ['Switching an item off leaves the records that already use it as they are.'],
     },

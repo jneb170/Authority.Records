@@ -83,14 +83,18 @@ describe('HelpScreen', () => {
   it('finds a task by a word, among every task, and says how many', () => {
     permissions = officer;
     render(<HelpScreen />);
+    // On the page before the search: a screen reader says what changes in it.
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search help' }), { target: { value: 'merge' } });
+    expect(status).toHaveTextContent('1 task');
     const results = screen.getByRole('region', { name: 'Search results' });
-    expect(within(results).getByRole('status')).toHaveTextContent('1 task');
     expect(within(results).getByRole('link', { name: 'Merge duplicate names' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Your work' })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search help' }), { target: { value: 'zebra' } });
-    expect(screen.getByRole('status')).toHaveTextContent('Nothing in Help has those words');
+    expect(status).toHaveTextContent('Nothing in Help has those words');
+    expect(screen.queryByRole('region', { name: 'Search results' })).not.toBeInTheDocument();
   });
 });
 
@@ -117,6 +121,12 @@ describe('HelpTaskScreen', () => {
     expect(within(beside).getByRole('link', { name: 'Write the narrative' })).toBeInTheDocument();
     expect(within(beside).queryByRole('link', { name: 'Correct an incident number' })).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('opens a page the host still serves by its own address', () => {
+    permissions = everything;
+    render(<HelpTaskScreen address="administrator-change-agency-settings" />);
+    expect(screen.getByRole('link', { name: 'Open Agency Settings' })).toHaveAttribute('href', '/admin/configurations');
   });
 
   it('shows a task that is not the reader’s work, with no way to a screen the menu does not show them', () => {
