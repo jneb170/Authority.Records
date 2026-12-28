@@ -357,16 +357,14 @@ function RegionNote({ locked, region }: { locked: boolean; region: PicklistRegio
   if (!locked)
     return (
       <p className={styles.note}>
-        Your region publishes this list. You can still change an item or add your own: what you change stays yours when
-        the region publishes the list again.
+        Your region publishes this list. What you change or add stays yours when it publishes again.
       </p>
     );
   const aside = (region?.items ?? []).filter((i) => i.ownLabel);
   return (
     <StatusMessage kind="info" title="Locked by your region">
       <p>
-        Every agency uses the region&rsquo;s items, so they are not added, changed or switched off here. Your
-        region&rsquo;s administrator can change them. Records keep what they hold.
+        Only your region&rsquo;s administrator can change these items. Records keep what they hold.
       </p>
       {aside.length > 0 && (
         <p>

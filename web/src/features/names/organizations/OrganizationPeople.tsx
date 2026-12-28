@@ -157,8 +157,7 @@ export function OrganizationPeople({
         )}
       </div>
       <p className={names.muted}>
-        Its contacts (owners, managers, key holders, emergency and alarm contacts), then the people whose employer it
-        is.
+        Its contacts, then its employees.
         {!mayChange && canWrite && ' Press Modify to add, correct, review or remove a contact.'}
       </p>
       {done && (
