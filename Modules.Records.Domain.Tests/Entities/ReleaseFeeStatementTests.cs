@@ -178,12 +178,11 @@ public sealed class ReleaseFeeStatementTests
         Assert.Equal(production, request.ProductionDueOn); // 552.263(e) names subchapters F and G, not E
         Assert.Equal(Policy.TargetDueOn(arrived), request.TargetDueOn);
         Assert.NotEqual(target, request.TargetDueOn);
-        Assert.Equal(Received, statement.ClockMovedFrom);
         Assert.Null(statement.DepositUnpaidSince(Today, false));
         Assert.Contains("552.263(e)", request.Entries.Single(e => e.Kind == ReleaseRequests.DepositReceived).Note);
 
         // Entered by mistake: the dates count again as before.
-        statement.ReverseDepositReceived(request, 100_00, "Entered on the wrong request.", Policy, [statement], Clerk, Now);
+        statement.ReverseDepositReceived(request, 100_00, "Entered on the wrong request.", Policy, Clerk, Now);
         Assert.Equal(Received, request.ClockStartsOn);
         Assert.Equal(statutory, request.StatutoryDueOn);
         Assert.Null(statement.DepositReceivedOn);
@@ -203,7 +202,6 @@ public sealed class ReleaseFeeStatementTests
         Assert.Equal(Received, request.ClockStartsOn);
         Assert.Equal(statutory, request.StatutoryDueOn);
         Assert.Equal(submission, request.RulingSubmissionDueOn);
-        Assert.Null(statement.ClockMovedFrom);
         Assert.Equal(new DateOnly(2026, 6, 8), statement.DepositReceivedOn);
     }
 
@@ -218,7 +216,7 @@ public sealed class ReleaseFeeStatementTests
         request.RecordRulingRequested(new DateOnly(2026, 6, 9), null, Policy, Today, Clerk, Now);
         Assert.False(request.RulingRequestedLate);
 
-        statement.ReverseDepositReceived(request, 100_00, "Another request's money.", Policy, [statement], Clerk, Now);
+        statement.ReverseDepositReceived(request, 100_00, "Another request's money.", Policy, Clerk, Now);
 
         Assert.Equal(statutory, request.StatutoryDueOn);
         Assert.Equal(submission, request.RulingSubmissionDueOn);
@@ -241,7 +239,7 @@ public sealed class ReleaseFeeStatementTests
         Correct(corrected);
         Assert.Equal(new DateOnly(2026, 6, 8), request.ClockStartsOn);
 
-        statement.ReverseDepositReceived(request, 100_00, "Another request's money.", Policy, [statement], Clerk, Now);
+        statement.ReverseDepositReceived(request, 100_00, "Another request's money.", Policy, Clerk, Now);
         Assert.Equal(corrected, request.ClockStartsOn);
         Assert.Equal(Policy.StatutoryDueOn(corrected), request.StatutoryDueOn);
     }
@@ -256,8 +254,114 @@ public sealed class ReleaseFeeStatementTests
         var statement = SentInLetter(request, 2000);
         statement.AskForDeposit(request, 100_00, Sent, true, Policy, [statement], Today, Clerk, Now);
         statement.RecordDepositReceived(request, 100_00, new DateOnly(2026, 6, 8), Policy, Today, Clerk, Now);
-        statement.ReverseDepositReceived(request, 100_00, "Another request's money.", Policy, [statement], Clerk, Now);
+        statement.ReverseDepositReceived(request, 100_00, "Another request's money.", Policy, Clerk, Now);
         Assert.Equal(answered, request.ClockStartsOn);
+    }
+
+    [Fact]
+    public void A_deposit_entered_again_after_a_typing_mistake_counts_again_though_a_ruling_was_requested_since()
+    {
+        var request = Request();
+        var statement = SentInLetter(request, 2000);
+        statement.AskForDeposit(request, 100_00, Sent, true, Policy, [statement], Today, Clerk, Now);
+        var arrived = new DateOnly(2026, 6, 8);
+        statement.RecordDepositReceived(request, 100_00, arrived, Policy, Today, Clerk, Now);
+        request.RecordRulingRequested(new DateOnly(2026, 6, 9), null, Policy, Today, Clerk, Now);
+        var (statutory, submission) = (request.StatutoryDueOn, request.RulingSubmissionDueOn);
+
+        // Reversing it and writing it down again is how a wrong receipt number or method is put right.
+        statement.ReverseDepositReceived(request, 100_00, "Wrong receipt number.", Policy, Clerk, Now);
+        Assert.Equal(Received, request.ClockStartsOn);
+        statement.RecordDepositReceived(request, 100_00, arrived, Policy, Today, Clerk, Now);
+
+        Assert.Equal(arrived, request.ClockStartsOn);
+        Assert.Equal(statutory, request.StatutoryDueOn);
+        Assert.Equal(submission, request.RulingSubmissionDueOn);
+        Assert.False(request.RulingRequestedLate);
+    }
+
+    [Theory]
+    [InlineData(-1, true)] // the deposit arrived the day before the ruling was requested
+    [InlineData(0, true)] // the same day
+    [InlineData(1, false)] // the day after: only written down
+    public void Whether_a_deposit_or_a_ruling_is_written_down_first_changes_no_date(int arrivedDaysAfter, bool moves)
+    {
+        var asked = new DateOnly(2026, 6, 9);
+        var arrived = asked.AddDays(arrivedDaysAfter);
+        ReleaseRequest Of(bool depositFirst)
+        {
+            var request = Request();
+            var statement = SentInLetter(request, 2000);
+            statement.AskForDeposit(request, 100_00, Sent, true, Policy, [statement], Today, Clerk, Now);
+            void Deposit() => statement.RecordDepositReceived(request, 100_00, arrived, Policy, Today, Clerk, Now);
+            if (depositFirst) Deposit();
+            request.RecordRulingRequested(asked, "Exception 552.108.", Policy, Today, Clerk, Now);
+            if (!depositFirst) Deposit();
+            return request;
+        }
+
+        foreach (var request in new[] { Of(depositFirst: true), Of(depositFirst: false) })
+        {
+            var from = moves ? arrived : Received;
+            Assert.Equal(from, request.ClockStartsOn);
+            Assert.Equal(Policy.StatutoryDueOn(from), request.StatutoryDueOn);
+            Assert.Equal(Policy.RulingSubmissionDueOn(from), request.RulingSubmissionDueOn);
+            Assert.Equal(!moves, request.RulingRequestedLate);
+        }
+        var note = Of(depositFirst: true).Entries.Single(e => e.Kind == ReleaseRequests.RulingRequestedEntry).Note;
+        Assert.Equal(moves ? "Exception 552.108." : "The deposit that arrived after this date moves no deadline. Exception 552.108.", note);
+    }
+
+    [Theory]
+    [InlineData(8, 8, 8)] // answered on the deposit's own day
+    [InlineData(5, 8, 5)] // answered before the deposit arrived, and written down after it
+    [InlineData(10, 10, 10)] // answered after it
+    public void A_clarification_answer_the_deadlines_were_restarted_on_outlives_the_deposit(int answeredDay, int withDeposit, int without)
+    {
+        static DateOnly June(int day) => new(2026, 6, day);
+        var request = Request();
+        request.RecordClarificationSent(new DateOnly(2026, 5, 22), ReleaseRequests.Email, true, null, Policy, Today, Clerk, Now);
+        var statement = SentInLetter(request, 2000);
+        statement.AskForDeposit(request, 100_00, Sent, true, Policy, [statement], Today, Clerk, Now);
+        statement.RecordDepositReceived(request, 100_00, June(8), Policy, Today, Clerk, Now);
+        request.RecordClarificationAnswered(June(answeredDay), restartClock: true, "Narrowed to one report.", Policy, Today, Clerk, Now);
+
+        // The deposit that stands keeps its day: the request counts as received then (552.263(e)).
+        Assert.Equal(June(withDeposit), request.ClockStartsOn);
+        Assert.Equal(Policy.StatutoryDueOn(June(withDeposit)), request.StatutoryDueOn);
+        var note = request.Entries.Single(e => e.Kind == ReleaseRequests.ClarificationAnswered).Note!;
+        Assert.Equal(answeredDay < 8, note.Contains("They count from 06/08/2026 all the same", StringComparison.Ordinal));
+        Assert.EndsWith("Narrowed to one report.", note);
+
+        statement.ReverseDepositReceived(request, 100_00, "Another request's money.", Policy, Clerk, Now);
+        Assert.Equal(June(without), request.ClockStartsOn);
+        Assert.Equal(Policy.StatutoryDueOn(June(without)), request.StatutoryDueOn);
+    }
+
+    [Fact]
+    public void A_received_date_corrected_past_the_restart_is_what_the_dates_go_back_to()
+    {
+        var request = Request();
+        request.RecordClarificationSent(new DateOnly(2026, 5, 21), ReleaseRequests.Email, true, null, Policy, Today, Clerk, Now);
+        request.RecordClarificationAnswered(new DateOnly(2026, 5, 22), restartClock: true, "Narrowed.", Policy, Today, Clerk, Now);
+        var statement = SentInLetter(request, 2000);
+        statement.AskForDeposit(request, 100_00, Sent, true, Policy, [statement], Today, Clerk, Now);
+        statement.RecordDepositReceived(request, 100_00, new DateOnly(2026, 6, 8), Policy, Today, Clerk, Now);
+        var corrected = new DateOnly(2026, 5, 27);
+        request.Correct(new ReleaseRequester("A. Requester", null, "a@example.org", ReleaseRequests.PublicRequester),
+            new ReleaseReceipt(Now.AddDays(-54), corrected, ReleaseRequests.Email, null), "Offense report 26-000123", [], null, Policy, Today, Clerk, Now);
+
+        statement.ReverseDepositReceived(request, 100_00, "Another request's money.", Policy, Clerk, Now);
+        Assert.Equal(corrected, request.ClockStartsOn); // never before the request was received
+    }
+
+    [Fact]
+    public void A_long_note_on_a_restart_is_refused_and_not_cut_by_the_database()
+    {
+        var request = Request();
+        request.RecordClarificationSent(new DateOnly(2026, 5, 22), ReleaseRequests.Email, true, null, Policy, Today, Clerk, Now);
+        Assert.Equal("release.too-long", Code(() => request.RecordClarificationAnswered(new DateOnly(2026, 5, 28), restartClock: true,
+            new string('n', ReleaseRequests.EntryNoteMaxLength), Policy, Today, Clerk, Now)));
     }
 
     [Fact]
@@ -468,7 +572,7 @@ public sealed class ReleaseFeeStatementTests
         estimate.RecordAnswer(request, ReleaseFeeStatements.Accepted, Sent, Policy, Today, Clerk, Now);
         estimate.AskForDeposit(request, 100_00, Sent, true, Policy, [estimate], Today, Clerk, Now);
         estimate.RecordDepositReceived(request, 120_00, Sent, Policy, Today, Clerk, Now);
-        estimate.ReverseDepositReceived(request, 120_00, "Typed reason", Policy, [estimate], Clerk, Now);
+        estimate.ReverseDepositReceived(request, 120_00, "Typed reason", Policy, Clerk, Now);
         var charge = Draft(request, Pages(1000), ReleaseFeeStatements.FinalCharge, sequence: 2);
         charge.MarkSent(request, Policy, Sent, ReleaseLetters.Email, null, null, [charge], Today, Clerk, Now);
         var payment = ReleasePayment.Record(request, 1, ReleasePayments.Payment, null, 60_00, Sent, ReleasePayments.Check, "TYPED-77", "Typed Payer", "Typed note", Today, Clerk, Now);
@@ -518,7 +622,7 @@ public sealed class ReleaseFeeStatementTests
 
         var updated = string.Join('\n', ReleaseFees.StatementParagraphs(Rules,
             new ReleaseFeeStatementFacts(15000, null, "R-2026-000012-C1", new DateOnly(2026, 6, 1), 10000)));
-        Assert.Contains("It replaces estimate R-2026-000012-C1, sent to you on June 1, 2026, which estimated $100.00.", updated);
+        Assert.Contains("It replaces estimate R-2026-000012-C1, provided to you on June 1, 2026, which estimated $100.00.", updated);
         Assert.Contains("552.2615(c)", updated);
         // 552.2615(d)(1): after an updated statement its own amount is the most, not 20 percent above it.
         Assert.DoesNotContain("an amount that exceeds this estimate", updated);
@@ -549,9 +653,9 @@ public sealed class ReleaseFeeStatementTests
             ReleaseFeeStatement[] both = [Deposit(request, 1, first), Deposit(request, 2, second)];
             Assert.Equal(first > second ? first : second, request.ClockStartsOn);
 
-            both[reversedFirst].ReverseDepositReceived(request, 150_00, "Wrong request.", Policy, both, Clerk, Now);
+            both[reversedFirst].ReverseDepositReceived(request, 150_00, "Wrong request.", Policy, Clerk, Now);
             Assert.Equal(reversedFirst == 0 ? second : first, request.ClockStartsOn);
-            both[1 - reversedFirst].ReverseDepositReceived(request, 150_00, "Wrong request.", Policy, both, Clerk, Now);
+            both[1 - reversedFirst].ReverseDepositReceived(request, 150_00, "Wrong request.", Policy, Clerk, Now);
             Assert.Equal(Received, request.ClockStartsOn);
             Assert.Equal(due, request.StatutoryDueOn);
         }

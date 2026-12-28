@@ -309,7 +309,7 @@ public sealed class ReleaseFeesTests
     public void An_updated_statement_says_twenty_percent_only_when_it_is_so(long estimate, long before, bool said)
     {
         var first = ReleaseFees.StatementParagraphs(Texas, new(estimate, null, "R-2026-000001-C1", new DateOnly(2026, 8, 3), before))[0];
-        Assert.StartsWith("This is an updated itemized statement. It replaces estimate R-2026-000001-C1, sent to you on August 3, 2026, which estimated $100.00.", first);
+        Assert.StartsWith("This is an updated itemized statement. It replaces estimate R-2026-000001-C1, provided to you on August 3, 2026, which estimated $100.00.", first);
         Assert.Equal(said, first.Contains("will exceed that estimate by 20 percent or more", StringComparison.Ordinal));
     }
 

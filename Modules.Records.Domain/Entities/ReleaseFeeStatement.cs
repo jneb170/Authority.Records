@@ -192,9 +192,6 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
     public DateOnly? DepositDueBefore { get; private set; }
     public DateOnly? DepositReceivedOn { get; private set; }
 
-    /// <summary>The day the request's clock counted from before the deposit arrived, when the arrival moved it.</summary>
-    public DateOnly? ClockMovedFrom { get; private set; }
-
     /// <summary>The last day to pay a final charge before the request counts as withdrawn (Texas: the 60th day, 552.221(e)).</summary>
     public DateOnly? PayByOn { get; private set; }
     public string? WaiverGround { get; private set; }
@@ -555,7 +552,7 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         if (receivedOn < asked)
             throw new DomainException("release.deposit.before-asked", "The deposit cannot arrive before it was asked for.");
 
-        ClockMovedFrom = request.RecordDepositReceived(receivedOn,
+        request.RecordDepositReceived(receivedOn,
             $"{ReleaseFees.Money(receivedCents)} ({ReleaseFeeStatements.FormatNumber(request.DisplayNumber, Sequence)}).",
             Audited(ReleaseFees.Money(receivedCents)), policy, today, byUserId, nowUtc);
         DepositReceivedOn = receivedOn;
@@ -563,40 +560,17 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
     }
 
     /// <summary>
-    /// The deposit's arrival was entered by mistake: it is taken back, and the request's clock with it. Another deposit that
-    /// still stands keeps its day: the clock counts from it, or counts back past this one when that one is reversed too.
+    /// The deposit's arrival was entered by mistake: it is taken back, and the request's clock with it, to where the deposits
+    /// that still stand and the rest of the request put it (<see cref="ReleaseRequest.ReverseDepositReceived"/>).
     /// </summary>
-    /// <param name="ofRequest">Every cost statement of the request.</param>
     public void ReverseDepositReceived(
-        ReleaseRequest request, long receivedCents, string reason, ReleaseDeadlinePolicy policy, IReadOnlyCollection<ReleaseFeeStatement> ofRequest,
-        Guid byUserId, DateTime nowUtc)
+        ReleaseRequest request, long receivedCents, string reason, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
     {
-        ArgumentNullException.ThrowIfNull(ofRequest);
         EnsureOf(request);
         if (DepositReceivedOn is not { } received)
             throw new DomainException("release.deposit.none", "No deposit's arrival is recorded on this statement.");
-        DateOnly? backTo = null;
-        if (ClockMovedFrom is { } moved)
-        {
-            var standing = ofRequest.Where(s => s.Id != Id && s.DepositReceivedOn is not null).ToList();
-            // The day it counted from may have been the day of receipt, corrected since the deposit came.
-            var before = standing.Any(s => s.DepositReceivedOn == moved) ? moved : request.ClockDayBefore(moved);
-            // One that arrived on this day or before moved nothing, because this one did: now it does.
-            var next = standing.Where(s => s.DepositReceivedOn > before && s.DepositReceivedOn <= received).MaxBy(s => s.DepositReceivedOn);
-            backTo = next?.DepositReceivedOn ?? before;
-            foreach (var later in standing.Where(s => s.ClockMovedFrom == received))
-                later.ClockMovedBackTo(backTo.Value);
-            next?.ClockMovedBackTo(before);
-        }
-        request.ReverseDepositReceived(received, backTo == received ? null : backTo, reason, Audited(ReleaseFees.Money(receivedCents)), policy, byUserId, nowUtc);
+        request.ReverseDepositReceived(received, reason, Audited(ReleaseFees.Money(receivedCents)), policy, byUserId, nowUtc);
         DepositReceivedOn = null;
-        ClockMovedFrom = null;
-        MarkContentChanged();
-    }
-
-    private void ClockMovedBackTo(DateOnly day)
-    {
-        ClockMovedFrom = day;
         MarkContentChanged();
     }
 

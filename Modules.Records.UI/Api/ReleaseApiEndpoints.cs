@@ -494,8 +494,8 @@ public static class ReleaseApiEndpoints
                 + $"kind is {ReleaseFeeStatements.Estimate} or {ReleaseFeeStatements.FinalCharge}. Each line's kind is one of {List(ReleaseFees.LineKinds)}; "
                 + "quantity is pages or items, quarter hours of labor or programming, or seconds of computer time; costCents is the amount of a line "
                 + $"at cost or set by another law; purpose, for labor, is one of {List(ReleaseFees.LaborPurposes)}. Amounts are whole cents. The answer's "
-                + "lines carry the amounts worked out at the agency's rates and, in rule, why the state's law changed a line. An estimate started "
-                + "after an itemized statement went out is its update. A final charge above what the statements sent allow is refused, saying which "
+                + "lines carry the amounts worked out at the agency's rates and, in rule, why the state's law changed a line. An estimate that goes out "
+                + "after an itemized statement updates the last one sent, settled when its letter is started or it is told. A final charge above what the statements sent allow is refused, saying which "
                 + "one sets the limit (422 release.fees.over-limit). combinedRequestIds are other requests of the same requester and day "
                 + "(fees.combinable of the request; 422 release.fees.combined for any other). A text that looks like a card number is refused "
                 + "(422 release.payment.card-number). Nobody is told anything yet.");

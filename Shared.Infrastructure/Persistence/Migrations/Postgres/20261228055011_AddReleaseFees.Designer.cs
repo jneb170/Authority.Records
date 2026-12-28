@@ -15443,9 +15443,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateOnly?>("AnsweredOn")
                         .HasColumnType("date");
 
-                    b.Property<DateOnly?>("ClockMovedFrom")
-                        .HasColumnType("date");
-
                     b.Property<string>("CombinedRequestIds")
                         .HasMaxLength(400)
                         .HasColumnType("character varying(400)");

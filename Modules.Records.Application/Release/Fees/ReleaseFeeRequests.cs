@@ -25,8 +25,9 @@ public sealed record ReleaseFeeLineEntry(
 
 /// <summary>
 /// Starts a draft estimate or final charge under an open request and works its lines out at the agency's confirmed rates
-/// (roadmap 3.4, post-MVP 17 PR 2, <c>Documents/specs/3.4-letters-and-fees.md</c>, part "Fees"). An estimate started after
-/// an itemized statement went out is an updated statement and names that one. Nobody is told anything yet.
+/// (roadmap 3.4, post-MVP 17 PR 2, <c>Documents/specs/3.4-letters-and-fees.md</c>, part "Fees"). An estimate that goes
+/// out after an itemized statement updates the last one sent: settled when its letter is started or it is told, not here.
+/// Nobody is told anything yet.
 /// </summary>
 /// <param name="Kind"><see cref="ReleaseFeeStatements.Estimate"/> or <see cref="ReleaseFeeStatements.FinalCharge"/>.</param>
 [RequiresPermission(Permissions.ReleaseWrite)]
@@ -530,7 +531,7 @@ public sealed class ReverseReleasePaymentHandler(IApplicationDbContext db, ITena
         if (ReleaseFeeLists.Received(c.Statements, payments).Own < 0)
             throw new DomainException("release.payment.refunded", "Money was given back against this entry. Reverse the refund first.");
         if (payment.Kind == ReleasePayments.Deposit && c.Statements.FirstOrDefault(s => s.Id == payment.StatementId) is { DepositReceivedOn: not null } statement)
-            statement.ReverseDepositReceived(c.Request, payment.AmountCents, request.Reason, c.Settings.Policy, c.Statements, c.UserId, c.NowUtc);
+            statement.ReverseDepositReceived(c.Request, payment.AmountCents, request.Reason, c.Settings.Policy, c.UserId, c.NowUtc);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

@@ -497,7 +497,7 @@ public static class ReleaseFees
         var over = Money(rules.StatementOverCents);
         if (facts.ReplacesNumber is { } before)
             body.Add($"This is an updated itemized statement. It replaces estimate {before}" +
-                     (facts.ReplacesSentOn is { } sent ? $", sent to you on {ReleaseLetters.Day(sent)}" : "") +
+                     (facts.ReplacesSentOn is { } sent ? $", provided to you on {ReleaseLetters.Day(sent)}" : "") +
                      (facts.ReplacesCents is { } was ? $", which estimated {Money(was)}" : "") + "." +
                      // Said only when it is so: an estimate worked out again for less, or for a little more, is not one (c) requires.
                      (facts.ReplacesCents is { } earlier && NeedsUpdatedStatement(facts.TotalCents, earlier, rules)

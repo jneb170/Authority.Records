@@ -120,6 +120,9 @@ public static class ReleaseRequests
     /// <summary>The deposit arrived (Texas: the request then counts as received that day, 552.263(e)).</summary>
     public const string DepositReceived = "DepositReceived";
 
+    /// <summary>A deposit's arrival, entered by mistake, was taken back: the request's dates are worked out without it.</summary>
+    public const string DepositReversed = "DepositReversed";
+
     /// <summary>The requester was told the final charge.</summary>
     public const string ChargeTold = "ChargeTold";
 
@@ -135,8 +138,8 @@ public static class ReleaseRequests
     /// <summary>The cost entries; those about money already taken or given back are also written on a closed request.</summary>
     public static readonly IReadOnlyList<string> FeeEntryKinds =
     [
-        FeeStatementSent, FeeStatementAnswered, DepositRequested, DepositReceived, ChargeTold, ChargeWaived, PaymentRecorded,
-        PaymentReversed, ChangedIntoNewRequest,
+        FeeStatementSent, FeeStatementAnswered, DepositRequested, DepositReceived, DepositReversed, ChargeTold, ChargeWaived,
+        PaymentRecorded, PaymentReversed, ChangedIntoNewRequest,
     ];
 
     public static readonly IReadOnlyList<string> FeeEntryKindsOnClosed = [PaymentRecorded, PaymentReversed, ChargeWaived];
@@ -165,6 +168,7 @@ public static class ReleaseRequests
         FeeStatementAnswered => "Cost statement answered",
         DepositRequested => "Deposit asked for",
         DepositReceived => "Deposit received",
+        DepositReversed => "Deposit entry reversed",
         ChargeTold => "Requester told the charge",
         ChargeWaived => "Charge waived or reduced",
         PaymentRecorded => "Payment recorded",

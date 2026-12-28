@@ -231,7 +231,7 @@ export const clerkGuide: Guide = {
         'Read the letter as it prints and choose **Make final**. A final letter cannot be changed.',
         'Choose **Download the letter (PDF)** and send it yourself. Then choose **Mark sent** and give the day and the way it went.',
       ],
-      notes: ['The dates on the request move only when a letter is marked sent.'],
+      notes: ['A draft or a final letter moves no date on the request. Marking it sent does.'],
     },
     {
       id: 'charge-for-a-request',

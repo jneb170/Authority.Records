@@ -48,7 +48,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     DepositAskedOn = table.Column<DateOnly>(type: "date", nullable: true),
                     DepositDueBefore = table.Column<DateOnly>(type: "date", nullable: true),
                     DepositReceivedOn = table.Column<DateOnly>(type: "date", nullable: true),
-                    ClockMovedFrom = table.Column<DateOnly>(type: "date", nullable: true),
                     PayByOn = table.Column<DateOnly>(type: "date", nullable: true),
                     WaiverGround = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
                     WaivedCents = table.Column<long>(type: "bigint", nullable: false),
