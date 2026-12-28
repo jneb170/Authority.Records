@@ -201,6 +201,13 @@ public sealed class IncidentVictim
     internal void ReplaceOffenseCode(string oldCode, string newCode) =>
         OffenseCodes = NibrsCodeRules.Join(OffenseCodeList.Select(c => c == oldCode ? newCode : c));
 
+    /// <summary>Connects the victim to one more offense of the report, unless it is connected already.</summary>
+    internal void ConnectOffenseCode(string code)
+    {
+        if (!OffenseCodeList.Contains(code, StringComparer.Ordinal))
+            OffenseCodes = NibrsCodeRules.Join(OffenseCodeList.Append(code));
+    }
+
     internal void RemoveOffenseCode(string code) =>
         OffenseCodes = NibrsCodeRules.Join(OffenseCodeList.Where(c => c != code));
 

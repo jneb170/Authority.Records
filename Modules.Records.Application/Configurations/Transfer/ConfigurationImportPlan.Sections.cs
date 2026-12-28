@@ -36,6 +36,7 @@ internal sealed record ConfigurationPlan(
     IReadOnlyList<RoleChange> Roles,
     IReadOnlyList<PicklistChange> Picklists,
     IReadOnlyList<PicklistRequiredChange> PicklistRequired,
+    IReadOnlyList<EntryTypeChange> EntryTypes,
     ChargeSearchChanges? ChargeSearch = null);
 
 /// <summary>What an import does to the agency's shorthand and the charges it moved up (post-MVP item 11).</summary>

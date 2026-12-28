@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -51,6 +52,9 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
     public async Task<AgencyConfigurationDocument> Handle(ExportAgencyConfigurationQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
+        // The list as the agency would be shown it: one that has no type yet is given its defaults first (E4).
+        if (May(ConfigurationSections.EntryTypes))
+            await EntryTypeDefaults.EnsureAsync(_dbContext, _tenantProvider, cancellationToken);
         var configuration = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
         var settings = configuration.Settings;
         var context = new SettingContext(settings.State, agencyId, _agencyRoles);
@@ -125,6 +129,14 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                 configuration.MovedUp.Select(e => new ExportedMovedUpCharge(e.OffenseName, e.StateCode, e.StatuteCode, e.StatuteCitation)).ToList());
         }
 
+        // The agency's "What happened?" list (roadmap 4.13, entry by type, E6), under the permission that manages it.
+        IReadOnlyList<ExportedEntryType>? entryTypes = null;
+        if (May(ConfigurationSections.EntryTypes))
+        {
+            sections.Add(ConfigurationSections.EntryTypes);
+            entryTypes = configuration.EntryTypes.Exported();
+        }
+
         return new AgencyConfigurationDocument(
             AgencyConfigurationDocument.FormatName,
             AgencyConfigurationDocument.CurrentVersion,
@@ -135,7 +147,8 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             picklists,
             roles,
             inherited,
-            chargeSearch)
+            chargeSearch,
+            entryTypes)
         {
             ExportedFromAgencyId = agencyId == Guid.Empty ? null : agencyId,
         };
