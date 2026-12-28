@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // The demo's NIBRS report states (Modules.Records.UI/Demo/DemoNibrsReports.cs): two seeded incidents changed since the
 // state accepted their reports, and one, reclassified as a Group B offense, whose report needs deleting. Read only, and
@@ -10,10 +10,7 @@ test("the NIBRS work queue sorts reports to resubmit from those to delete and op
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page
-    .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'NIBRS work queue', exact: true })
-    .click();
+  await followMenu(page, 'NIBRS work queue');
   await expect(page.getByRole('heading', { level: 1, name: 'NIBRS work queue' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'All', selected: true })).toBeVisible();
   const all = page.getByRole('grid', { name: 'NIBRS work queue: All' });

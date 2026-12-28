@@ -27,7 +27,7 @@ Under `Modules.Records.Application/Common/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Behaviors/AuditBehavior.cs` | 66-178 | `Handle` (66) | Nested request skipped; a thrown one classified, written, rethrown; a success coalesced or written; a read refused if its row fails. |
-| `Behaviors/AuditBehavior.cs` | 316-605 | `ShouldWriteSuccess` (316), `Build` (325), `SafeCriteria` (480), `SafeRequestSubjects` (556), `TryWriteAsync` (583) | A change that wrote change rows writes no access row. |
+| `Behaviors/AuditBehavior.cs` | 319-609 | `ShouldWriteSuccess` (319), `Build` (328), `SafeCriteria` (484), `SafeRequestSubjects` (560), `TryWriteAsync` (587) | A change that wrote change rows writes no access row. |
 | `Audit/AuditRequestRules.cs` | 12-164 | `For` (66), `IsRead`, `RequestSubjects` (122), `ResponseSubjects` (141) | Per request type; subjects from the request's own properties. |
 | `Audit/AuditCriteria.cs` | 30-446 | `Serialize` (71), `Walk` (206), `MaskedByName` (355), `ScrubFreeText` (426) | Criteria JSON, fail closed. |
 | `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
@@ -92,8 +92,8 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 843-998 | `SaveChangesAsync` (843), `Collect` (975), `ApplyAsync` (991) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1693-1744 | `ApplyGlobalFilters` (1693) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 846-1001 | `SaveChangesAsync` (846), `Collect` (978), `ApplyAsync` (994) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1696-1747 | `ApplyGlobalFilters` (1696) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-69 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 171-352 | `Collect` (171), `ApplyAsync` (352) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |

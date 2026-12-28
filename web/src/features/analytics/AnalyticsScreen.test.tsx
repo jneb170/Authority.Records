@@ -97,12 +97,14 @@ vi.mock('../geofile/api', async (original) => ({
     queryFn: () => Promise.resolve(areas),
   }),
 }));
+let runsHold = false;
 vi.mock('../reports/api', async (original) => ({
   ...(await original<typeof import('../reports/api')>()),
   reportRunQuery: (key: string, parameters: ReportParameters) => ({
     queryKey: ['reports', 'run', key, parameters],
     queryFn: () => {
       runs.push({ key, parameters });
+      if (runsHold) return new Promise<ReportResult>(() => {});
       const answer = answers[key];
       return answer ? Promise.resolve(answer) : Promise.reject(new Error(`no answer for ${key}`));
     },
@@ -114,6 +116,7 @@ vi.mock('../home/numbers', async (original) => ({
     queryKey: ['home', 'numbers', 'offenses', from, to],
     queryFn: () => {
       runs.push({ key: 'offenses of the year', parameters: { from, to } as ReportParameters });
+      if (runsHold) return new Promise<ReportResult>(() => {});
       const answer = answers['offenses of the year'];
       return answer ? Promise.resolve(answer) : Promise.reject(new Error('no answer for the offenses of the year'));
     },
@@ -303,6 +306,7 @@ beforeEach(() => {
   mapFails = false;
   hotHold = false;
   hotFails = false;
+  runsHold = false;
   navigate.mockClear();
 });
 
@@ -595,7 +599,9 @@ it('keeps the areas the user chose when the period changes, and runs no other', 
     </QueryClientProvider>,
   );
   await vi.waitFor(() => expect(runs).not.toEqual([]));
-  expect(await screen.findByText('Offenses by area: Patrol districts')).toBeInTheDocument();
+  // The chart that is read, not the one holding its place, which is no region.
+  const where = await screen.findByRole('region', { name: 'Where it happened' });
+  expect(within(where).getByText('Offenses by area: Patrol districts')).toBeInTheDocument();
   const byArea = runs.filter((r) => r.key === 'offenses-by-period-and-area').map((r) => r.parameters);
   expect(byArea.map((p) => [p.relative, p.rows])).toEqual([['Last28Days', 'layer:11111111111141118111111111111111']]);
 });
@@ -686,8 +692,8 @@ it('draws the last 12 months for a reader of each record type, and names what it
   mount();
 
   const year = await screen.findByRole('region', { name: 'The last 12 months' });
-  expect(await within(year).findByText('Offenses by month')).toBeInTheDocument();
-  expect(within(year).getByText('11 in the last 12 months')).toBeInTheDocument();
+  expect(await within(year).findByText('11 in the last 12 months')).toBeInTheDocument();
+  expect(within(year).getByText('Offenses by month')).toBeInTheDocument();
   expect(within(year).getByText('Most reported offenses')).toBeInTheDocument();
   expect(await within(year).findByText('40.0%')).toBeInTheDocument();
   expect(within(year).getByText('2 of 5 cleared')).toBeInTheDocument();
@@ -1059,4 +1065,30 @@ it('with a map key and no boundaries, opens the street map with no drawing to go
   mount();
   expect(await screen.findByRole('region', { name: 'Map of 3 records, last 7 days' })).toHaveTextContent('Hide map');
   expect(screen.queryByText(/listed without a map/)).toBeNull();
+});
+
+/** The titles of the charts holding a place: each is hidden from a screen reader, which hears "Counting…". */
+const heldCharts = (container: HTMLElement) =>
+  [...container.querySelectorAll('figure[aria-hidden="true"] figcaption > span:first-child')].map((t) => t.textContent);
+
+it('holds a place for each chart the role may read while it is read, and none for one it may not', async () => {
+  runsHold = true;
+  permissions = ['reports.run', 'incident.read', 'arrest.read'];
+  const { container } = mount();
+  await vi.waitFor(() =>
+    expect(heldCharts(container)).toEqual([
+      'Offenses by month',
+      'Most reported offenses',
+      'Arrests by month',
+      'What the arrests were for',
+    ]),
+  );
+});
+
+it('gives a chart’s place up when its run fails', async () => {
+  // No run has an answer, so each is refused.
+  permissions = ['reports.run', 'incident.read', 'arrest.read'];
+  const { container } = mount();
+  await screen.findByText(/Could not count the arrests/);
+  await vi.waitFor(() => expect(heldCharts(container)).toEqual([]));
 });

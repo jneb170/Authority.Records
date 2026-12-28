@@ -5,7 +5,7 @@
 // that find an item by its number add one of their own.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { focusInView, signInAsVisitor, watchForErrors, openPart } from './helpers';
+import { focusInView, followMenu, openPart, signInAsVisitor, watchForErrors } from './helpers';
 
 /** Chooses an option of a React Aria select by the select's label and the option's name. */
 async function choose(page: Page, label: RegExp | string, option: RegExp | string) {
@@ -40,7 +40,7 @@ async function addItem(page: Page, details: Record<string, unknown>): Promise<st
 test('a new item: possible matches while typing, the duplicate check, then created past it', async ({ page }) => {
   const noErrors = watchForErrors(page, [409]);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Property', exact: true }).click();
+  await followMenu(page, 'Property');
   await expect(page.getByRole('heading', { level: 1, name: 'Property' })).toBeVisible();
   await page.getByRole('link', { name: /New item/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New property item' })).toBeVisible();

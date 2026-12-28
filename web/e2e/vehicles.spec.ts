@@ -4,7 +4,7 @@
 // collision on 26-004377, the Camry among them with its plate KPX2290. Each run adds a vehicle of its own, with a VIN
 // and plate made up for it, so a run never meets the last one's duplicate check.
 import { expect, test } from './test';
-import { openRow, signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, openRow, signInAsVisitor, watchForErrors } from './helpers';
 
 /** A run's own 17-character VIN, whose check digit is wrong on purpose (no I, O or Q), and its own plate. */
 function madeUp() {
@@ -28,7 +28,7 @@ test('a new vehicle: the VIN warning and its reason, then a plate under the lock
   const noErrors = watchForErrors(page, [422]);
   const { vin, plate } = madeUp();
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Vehicles', exact: true }).click();
+  await followMenu(page, 'Vehicles');
   await expect(page.getByRole('heading', { level: 1, name: 'Vehicles' })).toBeVisible();
   await page.getByRole('link', { name: /New vehicle/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New vehicle' })).toBeVisible();

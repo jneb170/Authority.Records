@@ -313,6 +313,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReleaseIssueSeparation, null }, { ConfigurationKeys.ReleaseIssueSeparation, "PreparerMayIssue" }, { ConfigurationKeys.ReleaseIssueSeparation, "Anyone" },
         { ConfigurationKeys.ReleaseCopyMarking, null }, { ConfigurationKeys.ReleaseCopyMarking, "" }, { ConfigurationKeys.ReleaseCopyMarking, " Copy for the requester. " }, { ConfigurationKeys.ReleaseCopyMarking, new string('M', 201) },
         { ConfigurationKeys.ReleaseRedactionNotice, null }, { ConfigurationKeys.ReleaseRedactionNotice, " Ask us about any redaction. " }, { ConfigurationKeys.ReleaseRedactionNotice, new string('N', 501) },
+        { ConfigurationKeys.ReleaseOfficerTitle, null }, { ConfigurationKeys.ReleaseOfficerTitle, " Records Supervisor " }, { ConfigurationKeys.ReleaseOfficerTitle, new string('T', 101) },
+        { ConfigurationKeys.ReleaseLetterAddressLine, null }, { ConfigurationKeys.ReleaseLetterAddressLine, " 100 Main Street, Example City " }, { ConfigurationKeys.ReleaseLetterAddressLine, new string('A', 201) },
         { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
         { ConfigurationKeys.NibrsDrugPriority, null }, { ConfigurationKeys.NibrsDrugPriority, " e; a b,c,d,f,g,h,i,j,k,l,m,n,o,p,u " },
         { ConfigurationKeys.NibrsDrugPriority, "D,H,A" }, { ConfigurationKeys.NibrsDrugPriority, "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,X" },
@@ -812,6 +814,8 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReleaseIssueSeparation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).IssueSeparation;
             case ConfigurationKeys.ReleaseCopyMarking: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).CopyMarking;
             case ConfigurationKeys.ReleaseRedactionNotice: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).RedactionNotice;
+            case ConfigurationKeys.ReleaseOfficerTitle: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).OfficerTitle;
+            case ConfigurationKeys.ReleaseLetterAddressLine: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).LetterAddressLine;
             case ConfigurationKeys.NondisclosureReleaseCitation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).NondisclosureCitation;
             // The agency's structure reads it through AgencySettings (UserOrganizationResolver).
             case ConfigurationKeys.NondisclosureAccess: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);

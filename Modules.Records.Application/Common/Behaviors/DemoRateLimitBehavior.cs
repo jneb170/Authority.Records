@@ -141,6 +141,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.FieldContactDisposals, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseCopies, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.ReleaseLetters, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.VictimPseudonyms, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.NibrsSubmissions, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceItems, jurisdictionId, cutoff, perCreator, cancellationToken);
@@ -255,6 +256,7 @@ internal static class DemoCreates
             + await CountSince(db.FieldContactDisposals, userId, cutoff, cancellationToken)
             + await CountSince(db.ReleaseRequests, userId, cutoff, cancellationToken)
             + await CountSince(db.ReleaseCopies, userId, cutoff, cancellationToken)
+            + await CountSince(db.ReleaseLetters, userId, cutoff, cancellationToken)
             + await CountSince(db.VictimPseudonyms, userId, cutoff, cancellationToken)
             + await CountSince(db.NibrsSubmissions, userId, cutoff, cancellationToken)
             + await CountSince(db.EvidenceItems, userId, cutoff, cancellationToken)

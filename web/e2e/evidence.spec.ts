@@ -6,7 +6,7 @@
 // another user and its receipt are covered by the screens' Vitest tests, not here.
 import { expect, test } from './test';
 import { choose, newVisitor, seizedBicycle, tabTo } from './evidenceHelpers';
-import { openRow, signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, openRow, signInAsVisitor, watchForErrors } from './helpers';
 
 test('taken into evidence from the report, accepted at the scan station by a second person, checked out and in', async ({
   browser,
@@ -107,7 +107,7 @@ test('an evidence item that does not exist, or a tag nobody may open, says so', 
 test('the evidence list is reached from the navigation and opens an item', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Evidence', exact: true }).click();
+  await followMenu(page, 'Evidence');
   await expect(page.getByRole('heading', { level: 1, name: 'Evidence' })).toBeVisible();
   const rows = page.locator('[role="row"][data-href]');
   await expect(rows.first()).toBeVisible();
