@@ -72,7 +72,7 @@ public static class AcceptanceCarryOver
         }
         if (changed > 0)
             logger.LogWarning(
-                "Kept {Count} choices made for automatic acceptance on the release before (roadmap 1G.0 PR 22): each connection's history says what changed.",
+                "Connections whose choice for automatic acceptance was changed on the release before (roadmap 1G.0 PR 22): {Count}. Each one's history says what was done.",
                 changed);
         return changed;
     }

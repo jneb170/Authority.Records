@@ -2367,7 +2367,8 @@ public static class SettingsCatalog
             Area = SettingAreas.Interfaces,
             Title = "A second person must put a change live",
             Description = "On: the person who last changed a connection cannot put it live; someone else who may turn connections on " +
-                          "must. Off: one person may do both.",
+                          "must. A change that has a connection accept more incoming data automatically also waits until someone else " +
+                          "confirms it. Off: one person may do both.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AttachmentSettingValues.On, "On: a second person puts it live"), (AttachmentSettingValues.Off, "Off: one person may do both")),
             DefaultFor = _ => ConfigurationKeys.DefaultInterfaceSecondPersonActivates,

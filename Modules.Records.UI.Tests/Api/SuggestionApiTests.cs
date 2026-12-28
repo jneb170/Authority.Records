@@ -4,7 +4,10 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Domain.Common;
+using Modules.Records.UI.Tests.Demo;
+using Shared.Infrastructure.Interfaces;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -248,6 +251,33 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
             (source.GetProperty("madeReport").GetBoolean(), source.GetProperty("acceptedBy").ValueKind, source.GetProperty("fields").EnumerateArray().Single().GetString()));
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{Suggestions}/{Id(item)}/undo", new { })).StatusCode);
         Assert.Equal("2026-01-05T20:05:00Z", (await JsonAsync(await officer.GetAsync($"{Incidents}/{report}"))).GetProperty("reportedOn").GetString());
+    }
+
+    [Fact]
+    public async Task The_start_up_step_runs_with_nobody_signed_in_and_takes_a_checkbox_cleared_on_the_release_before()
+    {
+        var (agency, admin, connection) = await DispatchAsync();
+        using var _ = admin;
+        var path = $"{Connections}/{connection}/acceptance";
+        foreach (var kind in new[] { "report-draft", "report-correction" })
+            Assert.Equal("Set", (await JsonAsync(await admin.PutAsync($"{path}/{kind}", new { position = "On", expectedRevision = 0 }))).GetProperty("outcome").GetString());
+        // After a rollback the release before clears its checkbox: it writes the column and knows no rule.
+        await host.WriteOlderAcceptanceColumnAsync(connection, accepts: false);
+
+        // The real host's user context throws where nobody is signed in, and the step asks for nobody.
+        using var logs = new DemoDatasetSeedTests.CapturingLoggerProvider();
+        using var loggers = LoggerFactory.Create(logging => logging.AddProvider(logs));
+        Assert.Equal(1, await AcceptanceCarryOver.RunAsync(host.Services, loggers.CreateLogger("carry-over")));
+        // Its one line says that it did something; a connection it could not read or save would be a second.
+        Assert.StartsWith("Connections whose choice for automatic acceptance was changed", Assert.Single(logs.Warnings));
+
+        var shown = await JsonAsync(await admin.GetAsync(path));
+        Assert.All(shown.GetProperty("kinds").EnumerateArray(), k => Assert.Equal("Off", k.GetProperty("position").GetString()));
+        var history = await JsonAsync(await admin.GetAsync($"{Connections}/{connection}/history"));
+        Assert.Contains(history.EnumerateArray(),
+            h => h.GetProperty("changedBy").GetString() == "The system" && h.GetProperty("kind").GetString() == "AutomaticAcceptance");
+        // The two agree now: a second start writes nothing.
+        Assert.Equal(0, await AcceptanceCarryOver.RunAsync(host.Services, loggers.CreateLogger("carry-over")));
     }
 
     [Fact]
