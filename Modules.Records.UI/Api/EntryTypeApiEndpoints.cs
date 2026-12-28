@@ -97,7 +97,7 @@ public static class EntryTypeApiEndpoints
             .WithDescription("Needs incident.write at the report's scope. Only on a draft (422 incident.entry-type.not-draft past it; 409 record.lock.ownership while "
                 + "somebody else holds its lock). answers names each answer a later entry would change: answer is the NIBRS data element's number, one that follows the "
                 + "entries (7, 8, 9, 11, 13, 14, 24, 25, 33, 35 or 2A; any other is a 422 incident.filled-answer.not-fillable); entryId is the offense or victim it is on, "
-                + "left out for 2A; value is what it should now hold, as the report stores it, left out to empty it. Each is compared and set: it changes only while it is "
+                + "left out for 2A; value is what it should now hold, as the report stores it, left out to empty it (a victim's type, 25, is never empty: 422 nibrs.victim.type-required, and nothing follows). Each is compared and set: it changes only while it is "
                 + "on the report's list of filled-in answers and still holds the listed value. The answer gives an outcome for each: Followed, Unchanged, NotListed (the "
                 + "officer's own answer, never changed), Differs (listed, and changed since: left alone) or Kept (listed, and the new value would erase the "
                 + "drug types not seized entered beside it: left alone). A followed answer is one nobody has checked, so the report's "

@@ -266,7 +266,7 @@ public sealed partial class StartReportHandler
             });
         }
         // A create refuses a reason that repeats a number of a vehicle it matched, since both reasons are kept in clear in rows the
-        // whole jurisdiction reads (1.9 D21). The index does not hold the request's other vehicles, so theirs are refused here.
+        // whole jurisdiction reads (1.9 D21). The index does not hold the request's other new vehicles, so theirs are refused here.
         foreach (var (index, _) in newVehicles)
         {
             var entry = vehicles[index].New!;

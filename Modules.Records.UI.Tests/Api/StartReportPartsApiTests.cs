@@ -652,7 +652,10 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsync(path, Follow("9", "20"))).StatusCode);
         Assert.Equal("18", (await StoredAsync(id)).Offenses.Single().LocationType);
-        // The request's change is on the trail with the answers it named, which are codes.
-        Assert.Contains(await host.AuditRowsForAsync(officer.UserId), r => r.RequestName is not null && r.RequestName.Contains("FollowFilledAnswers", StringComparison.Ordinal));
+        // Each request is on the trail as a change to the report; a change's row keeps no criteria, so not the answers it named.
+        var trail = (await host.AuditRowsForAsync(officer.UserId))
+            .Where(r => r.RequestName is not null && r.RequestName.Contains("FollowFilledAnswers", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(trail);
+        Assert.All(trail, r => Assert.DoesNotContain("\"value\"", r.Payload ?? string.Empty, StringComparison.OrdinalIgnoreCase));
     }
 }

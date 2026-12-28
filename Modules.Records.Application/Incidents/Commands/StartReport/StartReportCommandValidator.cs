@@ -67,8 +67,9 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
     }
 
     /// <summary>
-    /// The length of every list, before any other rule. The rules below look one list's entries up in another, which is quick for
-    /// lists this long and would hold the server for a minute over two long ones: a list that is too long is refused alone.
+    /// The length of every list that is looked up in another or answered whole, before any other rule. The rules below look one
+    /// list's entries up in another, which is quick for lists this long and would hold the server for a minute over two long ones:
+    /// a list that is too long is refused alone. An entry's own short lists (its roles) are limited with its other rules.
     /// </summary>
     protected override bool PreValidate(ValidationContext<StartReportCommand> context, ValidationResult result)
     {

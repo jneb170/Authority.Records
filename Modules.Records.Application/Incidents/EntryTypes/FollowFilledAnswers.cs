@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Incidents.EntryTypes;
 /// <summary>One answer a later entry would change, and the value it should now hold.</summary>
 /// <param name="Answer">The NIBRS data element's number: one that follows the entries (7, 8, 9, 11, 13, 14, 24, 25, 33, 35 or 2A).</param>
 /// <param name="EntryId">The offense or victim the answer is on; left out for the report's own answer (2A).</param>
-/// <param name="Value">The value it should now hold, as the report stores it (several codes joined with commas); left out to empty it.</param>
+/// <param name="Value">The value it should now hold, as the report stores it (several codes joined with commas); left out to empty it, which a victim's type (25) refuses: every victim has one.</param>
 public sealed record FilledAnswerToFollow([property: AuditKeep] string Answer, Guid? EntryId, [property: AuditKeep] string? Value);
 
 /// <summary>What became of one answer the request named.</summary>

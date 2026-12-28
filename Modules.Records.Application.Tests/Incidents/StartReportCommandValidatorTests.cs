@@ -1,4 +1,5 @@
 using Modules.Records.Application.Incidents.Commands.StartReport;
+using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ValueObjects;
 
@@ -26,6 +27,7 @@ public sealed class StartReportCommandValidatorTests
         { "Victims", Empty with { Victims = Many(StartReportCommand.MaxVictimsOrOffenders, i => new StartReportVictim($"vi{i}", null, new())) } },
         { "FilledAnswers", Empty with { FilledAnswers = Many(StartReportCommand.MaxFilledAnswers, i => new StartReportFilledAnswer("7", $"o{i}", "C", FilledAnswerKind.FromEntries)) } },
         { "FamilyViolence", Empty with { FamilyViolence = new(new(), Many(StartReportCommand.MaxPeople, i => new StartReportFamilyViolenceVictim($"p{i}", Guid.NewGuid()))) } },
+        { "NotTheSameReportAs", Empty with { NotTheSameReportAs = Many(FindPossibleDuplicateIncidentsQuery.MaxResults, _ => Guid.NewGuid()) } },
     };
 
     private static List<T> Many<T>(int most, Func<int, T> entry) => Enumerable.Range(0, most + 1).Select(entry).ToList();
