@@ -350,6 +350,10 @@ internal static partial class ConfigurationImportPlan
             new(ConfigurationSections.Settings, setting.Key, definition?.Title, kind, current, incoming,
                 from is null ? reason : reason is null ? from : $"{reason} {from}");
 
+        // A setting that was retired (roadmap 1G.0 PR 22, A25): a file from before still names it. It is left out, and the row says where
+        // the choice is made now; refusing it would refuse the whole of an older file.
+        if (definition is null && ConfigurationKeys.RetiredSettings.TryGetValue(setting.Key, out var retired))
+            return new(ConfigurationSections.Settings, setting.Key, null, ImportRowKind.Skipped, CurrentValue: null, setting.Value, retired);
         if (definition is null)
             return Row(ImportRowKind.Refused, setting.Value, $"{setting.Key} is not a setting.");
         if (definition.Scope == SettingScope.System)
@@ -460,8 +464,11 @@ internal static partial class ConfigurationImportPlan
         IReadOnlyDictionary<string, SettingWaits.Move> delayed) =>
         SettingsCatalog.Find(stored.Key) is { } definition
             ? PlanAbsent(definition, stored.Value, target, context, currentUser, delayed)
-            : new ImportRow(ConfigurationSections.Settings, stored.Key, null, ImportRowKind.Skipped, stored.Value, null,
-                "Not a setting; left as it is. Delete it on the settings page.");
+            // A retired setting's row is kept for the release before, which reads it (roadmap 1G.0 PR 22, A25): nothing to say or to delete.
+            : ConfigurationKeys.RetiredSettings.ContainsKey(stored.Key)
+                ? null
+                : new ImportRow(ConfigurationSections.Settings, stored.Key, null, ImportRowKind.Skipped, stored.Value, null,
+                    "Not a setting; left as it is. Delete it on the settings page.");
 
     /// <param name="stored">The agency's own value; null for one at its default whose change waits.</param>
     private static ImportRow? PlanAbsent(

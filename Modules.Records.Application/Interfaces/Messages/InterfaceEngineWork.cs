@@ -46,7 +46,8 @@ public static class InterfaceEngineWork
     /// <summary>
     /// Lets the saves of this call chain correct the call number and the report time of the report <paramref name="incidentId"/>, not approved,
     /// and say where that came from, and nothing else of any record, until the returned scope is disposed. Only <c>CallChangeApplier</c>
-    /// begins it, around the one save that makes the change.
+    /// begins it, around the transaction that makes the change and what follows its commit: the read models' copies of the report are
+    /// written then, by the handlers of what the save raised.
     /// </summary>
     internal static IDisposable AllowChange(Guid incidentId) => Allow(incidentId, isDraft: false);
 

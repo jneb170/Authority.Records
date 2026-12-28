@@ -5,6 +5,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.Officers;
 using Modules.Records.Domain.Abstractions;
@@ -19,9 +20,9 @@ using Modules.Records.Domain.ValueObjects;
 namespace Modules.Records.Application.Interfaces.Suggestions;
 
 /// <summary>
-/// Makes the draft report of a call dispatch marks "report needed", in an agency that has chosen that (roadmap 1G.0, D17,
-/// <c>InterfaceCallDrafts</c>) or on a connection that accepts by itself (<see cref="InterfaceConnection.AcceptsAutomatically"/>), both off by
-/// default: it answers the call's waiting suggestion itself, so whatever it does not make waits in the
+/// Makes the draft report of a call dispatch marks "report needed", on a connection whose rule has them made (roadmap 1G.0, D17; PR 22,
+/// automatic acceptance: the kind <see cref="InterfaceAcceptanceRegistry.ReportDraft"/>, off by default): it answers the call's waiting
+/// suggestion itself, so whatever it does not make waits in the
 /// review queue as it would without the choice. The officer still finishes the report and a supervisor still approves it.
 /// </summary>
 /// <remarks>
@@ -31,8 +32,9 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// the call, a call about a child included. Nobody created it: the audit trail names no person for what the engine did.</item>
 /// <item><b>What it says</b>: the agency's next number, dispatch's call number and when dispatch received the call, as a report started
 /// from the calls list does (D12). No place (D14), and nothing of the caller or the remarks (D11).</item>
-/// <item><b>When it makes none</b>: a report of the call exists or may exist, the call is older than <c>InterfaceCallDraftDays</c>, or no such
-/// officer. The suggestion keeps why (<see cref="InterfaceNoDraftReason"/>).</item>
+/// <item><b>When it makes none</b>: a report of the call exists or may exist, the call is older than <c>InterfaceCallDraftDays</c>, no such
+/// officer, or the connection started a draft for the same officer at the same address within <see cref="RepeatWithin"/> (two calls of one
+/// event, which dispatch has not joined yet). The suggestion keeps why (<see cref="InterfaceSuggestion.Reason"/>).</item>
 /// </list>
 /// <para>
 /// One suggestion a call, in a context and a scope of its own: the caller (<c>CallDraftWorker</c>) works in system mode inside
@@ -45,6 +47,9 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 public sealed class CallDraftMaker(
     IncidentFactory incidents, OfficersOfRecordWriter officers, IUserRecordAccess userAccess, IUserOrganization organization, TimeProvider? time = null)
 {
+    /// <summary>How close in time two calls at one address are taken for one event (PR 22, <see cref="InterfaceNoDraftReason.CallMayRepeat"/>).</summary>
+    public static readonly TimeSpan RepeatWithin = TimeSpan.FromMinutes(30);
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     /// <summary>Makes the draft <paramref name="suggestionId"/> is due, or says on it why there is none.</summary>
@@ -60,8 +65,8 @@ public sealed class CallDraftMaker(
             .SingleAsync(c => c.Id == suggestion.CallId && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var choices = InterfaceSettings.From(settings);
-        // Switched off since it was asked for: nothing to say, the queue is where such a call waits.
-        if (!choices.CallDrafts && !await EngineAnswer.IsAutomaticAsync(db, suggestion, cancellationToken))
+        // Switched off or stopped since it was asked for: nothing to say, the queue is where such a call waits.
+        if (await EngineAnswer.RuleAsync(db, suggestion, InterfaceAcceptanceRegistry.ReportDraft, cancellationToken) is null)
             return await EngineAnswer.LeaveAsync(db, suggestion, null, cancellationToken);
         var (settled, reason) = await NoDraftAsync(db, call, choices, cancellationToken);
         if (settled || reason is not null)
@@ -74,6 +79,8 @@ public sealed class CallDraftMaker(
         var access = await userAccess.ForAsync(agencyId, officerId, cancellationToken);
         if (officer is null || !access.CanReadIncidents || !await access.SeesUnlinkedCallAsync(db, call, cancellationToken))
             return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.OfficerCannotStart, cancellationToken);
+        if ((await RepeatedCallsAsync(db, call, officerId, cancellationToken)).Count > 0)
+            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.CallMayRepeat, cancellationToken);
 
         var number = await RecordNumbers.TakeNextAsync(db, jurisdictionId, agencyId, InvolvementOwnerTypes.Incident, Now, cancellationToken);
         var incident = incidents.Create(new CreateIncidentRequest
@@ -98,6 +105,40 @@ public sealed class CallDraftMaker(
     }
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
+
+    /// <summary>
+    /// The other calls of the connection from which it started a draft for the same officer at the same address, received within
+    /// <see cref="RepeatWithin"/> of this one (PR 22): then this may be the same event, and a person decides. The addresses are compared as
+    /// sent (<see cref="SameAddress"/>): a call's address is one line, and nothing here reads its parts. A call with no address is no
+    /// repeat of anything: nothing says where it was. Every call counts, whoever may see it: what the queue says of one a reader may not
+    /// see is decided where it is read (<see cref="SuggestionReading.ToItemsAsync"/>).
+    /// </summary>
+    internal static async Task<List<Guid>> RepeatedCallsAsync(IApplicationDbContext db, CallForService call, Guid officerId, CancellationToken cancellationToken)
+    {
+        if (AddressKey(call.Address) is null)
+            return [];
+        var (since, until) = (call.CallReceivedUtc - RepeatWithin, call.CallReceivedUtc + RepeatWithin);
+        var others = await (
+                from drafted in db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+                join other in db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking() on drafted.CallId equals other.Id
+                where drafted.AgencyId == call.AgencyId && drafted.JurisdictionId == call.JurisdictionId && drafted.ConnectionId == call.ConnectionId
+                      && drafted.Kind == InterfaceSuggestionKind.NewReport && drafted.Status == InterfaceSuggestionStatus.Accepted
+                      && drafted.AnsweredByUserId == null && drafted.DraftedForUserId == officerId && drafted.CallId != call.Id
+                      && other.AgencyId == call.AgencyId && other.CallReceivedUtc >= since && other.CallReceivedUtc <= until
+                select new { other.Id, other.Address, other.City })
+            .ToListAsync(cancellationToken);
+        return others.Where(o => SameAddress(o.Address, o.City, call.Address, call.City)).Select(o => o.Id).Distinct().ToList();
+    }
+
+    /// <summary>
+    /// Whether two calls say the same address, as sent: the text and the city, trimmed, whatever the letters' case, runs of spaces as one.
+    /// False when either gives no address.
+    /// </summary>
+    internal static bool SameAddress(string? address, string? city, string? otherAddress, string? otherCity) =>
+        AddressKey(address) is { } one && AddressKey(otherAddress) is { } other && one == other && AddressKey(city) == AddressKey(otherCity);
+
+    private static string? AddressKey(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 
     /// <summary>
     /// Whether the call has its report already, or why the engine makes none whoever the officer is. Every report counts, whoever may see it:

@@ -1060,6 +1060,22 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     public Task<int> MakeCallDraftsAsync() =>
         ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.CallDraftWorker>(Services).RunOnceAsync(CancellationToken.None);
 
+    /// <summary>
+    /// Test arrangement only: writes a connection's older "accepts automatically" column as the release before roadmap 1G.0 PR 22 does
+    /// after a rollback. That release knows the column and no rule, so nothing of this release's own can write the two apart.
+    /// </summary>
+    public async Task WriteOlderAcceptanceColumnAsync(Guid connectionId, bool accepts)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """UPDATE "InterfaceConnections" SET "AcceptsAutomatically" = $accepts WHERE "Id" = $id""";
+        command.Parameters.AddWithValue("$accepts", accepts);
+        command.Parameters.AddWithValue("$id", connectionId);
+        if (await command.ExecuteNonQueryAsync() != 1)
+            throw new InvalidOperationException("No such connection.");
+    }
+
     /// <summary>The agency's date now, in its time zone: what a NIBRS submission's dates (sent, answered) are checked against.</summary>
     public async Task<DateOnly> AgencyTodayAsync(Guid agencyId)
     {

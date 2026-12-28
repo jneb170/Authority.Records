@@ -152,6 +152,9 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
     /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => throw new NotSupportedException("This context has no interface connection history.");
+
+    /// <summary>A connection's rules by kind of incoming data (roadmap 1G.0 PR 22, automatic acceptance): written only by the connection's own methods.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceConnectionAcceptance> InterfaceConnectionAcceptances => throw new NotSupportedException("This context has no interface acceptance rules.");
     /// <summary>The interface engine's messages (1G.0, D8, D9): one row per message, kept after its content is gone.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => throw new NotSupportedException("This context has no interface messages.");
     /// <summary>A received message's content (D32), encrypted by the field protector, deleted after the agency's content period.</summary>
@@ -442,6 +445,15 @@ public interface IApplicationDbContext
     /// <returns>Whether any column differs, so that the save will write the row.</returns>
     bool CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class =>
         throw new NotSupportedException("This context cannot copy values.");
+
+    /// <summary>
+    /// Runs <paramref name="work"/> in one transaction with the saves it makes, and commits when it returns (roadmap 1G.0 PR 22): what it
+    /// reads at its start and what it then saves stand or fall together. An exception leaves nothing written. The events those saves
+    /// raise reach the read models once it has committed, as a save's own do. Inside a transaction the caller already has, it joins
+    /// that one.
+    /// </summary>
+    Task<T> InOneTransactionAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This context runs no transactions.");
 
     /// <summary>
     /// Saves, in a transaction of its own, what <paramref name="stage"/> stages of these reports' areas (roadmap 1.12, D19). Until it ends, a

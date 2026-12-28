@@ -447,6 +447,11 @@ await Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant.RunAsy
 await Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant)));
+// At each start (roadmap 1G.0 PR 22, automatic acceptance, A27): the checkbox "Accept incoming data automatically" as the release
+// before left it, where that differs from the rules by kind this release keeps. Goes with PR 25.
+await Shared.Infrastructure.Interfaces.AcceptanceCarryOver.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Interfaces.AcceptanceCarryOver)));
 // Once (roadmap 1.17 PR 2, D16; the owner's answer to its open question 11): the field contact permissions given to the roles an
 // agency edited, as their defaults hold them.
 await Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant.RunAsync(

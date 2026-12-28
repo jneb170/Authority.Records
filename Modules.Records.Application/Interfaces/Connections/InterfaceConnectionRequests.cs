@@ -86,10 +86,6 @@ public sealed record InterfaceAgreementDto(
 /// The agreement's review date has passed (CJIS CA-3 c), on a connection not retired: a live one keeps running and should be
 /// reviewed; one whose connector needs an agreement cannot go live again until the review is recorded (<paramref name="BeforeLive"/>).
 /// </param>
-/// <param name="AcceptsAutomatically">
-/// The engine answers this connection's suggestions itself where it can do so cleanly (D17), and leaves the rest in the review queue.
-/// </param>
-/// <param name="CanAcceptAutomatically">Whether what the connector brings makes suggestions: it receives calls for service.</param>
 public sealed record InterfaceConnectionDto(
     Guid Id,
     string Name,
@@ -104,9 +100,7 @@ public sealed record InterfaceConnectionDto(
     IReadOnlyList<string> OutstandingSteps,
     IReadOnlyList<string> BeforeLive,
     bool SecondPersonRequired,
-    long Version,
-    bool AcceptsAutomatically = false,
-    bool CanAcceptAutomatically = false);
+    long Version);
 
 /// <summary>One change in a connection's history (D2): when, by whom, what.</summary>
 public sealed record InterfaceConnectionChangeDto(DateTime ChangedAtUtc, Guid ChangedByUserId, string ChangedBy, string Kind, string Summary);
@@ -182,14 +176,6 @@ public sealed record PauseInterfaceConnectionCommand(Guid ConnectionId, long Exp
 [Audited(AuditKind.Admin)]
 public sealed record RetireInterfaceConnectionCommand(Guid ConnectionId, long ExpectedVersion) : IRequest<long>;
 
-/// <summary>
-/// "Accept incoming data automatically" (D17): has the engine answer the connection's suggestions itself, or leaves them to a person again.
-/// Returns the new version. With <c>interface.activate</c>, as putting it live: both say what an outside system changes here.
-/// </summary>
-[RequiresPermission(Permissions.InterfaceActivate)]
-[Audited(AuditKind.Admin)]
-public sealed record SetAutomaticAcceptanceCommand(Guid ConnectionId, bool On, long ExpectedVersion) : IRequest<long>;
-
 public sealed class CreateInterfaceConnectionValidator : AbstractValidator<CreateInterfaceConnectionCommand>
 {
     public CreateInterfaceConnectionValidator()
@@ -253,11 +239,6 @@ public sealed class PauseInterfaceConnectionValidator : AbstractValidator<PauseI
 public sealed class RetireInterfaceConnectionValidator : AbstractValidator<RetireInterfaceConnectionCommand>
 {
     public RetireInterfaceConnectionValidator() => RuleFor(x => x.ConnectionId).NotEmpty();
-}
-
-public sealed class SetAutomaticAcceptanceValidator : AbstractValidator<SetAutomaticAcceptanceCommand>
-{
-    public SetAutomaticAcceptanceValidator() => RuleFor(x => x.ConnectionId).NotEmpty();
 }
 
 /// <summary>What the connection handlers share: the agency, the connector, the steps and the DTOs.</summary>
@@ -324,10 +305,6 @@ internal static class InterfaceConnectionRules
     public static DateOnly AgencyToday(AgencySettings settings, TimeProvider clock) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
             clock.GetUtcNow().UtcDateTime, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId))));
-
-    /// <summary>True when what the connector brings makes suggestions (D13), so there is something to accept: it receives calls for service.</summary>
-    public static bool MakesSuggestions(IInterfaceConnector connector) =>
-        connector.Descriptor.MessageTypes.Any(t => t.Key == CallForServiceMessage.Key && t.Direction != InterfaceDirection.Outbound);
 
     public static bool SecondPersonRequired(AgencySettings settings) => InterfaceSettings.From(settings).SecondPersonActivates;
 
@@ -441,9 +418,7 @@ public sealed class GetInterfaceConnectionHandler(
                 connector is null || connection.Status == InterfaceConnectionStatus.Retired ? [] : (await InterfaceSending.ReadAsync(
                     db.InterfaceSigningSecrets, protector, host.Value, connector.Descriptor, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken)).Needs),
             InterfaceConnectionRules.SecondPersonRequired(settings),
-            connection.Version,
-            connection.AcceptsAutomatically,
-            connector is not null && InterfaceConnectionRules.MakesSuggestions(connector));
+            connection.Version);
     }
 }
 
@@ -596,25 +571,6 @@ public sealed class RetireInterfaceConnectionHandler(IApplicationDbContext db, I
         // Its secret signs nothing again, and is kept nowhere (PR 13; CJIS IA-5).
         if (await db.InterfaceSigningSecrets.FirstOrDefaultAsync(s => s.ConnectionId == connection.Id && s.AgencyId == agencyId, cancellationToken) is { } secret)
             db.InterfaceSigningSecrets.Remove(secret);
-        await db.SaveChangesAsync(cancellationToken);
-        return connection.Version;
-    }
-}
-
-public sealed class SetAutomaticAcceptanceHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
-    : IRequestHandler<SetAutomaticAcceptanceCommand, long>
-{
-    public async Task<long> Handle(SetAutomaticAcceptanceCommand request, CancellationToken cancellationToken)
-    {
-        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
-        var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
-        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        // Turning it off never waits for a connector: a person can always have the queue back.
-        if (request.On && !InterfaceConnectionRules.MakesSuggestions(InterfaceConnectionRules.RequireConnector(registry, connection, settings.State)))
-            throw new DomainException("interface.connection.nothing-to-accept", "What this connection brings in changes no record, so there is nothing to accept.");
-        connection.AcceptAutomatically(
-            request.On, InterfaceConnectionRules.SecondPersonRequired(settings), tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(cancellationToken);
         return connection.Version;
     }
