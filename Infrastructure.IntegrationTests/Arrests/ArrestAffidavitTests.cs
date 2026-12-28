@@ -14,6 +14,7 @@ using Modules.Records.Application.Narratives.Commands.RestoreNarrative;
 using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
@@ -691,6 +692,87 @@ public sealed class ArrestAffidavitTests : ArrestCustodyHarness, IAsyncLifetime
         ActWith(Everything.Except([Permissions.RestrictedSensitive]).ToHashSet());
         Assert.False(Assert.Single((await AffidavitAsync(arrestId, sworn)).Prints).CanOpen);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, signed.FileId.Value)));
+    }
+
+    // ---- Court orders (roadmap 1.20) ----
+
+    /// <summary>
+    /// An affidavit is read outside the agency, so none is made for an arrest that a court sealed, for its custodian of records neither (3.3 B9). What
+    /// was signed before is opened as the arrest is; to anybody else there is no such arrest.
+    /// </summary>
+    [Fact]
+    public async Task None_is_started_printed_or_marked_on_a_sealed_arrest_and_the_signed_print_stays()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var sworn = await SwornAsync(arrestId);
+        var signed = Assert.Single((await AffidavitAsync(arrestId, sworn)).Prints).FileId;
+        var draft = await WrittenAsync(arrestId);
+        var printed = (await PrintAsync(arrestId, draft)).FileId!.Value;
+        await SealAsync(RestrictableRecordTypes.Arrest, arrestId);
+
+        var read = await AffidavitsAsync(arrestId);
+        Assert.Equal(SealedMarking.OutwardMessage, read.NotOffered);
+        Assert.Equal(SealedMarking.OutwardMessage, read.Affidavits.Single(a => a.Id == draft).CannotPrint);
+        Assert.Null(read.Affidavits.Single(a => a.Id == sworn).CannotPrint);
+        foreach (var refused in new Func<Task>[]
+                 {
+                     () => Send(new StartArrestAffidavitCommand(arrestId)),
+                     () => PrintAsync(arrestId, draft),
+                     () => SwearAsync(arrestId, draft, printed),
+                 })
+            Assert.Equal(SealedMarking.OutwardCode, (await Assert.ThrowsAsync<DomainException>(refused)).Code);
+        Assert.Contains(Facts, TextOf(await Send(new GetArrestAffidavitFileQuery(arrestId, signed))), StringComparison.Ordinal);
+
+        AsNoCustodian();
+        Assert.Null(await Send(new GetArrestAffidavitsQuery(arrestId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PrintAsync(arrestId, draft));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, signed)));
+    }
+
+    /// <summary>
+    /// The incident alone is sealed: its number, date and place are on the paper, so nobody prints it. The refusal has no code that tells of a seal: its row
+    /// in the audit log is the arrest's, which anybody may read. Only the custodian of records is told why.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_whose_incident_is_sealed_has_no_new_print_and_only_the_custodian_is_told_why()
+    {
+        var arrestId = await ArrestWithOfficerAsync(linked: false);
+        var incidentId = await PrimaryIncidentAsync(arrestId);
+        var id = await WrittenAsync(arrestId);
+        var printed = (await PrintAsync(arrestId, id)).FileId!.Value;
+        await SealAsync(RestrictableRecordTypes.Incident, incidentId);
+
+        foreach (var refused in new Func<Task>[] { () => PrintAsync(arrestId, id), () => SwearAsync(arrestId, id, printed) })
+            Assert.Equal(SealedMarking.OutwardMessage, (await Assert.ThrowsAsync<UnauthorizedAccessException>(refused)).Message);
+        var read = await AffidavitAsync(arrestId, id);
+        Assert.Null(read.Missing);
+        Assert.Null(read.CannotPrint);
+        Assert.Contains(Facts, TextOf(await Send(new GetArrestAffidavitFileQuery(arrestId, printed))), StringComparison.Ordinal);
+
+        AsNoCustodian();
+        Assert.Equal(AffidavitDocumentBuilder.NotOpenMessage, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PrintAsync(arrestId, id))).Message);
+        Assert.False(Assert.Single((await AffidavitAsync(arrestId, id)).Prints).CanOpen);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestAffidavitFileQuery(arrestId, printed)));
+    }
+
+    /// <summary>A paper that is read outside the agency does not tell its reader of an order of nondisclosure (3.3 B9; <c>NondisclosureMarking</c>).</summary>
+    [Fact]
+    public async Task A_print_says_nothing_of_an_order_that_restricts_the_arrest_from_the_public()
+    {
+        var arrestId = await ArrestWithOfficerAsync();
+        var id = await WrittenAsync(arrestId);
+        await RestrictFromPublicAsync(CourtOrders.ArrestRecord, arrestId);
+
+        Assert.Contains("court order", (await Send(new PrintArrestReportCommand(arrestId))).Header.Marking, StringComparison.Ordinal);
+        var print = TextOf(await PrintAsync(arrestId, id));
+        Assert.Contains(PrintArrestAffidavitHandler.Marking, print, StringComparison.Ordinal);
+        Assert.DoesNotContain("court order", print, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void AsNoCustodian()
+    {
+        ActAs(UserB, AgencyA);
+        ActWith(Everything.Except([Permissions.RestrictedSealed]).ToHashSet());
     }
 
     // ---- What changed since it was started ----

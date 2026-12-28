@@ -58,6 +58,24 @@ internal static class AffidavitAccess
             throw new DomainException(ArrestAffidavit.CodePrefix + "juvenile", settings.State.Affidavit.JuvenileNote);
     }
 
+    /// <summary>
+    /// None is started, printed or marked on an arrest that a court sealed (roadmap 1.20; 3.3 B9): an affidavit is read outside the agency, and marked it would tell
+    /// its reader of the seal. Asked of its custodian of records alone, since to anybody else there is no such arrest. The print that was signed
+    /// before stays, and is opened as the arrest is.
+    /// </summary>
+    public static Task EnsureNotSealedAsync(IApplicationDbContext db, Arrest arrest, CancellationToken cancellationToken) =>
+        SealedMarking.RefuseOutwardAsync(db, [arrest.Id], cancellationToken);
+
+    /// <summary>
+    /// The same of a sealed incident whose number, and whose offense's date and place, <paramref name="document"/> gives. Refused as a part that is closed to
+    /// the caller is, with no code of its own: the arrest is not sealed, and its row in the audit log would tell of a seal to whoever reads it.
+    /// </summary>
+    public static async Task EnsureNoSealedPartAsync(IApplicationDbContext db, AffidavitDocument document, CancellationToken cancellationToken)
+    {
+        if (document.IncidentId is { } incidentId && (await SealedMarking.SealedAmongAsync(db, [incidentId], cancellationToken)).Count > 0)
+            throw new UnauthorizedAccessException(SealedMarking.OutwardMessage);
+    }
+
     /// <summary>The caller as the affiant, or null where they are the arrest's arresting officer, who is the affiant without being chosen.</summary>
     public static async Task<Guid?> WriterAsAffiantAsync(IApplicationDbContext db, Guid arrestId, Guid caller, CancellationToken cancellationToken) =>
         (await OfficersOfRecordReader.ForArrestsAsync(db, [arrestId], cancellationToken)).GetValueOrDefault(arrestId, [])
@@ -145,16 +163,23 @@ public sealed class GetArrestAffidavitsHandler(
         // A charge line that was taken off the arrest is ticked nowhere, so the next save is sent without it.
         var ofArrest = await db.ArrestChargeLinks.AsNoTracking().Where(l => l.ArrestId == arrest.Id).Select(l => l.Id).ToHashSetAsync(cancellationToken);
         var juvenile = await JuvenileCustody.IsAsync(db, settings, arrest, cancellationToken);
+        var isSealed = (await SealedMarking.SealedAmongAsync(db, [arrest.Id], cancellationToken)).Count > 0;
+        var notOffered = juvenile ? rules.JuvenileNote : isSealed ? SealedMarking.OutwardMessage : null;
         var writerChooses = AffidavitFormChoice.WriterMayChoose(setting);
         var affidavits = new List<ArrestAffidavitDto>();
         foreach (var a in rows)
         {
             AffidavitDocument? document = null;
-            var cannotPrint = juvenile && !a.IsSworn ? rules.JuvenileNote : null;
+            var cannotPrint = a.IsSworn ? null : notOffered;
             if (!a.IsSworn && mayPrint && cannotPrint is null)
             {
                 // What a print would say now. A part the reader may not open leaves the list unknown; the print itself would be refused.
-                try { document = await builder.BuildAsync(a, cancellationToken); }
+                try
+                {
+                    var built = await builder.BuildAsync(a, cancellationToken);
+                    await AffidavitAccess.EnsureNoSealedPartAsync(db, built, cancellationToken);
+                    document = built;
+                }
                 catch (DomainException refused) when (refused.Code == AffidavitDocumentBuilder.ProtectedAccusedCode) { cannotPrint = refused.Message; }
                 catch (UnauthorizedAccessException) { }
             }
@@ -202,7 +227,7 @@ public sealed class GetArrestAffidavitsHandler(
                 .Select(c => new AffidavitChargeLineDto(c.ArrestLine!.LineId, c.OffenseName, c.StatuteLabel, c.LevelLabel))];
 
         return new ArrestAffidavitsDto(
-            rules.Title, canWrite, juvenile ? rules.JuvenileNote : null, writerChooses,
+            rules.Title, canWrite, notOffered, writerChooses,
             AffidavitFormChoice.For(setting, null), rules.OathGiverTitles, rules.OathNote, lines,
             Named(arresting?.Name, arresting?.BadgeNumber), AgencyTimeZone.IanaId(zone), affidavits);
     }
@@ -234,6 +259,7 @@ public sealed class StartArrestAffidavitHandler(IApplicationDbContext db, ITenan
         var arrest = await AffidavitAccess.WritableArrestAsync(db, currentUser, request.ArrestId, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken);
         var rules = settings.State.Affidavit;
+        await AffidavitAccess.EnsureNotSealedAsync(db, arrest, cancellationToken);
         await AffidavitAccess.EnsureNotJuvenileAsync(db, settings, arrest, cancellationToken);
 
         ArrestAffidavit? replaces = null;
@@ -320,10 +346,12 @@ public sealed class PrintArrestAffidavitHandler(
         if (affidavit.IsSworn)
             throw new DomainException(ArrestAffidavit.CodePrefix + "sworn.print",
                 "This affidavit is sworn: what is kept is the print that was signed. Open it instead of printing it again.");
+        await AffidavitAccess.EnsureNotSealedAsync(db, arrest, cancellationToken);
         await AffidavitAccess.EnsureNotJuvenileAsync(db, await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken), arrest, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         var document = await new AffidavitDocumentBuilder(sender, db, tenant, currentUser, users, directory, printer).BuildAsync(affidavit, cancellationToken);
+        await AffidavitAccess.EnsureNoSealedPartAsync(db, document, cancellationToken);
 
         // Marked as the arrest's own print is (PrintArrestReportHandler): an adult arrested for what they did as a child has a juvenile's record.
         var facts = new LinkedRecordFacts(db);
@@ -335,8 +363,9 @@ public sealed class PrintArrestAffidavitHandler(
         // The number first, in its own save: nothing else has changed on the context yet.
         var log = new RecordOutputLog(db, tenant, timeZones, clock);
         var reservation = await log.ReserveAsync(cancellationToken);
-        var header = await printer.HeaderAsync(reservation, request.Recipient, containsJuvenile, cancellationToken, marking: Marking,
-            restricted: await NondisclosureMarking.ForRecordAsync(db, arrest.Id, cancellationToken));
+        // Nothing on it says that a court order is on the arrest or a report of it, as nothing does on any other paper that is read outside the
+        // agency (NondisclosureMarking): the paper would tell its reader of the order.
+        var header = await printer.HeaderAsync(reservation, request.Recipient, containsJuvenile, cancellationToken, marking: Marking);
         var report = new RecordReport(header, document.Title, document.RecordLabel, document.IsDraft ? "DRAFT" : null, document.Sections, []);
 
         // Drawn before the save: the file that is kept is the PDF that is handed out, and one that cannot be drawn is never logged.
@@ -376,6 +405,7 @@ public sealed class MarkArrestAffidavitSwornHandler(
         var arrest = await AffidavitAccess.WritableArrestAsync(db, currentUser, request.ArrestId, cancellationToken);
         var affidavit = await AffidavitAccess.FindAsync(db, arrest.Id, request.AffidavitId, cancellationToken);
         affidavit.EnsureNotSworn();
+        await AffidavitAccess.EnsureNotSealedAsync(db, arrest, cancellationToken);
         await AffidavitAccess.EnsureNotJuvenileAsync(db, await AgencySettings.ReadAsync(db, arrest.AgencyId, cancellationToken), arrest, cancellationToken);
         // Read before the document is built and written with the marking: an edit or a delete of the statement that saves in between conflicts
         // with it, so the text that is locked is the text that was signed.
@@ -387,6 +417,7 @@ public sealed class MarkArrestAffidavitSwornHandler(
         // What is kept is what was signed: the affidavit must still say what that print says.
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         var now = await new AffidavitDocumentBuilder(sender, db, tenant, currentUser, users, directory, printer).BuildAsync(affidavit, cancellationToken);
+        await AffidavitAccess.EnsureNoSealedPartAsync(db, now, cancellationToken);
         if (now.IsDraft || now.Form != signed.Form || now.Fingerprints.Whole != signed.Fingerprint)
             throw new DomainException(ChangedCode,
                 "The statement, a charge or another part of the affidavit has changed since that print was made, so the affidavit no longer says what was signed. Put it back as it was printed, or print it again and have that print signed.");

@@ -21,7 +21,7 @@ public sealed record GetArrestAffidavitsQuery(Guid ArrestId) : IRequest<ArrestAf
 
 /// <param name="Title">What the state's law calls the document ("Probable cause affidavit").</param>
 /// <param name="CanWrite">The caller may start, change, print and mark one on this arrest.</param>
-/// <param name="NotOffered">Why none is written on this arrest (a juvenile's); null where one can be.</param>
+/// <param name="NotOffered">Why none is written on this arrest (a juvenile's, or one a court sealed, said to its custodian of records alone); null where one can be.</param>
 /// <param name="WriterChoosesForm">The agency prints the declaration, so the writer may choose the oath for one document.</param>
 /// <param name="AgencyForm">One of <see cref="AffidavitForms"/>: what a document prints with when it does not choose.</param>
 /// <param name="OathGiverTitles">The titles offered for who gave the oath; a title can also be typed.</param>
@@ -53,7 +53,7 @@ public sealed record AffidavitChargeLineDto(Guid LineId, string Offense, string?
 /// <param name="Form">One of <see cref="AffidavitForms"/>: what it prints with now; once sworn, what was signed.</param>
 /// <param name="OwnForm">The writer's choice for this document, or null to follow the agency.</param>
 /// <param name="Missing">What is missing before printing; null for a reader who may not print, and once sworn.</param>
-/// <param name="CannotPrint">Why it can't be printed or marked at all (the arrested person is a protected victim, or the arrest is a juvenile's now); else null.</param>
+/// <param name="CannotPrint">Why it can't be printed or marked at all (the arrested person is a protected victim, or the arrest is a juvenile's now or sealed); else null.</param>
 /// <param name="PrintsAsDraft">It would print "DRAFT" on every page and keep no file.</param>
 /// <param name="Prints">The kept prints, newest first; once sworn, the signed one alone.</param>
 public sealed record ArrestAffidavitDto(

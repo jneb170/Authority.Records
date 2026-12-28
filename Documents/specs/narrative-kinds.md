@@ -220,6 +220,13 @@ listed as free text. Where an order redacts a statement that stays, or takes a p
 and its row stays (`CourtOrderRemoval.TakeAffidavitPrintsAsync`): the screen says that the signed print is no longer kept.
 `DeletedRecordCatalog` has the affidavit as part of the arrest. `RecordOutputs.ProbableCauseAffidavit` is the print's output type.
 
+It is a paper that is read outside the agency, so it follows the rule for those (3.3, amendment B9). On an arrest that a court sealed none is
+started, printed or marked, and its custodian of records is told so (`sealed-record.outward-paper`); to anybody else there is no such arrest. Where the
+arrest is not sealed but its primary incident is, nobody prints or marks one: the custodian is told why, everybody else reads what a closed part
+always says, and the refusal has no code of its own, since its row in the audit log is the open arrest's. A print kept from before is opened by
+whoever may open the arrest and the incident it was printed for. No print says that an order of nondisclosure is on the arrest or a report of it, as the
+arrest's own internal print does (`NondisclosureMarking`).
+
 **Migration.** `AddArrestAffidavits` (records database): the two tables. Nothing existing changes.
 
 **The requests** (`Modules.Records.Application/Arrests/Affidavits/`, API `Modules.Records.UI/Api/ArrestAffidavitApiEndpoints.cs`, under
