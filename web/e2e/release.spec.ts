@@ -176,3 +176,44 @@ test('write a nothing-found letter, make it final, and mark it sent', async ({ p
   await expect(page.getByRole('region', { name: 'Steps' })).toContainText(/Letter R-\d{4}-\d{6}-L1/);
   noErrors();
 });
+
+// What a request costs (the same specification, part "Fees"): a small charge needs no letter. It is worked out from what
+// was typed, told, paid and settled without leaving the page.
+test('work out a small charge, tell the requester, and write down what was paid', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/release/new');
+  await page.getByRole('textbox', { name: /^Requester/ }).fill('Casey Feetest');
+  await chooseOption(page, /Kind of requester/, 'Member of the public');
+  await chooseOption(page, /How it arrived/, 'E-mail');
+  await page.getByRole('textbox', { name: /^What was asked for/ }).fill('A report about a lost bicycle on Quarry Rd.');
+  await page.getByRole('button', { name: 'Log the request' }).click();
+
+  const cost = page.getByRole('region', { name: 'What it costs' });
+  await expect(cost.getByText('Nothing charged yet.')).toBeVisible();
+  await cost.getByRole('button', { name: 'Final charge' }).click();
+  await cost.getByRole('textbox', { name: /^Pages/ }).fill('12');
+  await cost.getByRole('textbox', { name: /^Hours/ }).fill('0.5');
+  await cost.getByRole('button', { name: 'Work it out' }).click();
+  await expect(page.getByText('The final charge comes to $1.20.')).toBeVisible();
+  // 50 pages or fewer: the labor is not charged, and the line says so.
+  await expect(cost.getByRole('row', { name: /^Labor/ })).toContainText('$0.00');
+  await expect(cost.getByRole('row', { name: /^Labor/ })).toContainText('552.261(a)');
+
+  await cost.getByRole('button', { name: 'Requester told' }).click();
+  const told = page.getByRole('dialog');
+  await told.getByRole('button', { name: /How/ }).click();
+  await page.getByRole('option', { name: 'In person', exact: true }).click();
+  await told.getByRole('button', { name: 'Record it' }).click();
+  await expect(cost.getByText('Still due')).toBeVisible();
+
+  await cost.getByRole('button', { name: 'Write down a payment' }).click();
+  const payment = page.getByRole('dialog', { name: 'Write down a payment' });
+  await expect(payment.getByRole('textbox', { name: /^Amount/ })).toHaveValue('1.20');
+  await payment.getByRole('button', { name: /How/ }).click();
+  await page.getByRole('option', { name: 'Cash', exact: true }).click();
+  await payment.getByRole('button', { name: 'Write it down' }).click();
+  await expect(cost.getByRole('list', { name: 'Payments' })).toContainText('$1.20');
+  await expect(cost.locator('dl')).toContainText('$0.00');
+  noErrors();
+});

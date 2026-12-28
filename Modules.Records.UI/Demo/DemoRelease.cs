@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -11,6 +12,7 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Fees;
 using Modules.Records.Application.Release.Letters;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
@@ -36,10 +38,13 @@ namespace Modules.Records.UI.Demo;
 /// <item>two requests near their deadline, both assigned to the clerk: a news outlet's for the basic information about the
 /// stalking report, with a copy the clerk prepared and decided for a visitor to issue, and an insurer's for the car
 /// break-in report, with no copy yet and one letter the clerk sent: more time is needed, with the day and hour the report
-/// will be ready (roadmap 3.4, <c>Documents/specs/3.4-letters-and-fees.md</c>).</item>
+/// will be ready (roadmap 3.4, <c>Documents/specs/3.4-letters-and-fees.md</c>);</item>
+/// <item>a law office's request for a year of burglary reports, whose cost the clerk estimated at the demo agency's rates (the
+/// state's own, confirmed by the demo admin) and sent as its statement letter: a visitor records the answer, asks for the
+/// deposit and writes down what was paid.</item>
 /// </list>
-/// Runs until the agency has the two seeded requests, the news outlet's has its copy and the insurer's its letter (or a
-/// visitor closed the insurer's, which then takes none); after that, nothing it seeded is
+/// Runs until the agency has the three seeded requests, the news outlet's has its copy, the insurer's its letter and the law
+/// office's its statement (or a visitor closed one of the last two, which then takes none); after that, nothing it seeded is
 /// touched again (a visitor's issue, an administrator's change to the role, stay). While any of them is missing, a start
 /// also gives the Supervisor role its two permissions again. Each piece is found, or finished, before
 /// it is made, so a start that failed part way (the module switched off, say) is finished by a later one.
@@ -64,6 +69,7 @@ internal static class DemoRelease
     /// <summary>The requesters, by whom the seeded requests are found again.</summary>
     internal const string MediaRequester = "Avery Quill";
     internal const string InsurerRequester = "Rowan Pike";
+    internal const string AttorneyRequester = "Marlow Teague";
 
     /// <summary>The permissions the demo agency's Supervisor role gains (spec "UI": the seeder gives the visitor's role release.issue).</summary>
     internal static readonly string[] SupervisorGains = [Permissions.ReleasePrepare, Permissions.ReleaseIssue];
@@ -113,6 +119,7 @@ internal static class DemoRelease
             await GrantSupervisorAsync(sp, db, jurisdictionId, agencyId);
             var (incidentId, victimInvolvementId) = await EnsureStalkingReportAsync(sp, db, jurisdictionId, agencyId);
             await EnsurePseudonymAsync(sp, db, victimInvolvementId);
+            await EnsureFeeSettingsAsync(sp, db, agencyId);
             await AsClerkAsync(sp, (clerkSp, clerkId) => SeedRequestsAsync(clerkSp, db, agencyId, clerkId, incidentId, logger));
         }
         catch (Exception ex)
@@ -122,21 +129,25 @@ internal static class DemoRelease
     }
 
     /// <summary>
-    /// Both seeded requests are there, the news outlet's has a copy, and the insurer's a sent letter or no more room for one because it
-    /// was closed (<see cref="EnsureLetterAsync"/>): the seed is done.
+    /// The seeded requests are there, the news outlet's has a copy, and the insurer's a sent letter and the law office's a sent
+    /// statement, or no more room for one because it was closed (<see cref="EnsureLetterAsync"/>, <see cref="EnsureStatementAsync"/>): the
+    /// seed is done.
     /// </summary>
     private static async Task<bool> SeededAsync(AppDbContext db, Guid agencyId)
     {
         var seeded = await db.ReleaseRequests.IgnoreQueryFilters().AsNoTracking()
-            .Where(r => r.AgencyId == agencyId && (r.RequesterName == MediaRequester || r.RequesterName == InsurerRequester))
+            .Where(r => r.AgencyId == agencyId && (r.RequesterName == MediaRequester || r.RequesterName == InsurerRequester || r.RequesterName == AttorneyRequester))
             .Select(r => new { r.Id, r.RequesterName, r.Status })
             .ToListAsync();
         var media = seeded.FirstOrDefault(r => r.RequesterName == MediaRequester);
         var insurer = seeded.FirstOrDefault(r => r.RequesterName == InsurerRequester);
-        return media is not null && insurer is not null
+        var attorney = seeded.FirstOrDefault(r => r.RequesterName == AttorneyRequester);
+        return media is not null && insurer is not null && attorney is not null
                && await db.ReleaseCopies.IgnoreQueryFilters().AnyAsync(c => c.RequestId == media.Id)
                && (insurer.Status == ReleaseRequests.Closed
-                   || await db.ReleaseLetters.IgnoreQueryFilters().AnyAsync(l => l.RequestId == insurer.Id && l.Status == ReleaseLetters.Sent));
+                   || await db.ReleaseLetters.IgnoreQueryFilters().AnyAsync(l => l.RequestId == insurer.Id && l.Status == ReleaseLetters.Sent))
+               && (attorney.Status == ReleaseRequests.Closed
+                   || await db.ReleaseFeeStatements.IgnoreQueryFilters().AnyAsync(s => s.RequestId == attorney.Id && s.Status == ReleaseFeeStatements.Sent));
     }
 
     /// <summary>
@@ -290,7 +301,7 @@ internal static class DemoRelease
     }
 
     /// <summary>
-    /// The two requests, as the clerk logs and works them, and the basic information copy she decides; each found before it
+    /// The requests, as the clerk logs and works them, and the basic information copy she decides; each found before it
     /// is made. A copy still being prepared by the clerk alone is decided in full (a start that failed part way); one a visitor
     /// has worked on is left to them.
     /// </summary>
@@ -325,6 +336,15 @@ internal static class DemoRelease
         }
         await AssignAsync(sender, db, insurerId.Value, clerkId);
         await EnsureLetterAsync(sender, db, insurerId.Value);
+
+        // A law office's request for a year of reports: large enough that its cost goes out as an itemized statement.
+        var attorneyId = await RequestIdAsync(db, agencyId, AttorneyRequester)
+            ?? (await sender.Send(new LogReleaseRequestCommand(
+                AttorneyRequester, "Example Law Office", "records@example.com", ReleaseRequests.Attorney, ReleaseRequests.Email,
+                "Every burglary report taken in the last twelve months, on paper.",
+                ReceivedAt(settings, businessDaysAgo: 1), null, null, null))).Id;
+        await AssignAsync(sender, db, attorneyId, clerkId);
+        await EnsureStatementAsync(sender, db, attorneyId);
 
         // The clerk prepares the basic information copy and decides every item, so a visitor (not its preparer) can issue it.
         var copyId = await db.ReleaseCopies.AsNoTracking().Where(c => c.RequestId == mediaId).Select(c => (Guid?)c.Id).FirstOrDefaultAsync()
@@ -381,6 +401,63 @@ internal static class DemoRelease
                 "Theft from a vehicle, E Marlow St", "The officer's supplement about the recovered property is still being reviewed and belongs with the report.",
                 Today().AddDays(10), new TimeOnly(9, 0), null, null, false, letter.SignerUserId));
             letter = (await sender.Send(new GetReleaseLetterQuery(requestId, letterId)))!;
+            await sender.Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(letter.Version), TextChecked: true, letter.TextFingerprint));
+            letter = (await sender.Send(new GetReleaseLetterQuery(requestId, letterId)))!;
+        }
+        if (letter.Status == ReleaseLetters.Final)
+            await sender.Send(new MarkReleaseLetterSentCommand(requestId, letterId, Guid.Parse(letter.Version), Today(), ReleaseLetters.Email));
+    }
+
+    /// <summary>
+    /// The demo agency's rates for copies, the state's own, and that it has more than 15 full-time employees: each through the
+    /// settings command while unset, as an administrator confirms them. A change the administrator makes stays.
+    /// </summary>
+    private static async Task EnsureFeeSettingsAsync(IServiceProvider sp, AppDbContext db, Guid agencyId)
+    {
+        var sender = sp.GetRequiredService<ISender>();
+        foreach (var (key, value) in new[]
+                 {
+                     (ConfigurationKeys.ReleaseFeeRates, ReleaseFeeRules.Texas.StateRates.ToString()),
+                     (ConfigurationKeys.ReleaseLargeStaff, NibrsSettings.Yes),
+                 })
+        {
+            if (!await db.AgencyConfigurations.IgnoreQueryFilters().AnyAsync(c => c.AgencyId == agencyId && c.Key == key))
+                await sender.Send(new SetAgencyConfigurationCommand(key, value));
+        }
+        db.ChangeTracker.Clear();
+    }
+
+    /// <summary>
+    /// The law office's request has one estimate, sent today as its statement letter, with the answer still to come. Each step is
+    /// taken only while it is still to do, so a start that failed part way is finished by a later one; a statement a visitor made
+    /// or changed is left alone.
+    /// </summary>
+    private static async Task EnsureStatementAsync(ISender sender, AppDbContext db, Guid requestId)
+    {
+        if (await db.ReleaseRequests.AsNoTracking().AnyAsync(r => r.Id == requestId && r.Status == ReleaseRequests.Closed)
+            || await db.ReleaseFeeStatements.AsNoTracking().AnyAsync(s => s.RequestId == requestId && s.Status == ReleaseFeeStatements.Sent))
+        {
+            return;
+        }
+        var estimate = await db.ReleaseFeeStatements.AsNoTracking()
+            .Where(s => s.RequestId == requestId && s.Kind == ReleaseFeeStatements.Estimate && s.Status == ReleaseFeeStatements.Draft)
+            .OrderBy(s => s.Sequence).Select(s => new { s.Id, s.ContentVersion, s.LetterId }).FirstOrDefaultAsync();
+        if (estimate is null)
+        {
+            // 640 pages, three hours and the overhead: $118.00, over the $100 above which a deposit may be asked for.
+            var made = await sender.Send(new StartReleaseFeeStatementCommand(requestId, ReleaseFeeStatements.Estimate,
+                [
+                    new(ReleaseFees.StandardPage, 640, Note: "At the demo agency's rates"),
+                    new(ReleaseFees.Labor, 12, Purpose: ReleaseFees.LocateAndCopy),
+                ],
+                LessCostlyWay: "you may look at the reports at the front counter, by appointment"));
+            estimate = new { made.Id, ContentVersion = Guid.Parse(made.Version), LetterId = (Guid?)null };
+        }
+        var letterId = estimate.LetterId ?? await sender.Send(new StartReleaseFeeLetterCommand(requestId, estimate.Id, estimate.ContentVersion));
+        var letter = await sender.Send(new GetReleaseLetterQuery(requestId, letterId))
+            ?? throw new InvalidOperationException("The seeded statement letter could not be read back.");
+        if (letter.Status == ReleaseLetters.Draft)
+        {
             await sender.Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(letter.Version), TextChecked: true, letter.TextFingerprint));
             letter = (await sender.Send(new GetReleaseLetterQuery(requestId, letterId)))!;
         }
