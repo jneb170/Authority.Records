@@ -64,8 +64,8 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     public async Task<ConfigurationImportPreview> Handle(PreviewAgencyConfigurationImportQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
-        // Compared with the list the agency would be shown: one that has no type yet is given its defaults first (E4).
-        if (request.Document.EntryTypes is not null)
+        // Compared with the list the agency would be shown: one that has no type yet is given its defaults first (E4), as its first read gives them.
+        if (ConfigurationImportPlan.Compares(ConfigurationSections.EntryTypes, request.Document, request.Sections, _currentUser))
             await EntryTypeDefaults.EnsureAsync(_dbContext, _tenantProvider, cancellationToken);
         var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments, request.Document);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);

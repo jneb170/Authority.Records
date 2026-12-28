@@ -24,11 +24,13 @@ namespace Modules.Records.Application.Incidents.EntryTypes;
 /// <param name="Kind">The kind chosen ahead, one of the pattern's; null so the officer is asked.</param>
 /// <param name="OpenParts">The pattern's optional parts that start open.</param>
 /// <param name="FollowsStateCharges">True while the type names its state's usual charges and none of the agency's own choosing.</param>
+/// <param name="CanFollowStateCharges">True on one of the twelve defaults: a save that leaves the charges out goes back to the state's usual ones. On any other type it names none.</param>
 /// <param name="Charges">Every charge it names, in its order, each saying whether an officer is offered it today.</param>
 /// <param name="Edition">Named by a change, so that one made from an older copy is refused.</param>
 public sealed record EntryTypeDto(
     Guid Id, string Key, string Name, string Hint, string Group, int SortOrder, bool IsActive, string Pattern, string? Kind,
-    IReadOnlyList<string> OpenParts, bool SentencesStartNarrative, bool FollowsStateCharges, IReadOnlyList<EntryTypeChargeDto> Charges,
+    IReadOnlyList<string> OpenParts, bool SentencesStartNarrative, bool FollowsStateCharges, bool CanFollowStateCharges,
+    IReadOnlyList<EntryTypeChargeDto> Charges,
     DateTime LastChangedUtc, long Edition);
 
 /// <summary>A pattern a type can be on: what a type on it may choose (E1, E3). The same in every agency.</summary>
@@ -194,7 +196,7 @@ internal static class EntryTypeRules
 
     public static EntryTypeDto ToDto(ReportEntryType t, EntryTypeCharges charges) =>
         new(t.Id, t.Key, t.Name, t.Hint, t.Group, t.SortOrder, t.IsActive, t.Pattern, t.Kind, t.OpenPartList, t.SentencesStartNarrative,
-            t.FollowsStateCharges, charges.Of(t), t.ModifiedAt ?? t.CreatedAt, t.Version);
+            t.FollowsStateCharges, EntryTypeDefaults.IsDefaultKey(t.Key), charges.Of(t), t.ModifiedAt ?? t.CreatedAt, t.Version);
 
     public static EntryTypeListDto ToList(IReadOnlyCollection<ReportEntryType> ordered, EntryTypeCharges charges) =>
         new([.. ordered.Select(t => ToDto(t, charges))], OrderEdition(ordered), Patterns, ReportEntryTypes.MaxActive);
@@ -273,7 +275,7 @@ public sealed class SaveEntryTypeHandler(IApplicationDbContext db, ITenantProvid
             var chosen = Chosen(request.ChargeIds, key);
             await EnsureChoosableAsync(agencyId, chosen, cancellationToken);
             var last = await db.ReportEntryTypes.Where(t => t.AgencyId == agencyId).MaxAsync(t => (int?)t.SortOrder, cancellationToken);
-            type = ReportEntryType.Create(tenant.GetJurisdictionId(), agencyId, key, content, (last ?? -1) + 1, chosen);
+            type = ReportEntryType.Create(tenant.GetJurisdictionId(), agencyId, key, content, Math.Min((last ?? -1) + 1, ReportEntryTypes.MaxSortOrder), chosen);
             db.ReportEntryTypes.Add(type);
         }
         await db.SaveChangesAsync(cancellationToken);

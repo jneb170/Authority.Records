@@ -14210,6 +14210,29 @@
         ],
         "type": "object"
       },
+      "EntryTypeAnswersLeftBehindDto": {
+        "properties": {
+          "elements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "offenseCode": {
+            "type": "string"
+          },
+          "offenseId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offenseId",
+          "offenseCode",
+          "elements"
+        ],
+        "type": "object"
+      },
       "EntryTypeChargeDto": {
         "properties": {
           "dpsOffenseCode": {
@@ -14380,6 +14403,9 @@
       },
       "EntryTypeDto": {
         "properties": {
+          "canFollowStateCharges": {
+            "type": "boolean"
+          },
           "charges": {
             "items": {
               "$ref": "#/components/schemas/EntryTypeChargeDto"
@@ -14452,6 +14478,7 @@
           "openParts",
           "sentencesStartNarrative",
           "followsStateCharges",
+          "canFollowStateCharges",
           "charges",
           "lastChangedUtc",
           "edition"
@@ -17979,6 +18006,12 @@
             ]
           },
           "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCitation": {
             "type": [
               "null",
               "string"
@@ -22901,6 +22934,12 @@
             },
             "type": "array"
           },
+          "answersLeftBehind": {
+            "items": {
+              "$ref": "#/components/schemas/EntryTypeAnswersLeftBehindDto"
+            },
+            "type": "array"
+          },
           "entryType": {
             "$ref": "#/components/schemas/IncidentEntryTypeDto"
           },
@@ -22952,7 +22991,8 @@
           "removedChargeIds",
           "keptChargeIds",
           "addedChargeIds",
-          "alreadyLinkedChargeIds"
+          "alreadyLinkedChargeIds",
+          "answersLeftBehind"
         ],
         "type": "object"
       },
@@ -70099,7 +70139,7 @@
     },
     "/api/v1/configuration/export": {
       "get": {
-        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is). with admin.charges, chargeSearch: the agency's shorthand lines for charges (words, finds, enabled) and the charges it moved up in order, each named by the state's code or by its statute and name, never a count of use. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the default roles the agency changed and every role it made for itself (name, description, basedOn, and retired where it is); with admin.charges, chargeSearch: the agency's shorthand lines for charges (words, finds, enabled) and the charges it moved up in order, each named by the state's code or by its statute and name, never a count of use; with admin.picklists, entryTypes: every type of the agency's \"What happened?\" list, on or off, in its order, with the charges the agency chose for it, each named the same way (left out while a type follows its state's usual charges). sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
         "responses": {
           "200": {
             "content": {
@@ -70120,7 +70160,7 @@
     },
     "/api/v1/configuration/import": {
       "post": {
-        "description": "All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview (preview again); a 409 last-administrator when what the file's roles grant would leave the agency with no administrator on a day, today or later, on which it has one, with date, the first such day; a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then picklists, in one save. Every change is audited.",
+        "description": "All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview (preview again); a 409 last-administrator when what the file's roles grant would leave the agency with no administrator on a day, today or later, on which it has one, with date, the first such day; a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, picklists, the charge search and the entry types, in one save. Every change is audited.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -70151,7 +70191,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a default role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one (Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists, roles admin.roles and chargeSearch admin.charges, or they are skipped. chargeSearch is taken whole: a shorthand line of this agency's that the file leaves out is removed (ResetToDefault; a supplied shorthand is then as supplied again), the charges moved up take the file's order, and a line or charge named by a state code is Skipped where the agency's state publishes no code list. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a default role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when a setting that names roles loses some the file's agency made for itself. A role the file's agency made for itself is this agency's own role of the same name, or a new one (Add); one of this agency's own that the file leaves out has no row, and none is ever retired, reinstated or deleted. Settings of the file that name such a role name this agency's, and currentNames and incomingNames give those settings' roles by name. A reason also says what restricted access a role or the organization scope would open: importing the preview confirms it. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists, roles admin.roles, chargeSearch admin.charges and entryTypes admin.picklists, or they are skipped. entryTypes are matched by key: a type the file leaves out is left as it is, a charge the agency does not have, or that fits more than one of its charges, is left off the type with the reason, and a type on another pattern than the agency's type of the same key is Refused. chargeSearch is taken whole: a shorthand line of this agency's that the file leaves out is removed (ResetToDefault; a supplied shorthand is then as supplied again), the charges moved up take the file's order, and a line or charge named by a state code is Skipped where the agency's state publishes no code list. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {

@@ -65,6 +65,8 @@ public sealed record AgencyDefaultsResult(
 /// <item>for a new agency, the starter evidence storage locations (roadmap 1.11, D10); an existing agency adds them with
 /// <c>evidence.manage</c> (<see cref="Evidence.Locations.SeedEvidenceDefaultsCommand"/>), as its locations are its evidence
 /// custodians' to shape;</item>
+/// <item>the twelve types a new report starts from (roadmap 4.13, entry by type, E4), when the agency has no type at all
+/// (<see cref="Incidents.EntryTypes.EntryTypeDefaults"/>); each follows its state's usual charges, so none names a charge;</item>
 /// <item>nothing for roles (an agency with no stored role has the default permissions) and no charges (a Texas agency
 /// loads the DPS list from the Charges screen, under its own permission).</item>
 /// </list>

@@ -317,6 +317,11 @@ internal static partial class ConfigurationImportPlan
         }
     }
 
+    /// <summary>Whether the import compares the file's <paramref name="section"/>: it is chosen, and the caller may change it.</summary>
+    internal static bool Compares(
+        string section, AgencyConfigurationDocument document, IReadOnlyCollection<string>? sections, ICurrentUserContext? currentUser) =>
+        document.Sections?.Contains(section) == true && sections?.Contains(section) != false && MaySection(section, currentUser) is null;
+
     /// <summary>One Skipped row for a section the caller may not change, or null when they may.</summary>
     private static ImportRow[]? MaySection(string section, ICurrentUserContext? currentUser) =>
         ConfigurationSections.PermissionFor(section) is { } permission && currentUser?.HasPermission(permission) != true

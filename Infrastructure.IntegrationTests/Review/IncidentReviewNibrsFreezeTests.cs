@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Incidents.FamilyViolence;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Review.Commands;
@@ -69,6 +70,31 @@ public sealed partial class IncidentReviewFlowTests
         var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.Null(unchanged.ExceptionalClearance);
         Assert.True((await db.IncidentArrestLinks.AsNoTracking().SingleAsync(l => l.ArrestId == arrestId)).ReportAsArrestee);
+    }
+
+    [Fact]
+    public async Task A_pending_reports_entry_type_is_frozen()
+    {
+        // Roadmap 4.13, entry by type, E10: a report waiting for review is still a draft, and changing its type changes its offenses.
+        var type = ReportEntryType.Create(JurisdictionId, AgencyA, "own-tagging",
+            EntryTypeContent.Of("Tagging", null, null, EntryPatterns.Vandalism, null, null, true), 0, []);
+        await using (var db = CreateDb())
+        {
+            db.ReportEntryTypes.Add(type);
+            await db.SaveChangesAsync();
+        }
+        var (incidentId, _) = await SubmittedRobberyWithArrestAsync();
+        await using var check = CreateDb();
+        var version = (await check.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).ContentVersion;
+
+        ActAsOfficer();
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ChangeIncidentEntryTypeCommand(incidentId, type.Id, version, AddOffenseCodes: ["290"])));
+        Assert.Equal("incident.review.pending", refused.Code);
+
+        var unchanged = await check.Incidents.IgnoreQueryFilters().AsNoTracking().Include(i => i.Offenses).SingleAsync(i => i.Id == incidentId);
+        Assert.Null(unchanged.EntryTypeId);
+        Assert.Equal("120", Assert.Single(unchanged.Offenses).OffenseCode);
     }
 
     /// <summary>The id of the robbery offense on <paramref name="incidentId"/>.</summary>

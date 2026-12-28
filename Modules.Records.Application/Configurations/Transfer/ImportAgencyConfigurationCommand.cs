@@ -29,8 +29,8 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <param name="Sections">The sections to import; each must be listed in the document.</param>
 /// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration or its region's values changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
 /// <remarks>
-/// Picklists need <see cref="Permissions.AdminPicklists"/> and roles <see cref="Permissions.AdminRoles"/> as well, checked
-/// against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold, and
+/// Picklists and entry types need <see cref="Permissions.AdminPicklists"/>, roles <see cref="Permissions.AdminRoles"/> and the charge search
+/// <see cref="Permissions.AdminCharges"/> as well, checked against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold, and
 /// importing confirms the restricted access the preview said the roles or a setting would open (roadmap 1.3R, R10).
 /// </remarks>
 [RequiresPermission(Permissions.AdminConfig)]
@@ -123,7 +123,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
 
         // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
         // As the preview did: an agency that has no type yet is given its defaults first (E4), so the file's are matched by key.
-        if (request.Document.EntryTypes is not null)
+        if (ConfigurationImportPlan.Compares(ConfigurationSections.EntryTypes, request.Document, request.Sections, _currentUser))
             await EntryTypeDefaults.EnsureAsync(_dbContext, _tenantProvider, cancellationToken);
         var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken, _assignments, request.Document);
         var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
@@ -139,7 +139,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (refused.Count > 0)
             throw new ValidationException(refused);
 
-        // Roles first, then settings, then picklists, in one save: every change, or none.
+        // Roles first, then settings, picklists, the charge search and the entry types, in one save: every change, or none.
         await ApplyRolesAsync(plan.Roles, opened, target, jurisdictionId, agencyId, cancellationToken);
         using var waits = await SettingWaits.SerializeAsync(cancellationToken);
         await ApplySettingsAsync(rows, opened.Scope, target, jurisdictionId, agencyId, userId, cancellationToken);

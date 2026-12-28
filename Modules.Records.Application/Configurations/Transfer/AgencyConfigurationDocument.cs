@@ -155,12 +155,13 @@ public sealed record ExportedEntryType(
 
 /// <summary>
 /// A charge of a type in the file. No id means anything to another agency, so a charge is written by its state offense code
-/// where it has one, else by its statute code and name, and found again in the importing agency's own catalog.
+/// where it has one, else by its statute (code and section) and name, and found again in the importing agency's own catalog.
 /// </summary>
 public sealed record ExportedEntryTypeCharge(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DpsOffenseCode,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCode,
-    string? Name);
+    string? Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatuteCitation = null);
 
 /// <summary>The sections a document may hold.</summary>
 public static class ConfigurationSections
@@ -326,7 +327,7 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
             .WithMessage($"A file can hold at most {AgencyConfigurationDocument.MaxEntryTypes} entry types.")
             .Must(t => t!.All(ValidEntryType))
             .WithMessage($"Each entry type needs a key of 1 to {ReportEntryTypes.KeyMaxLength} lower-case letters, digits and hyphens, a name and a pattern of at most 100 "
-                + $"characters, a hint of at most 500, an order of 0 or more, at most 20 open parts and at most {ReportEntryTypes.MaxCharges} charges, each named by a code or a name of at most 200 characters.")
+                + $"characters, a hint of at most 500, an order of 0 to {ReportEntryTypes.MaxSortOrder}, at most 20 open parts and at most {ReportEntryTypes.MaxCharges} charges, each named by its state offense code or its name, of at most 200 characters.")
             .Must(t => t!.Where(x => x?.Key is not null).Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() == t!.Count(x => x?.Key is not null))
             .WithMessage("An entry type's key appears more than once in the file.")
             .When(d => d.EntryTypes is not null);
@@ -339,10 +340,12 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
         && !string.IsNullOrWhiteSpace(t.Pattern) && t.Pattern.Length <= 100
         && t.Kind is not { Length: > 100 }
         && (t.OpenParts is null || (t.OpenParts.Count <= 20 && t.OpenParts.All(p => p is { Length: > 0 and <= 100 })))
-        && t.SortOrder >= 0
+        && t.SortOrder is >= 0 and <= ReportEntryTypes.MaxSortOrder
         && (t.Charges is null || (t.Charges.Count <= ReportEntryTypes.MaxCharges && t.Charges.All(c => c is not null
-            && c.DpsOffenseCode is not { Length: > 200 } && c.StatuteCode is not { Length: > 200 } && c.Name is not { Length: > 200 }
-            && !(string.IsNullOrWhiteSpace(c.DpsOffenseCode) && string.IsNullOrWhiteSpace(c.StatuteCode) && string.IsNullOrWhiteSpace(c.Name)))));
+            && c.DpsOffenseCode is not { Length: > 200 } && c.StatuteCode is not { Length: > 200 } && c.StatuteCitation is not { Length: > 200 }
+            && c.Name is not { Length: > 200 }
+            // A statute code alone ("PC") is a whole code of law, not a charge.
+            && !(string.IsNullOrWhiteSpace(c.DpsOffenseCode) && string.IsNullOrWhiteSpace(c.Name)))));
 
     private static bool ValidPicklist(ExportedPicklist p) =>
         !string.IsNullOrWhiteSpace(p.Type) && p.Type.Length <= 100

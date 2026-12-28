@@ -69,7 +69,7 @@ public sealed class ReportEntryType : AggregateRoot, IMultiTenant, IAgencyOwned
     {
         var type = New(jurisdictionId, agencyId, key, content, sortOrder, chargeIds, isActive);
         type.AddDomainEvent(new ReportEntryTypeSavedDomainEvent(
-            type.Id, agencyId, type.Name, type.Pattern, Created: true, type.FollowsStateCharges ? null : type.ChargeIdList.Count));
+            type.Id, agencyId, type.Name, type.Pattern, Created: true, type.FollowsStateCharges ? null : type.ChargeIdList, Changed: []));
         return type;
     }
 
@@ -88,8 +88,7 @@ public sealed class ReportEntryType : AggregateRoot, IMultiTenant, IAgencyOwned
         if (!IsAKey(key))
             throw new DomainException("entry-type.key",
                 $"A type's key is 1 to {ReportEntryTypes.KeyMaxLength} lower-case letters, digits and hyphens.");
-        if (sortOrder < 0)
-            throw new DomainException("entry-type.order", "A type's place in the order is 0 or more.");
+        EnsurePlace(sortOrder);
         return new ReportEntryType
         {
             Id = Guid.NewGuid(),
@@ -124,13 +123,24 @@ public sealed class ReportEntryType : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("entry-type.pattern-fixed",
                 "A type's pattern can't be changed. Add a type on the other pattern and switch this one off.");
         var charges = Stored(chargeIds);
-        var before = (Name, Hint, Group, Kind, OpenParts, SentencesStartNarrative, ChargeIds);
+        var changed = new List<string>();
+        if (Name != content.Name) changed.Add(ReportEntryTypeParts.Name);
+        if (Hint != content.Hint) changed.Add(ReportEntryTypeParts.Hint);
+        if (Group != content.Group) changed.Add(ReportEntryTypeParts.Group);
+        if (Kind != content.Kind) changed.Add(ReportEntryTypeParts.Kind);
+        if (OpenParts != content.OpenParts) changed.Add(ReportEntryTypeParts.OpenParts);
+        if (SentencesStartNarrative != content.SentencesStartNarrative) changed.Add(ReportEntryTypeParts.Sentences);
+        if (ChargeIds != charges) changed.Add(ReportEntryTypeParts.Charges);
+        if (changed.Count == 0)
+            return;
+
+        var (previousName, previousCharges) = (Name, FollowsStateCharges ? null : ChargeIdList);
         (Name, Hint, Group, Kind, OpenParts, SentencesStartNarrative, ChargeIds) =
             (content.Name, content.Hint, content.Group, content.Kind, content.OpenParts, content.SentencesStartNarrative, charges);
-        if (before == (Name, Hint, Group, Kind, OpenParts, SentencesStartNarrative, ChargeIds))
-            return;
         AddDomainEvent(new ReportEntryTypeSavedDomainEvent(
-            Id, AgencyId, Name, Pattern, Created: false, FollowsStateCharges ? null : ChargeIdList.Count));
+            Id, AgencyId, Name, Pattern, Created: false, FollowsStateCharges ? null : ChargeIdList, changed,
+            changed.Contains(ReportEntryTypeParts.Name) ? previousName : null,
+            changed.Contains(ReportEntryTypeParts.Charges) ? previousCharges : null));
     }
 
     public void SetActive(bool isActive)
@@ -148,8 +158,7 @@ public sealed class ReportEntryType : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <returns>Whether the place changed.</returns>
     public bool MoveTo(int sortOrder)
     {
-        if (sortOrder < 0)
-            throw new DomainException("entry-type.order", "A type's place in the order is 0 or more.");
+        EnsurePlace(sortOrder);
         if (SortOrder == sortOrder)
             return false;
         SortOrder = sortOrder;
@@ -161,6 +170,12 @@ public sealed class ReportEntryType : AggregateRoot, IMultiTenant, IAgencyOwned
     /// an administrator who has it open may still save it.
     /// </summary>
     public void NoteReordered(int moved) => AddEventWithoutChange(new ReportEntryTypesReorderedDomainEvent(Id, AgencyId, moved));
+
+    private static void EnsurePlace(int sortOrder)
+    {
+        if (sortOrder is < 0 or > ReportEntryTypes.MaxSortOrder)
+            throw new DomainException("entry-type.order", $"A type's place in the order is 0 to {ReportEntryTypes.MaxSortOrder}.");
+    }
 
     private static string? Stored(IEnumerable<Guid>? chargeIds)
     {
