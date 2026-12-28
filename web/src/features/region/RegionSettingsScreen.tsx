@@ -62,9 +62,7 @@ export function RegionSettingsScreen() {
       />
       <p className={styles.note}>
         An agency uses the region&rsquo;s value until it sets its own. A lock keeps agencies&rsquo; own values out of
-        use without deleting them. An agency&rsquo;s administrator sees the region&rsquo;s value and lock beside each
-        setting the agency can set, on Agency Settings, or on Hotkey Settings for the keyboard shortcuts. Any other
-        setting on Agency Settings is the agency&rsquo;s own to decide.
+        use without deleting them.
         {hasPermission(user, Permissions.adminConfig) && (
           <>
             {' '}

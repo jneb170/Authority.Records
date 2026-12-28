@@ -177,7 +177,6 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
             label="Received at"
             timeZone={timeZone}
             isRequired
-            description={`On the agency's clock (${timeZone}).`}
             help="Its date is the day the deadlines count from."
           />
           {via === 'Mail' && (
