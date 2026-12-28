@@ -1,0 +1,473 @@
+using System.Text;
+using Authority.Records.Testing;
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Release;
+using Modules.Records.Application.Release.Fees;
+using Modules.Records.Application.Release.Letters;
+using Modules.Records.Application.Release.Requests;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Release;
+
+/// <summary>
+/// What a records request costs (Documents/specs/3.4-letters-and-fees.md, part "Fees") through the real pipeline on SQLite:
+/// no estimate before the rates are confirmed, an estimate over $40 goes out only as its statement letter, a deposit is
+/// asked for only where Gov't Code 552.263 allows and its arrival moves the statutory date and never the production date,
+/// a final charge stays under what the statements allow, and no card number is kept. The amounts are worked by hand in
+/// <c>ReleaseFeesTests</c>; here they are the state's own rates: $0.10 a page, $15.00 an hour, 20 percent overhead.
+/// </summary>
+public sealed class ReleaseFeeFlowTests : MasterIndexHarness
+{
+    private const string RequesterName = "Quentin Requesterly";
+
+    // 16:00 UTC on Monday 9 November 2026 is that morning in Texas (ReleaseRequestFlowTests works its dates from it).
+    private static readonly DateTime Received = new(2026, 11, 9, 16, 0, 0, DateTimeKind.Utc);
+    private static readonly DateOnly ReceivedOn = new(2026, 11, 9);
+
+    private static readonly IReadOnlySet<string> Clerk = new HashSet<string>(Permissions.Agency);
+
+    public ReleaseFeeFlowTests() => ActWith(Clerk);
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddSingleton<IUserDirectory>(new Directory());
+
+    private sealed class Directory : IUserDirectory
+    {
+        public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AgencyUserDto>>(agencyId == AgencyA ? [new AgencyUserDto(UserA, "Dana Signwell", null, true, [])] : []);
+
+        public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(agencyId == AgencyA && userId == UserA);
+    }
+
+    private async Task<Guid> LogAsync(string name = RequesterName, DateTime? received = null) =>
+        (await Send(new LogReleaseRequestCommand(name, null, "quentin@example.test", ReleaseRequests.PublicRequester,
+            ReleaseRequests.Email, "Every report of the burglary on Elm Street.", received ?? Received))).Id;
+
+    /// <summary>The agency confirms the state's own rates, and says how large it is.</summary>
+    private async Task ConfirmRatesAsync(string? largeStaff = "Yes")
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseFeeRates, ReleaseFeeRules.Texas.StateRates.ToString()));
+        if (largeStaff is not null)
+            await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseLargeStaff, largeStaff));
+    }
+
+    private DateOnly Today()
+    {
+        using var scope = Provider.CreateScope();
+        var zone = scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(Acting.AgencyId);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+    }
+
+    private async Task<PublicRecordsCalendar> CalendarAsync()
+    {
+        using var scope = Provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        return (await ReleaseSettings.ReadAsync(db, Acting.AgencyId, default)).Calendar;
+    }
+
+    private static ReleaseFeeLineEntry Pages(long count) => new(ReleaseFees.StandardPage, count);
+    private static ReleaseFeeLineEntry Labor(long quarterHours, string? purpose = null) => new(ReleaseFees.Labor, quarterHours, Purpose: purpose);
+
+    private Task<ReleaseFeeStatementDto> EstimateAsync(Guid requestId, params ReleaseFeeLineEntry[] lines) =>
+        Send(new StartReleaseFeeStatementCommand(requestId, ReleaseFeeStatements.Estimate, lines));
+
+    private Task<ReleaseFeeStatementDto> FinalChargeAsync(Guid requestId, params ReleaseFeeLineEntry[] lines) =>
+        Send(new StartReleaseFeeStatementCommand(requestId, ReleaseFeeStatements.FinalCharge, lines));
+
+    private async Task<ReleaseRequestDto> RequestAsync(Guid requestId) => (await Send(new GetReleaseRequestQuery(requestId)))!;
+
+    private async Task<ReleaseFeeStatementDto> StatementAsync(Guid requestId, Guid id) =>
+        (await RequestAsync(requestId)).Fees!.Statements.Single(s => s.Id == id);
+
+    private async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
+
+    /// <summary>Writes the statement letter of an estimate, makes it final and marks it sent today; returns the letter's text as stored.</summary>
+    private async Task<(Guid LetterId, string Text)> SendByLetterAsync(Guid requestId, ReleaseFeeStatementDto estimate)
+    {
+        var letterId = await Send(new StartReleaseFeeLetterCommand(requestId, estimate.Id, Guid.Parse(estimate.Version)));
+        var read = (await Send(new GetReleaseLetterQuery(requestId, letterId)))!;
+        var final = await Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(read.Version), TextChecked: true, read.TextFingerprint));
+        await Send(new MarkReleaseLetterSentCommand(requestId, letterId, Guid.Parse(final.Version), Today(), ReleaseLetters.FirstClassMail));
+        return (letterId, Encoding.UTF8.GetString((await Send(new GetReleaseLetterFileQuery(requestId, letterId))).Content));
+    }
+
+    [Fact]
+    public async Task No_estimate_is_made_until_the_agency_has_confirmed_its_rates()
+    {
+        var requestId = await LogAsync();
+
+        Assert.Equal("release.fees.rates-unconfirmed", await CodeOf(() => EstimateAsync(requestId, Pages(10))));
+        var fees = (await RequestAsync(requestId)).Fees!;
+        Assert.False(fees.RatesConfirmed);
+        Assert.Empty(fees.Statements);
+    }
+
+    [Fact]
+    public async Task An_estimate_of_forty_dollars_or_less_is_told_plainly_and_has_no_last_day_for_an_answer()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+
+        // 40 pages at $0.10 is $4.00. The hour of labor is typed and not charged: 50 or fewer pages (552.261(a)).
+        var estimate = await EstimateAsync(requestId, Pages(40), Labor(4));
+        Assert.Equal(4_00, estimate.TotalCents);
+        Assert.False(estimate.NeedsLetter);
+        var labor = estimate.Lines.Single(l => l.Kind == ReleaseFees.Labor);
+        Assert.Equal(0, labor.AmountCents);
+        Assert.Contains("552.261(a)", labor.Rule);
+
+        await Send(new TellReleaseFeeCommand(requestId, estimate.Id, Guid.Parse(estimate.Version), Today(), ReleaseLetters.Email));
+
+        var told = await StatementAsync(requestId, estimate.Id);
+        Assert.Equal(ReleaseFeeStatements.Sent, told.Status);
+        Assert.False(told.Itemized);
+        Assert.Null(told.AnswerDueOn);
+        var request = await RequestAsync(requestId);
+        Assert.Contains(request.Entries, e => e.Kind == ReleaseRequests.FeeStatementSent && e.Note!.Contains("$4.00"));
+        Assert.Empty(request.Fees!.Notices);
+        // A plain notice is not the itemized statement: with none sent, no more than $40 is collected (1 TAC 70.7(a)).
+        Assert.Equal(40_00, request.Fees.FinalChargeMaxCents);
+    }
+
+    [Fact]
+    public async Task An_estimate_over_forty_dollars_goes_out_only_as_its_letter_which_carries_the_lines_and_the_required_statements()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+
+        // 200 pages $20.00; 2 hours of labor $30.00; overhead 20 percent of the labor $6.00: $56.00.
+        var estimate = await EstimateAsync(requestId, Pages(200), Labor(8));
+        Assert.Equal(56_00, estimate.TotalCents);
+        Assert.True(estimate.NeedsLetter);
+        Assert.False(estimate.Allowed.Tell);
+        Assert.Equal("release.fees.letter", await CodeOf(() =>
+            Send(new TellReleaseFeeCommand(requestId, estimate.Id, Guid.Parse(estimate.Version), Today(), ReleaseLetters.Email))));
+
+        var letterId = await Send(new StartReleaseFeeLetterCommand(requestId, estimate.Id, Guid.Parse(estimate.Version)));
+
+        // While the letter is written the estimate does not change, and is not thrown away.
+        var inLetter = await StatementAsync(requestId, estimate.Id);
+        Assert.Equal(letterId, inLetter.LetterId);
+        Assert.Equal("release.fees.in-letter", await CodeOf(() =>
+            Send(new SaveReleaseFeeStatementCommand(requestId, estimate.Id, Guid.Parse(inLetter.Version), [Pages(10)]))));
+
+        var read = (await Send(new GetReleaseLetterQuery(requestId, letterId)))!;
+        Assert.Equal(ReleaseLetters.CostStatement, read.Kind);
+        Assert.Empty(read.Missing);
+        Assert.Equal(3, read.Preview.Fees!.Rows.Count); // the pages, the labor and its overhead
+        var final = await Send(new FinalizeReleaseLetterCommand(requestId, letterId, Guid.Parse(read.Version), TextChecked: true, read.TextFingerprint));
+        await Send(new MarkReleaseLetterSentCommand(requestId, letterId, Guid.Parse(final.Version), Today(), ReleaseLetters.FirstClassMail));
+
+        var text = Encoding.UTF8.GetString((await Send(new GetReleaseLetterFileQuery(requestId, letterId))).Content);
+        Assert.Contains("Standard paper copies | 200 pages | $0.10 a page | $20.00", text);
+        Assert.Contains("Overhead | $30.00 | 20 percent | $6.00", text);
+        Assert.Contains("Estimated total: $56.00", text);
+        foreach (var (_, phrase) in ReleaseFees.TexasStatementRequirements.Where(r => !r.Phrase.Contains("that method")))
+            Assert.Contains(phrase, text);
+
+        // Sent through its letter: the last day for the written answer is the 10th business day after (552.2615(b)).
+        var sent = await StatementAsync(requestId, estimate.Id);
+        Assert.True(sent.Itemized);
+        Assert.Equal((await CalendarAsync()).AddBusinessDays(Today(), 10), sent.AnswerDueOn);
+        Assert.Null(sent.UnansweredSince);
+        var request = await RequestAsync(requestId);
+        var entry = Assert.Single(request.Entries, e => e.Kind == ReleaseRequests.FeeStatementSent);
+        Assert.Contains("552.2615(b)", entry.Note);
+        // The first statement sets the most a final charge may be: under 20 percent above $56.00, so $67.19.
+        Assert.Equal(67_19, request.Fees!.FinalChargeMaxCents);
+    }
+
+    [Fact]
+    public async Task A_letter_thrown_away_frees_its_estimate()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var estimate = await EstimateAsync(requestId, Pages(600));
+        var letterId = await Send(new StartReleaseFeeLetterCommand(requestId, estimate.Id, Guid.Parse(estimate.Version)));
+        var letter = (await Send(new GetReleaseLetterQuery(requestId, letterId)))!;
+
+        await Send(new DiscardReleaseLetterCommand(requestId, letterId, Guid.Parse(letter.Version), "Written for the wrong estimate."));
+
+        var freed = await StatementAsync(requestId, estimate.Id);
+        Assert.Null(freed.LetterId);
+        Assert.True(freed.Allowed.Edit);
+        var saved = await Send(new SaveReleaseFeeStatementCommand(requestId, estimate.Id, Guid.Parse(freed.Version), [Pages(700)]));
+        Assert.Equal(70_00, saved.TotalCents);
+    }
+
+    [Fact]
+    public async Task The_answer_gives_the_day_to_produce_by_and_an_updated_estimate_names_the_one_before()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var first = await EstimateAsync(requestId, Pages(600));
+        await SendByLetterAsync(requestId, first);
+        var sent = await StatementAsync(requestId, first.Id);
+
+        await Send(new RecordReleaseFeeAnswerCommand(requestId, first.Id, Guid.Parse(sent.Version), ReleaseFeeStatements.Accepted, Today()));
+
+        // 1 TAC 70.7(h): the information is produced within 10 business days after the written answer, or a later date certified.
+        var answered = await StatementAsync(requestId, first.Id);
+        Assert.Equal((await CalendarAsync()).AddBusinessDays(Today(), 10), answered.ProduceByOn);
+        Assert.Contains((await RequestAsync(requestId)).Fees!.Notices, n => n.Kind == "ProduceBy" && n.Text.Contains("70.7(h)"));
+
+        // $60.00 becomes $90.00: an updated statement, which names the first and replaces it as the limit of the final charge.
+        var updated = await EstimateAsync(requestId, Pages(900));
+        Assert.Equal(first.Number, updated.ReplacesNumber);
+        var (_, text) = await SendByLetterAsync(requestId, updated);
+        Assert.Contains($"It replaces statement {first.Number}", text);
+        Assert.Contains("which estimated $60.00", text);
+        Assert.Equal(90_00, (await RequestAsync(requestId)).Fees!.FinalChargeMaxCents);
+    }
+
+    [Fact]
+    public async Task A_deposit_is_asked_for_only_where_the_law_allows_and_its_arrival_moves_the_statutory_date_never_the_production_date()
+    {
+        await ConfirmRatesAsync(largeStaff: null);
+        var requestId = await LogAsync();
+        // $120.00: over $100, so a deposit may be asked for once the agency has said how large it is (552.263(a)).
+        var estimate = await EstimateAsync(requestId, Pages(1200));
+        await SendByLetterAsync(requestId, estimate);
+        var sent = await StatementAsync(requestId, estimate.Id);
+        Assert.False(sent.Allowed.AskDeposit);
+        Assert.Contains("15 full-time employees", sent.Allowed.DepositRefused);
+        Assert.Equal("release.deposit.staff", await CodeOf(() =>
+            Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse(sent.Version), 60_00, Today()))));
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseLargeStaff, "Yes"));
+        await Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse(sent.Version), 60_00, Today()));
+
+        var asked = await StatementAsync(requestId, estimate.Id);
+        Assert.Equal((await CalendarAsync()).AddBusinessDays(Today(), 10), asked.DepositDueBefore);
+        var before = (await RequestAsync(requestId)).Dates;
+        Assert.Equal(ReceivedOn, before.ClockStartsOn);
+
+        // Less than the deposit is a payment, not its arrival.
+        Assert.Equal("release.deposit.amount", await CodeOf(() => Send(new RecordReleasePaymentCommand(
+            requestId, ReleasePayments.Deposit, estimate.Id, 30_00, Today(), ReleasePayments.Check, "R-1001"))));
+        var depositId = await Send(new RecordReleasePaymentCommand(
+            requestId, ReleasePayments.Deposit, estimate.Id, 60_00, Today(), ReleasePayments.Check, "R-1001"));
+
+        // 552.263(e): the request counts as received on the day the deposit is, for the charges and for asking for a ruling.
+        var after = await RequestAsync(requestId);
+        Assert.Equal(Today(), after.Dates.ClockStartsOn);
+        Assert.Equal(before.ProductionDueOn, after.Dates.ProductionDueOn);
+        Assert.NotEqual(before.StatutoryDueOn, after.Dates.StatutoryDueOn);
+        Assert.Contains(after.Entries, e => e.Kind == ReleaseRequests.DepositReceived && e.Note!.Contains("552.263(e)"));
+        Assert.Equal(60_00, after.Fees!.ReceivedCents);
+        Assert.Equal(Today(), after.Fees.Statements.Single().DepositReceivedOn);
+
+        // Entered by mistake: reversed with a reason, and the dates count again as before.
+        await Send(new ReverseReleasePaymentCommand(requestId, depositId, "Entered on the wrong request."));
+        var reversed = await RequestAsync(requestId);
+        Assert.Equal(ReceivedOn, reversed.Dates.ClockStartsOn);
+        Assert.Equal(before.StatutoryDueOn, reversed.Dates.StatutoryDueOn);
+        Assert.Equal(0, reversed.Fees!.ReceivedCents);
+        Assert.True(reversed.Fees.Payments.Single().Reversed);
+        Assert.Null(reversed.Fees.Statements.Single().DepositReceivedOn);
+    }
+
+    [Fact]
+    public async Task No_deposit_at_one_hundred_dollars_for_a_large_body_and_one_over_fifty_for_a_small_one()
+    {
+        await ConfirmRatesAsync(largeStaff: "Yes");
+        var requestId = await LogAsync();
+        var estimate = await EstimateAsync(requestId, Pages(1000)); // $100.00 exactly: not over $100
+        await SendByLetterAsync(requestId, estimate);
+        var sent = await StatementAsync(requestId, estimate.Id);
+        Assert.False(sent.Allowed.AskDeposit);
+        Assert.Equal("release.deposit.not-allowed", await CodeOf(() =>
+            Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse(sent.Version), 50_00, Today()))));
+
+        // Fewer than 16 full-time employees: over $50 (552.263(a)(2)(B)).
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseLargeStaff, "No"));
+        Assert.True((await StatementAsync(requestId, estimate.Id)).Allowed.AskDeposit);
+        await Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse(sent.Version), 50_00, Today()));
+        Assert.Equal(50_00, (await StatementAsync(requestId, estimate.Id)).DepositCents);
+    }
+
+    [Fact]
+    public async Task A_deposit_for_earlier_unpaid_amounts_needs_accepted_statements_and_more_than_one_hundred_dollars()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+
+        Assert.Equal("release.deposit.not-allowed", await CodeOf(() => Send(new AskReleaseEarlierUnpaidDepositCommand(
+            requestId, 150_00, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: false, Today()))));
+        Assert.Equal("release.deposit.not-allowed", await CodeOf(() => Send(new AskReleaseEarlierUnpaidDepositCommand(
+            requestId, 100_00, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: true, Today()))));
+
+        var id = await Send(new AskReleaseEarlierUnpaidDepositCommand(
+            requestId, 100_01, "Requests R-2026-000002 and R-2026-000005.", StatementsAccepted: true, Today()));
+
+        // 552.263(f) does not name this deposit: it has no day, and nothing counts as withdrawn for it.
+        var asked = await StatementAsync(requestId, id);
+        Assert.Equal(ReleaseFeeStatements.EarlierUnpaid, asked.Kind);
+        Assert.Null(asked.DepositDueBefore);
+        Assert.Null(asked.DepositUnpaidSince);
+    }
+
+    [Fact]
+    public async Task A_final_charge_over_what_the_statement_allows_is_refused_and_one_within_it_is_paid_waived_and_refunded()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var estimate = await EstimateAsync(requestId, Pages(600)); // $60.00
+        await SendByLetterAsync(requestId, estimate);
+
+        // 20 percent or more above $60.00 is $72.00: refused (552.2615(d)(2)). $71.90 is under it.
+        Assert.Equal("release.fees.over-limit", await CodeOf(() => FinalChargeAsync(requestId, Pages(720))));
+        var charge = await FinalChargeAsync(requestId, Pages(719));
+        Assert.Equal(71_90, charge.TotalCents);
+        await Send(new TellReleaseFeeCommand(requestId, charge.Id, Guid.Parse(charge.Version), Today(), ReleaseLetters.InPerson));
+
+        // 552.221(e): to be paid by the 60th day after the requester was told.
+        var told = await StatementAsync(requestId, charge.Id);
+        Assert.Equal(Today().AddDays(60), told.PayByOn);
+        Assert.Equal(71_90, (await RequestAsync(requestId)).Fees!.BalanceCents);
+
+        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 71_90, Today(), ReleasePayments.Cash, "R-2002", "Ana Payer"));
+        Assert.Equal(0, (await RequestAsync(requestId)).Fees!.BalanceCents);
+
+        // Reduced to $50.00 in the public interest (552.267): $21.90 is owed back, and refunded as a line of its own.
+        await Send(new WaiveReleaseFeeCommand(requestId, charge.Id, Guid.Parse(told.Version), ReleaseFeeStatements.PublicInterest, 50_00,
+            "The copies go to the neighborhood association's safety meeting."));
+        Assert.Equal(-21_90, (await RequestAsync(requestId)).Fees!.BalanceCents);
+        Assert.Equal("release.payment.refund", await CodeOf(() => Send(new RecordReleasePaymentCommand(
+            requestId, ReleasePayments.Refund, null, 80_00, Today(), ReleasePayments.Check))));
+        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Refund, null, 21_90, Today(), ReleasePayments.Check, "R-2003"));
+
+        var settled = await RequestAsync(requestId);
+        Assert.Equal(0, settled.Fees!.BalanceCents);
+        Assert.Equal(2, settled.Fees.Payments.Count);
+        Assert.Contains(settled.Entries, e => e.Kind == ReleaseRequests.ChargeWaived && e.Note!.Contains("reduced to $50.00"));
+    }
+
+    [Fact]
+    public async Task A_text_that_looks_like_a_card_number_is_refused_and_nothing_of_it_is_stored()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+
+        Assert.Equal("release.payment.card-number", await CodeOf(() => Send(new RecordReleasePaymentCommand(
+            requestId, ReleasePayments.Payment, null, 4_00, Today(), ReleasePayments.CardAtCounter, "4111 1111 1111 1111"))));
+        Assert.Equal("release.payment.card-number", await CodeOf(() => Send(new RecordReleasePaymentCommand(
+            requestId, ReleasePayments.Payment, null, 4_00, Today(), ReleasePayments.CardAtCounter, "R-1", Note: "card 4111-1111-1111-1111"))));
+
+        await using var db = CreateDb();
+        Assert.False(await db.ReleasePayments.IgnoreQueryFilters().AnyAsync());
+    }
+
+    [Fact]
+    public async Task A_request_changed_in_answer_to_a_deposit_is_logged_as_a_new_request_and_each_names_the_other()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var estimate = await EstimateAsync(requestId, Pages(1200));
+        await SendByLetterAsync(requestId, estimate);
+        var sent = await StatementAsync(requestId, estimate.Id);
+
+        // Before a deposit is asked for, a change stays this request (552.2615(b)(2)): an updated estimate.
+        Assert.Equal("release.fees.changed-request", await CodeOf(() => Send(new LogChangedReleaseRequestCommand(
+            requestId, estimate.Id, "Only the first report.", ReleaseRequests.Email))));
+
+        await Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse(sent.Version), 60_00, Today()));
+        var changed = await Send(new LogChangedReleaseRequestCommand(requestId, estimate.Id, "Only the first report.", ReleaseRequests.Email));
+
+        // 552.263(e-1): a separate request, received on the day the written change arrived.
+        var second = await RequestAsync(changed.Id);
+        Assert.Equal(RequesterName, second.RequesterName);
+        Assert.Equal(Today(), second.ReceivedOn);
+        var first = await RequestAsync(requestId);
+        Assert.Contains(second.Entries, e => e.Note is { } note && note.Contains(first.Number) && note.Contains("552.263(e-1)"));
+        Assert.Contains(first.Entries, e => e.Kind == ReleaseRequests.ChangedIntoNewRequest && e.Note!.Contains(second.Number));
+        // The application closes nothing: the first request is still open for the clerk to close as withdrawn.
+        Assert.NotEqual(ReleaseRequests.Closed, first.Status);
+    }
+
+    [Fact]
+    public async Task Requests_of_one_requester_on_one_day_may_be_counted_together_never_those_of_another_person()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var sameDay = await LogAsync(name: "quentin requesterly");
+        var another = await LogAsync(name: "Petra Otherly");
+        var laterDay = await LogAsync(received: Received.AddDays(1));
+
+        var fees = (await RequestAsync(requestId)).Fees!;
+        Assert.Equal([sameDay], fees.Combinable.Select(c => c.Id));
+
+        var combined = await Send(new StartReleaseFeeStatementCommand(requestId, ReleaseFeeStatements.Estimate, [Pages(30)], CombinedRequestIds: [sameDay]));
+        Assert.Equal([sameDay], combined.CombinedRequestIds);
+        foreach (var other in new[] { another, laterDay })
+            Assert.Equal("release.fees.combined", await CodeOf(() =>
+                Send(new StartReleaseFeeStatementCommand(requestId, ReleaseFeeStatements.Estimate, [Pages(30)], CombinedRequestIds: [other]))));
+    }
+
+    [Fact]
+    public async Task Outside_Texas_there_are_lines_and_payments_and_none_of_the_Texas_rules()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        // No ceiling where no law is on file: $1.00 a page.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseFeeRates,
+            ReleaseFeeRules.Texas.StateRates.ToString().Replace("StandardPage=10", "StandardPage=100")));
+        var requestId = await LogAsync();
+
+        // 40 pages and an hour of labor: both charged, with no 50-page rule. $40.00 + $15.00 + $3.00 overhead.
+        var estimate = await EstimateAsync(requestId, Pages(40), Labor(4));
+        Assert.Equal(58_00, estimate.TotalCents);
+        Assert.All(estimate.Lines, l => Assert.Null(l.Rule));
+        Assert.False(estimate.NeedsLetter);
+        Assert.False(estimate.Allowed.StartLetter);
+        Assert.Equal("release.letter.kind", await CodeOf(() =>
+            Send(new StartReleaseFeeLetterCommand(requestId, estimate.Id, Guid.Parse(estimate.Version)))));
+
+        await Send(new TellReleaseFeeCommand(requestId, estimate.Id, Guid.Parse(estimate.Version), Today(), ReleaseLetters.Email));
+        var told = await StatementAsync(requestId, estimate.Id);
+        Assert.Null(told.AnswerDueOn);
+        Assert.False(told.Allowed.AskDeposit);
+        Assert.Null(told.Allowed.DepositRefused);
+
+        // A final charge of any size, with no limit and no day to pay by.
+        var charge = await FinalChargeAsync(requestId, Pages(500));
+        await Send(new TellReleaseFeeCommand(requestId, charge.Id, Guid.Parse(charge.Version), Today(), ReleaseLetters.Email));
+        var fees = (await RequestAsync(requestId)).Fees!;
+        Assert.False(fees.HasRules);
+        Assert.Null(fees.FinalChargeMaxCents);
+        Assert.Null(fees.Statements.Single(s => s.Id == charge.Id).PayByOn);
+        Assert.Empty(fees.Notices);
+        Assert.Empty(fees.Reminders);
+        Assert.DoesNotContain(fees.Statements.SelectMany(s => s.Lines), l => (l.Rule ?? "").Contains("Gov't Code"));
+    }
+
+    [Fact]
+    public async Task What_the_clerk_typed_and_who_paid_never_reach_the_audit_trail()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        await Send(new StartReleaseFeeStatementCommand(requestId, ReleaseFeeStatements.Estimate,
+            [Pages(20), new ReleaseFeeLineEntry(ReleaseFees.Postage, 0, 3_15, Note: "Mailed to Zebedee Quillfeather")],
+            LessCostlyWay: "Zebedee Quillfeather may read them at the front desk"));
+        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 5_15, Today(), ReleasePayments.Cash, "R-77",
+            "Zebedee Quillfeather", "Paid by Zebedee Quillfeather's sister"));
+
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters().ToListAsync();
+        Assert.Contains(audit, a => a.RequestName == nameof(StartReleaseFeeStatementCommand));
+        Assert.Contains(audit, a => a.Message.Contains("R-2026-000001: payment recorded", StringComparison.Ordinal));
+        // The amount is in the request's own history, with the receipt number.
+        Assert.Contains((await RequestAsync(requestId)).Entries, e => e.Kind == ReleaseRequests.PaymentRecorded && e.Note!.Contains("$5.15") && e.Note.Contains("R-77"));
+        string[] typed = ["Quillfeather", "front desk", "sister"];
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit), typed);
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(
+            await db.OutboxMessages.IgnoreQueryFilters().Select(o => o.Content).ToListAsync()), typed);
+    }
+}

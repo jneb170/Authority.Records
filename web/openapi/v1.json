@@ -46344,6 +46344,22 @@
         ],
         "type": "object"
       },
+      "ReleaseCombinableRequestDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number"
+        ],
+        "type": "object"
+      },
       "ReleaseConfirmationEntry": {
         "properties": {
           "key": {
@@ -46806,6 +46822,533 @@
         ],
         "type": "object"
       },
+      "ReleaseFeeAllowedDto": {
+        "properties": {
+          "answer": {
+            "type": "boolean"
+          },
+          "askDeposit": {
+            "type": "boolean"
+          },
+          "depositRefused": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discard": {
+            "type": "boolean"
+          },
+          "edit": {
+            "type": "boolean"
+          },
+          "logChangedRequest": {
+            "type": "boolean"
+          },
+          "recordDeposit": {
+            "type": "boolean"
+          },
+          "startLetter": {
+            "type": "boolean"
+          },
+          "tell": {
+            "type": "boolean"
+          },
+          "waive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "edit",
+          "tell",
+          "startLetter",
+          "answer",
+          "askDeposit",
+          "recordDeposit",
+          "waive",
+          "discard",
+          "logChangedRequest",
+          "depositRefused"
+        ],
+        "type": "object"
+      },
+      "ReleaseFeeLineDto": {
+        "properties": {
+          "amountCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "costCents": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purpose": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "quantityText": {
+            "type": "string"
+          },
+          "rateCents": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "rateText": {
+            "type": "string"
+          },
+          "rule": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "purpose",
+          "quantity",
+          "quantityText",
+          "rateCents",
+          "rateText",
+          "amountCents",
+          "costCents",
+          "rule",
+          "note"
+        ],
+        "type": "object"
+      },
+      "ReleaseFeeNoticeDto": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "date",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ReleaseFeeRateDto": {
+        "properties": {
+          "cents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "unit",
+          "cents"
+        ],
+        "type": "object"
+      },
+      "ReleaseFeeStatementDto": {
+        "properties": {
+          "allowed": {
+            "$ref": "#/components/schemas/ReleaseFeeAllowedDto"
+          },
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answerDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answerLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answeredOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "combinedRequestIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "depositAskedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "depositCents": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "depositDueBefore": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "depositReceivedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "depositUnpaidSince": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemized": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lessCostlyWay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "letterId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseFeeLineDto"
+            },
+            "type": "array"
+          },
+          "needsLetter": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "string"
+          },
+          "payByOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "produceByOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "replacesNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "separateBuildingsOrRemoteStorage": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "totalCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unansweredSince": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "waivedCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "waiverGround": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "waiverReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "status",
+          "totalCents",
+          "dueCents",
+          "separateBuildingsOrRemoteStorage",
+          "lessCostlyWay",
+          "combinedRequestIds",
+          "reason",
+          "replacesNumber",
+          "letterId",
+          "sentOn",
+          "sentMethod",
+          "itemized",
+          "needsLetter",
+          "answerDueOn",
+          "answer",
+          "answerLabel",
+          "answeredOn",
+          "produceByOn",
+          "unansweredSince",
+          "depositCents",
+          "depositAskedOn",
+          "depositDueBefore",
+          "depositReceivedOn",
+          "depositUnpaidSince",
+          "payByOn",
+          "waiverGround",
+          "waivedCents",
+          "waiverReason",
+          "createdAtUtc",
+          "createdByName",
+          "lines",
+          "allowed",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ReleaseFeesDto": {
+        "properties": {
+          "balanceCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "chargedCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "combinable": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCombinableRequestDto"
+            },
+            "type": "array"
+          },
+          "depositOverCents": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "finalChargeLimit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finalChargeMaxCents": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "hasRules": {
+            "type": "boolean"
+          },
+          "largeStaff": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseFeeNoticeDto"
+            },
+            "type": "array"
+          },
+          "pagesWithoutLabor": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "payments": {
+            "items": {
+              "$ref": "#/components/schemas/ReleasePaymentDto"
+            },
+            "type": "array"
+          },
+          "rates": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseFeeRateDto"
+            },
+            "type": "array"
+          },
+          "ratesConfirmed": {
+            "type": "boolean"
+          },
+          "receivedCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reminders": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "statementCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statementOverCents": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseFeeStatementDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ratesConfirmed",
+          "rates",
+          "hasRules",
+          "statementOverCents",
+          "statementCitation",
+          "pagesWithoutLabor",
+          "largeStaff",
+          "depositOverCents",
+          "finalChargeMaxCents",
+          "finalChargeLimit",
+          "statements",
+          "payments",
+          "chargedCents",
+          "receivedCents",
+          "balanceCents",
+          "notices",
+          "combinable",
+          "reminders"
+        ],
+        "type": "object"
+      },
       "ReleaseIncidentRefDto": {
         "properties": {
           "id": {
@@ -47103,6 +47646,58 @@
         ],
         "type": "object"
       },
+      "ReleaseLetterFeeRow": {
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "rate": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "quantity",
+          "rate",
+          "amount",
+          "note"
+        ],
+        "type": "object"
+      },
+      "ReleaseLetterFeeTable": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseLetterFeeRow"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "rows",
+          "total"
+        ],
+        "type": "object"
+      },
       "ReleaseLetterKindDto": {
         "properties": {
           "citation": {
@@ -47180,6 +47775,16 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "fees": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReleaseLetterFeeTable"
+              }
+            ]
           },
           "footer": {
             "type": "string"
@@ -47443,6 +48048,97 @@
         ],
         "type": "object"
       },
+      "ReleasePaymentDto": {
+        "properties": {
+          "amountCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "methodLabel": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paidOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "payerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receiptNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reversalReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reversed": {
+            "type": "boolean"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "statementId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "kind",
+          "statementId",
+          "amountCents",
+          "paidOn",
+          "method",
+          "methodLabel",
+          "receiptNumber",
+          "payerName",
+          "note",
+          "createdAtUtc",
+          "byName",
+          "reversed",
+          "reversalReason"
+        ],
+        "type": "object"
+      },
       "ReleasePseudonymBasisDto": {
         "properties": {
           "code": {
@@ -47689,6 +48385,16 @@
               "$ref": "#/components/schemas/ReleaseRequestEntryDto"
             },
             "type": "array"
+          },
+          "fees": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReleaseFeesDto"
+              }
+            ]
           },
           "id": {
             "format": "uuid",

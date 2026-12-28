@@ -107,6 +107,9 @@ public sealed class CourtOrderStoreCatalogTests
             // The agency's own wording of that kind of letter as it stood when this one was made final (3.4): a copy of
             // ReleaseLetterWordings, the same for every requester, which holds no person's data.
             "ReleaseLetters.Opening", "ReleaseLetters.Closing",
+            // A cost statement (3.4): the agency's rates as codes and cents, the ids of the requests counted with it, and the
+            // application's own sentence about why the state's law changed a line. Nobody typed any of them.
+            "ReleaseFeeStatements.Rates", "ReleaseFeeStatements.CombinedRequestIds", "ReleaseFeeLines.Rule",
             "EvidenceItems.LocationPath", "EvidenceCustodyEvents.FromLocationPath", "EvidenceCustodyEvents.ToLocationPath", // locations' codes and names
             "EvidenceInventories.LocationPath", "EvidenceInventoryLines.ItemLocationPath", "EvidenceInventoryLines.ScannedLocationPath", // the same
         };
