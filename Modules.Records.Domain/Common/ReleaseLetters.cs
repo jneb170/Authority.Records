@@ -13,6 +13,7 @@ namespace Modules.Records.Domain.Common;
 /// <param name="RulingRequested">Asking for a ruling: the ruling request is recorded on the request.</param>
 /// <param name="Question">Clarification: what the agency asks, in the clerk's words.</param>
 /// <param name="AwaitingAnswer">Clarification: an earlier clarification request still waits for its answer.</param>
+/// <param name="Fees">Statement of estimated charges: the estimate the letter carries.</param>
 public sealed record ReleaseLetterFacts(
     DateOnly? AvailableOn = null,
     TimeOnly? AvailableAt = null,
@@ -21,7 +22,8 @@ public sealed record ReleaseLetterFacts(
     bool EnclosureConfirmed = false,
     bool RulingRequested = false,
     string? Question = null,
-    bool AwaitingAnswer = false);
+    bool AwaitingAnswer = false,
+    ReleaseFeeStatementFacts? Fees = null);
 
 /// <summary>One paragraph of a letter's body.</summary>
 /// <param name="Fixed">
@@ -78,6 +80,17 @@ public static class ReleaseLetters
     public static IReadOnlyList<string> KindsFor(StateProfile state) =>
         state.HasPublicInformationAct ? Kinds : [Clarification, MoreTime, InUseOrStorage, NoRecords];
 
+    /// <summary>
+    /// The written itemized statement of estimated charges (Texas: Gov't Code 552.2615). Not one of <see cref="Kinds"/>: a
+    /// clerk does not pick it from the list, it is started from an estimate and carries that estimate's lines, and an agency
+    /// has no wording of its own for it. Offered only where the state's rules about charges are on file.
+    /// </summary>
+    public const string CostStatement = "CostStatement";
+
+    /// <summary>True when a letter of this kind may be written, made final and marked sent in the agency's state.</summary>
+    public static bool IsOffered(string kind, StateProfile state) =>
+        kind == CostStatement ? state.ReleaseFeeRules is not null : KindsFor(state).Contains(kind);
+
     public static string Label(string kind) => kind switch
     {
         RulingNotice => "Notice of a ruling request",
@@ -86,12 +99,14 @@ public static class ReleaseLetters
         NoRecords => "Nothing found",
         PreviousDetermination => "Withheld under a previous determination",
         Clarification => "Clarification",
+        CostStatement => "Statement of estimated charges",
         _ => kind,
     };
 
     /// <summary>The provision a kind rests on, as the screen cites it; null where no law is on file.</summary>
     public static string? Citation(string kind, StateProfile state) => !state.HasPublicInformationAct ? null : kind switch
     {
+        CostStatement => state.ReleaseFeeRules?.StatementCitation,
         RulingNotice => "Gov't Code 552.301(d)",
         MoreTime => "Gov't Code 552.221(d)",
         InUseOrStorage => "Gov't Code 552.221(c)",
@@ -109,6 +124,7 @@ public static class ReleaseLetters
         NoRecords => ReleaseRequests.NoRecordsNotice,
         PreviousDetermination => ReleaseRequests.PreviousDetermination,
         Clarification => ReleaseRequests.ClarificationSent,
+        CostStatement => ReleaseRequests.FeeStatementSent,
         _ => throw new ArgumentException($"'{kind}' is not a kind of letter.", nameof(kind)),
     };
 
@@ -237,6 +253,13 @@ public static class ReleaseLetters
 
         switch (kind)
         {
+            case CostStatement:
+                // The statements the law has an itemized statement carry, after the lines (ReleaseFees.StatementParagraphs).
+                if (facts.Fees is { } fees && state.ReleaseFeeRules is { } feeRules)
+                    foreach (var paragraph in ReleaseFees.StatementParagraphs(feeRules, fees))
+                        Fixed(paragraph);
+                Typed(typed);
+                break;
             case RulingNotice when texas:
                 Fixed("This office wishes to withhold the requested information and has asked for a decision from the Attorney General " +
                       "about whether the information is within an exception to public disclosure (Government Code section 552.301(d)(1)).");
@@ -317,6 +340,10 @@ public static class ReleaseLetters
                 // A second one could be made final and never marked sent: the request holds one open question at a time.
                 if (facts.AwaitingAnswer)
                     gaps.Add(new("pending", "A clarification request is already waiting for an answer. Record the answer on the request first."));
+                break;
+            case CostStatement:
+                if (facts.Fees is null)
+                    gaps.Add(new("estimate", "The estimate this letter carries is no longer a draft. Throw the letter away."));
                 break;
         }
         return gaps;

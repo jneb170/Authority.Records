@@ -569,6 +569,21 @@ public static class ReleaseFees
         _ => quantity.ToString("N0", CultureInfo.InvariantCulture),
     };
 
+    /// <summary>A line's rate as it prints: <c>$0.10 a page</c>, <c>20 percent</c>; empty for a line charged at cost.</summary>
+    public static string RateText(string kind, long? rateCents)
+    {
+        if (rateCents is not { } rate)
+            return "";
+        if (kind == Overhead)
+            return $"{rate.ToString(CultureInfo.InvariantCulture)} percent";
+        var unit = Rated.FirstOrDefault(r => r.Code == kind)?.Unit;
+        return unit is null ? Money(rate) : $"{Money(rate)} {unit}";
+    }
+
+    /// <summary>What a line is, as it prints: its kind and, for labor, what the labor was for.</summary>
+    public static string LineText(string kind, string? purpose) =>
+        kind == Labor && LaborPurposeLabel(purpose) is { Length: > 0 } what ? $"{LineLabel(kind)}: {char.ToLowerInvariant(what[0])}{what[1..]}" : LineLabel(kind);
+
     private static long? RateOf(string kind, ReleaseFeeRates rates) => AtCost.Contains(kind) ? null : rates[kind];
 
     private static void Check(ReleaseFeeLineInput line)

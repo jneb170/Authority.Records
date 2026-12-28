@@ -127,6 +127,10 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.ReleaseRequests, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseCopies, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseLetters, userId, cutoff, cancellationToken)
+            // A request's cost statements and payments (3.4) are not aggregate roots: counted by their own creator and time,
+            // in whichever agency of the jurisdiction they were made (neither is ever deleted).
+            + await _db.ReleaseFeeStatements.IgnoreQueryFilters([QueryFilterNames.Agency]).CountAsync(s => s.CreatedByUserId == userId && s.CreatedAtUtc >= cutoff, cancellationToken)
+            + await _db.ReleasePayments.IgnoreQueryFilters([QueryFilterNames.Agency]).CountAsync(p => p.CreatedByUserId == userId && p.CreatedAtUtc >= cutoff, cancellationToken)
             + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken)
             + await CountSince(_db.NibrsSubmissions, userId, cutoff, cancellationToken)
             + await CountSince(_db.EvidenceItems, userId, cutoff, cancellationToken)
@@ -169,6 +173,14 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.ReleaseRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseCopies, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseLetters, jurisdictionId, cutoff, perCreator, cancellationToken);
+        foreach (var row in await _db.ReleaseFeeStatements.IgnoreQueryFilters([QueryFilterNames.Agency])
+                     .Where(s => s.JurisdictionId == jurisdictionId && s.CreatedAtUtc >= cutoff)
+                     .GroupBy(s => s.CreatedByUserId).Select(g => new { CreatedBy = g.Key, Count = g.Count() }).ToListAsync(cancellationToken))
+            perCreator[row.CreatedBy] = perCreator.GetValueOrDefault(row.CreatedBy) + row.Count;
+        foreach (var row in await _db.ReleasePayments.IgnoreQueryFilters([QueryFilterNames.Agency])
+                     .Where(p => p.JurisdictionId == jurisdictionId && p.CreatedAtUtc >= cutoff)
+                     .GroupBy(p => p.CreatedByUserId).Select(g => new { CreatedBy = g.Key, Count = g.Count() }).ToListAsync(cancellationToken))
+            perCreator[row.CreatedBy] = perCreator.GetValueOrDefault(row.CreatedBy) + row.Count;
         await AddCountsByCreator(_db.VictimPseudonyms, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.NibrsSubmissions, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceItems, jurisdictionId, cutoff, perCreator, cancellationToken);

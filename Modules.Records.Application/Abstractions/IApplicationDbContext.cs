@@ -219,6 +219,10 @@ public interface IApplicationDbContext
     DbSet<ReleaseLetterFile> ReleaseLetterFiles => throw new NotSupportedException("This context has no release letters.");
     /// <summary>Each agency's own wording of a kind of letter, and its attorney's review of it.</summary>
     DbSet<ReleaseLetterWording> ReleaseLetterWordings => throw new NotSupportedException("This context has no release letters.");
+    /// <summary>What a records request costs (roadmap 3.4): estimates, final charges and deposits asked for, with their lines.</summary>
+    DbSet<ReleaseFeeStatement> ReleaseFeeStatements => throw new NotSupportedException("This context has no release fees.");
+    /// <summary>Money written down on a records request: payments, deposits and refunds. The system takes none.</summary>
+    DbSet<ReleasePayment> ReleasePayments => throw new NotSupportedException("This context has no release fees.");
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }

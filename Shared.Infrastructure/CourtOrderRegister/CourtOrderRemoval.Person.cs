@@ -575,7 +575,7 @@ internal sealed partial class CourtOrderRemoval
     /// What was sent holds the texts as they were: once one of the case or of its report is redacted, the packets of the case go, and those of any
     /// case that were sent a narrative or a file whose text is (an arrest's go with the filings of every case it is on); and of every
     /// record whose text changed the files of the copies issued; a copy that was being prepared is discarded. The stored file of a letter to a
-    /// requester goes once anything typed on that letter is redacted: it was drawn with the words that were taken out.
+    /// requester goes once anything typed on that letter, or on the estimate it prints, is redacted: it was drawn with the words that were taken out.
     /// </summary>
     private async Task TakeCopiesOfTextsAsync(CancellationToken cancellationToken)
     {
@@ -586,6 +586,26 @@ internal sealed partial class CourtOrderRemoval
             foreach (var file in await db.ReleaseLetterFiles.IgnoreQueryFilters().AsNoTracking().Where(f => written.Contains(f.LetterId))
                          .Select(f => new { f.Id, f.LetterId }).ToListAsync(cancellationToken))
                 _taken.Add("ReleaseLetterFiles", file.Id, letters[file.LetterId]);
+        }
+
+        // A statement of estimated charges prints what was typed on its estimate (the less costly way, a line's note): its file goes too.
+        var estimates = RedactedIn("ReleaseFeeStatements");
+        var lines = RedactedIn("ReleaseFeeLines");
+        if (lines.Count > 0)
+        {
+            var lineIds = lines.Keys.ToList();
+            foreach (var line in await db.ReleaseFeeStatements.IgnoreQueryFilters().AsNoTracking().SelectMany(s => s.Lines)
+                         .Where(l => lineIds.Contains(l.Id)).Select(l => new { l.Id, l.StatementId }).ToListAsync(cancellationToken))
+                estimates.TryAdd(line.StatementId, lines[line.Id]);
+        }
+        if (estimates.Count > 0)
+        {
+            var printed = estimates.Keys.ToList();
+            foreach (var file in await (from letter in db.ReleaseLetters.IgnoreQueryFilters().AsNoTracking()
+                                        where letter.FeeStatementId != null && printed.Contains(letter.FeeStatementId.Value)
+                                        join stored in db.ReleaseLetterFiles.IgnoreQueryFilters() on letter.Id equals stored.LetterId
+                                        select new { stored.Id, Estimate = letter.FeeStatementId!.Value }).ToListAsync(cancellationToken))
+                _taken.Add("ReleaseLetterFiles", file.Id, estimates[file.Estimate]);
         }
 
         var redacted = _redacted.GroupBy(r => r.Key.Id).ToDictionary(g => g.Key, g => g.First().Value);

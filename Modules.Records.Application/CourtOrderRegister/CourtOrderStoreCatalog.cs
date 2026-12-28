@@ -523,6 +523,12 @@ public static class CourtOrderStoreCatalog
         Row("ReleaseLetters", CourtOrderStoreClass.OtherRecord, "ReleaseRequests",
             "RecipientName", "Address", "About", "Body", "Determination", "DiscardReason").GoesWith("RequestId"),
         Row("ReleaseLetterFiles", CourtOrderStoreClass.OtherRecord, "ReleaseLetters").GoesWith("LetterId"),
+        // What a request costs (roadmap 3.4): its statements with their lines, and what was paid. They name no report and go with
+        // their request; what the clerk typed on them is read. A statement letter prints its estimate's typed words, so its file
+        // goes once any of them is redacted (CourtOrderRemoval.TakeCopiesOfTextsAsync).
+        Row("ReleaseFeeStatements", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "LessCostlyWay", "Reason", "WaiverReason").GoesWith("RequestId"),
+        Row("ReleaseFeeLines", CourtOrderStoreClass.OtherRecord, "ReleaseFeeStatements", "Note").GoesWith("StatementId"),
+        Row("ReleasePayments", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "PayerName", "Note", "ReversalReason").GoesWith("RequestId"),
 
         // ---- The register itself ----
         new("CourtOrders", CourtOrderStoreClass.Register),
