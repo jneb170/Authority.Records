@@ -306,6 +306,8 @@ const DEFAULT_PAGES = [
     // Who was a jurisdiction administrator and left narrative templates (roadmap 3.11 PR 13c), and the question before a delete.
     { route: '/app/former-administrators', notices: true, waitFor: 'button:has-text("Delete")', as: 'former administrators' },
     { route: '/app/former-administrators', notices: true, clicks: ['button:has-text("Delete")'], waitFor: '[role="alertdialog"]', as: 'delete templates question' },
+    // Who has tried the demo (roadmap 0.1): one from a known place, one still there from nowhere known.
+    { route: '/app/demo-visits', notices: true, waitFor: 'text="2001:db8:85a3::8a2e:370:7334"', as: 'demo visits' },
     // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
     { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
@@ -721,17 +723,17 @@ async function stopActingAsRegionAdmin(page) {
 }
 
 // Both maintenance notices, for `notices` entries, answered here so that no other page of the crawl shows them, and the
-// permission Super sets the installation's with, which no account the crawl signs in with holds; with it, the former
-// administrators who left templates. Nothing is saved.
+// permissions of Super's screens, which no account the crawl signs in with holds; with them, the former administrators who
+// left templates and who has tried the demo. Nothing is saved.
 const NOTICE_ROUTES = ['**/api/v1/auth/me', '**/api/v1/agency/maintenance-notice', '**/api/v1/installation/maintenance-notice', '**/api/v1/installation/maintenance-notice/setting',
-  '**/api/v1/installation/former-administrators/narrative-templates'];
+  '**/api/v1/installation/former-administrators/narrative-templates', '**/api/v1/installation/demo-visits?*'];
 async function showNotices(page) {
   const agency = { message: 'Our report room is closed for painting on Friday.', atUtc: '2099-01-09T15:00:00Z' };
   const installation = { message: 'A new version is installed tonight. Save your work before then: pages reload and typing is lost.', atUtc: '2099-01-10T04:00:00Z' };
   await page.route(NOTICE_ROUTES[0], async (route) => {
     const response = await route.fetch();
     const me = await response.json();
-    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'super.jurisdictions'] } });
+    await route.fulfill({ response, json: { ...me, permissions: [...me.permissions, 'super.jurisdictions', 'super.audit-read'] } });
   });
   await page.route(NOTICE_ROUTES[1], (route) => route.fulfill({ json: agency }));
   await page.route(NOTICE_ROUTES[2], (route) => route.fulfill({ json: installation }));
@@ -740,6 +742,20 @@ async function showNotices(page) {
   }));
   await page.route(NOTICE_ROUTES[4], (route) => route.fulfill({
     json: [{ userId: '00000000-0000-0000-0000-000000000002', name: 'Lee Marsh', email: 'lee.marsh@region.example', jurisdiction: 'Travis County', count: 3 }],
+  }));
+  const now = new Date().toISOString();
+  const place = { city: 'Plano', region: 'Texas', country: 'United States' };
+  await page.route(NOTICE_ROUTES[5], (route) => route.fulfill({
+    json: {
+      visits: {
+        items: [
+          { id: '00000000-0000-0000-0000-000000000003', startedUtc: now, lastActiveUtc: now, roles: 'Records clerk', address: null, city: null, region: null, country: null },
+          { id: '00000000-0000-0000-0000-000000000004', startedUtc: '2026-12-22T15:30:00Z', lastActiveUtc: '2026-12-22T16:12:00Z', roles: 'Supervisor, Patrol officer', address: '2001:db8:85a3::8a2e:370:7334', ...place },
+        ],
+        totalCount: 2, pageNumber: 1, pageSize: 50,
+      },
+      visitorsLastSevenDays: 2, automaticChecks: 12,
+    },
   }));
 }
 async function stopShowingNotices(page) {
@@ -789,6 +805,22 @@ async function gotoReady(page, route, waitForIdle) {
   }
 }
 
+// Wait until what moves has arrived: the CSS transitions and animations that end (a spinner's does not), such as the Recent
+// panel sliding in, which is outside the window until then.
+async function atRest(page) {
+  await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    if (finite.length) {
+      await Promise.race([
+        Promise.allSettled(finite.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 500)),
+      ]);
+    }
+    await new Promise((r) => requestAnimationFrame(r));
+  });
+}
+
 // Switch color scheme in place; on React pages wait until preferences.ts updates html[data-theme] and any
 // CSS color/background transitions (e.g. Button.module.css var(--transition-fast)) finish before axe reads contrast.
 async function setColorScheme(page, dark, react) {
@@ -797,17 +829,7 @@ async function setColorScheme(page, dark, react) {
   if (react !== null) {
     // The classic pages follow the system setting too (js/theme.js, roadmap 5.4), so both wait for html[data-theme].
     await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, scheme, { timeout: 3000 });
-    await page.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
-      if (finite.length) {
-        await Promise.race([
-          Promise.allSettled(finite.map((a) => a.finished)),
-          new Promise((r) => setTimeout(r, 500)),
-        ]);
-      }
-      await new Promise((r) => requestAnimationFrame(r));
-    });
+    await atRest(page);
   }
 }
 
@@ -961,6 +983,7 @@ async function runAxe(page) {
       return found.length;
     };
     const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await atRest(page);
     let n = await measure(vp, layout.rulesAt(vp.name));
     if (vp.name === 'phone') {
       await page.setViewportSize({ width: layout.FLOOR.width, height: layout.FLOOR.height });
@@ -1041,6 +1064,10 @@ async function runAxe(page) {
           if (p.notices) await showNotices(t.page);
           if (p.recordsCheck) await showRecordsCheck(t.page);
           if (p.asksPassword) await askForPassword(t.page);
+          // An entry that opens the Recent panel leaves it open for the next pages (roadmap 5.1): each starts with it shut.
+          if (react) await t.page.evaluate(() => {
+            for (const key of Object.keys(localStorage)) if (key.startsWith('ar.recent.')) localStorage.removeItem(key);
+          });
           if (p.sharedNumbers) await showSharedNumbers(t.page);
           if (p.lockScreen) {
             // The page under the cover is hidden, so gotoReady's wait for its heading would only time out: the entry's

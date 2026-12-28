@@ -161,8 +161,7 @@ export function UsersScreen({ params }: { params: UsersListParams }) {
         }
       />
       <p className={styles.note}>
-        The users who share one of the agencies where you manage users. A change of roles, agencies or Active signs the
-        user out everywhere.
+        A change of roles, agencies or Active signs the user out everywhere.
       </p>
       {options.data?.custodianNotice && <StatusMessage kind="warning">{options.data.custodianNotice}</StatusMessage>}
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}

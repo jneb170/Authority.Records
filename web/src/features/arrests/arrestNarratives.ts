@@ -7,6 +7,7 @@ import type { CurrentUser } from '../../auth/session';
 import { hasPermission } from '../../auth/session';
 import { Permissions } from '../../auth/permissions';
 import type { NarrativeOwner } from '../../components/NarrativesSection';
+import { narrativeKindValues } from '../../components/NarrativeKind';
 import { addArrestNarrative, arrestNarrativesQuery, unlessDeleted } from './api';
 
 export interface ArrestNarrativeState {
@@ -41,7 +42,8 @@ export function arrestNarrativeOwner(
           ? read(context)
           : Promise.resolve(queryClient.getQueryData(list.queryKey) ?? []),
     }),
-    add: (title, content) => addArrestNarrative(arrestId, title, content),
+    add: (title, content, kindId) => addArrestNarrative(arrestId, title, content, kindId),
+    startKind: narrativeKindValues.arrestNarrative,
     // They go with the filings of its report's case, which say what the prosecutor has not received.
     alsoInvalidates: [['cases', 'detail']],
     mayWrite: writes && hasPermission(user, Permissions.recordsWrite),

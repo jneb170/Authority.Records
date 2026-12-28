@@ -22,6 +22,7 @@ internal sealed class LayerNarrativeTemplateConfiguration : IEntityTypeConfigura
         builder.Property(x => x.Name).HasMaxLength(NarrativeTemplates.NameMaxLength).IsRequired();
         builder.Property(x => x.Codes).HasMaxLength(NarrativeTemplates.CodesMaxLength).IsRequired();
         builder.Property(x => x.Text).HasMaxLength(NarrativeTemplates.TextMaxLength).IsRequired();
+        builder.Property(x => x.KindValue).HasMaxLength(NarrativeKinds.ValueMaxLength);
         builder.Property(x => x.Edition).IsConcurrencyToken();
         builder.Ignore(x => x.CodeList);
 

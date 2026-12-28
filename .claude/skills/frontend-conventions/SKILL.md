@@ -104,7 +104,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
 - **Nothing in browser storage** but six things, none of them a record: the theme and density chosen on the
-  device with a copy of the user's defaults, which the server keeps (`web/src/theme/preferences.ts`; roadmap 3.11 PR 8), the release notes a user has seen (`layout/releaseNotes.ts`), the menu groups they folded (`layout/menuFolds.ts`), the stop a demo visitor is at in the guided tour (`features/tour/tourProgress.ts`), the
+  device with a copy of the user's defaults, which the server keeps (`web/src/theme/preferences.ts`; roadmap 3.11 PR 8), the release notes a user has seen (`layout/releaseNotes.ts`), the menu groups they folded and whether the Recent panel stands open (`layout/deviceChoice.ts`), the stop a demo visitor is at in the guided tour (`features/tour/tourProgress.ts`), the
   maintenance notices dismissed for the session (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a seventh use
   fails `web/src/theme/layoutRules.test.ts` (roadmap 1.23, R8). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
   sign-in, sign-out and change of user (`web/src/auth/session.ts`, `web/src/main.tsx`).

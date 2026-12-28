@@ -247,7 +247,7 @@ internal sealed class ArrestReportBuilder(
             var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             // In the narratives' display order, as on the arrest page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
-                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
+                $"{Narratives.NarrativeKindChoice.Heading(n.IsSupplement, n.Kind)}: {pseudonyms.Text(n.Title)}",
                 $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
         }

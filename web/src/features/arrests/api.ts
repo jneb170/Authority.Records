@@ -194,8 +194,10 @@ export const arrestNarrativesQuery = (id: string) =>
   });
 
 /** Adds a narrative to the arrest, saved at once (arrest.write with records.write, while it could be edited). */
-export const addArrestNarrative = (id: string, title: string, content: string) =>
-  unwrap(() => api.POST('/api/v1/arrests/{id}/narratives', { params: { path: { id } }, body: { title, content } }));
+export const addArrestNarrative = (id: string, title: string, content: string, kindId: string | null = null) =>
+  unwrap(() =>
+    api.POST('/api/v1/arrests/{id}/narratives', { params: { path: { id } }, body: { title, content, kindId } }),
+  );
 
 /** The save under the lock. 200 with the arrest, or 204 for a role that may save but not read it. */
 export const saveArrest = (id: string, body: UpdateArrestRequest) =>

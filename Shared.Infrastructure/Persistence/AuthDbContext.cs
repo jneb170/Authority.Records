@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.DemoVisits;
 using AgencyEntity = Shared.Infrastructure.Identity.Agency;
 using JurisdictionEntity = Shared.Infrastructure.Identity.Jurisdiction;
 using UserAgencyEntity = Shared.Infrastructure.Identity.ApplicationUserAgency;
@@ -47,6 +48,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
 
     /// <summary>The maintenance notice for every agency (roadmap 1.6, D32): one row at most.</summary>
     public DbSet<Identity.InstallationNotice> InstallationNotices => Set<Identity.InstallationNotice>();
+
+    /// <summary>Who has tried the public demo (roadmap 0.1): here, because a reset of the demo empties the records database.</summary>
+    public DbSet<RecordedDemoVisit> DemoVisits => Set<RecordedDemoVisit>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -141,6 +145,23 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.Property(n => n.Id).ValueGeneratedNever();
             e.Property(n => n.Message).IsRequired().HasMaxLength(Modules.Records.Domain.Common.ConfigurationKeys.MaxMaintenanceNoticeLength);
             e.Property(n => n.ConcurrencyStamp).IsConcurrencyToken();
+        });
+
+        builder.Entity<RecordedDemoVisit>(e =>
+        {
+            e.ToTable("DemoVisits");
+            e.HasKey(v => v.Id);
+            e.Property(v => v.Id).ValueGeneratedNever();
+            e.Property(v => v.SessionId).IsRequired().HasMaxLength(Identity.UserSession.IdLength);
+            e.Property(v => v.Roles).IsRequired().HasMaxLength(RecordedDemoVisit.RolesMaxLength);
+            e.Property(v => v.Address).HasMaxLength(RecordedDemoVisit.AddressMaxLength);
+            e.Property(v => v.City).HasMaxLength(RecordedDemoVisit.PlaceMaxLength);
+            e.Property(v => v.Region).HasMaxLength(RecordedDemoVisit.PlaceMaxLength);
+            e.Property(v => v.Country).HasMaxLength(RecordedDemoVisit.PlaceMaxLength);
+            e.HasIndex(v => v.StartedUtc);
+            e.HasIndex(v => v.SessionId);
+            // The few still to be looked up, asked for every minute.
+            e.HasIndex(v => v.PlaceCheckedUtc).HasFilter("\"PlaceCheckedUtc\" IS NULL");
         });
 
         builder.Entity<AuditKey>(e =>

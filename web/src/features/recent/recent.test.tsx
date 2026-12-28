@@ -1,4 +1,4 @@
-// The Recent button and its panel (roadmap 5.1) over a server that answers as the API does: beside the page, over its edge and as
+// What opens Recent and its panel (roadmap 5.1) over a server that answers as the API does: beside the page, over its edge and as
 // a phone's sheet; the focus; opening, removing and clearing; and the record's page that puts itself on the list.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -18,7 +18,7 @@ import { sessionQuery, type CurrentUser } from '../../auth/session';
 import { AppFrame } from '../../layout/AppFrame';
 import { latestRecentQuery, recentFreshMs, recentPanelQuery, type RecentRecord } from './api';
 import { NoteOpened } from './NoteOpened';
-import { RecentButton } from './RecentButton';
+import { RecentButton, RecentSkipLink } from './RecentButton';
 import { RecentlyOpened } from './RecentlyOpened';
 import { RecentPanel } from './RecentPanel';
 import { RecentProvider } from './RecentProvider';
@@ -75,15 +75,24 @@ let requests: string[] = [];
 
 /** A window this many rem wide. */
 function windowOf(rem: number) {
+  let now = rem;
+  const changed = new Set<() => void>();
   vi.stubGlobal('matchMedia', (query: string) => {
     const [, side, width] = /\((min|max)-width: ([\d.]+)rem\)/.exec(query) ?? [];
     return {
-      matches: side === 'min' ? rem >= Number(width) : side === 'max' ? rem <= Number(width) : false,
+      get matches() {
+        return side === 'min' ? now >= Number(width) : side === 'max' ? now <= Number(width) : false;
+      },
       media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (_: string, listener: () => void) => changed.add(listener),
+      removeEventListener: (_: string, listener: () => void) => changed.delete(listener),
     };
   });
+  /** Makes the open window that wide. */
+  return (width: number) => {
+    now = width;
+    changed.forEach((listener) => listener());
+  };
 }
 
 const json = (status: number, body?: unknown) =>
@@ -129,17 +138,21 @@ beforeEach(() => {
     return new Response(null, { status: 204 });
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
 
-function mount(at = '/', home = <h1>Home</h1>) {
+function mount(at = '/', home = <h1>Home</h1>, userId = 'u1') {
   const root = createRootRoute({
     component: () => (
-      <RecentProvider hasPanel takesPeople>
+      <RecentProvider userId={userId} hasPanel takesPeople>
         <AppFrame
           nav={null}
           header={<RecentButton />}
           banner={<button type="button">Dismiss the notice</button>}
           side={<RecentPanel />}
+          sideSkipLink={<RecentSkipLink />}
         >
           <Outlet />
         </AppFrame>
@@ -196,7 +209,8 @@ describe('at a desk', () => {
 
     const panel = await screen.findByRole('complementary', { name: 'Recent' });
     expect(panel).toHaveFocus();
-    expect(button).toHaveAttribute('aria-expanded', 'true');
+    // The panel is where its tab was.
+    expect(screen.queryByRole('button', { name: 'Recent' })).toBeNull();
     await waitFor(() => expect(rows()).toHaveLength(3));
     expect(requests).toEqual(['GET /me/recent?pinned=true']);
     expect(rows().map((r) => r.getAttribute('href'))).toEqual([
@@ -210,15 +224,16 @@ describe('at a desk', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it('stays open when a record is opened, and shuts from the button', async () => {
+  it('stays open when a record is opened, and shuts from its own button', async () => {
     const user = userEvent.setup();
     const { router } = mount();
     await user.click(await recentButton());
     await user.click(await screen.findByRole('link', { name: /Incident 26-004613/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/i1'));
     expect(screen.getByRole('complementary', { name: 'Recent' })).toBeInTheDocument();
-    await user.click(await recentButton());
+    await user.click(screen.getByRole('button', { name: 'Close Recent' }));
     expect(screen.queryByRole('complementary', { name: 'Recent' })).toBeNull();
+    expect(await recentButton()).toHaveFocus();
   });
 
   it('asks again on the way to another page when what it shows is a minute old, so a record out of reach goes', async () => {
@@ -365,7 +380,6 @@ describe('at a desk', () => {
     mount();
     await user.click(await recentButton());
     expect(await screen.findByText('Nothing here yet. A record shows up as soon as you open it.')).toBeInTheDocument();
-    await user.click(await recentButton());
   });
 
   it('says that it is loading, and what went wrong when only the agency settings cannot be read', async () => {
@@ -391,7 +405,124 @@ describe('at a desk', () => {
   });
 });
 
+describe('on a screen where the lists keep their tables beside it', () => {
+  const panel = () => screen.queryByRole('complementary', { name: 'Recent' });
+
+  it('stands open from the start and takes nothing from the page', async () => {
+    windowOf(105);
+    mount();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(panel()).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('stays shut once the user shut it, for them alone, until they open it again', async () => {
+    windowOf(105);
+    const user = userEvent.setup();
+    const first = mount();
+    await user.click(await screen.findByRole('button', { name: 'Close Recent' }));
+    first.unmount();
+    const second = mount();
+    const tab = await recentButton();
+    expect(panel()).toBeNull();
+    second.unmount();
+    const other = mount('/', undefined, 'u2');
+    expect(await screen.findByRole('complementary', { name: 'Recent' })).toBeInTheDocument();
+    other.unmount();
+
+    expect(tab).not.toBeInTheDocument();
+    const third = mount();
+    await user.click(await recentButton());
+    third.unmount();
+    // Also in a window where it does not start open by itself.
+    windowOf(96);
+    mount();
+    expect(await screen.findByRole('complementary', { name: 'Recent' })).toBeInTheDocument();
+  });
+
+  it('is reached from the top of the page by a skip link, which opens a shut one', async () => {
+    windowOf(105);
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('link', { name: 'Skip to Recent' }));
+    expect(panel()).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(panel()).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Skip to Recent' }));
+    expect(panel()).toHaveFocus();
+  });
+
+  it('gives the focus to its tab when the window gets too narrow for it, and takes none from the page', async () => {
+    const resize = windowOf(105);
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    act(() => rows()[1]?.focus());
+    act(() => resize(64));
+    expect(panel()).toBeNull();
+    const tab = await recentButton();
+    await waitFor(() => expect(tab).toHaveFocus());
+
+    // The same from the question it asks, which goes with it.
+    act(() => resize(105));
+    await user.click(await screen.findByRole('button', { name: 'Clear list' }));
+    expect(screen.getByRole('alertdialog')).toContainElement(document.activeElement as HTMLElement);
+    act(() => resize(64));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(async () => expect(await recentButton()).toHaveFocus());
+
+    act(() => resize(105));
+    await user.click(screen.getByRole('button', { name: 'Dismiss the notice' }));
+    act(() => resize(64));
+    await new Promise(requestAnimationFrame);
+    expect(screen.getByRole('button', { name: 'Dismiss the notice' })).toHaveFocus();
+  });
+
+  it('follows another tab without taking the focus, also when it was opened by hand here', async () => {
+    windowOf(96);
+    const user = userEvent.setup();
+    mount();
+    await user.click(await recentButton());
+    expect(panel()).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Dismiss the notice' }));
+    const elsewhere = (choice: string) =>
+      act(() => {
+        window.localStorage.setItem('ar.recent.u1', choice);
+        window.dispatchEvent(new StorageEvent('storage'));
+      });
+    elsewhere('shut');
+    expect(panel()).toBeNull();
+    elsewhere('open');
+    expect(panel()).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss the notice' })).toHaveFocus();
+  });
+
+  it('leaves the latest few off the home page, which are the first in it', async () => {
+    windowOf(105);
+    const user = userEvent.setup();
+    mount('/', <RecentlyOpened />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(screen.queryByRole('heading', { name: 'Recently opened' })).toBeNull();
+    expect(requests).toEqual(['GET /me/recent?pinned=true']);
+    await user.click(screen.getByRole('button', { name: 'Close Recent' }));
+    expect(await screen.findByRole('heading', { name: 'Recently opened' })).toBeInTheDocument();
+  });
+});
+
 describe('where the page has no room beside it', () => {
+  it('does not open by itself, whatever was chosen in a wider window', async () => {
+    window.localStorage.setItem('ar.recent.u1', 'open');
+    windowOf(64);
+    const user = userEvent.setup();
+    const { unmount } = mount();
+    await user.click(await recentButton());
+    expect(await screen.findByRole('complementary', { name: 'Recent' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(await recentButton()).toHaveFocus();
+    unmount();
+    expect(window.localStorage.getItem('ar.recent.u1')).toBe('open');
+  });
+
   it('lies over the page, and shuts when the user goes on in the page', async () => {
     windowOf(64);
     const user = userEvent.setup();
@@ -416,7 +547,7 @@ describe('where the page has no room beside it', () => {
 });
 
 describe('on a phone', () => {
-  it('is a dialog over the whole screen, which shuts when a record is opened', async () => {
+  it('is a dialog from the right edge, which shuts when a record is opened', async () => {
     windowOf(24);
     const user = userEvent.setup();
     const { router, baseElement } = mount();
