@@ -12,8 +12,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261228002725_CourtOrderSealCarriedOut")]
-    partial class CourtOrderSealCarriedOut
+    [Migration("20261227234325_AddNarrativeKinds")]
+    partial class AddNarrativeKinds
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1737,6 +1737,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("boolean");
 
                     b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("KindId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("LockedByUserId")
@@ -11352,6 +11355,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("KindValue")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Layer")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -13035,6 +13042,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("KindId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("LockedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -13193,6 +13203,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("KindValue")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");
@@ -17686,9 +17700,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                             b1.Property<bool>("WasRestricted")
                                 .HasColumnType("boolean");
 
-                            b1.Property<bool>("WasSealed")
-                                .HasColumnType("boolean");
-
                             b1.HasKey("Id");
 
                             b1.HasIndex("RecordType", "RecordId");
@@ -17712,40 +17723,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                     b2.HasKey("LineId", "InvolvementId");
 
                                     b2.ToTable("CourtOrderLineInvolvements", (string)null);
-
-                                    b2.WithOwner()
-                                        .HasForeignKey("LineId");
-                                });
-
-                            b1.OwnsMany("Modules.Records.Domain.Entities.CourtOrderLineNameField", "NameFields", b2 =>
-                                {
-                                    b2.Property<Guid>("LineId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<Guid>("NameId")
-                                        .HasColumnType("uuid");
-
-                                    b2.Property<string>("Field")
-                                        .HasMaxLength(30)
-                                        .HasColumnType("character varying(30)");
-
-                                    b2.Property<bool>("Clear")
-                                        .HasColumnType("boolean");
-
-                                    b2.Property<string>("Digest")
-                                        .IsRequired()
-                                        .HasMaxLength(64)
-                                        .HasColumnType("character varying(64)");
-
-                                    b2.Property<string>("Kept")
-                                        .HasMaxLength(2000)
-                                        .HasColumnType("character varying(2000)");
-
-                                    b2.HasKey("LineId", "NameId", "Field");
-
-                                    b2.HasIndex("NameId");
-
-                                    b2.ToTable("CourtOrderLineNameFields", (string)null);
 
                                     b2.WithOwner()
                                         .HasForeignKey("LineId");
@@ -17778,8 +17755,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 });
 
                             b1.Navigation("Involvements");
-
-                            b1.Navigation("NameFields");
 
                             b1.Navigation("RowDecisions");
                         });

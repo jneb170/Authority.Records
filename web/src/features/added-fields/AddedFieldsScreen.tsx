@@ -163,8 +163,7 @@ export function AddedFieldsScreen() {
           <>
             <StatusMessage kind="info" title="Officers can't fill these in yet">
               <p>
-                Filling them in on a report comes with a later release. For now you can add a field, try it and switch
-                it on here, and no report shows or prints it.
+                You can add, try and switch on a field here. Reports don’t show or print it until a later release.
               </p>
             </StatusMessage>
             <ul className={styles.rules}>
@@ -179,9 +178,8 @@ export function AddedFieldsScreen() {
               </h2>
               {fields.length === 0 ? (
                 <p className={styles.note}>
-                  Your agency has added no fields yet. Say a citizen&rsquo;s online report comes with the internet
-                  address it was sent from, and the report has no place for it: add &ldquo;Reporter&rsquo;s IP
-                  address&rdquo;, about the reporting party.
+                  Your agency has added no fields yet. Add one for something your reports have no place for, such as
+                  &ldquo;Reporter&rsquo;s IP address&rdquo;.
                 </p>
               ) : (
                 <>
