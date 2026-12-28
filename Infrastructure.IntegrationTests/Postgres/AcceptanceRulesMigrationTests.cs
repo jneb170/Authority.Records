@@ -20,7 +20,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// </summary>
 public sealed class AcceptanceRulesMigrationTests
 {
-    private const string Before = "RecordNumbersInUse";
+    private const string Before = "CourtOrderSealCarriedOut";
     private const string Migration = "AddInterfaceAcceptanceRules";
 
     [Fact]
