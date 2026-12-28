@@ -10222,6 +10222,30 @@
         ],
         "type": "object"
       },
+      "CourtOrderClosingPropertyDto": {
+        "properties": {
+          "propertyItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "propertyItemId",
+          "recordNumber",
+          "role"
+        ],
+        "type": "object"
+      },
       "CourtOrderClosingRecordDto": {
         "properties": {
           "isSubjects": {
@@ -10302,6 +10326,18 @@
               "integer"
             ]
           },
+          "stolenProperty": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingPropertyDto"
+            },
+            "type": "array"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderClosingVehicleDto"
+            },
+            "type": "array"
+          },
           "warrants": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderClosingWarrantDto"
@@ -10318,7 +10354,38 @@
           "case",
           "evidence",
           "warrants",
-          "notShown"
+          "notShown",
+          "vehicles",
+          "stolenProperty"
+        ],
+        "type": "object"
+      },
+      "CourtOrderClosingVehicleDto": {
+        "properties": {
+          "effectiveDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicleId",
+          "recordNumber",
+          "status",
+          "effectiveDate"
         ],
         "type": "object"
       },
@@ -11112,6 +11179,110 @@
           "caseNumber",
           "arrestingAgency",
           "stateTrackingNumber"
+        ],
+        "type": "object"
+      },
+      "CourtOrderNameFieldBody": {
+        "properties": {
+          "clear": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "digest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "field": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "field",
+          "digest",
+          "clear"
+        ],
+        "type": "object"
+      },
+      "CourtOrderNameFieldDto": {
+        "properties": {
+          "clear": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "digest": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nameId",
+          "nameRecordNumber",
+          "field",
+          "label",
+          "value",
+          "digest",
+          "clear"
+        ],
+        "type": "object"
+      },
+      "CourtOrderNameFieldsDto": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderNameFieldDto"
+            },
+            "type": "array"
+          },
+          "hidden": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "hiddenUndecided": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "hidden",
+          "hiddenUndecided",
+          "fields"
         ],
         "type": "object"
       },
@@ -13158,6 +13329,30 @@
         },
         "required": [
           "rows"
+        ],
+        "type": "object"
+      },
+      "DecideCourtOrderNameFieldsBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CourtOrderNameFieldBody"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "fields"
         ],
         "type": "object"
       },
@@ -71048,6 +71243,99 @@
           }
         },
         "summary": "Change what is to happen to a record in the scope; 200 with the order",
+        "tags": [
+          "Court orders"
+        ]
+      }
+    },
+    "/api/v1/court-orders/{id}/scope/{lineId}/name-fields": {
+      "get": {
+        "description": "Needs restricted.sealed, and court-order.read with a line the order shows you (otherwise a 404). For a Seal line of an order not carried out yet: each of FbiNumber, LocalNumber, FingerprintClassification, ModusOperandi that holds something on a name on the line's record, with the name record's number, the field's label, its value, its digest and what was decided (clear: true to empty it when the order is carried out, false to keep it, null while there is no decision or since the field changed). Fields on name records you cannot open are counted in hidden. Any other line, and a case, has none. Audited as a view of the order, with rows of their own for the record and each name record shown.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderNameFieldsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the names on a record that is to be sealed hold in their own fields, for a custodian of records to clear or keep",
+        "tags": [
+          "Court orders"
+        ]
+      },
+      "post": {
+        "description": "Needs court-order.write and restricted.sealed (otherwise a 422 court-order.custodian, or court-order.no-custodian where the agency has no custodian of records), and a line the order shows you. fields are up to 500, each with nameId, field (FbiNumber, LocalNumber, FingerprintClassification, ModusOperandi) and digest as they were shown, and clear. One that is not among those you were shown, or that changed since, is a 422 court-order.name-fields, and nothing is decided. expectedVersion is required. It is a change to the scope: a declared or confirmed scope is opened again. A scope with a Seal line is not declared, confirmed or carried out while a field is undecided (422 court-order.name-fields). When the order is carried out each cleared field is emptied and what it held is kept on the line.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideCourtOrderNameFieldsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourtOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Decide what the names on a record that is to be sealed keep; 200 with the order",
         "tags": [
           "Court orders"
         ]
