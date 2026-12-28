@@ -268,6 +268,30 @@ public sealed class IncidentFilledAnswerTests
         Assert.Empty(incident.FilledAnswers);
     }
 
+    [Fact]
+    public void A_property_answer_the_officers_drug_types_stand_beside_is_kept_and_stays_listed()
+    {
+        var incident = NibrsTestIncident.Create();
+        var drugs = incident.AddOffense("35A", NibrsTestIncident.Offense(), Context);
+        incident.SetOffensePropertyLoss(drugs.Id, "1", null, Context);
+        incident.ListFilledAnswer("14", drugs.Id, "1", FromEntries, Context);
+        // The officer says which drugs were not seized: the answer of None is still the one filled in.
+        incident.SetOffensePropertyLoss(drugs.Id, "1", ["E"], Context);
+        var version = incident.ContentVersion;
+
+        // A drug seized after all, and one whose loss is not known: neither erases what the officer entered.
+        foreach (var next in new[] { null, "8" })
+            Assert.Equal(FilledAnswerFollowOutcome.Kept, incident.FollowFilledAnswer("14", drugs.Id, next, Context).Outcome);
+
+        Assert.Equal(("1", "E"), (drugs.PropertyLoss, drugs.DrugTypesNotSeized));
+        Assert.Equal("1", Listed(incident, "14", drugs.Id));
+        Assert.Equal(version, incident.ContentVersion);
+
+        incident.SetOffensePropertyLoss(drugs.Id, "1", null, Context);
+        Assert.Equal(FilledAnswerFollowOutcome.Followed, incident.FollowFilledAnswer("14", drugs.Id, null, Context).Outcome);
+        Assert.Null(drugs.PropertyLoss);
+    }
+
     // ---- The trap: a change the report makes by itself ---------------------------------------------------------------------------
 
     [Fact]
@@ -543,6 +567,19 @@ public sealed class IncidentFilledAnswerTests
         r.Incident.SubmitForReview(second, 0, 0, TimeSpan.FromMinutes(15));
 
         Assert.Equal(second.UserId, r.Incident.StateAnswersCheckedByUserId);
+    }
+
+    [Fact]
+    public void A_report_submitted_again_with_no_filled_in_answer_left_carries_no_check()
+    {
+        var r = Returned(("25", "I"));
+        r.Incident.UpdateVictim(r.Victim.Id, r.Victim.Details with { VictimType = "U" }, Context); // the officer's own now
+        Assert.Empty(r.Incident.FilledAnswers);
+
+        r.Incident.SubmitForReview(new Reviewer(), 0, 0, TimeSpan.FromMinutes(15));
+
+        Assert.Null(r.Incident.StateAnswersCheckedOnUtc);
+        Assert.Null(r.Incident.StateAnswersCheckedByUserId);
     }
 
     /// <summary>Where no report is reviewed the open is the only check, and nothing after it could record another: it stays, with its time.</summary>

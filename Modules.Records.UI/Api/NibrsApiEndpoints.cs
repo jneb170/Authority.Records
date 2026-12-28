@@ -223,7 +223,7 @@ public static class NibrsApiEndpoints
             .WithDescription("Needs incident.write. " + Locks + " For an offense that uses property when no report item covers it; stolen, "
                 + "seized and the other losses come from the report's property. propertyLoss is 1, 8 or null (clears it, with the drug "
                 + "types). drugTypesNotSeized, for a 35A answered 1 only, is up to three DE 20 codes, each once, X only with two others; "
-                + "it replaces the stored ones. A value the FBI could never accept is a 400 or a 422 (an answer on an offense that uses "
+                + "it replaces the stored ones. expectedVersion is the offense's incidentVersion, as for the offense's own save. A value the FBI could never accept is a 400 or a 422 (an answer on an offense that uses "
                 + "no property, drug types on anything but a 35A answered None); whether the offense's DE 7 allows the answer is the "
                 + "view's findings. Refused while the report awaits review, and on an approved report it needs your open amendment. An "
                 + "offense that is not on the incident is a 404.");
@@ -352,7 +352,7 @@ public static class NibrsApiEndpoints
 
     private static Task<IResult> SetPropertyLossAsync(
         Guid id, Guid offenseId, SetOffensePropertyLossRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ChildWriteAsync(id, offenseId, c => sender.Send(new SetOffensePropertyLossCommand(id, offenseId, request.PropertyLoss, request.DrugTypesNotSeized), c),
+        ChildWriteAsync(id, offenseId, c => sender.Send(new SetOffensePropertyLossCommand(id, offenseId, request.PropertyLoss, request.DrugTypesNotSeized, request.ExpectedVersion), c),
             sender, users, user, ct);
 
     private static Task<IResult> SetDrugPriorityAsync(
@@ -580,7 +580,11 @@ public static class NibrsApiEndpoints
 /// <summary>An offense's property answer (DE 14), as <c>SetOffensePropertyLossCommand</c> takes it.</summary>
 /// <param name="PropertyLoss">1 = None or 8 = Unknown; null clears the answer and the drug types.</param>
 /// <param name="DrugTypesNotSeized">For a 35A answered 1 only: up to three DE 20 codes of drugs that were not seized (flushed, swallowed, used undercover). Replaces the stored ones; left out or empty, none.</param>
-public sealed record SetOffensePropertyLossRequest(string? PropertyLoss, IReadOnlyList<string>? DrugTypesNotSeized = null);
+/// <param name="ExpectedVersion">
+/// The offense's <c>incidentVersion</c> as you read it (optional). A save over a newer version of the incident is a 409
+/// <c>concurrency</c>: reload the offense and make the change again.
+/// </param>
+public sealed record SetOffensePropertyLossRequest(string? PropertyLoss, IReadOnlyList<string>? DrugTypesNotSeized = null, Guid? ExpectedVersion = null);
 
 /// <summary>The drug types an incident reports first past three drug entries.</summary>
 /// <param name="DrugTypes">Up to two different DE 20 codes, A to P or U, in the order reported; left out or empty, the agency's order.</param>

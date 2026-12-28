@@ -1,4 +1,5 @@
 using FluentValidation;
+using FluentValidation.Results;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Domain.Entities;
 
@@ -22,8 +23,6 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
             .WithMessage("The place is not a location.");
 
         RuleFor(x => x.People)
-            .Must(people => people is null || people.Count <= StartReportCommand.MaxPeople)
-            .WithMessage($"A report is started with at most {StartReportCommand.MaxPeople} people and organizations. Add the others once it is saved.")
             .Must(people => people is null || people.All(p => p is not null))
             .WithMessage("Each entry of people is a person or an organization.")
             .Must(people => Refs(people).Distinct(StringComparer.Ordinal).Count() == Refs(people).Count())
@@ -58,8 +57,6 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
             .WithMessage("Each entry of officers is an officer.");
 
         RuleFor(x => x.ChargeIds)
-            .Must(ids => ids is null || ids.Count <= StartReportCommand.MaxCharges)
-            .WithMessage($"A report is started with at most {StartReportCommand.MaxCharges} charges. Add the others once it is saved.")
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
             .WithMessage("Each charge is one of the agency's charges.")
             .Must(ids => ids is null || ids.Distinct().Count() == ids.Count)
@@ -67,18 +64,44 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
 
         Things();
         StateAnswers();
+    }
 
-        RuleFor(x => x.NotTheSameReportAs)
-            .Must(ids => ids is null || ids.Count <= FindPossibleDuplicateIncidentsQuery.MaxResults)
-            .WithMessage($"Confirm at most {FindPossibleDuplicateIncidentsQuery.MaxResults} reports, the ones shown.");
+    /// <summary>
+    /// The length of every list, before any other rule. The rules below look one list's entries up in another, which is quick for
+    /// lists this long and would hold the server for a minute over two long ones: a list that is too long is refused alone.
+    /// </summary>
+    protected override bool PreValidate(ValidationContext<StartReportCommand> context, ValidationResult result)
+    {
+        var x = context.InstanceToValidate;
+        AtMost(nameof(x.People), x.People, StartReportCommand.MaxPeople, "people and organizations");
+        AtMost(nameof(x.ChargeIds), x.ChargeIds, StartReportCommand.MaxCharges, "charges");
+        AtMost(nameof(x.Vehicles), x.Vehicles, StartReportCommand.MaxVehicles, "vehicles");
+        AtMost(nameof(x.Property), x.Property, StartReportCommand.MaxItems, "property items");
+        AtMost(nameof(x.Offenders), x.Offenders, StartReportCommand.MaxVictimsOrOffenders, "offenders");
+        AtMost(nameof(x.Victims), x.Victims, StartReportCommand.MaxVictimsOrOffenders, "victims");
+        Limit(nameof(x.Offenses), x.Offenses, IncidentOffense.MaxPerIncident, $"A report has at most {IncidentOffense.MaxPerIncident} offenses.");
+        Limit(nameof(x.FamilyViolence), x.FamilyViolence?.Victims, StartReportCommand.MaxPeople,
+            $"The family violence section names at most {StartReportCommand.MaxPeople} victims.");
+        Limit(nameof(x.FilledAnswers), x.FilledAnswers, StartReportCommand.MaxFilledAnswers,
+            $"At most {StartReportCommand.MaxFilledAnswers} answers are listed as filled in.");
+        Limit(nameof(x.NotTheSameReportAs), x.NotTheSameReportAs, FindPossibleDuplicateIncidentsQuery.MaxResults,
+            $"Confirm at most {FindPossibleDuplicateIncidentsQuery.MaxResults} reports, the ones shown.");
+        return result.IsValid;
+
+        void AtMost<T>(string property, IReadOnlyCollection<T>? list, int most, string what) =>
+            Limit(property, list, most, $"A report is started with at most {most} {what}. Add the others once it is saved.");
+
+        void Limit<T>(string property, IReadOnlyCollection<T>? list, int most, string message)
+        {
+            if (list?.Count > most)
+                result.Errors.Add(new ValidationFailure(property, message));
+        }
     }
 
     /// <summary>Property and vehicles (4.13 PR 9b).</summary>
     private void Things()
     {
         RuleFor(x => x.Vehicles)
-            .Must(list => list is null || list.Count <= StartReportCommand.MaxVehicles)
-            .WithMessage($"A report is started with at most {StartReportCommand.MaxVehicles} vehicles. Add the others once it is saved.")
             .Must(list => list is null || list.All(v => v is not null))
             .WithMessage("Each entry of vehicles is a vehicle.")
             .Must(list => Once(list, v => v.Ref))
@@ -112,8 +135,6 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
             .WithMessage("Give the vehicle's role on the report, or the property item that names it.");
 
         RuleFor(x => x.Property)
-            .Must(list => list is null || list.Count <= StartReportCommand.MaxItems)
-            .WithMessage($"A report is started with at most {StartReportCommand.MaxItems} property items. Add the others once it is saved.")
             .Must(list => list is null || list.All(p => p is not null))
             .WithMessage("Each entry of property is an item.")
             .Must(list => Once(list, p => p.Ref))
@@ -164,8 +185,6 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
     private void StateAnswers()
     {
         RuleFor(x => x.Offenses)
-            .Must(list => list is null || list.Count <= IncidentOffense.MaxPerIncident)
-            .WithMessage($"A report has at most {IncidentOffense.MaxPerIncident} offenses.")
             .Must(list => list is null || list.All(o => o is not null))
             .WithMessage("Each entry of offenses is an offense.")
             .Must(list => Once(list, o => o.Ref))
@@ -175,8 +194,6 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
             .When(x => x.Offenses is not null && x.Offenses.All(o => o is not null));
 
         RuleFor(x => x.Offenders)
-            .Must(list => list is null || list.Count <= StartReportCommand.MaxVictimsOrOffenders)
-            .WithMessage($"A report is started with at most {StartReportCommand.MaxVictimsOrOffenders} offenders. Add the others once it is saved.")
             .Must(list => list is null || list.All(o => o is not null))
             .WithMessage("Each entry of offenders is an offender.")
             .Must(list => Once(list, o => o.Ref))
@@ -190,8 +207,6 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
             .When(x => x.Offenders is not null && x.Offenders.All(o => o is not null));
 
         RuleFor(x => x.Victims)
-            .Must(list => list is null || list.Count <= StartReportCommand.MaxVictimsOrOffenders)
-            .WithMessage($"A report is started with at most {StartReportCommand.MaxVictimsOrOffenders} victims. Add the others once it is saved.")
             .Must(list => list is null || list.All(v => v is not null && v.Details is not null))
             .WithMessage("Each entry of victims is a victim, with its details.")
             .Must(list => Once(list, v => v.Ref))
@@ -217,12 +232,10 @@ public sealed class StartReportCommandValidator : AbstractValidator<StartReportC
                 && (x.People ?? []).Any(p => p is not null && !string.IsNullOrEmpty(p.Ref) && p.Ref == v.PersonRef
                                              && (p.Roles ?? []).Any(r => r is not null && r.RoleId == v.RoleId))))
             .WithMessage("Each victim of the section is a person of the request, by ref, in one of the roles the request gives them.")
-            .Must(section => (section?.Victims?.Count ?? 0) <= StartReportCommand.MaxPeople && Once(section?.Victims, v => v.PersonRef + "/" + v.RoleId))
+            .Must(section => Once(section?.Victims, v => v.PersonRef + "/" + v.RoleId))
             .WithMessage("Each victim of the section is given once.");
 
         RuleFor(x => x.FilledAnswers)
-            .Must(list => list is null || list.Count <= StartReportCommand.MaxFilledAnswers)
-            .WithMessage($"At most {StartReportCommand.MaxFilledAnswers} answers are listed as filled in.")
             .Must(list => list is null || list.All(a => a is not null && FilledAnswerRules.Find(a.Answer) is not null && Enum.IsDefined(a.Kind)))
             .WithMessage("Each filled-in answer names an answer the entry page fills in, and how it was filled in.")
             .Must(list => Once(list, a => $"{a.Answer}/{a.Ref}/{a.ChargeId}"))

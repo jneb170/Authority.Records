@@ -132,7 +132,10 @@ public sealed class RemoveIncidentOffenseHandler(
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record SetOffensePropertyLossCommand(
-    Guid IncidentId, Guid OffenseId, string? PropertyLoss, IReadOnlyList<string>? DrugTypesNotSeized) : IRequest, ITargetsRecords
+    Guid IncidentId, Guid OffenseId, string? PropertyLoss, IReadOnlyList<string>? DrugTypesNotSeized,
+    // The version of the report the answer was read with (4.13 PR 9b), as for the offense's own save: a drug type entered beside an
+    // answer of None sends the None again, which an untouched filled-in answer may have followed away from since.
+    Guid? ExpectedVersion = null) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
@@ -176,6 +179,9 @@ public sealed class SetOffensePropertyLossHandler(
     public async Task Handle(SetOffensePropertyLossCommand request, CancellationToken cancellationToken)
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        // One the incident does not have is refused below, as without a version.
+        if (incident.Offenses.Any(o => o.Id == request.OffenseId))
+            incident.EnsureSegmentVersion(request.ExpectedVersion, context);
         incident.SetOffensePropertyLoss(request.OffenseId, request.PropertyLoss, request.DrugTypesNotSeized, context);
         await db.SaveChangesAsync(cancellationToken);
     }

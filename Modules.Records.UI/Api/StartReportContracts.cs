@@ -291,7 +291,7 @@ public sealed record StartReportFamilyViolenceVictimRequest(
 /// <summary>An answer the entry page filled in.</summary>
 /// <param name="Answer">The NIBRS data element's number (7, 9, 11, 13, 14, 24, 25, 33, 35, 36, 8 or 2A), or <c>offense</c> or <c>charge</c>.</param>
 /// <param name="Ref">The <c>ref</c> of the offense or victim the answer is on; left out for 2A, 36 and <c>charge</c>.</param>
-/// <param name="Value">The value filled in, as the report stores it: several codes joined with commas, in the order the report keeps them.</param>
+/// <param name="Value">The value filled in: a code, or several joined with commas, in any order. For <c>charge</c>, left out or the same id as <c>chargeId</c>.</param>
 /// <param name="Kind">FromType (it follows from the type), FromEntries (from what was entered) or Usual (one of the two usual answers).</param>
 /// <param name="ChargeId">For <c>charge</c>: the charge of <c>chargeIds</c> the type put on.</param>
 public sealed record StartReportFilledAnswerRequest(string? Answer, string? Ref = null, string? Value = null, string? Kind = null, Guid? ChargeId = null);

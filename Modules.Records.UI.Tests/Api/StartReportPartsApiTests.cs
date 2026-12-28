@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common;
@@ -305,6 +306,49 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Contains(await host.AuditRowsForAsync(officer.UserId), r => r.EventType == VehicleDuplicateOverrideAudit.EventType && r.Payload!.Contains(car.ToString(), StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData("the other's VIN, in the reason for two")]
+    [InlineData("the other's plate, in the reason for a VIN")]
+    [InlineData("a later one's VIN")]
+    public async Task A_reason_that_repeats_a_number_of_another_vehicle_of_the_request_is_refused(string which)
+    {
+        var scene = await SceneAsync();
+        var officer = await host.CreateUserAsync(RoleNames.Officer, scene.Agency);
+        using var client = await host.SignedInAsync(officer);
+        var (plate, vin, other) = (Plate(), VehicleApiTests.NewVin(), VehicleApiTests.NewVin());
+        var misread = other[..8] + (other[8] == '0' ? '1' : '0') + other[9..];
+        var before = await RowsAsync(scene.Agency);
+        // The second car shows the first one's plate, so the two are asked about; the index holds neither.
+        object Request(string? reason, string? vinReason, string? first = null) => new
+        {
+            startKey = Guid.NewGuid(),
+            description = "Two cars, one plate",
+            vehicles = new object[]
+            {
+                new { @ref = "v1", @new = Vehicle(vin, plate, reason: first), roles = new[] { new { roleId = scene.Involved } } },
+                new { @ref = "v2", @new = Vehicle(vinReason is null ? null : misread, plate, reason: reason, vinReason: vinReason), differentFromRefs = new[] { "v1" }, roles = new[] { new { roleId = scene.Involved } } },
+            },
+        };
+        const string plain = "The plate was moved from one to the other";
+
+        var (request, part) = which switch
+        {
+            "the other's VIN, in the reason for two" => (Request($"The other car is {vin}", null), "vehicles[1]"),
+            "the other's plate, in the reason for a VIN" => (Request(plain, $"Read beside plate {plate[..3]} {plate[3..]}"), "vehicles[1]"),
+            _ => (Request(plain, "As printed on the title", first: $"Not the {misread}"), "vehicles[0]"),
+        };
+        var refused = await RefusedAsync(await client.PostAsync(Route, request), part, scene.Agency, before, HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("vehicle.reason.number", Problem.Code(refused));
+        foreach (var number in new[] { vin, misread, plate })
+            Assert.DoesNotContain(number, refused.GetRawText(), StringComparison.Ordinal);
+
+        // With a reason that names no number the two are saved, and the trail holds the reason.
+        await ReadAsync(await client.PostAsync(Route, Request(plain, null)), HttpStatusCode.Created);
+        var trail = (await host.AuditRowsForAsync(officer.UserId)).Where(r => r.EventType == VehicleDuplicateOverrideAudit.EventType).ToList();
+        Assert.Contains(plain, Assert.Single(trail).Payload, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_part_the_user_may_not_save_or_read_is_refused_with_its_part_and_saves_nothing()
     {
@@ -414,7 +458,11 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
             victims = new object[] { new { @ref = "vi1", personRef = "p1", details = new { victimType = "I", offenseCodes = new[] { "13B" }, injuries = new[] { "M" } }, relationships = new[] { new { offenderRef = "s1", code } } } },
             familyViolence,
             // What follows from the entries is listed; nothing of the family violence section ever is.
-            filledAnswers = new object[] { new { answer = "24", @ref = "vi1", value = "13B", kind = "FromEntries" }, new { answer = "35", @ref = "vi1", value = "01" + code, kind = "FromEntries" } },
+            filledAnswers = new object[]
+            {
+                new { answer = "24", @ref = "vi1", value = "13B", kind = "FromEntries" }, new { answer = "35", @ref = "vi1", value = "01" + code, kind = "FromEntries" },
+                new { answer = "25", @ref = "vi1", value = "I", kind = "FromEntries" },
+            },
         };
         object Section(string personRef, Guid role) => new
         {
@@ -437,12 +485,25 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         var victim = Assert.Single(incident.Victims);
         Assert.Equal((1, "01SE"), (offender.SequenceNumber, victim.Relationships));
         Assert.NotEqual(victim.NameId, offender.NameId);
-        Assert.Equal(["24", "35"], incident.FilledAnswers.Select(a => a.Answer).Order(StringComparer.Ordinal));
+        Assert.Equal(["24", "25", "35"], incident.FilledAnswers.Select(a => a.Answer).Order(StringComparer.Ordinal));
         var section = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}/family-violence"), HttpStatusCode.OK);
         Assert.Equal("Yes", section.GetProperty("answer").GetString());
         var row = Assert.Single(section.GetProperty("victims").EnumerateArray());
         Assert.Equal(("Visible", "2026-11-20T15:10:00"), (row.GetProperty("injury").GetString(), row.GetProperty("noticeGivenAt").GetProperty("at").GetString()));
         Assert.Equal(before.Sections + 1, (await RowsAsync(scene.Agency)).Sections);
+
+        // The victim's type follows only to one that may link the name the victim has, as the victim's own save (1.13, D17).
+        var path = $"/api/v1/incidents/{id}/filled-answers/follow";
+        object Follow(string value) => new { answers = new object[] { new { answer = "24", entryId = victim.Id, value = (string?)null }, new { answer = "25", entryId = victim.Id, value } } };
+        foreach (var (type, why) in new[] { ("B", IncidentNibrsSupport.OrganizationVictimMessage), ("S", IncidentNibrsSupport.VictimLinksNoNameMessage) })
+        {
+            var refused = await client.PostAsync(path, Follow(type));
+            Assert.True((int)refused.StatusCode is >= 400 and < 500, await refused.Content.ReadAsStringAsync());
+            Assert.Contains(why, JsonDocument.Parse(await refused.Content.ReadAsStringAsync()).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        }
+        Assert.Equal(("I", "13B"), ((await StoredAsync(id)).Victims.Single().VictimType, (await StoredAsync(id)).Victims.Single().OffenseCodes));
+        await ReadAsync(await client.PostAsync(path, Follow("L")), HttpStatusCode.OK);
+        Assert.Equal(("L", string.Empty), ((await StoredAsync(id)).Victims.Single().VictimType, (await StoredAsync(id)).Victims.Single().OffenseCodes));
     }
 
     [Fact]
@@ -565,6 +626,10 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
             details = new { attemptedCompleted = "C", offenderSuspectedOfUsing = new[] { "N" }, biasMotivations = new[] { "88" }, locationType = "20" },
         }), HttpStatusCode.Conflict);
         Assert.Equal("concurrency", Problem.Code(stale));
+        var staleLoss = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}/nibrs/offenses/{offense.Id}/property-loss",
+            new { propertyLoss = "1", expectedVersion = read }), HttpStatusCode.Conflict);
+        Assert.Equal("concurrency", Problem.Code(staleLoss));
+        Assert.Null((await StoredAsync(id)).Offenses.Single().PropertyLoss);
         Assert.Equal(["18", "A"], new[] { (await StoredAsync(id)).Offenses.Single() }.SelectMany(o => new[] { o.LocationType, o.AttemptedCompleted }));
 
         // The officer answers it themselves; from then on it is theirs, and no later entry changes it.

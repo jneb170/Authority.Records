@@ -18,8 +18,9 @@ public sealed record FilledAnswerToFollow([property: AuditKeep] string Answer, G
 /// <summary>What became of one answer the request named.</summary>
 /// <param name="Outcome">
 /// Followed (it was untouched, and now holds the new value), Unchanged (it was untouched and already held it), NotListed (it is
-/// not on the report's list of filled-in answers: the officer chose it, or changed it) or Differs (it is listed, and the report
-/// now holds another value than the one listed: it is left alone).
+/// not on the report's list of filled-in answers: the officer chose it, or changed it), Differs (it is listed, and the report
+/// now holds another value than the one listed: it is left alone) or Kept (it is listed, and the new value would erase the drug
+/// types not seized that the officer entered beside a property answer of None: it is left alone).
 /// </param>
 /// <param name="Value">The value the report holds after the request, for an answer that was followed or unchanged; never the officer's own.</param>
 public sealed record FilledAnswerFollowedDto(string Answer, Guid? EntryId, string Outcome, string? Value);
@@ -81,6 +82,9 @@ public sealed class FollowFilledAnswersHandler(IApplicationDbContext db, ITenant
         {
             // The report's own rules (Draft, the lock, an answer that follows, a value it takes) are the domain's, each time.
             var follow = incident.FollowFilledAnswer(named.Answer, named.EntryId ?? incident.Id, named.Value, context);
+            // A victim's type decides which kind of name it may link, as its editor's save checks (1.13, D17). Nothing is saved yet.
+            if (follow is { Answer: "25", Outcome: FilledAnswerFollowOutcome.Followed })
+                await IncidentNibrsSupport.EnsureNameFitsTypeAsync(db, incident, incident.Victims.Single(v => v.Id == follow.EntryId), cancellationToken);
             answers.Add(new FilledAnswerFollowedDto(
                 follow.Answer, named.EntryId, follow.Outcome.ToString(),
                 follow.Outcome is FilledAnswerFollowOutcome.Followed or FilledAnswerFollowOutcome.Unchanged ? follow.Now : null));

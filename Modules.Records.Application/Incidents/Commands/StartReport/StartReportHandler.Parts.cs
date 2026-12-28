@@ -224,6 +224,7 @@ public sealed partial class StartReportHandler
         var vehicleQuestions = new SortedDictionary<int, ReportVehicleQuestion>();
         var newVehicles = new List<(int Index, VehicleMatchProfile Profile)>();
         var vehiclesApart = new List<Apart>();
+        var numbers = new Dictionary<int, IReadOnlyList<string?>>();
         VehicleSettings? vehicleSettings = null;
         for (var i = 0; i < vehicles.Count; i++)
         {
@@ -246,6 +247,7 @@ public sealed partial class StartReportHandler
                 }
                 vehicleSettings = probe.Settings;
                 newVehicles.Add((index, VehicleMatchFinder.ProfileOf(probe.Vehicle)));
+                numbers[index] = VehicleReasonRules.NumbersOf(probe.Vehicle, where.AgencyId).ToList();
                 PossibleDuplicateVehicleException? possible = null;
                 try
                 {
@@ -261,6 +263,19 @@ public sealed partial class StartReportHandler
                         vehicles[index].Ref, index, possible?.Matches ?? [], possible?.ReasonRequired ?? false, possible?.ReasonMissing ?? false,
                         possible?.VinIndexed ?? false, possible?.Blocked ?? false, warnings, []);
                 return true;
+            });
+        }
+        // A create refuses a reason that repeats a number of a vehicle it matched, since both reasons are kept in clear in rows the
+        // whole jurisdiction reads (1.9 D21). The index does not hold the request's other vehicles, so theirs are refused here.
+        foreach (var (index, _) in newVehicles)
+        {
+            var entry = vehicles[index].New!;
+            var others = numbers.Where(n => n.Key != index).SelectMany(n => n.Value).ToList();
+            await PartAsync(StartReportParts.Vehicle(index), NewVehiclePath(index), () =>
+            {
+                VehicleReasonRules.EnsureNumbersLeftOut(entry.VinOverrideReason, others);
+                VehicleReasonRules.EnsureNumbersLeftOut(entry.NotDuplicateReason, others);
+                return Task.FromResult(true);
             });
         }
         for (var b = 1; b < newVehicles.Count; b++)

@@ -56336,6 +56336,13 @@
               "array"
             ]
           },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "propertyLoss": {
             "type": [
               "null",
@@ -82232,7 +82239,7 @@
     },
     "/api/v1/incidents/{id}/filled-answers/follow": {
       "post": {
-        "description": "Needs incident.write at the report's scope. Only on a draft (422 incident.entry-type.not-draft past it; 409 record.lock.ownership while somebody else holds its lock). answers names each answer a later entry would change: answer is the NIBRS data element's number, one that follows the entries (7, 8, 9, 11, 13, 14, 24, 25, 33, 35 or 2A; any other is a 422 incident.filled-answer.not-fillable); entryId is the offense or victim it is on, left out for 2A; value is what it should now hold, as the report stores it, left out to empty it. Each is compared and set: it changes only while it is on the report's list of filled-in answers and still holds the listed value. The answer gives an outcome for each: Followed, Unchanged, NotListed (the officer's own answer, never changed) or Differs (listed, and changed since: left alone). A followed answer is one nobody has checked, so the report's record of the check is emptied. version is the report's version after the request.",
+        "description": "Needs incident.write at the report's scope. Only on a draft (422 incident.entry-type.not-draft past it; 409 record.lock.ownership while somebody else holds its lock). answers names each answer a later entry would change: answer is the NIBRS data element's number, one that follows the entries (7, 8, 9, 11, 13, 14, 24, 25, 33, 35 or 2A; any other is a 422 incident.filled-answer.not-fillable); entryId is the offense or victim it is on, left out for 2A; value is what it should now hold, as the report stores it, left out to empty it. Each is compared and set: it changes only while it is on the report's list of filled-in answers and still holds the listed value. The answer gives an outcome for each: Followed, Unchanged, NotListed (the officer's own answer, never changed), Differs (listed, and changed since: left alone) or Kept (listed, and the new value would erase the drug types not seized entered beside it: left alone). A followed answer is one nobody has checked, so the report's record of the check is emptied. version is the report's version after the request.",
         "parameters": [
           {
             "in": "path",
@@ -83025,7 +83032,7 @@
     },
     "/api/v1/incidents/{id}/nibrs/offenses/{offenseId}/property-loss": {
       "put": {
-        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). For an offense that uses property when no report item covers it; stolen, seized and the other losses come from the report's property. propertyLoss is 1, 8 or null (clears it, with the drug types). drugTypesNotSeized, for a 35A answered 1 only, is up to three DE 20 codes, each once, X only with two others; it replaces the stored ones. A value the FBI could never accept is a 400 or a 422 (an answer on an offense that uses no property, drug types on anything but a 35A answered None); whether the offense's DE 7 allows the answer is the view's findings. Refused while the report awaits review, and on an approved report it needs your open amendment. An offense that is not on the incident is a 404.",
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). For an offense that uses property when no report item covers it; stolen, seized and the other losses come from the report's property. propertyLoss is 1, 8 or null (clears it, with the drug types). drugTypesNotSeized, for a 35A answered 1 only, is up to three DE 20 codes, each once, X only with two others; it replaces the stored ones. expectedVersion is the offense's incidentVersion, as for the offense's own save. A value the FBI could never accept is a 400 or a 422 (an answer on an offense that uses no property, drug types on anything but a 35A answered None); whether the offense's DE 7 allows the answer is the view's findings. Refused while the report awaits review, and on an approved report it needs your open amendment. An offense that is not on the incident is a 404.",
         "parameters": [
           {
             "in": "path",

@@ -110,6 +110,12 @@ public enum FilledAnswerFollowOutcome
 
     /// <summary>The answer is listed and does not hold the listed value, which nothing in the application leaves. Nothing changed, and it stays listed.</summary>
     Differs,
+
+    /// <summary>
+    /// The answer is listed, and the new value would erase what the officer entered beside it: the drug types not seized, which
+    /// only an offense whose property answer (14) is None has. Nothing changed, and it stays listed.
+    /// </summary>
+    Kept,
 }
 
 /// <summary>One answer of a follow, and what became of it.</summary>
@@ -217,6 +223,9 @@ public sealed partial class Incident
             return new FilledAnswerFollow(rule.Answer, entryId, FilledAnswerFollowOutcome.Unchanged, stored, stored);
         if (next is not null && !FilledAnswerRules.Allows(rule, listed.Kind, next))
             throw new DomainException(FilledAnswerNotFillableCode, $"Answer {rule.Answer} is never filled in with that value.");
+        // The drug types not seized are the officer's own, and go with None only: another property answer would erase them unasked.
+        if (rule.Answer == "14" && FindOffense(entryId).DrugTypesNotSeized is not null)
+            return new FilledAnswerFollow(rule.Answer, entryId, FilledAnswerFollowOutcome.Kept);
 
         var label = SetFollowedAnswer(rule, entryId, next, context);
         var now = StoredAnswer(rule.Answer, entryId);
@@ -332,10 +341,12 @@ public sealed partial class Incident
     /// <summary>
     /// Records the check of the filled-in answers (E14): by the submit for review, or by the open of a draft where the agency
     /// does not review incident reports. Who and when, for a report that lists any, and again at each submit: a report that was
-    /// returned and is submitted again was checked by whoever submits it now. Nothing else writes the two columns.
+    /// returned and is submitted again was checked by whoever submits it now, and one that lists none any more (the officer
+    /// changed each answer) has no check to record. Nothing else writes the two columns.
     /// </summary>
     private void NoteStateAnswersChecked(Guid userId)
     {
+        ForgetStateAnswersChecked();
         if (_filledAnswers.Count == 0)
             return;
         StateAnswersCheckedOnUtc = Clock.UtcNow;
