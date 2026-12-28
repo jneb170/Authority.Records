@@ -20,6 +20,13 @@ public static class QueryFilterNames
     public const string Agency = "Agency";
 
     /// <summary>
+    /// Leaves out a suggestion of the interface engine whose kind or status a later release stored and this one does not know
+    /// (roadmap 1G.0, automatic acceptance, A26): such a row is left alone, so no list, worker or answer meets it. By the stored
+    /// text, since the name does not read as a kind or status here.
+    /// </summary>
+    public const string KnownNames = "KnownNames";
+
+    /// <summary>
     /// Hides an incident, arrest, citation, field contact or case whose restrictions the current user does not qualify for and did not
     /// take part in (roadmap 1.3, D18). Off only in system mode (<see cref="SystemAccess"/>). A protective check that
     /// must read past it uses <c>ReadToDecide</c>; nothing else switches it off.

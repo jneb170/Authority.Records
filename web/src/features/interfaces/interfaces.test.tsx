@@ -6,9 +6,22 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import type { Connection, ConnectionActivity, MappingVersion } from './api';
+import { unsavedChanges } from '../../components/useUnsavedGuard';
+import type { Acceptance, Connection, ConnectionActivity, MappingVersion } from './api';
 import type { ConnectionKeys } from './connectionKeys';
-import { aCadConnection, aConnection, cadFile, loopback, mapping, signed, traffic } from './testConnection';
+import {
+  aCadConnection,
+  aConnection,
+  anAcceptance,
+  cadFile,
+  correctionRule,
+  draftRule,
+  loopback,
+  mapping,
+  signed,
+  timeOption,
+  traffic,
+} from './testConnection';
 
 const navigate = vi.fn(() => Promise.resolve());
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -34,6 +47,8 @@ vi.mock('../../api/agency', () => ({
 }));
 
 let connection: Connection;
+let acceptance: Acceptance;
+let acceptanceProblem: Error | undefined;
 let activity: ConnectionActivity[] = [];
 let mappings: MappingVersion[] = [];
 let mappingsFail = false;
@@ -42,7 +57,10 @@ const changeStatus = vi.fn();
 const createConnection = vi.fn();
 const recordAgreement = vi.fn();
 const renameConnection = vi.fn();
-const setAutomaticAcceptance = vi.fn();
+const setAcceptance = vi.fn();
+const confirmAcceptance = vi.fn();
+const takeBackAcceptanceProposal = vi.fn();
+const putAwayAcceptanceNote = vi.fn();
 vi.mock('./api', async (original) => {
   const real = await original<typeof import('./api')>();
   const answers = (queryKey: readonly unknown[], answer: () => unknown) => ({
@@ -77,7 +95,14 @@ vi.mock('./api', async (original) => {
     createConnection: (...args: unknown[]) => createConnection(...args) as unknown,
     recordAgreement: (...args: unknown[]) => recordAgreement(...args) as unknown,
     renameConnection: (...args: unknown[]) => renameConnection(...args) as unknown,
-    setAutomaticAcceptance: (...args: unknown[]) => setAutomaticAcceptance(...args) as unknown,
+    acceptanceQuery: (id: string) => ({
+      queryKey: real.interfaceKeys.acceptance(id),
+      queryFn: () => (acceptanceProblem ? Promise.reject(acceptanceProblem) : Promise.resolve(acceptance)),
+    }),
+    setAcceptance: (...args: unknown[]) => setAcceptance(...args) as unknown,
+    confirmAcceptance: (...args: unknown[]) => confirmAcceptance(...args) as unknown,
+    takeBackAcceptanceProposal: (...args: unknown[]) => takeBackAcceptanceProposal(...args) as unknown,
+    putAwayAcceptanceNote: (...args: unknown[]) => putAwayAcceptanceNote(...args) as unknown,
   };
 });
 
@@ -109,6 +134,8 @@ const step = (name: RegExp) => screen.getByRole('heading', { level: 3, name }).c
 beforeEach(() => {
   permissions = everything;
   connection = aConnection();
+  acceptance = anAcceptance();
+  acceptanceProblem = undefined;
   activity = [traffic()];
   mappings = [];
   mappingsFail = false;
@@ -210,76 +237,332 @@ describe('a connection', () => {
     expect(screen.queryByText('Nothing here reaches live records.')).toBeNull();
   });
 
-  const accepts = 'Accept incoming data automatically';
+  const drafts = 'Draft reports from calls';
+  const corrections = 'Dispatch’s corrections to reports';
+  const incoming = () => screen.findByRole('region', { name: 'Incoming data' });
 
-  it('asks before what it brings is accepted by itself, and not before a person checks it again', async () => {
-    const { container } = await open(aCadConnection({ status: 'Live', version: 3 }));
-    const section = screen.getByRole('region', { name: 'Incoming data' });
-    expect(within(section).getByRole('checkbox', { name: accepts })).not.toBeChecked();
-    expect(section).toHaveTextContent('Now a person accepts or rejects each correction in Incoming review');
+  it('lists each kind of incoming data, and asks before clean ones are accepted with no one checking', async () => {
+    acceptance = anAcceptance({ kinds: [draftRule(), correctionRule()] });
+    const { container } = await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(section).toHaveTextContent('Nothing is accepted automatically');
+    expect(within(section).getAllByText('Off: a person decides each one')).toHaveLength(2);
+    expect(within(section).queryByRole('button', { name: /^Turn off/ })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
 
-    await userEvent.click(screen.getByRole('checkbox', { name: accepts }));
-    let question = await screen.findByRole('alertdialog', { name: 'Accept what County dispatch brings automatically?' });
+    await userEvent.click(within(section).getByRole('button', { name: `Turn on ${drafts}` }));
+    let question = await screen.findByRole('alertdialog', {
+      name: 'Accept draft reports from calls from County dispatch automatically?',
+    });
     expect(question).toHaveTextContent('No report is approved by this.');
     await userEvent.click(within(question).getByRole('button', { name: 'Keep a person checking' }));
-    expect(setAutomaticAcceptance).not.toHaveBeenCalled();
-    expect(screen.getByRole('checkbox', { name: accepts })).not.toBeChecked();
+    expect(setAcceptance).not.toHaveBeenCalled();
 
-    const on = aCadConnection({ status: 'Live', version: 4, acceptsAutomatically: true });
-    setAutomaticAcceptance.mockResolvedValue(on);
-    await userEvent.click(screen.getByRole('checkbox', { name: accepts }));
+    const on = anAcceptance({
+      kinds: [
+        draftRule({ position: 'On', revision: 1, changedBy: 'Ada Admin', changedAtUtc: '2026-12-20T15:00:00Z' }),
+        correctionRule(),
+      ],
+    });
+    setAcceptance.mockResolvedValue({ acceptance: on, outcome: 'Set' });
+    await userEvent.click(within(section).getByRole('button', { name: `Turn on ${drafts}` }));
     question = await screen.findByRole('alertdialog');
-    connection = on;
+    acceptance = on;
     await userEvent.click(within(question).getByRole('button', { name: 'Accept automatically' }));
-    expect(setAutomaticAcceptance).toHaveBeenCalledExactlyOnceWith(on.id, true, 3);
-    expect(await screen.findByText('What it brings is now accepted automatically.')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: accepts })).toBeChecked();
-    expect(section).toHaveTextContent('still waits for a person: a corrected address');
+    expect(setAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'report-draft', 'On', 0, undefined);
+    expect(await screen.findByText(`${drafts} is on.`)).toBeInTheDocument();
+    expect(await within(section).findByText('On: clean ones are accepted automatically')).toBeInTheDocument();
+    expect(section).toHaveTextContent(/Set by Ada Admin on .*09:00/);
+    expect(section).toHaveTextContent('still waits for a person, with the reason');
+    expect(section).not.toHaveTextContent('Nothing is accepted automatically');
 
-    connection = aCadConnection({ status: 'Live', version: 5 });
-    setAutomaticAcceptance.mockResolvedValue(connection);
-    await userEvent.click(screen.getByRole('checkbox', { name: accepts }));
-    expect(setAutomaticAcceptance).toHaveBeenLastCalledWith(on.id, false, 4);
-    expect(await screen.findByText('What it brings is no longer accepted automatically.')).toBeInTheDocument();
+    // Back to a person takes no question.
+    acceptance = anAcceptance({ kinds: [draftRule({ revision: 2 }), correctionRule()] });
+    setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
+    await userEvent.click(within(section).getByRole('button', { name: `Turn off ${drafts}` }));
+    expect(setAcceptance).toHaveBeenLastCalledWith(connection.id, 'report-draft', 'Off', 1, undefined);
+    expect(await screen.findByText(`${drafts} is off.`)).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('shows whether it accepts by itself to one who may not change it, and nothing where nothing comes in', async () => {
+  it('saves how far a corrected time may move the report’s, within the kind’s bounds', async () => {
+    acceptance = anAcceptance({ kinds: [correctionRule({ position: 'On', revision: 3 })] });
+    await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    const box = within(section).getByRole('textbox', { name: 'Largest change of a time (hours)' });
+    expect(box).toHaveValue('24');
+    const save = within(section).getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+
+    await userEvent.clear(box);
+    await userEvent.type(box, '100');
+    expect(within(section).getByText('Enter a whole number from 1 to 72.')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    await userEvent.clear(box);
+    await userEvent.type(box, '48');
+    expect(unsavedChanges.any()).toBe(true);
+    acceptance = anAcceptance({ kinds: [correctionRule({ position: 'On', revision: 4, options: [timeOption(48)] })] });
+    setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
+    await userEvent.type(box, '{Enter}');
+    expect(setAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'report-correction', 'On', 3, {
+      'largest-time-change-hours': 48,
+    });
+    expect(await screen.findByText(`${corrections}: saved.`)).toBeInTheDocument();
+    expect(await within(section).findByRole('textbox', { name: 'Largest change of a time (hours)' })).toHaveValue('48');
+    expect(unsavedChanges.any()).toBe(false);
+  });
+
+  it('turns a kind on with the limit typed beside it, which the question names, and drops nothing typed', async () => {
+    acceptance = anAcceptance({ kinds: [correctionRule({ position: 'On', revision: 3 })] });
+    await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    const box = () => within(section).getByRole('textbox', { name: 'Largest change of a time (hours)' });
+    await userEvent.clear(box());
+    await userEvent.type(box(), '6');
+
+    // Turning it off sends nothing of the box, and leaves it as it was typed.
+    acceptance = anAcceptance({ kinds: [correctionRule({ position: 'Off', revision: 4 })] });
+    setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
+    await userEvent.click(within(section).getByRole('button', { name: `Turn off ${corrections}` }));
+    expect(setAcceptance).toHaveBeenLastCalledWith(connection.id, 'report-correction', 'Off', 3, undefined);
+    const off = await screen.findByText(`${corrections} is off.`);
+    // What became of the change takes the focus in a moment, and what is typed before that would go astray.
+    await waitFor(() => expect(off.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(box()).toHaveValue('6');
+    expect(unsavedChanges.any()).toBe(true);
+
+    // One the kind does not take holds the button until it is put right.
+    await userEvent.type(box(), '00');
+    expect(within(section).getByRole('button', { name: `Turn on ${corrections}` })).toBeDisabled();
+    await userEvent.clear(box());
+    await userEvent.type(box(), '6');
+    await userEvent.click(within(section).getByRole('button', { name: `Turn on ${corrections}` }));
+    const question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent('Largest change of a time: 6 hours. A larger change waits for a person.');
+    expect(question).not.toHaveTextContent('It replaces');
+    acceptance = anAcceptance({ kinds: [correctionRule({ position: 'On', revision: 5, options: [timeOption(6)] })] });
+    setAcceptance.mockResolvedValue({ acceptance, outcome: 'Set' });
+    await userEvent.click(within(question).getByRole('button', { name: 'Accept automatically' }));
+    expect(setAcceptance).toHaveBeenLastCalledWith(connection.id, 'report-correction', 'On', 4, {
+      'largest-time-change-hours': 6,
+    });
+    expect(await screen.findByText(`${corrections} is on.`)).toBeInTheDocument();
+    expect(box()).toHaveValue('6');
+    expect(unsavedChanges.any()).toBe(false);
+  });
+
+  it('says that turning a kind on replaces a limit that waits for its second person', async () => {
+    acceptance = anAcceptance({
+      secondPersonRequired: true,
+      kinds: [
+        correctionRule({
+          revision: 2,
+          proposal: {
+            position: 'Off',
+            options: [timeOption(48)],
+            proposedBy: 'Ada Admin',
+            proposedByMe: false,
+            proposedAtUtc: '2026-12-20T15:00:00Z',
+            lapsesUtc: '2026-12-27T15:00:00Z',
+            matchingChanged: false,
+          },
+        }),
+      ],
+    });
+    await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(section).toHaveTextContent('Waiting for a second person: set the largest change of a time 48 hours');
+    expect(section).toHaveTextContent('Any other change of this kind made before then replaces it.');
+    await userEvent.click(within(section).getByRole('button', { name: `Turn on ${corrections}` }));
+    const question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent('Largest change of a time: 24 hours.');
+    expect(question).toHaveTextContent(
+      'It replaces what waits for a second person now: set the largest change of a time 48 hours.',
+    );
+  });
+
+  const waiting = (change: Partial<NonNullable<ReturnType<typeof draftRule>['proposal']>> = {}) =>
+    anAcceptance({
+      secondPersonRequired: true,
+      kinds: [
+        draftRule({
+          revision: 2,
+          proposal: {
+            position: 'On',
+            options: [],
+            proposedBy: 'Ada Admin',
+            proposedByMe: false,
+            proposedAtUtc: '2026-12-20T15:00:00Z',
+            lapsesUtc: '2026-12-27T15:00:00Z',
+            matchingChanged: false,
+            ...change,
+          },
+        }),
+      ],
+    });
+
+  it('proposes what accepts more where a second person is required, and never has its proposer confirm it', async () => {
+    acceptance = anAcceptance({ secondPersonRequired: true, kinds: [draftRule()] });
+    const view = await open(aCadConnection({ status: 'Live' }));
+    let section = await incoming();
+    expect(section).toHaveTextContent('Your agency requires a second person');
+    await userEvent.click(within(section).getByRole('button', { name: `Turn on ${drafts}` }));
+    const question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent('it takes effect when someone else confirms it, within 7 days');
+    acceptance = waiting({ proposedByMe: true });
+    setAcceptance.mockResolvedValue({ acceptance, outcome: 'Proposed' });
+    await userEvent.click(within(question).getByRole('button', { name: 'Propose it' }));
+    expect(
+      await screen.findByText(`${drafts}: proposed. It takes effect when a second person confirms it.`),
+    ).toBeInTheDocument();
+    expect(await within(section).findByText('Waiting for a second person: turn it on')).toBeInTheDocument();
+    expect(section).toHaveTextContent(/Proposed by Ada Admin on .*09:00/);
+    expect(section).toHaveTextContent('You proposed it, so someone else confirms it.');
+    expect(within(section).getByText('Off: a person decides each one')).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: `Confirm ${drafts}` })).toBeNull();
+    // It is asked for already: there is only the proposal to take back or confirm.
+    expect(within(section).queryByRole('button', { name: `Turn on ${drafts}` })).toBeNull();
+
+    takeBackAcceptanceProposal.mockResolvedValue(
+      anAcceptance({ secondPersonRequired: true, kinds: [draftRule({ revision: 3 })] }),
+    );
+    await userEvent.click(within(section).getByRole('button', { name: `Take back ${drafts}` }));
+    expect(takeBackAcceptanceProposal).toHaveBeenCalledExactlyOnceWith(connection.id, 'report-draft', 2);
+    expect(await screen.findByText(`${drafts}: what was proposed is taken back.`)).toBeInTheDocument();
+    expect(within(section).queryByText(/Waiting for a second person/)).toBeNull();
+    expect(within(section).getByRole('button', { name: `Turn on ${drafts}` })).toBeEnabled();
+    view.unmount();
+
+    // Someone else reads it and confirms.
+    acceptance = waiting();
+    const other = await open(aCadConnection({ status: 'Live' }));
+    section = await incoming();
+    confirmAcceptance.mockResolvedValue(
+      anAcceptance({ secondPersonRequired: true, kinds: [draftRule({ position: 'On', revision: 3 })] }),
+    );
+    await userEvent.click(within(section).getByRole('button', { name: `Confirm ${drafts}` }));
+    expect(confirmAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'report-draft', 2);
+    expect(await screen.findByText(`${drafts}: confirmed. It is in effect now.`)).toBeInTheDocument();
+    expect(await within(section).findByText('On: clean ones are accepted automatically')).toBeInTheDocument();
+    other.unmount();
+
+    // A proposal made before the matching changed can only be taken back.
+    acceptance = waiting({ matchingChanged: true });
+    await open(aCadConnection({ status: 'Live' }));
+    section = await incoming();
+    expect(section).toHaveTextContent('it can no longer be confirmed');
+    expect(within(section).queryByRole('button', { name: `Confirm ${drafts}` })).toBeNull();
+    expect(within(section).getByRole('button', { name: `Take back ${drafts}` })).toBeEnabled();
+  });
+
+  it('says that acceptance is stopped, and what the upgrade made stricter until someone puts the note away', async () => {
+    acceptance = anAcceptance({
+      stopped: true,
+      stoppedUtc: '2026-12-20T15:00:00Z',
+      kinds: [
+        draftRule({ position: 'On', revision: 1, carriedOverFrom: 'Checkbox' }),
+        correctionRule({ position: 'On', revision: 1 }),
+      ],
+    });
+    const { container } = await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(within(section).getByText('Automatic acceptance is stopped')).toBeInTheDocument();
+    expect(section).toHaveTextContent(/Since .*09:00.* nothing this connection brings is accepted automatically/);
+    expect(within(section).getByText('Carried over by the upgrade')).toBeInTheDocument();
+    expect(section).toHaveTextContent('A correction of a restricted report');
+    expect(section).toHaveTextContent('a second draft for one officer at one address within 30 minutes');
+    expect(section).toHaveTextContent('moves a time by more than the hours set below');
+    expect(section).toHaveTextContent('tried again for as long as your agency has set');
+    expect((await axe(container)).violations).toEqual([]);
+
+    acceptance = anAcceptance({
+      stopped: true,
+      stoppedUtc: '2026-12-20T15:00:00Z',
+      kinds: [draftRule({ position: 'On', revision: 2 }), correctionRule({ position: 'On', revision: 1 })],
+    });
+    putAwayAcceptanceNote.mockResolvedValue(acceptance);
+    await userEvent.click(within(section).getByRole('button', { name: 'Put this note away' }));
+    expect(putAwayAcceptanceNote).toHaveBeenCalledExactlyOnceWith(connection.id);
+    expect(await screen.findByText('The note is put away.')).toBeInTheDocument();
+    expect(within(section).queryByText('Carried over by the upgrade')).toBeNull();
+  });
+
+  it('shows what is set to one who may not change it, and nothing where nothing comes in', async () => {
     permissions = ['interface.read', 'interface.configure'];
-    const view = await open(aCadConnection({ status: 'Live', acceptsAutomatically: true }));
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Incoming data' })).toHaveTextContent('Accepted automatically');
+    acceptance = anAcceptance({
+      kinds: [
+        draftRule({ position: 'On', revision: 1, carriedOverFrom: 'AgencySetting' }),
+        correctionRule({ options: [timeOption(36)] }),
+      ],
+    });
+    const view = await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(within(section).queryByRole('button')).toBeNull();
+    expect(within(section).queryByRole('textbox')).toBeNull();
+    expect(within(section).getByText('On: clean ones are accepted automatically')).toBeInTheDocument();
+    expect(section).toHaveTextContent('Largest change of a time: 36 hours');
+    // Carried over from the agency's setting, which started drafts and never wrote a correction.
+    expect(within(section).getByText('Carried over by the upgrade')).toBeInTheDocument();
+    expect(section).toHaveTextContent('by a setting for the whole agency');
+    expect(section).not.toHaveTextContent('A correction of a restricted report');
     view.unmount();
 
     permissions = everything;
     const retired = await open(aCadConnection({ status: 'Retired' }));
     expect(screen.queryByRole('region', { name: 'Incoming data' })).toBeNull();
     retired.unmount();
+    acceptance = anAcceptance();
     await open(aConnection({ status: 'Live' }));
+    await screen.findByRole('grid', { name: 'Changes to this connection, newest first' });
     expect(screen.queryByRole('region', { name: 'Incoming data' })).toBeNull();
   });
 
-  it('has a live connection paused first where a second person puts changes live, but turns it off at once', async () => {
-    const view = await open(aCadConnection({ status: 'Live', secondPersonRequired: true }));
-    expect(screen.getByRole('checkbox', { name: accepts })).toBeDisabled();
-    expect(screen.getByText(/Pause the connection to turn this on/)).toBeInTheDocument();
+  it('says what turning it on means where a kind is accepted with no one checking', async () => {
+    acceptance = anAcceptance({ kinds: [draftRule({ position: 'On', revision: 1 }), correctionRule()] });
+    const view = await open(aCadConnection({ status: 'Paused', beforeLive: [] }));
+    await incoming();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    let question = await screen.findByRole('alertdialog', { name: 'Turn on County dispatch?' });
+    expect(question).toHaveTextContent('with no one checking first: draft reports from calls. Anything else waits');
+    expect(question).not.toHaveTextContent('until a person accepts it');
     view.unmount();
-    await open(aCadConnection({ status: 'Live', secondPersonRequired: true, acceptsAutomatically: true }));
-    expect(screen.getByRole('checkbox', { name: accepts })).toBeEnabled();
+
+    // Stopped, the rules accept nothing, and the question says so.
+    acceptance = { ...acceptance, stopped: true };
+    await open(aCadConnection({ status: 'Paused', beforeLive: [] }));
+    await incoming();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    question = await screen.findByRole('alertdialog', { name: 'Turn on County dispatch?' });
+    expect(question).toHaveTextContent('Nothing it brings changes a report until a person accepts it.');
   });
 
-  it('can still be turned off where this server no longer knows what the connection brings', async () => {
-    await open(aCadConnection({ status: 'Live', canAcceptAutomatically: false, acceptsAutomatically: true }));
-    expect(screen.getByRole('checkbox', { name: accepts })).toBeEnabled();
-  });
-
-  it('says what turning it on means where what it brings is accepted by itself', async () => {
-    await open(aCadConnection({ status: 'Paused', beforeLive: [], acceptsAutomatically: true }));
+  it('never says that a person accepts everything while what is accepted automatically is not read', async () => {
+    acceptanceProblem = new ApiProblem(500, { status: 500, code: 'unexpected', title: 'Something went wrong.' });
+    await open(aCadConnection({ status: 'Paused', beforeLive: [] }));
+    await screen.findByText(/Could not load what this connection accepts automatically/);
     await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
     const question = await screen.findByRole('alertdialog', { name: 'Turn on County dispatch?' });
-    expect(question).toHaveTextContent('drafts are started and reports corrected with no one checking first');
-    expect(question).not.toHaveTextContent('until a person accepts it');
+    expect(question).toHaveTextContent('What it accepts automatically has not loaded. Check Incoming data');
+    expect(question).not.toHaveTextContent('Nothing it brings changes a report');
+  });
+
+  it('shows a refused change of a kind in the server’s words and reads the kinds again', async () => {
+    acceptance = anAcceptance({ kinds: [draftRule({ position: 'On', revision: 1 })] });
+    await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    setAcceptance.mockRejectedValue(
+      new ApiProblem(409, {
+        status: 409,
+        code: 'concurrency',
+        title: 'Conflict',
+        detail: 'Someone else changed this kind. Read it again.',
+      }),
+    );
+    acceptance = anAcceptance({ kinds: [draftRule({ revision: 2 })] });
+    await userEvent.click(within(section).getByRole('button', { name: `Turn off ${drafts}` }));
+    expect(await screen.findByText(/Someone else changed this kind\. Read it again\./)).toBeInTheDocument();
+    expect(await within(section).findByText('Off: a person decides each one')).toBeInTheDocument();
   });
 
   it('shows a refusal in the server’s words and reads the connection again', async () => {

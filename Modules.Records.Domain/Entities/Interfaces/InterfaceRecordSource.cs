@@ -9,6 +9,12 @@ namespace Modules.Records.Domain.Entities.Interfaces;
 /// <summary>The fields of a report a suggestion can fill or change (roadmap 1G.0, D13): what a report takes from its call.</summary>
 public enum InterfaceReportField
 {
+    /// <summary>
+    /// A field a later release wrote, which this one does not know (automatic acceptance, A26). A source row that names one can be read and
+    /// listed; its undo is refused here, and the stand-in is never written.
+    /// </summary>
+    Unknown = 0,
+
     /// <summary>The report's call number (<c>CFSNum</c>).</summary>
     CallNumber = 1,
 
@@ -100,11 +106,26 @@ public sealed class InterfaceRecordSource : AggregateRoot, IMultiTenant, IAgency
         return source;
     }
 
+    /// <summary>The refusal of an undo of what a later release wrote.</summary>
+    public const string NewerReleaseCode = "interface.suggestion.newer-release";
+
+    /// <summary>True when a later release wrote a field this one does not know: it cannot be put back here.</summary>
+    public bool HasUnknownField => Changes.Any(c => c.Field == InterfaceReportField.Unknown);
+
+    /// <summary>Refused when a later release wrote something this one cannot put back (A26).</summary>
+    public void EnsureCanBeUndoneHere()
+    {
+        if (HasUnknownField)
+            throw new DomainException(NewerReleaseCode,
+                "This change was made by a newer version of the software, and this one cannot put it back. Change the report by hand, or undo it after the upgrade.");
+    }
+
     /// <summary>What it wrote was put back, or the draft it made was deleted (D16).</summary>
     public void MarkUndone(Guid userId, DateTime nowUtc)
     {
         if (UndoneUtc is not null)
             throw new DomainException("interface.suggestion.not-accepted", "Only an accepted suggestion can be undone.");
+        EnsureCanBeUndoneHere();
         UndoneByUserId = userId;
         UndoneUtc = nowUtc;
         AddDomainEvent(new InterfaceSuggestionUndoneDomainEvent(
@@ -117,6 +138,32 @@ public sealed class InterfaceRecordSource : AggregateRoot, IMultiTenant, IAgency
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+        Converters = { new ReportFieldConverter() },
     };
+
+    /// <summary>
+    /// A field by its name, as the releases before wrote it. A name this release does not know, a later release's, reads as
+    /// <see cref="InterfaceReportField.Unknown"/> without failing (A26); the stand-in itself is never written, so no row is saved back
+    /// saying less than it did.
+    /// </summary>
+    private sealed class ReportFieldConverter : System.Text.Json.Serialization.JsonConverter<InterfaceReportField>
+    {
+        public override InterfaceReportField Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Number)
+                return reader.TryGetInt32(out var number) && Enum.IsDefined((InterfaceReportField)number) ? (InterfaceReportField)number : InterfaceReportField.Unknown;
+            var name = reader.GetString();
+            return Enum.TryParse<InterfaceReportField>(name, ignoreCase: true, out var field) && Enum.IsDefined(field)
+                   && string.Equals(field.ToString(), name, StringComparison.OrdinalIgnoreCase)
+                ? field
+                : InterfaceReportField.Unknown;
+        }
+
+        public override void Write(Utf8JsonWriter writer, InterfaceReportField value, JsonSerializerOptions options)
+        {
+            if (value == InterfaceReportField.Unknown || !Enum.IsDefined(value))
+                throw new InvalidOperationException("A stand-in for a field this release does not know is never written.");
+            writer.WriteStringValue(value.ToString());
+        }
+    }
 }

@@ -29,6 +29,7 @@ export const interfaceKeys = {
   detail: (id: string) => ['interfaces', 'connection', id] as const,
   history: (id: string) => ['interfaces', 'connection', id, 'history'] as const,
   mappings: (id: string) => ['interfaces', 'connection', id, 'mappings'] as const,
+  acceptance: (id: string) => ['interfaces', 'connection', id, 'acceptance'] as const,
 };
 
 export const connectorsQuery = queryOptions({
@@ -79,14 +80,68 @@ export const renameConnection = (id: string, name: string, expectedVersion: numb
     api.PUT('/api/v1/interfaces/connections/{id}/name', { params: { path: { id } }, body: { name, expectedVersion } }),
   );
 
-/** "Accept incoming data automatically" (D17). Takes interface.activate, as turning the connection on does. */
-export const setAutomaticAcceptance = (id: string, on: boolean, expectedVersion: number) =>
+// What the connection accepts without a person, one rule per kind of incoming data (roadmap 1G.0 PR 22). Reading takes
+// interface.read; setting, confirming and taking back take interface.activate. Each change sends the revision of the rule it
+// was made on (`expectedRevision`), which is the rule's own and not the connection's version.
+export type Acceptance = components['schemas']['InterfaceAcceptanceDto'];
+export type AcceptanceRule = components['schemas']['InterfaceAcceptanceRuleDto'];
+export type AcceptancePosition = AcceptanceRule['position'];
+
+export const acceptanceQuery = (id: string) =>
+  queryOptions({
+    queryKey: interfaceKeys.acceptance(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/interfaces/connections/{id}/acceptance', { params: { path: { id } }, signal })),
+  });
+
+/** Sets a kind's rule. With a second person required, one that accepts more is answered `Proposed` and waits. */
+export const setAcceptance = (
+  id: string,
+  kind: string,
+  position: AcceptancePosition,
+  expectedRevision: number,
+  options?: Record<string, number>,
+) =>
   unwrap(() =>
-    api.PUT('/api/v1/interfaces/connections/{id}/automatic-acceptance', {
-      params: { path: { id } },
-      body: { on, expectedVersion },
+    api.PUT('/api/v1/interfaces/connections/{id}/acceptance/{kind}', {
+      params: { path: { id, kind } },
+      body: { position, expectedRevision, options: options ?? null },
     }),
   );
+
+/** The second person's confirmation of what was proposed for a kind. */
+export const confirmAcceptance = (id: string, kind: string, expectedRevision: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/interfaces/connections/{id}/acceptance/{kind}/confirm', {
+      params: { path: { id, kind } },
+      body: { expectedRevision },
+    }),
+  );
+
+export const takeBackAcceptanceProposal = (id: string, kind: string, expectedRevision: number) =>
+  unwrap(() =>
+    api.DELETE('/api/v1/interfaces/connections/{id}/acceptance/{kind}/proposal', {
+      params: { path: { id, kind }, query: { expectedRevision } },
+    }),
+  );
+
+/** Puts away the note on what an upgrade changed for the rules it carried over. */
+export const putAwayAcceptanceNote = (id: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/interfaces/connections/{id}/acceptance/carried-over-note/put-away', {
+      params: { path: { id } },
+    }),
+  );
+
+/** After a change of a rule: the rules as answered, and the connection's history and version read again. */
+export async function acceptanceChanged(queryClient: QueryClient, acceptance: Acceptance): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: interfaceKeys.acceptance(acceptance.connectionId), exact: true });
+  queryClient.setQueryData(interfaceKeys.acceptance(acceptance.connectionId), acceptance);
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: interfaceKeys.detail(acceptance.connectionId), exact: true }),
+    queryClient.invalidateQueries({ queryKey: interfaceKeys.history(acceptance.connectionId) }),
+  ]);
+}
 
 export const recordAgreement = (id: string, body: AgreementRequest) =>
   unwrap(() => api.PUT('/api/v1/interfaces/connections/{id}/agreement', { params: { path: { id } }, body }));

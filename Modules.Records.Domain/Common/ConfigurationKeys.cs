@@ -1511,12 +1511,18 @@ public static class ConfigurationKeys
     public const int MaxInterfaceQueueFlagMinutes = 1440;
 
     /// <summary>
-    /// Whether the engine starts a draft report from a call dispatch marks "report needed" (D17): <c>On</c> or <c>Off</c> (default).
-    /// On: the draft is the call's first officer's to finish, and a call it cannot draft waits in the review queue as before. Off: every
-    /// such call waits there for a person.
+    /// RETIRED with roadmap 1G.0 PR 22 (automatic acceptance, A25): it is no setting any more, and nothing reads it. Whether a connection's
+    /// calls start draft reports is that connection's rule for the kind "draft reports from calls", on its page. The key stays for the
+    /// migration that moved each agency's choice onto its connections and set the stored rows to <c>Off</c> (the release before reads
+    /// them), for the configuration import, which leaves it out of a file that still names it, and for PR 26b, which deletes the rows.
     /// </summary>
     public const string InterfaceCallDrafts = "InterfaceCallDrafts";
-    public const string DefaultInterfaceCallDrafts = "Off";
+
+    /// <summary>The settings that were retired, by key: a configuration file that names one imports without it (<c>ConfigurationImportPlan</c>).</summary>
+    public static readonly IReadOnlyDictionary<string, string> RetiredSettings = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [InterfaceCallDrafts] = "This setting is retired. Whether a connection's calls start draft reports is set on that connection's page, under Incoming data.",
+    };
 
     /// <summary>
     /// How old a call may be, in days since dispatch received it, for its draft to be made (D17): 1 to 30, default 7. An older one waits
@@ -1526,6 +1532,16 @@ public static class ConfigurationKeys
     public const int DefaultInterfaceCallDraftDays = 7;
     public const int MinInterfaceCallDraftDays = 1;
     public const int MaxInterfaceCallDraftDays = 30;
+
+    /// <summary>
+    /// How many minutes the engine goes on looking, once a minute, for a report that somebody is editing before it leaves dispatch's
+    /// correction of it to a person (roadmap 1G.0 PR 22, automatic acceptance): 0 to 120, default 15. 0: it is left at the first look.
+    /// A longer wait makes the engine patient, not bolder: it never takes or breaks a lock.
+    /// </summary>
+    public const string InterfaceAcceptLockWaitMinutes = "InterfaceAcceptLockWaitMinutes";
+    public const int DefaultInterfaceAcceptLockWaitMinutes = 15;
+    public const int MinInterfaceAcceptLockWaitMinutes = 0;
+    public const int MaxInterfaceAcceptLockWaitMinutes = 120;
 
     /// <summary>
     /// Whether a second person must put a change live (D35): <c>On</c> or <c>Off</c> (default). On: the person who last

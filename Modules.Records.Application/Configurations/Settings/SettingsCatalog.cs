@@ -2403,37 +2403,24 @@ public static class SettingsCatalog
         InterfaceWholeNumber(ConfigurationKeys.InterfaceQueueFlagMinutes, "Minutes before the review queue's oldest item is flagged",
             "How many minutes an item may wait in the inbound review queue before the queue flags it.",
             ConfigurationKeys.MinInterfaceQueueFlagMinutes, ConfigurationKeys.MaxInterfaceQueueFlagMinutes, ConfigurationKeys.DefaultInterfaceQueueFlagMinutes),
-        new()
-        {
-            Key = ConfigurationKeys.InterfaceCallDrafts,
-            Area = SettingAreas.Interfaces,
-            Title = "Start a draft report when dispatch says one is needed",
-            Description = "On: a call dispatch marks \"report needed\" starts a draft report for the first officer on the call, who finishes it " +
-                          "and submits it for approval as any report. A call with no matched officer, or that may have a report already, " +
-                          "waits in the review queue for a person. Off: every such call waits there, unless its connection is set to accept incoming data " +
-                          "automatically. Calls already waiting when this is " +
-                          "turned on stay in the queue until dispatch sends something new about them. Before turning it on, check how the connection's matching answers dispatch's " +
-                          "report-needed and officer codes: one wrong answer starts drafts nobody needs.",
-            Kind = SettingKind.Choice,
-            AllowedValues = Choices(
-                (AttachmentSettingValues.On, "On: a draft is started for the officer"),
-                (AttachmentSettingValues.Off, "Off: the call waits in the review queue")),
-            DefaultFor = _ => ConfigurationKeys.DefaultInterfaceCallDrafts,
-            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
-            Check = ChoiceCheck(ConfigurationKeys.InterfaceCallDrafts, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
-            Permission = Abstractions.Permissions.InterfaceConfigure,
-        },
         InterfaceWholeNumber(ConfigurationKeys.InterfaceCallDraftDays, "Days after a call that a draft report is still started",
-            "When draft reports are started from calls: how many days after dispatch received a call one is still started. An older call waits " +
-            "in the review queue, so sending or uploading old calls starts no reports.",
+            "On a connection set to start draft reports from its calls (its page, Incoming data): how many days after dispatch received a call " +
+            "one is still started. An older call waits in the review queue, so sending or uploading old calls starts no reports.",
             ConfigurationKeys.MinInterfaceCallDraftDays, ConfigurationKeys.MaxInterfaceCallDraftDays, ConfigurationKeys.DefaultInterfaceCallDraftDays),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceAcceptLockWaitMinutes, "Minutes to wait for a report that is being edited",
+            "On a connection set to put dispatch's corrections into reports: when somebody is editing the report, the correction is tried again " +
+            "each minute for this long, then left in the review queue for a person. 0: it is left there at the first look. A longer wait changes " +
+            "nothing a shorter one would not: nobody's lock is ever taken or broken.",
+            ConfigurationKeys.MinInterfaceAcceptLockWaitMinutes, ConfigurationKeys.MaxInterfaceAcceptLockWaitMinutes,
+            ConfigurationKeys.DefaultInterfaceAcceptLockWaitMinutes),
         new()
         {
             Key = ConfigurationKeys.InterfaceSecondPersonActivates,
             Area = SettingAreas.Interfaces,
             Title = "A second person must put a change live",
             Description = "On: the person who last changed a connection cannot put it live; someone else who may turn connections on " +
-                          "must. Off: one person may do both.",
+                          "must. A change that has a connection accept more incoming data automatically also waits until someone else " +
+                          "confirms it. Off: one person may do both.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((AttachmentSettingValues.On, "On: a second person puts it live"), (AttachmentSettingValues.Off, "Off: one person may do both")),
             DefaultFor = _ => ConfigurationKeys.DefaultInterfaceSecondPersonActivates,

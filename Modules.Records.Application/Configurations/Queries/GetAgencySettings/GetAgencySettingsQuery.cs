@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 
@@ -118,7 +119,8 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
             .ToList();
 
         var unrecognised = settings.StoredRows
-            .Where(s => SettingsCatalog.Find(s.Key) is null)
+            // A retired setting's row is not offered for deletion: the release before this one still reads it (roadmap 1G.0 PR 22, A25).
+            .Where(s => SettingsCatalog.Find(s.Key) is null && !ConfigurationKeys.RetiredSettings.ContainsKey(s.Key))
             .OrderBy(s => s.Key, StringComparer.Ordinal)
             .Select(s => new UnrecognisedSettingDto(s.Key, s.Value))
             .ToList();

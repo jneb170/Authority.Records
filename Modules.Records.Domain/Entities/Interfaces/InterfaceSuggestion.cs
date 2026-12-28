@@ -5,9 +5,15 @@ using Modules.Records.Domain.Common.Primitives;
 
 namespace Modules.Records.Domain.Entities.Interfaces;
 
-/// <summary>What a suggestion proposes (roadmap 1G.0, D13, D14).</summary>
+/// <summary>What a suggestion proposes (roadmap 1G.0, D13, D14). Stored by name; a new name is appended.</summary>
 public enum InterfaceSuggestionKind
 {
+    /// <summary>
+    /// A kind a later release stored, which this one does not know (automatic acceptance, A26). Never written: such a suggestion is left alone,
+    /// and the queries leave it out by its stored text (<c>QueryFilterNames.KnownNames</c>).
+    /// </summary>
+    Unknown = 0,
+
     /// <summary>A report started from a call dispatch says needs one.</summary>
     NewReport = 1,
 
@@ -34,11 +40,17 @@ public enum InterfaceSuggestionStatus
 
     /// <summary>What it proposed no longer holds: dispatch took it back, or the report no longer has what it took from the call.</summary>
     Withdrawn,
+
+    /// <summary>A status a later release stored, which this one does not know (A26). Never written, and left alone as an unknown kind is.</summary>
+    Unknown,
 }
 
 /// <summary>Why a reviewer rejected a suggestion (D15): a short list, so it can be counted, and no free text about a person.</summary>
 public enum InterfaceSuggestionRejection
 {
+    /// <summary>A reason a later release stored, which this one does not know (A26): shown as "another reason", never chosen and never written.</summary>
+    AnotherReason = 0,
+
     /// <summary>The call needs no report.</summary>
     NoReportNeeded = 1,
 
@@ -64,6 +76,9 @@ public enum InterfaceSuggestionRejection
 /// </summary>
 public enum InterfaceSuggestionRefusal
 {
+    /// <summary>A refusal a later release stored, which this one does not know (A26): shown as "another reason" and never written.</summary>
+    AnotherReason = 0,
+
     /// <summary>The reviewer may not make or change the report.</summary>
     NotPermitted = 1,
 
@@ -90,10 +105,15 @@ public enum InterfaceSuggestionRefusal
 }
 
 /// <summary>
-/// Why the engine did not answer a suggestion it was asked to (D17): it made no draft of a call that needs a report, though the agency has drafts
-/// made (<c>InterfaceCallDrafts</c>) or the connection accepts by itself (<see cref="InterfaceConnection.AcceptsAutomatically"/>), or did not make
-/// the change to a report. The suggestion waits for a person. A fixed list, stored by name; a new name is appended.
+/// Why the engine did not answer a suggestion it was asked to (D17): it made no draft of a call that needs a report, though the connection's
+/// rule for drafts is on (<see cref="InterfaceConnectionAcceptance"/>), or did not make the change to a report, though its rule for
+/// corrections is. The suggestion waits for a person. A fixed list, stored by name; a new name is appended.
 /// </summary>
+/// <remarks>
+/// The release before PR 22 reads the stored name with a converter that fails on one it lacks, for the whole queue and for every later message of
+/// the call. So a name added since <see cref="UploaderCannotChange"/> is never stored in the column that release reads: it goes to
+/// <see cref="InterfaceSuggestion.LeftReason"/>, with <see cref="NotMade"/> in the old column (A26; <see cref="InterfaceSuggestion.Reason"/>).
+/// </remarks>
 public enum InterfaceNoDraftReason
 {
     /// <summary>Dispatch named no officer the agency's codes match to an account.</summary>
@@ -137,6 +157,43 @@ public enum InterfaceNoDraftReason
 
     /// <summary>For a change, it came in a file whose uploader may not change the report themselves.</summary>
     UploaderCannotChange,
+
+    // From here on: PR 22's, stored in LeftReason (see the remarks above).
+
+    /// <summary>For a change, the report carries a restriction (juvenile, sensitive, internal): a person who may see it decides.</summary>
+    ReportRestricted,
+
+    /// <summary>For a change, the call, or another call the report is linked to, is one the agency's codes mark as about a child, or do not answer.</summary>
+    CallAboutChild,
+
+    /// <summary>For a change, the corrected time is further from the report's than the connection's rule lets through: more often a wrong date than a correction.</summary>
+    LargeChange,
+
+    /// <summary>For a change, the corrected call number is another call's, or another report's, of about the same time.</summary>
+    NumberInUse,
+
+    /// <summary>For a change, the report took three automatic corrections from its call in a day already: a value that keeps changing is not settled.</summary>
+    CorrectedOften,
+
+    /// <summary>For a new report, the connection started a draft for the same officer at the same address within half an hour: it may be the same event.</summary>
+    CallMayRepeat,
+}
+
+/// <summary>Which reasons a release before PR 22 can read (<see cref="InterfaceNoDraftReason"/>).</summary>
+public static class InterfaceNoDraftReasons
+{
+    /// <summary>True for a reason every release knows, which is stored in the old column; false for one of PR 22 or later.</summary>
+    public static bool ReadByEveryRelease(InterfaceNoDraftReason reason) =>
+        reason is >= InterfaceNoDraftReason.OfficerNotMatched and <= InterfaceNoDraftReason.UploaderCannotChange;
+
+    /// <summary>
+    /// The reason a stored name of the newer column stands for. One this release does not know, a later release's, reads as
+    /// <see cref="InterfaceNoDraftReason.NotMade"/>: it says no more than that the engine left it.
+    /// </summary>
+    public static InterfaceNoDraftReason FromStoredName(string name) =>
+        Enum.TryParse<InterfaceNoDraftReason>(name, ignoreCase: false, out var reason) && Enum.IsDefined(reason) && reason.ToString() == name
+            ? reason
+            : InterfaceNoDraftReason.NotMade;
 }
 
 /// <summary>
@@ -150,9 +207,9 @@ public sealed record InterfaceProposedValue(string Field, string? Value, string?
 /// <summary>
 /// A suggestion (roadmap 1G.0 PR 5b, D13 to D17; <c>Documents/specs/1G.0-interface-engine.md</c>, "As built: PR 5b"): what a
 /// message proposes for the agency's own records, and nothing else until it is accepted, as a rule by a person as themselves. Made by the inbound
-/// worker in the message's own save; it changes no record. The engine itself answers one for a new report in an agency that has draft
-/// reports made from its calls (<see cref="AcceptAsDraft"/>), and either kind on a connection that accepts by itself
-/// (<see cref="AcceptAsChange"/>), where it can do so cleanly (D17).
+/// worker in the message's own save; it changes no record. On a connection whose rule for its kind is on, the engine itself answers one where
+/// it can do so cleanly (D17): a new report with its officer's draft (<see cref="AcceptAsDraft"/>), a change by writing it
+/// (<see cref="AcceptAsChange"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -174,6 +231,7 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public const int RefusalMaxLength = 24;
     public const int RecordTypeMaxLength = 32;
     public const int NoDraftReasonMaxLength = 24;
+    public const int LeftReasonMaxLength = 40;
 
     /// <summary>How often the engine tries to make a draft, or a change, before it leaves the suggestion to a person.</summary>
     public const int MaxDraftTries = 3;
@@ -255,8 +313,27 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     /// <summary>How many times the engine has begun to, since it was last asked.</summary>
     public int DraftTries { get; private set; }
 
-    /// <summary>Why it did not, and left this to a person.</summary>
+    /// <summary>
+    /// Why it did not, and left this to a person, as every release reads it: one of the names the release before PR 22 knows, and
+    /// <see cref="InterfaceNoDraftReason.NotMade"/> where the reason is a newer one (<see cref="LeftReason"/>). Read <see cref="Reason"/>.
+    /// </summary>
     public InterfaceNoDraftReason? NoDraftReason { get; private set; }
+
+    /// <summary>
+    /// The exact reason, by name, where it is one the release before PR 22 does not know (A26). It counts only while
+    /// <see cref="NoDraftReason"/> says <see cref="InterfaceNoDraftReason.NotMade"/>: that release changes and clears the old column and
+    /// does not know this one, so after a rollback a name can stand here beside another reason, or beside none. One case shows the wrong
+    /// reason: that release leaves the same suggestion with <see cref="InterfaceNoDraftReason.NotMade"/> of its own, and this name, from
+    /// before, is read again after the next upgrade, until the suggestion is answered or asked for anew. It changes nothing that is done.
+    /// </summary>
+    public string? LeftReason { get; private set; }
+
+    /// <summary>
+    /// Since when the engine has found the report of a change being edited (PR 22): while it still tries again, and once it left the change to a
+    /// person for that, so that a later message that proposes the same does not begin another wait. Null otherwise: cleared by any other
+    /// outcome, and when dispatch says something new.
+    /// </summary>
+    public DateTime? LockedSinceUtc { get; private set; }
 
     /// <summary>The officer whose draft the engine made of it, their report from the start; null when a person accepted it.</summary>
     public Guid? DraftedForUserId { get; private set; }
@@ -266,6 +343,13 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     /// <summary>What it proposes, in the order the message type lists its fields.</summary>
     public IReadOnlyList<InterfaceProposedValue> Proposed =>
         JsonSerializer.Deserialize<List<InterfaceProposedValue>>(ProposedJson, Json) ?? [];
+
+    /// <summary>
+    /// Why the engine left it to a person: the one accessor everything that shows or tests a reason reads. The newer column counts only
+    /// while the old one says <see cref="InterfaceNoDraftReason.NotMade"/> (<see cref="LeftReason"/>).
+    /// </summary>
+    public InterfaceNoDraftReason? Reason =>
+        NoDraftReason == InterfaceNoDraftReason.NotMade && LeftReason is { } name ? InterfaceNoDraftReasons.FromStoredName(name) : NoDraftReason;
 
     /// <summary>True while it waits for a person's answer, an accept of it running or not.</summary>
     public bool IsOpen => Status is InterfaceSuggestionStatus.Waiting or InterfaceSuggestionStatus.BeingAccepted;
@@ -333,6 +417,7 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         LastRefusal = null;
         LastRefusedByUserId = null;
         LastRefusedUtc = null;
+        LockedSinceUtc = null;
         return true;
     }
 
@@ -344,13 +429,15 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         RefreshedUtc = nowUtc;
         ClearClaim();
         DraftDueUtc = null;
+        LockedSinceUtc = null;
     }
 
     /// <summary>
     /// The engine is to answer it itself (D17), with a draft or by changing the report: asked by each applied message of the call that proposes it,
-    /// in an agency that has drafts made or on a connection that accepts by itself, so one left to a person is looked at again once dispatch
-    /// says something new. Nothing changes while a person's accept of it runs, which a write here would end: that accept answers it, and if it
-    /// is refused, what was asked before still stands.
+    /// on a connection whose rule for its kind is on, so one left to a person is looked at again with the call's next message. Nothing changes
+    /// while a person's accept of it runs, which a write here would end: that accept answers it, and if it is refused, what was asked before
+    /// still stands. A wait for a report's lock goes on counting (<see cref="LockedSinceUtc"/>), also one that ended: a message that proposes the
+    /// same has the engine look once more, and is no reason to wait longer.
     /// </summary>
     /// <param name="saidBy">
     /// The message that asks. One the connected system sent itself stands behind what is proposed from then on, also where a file proposed the same
@@ -366,6 +453,7 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         DraftDueUtc = nowUtc;
         DraftTries = 0;
         NoDraftReason = null;
+        LeftReason = null;
     }
 
     /// <summary>True when the engine may answer it now: it is to, and no person's accept of it is running.</summary>
@@ -402,8 +490,38 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public void LeaveToPerson(InterfaceNoDraftReason? reason)
     {
         EnsureOpen();
+        if (reason is { } given && !Enum.IsDefined(given))
+            throw new ArgumentOutOfRangeException(nameof(reason), reason, "Not a reason of the queue's list.");
         DraftDueUtc = null;
-        NoDraftReason = reason;
+        if (reason != InterfaceNoDraftReason.ReportLocked)
+            LockedSinceUtc = null;
+        // A26: a reason the release before PR 22 does not know never goes into the column it reads.
+        var everyRelease = reason is null || InterfaceNoDraftReasons.ReadByEveryRelease(reason.Value);
+        NoDraftReason = everyRelease ? reason : InterfaceNoDraftReason.NotMade;
+        LeftReason = everyRelease ? null : reason!.Value.ToString();
+    }
+
+    /// <summary>
+    /// The report of a change was being edited when the engine looked (PR 22): it looks again after <see cref="DraftTryWait"/>, until
+    /// <paramref name="wait"/> has passed since it first found the report so, then leaves the change to a person
+    /// (<see cref="InterfaceNoDraftReason.ReportLocked"/>). True while it is to look again. Such a look is not one of the
+    /// <see cref="MaxDraftTries"/>, which count errors on our side: the try that found the lock is taken off the count. The engine never
+    /// takes, breaks or waits out a lock by force.
+    /// </summary>
+    public bool TryAgainAfterLock(DateTime nowUtc, TimeSpan wait)
+    {
+        EnsureOpen();
+        if (Kind != InterfaceSuggestionKind.ReportChange || !TryHasBegun)
+            throw new InvalidOperationException("The engine waits for a report's lock in a try that began, for a change to that report.");
+        LockedSinceUtc ??= nowUtc;
+        if (nowUtc - LockedSinceUtc >= wait)
+        {
+            LeaveToPerson(InterfaceNoDraftReason.ReportLocked);
+            return false;
+        }
+        DraftDueUtc = nowUtc + DraftTryWait;
+        DraftTries = Math.Max(0, DraftTries - 1);
+        return true;
     }
 
     /// <summary>
@@ -458,6 +576,8 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         ClearClaim();
         if (refusal is null)
             return;
+        if (refusal == InterfaceSuggestionRefusal.AnotherReason)
+            throw new ArgumentOutOfRangeException(nameof(refusal), "A stand-in for a name this release does not know is never written.");
         LastRefusal = refusal;
         LastRefusedByUserId = userId;
         LastRefusedUtc = nowUtc;
@@ -485,6 +605,8 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         ClearClaim();
         DraftDueUtc = null;
         NoDraftReason = null;
+        LeftReason = null;
+        LockedSinceUtc = null;
         LastRefusal = null;
         LastRefusedByUserId = null;
         LastRefusedUtc = null;
@@ -511,6 +633,7 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         AnsweredUtc = nowUtc;
         ClearClaim();
         DraftDueUtc = null;
+        LockedSinceUtc = null;
     }
 
     /// <summary>Its accept was undone (D16).</summary>
