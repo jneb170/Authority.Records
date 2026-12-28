@@ -141,6 +141,30 @@ public sealed class PostgresRecordNumberTests : IDisposable
         Assert.Equal(["CT-2030-000001", "CT-2030-000004", "CT-2030-000005"], taken.Order());
     }
 
+    /// <summary>
+    /// A taker loses a try only when another saves between its read and its save, so twenty at once lose at most nineteen each. All of them
+    /// get a number, with no gap: many more than the five tries there once were.
+    /// </summary>
+    [PostgresFact]
+    public async Task Twenty_takers_at_once_each_get_a_number_of_their_own()
+    {
+        await MigrateAsync();
+        var start = new TaskCompletionSource();
+        var takers = Enumerable.Range(0, 20).Select(_ => Task.Run(async () =>
+        {
+            await using var db = Database.CreateAppContext();
+            await db.Database.OpenConnectionAsync();
+            await start.Task;
+            return await AgencyNumbers.TakeNextAsync(
+                db, Database.TenantId, Database.AgencyId, InvolvementOwnerTypes.Citation, new DateTime(2030, 6, 15, 18, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+        })).ToList();
+        start.SetResult();
+
+        var taken = await Task.WhenAll(takers).WaitAsync(TimeSpan.FromMinutes(2));
+
+        Assert.Equal(Enumerable.Range(1, 20).Select(i => $"CT-2030-{i:000000}"), taken.Order());
+    }
+
     [PostgresFact]
     public async Task The_databases_key_of_a_number_is_the_applications()
     {
