@@ -67,8 +67,8 @@ describe('online only (R8)', () => {
   // offline trial (roadmap 3.10, PR 4): off unless the host turns it on, it keeps a made-up sentence, sealed, and no record.
   const storageFiles = [
     'features/tour/tourProgress.ts',
+    'layout/deviceChoice.ts',
     'layout/maintenanceNotice.ts',
-    'layout/menuFolds.ts',
     'layout/releaseNotes.ts',
     'main.tsx',
     'offline/trial/trialStore.ts',

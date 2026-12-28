@@ -31,7 +31,8 @@ public sealed record GetAnalyticsHotSpotsQuery(bool IncludeArrests = false, bool
     /// <summary>The key the layer's audit rows name.</summary>
     public const string Key = "analytics-hot-spots";
 
-    public const int Version = 1;
+    /// <summary>2 since 27 December 2026: a square is shown by its total alone, whatever kinds of record make it up.</summary>
+    public const int Version = 2;
 }
 
 /// <summary>One shown square of the grid: its edges in degrees and the records inside it, at least the minimum.</summary>
@@ -136,7 +137,7 @@ public sealed class GetAnalyticsHotSpotsHandler(
                     .Select(l => new { l.Id, Latitude = l.Latitude!.Value, Longitude = l.Longitude!.Value })
                     .ToDictionaryAsync(l => l.Id, l => (l.Latitude, l.Longitude), cancellationToken);
 
-            var placed = new List<(double Lat, double Lng, int Kind)>();
+            var placed = new List<(double Lat, double Lng)>();
             var withoutCoordinates = 0;
             foreach (var p in points)
             {
@@ -147,38 +148,30 @@ public sealed class GetAnalyticsHotSpotsHandler(
                     withoutCoordinates++;
                     continue;
                 }
-                placed.Add((point.Latitude, point.Longitude, p.Type == AuditSubjects.Incident ? 0 : p.Type == AuditSubjects.Arrest ? 1 : 2));
+                placed.Add((point.Latitude, point.Longitude));
             }
 
             // The grid's columns are as wide as a row is tall at one latitude, to the whole degree so a small move of it does
             // not move the squares: the agency's map starting point, or, where it has not set one (the default is the middle
-            // of the United States, which would size a Houston square wrongly), the middle of the records counted.
+            // of the United States, which would size a Houston square wrongly), the middle of the location index. Never the
+            // middle of the records counted: counting another kind would move it, and squares cut anew can lose records.
             var referenceLatitude =
                 MarkerCoordinates.TryParse(settings.StoredValue(ConfigurationKeys.MapStartCoordinates), out var startLat, out var startLng)
                 && HotSpotGrid.IsPlaceable(startLat, startLng)
                     ? Math.Round(startLat)
-                    : placed.Count > 0 ? Math.Round(placed.Average(p => p.Lat)) : 0;
+                    : placed.Count > 0 ? Math.Round(await MiddleLatitudeAsync(cancellationToken)) : 0;
 
-            // Each square's count of each kind of record: incidents, arrests, citations.
-            var counts = new Dictionary<(long Row, long Column), int[]>();
-            foreach (var (lat, lng, kind) in placed)
-            {
-                var cell = HotSpotGrid.CellOf(lat, lng, cellMeters, referenceLatitude);
-                if (!counts.TryGetValue(cell, out var kinds))
-                    counts[cell] = kinds = new int[3];
-                kinds[kind]++;
-            }
-
-            // A square is shown when it holds the minimum, and each kind of record in it is either absent or at the minimum
-            // too. The reader may ask for incidents alone or with arrests or citations, and the squares of two such reads, taken
-            // apart, would give the count of a kind below the minimum: so no kind is shown, alone or in the total, under it.
-            static bool Shown(int[] kinds, int minimum) => kinds.Sum() >= minimum && kinds.All(k => k == 0 || k >= minimum);
+            // A square is shown when its records, of whatever kinds, reach the minimum, so counting another kind never takes a
+            // square away or lowers its number (owner, 27 December 2026). Two reads can be taken apart to find how many
+            // arrests a square holds, and that tells nobody more than they may see: only records the reader may open are
+            // counted, and the activity map and the lists give the same reader each of them, with its place.
+            var counts = placed.CountBy(p => HotSpotGrid.CellOf(p.Lat, p.Lng, cellMeters, referenceLatitude)).ToList();
             var shown = counts
-                .Where(c => Shown(c.Value, minimum))
+                .Where(c => c.Value >= minimum)
                 .Select(c =>
                 {
                     var (south, west, north, east) = HotSpotGrid.Bounds(c.Key.Row, c.Key.Column, cellMeters, referenceLatitude);
-                    return new HotSpotCell(south, west, north, east, c.Value.Sum());
+                    return new HotSpotCell(south, west, north, east, c.Value);
                 })
                 .OrderByDescending(c => c.Count).ThenBy(c => c.South).ThenBy(c => c.West)
                 .ToList();
@@ -191,6 +184,12 @@ public sealed class GetAnalyticsHotSpotsHandler(
         });
     }
 
+    /// <summary>The mean latitude of the locations a map can place, worked out by the database: no location is read.</summary>
+    private async Task<double> MiddleLatitudeAsync(CancellationToken cancellationToken) =>
+        await db.Locations.AsNoTracking()
+            .Where(l => l.Latitude >= -90 && l.Latitude <= 90 && l.Longitude >= -180 && l.Longitude <= 180)
+            .AverageAsync(l => l.Latitude, cancellationToken) ?? 0;
+
     /// <summary>What the layer counts and how to read it (police-analytics skill: say the unit, the date and the window).</summary>
     private static string HowCountedText(int cellMeters, int days, int minimum, bool arrests, bool citations)
     {
@@ -202,7 +201,7 @@ public sealed class GetAnalyticsHotSpotsHandler(
             _ => "reportable incidents",
         };
         return $"Each square is about {cellMeters:N0} metres on a side and counts the {counted} you may open, " +
-               $"by each record's own date, over the last {days:N0} days. A square is left out unless it holds at least {minimum:N0} records and each kind of record in it has at least {minimum:N0}. " +
+               $"by each record's own date, over the last {days:N0} days. A square is left out unless it holds at least {minimum:N0} records. " +
                (arrests || citations ? PoliceInitiatedCaveat + " " : "") +
                "A location entered as a default point, such as a station, can look like a hot spot.";
     }

@@ -45,7 +45,8 @@ public sealed class RoleSettingsApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await DoneAsync(admin.PutAsync(Route(RoleNames.Records), new { value = "Search", locked = true }));
         Assert.Equal(("Search", "Role", "Role"), await MineAsync(clerk));
 
-        var seen = (await JsonAsync(await admin.GetAsync("/api/v1/roles/settings"))).GetProperty("settings").EnumerateArray().Single();
+        var seen = (await JsonAsync(await admin.GetAsync("/api/v1/roles/settings"))).GetProperty("settings").EnumerateArray()
+            .Single(s => s.GetProperty("key").GetString() == Screen);
         var records = seen.GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("role").GetString() == RoleNames.Records);
         Assert.Equal((Screen, "Search", true, "Role", true),
             (seen.GetProperty("key").GetString(), records.GetProperty("ownValue").GetString(), records.GetProperty("locked").GetBoolean(),

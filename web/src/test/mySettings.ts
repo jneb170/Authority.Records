@@ -5,6 +5,11 @@ import { recordLists, type RecordList } from '../lists/recordLists';
 
 const defaults: Record<string, string> = {
   Density: 'auto',
+  HomeCaseQueues: 'Automatic',
+  HomeNewButtons: 'Automatic',
+  HomeNumbers: 'Automatic',
+  HomeRecordsWork: 'Automatic',
+  HomeReviewWork: 'Automatic',
   HotkeyModify: 'F2',
   HotkeyNew: 'Alt+N',
   HotkeyRelease: 'Escape',

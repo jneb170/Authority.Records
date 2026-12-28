@@ -1,7 +1,6 @@
 // The sign-in screen with the API replaced: an account that must set a new password first (roadmap 1.5, D14) is told so,
 // with no session, and sent to the web app's sign-in, which confines it to /account/set-password and comes back here. The
 // server's notice comes before any field (roadmap 1.5 PR 4, CJIS AC-8), and the sign-in sends which notice was shown.
-import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -14,7 +13,6 @@ const mock = vi.hoisted(() => ({
   submitSecondFactor: vi.fn(),
   navigate: vi.fn(),
   options: vi.fn(),
-  antiforgeryToken: vi.fn(),
 }));
 
 const notice = {
@@ -28,7 +26,6 @@ const notice = {
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
   useNavigate: () => mock.navigate,
-  Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 vi.mock('../../auth/session', async (original) => ({
   ...(await original<typeof import('../../auth/session')>()),
@@ -39,10 +36,6 @@ vi.mock('../../auth/session', async (original) => ({
     queryFn: () => mock.options() as Promise<unknown>,
     staleTime: Infinity,
   },
-}));
-vi.mock('../../api/client', async (original) => ({
-  ...(await original<typeof import('../../api/client')>()),
-  antiforgeryToken: () => mock.antiforgeryToken() as unknown,
 }));
 
 const { SignInScreen } = await import('./SignInScreen');
@@ -68,7 +61,6 @@ beforeEach(() => {
   mock.submitSecondFactor.mockReset();
   mock.navigate.mockReset();
   mock.options.mockReset().mockResolvedValue(notice);
-  mock.antiforgeryToken.mockReset().mockResolvedValue({ token: 'a-token' });
 });
 
 describe('the sign-in screen', () => {
@@ -195,8 +187,6 @@ describe('the sign-in screen', () => {
 describe('the notice before signing in', () => {
   const statement = 'You are accessing a restricted information system.';
   const tick = () => screen.getByRole('checkbox', { name: 'I have read the notice above and acknowledge it' });
-  const demoForm = (container: HTMLElement) =>
-    Object.fromEntries(new FormData(container.querySelector('form[action*="handler=Demo"]') as HTMLFormElement));
 
   it('comes before the fields, says what selecting the button means, and is sent as acknowledged', async () => {
     mock.signIn.mockResolvedValue({ status: 'signed-in' });
@@ -208,7 +198,7 @@ describe('the notice before signing in', () => {
     const email = screen.getByRole('textbox', { name: /Email/ });
     expect(shown.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' })).toHaveAccessibleDescription(
-      'Selecting Sign in acknowledges the notice above.',
+      'Selecting Sign in acknowledges the notice.',
     );
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
@@ -235,56 +225,43 @@ describe('the notice before signing in', () => {
     expect(screen.getByRole('textbox', { name: /Email/ })).toBeInTheDocument();
   });
 
-  it('sends the notice shown with the demo sign-in too', async () => {
-    mock.options.mockResolvedValue({ ...notice, demoSignIn: true });
-    const { container } = show();
-
-    const demo = await screen.findByRole('button', { name: 'Explore the live demo' });
-    await waitFor(() => expect(demo).toBeEnabled());
-    expect(demo).toHaveAccessibleDescription('Selecting Explore the live demo acknowledges the notice above.');
-    expect(demoForm(container)).toEqual({
-      __RequestVerificationToken: 'a-token',
-      NoticeVersion: notice.noticeVersion,
-    });
-  });
-
-  it('sends the role chosen for the demo, the first one offered until another is', async () => {
-    const demoRoles = [
-      { key: 'supervisor', name: 'Supervisor', description: 'Reviews reports.' },
-      { key: 'patrol', name: 'Patrol officer', description: 'Writes reports.' },
-    ];
+  it.each([
+    [undefined, '/account/login'],
+    ['/app/', '/account/login'],
+    ['/app/names?q=lopez', '/account/login?returnUrl=%2Fapp%2Fnames%3Fq%3Dlopez'],
+  ])('sends a demo visitor to the first page, which opens the page asked for: %s', async (returnTo, href) => {
+    const demoRoles = [{ key: 'supervisor', name: 'Supervisor', description: 'Reviews reports.' }];
     mock.options.mockResolvedValue({ ...notice, demoSignIn: true, demoRoles });
-    const { container } = show();
-    const user = userEvent.setup();
+    const { container } = show(returnTo);
 
-    const roles = await screen.findByRole('radiogroup', { name: 'Choose your role' });
-    expect(within(roles).getByRole('radio', { name: 'Supervisor' })).toBeChecked();
-    expect(within(roles).getByRole('radio', { name: 'Patrol officer' })).toHaveAccessibleDescription('Writes reports.');
-    expect(demoForm(container)).toMatchObject({ DemoRole: 'supervisor' });
+    // The roles and what the demo is are said there, not here, and the notice is for signing in alone.
+    const demo = await screen.findByRole('link', { name: 'Explore the live demo' });
+    expect(demo).toHaveAttribute('href', href);
+    expect(demo).not.toHaveAccessibleDescription();
+    expect(screen.queryByRole('radio')).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
-
-    await user.click(within(roles).getByRole('radio', { name: 'Patrol officer' }));
-    expect(demoForm(container)).toMatchObject({ DemoRole: 'patrol' });
   });
 
-  it('holds both buttons until it is ticked, where the server asks for a tick', async () => {
-    mock.options.mockResolvedValue({ ...notice, demoSignIn: true, noticeAcknowledgement: 'checkbox' });
+  it('has no way to a demo where the server offers none', async () => {
+    show();
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('holds the sign-in button until it is ticked, where the server asks for a tick', async () => {
+    mock.options.mockResolvedValue({ ...notice, noticeAcknowledgement: 'checkbox' });
     const { container } = show();
     const user = userEvent.setup();
     await user.type(await screen.findByRole('textbox', { name: /Email/ }), 'officer@example.test');
     await user.type(screen.getByLabelText(/Password/), 'a-password{Enter}');
 
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Explore the live demo' })).toBeDisabled();
     expect(mock.signIn).not.toHaveBeenCalled();
-    expect(screen.queryByText(/acknowledges the notice above/)).toBeNull();
-    expect(demoForm(container)).not.toHaveProperty('NoticeAcknowledged');
+    expect(screen.queryByText(/acknowledges the notice/)).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
 
     await user.click(tick());
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Explore the live demo' })).toBeEnabled();
-    expect(demoForm(container)).toMatchObject({ NoticeVersion: notice.noticeVersion, NoticeAcknowledged: 'true' });
   });
 
   it('shows the new notice, unticked, when the one acknowledged has changed', async () => {

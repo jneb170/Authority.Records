@@ -194,7 +194,7 @@ export function NameListScreen({
     {
       id: 'photo',
       header: 'Photo',
-      width: 4,
+      width: 4.25,
       phone: 'hidden',
       cell: (n) =>
         n.primaryMugshotUrl ? (
@@ -206,7 +206,7 @@ export function NameListScreen({
     {
       id: 'name',
       header: organizations ? 'Organization name' : 'Last or business name',
-      width: 12,
+      width: 11.75,
       sortKey: NameSort.lastName,
       isRowHeader: true,
       phone: 'title',
