@@ -26,8 +26,7 @@ public sealed record GetReleaseLetterQuery(Guid RequestId, Guid Id) : IRequest<R
 
 /// <summary>
 /// The stored file of a final letter, exactly as it was drawn, audited as an export of its request. Handed over only once
-/// its making final is confirmed in the audit trail, and only while the letter's row still holds the text the file was
-/// drawn from.
+/// its making final is confirmed in the audit trail. A letter that a court order's text review took words out of has no file.
 /// </summary>
 [RequiresPermission(Permissions.ReleaseRead)]
 [Audited(AuditKind.Export, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
@@ -85,6 +84,10 @@ public sealed record ReleaseLetterPreviewDto(
 /// <param name="WordingReviewed">Whether the agency's attorney is recorded as having reviewed this kind's wording as it reads now.</param>
 /// <param name="Delivery">How this letter has to go out for what it says to hold, where the state's law sets a way; null otherwise.</param>
 /// <param name="PromisePassed">Final and not marked sent, and the day and hour it promises have passed: what it says is no longer so.</param>
+/// <param name="CannotSend">
+/// Final, and why marking it sent would be refused as things stand: an earlier clarification waits for its answer, or the agency's state
+/// changed. Null when it can be, and for a letter that is not final.
+/// </param>
 /// <param name="FileReady">A final letter whose file can be opened.</param>
 /// <param name="Unconfirmed">
 /// Made final, but the audit row that confirms it was never written: it is neither opened nor marked sent until it is made final
@@ -121,6 +124,7 @@ public sealed record ReleaseLetterDto(
     DateTime? WordingReviewedAtUtc,
     string? Delivery,
     bool PromisePassed,
+    string? CannotSend,
     string? OutputNumber,
     string? Sha256,
     DateTime? FinalAtUtc,
@@ -303,6 +307,8 @@ public sealed class GetReleaseLetterHandler(
         var outcome = letter.OutputId is { } outputId
             ? await db.RecordOutputs.AsNoTracking().Where(o => o.Id == outputId).Select(o => o.Outcome).FirstOrDefaultAsync(cancellationToken)
             : null;
+        // A court order's text review that takes words out of a letter takes its file too (CourtOrderRemoval): there is nothing to open then.
+        var hasFile = (letter.IsFinal || letter.IsSent) && await db.ReleaseLetterFiles.AsNoTracking().AnyAsync(f => f.LetterId == letter.Id, cancellationToken);
         var reviewed = wording?.IsReviewed(state) == true;
 
         return new ReleaseLetterDto(
@@ -318,9 +324,10 @@ public sealed class GetReleaseLetterHandler(
             reviewed ? wording!.ReviewedAtUtc : null,
             (letter.IsDraft || letter.IsFinal) && letter.PrintsFor(state) == state ? ReleaseLetters.Delivery(letter.Kind, state, found.ReceivedVia) : null,
             letter.IsFinal && letter.PromisePassed(localNow) is not null,
+            letter.IsFinal ? letter.WhyNotSent(found, state)?.Message : null,
             letter.OutputNumber, letter.ContentSha256, letter.FinalAtUtc,
             letter.FinalByUserId is { } finalBy ? names.GetValueOrDefault(finalBy) : null,
-            (letter.IsFinal || letter.IsSent) && outcome == RecordOutputs.Completed && letter.TextIsAsFinal,
+            hasFile && outcome == RecordOutputs.Completed,
             (letter.IsFinal || letter.IsSent) && outcome == RecordOutputs.Prepared,
             letter.SentOn, letter.SentMethod, letter.CertifiedMailNumber,
             letter.SentByUserId is { } sentBy ? names.GetValueOrDefault(sentBy) : null,
@@ -363,9 +370,6 @@ public sealed class GetReleaseLetterFileHandler(IApplicationDbContext db, ITenan
         if (outcome != RecordOutputs.Completed)
             throw new DomainException("release.unconfirmed",
                 "This letter's making final was not confirmed in the audit trail. Make it final again to confirm it before handing it over.");
-        // The file holds what the clerk typed. Where a court order's review has since taken text out of the row, the file is closed too.
-        if (!letter.TextIsAsFinal)
-            throw new InvalidOperationException(LetterRules.NotFound);
         var file = await db.ReleaseLetterFiles.AsNoTracking().FirstOrDefaultAsync(f => f.LetterId == letter.Id, cancellationToken)
             ?? throw new InvalidOperationException(LetterRules.NotFound);
         // The stored bytes are the ones the letter was made final with, or nothing is handed over.

@@ -362,7 +362,8 @@ public static class CourtOrderStoreCatalog
         Row("DeadLetterMessages", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Searched),
         Row("AuditTrailEntries", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
         Row("AuditEntrySubjects", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
-        Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", Subjects),
+        // A letter to a requester is an output of the request (roadmap 3.4), so its row goes when the person's own request does.
+        Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", [.. Subjects, "ReleaseRequests"]),
         // Which evidence items, storage locations and custody events a print of several covers (1.11 PR 7a): ids only.
         Row("RecordOutputSubjects", CourtOrderStoreClass.Log).GoesWith("RecordOutputId", "RecordOutputs").Stops("RecordId", Subjects),
         // Record ids waiting to be built; worked off and deleted.

@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261228015834_AddReleaseLetters")]
+    [Migration("20261228025015_AddReleaseLetters")]
     partial class AddReleaseLetters
     {
         /// <inheritdoc />
@@ -15556,10 +15556,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
-
-                    b.Property<string>("TypedSha256")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("Unavailability")
                         .HasMaxLength(20)

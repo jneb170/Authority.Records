@@ -181,7 +181,7 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
                 Confirm the letter
               </Button>
             )}
-            {canWrite && final && !letter.unconfirmed && !letter.requestClosed && (
+            {canWrite && final && !letter.unconfirmed && !letter.requestClosed && !letter.cannotSend && (
               <Button variant="primary" onPress={() => setDialog('sent')}>
                 <Send aria-hidden="true" />
                 Mark sent
@@ -202,8 +202,14 @@ function LetterView({ letter, timeZone, clock }: { letter: ReleaseLetter; timeZo
         {final && !letter.unconfirmed && (
           <p className={styles.refusal}>
             <AlertTriangle aria-hidden="true" /> This letter is final and nobody has recorded that it was sent. The
-            request&apos;s steps and dates have not changed. Mark it sent once it has left the agency.
+            request&apos;s steps and dates have not changed.
+            {!letter.cannotSend && ' Mark it sent once it has left the agency.'}
           </p>
+        )}
+        {final && letter.cannotSend && (
+          <StatusMessage kind="warning" title="This letter cannot be marked sent now">
+            {letter.cannotSend}
+          </StatusMessage>
         )}
         {final && letter.promisePassed && (
           <StatusMessage kind="warning" title="The day and hour this letter gives have passed">

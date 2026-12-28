@@ -46861,6 +46861,12 @@
               "string"
             ]
           },
+          "cannotSend": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "certifiedMailNumber": {
             "type": [
               "null",
@@ -47079,6 +47085,7 @@
           "wordingReviewedAtUtc",
           "delivery",
           "promisePassed",
+          "cannotSend",
           "outputNumber",
           "sha256",
           "finalAtUtc",

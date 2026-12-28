@@ -281,6 +281,7 @@ export function testLetter(over: Partial<ReleaseLetter> = {}): ReleaseLetter {
     wordingReviewedAtUtc: null,
     delivery: null,
     promisePassed: false,
+    cannotSend: null,
     outputNumber: null,
     sha256: null,
     finalAtUtc: null,

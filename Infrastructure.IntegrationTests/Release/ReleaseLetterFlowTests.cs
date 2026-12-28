@@ -482,12 +482,14 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
         await SaveAsync(requestId, letterId, body: "Which night do you mean?");
         await FinalAsync(requestId, letterId);
+        Assert.Null((await ReadAsync(requestId, letterId)).CannotSend);
 
         // Marked sent in Texas it would set a withdrawal date, and the letter never said what no answer means (552.222(e)).
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "TX"));
         var read = await ReadAsync(requestId, letterId);
         Assert.DoesNotContain(read.Preview.Paragraphs, p => p.Text.Contains("withdrawn", StringComparison.Ordinal));
         Assert.Null(read.Delivery);
+        Assert.Contains("state changed", read.CannotSend, StringComparison.Ordinal);
         Assert.Equal("release.letter.state", await CodeOf(() => SentAsync(requestId, letterId, ReleaseLetters.CertifiedMail, "7019 0000 0000 0000 0002")));
     }
 
@@ -497,13 +499,22 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
         var requestId = await LogAsync();
         var first = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
         var second = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
-        foreach (var id in new[] { first, second })
+        var final = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.Clarification));
+        foreach (var id in new[] { first, second, final })
             await SaveAsync(requestId, id, body: "Which of the two reports do you mean?");
         await FinalAsync(requestId, first);
+        await FinalAsync(requestId, final);
+        Assert.Null((await ReadAsync(requestId, final)).CannotSend);
         await SentAsync(requestId, first, ReleaseLetters.Email);
 
         Assert.Equal(["pending"], (await ReadAsync(requestId, second)).Missing.Select(m => m.Code));
         Assert.Equal("release.letter.incomplete", await CodeOf(() => FinalAsync(requestId, second)));
+        // One made final before the first went out says that it cannot be marked sent yet, and the step is refused.
+        Assert.Contains("already waiting for an answer", (await ReadAsync(requestId, final)).CannotSend, StringComparison.Ordinal);
+        Assert.Equal("release.clarification.pending", await CodeOf(() => SentAsync(requestId, final, ReleaseLetters.Email)));
+        // A sent letter and a draft say nothing of it.
+        Assert.Null((await ReadAsync(requestId, first)).CannotSend);
+        Assert.Null((await ReadAsync(requestId, second)).CannotSend);
     }
 
     [Fact]
@@ -758,18 +769,21 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_stored_file_is_not_handed_out_once_the_letters_text_no_longer_matches_it()
+    public async Task A_letter_whose_stored_file_is_gone_says_so_and_hands_nothing_out()
     {
         var requestId = await LogAsync();
         var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
         await SaveAsync(requestId, letterId, body: "A paragraph a court later orders removed.");
         await FinalAsync(requestId, letterId);
+        Assert.True((await ReadAsync(requestId, letterId)).FileReady);
 
-        // As a court order's text review does: the row's text is rewritten under the stored file.
+        // As a court order's text review does: the words go out of the row, and the file that was drawn with them goes
+        // (CourtOrderTextRestoreTests holds that carrying out an order does both).
         await using (var db = CreateDb())
         {
             var letter = await db.ReleaseLetters.IgnoreQueryFilters().SingleAsync(l => l.Id == letterId);
-            db.Entry(letter).Property(nameof(ReleaseLetter.Body)).CurrentValue = "[Removed by court order]";
+            db.Entry(letter).Property(nameof(ReleaseLetter.Body)).CurrentValue = "[redacted]";
+            db.ReleaseLetterFiles.Remove(await db.ReleaseLetterFiles.SingleAsync(f => f.LetterId == letterId));
             await db.SaveChangesAsync();
         }
 
@@ -779,6 +793,44 @@ public sealed class ReleaseLetterFlowTests : MasterIndexHarness
     }
 
     // ---- The agency's wording ----
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Two_administrators_who_write_the_first_wording_of_a_letter_at_once_are_told_not_failed(bool review)
+    {
+        var read = (await Send(new GetReleaseLetterWordingsQuery())).Single(w => w.Kind == ReleaseLetters.NoRecords);
+        await using var db = CreateDb();
+        using var scope = Provider.CreateScope();
+        // The other administrator's save runs whole after this one found no wording and before it saves its own.
+        var meanwhile = new WhileAsked(scope.ServiceProvider.GetRequiredService<ITenantProvider>(),
+            () => WordAsync(ReleaseLetters.NoRecords, "Thank you for writing to Alder Police.", null).GetAwaiter().GetResult());
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => review
+            ? new MarkReleaseLetterWordingReviewedHandler(db, meanwhile).Handle(
+                new MarkReleaseLetterWordingReviewedCommand(ReleaseLetters.NoRecords, true, read.Fingerprint), CancellationToken.None)
+            : new SetReleaseLetterWordingHandler(db, meanwhile).Handle(
+                new SetReleaseLetterWordingCommand(ReleaseLetters.NoRecords, "Good morning.", null, read.Fingerprint), CancellationToken.None));
+
+        var kept = (await Send(new GetReleaseLetterWordingsQuery())).Single(w => w.Kind == ReleaseLetters.NoRecords);
+        Assert.Equal(("Thank you for writing to Alder Police.", false), (kept.Opening, kept.Reviewed));
+    }
+
+    /// <summary>The tenant, with something that happens the first time a handler asks who the user is: once it has read what it changes.</summary>
+    private sealed class WhileAsked(ITenantProvider inner, Action then) : ITenantProvider
+    {
+        private Action? _then = then;
+
+        public Guid GetJurisdictionId() => inner.GetJurisdictionId();
+        public Guid GetAgencyId() => inner.GetAgencyId();
+        public void SetJurisdictionId(Guid jurisdictionId) => inner.SetJurisdictionId(jurisdictionId);
+
+        public Guid GetUserId()
+        {
+            Interlocked.Exchange(ref _then, null)?.Invoke();
+            return inner.GetUserId();
+        }
+    }
 
     [Fact]
     public async Task The_agency_sets_the_opening_and_closing_and_the_attorneys_review_is_of_that_exact_wording()

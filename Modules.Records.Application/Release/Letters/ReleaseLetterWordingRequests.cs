@@ -96,6 +96,23 @@ internal static class WordingRules
         return row;
     }
 
+    /// <summary>Saves the kind's row. Two administrators who write an agency's first wording of a kind at once: the second is told, as of any other change.</summary>
+    public static async Task SaveAsync(IApplicationDbContext db, ReleaseLetterWording row, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            // One row per agency and kind (the unique index).
+            if (await db.ReleaseLetterWordings.AsNoTracking()
+                    .AnyAsync(w => w.AgencyId == row.AgencyId && w.Kind == row.Kind && w.Id != row.Id, cancellationToken))
+                throw new DbUpdateConcurrencyException("Somebody else changed this wording at the same time.", ex);
+            throw;
+        }
+    }
+
     /// <summary>The statements the system prints for a kind, with the facts left open, as the wording page shows them.</summary>
     public static IReadOnlyList<string> RequiredStatements(string kind, StateProfile state)
     {
@@ -159,7 +176,7 @@ public sealed class SetReleaseLetterWordingHandler(IApplicationDbContext db, ITe
             request.Opening?.Trim() == supplied.Opening ? null : request.Opening,
             request.Closing?.Trim() == supplied.Closing ? null : request.Closing,
             tenant.GetUserId(), now);
-        await db.SaveChangesAsync(cancellationToken);
+        await WordingRules.SaveAsync(db, row, cancellationToken);
     }
 }
 
@@ -176,6 +193,6 @@ public sealed class MarkReleaseLetterWordingReviewedHandler(IApplicationDbContex
             row.MarkReviewed(state, request.Fingerprint!, tenant.GetUserId(), now);
         else
             row.ClearReview(tenant.GetUserId(), now);
-        await db.SaveChangesAsync(cancellationToken);
+        await WordingRules.SaveAsync(db, row, cancellationToken);
     }
 }

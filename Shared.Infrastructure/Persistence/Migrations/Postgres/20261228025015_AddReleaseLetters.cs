@@ -58,7 +58,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     OutputId = table.Column<Guid>(type: "uuid", nullable: true),
                     OutputNumber = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                     ContentSha256 = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
-                    TypedSha256 = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
                     DrawnForState = table.Column<string>(type: "character varying(2)", maxLength: 2, nullable: true),
                     FinalAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     FinalByUserId = table.Column<Guid>(type: "uuid", nullable: true),

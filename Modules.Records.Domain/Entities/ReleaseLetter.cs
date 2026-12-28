@@ -85,13 +85,6 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     public string? ContentSha256 { get; private set; }
 
     /// <summary>
-    /// The SHA-256 of what the clerk typed, as it stood when the letter was made final (<see cref="TypedHash"/>). The stored file
-    /// holds that text, so the file is handed over only while the row still holds it: a court order's text review that takes a
-    /// name out of the row closes the file too.
-    /// </summary>
-    public string? TypedSha256 { get; private set; }
-
-    /// <summary>
     /// The state whose statements the final letter prints: the agency's when it was made final. The setting may have changed since, and
     /// the letter still says what it said.
     /// </summary>
@@ -252,7 +245,6 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         OutputId = final.OutputId;
         OutputNumber = final.OutputNumber;
         ContentSha256 = final.Sha256;
-        TypedSha256 = TypedHash();
         DrawnForState = state.Code;
         FinalAtUtc = nowUtc;
         FinalByUserId = byUserId;
@@ -306,6 +298,26 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     }
 
     /// <summary>
+    /// Why the letter cannot be marked sent as things stand, whatever day and way are given; null when nothing stands against it. That the
+    /// request is closed is not said here: the page says it of every step.
+    /// </summary>
+    public ReleaseLetterGap? WhyNotSent(ReleaseRequest request, StateProfile state)
+    {
+        EnsureOf(request);
+        if (!ReleaseLetters.KindsFor(state).Contains(Kind))
+            return new("release.letter.kind", NotOffered);
+        // Its statements are another state's, or are missing this one's: the step would say that the requester was told what the letter does not say.
+        if (PrintsFor(state) != state)
+            return new("release.letter.state",
+                "The agency's state changed after this letter was made final, so it does not say what a letter says there. Throw it away and write a new one.");
+        // Two can be made final before either goes out. The request holds one open question at a time.
+        if (Kind == ReleaseLetters.Clarification && request.Status == ReleaseRequests.AwaitingClarification)
+            return new("release.clarification.pending",
+                "A clarification request is already waiting for an answer. Record the answer on the request first, or throw this letter away if it did not go out.");
+        return null;
+    }
+
+    /// <summary>
     /// Records that the final letter went out, and writes the request's entry for the step with the letter's number in its note:
     /// the same entry, by the same method, as a clerk who wrote the letter elsewhere records by hand. A clarification goes
     /// through <see cref="ReleaseRequest.RecordClarificationSent"/>, so certified mail and e-mail decide as before whether the
@@ -322,11 +334,8 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         if (!IsFinal)
             throw new DomainException("release.letter.not-final",
                 IsSent ? "The letter is already marked sent." : IsDraft ? "Make the letter final first." : "The letter was thrown away.");
-        EnsureOffered(policy.State);
-        // Its statements are another state's, or are missing this one's: the step would say that the requester was told what the letter does not say.
-        if (PrintsFor(policy.State) != policy.State)
-            throw new DomainException("release.letter.state",
-                "The agency's state changed after this letter was made final, so it does not say what a letter says there. Throw it away and write a new one.");
+        if (WhyNotSent(request, policy.State) is { } refused)
+            throw new DomainException(refused.Code, refused.Message);
         if (!ReleaseLetters.SentMethods.Contains(method))
             throw new DomainException("release.letter.method", $"'{method}' is not a way a letter is sent.");
         var number = Trim(certifiedMailNumber, ReleaseLetters.CertifiedNumberMaxLength);
@@ -391,13 +400,6 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
         DiscardReason = trimmed;
         Changed(request, $"{was} thrown away");
     }
-
-    /// <summary>The SHA-256, hex, of what the clerk typed on the letter: who it is to, the address, the line about the request and the paragraphs.</summary>
-    public string TypedHash() => ReleaseCopyFile.HashOf(System.Text.Encoding.UTF8.GetBytes(
-        string.Join("\u001f", RecipientName, Address ?? "", About ?? "", Body ?? "", Determination ?? "")));
-
-    /// <summary>Whether the row still holds the text its stored file was drawn from.</summary>
-    public bool TextIsAsFinal => TypedSha256 is { } hash && hash == TypedHash();
 
     /// <summary>Refuses a save made against an older version (#278).</summary>
     public void EnsureVersion(Guid? expected)

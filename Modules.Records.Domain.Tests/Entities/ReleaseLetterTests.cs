@@ -71,6 +71,32 @@ public sealed class ReleaseLetterTests
         MakeFinal(request, second);
     }
 
+    [Fact]
+    public void Two_clarifications_made_final_before_either_went_out_are_marked_sent_one_answer_apart()
+    {
+        var request = Request();
+        var first = Letter(request, ReleaseLetters.Clarification, Edit(body: "Which night do you mean?"));
+        var second = Letter(request, ReleaseLetters.Clarification, Edit(body: "Which street do you mean?"));
+        var other = Letter(request, ReleaseLetters.NoRecords);
+        foreach (var letter in new[] { first, second, other })
+        {
+            MakeFinal(request, letter);
+            Assert.Null(letter.WhyNotSent(request, Texas));
+        }
+        void Send(ReleaseLetter letter) => letter.MarkSent(request, Policy, Today, ReleaseLetters.Email, null, Today, Clerk, Now);
+        Send(first);
+
+        // What the page says and what the step refuses are one rule. Another kind of letter does not wait.
+        Assert.Equal("release.clarification.pending", second.WhyNotSent(request, Texas)?.Code);
+        Assert.Equal("release.clarification.pending", Code(() => Send(second)));
+        Assert.Null(other.WhyNotSent(request, Texas));
+
+        request.RecordClarificationAnswered(Today, false, null, Policy, Today, Clerk, Now);
+        Assert.Null(second.WhyNotSent(request, Texas));
+        Send(second);
+        Assert.True(second.IsSent);
+    }
+
     [Theory]
     [InlineData("OR2025-01234")]
     [InlineData("OR2025-01234.")]

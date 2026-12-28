@@ -28,7 +28,6 @@ public sealed class ReleaseLetterConfiguration : IEntityTypeConfiguration<Releas
         builder.Property(x => x.Closing).HasMaxLength(ReleaseLetters.WordingMaxLength);
         builder.Property(x => x.OutputNumber).HasMaxLength(20);
         builder.Property(x => x.ContentSha256).HasMaxLength(64);
-        builder.Property(x => x.TypedSha256).HasMaxLength(64);
         builder.Property(x => x.DrawnForState).HasMaxLength(2);
         builder.Property(x => x.SentMethod).HasMaxLength(20);
         builder.Property(x => x.CertifiedMailNumber).HasMaxLength(ReleaseLetters.CertifiedNumberMaxLength);
@@ -37,7 +36,6 @@ public sealed class ReleaseLetterConfiguration : IEntityTypeConfiguration<Releas
         builder.Ignore(x => x.IsFinal);
         builder.Ignore(x => x.IsSent);
         builder.Ignore(x => x.TypedParagraph);
-        builder.Ignore(x => x.TextIsAsFinal);
 
         builder.HasIndex(x => new { x.RequestId, x.Sequence }).IsUnique();
         // The queue's "not sent" mark: an agency's final letters that have not gone out.

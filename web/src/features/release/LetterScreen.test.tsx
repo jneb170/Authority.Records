@@ -269,6 +269,16 @@ describe('a final letter', () => {
     expect(screen.getByRole('button', { name: 'Mark sent' })).toBeInTheDocument();
   });
 
+  it('says why it cannot be marked sent, and does not offer it', async () => {
+    letter = testFinalLetter({ cannotSend: 'A clarification request is already waiting for an answer.' });
+    mount();
+    expect(await screen.findByText('This letter cannot be marked sent now')).toBeInTheDocument();
+    expect(screen.getByText('A clarification request is already waiting for an answer.')).toBeInTheDocument();
+    expect(screen.queryByText(/Mark it sent once it has left/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mark sent' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Throw away' })).toBeInTheDocument();
+  });
+
   it('that was thrown away as a draft is not called final', async () => {
     letter = testLetter({ status: 'Discarded', discardReason: 'Wrong kind.' });
     mount();
