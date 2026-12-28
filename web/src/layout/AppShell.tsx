@@ -7,7 +7,7 @@ import { Permissions } from '../auth/permissions';
 import { hasPermission, signOutAskingFirst, useSession, type CurrentUser } from '../auth/session';
 import { startSessionLock } from '../auth/sessionLock';
 import { Button } from '../components/Button';
-import { RecentButton } from '../features/recent/RecentButton';
+import { RecentButton, RecentSkipLink } from '../features/recent/RecentButton';
 import { RecentPanel } from '../features/recent/RecentPanel';
 import { RecentProvider } from '../features/recent/RecentProvider';
 import { UsedRecordLine } from '../features/recent/recordFields';
@@ -107,7 +107,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   });
 
   return (
-    <RecentProvider hasPanel={recent} takesPeople={hasPermission(user, Permissions.nameWrite)}>
+    <RecentProvider userId={user.userId} hasPanel={recent} takesPeople={hasPermission(user, Permissions.nameWrite)}>
       <AppFrame
         currentPath={pathname}
         nav={
@@ -124,14 +124,15 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
           <>
             <AgencySwitcher user={user} />
             <CommandPalette sections={sections} inAgency={inAgency} recent={recent} />
-            {recent && <RecentButton />}
             <div className={`${frameStyles.user} ${styles.user}`}>
               <span className={frameStyles.avatar} aria-hidden="true">
                 {initials}
               </span>
               <span className={frameStyles.userText}>
                 <span className={frameStyles.userName}>{user.displayName ?? user.email}</span>
-                <span className={frameStyles.userRole}>{user.roleNames.join(', ')}</span>
+                <span className={frameStyles.userRole} title={user.roleNames.join(', ')}>
+                  {user.roleNames.join(', ')}
+                </span>
               </span>
             </div>
             <Button
@@ -143,6 +144,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               <LogOut aria-hidden="true" />
               <span className={styles.signOutText}>Sign out</span>
             </Button>
+            {recent && <RecentButton />}
           </>
         }
         banner={
@@ -158,6 +160,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
           </>
         }
         side={recent && <RecentPanel />}
+        sideSkipLink={recent && <RecentSkipLink />}
       >
         {children}
         <WhatsNewPanel userId={user.userId} />

@@ -30,7 +30,7 @@ export const officerGuide: Guide = {
         'Choose a screen in the menu. On a phone or an upright tablet, open it with the menu button (three lines) at the top.',
         'The menu is in groups, such as **Daily work** and **Indexes**. Choose a group’s name to fold or open it.',
         'To jump to a screen or a record, press **Ctrl K** (**⌘ K** on a Mac) or choose **Go to** at the top.',
-        'To go back to a record you opened lately, find it under **Recent**. On a phone, the clock button at the top opens it.',
+        'To go back to a record you opened lately, open **Recent** at the right edge of the screen. On a phone, the clock button at the top opens it.',
         'On an incident report, choose **Sections** at the bottom to jump to a part of it.',
         'Sign out at the top right when you finish, especially on a shared computer.',
       ],

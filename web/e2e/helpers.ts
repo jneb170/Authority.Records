@@ -597,3 +597,8 @@ export async function fillDateTime(scope: Page | Locator, label: string, value: 
   await timePart.fill(time);
   await timePart.blur();
 }
+
+/** Waits until the part has finished moving, so that a place measured on it is where the mouse or the finger then meets it. */
+export async function standsStill(part: Locator): Promise<void> {
+  await part.evaluate((el) => Promise.all(el.getAnimations().map((move) => move.finished)));
+}
