@@ -1,19 +1,31 @@
 // "Who" on an entry page (roadmap 4.13, entry by type, E8 and E9): the people of the report, kept on the page until the
 // one save. A person on file is found by the name search; one who is not is typed in here, and becomes a name record only
-// when the report is saved (the New name dialog saves at once, so it has no place on this page). Each holds one role or
-// more from the agency's list.
+// when the report is saved (the New name dialog saves at once, so it has no place on this page); somebody not identified
+// is described, as in the People part. Each holds one role or more from the agency's list. What is typed and not yet added
+// belongs to the page, which saves nothing and is not left while it is there.
 import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { UserPlus, X } from 'lucide-react';
+import { UserPlus, UserRoundX, X } from 'lucide-react';
 import { picklistQuery } from '../../../api/lookups';
 import { Button } from '../../../components/Button';
 import { SelectField, TextField } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
+import { fieldId } from '../../../components/form';
 import { NameSearch } from '../../arrests/ArresteePicker';
 import { personRolePicklist } from '../people';
-import { emptyPerson, newPersonLabel, type NewPerson, type StagedPerson } from './startRequest';
+import { UnidentifiedFields } from '../UnidentifiedFields';
+import { emptyUnidentified, rowDetailsText, unidentifiedIssues, type UnidentifiedField } from '../unidentified';
+import {
+  changePerson,
+  emptyPerson,
+  newPersonLabel,
+  unidentifiedLabel,
+  type NewPerson,
+  type StagedPerson,
+  type TypedPerson,
+} from './startRequest';
 import own from './entry.module.css';
 
 /** The longest name part the name index takes. */
@@ -26,20 +38,39 @@ export interface WhoPartProps {
   canSearch: boolean;
   /** name.write: a person who is not on file yet. */
   canAdd: boolean;
-  /** The server's refusals of an entry, by its place in the list. */
-  errors: ReadonlyMap<number, string[]>;
+  /** What is wrong with an entry, by its key. */
+  errors: ReadonlyMap<string, string[]>;
   searchId: string;
+  /** The person being typed in, not on the list yet. */
+  typing: TypedPerson | undefined;
+  onTyping: (typing: TypedPerson | undefined) => void;
+  /** Why the page did not save: somebody is typed in and not added. Said, with `typingHoldId`, above their fields. */
+  typingHeld: boolean;
 }
+
+/** The line that says a person typed in is not on the report yet: the page puts the focus here when it holds its save. */
+export const typingHoldId = 'entry-typing-hold';
 
 const newRef = () => crypto.randomUUID();
 
-export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId }: WhoPartProps) {
+export function WhoPart({
+  people,
+  onChange,
+  canSearch,
+  canAdd,
+  errors,
+  searchId,
+  typing,
+  onTyping,
+  typingHeld,
+}: WhoPartProps) {
   const roles = useQuery(picklistQuery(personRolePicklist));
   const roleOptions = (roles.data ?? []).filter((r) => r.isActive).map((r) => ({ id: r.id, label: r.label }));
-  const [typing, setTyping] = useState<NewPerson>();
   const [typingError, setTypingError] = useState<string>();
+  const [issues, setIssues] = useState<Partial<Record<UnidentifiedField, string>>>({});
   const [said, setSaid] = useState('');
   const lastNameId = useId();
+  const unidentifiedId = `${searchId}-unidentified`;
   const addButton = useRef<HTMLButtonElement>(null);
   // What was last typed in the name search, as a name term (never an identifier): the new person starts from it.
   const lastTyped = useRef('');
@@ -52,6 +83,23 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
   const change = (ref: string, with_: Partial<StagedPerson>) =>
     onChange(people.map((p) => (p.ref === ref ? { ...p, ...with_ } : p)));
 
+  const open = (next: TypedPerson) => {
+    onTyping(next);
+    setTypingError(undefined);
+    setIssues({});
+    focusWhenPresent(() =>
+      document.getElementById(next.kind === 'person' ? lastNameId : fieldId(unidentifiedId, 'ageLow')),
+    );
+  };
+  const close = () => {
+    onTyping(undefined);
+    setTypingError(undefined);
+    setIssues({});
+  };
+  const setPerson = (field: keyof NewPerson) => (value: string) => {
+    if (typing?.kind === 'person') onTyping({ ...typing, values: { ...typing.values, [field]: value } });
+  };
+
   // Enter in one of the new person's fields adds the person; it must not reach the page's form, whose Enter saves.
   const onEnter = (e: { key: string; preventDefault: () => void }) => {
     if (e.key !== 'Enter') return;
@@ -60,27 +108,60 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
   };
   const addTyped = () => {
     if (!typing) return;
-    if (!typing.lastName.trim()) {
+    const { ref } = typing;
+    if (typing.kind === 'person' && !typing.values.lastName.trim()) {
       setTypingError('Enter the last name.');
+      focusWhenPresent(() => document.getElementById(lastNameId));
       return;
     }
-    add({ ref: newRef(), label: newPersonLabel(typing), fresh: typing, roleIds: [], differentFromRefs: [] });
-    setTyping(undefined);
-    setTypingError(undefined);
+    if (typing.kind === 'unidentified') {
+      const found = unidentifiedIssues(typing.values);
+      setIssues(found);
+      const first = Object.keys(found)[0];
+      if (first) {
+        focusWhenPresent(() => document.getElementById(fieldId(unidentifiedId, first)));
+        return;
+      }
+    }
+    const now =
+      typing.kind === 'person'
+        ? { label: newPersonLabel(typing.values), fresh: typing.values }
+        : {
+            label: people.find((p) => p.ref === ref)?.label ?? unidentifiedLabel(people),
+            unidentified: typing.values,
+          };
+    if (ref !== undefined && people.some((p) => p.ref === ref)) {
+      onChange(changePerson(people, ref, now));
+      setSaid(`${now.label} changed.`);
+      focusWhenPresent(() => document.getElementById(`${searchId}-change-${ref}`));
+    } else add({ ref: newRef(), ...now, roleIds: [], differentFromRefs: [] });
+    close();
   };
 
   return (
     <div className={own.who}>
       {people.length > 0 && (
         <ul className={own.people}>
-          {people.map((p, at) => {
+          {people.map((p) => {
             const left = roleOptions.filter((r) => !p.roleIds.includes(r.id));
+            const wrong = errors.get(p.ref);
+            const again: TypedPerson | undefined = p.nameId
+              ? undefined
+              : p.unidentified
+                ? { kind: 'unidentified', ref: p.ref, values: p.unidentified }
+                : p.fresh && { kind: 'person', ref: p.ref, values: p.fresh };
             return (
               <li key={p.ref} className={own.person}>
                 <div className={own.personName}>
                   <strong>{p.label}</strong>
                   <span className={own.quiet}>
-                    {p.recordNumber !== undefined ? `on file, #${p.recordNumber}` : p.nameId ? 'on file' : 'new'}
+                    {p.recordNumber !== undefined
+                      ? `on file, #${p.recordNumber}`
+                      : p.nameId
+                        ? 'on file'
+                        : p.unidentified
+                          ? rowDetailsText(p.unidentified) || 'nothing described yet'
+                          : 'new'}
                   </span>
                 </div>
                 <ul className={own.roles} aria-label={`Roles of ${p.label}`}>
@@ -105,15 +186,19 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
                     selectedKey={null}
                     placeholder={p.roleIds.length === 0 ? 'Choose a role' : 'Add a role'}
                     onSelectionChange={(id) => change(p.ref, { roleIds: [...p.roleIds, id] })}
-                    error={p.roleIds.length === 0 ? errors.get(at)?.join(' ') : undefined}
+                    error={p.roleIds.length === 0 ? wrong?.join(' ') : undefined}
                   />
                 )}
-                {p.roleIds.length > 0 && errors.get(at) && (
-                  <p className={own.entryError}>{errors.get(at)?.join(' ')}</p>
+                {p.roleIds.length > 0 && wrong && <p className={own.entryError}>{wrong.join(' ')}</p>}
+                {again && canAdd && !typing && (
+                  <Button id={`${searchId}-change-${p.ref}`} variant="quiet" onPress={() => open(again)}>
+                    Change<span className="sr-only"> {p.label}</span>
+                  </Button>
                 )}
                 <Button
                   variant="quiet"
                   onPress={() => {
+                    if (typing?.ref === p.ref) close();
                     onChange(people.filter((x) => x.ref !== p.ref));
                     setSaid(`${p.label} taken off.`);
                     focusWhenPresent(() => document.getElementById(searchId) ?? addButton.current);
@@ -133,6 +218,7 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
           id={searchId}
           label={people.length === 0 ? 'Find a person on file' : 'Find another person on file'}
           onChoose={(n) => {
+            lastTyped.current = '';
             if (people.some((p) => p.nameId === n.id)) {
               setSaid(`${n.label} is on this report already. Give them another role above.`);
               return;
@@ -154,17 +240,30 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
         <StatusMessage kind="info">Your roles don’t let you search the names on file.</StatusMessage>
       )}
 
-      {canAdd &&
-        (typing ? (
-          <fieldset className={own.newPerson}>
-            <legend>A person not on file</legend>
+      {canAdd && typing && (
+        <fieldset className={own.newPerson}>
+          <legend>
+            {typing.ref !== undefined
+              ? `Change ${people.find((p) => p.ref === typing.ref)?.label ?? 'this person'}`
+              : typing.kind === 'person'
+                ? 'A person not on file'
+                : 'Somebody not identified'}
+          </legend>
+          {typingHeld && (
+            <p id={typingHoldId} tabIndex={-1} className={own.entryError}>
+              {typing.ref !== undefined
+                ? `Nothing is saved yet: the change to this person is not kept. Press “Keep the change” or “${dropLabel(typing)}”, and save again.`
+                : `Nothing is saved yet: this person is not on the report. Add them, or press “${dropLabel(typing)}”, and save again.`}
+            </p>
+          )}
+          {typing.kind === 'person' ? (
             <div className={own.newPersonFields}>
               <TextField
                 id={lastNameId}
                 label="Last name"
                 onKeyDown={onEnter}
-                value={typing.lastName}
-                onChange={(lastName) => setTyping({ ...typing, lastName })}
+                value={typing.values.lastName}
+                onChange={setPerson('lastName')}
                 error={typingError}
                 maxLength={nameMax}
                 autoComplete="off"
@@ -175,8 +274,8 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
               <TextField
                 label="First name"
                 onKeyDown={onEnter}
-                value={typing.firstName}
-                onChange={(firstName) => setTyping({ ...typing, firstName })}
+                value={typing.values.firstName}
+                onChange={setPerson('firstName')}
                 maxLength={nameMax}
                 autoComplete="off"
                 autoCapitalize="words"
@@ -185,8 +284,8 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
               <TextField
                 label="Middle name"
                 onKeyDown={onEnter}
-                value={typing.middleName}
-                onChange={(middleName) => setTyping({ ...typing, middleName })}
+                value={typing.values.middleName}
+                onChange={setPerson('middleName')}
                 maxLength={nameMax}
                 autoComplete="off"
                 autoCapitalize="words"
@@ -196,8 +295,8 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
                 label="Date of birth"
                 onKeyDown={onEnter}
                 type="date"
-                value={typing.dateOfBirth}
-                onChange={(dateOfBirth) => setTyping({ ...typing, dateOfBirth })}
+                value={typing.values.dateOfBirth}
+                onChange={setPerson('dateOfBirth')}
                 autoComplete="off"
               />
               <TextField
@@ -205,47 +304,81 @@ export function WhoPart({ people, onChange, canSearch, canAdd, errors, searchId 
                 onKeyDown={onEnter}
                 type="tel"
                 inputMode="tel"
-                value={typing.phone}
-                onChange={(phone) => setTyping({ ...typing, phone })}
+                value={typing.values.phone}
+                onChange={setPerson('phone')}
                 maxLength={30}
                 autoComplete="off"
               />
             </div>
-            <p className={own.quiet}>
-              Saved to the names on file when the report is saved. The rest is added on their record.
-            </p>
-            <div className={own.newPersonActions}>
-              <Button onPress={addTyped}>Add to the report</Button>
-              <Button
-                variant="quiet"
-                onPress={() => {
-                  setTyping(undefined);
-                  setTypingError(undefined);
-                  focusWhenPresent(() => addButton.current);
+          ) : (
+            // Enter in one of these must not reach the page's form either: caught here, but for the description's own lines.
+            <div
+              role="presentation"
+              onKeyDownCapture={(e) => {
+                if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+                  e.stopPropagation();
+                  onEnter(e);
+                }
+              }}
+            >
+              <UnidentifiedFields
+                formId={unidentifiedId}
+                values={typing.values}
+                issues={issues}
+                onChange={(field) => (value) => {
+                  onTyping({ ...typing, values: { ...typing.values, [field]: value } });
+                  setIssues((i) => ({ ...i, [field]: undefined }));
                 }}
-              >
-                Don’t add
-              </Button>
+                createdNumber={undefined}
+                isReadOnly={false}
+                roleField={null}
+              />
             </div>
-          </fieldset>
-        ) : (
+          )}
+          <p className={own.quiet}>
+            {typing.kind === 'person'
+              ? 'Saved to the names on file when the report is saved. The rest is added on their record.'
+              : 'Give what was seen of them. A name record marked unidentified is made when the report is saved.'}
+          </p>
+          <div className={own.newPersonActions}>
+            <Button onPress={addTyped}>{typing.ref !== undefined ? 'Keep the change' : 'Add to the report'}</Button>
+            <Button
+              variant="quiet"
+              onPress={() => {
+                const ref = typing.ref;
+                close();
+                focusWhenPresent(() => document.getElementById(`${searchId}-change-${ref ?? ''}`) ?? addButton.current);
+              }}
+            >
+              {dropLabel(typing)}
+            </Button>
+          </div>
+        </fieldset>
+      )}
+      {canAdd && !typing && (
+        <div className={own.newPersonActions}>
           <Button
             ref={addButton}
-            onPress={() => {
-              setTyping({ ...emptyPerson, ...splitTyped(lastTyped.current) });
-              focusWhenPresent(() => document.getElementById(lastNameId));
-            }}
+            onPress={() => open({ kind: 'person', values: { ...emptyPerson, ...splitTyped(lastTyped.current) } })}
           >
             <UserPlus aria-hidden="true" />
             Add a person who is not on file
           </Button>
-        ))}
+          <Button variant="quiet" onPress={() => open({ kind: 'unidentified', values: emptyUnidentified })}>
+            <UserRoundX aria-hidden="true" />
+            Add somebody not identified
+          </Button>
+        </div>
+      )}
       <p role="status" className="sr-only">
         {said}
       </p>
     </div>
   );
 }
+
+/** The button that puts what is typed away: nothing of it reaches the report. */
+const dropLabel = (typing: TypedPerson) => (typing.ref !== undefined ? 'Leave it as it was' : 'Don’t add');
 
 /** "Doe, Jane" or "Doe" as typed in the search: the parts of a new person's name. */
 export function splitTyped(term: string): Pick<NewPerson, 'lastName' | 'firstName'> {

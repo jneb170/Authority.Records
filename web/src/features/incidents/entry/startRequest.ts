@@ -7,6 +7,7 @@ import type { AgencySettings } from '../../../api/agency';
 import type { DuplicateProblem, DuplicateReview } from '../../../components/DuplicateReview';
 import type { Charge, Incident, PossibleDuplicate } from '../api';
 import { instantIso, occurredOnIso, type IncidentFormValues } from '../incidentForm';
+import { unidentifiedNameRequest, unidentifiedRowRequest, type UnidentifiedValues } from '../unidentified';
 import type { EntryChoice } from './api';
 
 export type StartReportRequest = components['schemas']['StartReportRequest'];
@@ -40,12 +41,29 @@ export interface StagedPerson {
   /** As the page shows them. */
   label: string;
   fresh?: NewPerson | undefined;
+  /** Somebody not identified, as described: never matched with a name on file, so never a question. */
+  unidentified?: UnidentifiedValues | undefined;
   roleIds: string[];
   /** The answers to this person's duplicate question (E21). */
   review?: DuplicateReview | undefined;
   /** Other new entries of the page that the officer said are somebody else. */
   differentFromRefs: string[];
 }
+
+/**
+ * A person being typed in under Who and not yet put on the page's list. It is not on the report until "Add to the report",
+ * so the page holds its save, and its leaving, while one has anything in it: it is never dropped in silence.
+ */
+export type TypedPerson = (
+  { kind: 'person'; values: NewPerson } | { kind: 'unidentified'; values: UnidentifiedValues }
+) & {
+  /** The entry on the list being changed; left out, a new one. */
+  ref?: string | undefined;
+};
+
+/** Whether anything is typed in it, or an entry of the list is open to change. */
+export const holdsTyped = (typed: TypedPerson | undefined) =>
+  typed !== undefined && (typed.ref !== undefined || Object.values(typed.values).some((v) => v.trim() !== ''));
 
 /** Everything the page holds at a save. */
 export interface EntryPage {
@@ -60,6 +78,8 @@ export interface EntryPage {
   people: readonly StagedPerson[];
   charges: readonly Pick<Charge, 'id'>[];
   narrative: string;
+  /** The kind the template that was inserted names (post-MVP item 12), where the agency has that kind. */
+  narrativeKindId?: string | undefined;
   /** Reports the officer said are of another event. */
   notTheSameReportAs: readonly string[];
 }
@@ -107,13 +127,21 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
     place: v.locationId ? { locationId: v.locationId } : null,
     people: page.people.map((p) => ({
       ref: p.ref,
-      ...(p.nameId ? { nameId: p.nameId } : { new: newName(p.fresh ?? emptyPerson, p.review) }),
-      roles: p.roleIds.map((roleId) => ({ roleId })),
+      ...(p.nameId
+        ? { nameId: p.nameId }
+        : {
+            new: p.unidentified ? unidentifiedNameRequest(p.unidentified) : newName(p.fresh ?? emptyPerson, p.review),
+          }),
+      roles: p.roleIds.map(
+        (roleId) => (p.unidentified && unidentifiedRowRequest(p.unidentified, roleId)) || { roleId },
+      ),
       differentFromRefs: p.nameId ? [] : p.differentFromRefs,
     })),
     chargeIds: [...(typeCharge ? [typeCharge.id] : []), ...added],
     filledAnswers: typeCharge ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' }] : [],
-    narrative: narrative ? { title: narrativeTitle, content: page.narrative } : null,
+    narrative: narrative
+      ? { title: narrativeTitle, content: page.narrative, kindId: page.narrativeKindId || null }
+      : null,
     notTheSameReportAs: [...page.notTheSameReportAs],
   };
 }
@@ -123,6 +151,32 @@ export const emptyPerson: NewPerson = { lastName: '', firstName: '', middleName:
 /** A new person as the page names them: "Doe, Jane A". */
 export const newPersonLabel = (p: NewPerson) =>
   [p.lastName.trim(), [p.firstName.trim(), p.middleName.trim()].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+
+/** What the page calls people nobody has identified, each with a number of its own from the second one on. */
+export function unidentifiedLabel(people: readonly Pick<StagedPerson, 'label'>[]): string {
+  const name = 'Unidentified person';
+  for (let n = 1; ; n++) {
+    const label = n === 1 ? name : `${name} ${n}`;
+    if (!people.some((p) => p.label === label)) return label;
+  }
+}
+
+/**
+ * The list with an entry typed again in place of what it was: under the same key and roles, and with no answer to a
+ * duplicate question left, its own or another entry's about it, since those were given for what it said before.
+ */
+export const changePerson = (
+  people: readonly StagedPerson[],
+  ref: string,
+  now: Pick<StagedPerson, 'label' | 'fresh' | 'unidentified'>,
+): StagedPerson[] =>
+  people.map((p) =>
+    p.ref === ref
+      ? { ...p, ...now, review: undefined, differentFromRefs: [] }
+      : p.differentFromRefs.includes(ref)
+        ? { ...p, differentFromRefs: p.differentFromRefs.filter((r) => r !== ref) }
+        : p,
+  );
 
 /** Another new entry of the same page that may be the same person. `action` 3: they have to be one entry. */
 export interface SameEntry {
@@ -241,16 +295,20 @@ export function refusedPart(problem: ProblemDetails): { part: EntryPart; index?:
   return found[2] === undefined ? { part } : { part, index: Number(found[2]) };
 }
 
-/** A person's validation errors of a refusal, by the entry's place in the request: `People[1].New.LastOrBusinessName`. */
-export function personErrors(problem: ProblemDetails): Map<number, string[]> {
-  const byIndex = new Map<number, string[]>();
+/**
+ * A person's validation errors of a refusal, by the entry's key: the refusal names its place in the request that was sent
+ * (`People[1].New.LastOrBusinessName`), and the page's list may have changed since.
+ */
+export function personErrors(
+  problem: ProblemDetails,
+  sent: readonly Pick<StagedPerson, 'ref'>[],
+): Map<string, string[]> {
+  const byRef = new Map<string, string[]>();
   for (const [key, messages] of Object.entries(problem.errors ?? {})) {
-    const found = /^People\[(\d+)\]/i.exec(key);
-    if (!found) continue;
-    const at = Number(found[1]);
-    byIndex.set(at, [...(byIndex.get(at) ?? []), ...messages]);
+    const ref = sent[Number(/^People\[(\d+)\]/i.exec(key)?.[1] ?? NaN)]?.ref;
+    if (ref !== undefined) byRef.set(ref, [...(byRef.get(ref) ?? []), ...messages]);
   }
-  return byIndex;
+  return byRef;
 }
 
 /** The refusal without its people's errors, which are shown on their entries. */
@@ -277,7 +335,11 @@ export function notOnDraft(page: EntryPage, draft: Pick<Incident, 'details' | 'l
       missing.push('the description as it is now');
     if (v.locationId && v.locationId !== draft.locationId) missing.push('the place');
   }
+  const numbers = ['incidentNum', 'cfsNum', 'localNum'] as const;
+  if (numbers.some((n) => v[n].trim() && v[n].trim() !== (draft?.details[n] ?? '').trim()))
+    missing.push('the report numbers you typed');
   if (v.occurredOn || v.occurredTo) missing.push('when it happened, if you changed it');
+  if (page.reportedOnTouched) missing.push('when it was reported, if you changed it');
   for (const p of page.people) missing.push(`${p.label}, if not on it yet`);
   if (page.charges.length > 0) missing.push('the charges you added');
   if (page.narrative.trim()) missing.push('the narrative as it is now');

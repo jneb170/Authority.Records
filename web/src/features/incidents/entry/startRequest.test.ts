@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { ApiProblem } from '../../../api/problems';
 import type { IncidentFormValues } from '../incidentForm';
+import { emptyUnidentified } from '../unidentified';
 import {
   answerNotTheSame,
+  changePerson,
+  emptyPerson,
+  holdsTyped,
   notOnDraft,
   personErrors,
   refusedPart,
   startQuestions,
   takeRecordOnFile,
   toStartRequest,
+  unidentifiedLabel,
   withoutPersonErrors,
   type EntryPage,
   type StagedPerson,
@@ -134,7 +139,45 @@ describe('toStartRequest', () => {
     expect(toStartRequest(page({ narrative: 'I spoke to Jane.' }), zone, modes).narrative).toEqual({
       title: 'Narrative',
       content: 'I spoke to Jane.',
+      kindId: null,
     });
+    expect(
+      toStartRequest(page({ narrative: 'Asked and answered.', narrativeKindId: 'kind-1' }), zone, modes).narrative,
+    ).toMatchObject({ kindId: 'kind-1' });
+  });
+
+  it('describes somebody not identified on a name record marked so, and their age and description on each role', () => {
+    const seen: StagedPerson = {
+      ref: 'u',
+      label: 'Unidentified person',
+      unidentified: { ...emptyUnidentified, height: '510', ageLow: '20', ageHigh: '30', description: ' Red hoodie ' },
+      roleIds: ['role-s'],
+      differentFromRefs: [],
+    };
+    expect(toStartRequest(page({ people: [seen] }), zone, modes).people).toEqual([
+      {
+        ref: 'u',
+        new: expect.objectContaining({
+          nameType: 'Person',
+          isUnidentified: true,
+          lastOrBusinessName: 'Unknown',
+          heightInches: 70,
+        }) as unknown,
+        roles: [
+          {
+            roleId: 'role-s',
+            statementTaken: null,
+            estimatedAgeLow: 20,
+            estimatedAgeHigh: 30,
+            descriptionAtTime: 'Red hoodie',
+          },
+        ],
+        differentFromRefs: [],
+      },
+    ]);
+    // Nothing described: the role alone, as for anybody else.
+    const nothing = { ...seen, unidentified: emptyUnidentified };
+    expect(toStartRequest(page({ people: [nothing] }), zone, modes).people?.[0]?.roles).toEqual([{ roleId: 'role-s' }]);
   });
 
   it('carries the answers to the questions', () => {
@@ -163,6 +206,35 @@ describe('toStartRequest', () => {
       roles: [{ roleId: 'role-r' }, { roleId: 'role-w' }],
       differentFromRefs: [],
     });
+  });
+});
+
+describe('a person typed in', () => {
+  it('holds the save once anything is typed, and while an entry of the list is open to change', () => {
+    expect(holdsTyped(undefined)).toBe(false);
+    expect(holdsTyped({ kind: 'person', values: emptyPerson })).toBe(false);
+    expect(holdsTyped({ kind: 'person', values: { ...emptyPerson, phone: '972' } })).toBe(true);
+    expect(holdsTyped({ kind: 'unidentified', values: emptyUnidentified })).toBe(false);
+    expect(holdsTyped({ kind: 'unidentified', values: { ...emptyUnidentified, ageLow: '20' } })).toBe(true);
+    expect(holdsTyped({ kind: 'person', ref: 'b', values: emptyPerson })).toBe(true);
+  });
+
+  it('typed again keeps the key and the roles, and no answer that was given about what it said before', () => {
+    const asked = { ...typed, review: { reviewedMatchNameIds: ['name-9'], notDuplicateReason: null } };
+    const other = { ...onFile, ref: 'c', nameId: undefined, differentFromRefs: ['b', 'z'] };
+    const fresh = { ...emptyPerson, lastName: 'Rowe' };
+    expect(changePerson([asked, other, onFile], 'b', { label: 'Rowe', fresh })).toEqual([
+      { ...asked, label: 'Rowe', fresh, review: undefined, differentFromRefs: [] },
+      { ...other, differentFromRefs: ['z'] },
+      onFile,
+    ]);
+  });
+
+  it('numbers the people nobody has identified from the second one on', () => {
+    expect(unidentifiedLabel([onFile])).toBe('Unidentified person');
+    expect(unidentifiedLabel([{ label: 'Unidentified person' }])).toBe('Unidentified person 2');
+    // The first one taken off again: its name is free, and the second one's is not.
+    expect(unidentifiedLabel([{ label: 'Unidentified person 2' }])).toBe('Unidentified person');
   });
 });
 
@@ -246,7 +318,9 @@ describe('a refusal', () => {
         'Details.IncidentNum': ['Too long.'],
       },
     });
-    expect([...personErrors(error.problem)]).toEqual([[1, ['Enter the last name.', 'Choose a role.']]]);
+    expect([...personErrors(error.problem, [onFile, typed])]).toEqual([
+      ['b', ['Enter the last name.', 'Choose a role.']],
+    ]);
     expect(withoutPersonErrors(error).problem.errors).toEqual({ 'Details.IncidentNum': ['Too long.'] });
   });
 });
@@ -268,6 +342,21 @@ describe('notOnDraft', () => {
   it('names the description and the place where the draft holds others', () => {
     const draft = { details: { description: 'Found a purse' }, locationId: 'loc-2' } as never;
     expect(notOnDraft(full, draft).slice(0, 2)).toEqual(['the description as it is now', 'the place']);
+  });
+
+  it('names the numbers the draft does not hold, and when it was reported once that was changed', () => {
+    const numbered = page({
+      people: [],
+      values: { ...values, cfsNum: '26-1', occurredOn: '' },
+      reportedOnTouched: true,
+    });
+    const draft = (cfsNum: string) =>
+      ({ details: { description: 'Found a wallet', cfsNum }, locationId: 'loc-1' }) as never;
+    expect(notOnDraft(numbered, draft(''))).toEqual([
+      'the report numbers you typed',
+      'when it was reported, if you changed it',
+    ]);
+    expect(notOnDraft(numbered, draft('26-1'))).toEqual(['when it was reported, if you changed it']);
   });
 
   it('names them too where the draft cannot be read', () => {

@@ -15,7 +15,7 @@ import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
-import { TextField } from '../../../components/fields';
+import { TextField, type TextFieldProps } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import {
   ErrorSummary,
@@ -27,6 +27,8 @@ import {
 } from '../../../components/form';
 import { LocationPicker, locationLine } from '../../../components/LocationPicker';
 import { narrativeLimits } from '../../../components/NarrativesSection';
+import { kindIdByValue, useNarrativeKinds } from '../../../components/NarrativeKind';
+import { NarrativeTemplatePicker } from '../../../components/NarrativeTemplatePicker';
 import { PageHeader } from '../../../components/PageHeader';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import type { SummaryCell } from '../../../components/RecordSummary';
@@ -46,6 +48,7 @@ import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice }
 import { entryPattern, type EntryPattern } from './patterns';
 import { Questions } from './Questions';
 import {
+  holdsTyped,
   notOnDraft,
   personErrors,
   refusedPart,
@@ -58,12 +61,14 @@ import {
   type EntryPart,
   type StagedPerson,
   type StartQuestions,
+  type TypedPerson,
 } from './startRequest';
-import { WhoPart } from './WhoPart';
+import { WhoPart, typingHoldId } from './WhoPart';
 import own from './entry.module.css';
 
 const formId = 'entry';
 const narrativeId = `${formId}-narrative`;
+const noOffenseCodes: readonly string[] = [];
 /** After this long with nothing saved the page offers "Save as draft", once (E9). */
 export const offerDraftAfterMs = 10 * 60_000;
 
@@ -168,10 +173,18 @@ function EntryForm({
   const { field: location } = useController({ name: 'locationId', control });
   const values = watch();
 
-  const [people, setPeople] = useState<StagedPerson[]>([]);
+  const [people, setPeopleList] = useState<StagedPerson[]>([]);
+  // A person typed in and not yet added: it holds the save, so it is never lost to one (startRequest.ts, TypedPerson).
+  const [typing, setTyping] = useState<TypedPerson>();
+  const [typingHeld, setTypingHeld] = useState(false);
   const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
   const [keepsTypeCharge, setKeepsTypeCharge] = useState(true);
   const [narrative, setNarrative] = useState('');
+  const narrativeBox = useRef<HTMLTextAreaElement>(null);
+  // The kind a template that was inserted names (post-MVP item 12), kept by its value until the agency's list is here.
+  const [templateKind, setTemplateKind] = useState<string>();
+  const kinds = useNarrativeKinds(user);
+  const narrativeKind = kinds?.find((k) => k.id === kindIdByValue(kinds, templateKind));
   const [notTheSameReportAs, setNotTheSameReportAs] = useState<string[]>([]);
   const typeCharge = keepsTypeCharge ? typeChargeOf(type) : undefined;
   // Parts the type leaves closed, each one press away under "Not on this report" (E9).
@@ -181,7 +194,14 @@ function EntryForm({
   const [busy, setBusy] = useState<'draft' | 'finish'>();
   const inFlight = useRef(false);
   const [problem, setProblem] = useState<{ error: unknown; part?: EntryPart | undefined }>();
-  const [peopleErrors, setPeopleErrors] = useState<ReadonlyMap<number, string[]>>(new Map());
+  const [peopleErrors, setPeopleErrors] = useState<ReadonlyMap<string, string[]>>(new Map());
+  // An entry that was changed or taken off is not the one that was refused.
+  const setPeople = (next: StagedPerson[]) => {
+    setPeopleErrors(
+      (errors) => new Map([...errors].filter(([ref]) => next.some((p) => p.ref === ref && people.includes(p)))),
+    );
+    setPeopleList(next);
+  };
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSaves, setFailedSaves] = useState(0);
   const [questions, setQuestions] = useState<StartQuestions>();
@@ -198,7 +218,12 @@ function EntryForm({
   }, [leaving, destination, navigate]);
 
   const entered =
-    formState.isDirty || people.length > 0 || staged.add.length > 0 || narrative !== '' || !keepsTypeCharge;
+    formState.isDirty ||
+    people.length > 0 ||
+    holdsTyped(typing) ||
+    staged.add.length > 0 ||
+    narrative !== '' ||
+    !keepsTypeCharge;
   const blocker = useUnsavedGuard(entered && !leaving);
   const done = saved !== undefined || leaving;
 
@@ -226,10 +251,11 @@ function EntryForm({
     people: with_.people ?? people,
     charges: staged.add,
     narrative,
+    narrativeKindId: narrativeKind?.id,
     notTheSameReportAs: with_.notTheSame ?? notTheSameReportAs,
   });
 
-  const fail = (error: unknown) => {
+  const fail = (error: unknown, sent: EntryPage) => {
     const asked = startQuestions(error);
     if (asked) {
       setQuestions(asked);
@@ -241,13 +267,14 @@ function EntryForm({
       setProblem({ error });
       return;
     }
-    setPeopleErrors(personErrors(error.problem));
+    const wrongPeople = personErrors(error.problem, sent.people);
+    setPeopleErrors(wrongPeople);
     const rest = withoutPersonErrors(error);
     const { handled, unplaced: other } = applyServerErrors(rest, form, (name) => serverFields[serverFieldKey(name)]);
-    if (handled || peopleErrorsIn(error)) {
+    if (handled || wrongPeople.size > 0) {
       setUnplaced(handled ? other : []);
       setFailedSaves((n) => n + 1);
-      if (peopleErrorsIn(error)) focusWhenPresent(() => document.getElementById('entry-who-title'));
+      if (wrongPeople.size > 0) focusWhenPresent(() => document.getElementById('entry-who-title'));
       return;
     }
     setProblem({ error, part: refusedPart(error.problem)?.part });
@@ -317,21 +344,30 @@ function EntryForm({
       if (e instanceof ApiProblem && e.status === 409 && e.code === startCodes.alreadyStarted) {
         left = true;
         await savedEarlier(e, sent);
-      } else fail(e);
+      } else fail(e, sent);
     } finally {
       if (!left) inFlight.current = false;
       setBusy(undefined);
     }
   };
 
+  /** Somebody typed in and not added holds the save, with the reason above their fields. */
+  const heldByTyping = () => {
+    const held = holdsTyped(typing);
+    setTypingHeld(held);
+    if (held) focusWhenPresent(() => document.getElementById(typingHoldId));
+    return held;
+  };
+
   const save = (then: 'draft' | 'finish') =>
     handleSubmit(
       async () => {
-        const noRole = people.findIndex((p) => p.roleIds.length === 0);
-        if (noRole >= 0) {
-          setPeopleErrors(new Map([[noRole, ['Choose a role, or take this person off.']]]));
+        if (heldByTyping()) return;
+        const noRole = people.filter((p) => p.roleIds.length === 0);
+        if (noRole.length > 0) {
+          setPeopleErrors(new Map(noRole.map((p) => [p.ref, ['Choose a role, or take this person off.']])));
           setFailedSaves((n) => n + 1);
-          focusWhenPresent(() => document.getElementById(`${formId}-person-role-${people[noRole]?.ref}`));
+          focusWhenPresent(() => document.getElementById(`${formId}-person-role-${noRole[0]?.ref}`));
           return;
         }
         await send(then, page());
@@ -530,6 +566,12 @@ function EntryForm({
               canAdd={hasPermission(user, Permissions.nameWrite) && hasPermission(user, Permissions.nameRead)}
               errors={peopleErrors}
               searchId={`${formId}-person`}
+              typing={typing}
+              onTyping={(next) => {
+                setTyping(next);
+                if (!next) setTypingHeld(false);
+              }}
+              typingHeld={typingHeld}
             />
           </section>
 
@@ -570,8 +612,29 @@ function EntryForm({
               Narrative
             </h2>
             {partProblem('narrative')}
+            {/* No offense is on this page yet, so the templates offered are those for every report. */}
+            <NarrativeTemplatePicker
+              user={user}
+              offenseCodes={noOffenseCodes}
+              contentRef={narrativeBox}
+              content={narrative}
+              onInsert={(content, caret, kind) => {
+                setNarrative(content);
+                if (kind) setTemplateKind(kind);
+                requestAnimationFrame(() => {
+                  narrativeBox.current?.focus();
+                  narrativeBox.current?.setSelectionRange(caret, caret);
+                });
+              }}
+            />
+            {narrativeKind && narrative.trim() !== '' && (
+              <p className={own.quiet}>
+                Kind of narrative: <strong>{narrativeKind.label}</strong>, from the template.
+              </p>
+            )}
             <TextField
               id={narrativeId}
+              inputRef={narrativeBox as TextFieldProps['inputRef']}
               label="What you saw and did"
               description={pattern.narrativeHint}
               value={narrative}
@@ -658,6 +721,7 @@ function EntryForm({
                 focusWhenPresent(() => document.getElementById('entry-who-title'));
               }}
               onAnswered={(answered, otherEvents) => {
+                if (heldByTyping()) return;
                 const notTheSame = [...new Set([...notTheSameReportAs, ...otherEvents])];
                 setPeople(answered);
                 setNotTheSameReportAs(notTheSame);
@@ -703,5 +767,3 @@ function EntryForm({
     </>
   );
 }
-
-const peopleErrorsIn = (error: ApiProblem) => personErrors(error.problem).size > 0;
