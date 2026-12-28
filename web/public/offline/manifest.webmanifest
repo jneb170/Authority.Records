@@ -1,0 +1,16 @@
+{
+  "id": "/app/offline-trial",
+  "name": "Authority Records offline trial",
+  "short_name": "AR trial",
+  "description": "Finds out whether this device unlocks with a passkey when there is no connection. Holds no record.",
+  "start_url": "/app/offline-trial?from=home",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [
+    { "src": "/app/offline/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/app/offline/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/app/offline/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
