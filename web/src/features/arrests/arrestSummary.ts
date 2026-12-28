@@ -38,8 +38,7 @@ export function firstCharge(charges: readonly Pick<RecordCharge, 'offenseName'>[
 }
 
 function headlineOf(charges: ArrestSources['charges']): string {
-  if (charges.status === 'loading') return 'Loading the charge…';
-  // The What cell says why there is no charge to name.
+  // While the charges are on their way the title is the plain one. Where they cannot be read, the What cell says why.
   if (charges.status !== 'read') return 'Arrest report';
   return firstCharge(charges.data) ?? 'No charge listed yet';
 }
