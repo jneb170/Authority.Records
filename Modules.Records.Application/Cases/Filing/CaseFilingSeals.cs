@@ -47,8 +47,22 @@ internal static class CaseFilingSeals
         if (SystemAccess.IsActive || access.SeesEverySeal)
             return new HashSet<(Guid, DateTime)>();
         var closed = access.RestrictedRecords!.SealsClosedTo(access);
-        var moments = await db.CaseFilings.AsNoTracking().Where(f => caseIds.Contains(f.CaseId) && f.ArrestId != null && closed.Contains(f.ArrestId.Value))
-            .Select(f => new { f.CaseId, f.FiledAtUtc, f.DecidedAtUtc }).ToListAsync(cancellationToken);
+        return await MomentsAsync(db.CaseFilings.AsNoTracking()
+            .Where(f => caseIds.Contains(f.CaseId) && f.ArrestId != null && closed.Contains(f.ArrestId.Value)), cancellationToken);
+    }
+
+    /// <summary>
+    /// The same moments of the case's filings that name one of <paramref name="arrestIds"/>, for a paper that says nothing of those arrests whoever makes it
+    /// (<see cref="Printing.Reports.ReportPrinter.LeavesOut"/>).
+    /// </summary>
+    public static async Task<IReadOnlySet<(Guid CaseId, DateTime OnUtc)>> MomentsOfAsync(
+        IApplicationDbContext db, Guid caseId, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken) =>
+        arrestIds.Count == 0 ? new HashSet<(Guid, DateTime)>() : await MomentsAsync(db.CaseFilings.AsNoTracking()
+            .Where(f => f.CaseId == caseId && f.ArrestId != null && arrestIds.Contains(f.ArrestId.Value)), cancellationToken);
+
+    private static async Task<IReadOnlySet<(Guid CaseId, DateTime OnUtc)>> MomentsAsync(IQueryable<CaseFiling> filings, CancellationToken cancellationToken)
+    {
+        var moments = await filings.Select(f => new { f.CaseId, f.FiledAtUtc, f.DecidedAtUtc }).ToListAsync(cancellationToken);
         return moments.SelectMany(m => new[] { (m.CaseId, On: m.FiledAtUtc), (m.CaseId, On: m.DecidedAtUtc) })
             .Where(m => m.On is not null).Select(m => (m.CaseId, m.On!.Value)).ToHashSet();
     }

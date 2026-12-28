@@ -285,7 +285,12 @@ public sealed class CourtOrderTests
     [InlineData(CourtOrders.ReIdentify, CourtOrders.ArrestRecord, false, new[] { CourtOrders.ReIdentify })]
     [InlineData(CourtOrders.ReIdentify, CourtOrders.IncidentRecord, false, new[] { CourtOrders.ReIdentify })]
     [InlineData(CourtOrders.Seal, CourtOrders.CaseRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
-    [InlineData("Inspect", CourtOrders.ArrestRecord, false, new string[0])] // inspection orders come with sealing, later
+    [InlineData(CourtOrders.Inspect, CourtOrders.ArrestRecord, false, new[] { CourtOrders.Inspect })]
+    [InlineData(CourtOrders.Inspect, CourtOrders.CitationRecord, false, new[] { CourtOrders.Inspect })]
+    [InlineData(CourtOrders.Inspect, CourtOrders.IncidentRecord, false, new[] { CourtOrders.Inspect })]
+    [InlineData(CourtOrders.Inspect, CourtOrders.CaseRecord, false, new[] { CourtOrders.Inspect })]
+    [InlineData(CourtOrders.Inspect, CourtOrders.NameRecord, false, new string[0])]
+    [InlineData(CourtOrders.Inspect, CourtOrders.FieldContactRecord, false, new string[0])] // no print of a field contact
     [InlineData(CourtOrders.ReIdentify, CourtOrders.NameRecord, false, new[] { CourtOrders.Remove })]
     [InlineData(CourtOrders.Restrict, CourtOrders.IncidentRecord, false, new[] { CourtOrders.Restrict })]
     [InlineData(CourtOrders.Restrict, CourtOrders.NameRecord, false, new string[0])]

@@ -501,7 +501,7 @@ internal static class AgencyScopeExtensions
     /// The active agency's court orders, for users who can read the register (roadmap 1.20, decision D21). The register
     /// names people a court has ordered the agency to forget or to shield, so no other permission opens it. An order to seal is worked by all of them
     /// until it is carried out; from then on, and after a lift, only a custodian of records sees it, whatever its lines did: it says whose records are
-    /// sealed. The one place this is written.
+    /// sealed. An order that lets somebody see sealed records says the same from its logging, so only a custodian ever sees one (D19). Written here alone.
     /// </summary>
     public static IQueryable<CourtOrder> WhereVisibleTo(this IQueryable<CourtOrder> query, RecordAccess access)
     {
@@ -509,7 +509,7 @@ internal static class AgencyScopeExtensions
             return query.Where(_ => false);
         var ofAgency = query.Where(x => x.AgencyId == access.AgencyId);
         return access.SealedRecordsHidden
-            ? ofAgency.Where(x => x.Effect != CourtOrders.Seal || x.CarriedOutAtUtc == null)
+            ? ofAgency.Where(x => x.Effect != CourtOrders.Inspect && (x.Effect != CourtOrders.Seal || x.CarriedOutAtUtc == null))
             : ofAgency;
     }
 

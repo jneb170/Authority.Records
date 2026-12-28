@@ -123,6 +123,9 @@ internal sealed class CaseReportBuilder(
         // Roadmap 1.27: a summary cut inside a victim's details is substituted from the whole description.
         var whole = await PrintPseudonyms.WholeDescriptionsAsync(db, [(s.IncidentId, s.IncidentSummary)], CaseReadModel.MaxSummaryLength, cancellationToken);
 
+        // What the case says of a filing that this paper leaves out with its arrest, as a reader whom that arrest's seal closes it to is told (CaseDetailReader).
+        var leftOut = await CaseFilingSeals.MomentsOfAsync(db, s.Id, p.LeavesOut.ToList(), cancellationToken);
+
         var built = new List<ReportSection>
         {
             new(PrintSections.Front, "Case", [
@@ -142,7 +145,8 @@ internal sealed class CaseReportBuilder(
                 new ReportTable(["When", "What", "Detail", "By"],
                     // Oldest first: the query's newest-first order (with its tie-breaker for events at one instant), reversed.
                     Enumerable.Reverse(detail.History).Select(h => (IReadOnlyList<string?>)[
-                        p.Time(h.OnUtc), pseudonyms.Text(h.Title), pseudonyms.Text(Join(h.Detail, h.Reason)), h.ByName]).ToList(), "No history."),
+                        p.Time(h.OnUtc), pseudonyms.Text(h.Title), pseudonyms.Text(Join(h.Detail, leftOut.Contains((s.Id, h.OnUtc)) ? null : h.Reason)), h.ByName]).ToList(),
+                    "No history."),
             ]),
         };
 
@@ -179,23 +183,24 @@ internal sealed class CaseReportBuilder(
                     // In the case page's order: open tasks by due date, then those done or cancelled.
                     detail.Tasks.Select(t => (IReadOnlyList<string?>)[
                         t.DueOn.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture), t.TypeLabel,
-                        pseudonyms.Text(t.Instructions), t.AssigneeName, t.Status + (t.IsOverdue ? " (overdue)" : "")]).ToList(), "No tasks."),
+                        leftOut.Contains((s.Id, t.AssignedOnUtc)) ? t.TypeLabel : pseudonyms.Text(t.Instructions), t.AssigneeName, t.Status + (t.IsOverdue ? " (overdue)" : "")]).ToList(), "No tasks."),
             ]));
 
         var juvenile = false;
         if (sections.Contains(PrintSections.Filings))
         {
-            var filings = await sender.Send(new GetCaseFilingsQuery(s.Id) { AsRecorded = true }, cancellationToken);
-            // A filing keeps no copy of its defendant: they are asked about by their record, as the case page asks (CaseFilingPseudonyms.Shown).
-            var defendants = pseudonyms.IsNothing ? pseudonyms
-                : await p.PseudonymsAsync([s.IncidentId], cancellationToken, asking: (filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId));
-            // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
-            // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's. It is read
-            // to decide: the list leaves out one the printer may not see.
+            // Each filing by the arrest it names, read to decide: the list gives no arrest for one the printer may not see.
             var arrestOf = await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(db.Access).Where(f => f.CaseId == s.Id && f.ArrestId != null)
                 .ToDictionaryAsync(f => f.Id, f => f.ArrestId!.Value, cancellationToken);
+            var filings = p.Named((await sender.Send(new GetCaseFilingsQuery(s.Id) { AsRecorded = true }, cancellationToken))?.Filings ?? [],
+                f => arrestOf.GetValueOrDefault(f.Id));
+            // A filing keeps no copy of its defendant: they are asked about by their record, as the case page asks (CaseFilingPseudonyms.Shown).
+            var defendants = pseudonyms.IsNothing ? pseudonyms
+                : await p.PseudonymsAsync([s.IncidentId], cancellationToken, asking: filings.Select(f => (Guid?)f.DefendantNameId));
+            // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
+            // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's.
             var facts = new Export.LinkedRecordFacts(db);
-            await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken, arrestOf.Values);
+            await facts.LoadAsync(filings.Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken, arrestOf.Values);
             var conduct = facts.OccurredOn(s.IncidentId, p.Zone)
                 ?? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(s.OpenedAtUtc, DateTimeKind.Utc), p.Zone).Date;
             bool IsJuvenile(Guid filingId, Guid nameId)
@@ -204,10 +209,10 @@ internal sealed class CaseReportBuilder(
                 return (arrestId is { } of && facts.IsRestrictedAsJuvenile(of)) || Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)],
                     [conduct, arrestId is { } arrest ? facts.ConductOfArrest(arrest, p.Zone) : null], p.AdultCriminalAge);
             }
-            juvenile = (filings?.Filings ?? []).Any(f => IsJuvenile(f.Id, f.DefendantNameId));
+            juvenile = filings.Any(f => IsJuvenile(f.Id, f.DefendantNameId));
             built.Add(new ReportSection(PrintSections.Filings, "Prosecutor filings", [
                 new ReportTable(["Filing", "Defendant", "Office", "Status", "Filed", "Decision"],
-                    (filings?.Filings ?? []).OrderBy(f => f.Number).Select(f => (IReadOnlyList<string?>)[
+                    filings.OrderBy(f => f.Number).Select(f => (IReadOnlyList<string?>)[
                         f.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         // A defendant name withheld from a reader who cannot read names is "Not shown", as other
                         // prints say of a withheld value; the juvenile marking stays (1.7's rule).

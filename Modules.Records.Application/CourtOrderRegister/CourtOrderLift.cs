@@ -174,6 +174,8 @@ public sealed class ConfirmCourtOrderLiftHandler(
         foreach (var (other, lineId, field) in kept.TakenOver)
             other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
         order.ConfirmLift(tenant.GetUserId(), requiresAnotherUser, done.JournalEntryId, DateTime.UtcNow);
+        // B12: an order that lets somebody see these records has nothing sealed left to show, and closes with the lift.
+        await CourtOrderInspections.CloseWhereSealLiftedAsync(db, order, tenant.GetUserId(), DateTime.UtcNow, cancellationToken);
         // The texts that were left as they were beside the seal (B8) are beside nothing now: the count goes with the seal.
         db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id).ToListAsync(cancellationToken));
         await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, done.Touched, cancellationToken);

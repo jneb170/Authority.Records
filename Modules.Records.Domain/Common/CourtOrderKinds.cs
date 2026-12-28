@@ -39,17 +39,30 @@ public sealed record CourtOrderDateRule(int? Days, bool BusinessDays, string? Ba
 /// Family Code 58.259(a)(3)), what is said beside its candidates (D8); null otherwise.
 /// </param>
 /// <param name="ExemptHelp">For a Seal kind: which records the state's law leaves out of sealing, as help text beside <c>Exempt</c> (D16); null where nothing is on file.</param>
+/// <param name="Inspectors">For an Inspect kind: whom such an order can let see sealed records (B12); null for every other kind.</param>
 public sealed record CourtOrderKind(
     string Code, string Label, string Effect, string? Authority, CourtOrderDateRule DateRule, string? ReturnOnlyHelp = null,
-    string? JuvenileNote = null, string? ReachesPersonNote = null, string? ExemptHelp = null)
+    string? JuvenileNote = null, string? ReachesPersonNote = null, string? ExemptHelp = null, IReadOnlyList<CourtOrderInspectorKind>? Inspectors = null)
 {
     /// <summary>True when the clerk must type the authority the order cites.</summary>
     public bool NeedsAuthority => Authority is null;
+
+    /// <summary>The kind of inspector with <paramref name="code"/> among those this kind of order can name, or null.</summary>
+    public CourtOrderInspectorKind? FindInspector(string? code) => code is null ? null : Inspectors?.FirstOrDefault(i => i.Code == code);
 }
 
 /// <summary>
-/// The order kinds by state (decision D3, D33). Every state has the generic kinds. The inspection kinds (D19) come with
-/// sealing in a later slice. Texas adds the kinds its statutes
+/// Whom an inspection order lets see sealed records (D19, amendment B12): the order records which kind of inspector it names, because what is printed for
+/// them follows from it. A print for somebody who is not a criminal justice agency leaves out what the law keeps from such a person.
+/// </summary>
+/// <param name="Code">Stable code stored on the order.</param>
+/// <param name="Label">As the entry form offers it, with the provision where the state's law names the kind.</param>
+/// <param name="IsCriminalJustice">A prosecutor, a court or a state department acting for criminal justice: the record is printed for them whole.</param>
+public sealed record CourtOrderInspectorKind(string Code, string Label, bool IsCriminalJustice);
+
+/// <summary>
+/// The order kinds by state (decision D3, D33). Every state has the generic kinds, the one that lets a named person inspect sealed records among them
+/// (D19). Texas adds the kinds its statutes
 /// define, read from the statute text on 2026-11-29 (tcss.legis.texas.gov: CR.55A, GV.411, FA.58); an agency in
 /// another state never sees them, or a Texas statute cited for it.
 /// </summary>
@@ -59,12 +72,27 @@ public static class CourtOrderKinds
     public const string GenericRemoveIdentity = "REMOVE-IDENTITY";
     public const string GenericRestrict = "RESTRICT";
     public const string GenericSeal = "SEAL";
+    public const string GenericInspect = "INSPECT";
 
     public const string TexasExpunction = "TX-EXPUNCTION";
     public const string TexasExpunctionIdentity = "TX-EXPUNCTION-IDENTITY";
     public const string TexasNondisclosure = "TX-NONDISCLOSURE";
     public const string TexasJuvenileSealing = "TX-JUVENILE-SEALING";
     public const string TexasJuvenileDestruction = "TX-JUVENILE-DESTRUCTION";
+    public const string TexasJuvenileInspection = "TX-JUVENILE-INSPECTION";
+
+    // ---- Whom an inspection order names (B12) ----
+
+    /// <summary>Any state: somebody who is not a criminal justice agency.</summary>
+    public const string PrivateInspector = "PrivatePerson";
+    /// <summary>Any state: a court, a prosecutor or another criminal justice agency.</summary>
+    public const string CriminalJusticeInspector = "CriminalJusticeAgency";
+    /// <summary>Texas: a person named in the order, on the petition of the person the records are about (Family Code 58.260(a)(1)).</summary>
+    public const string TexasNamedPerson = "NamedPerson";
+    /// <summary>Texas: a prosecutor, for a capital prosecution or an enhancement under Penal Code 12.42 (58.260(a)(2)).</summary>
+    public const string TexasProsecutor = "Prosecutor";
+    /// <summary>Texas: a court, the Department of Criminal Justice or the Juvenile Justice Department, for art. 62.007(e) (58.260(a)(3)).</summary>
+    public const string TexasCourtOrDepartment = "CourtOrDepartment";
 
     /// <summary>Texas: an agency seals not later than 30 business days after receiving the order from DPS (Gov't Code 411.075(d)).</summary>
     public const int TexasNondisclosureBusinessDays = 30;
@@ -105,6 +133,12 @@ public static class CourtOrderKinds
         new(GenericRemoveIdentity, "Order to remove a wrongly named person", CourtOrders.ReIdentify, null, CourtOrderDateRule.AgencyTarget),
         new(GenericRestrict, "Order restricting disclosure to the public", CourtOrders.Restrict, null, CourtOrderDateRule.AgencyTarget),
         new(GenericSeal, "Order to seal records", CourtOrders.Seal, null, CourtOrderDateRule.AgencyTarget),
+        new(GenericInspect, "Order allowing inspection of sealed records", CourtOrders.Inspect, null, CourtOrderDateRule.AgencyTarget,
+            Inspectors:
+            [
+                new(PrivateInspector, "A person who is not a criminal justice agency", IsCriminalJustice: false),
+                new(CriminalJusticeInspector, "A court, a prosecutor or another criminal justice agency", IsCriminalJustice: true),
+            ]),
     ];
 
     private static readonly IReadOnlyList<CourtOrderKind> Texas =
@@ -123,6 +157,21 @@ public static class CourtOrderKinds
             ReachesPersonNote: TexasJuvenileSealingReachNote, ExemptHelp: TexasJuvenileSealingExemptHelp),
         new(TexasJuvenileDestruction, "Juvenile records destruction order (no probable cause)", CourtOrders.Remove,
             "Family Code sec. 58.263", CourtOrderDateRule.AgencyTarget),
+        // Family Code 58.260, as the specification's table of law has it (read from the statute text on 2026-12-24; no legal adviser has read it): the
+        // three kinds of inspector of subsection (a), and the release to the petitioner of subsection (b). The section gives no number of days.
+        new(TexasJuvenileInspection, "Order allowing inspection of sealed juvenile records", CourtOrders.Inspect, "Family Code sec. 58.260",
+            CourtOrderDateRule.AgencyTarget,
+            Inspectors:
+            [
+                new(TexasNamedPerson, "A person named in the order, on the petition of the person the records are about (sec. 58.260(a)(1))",
+                    IsCriminalJustice: false),
+                new(TexasProsecutor,
+                    "A prosecutor, for a capital prosecution or an enhancement of punishment under Penal Code sec. 12.42 (sec. 58.260(a)(2))",
+                    IsCriminalJustice: true),
+                new(TexasCourtOrDepartment,
+                    "A court, the Texas Department of Criminal Justice or the Texas Juvenile Justice Department, for Code of Criminal Procedure art. 62.007(e) (sec. 58.260(a)(3))",
+                    IsCriminalJustice: true),
+            ]),
     ];
 
     /// <summary>The kinds an agency in <paramref name="state"/> can log: its state's own first, then the generic ones.</summary>

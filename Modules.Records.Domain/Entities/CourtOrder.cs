@@ -361,6 +361,9 @@ public sealed class CourtOrderScopeLine
         return changed;
     }
 
+    /// <summary>The inspection order the line is on was opened (D19): its record can be printed for the inspector. Nothing was done to the record.</summary>
+    internal void Opened(DateTime nowUtc) => DoneAtUtc = nowUtc;
+
     internal void Done(CourtOrderLineRemoval? removal, DateTime nowUtc)
     {
         DoneAtUtc = nowUtc;
@@ -634,10 +637,11 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     /// <param name="kind">A kind the agency's state offers.</param>
     /// <param name="targetDays">The agency's target (<c>CourtOrderTargetDays</c>), used where the kind's law gives no count.</param>
     /// <param name="today">Today on the agency's calendar.</param>
+    /// <param name="inspection">For an inspection order, whom it names, why and until when (D19); null for every other order.</param>
     public static CourtOrder Log(
         Guid jurisdictionId, Guid agencyId, int year, long number, CourtOrderKind kind, CourtOrderDetails details,
         CourtOrderReceipt? receipt, DateOnly? hearingOn, IEnumerable<CourtOrderMatterDetails> matters, int targetDays,
-        DateOnly today, Guid byUserId, DateTime nowUtc)
+        DateOnly today, Guid byUserId, DateTime nowUtc, CourtOrderInspectionDetails? inspection = null)
     {
         if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty)
             throw new ArgumentException("A court order belongs to an agency.");
@@ -659,6 +663,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
             LoggedByUserId = byUserId,
         };
         order.ApplyDetails(kind, details, receipt?.From, today);
+        order.ApplyInspection(kind, inspection);
         order.HearingOn = hearingOn;
         if (receipt is not null)
             order.ApplyReceipt(kind, receipt, targetDays, today);
@@ -960,6 +965,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     /// </param>
     public void DeclareScopeComplete(Guid byUserId, DateTime nowUtc, int undecidedCandidates)
     {
+        EnsureNotInspection("it has no scope for a second person to confirm");
         if (Status != CourtOrders.Received)
             throw new DomainException("court-order.status", "Only a received order whose scope is still open can be declared complete.");
         // A scope is a line or a record the order reaches that no line can carry, handled by hand (PR 3b): an order whose
@@ -1225,6 +1231,7 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     {
         if (!CourtOrders.ClosingOutcomes.Contains(outcome))
             throw new DomainException("court-order.status", $"Use one of: {string.Join(", ", CourtOrders.ClosingOutcomes)}.");
+        EnsureNotInspection("no second person confirms its close");
         EnsureNotFinishedBySystem();
         var text = Clean(note, CourtOrders.NoteMaxLength, "court-order.note");
         if (outcome == CourtOrders.Withdrawn)

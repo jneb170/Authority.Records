@@ -23,10 +23,12 @@ public static class CourtOrders
     public const string Restrict = "Restrict";
     /// <summary>Close the record to everyone but the custodian of records.</summary>
     public const string Seal = "Seal";
-    // A fifth effect, Inspect (an order that lets a named person see sealed records, D19), comes with sealing in a later
-    // slice: an inspection order names a person who has sealed records, so nobody but the custodian of records may
-    // even log one, and that role does not exist yet.
-    public static readonly IReadOnlyList<string> Effects = [Remove, ReIdentify, Restrict, Seal];
+    /// <summary>
+    /// Let a person the order names see sealed records (D19): it changes no record, and doubles as the disposition of each of its lines. Such an order names
+    /// somebody who has sealed records, so only a custodian of records logs, sees or works one.
+    /// </summary>
+    public const string Inspect = "Inspect";
+    public static readonly IReadOnlyList<string> Effects = [Remove, ReIdentify, Restrict, Seal, Inspect];
 
     /// <summary>
     /// True when the effect cannot be undone once it is carried out, so the order must be final first (D5): destroying the
@@ -34,7 +36,7 @@ public static class CourtOrders
     /// </summary>
     public static bool NeedsFinalDate(string effect) => effect is Remove or ReIdentify;
 
-    // ---- Dispositions (D11 to D18): one per scope line. Remove, ReIdentify, Restrict and Seal double as dispositions. ----
+    // ---- Dispositions (D11 to D19): one per scope line. Remove, ReIdentify, Restrict, Seal and Inspect double as dispositions. ----
 
     /// <summary>Take one person out of an incident or a case that stays (D14).</summary>
     public const string Obliterate = "Obliterate";
@@ -43,7 +45,7 @@ public static class CourtOrders
     /// <summary>The law exempts the record from the order (D16).</summary>
     public const string Exempt = "Exempt";
 
-    public static readonly IReadOnlyList<string> Dispositions = [Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt];
+    public static readonly IReadOnlyList<string> Dispositions = [Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt, Inspect];
 
     // ---- Mistaken identity (D17): what a line with ReIdentify says besides whom it concerns ----
 
@@ -303,6 +305,24 @@ public static class CourtOrders
     /// <summary>The refusal of a decision about such a field, and of a step that waits for one.</summary>
     public const string NameFieldsCode = "court-order.name-fields";
 
+    // ---- The inspection order (D19, B12) ----
+
+    /// <summary>The refusal of a step on an inspection order that it does not take, and of what is missing or wrong in whom it names.</summary>
+    public const string InspectionCode = "court-order.inspection";
+
+    /// <summary>The refusal of a print after the last day the order allows.</summary>
+    public const string InspectionEndedCode = "court-order.inspection.ended";
+
+    /// <summary>The refusal of a line, and of a print, where the record is not sealed: no inspection order is needed to see it, and none reaches it.</summary>
+    public const string InspectionNotSealedCode = "court-order.inspection.not-sealed";
+
+    /// <summary>What an inspection order's close says when the system closed it: the seal on every record it lists was lifted (B12).</summary>
+    public const string InspectionSealLiftedNote = "Closed by the system: the seal on every record this order lists was lifted.";
+
+    public const int InspectorKindMaxLength = 40;
+    public const int InspectorNameMaxLength = 300;
+    public const int InspectionPurposeMaxLength = 500;
+
     // ---- Lengths ----
 
     public const int KindCodeMaxLength = 40;
@@ -345,6 +365,9 @@ public static class CourtOrders
     /// <summary>The label of a date no law sets (D9): never "deadline".</summary>
     public const string AgencyTargetBasis = "Agency target";
 
+    /// <summary>The label of the date an opened inspection order is worked to (D19): it is closed after it.</summary>
+    public const string InspectionEndBasis = "Last day of the inspection";
+
     // ---- Copies that left the agency (D30): the ways a record in the scope reached someone ----
 
     /// <summary>A print of the record, or of the case a report belongs to.</summary>
@@ -369,10 +392,14 @@ public static class CourtOrders
     public const string StateReportCopy = "StateReport";
     /// <summary>A message the interface engine sent to another system (roadmap 1G.0, D38).</summary>
     public const string InterfaceMessageCopy = "InterfaceMessage";
+    /// <summary>
+    /// The sealed record printed for the person an inspection order names (D19). It says that the record was sealed, so only a custodian of records is shown one.
+    /// </summary>
+    public const string InspectionPrintCopy = "InspectionPrint";
 
     public static readonly IReadOnlyList<string> CopyKinds =
         [PrintedCopy, PrintedListCopy, ExportedCopy, DownloadedFileCopy, ProsecutorFilingCopy, ProsecutorDisclosureCopy, FilingPacketCopy,
-         ReleasedCopy, MediaBlotterCopy, StateReportCopy, InterfaceMessageCopy];
+         ReleasedCopy, MediaBlotterCopy, StateReportCopy, InterfaceMessageCopy, InspectionPrintCopy];
 
     public static string CopyKindLabel(string kind) => kind switch
     {
@@ -387,6 +414,7 @@ public static class CourtOrders
         MediaBlotterCopy => "Media blotter",
         StateReportCopy => "State crime report",
         InterfaceMessageCopy => "Sent to another system",
+        InspectionPrintCopy => "Printed for an inspection of sealed records",
         _ => kind,
     };
 
@@ -397,7 +425,7 @@ public static class CourtOrders
     /// the order is return-only (D14). A name record is only ever removed, as its own line. A record is exempt only from
     /// sealing, the one effect the law on file exempts records from (D16; Texas: Family Code sec. 58.252); a matched
     /// record another order does not cover is left out of the scope, never kept in it untouched. A field contact is sealed or
-    /// exempt as a report is (B4), and no other effect reaches one.
+    /// exempt as a report is (B4), and no other effect reaches one. An inspection order lists an arrest, a citation, a report or a case, each to inspect (D19).
     /// </summary>
     public static IReadOnlyList<string> AllowedDispositions(string effect, string recordType, bool returnOnly)
     {
@@ -419,6 +447,8 @@ public static class CourtOrders
             ReIdentify => [ReIdentify],
             Restrict => [Restrict],
             Seal => [Seal, Exempt],
+            // Whether the record is sealed now, which a line to inspect needs (B12), is the application's to ask: the aggregate does not hold it.
+            Inspect => [Inspect],
             _ => [],
         };
     }

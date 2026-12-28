@@ -34,11 +34,17 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.Property(x => x.ClosedNote).HasMaxLength(CourtOrders.NoteMaxLength);
         builder.Property(x => x.ProposedOutcome).HasMaxLength(30);
         builder.Property(x => x.ProposedNote).HasMaxLength(CourtOrders.NoteMaxLength);
+        builder.Property(x => x.InspectorKind).HasMaxLength(CourtOrders.InspectorKindMaxLength);
+        builder.Property(x => x.InspectorName).HasMaxLength(CourtOrders.InspectorNameMaxLength);
+        builder.Property(x => x.InspectionPurpose).HasMaxLength(CourtOrders.InspectionPurposeMaxLength);
+        builder.Property(x => x.InspectionReleasedTo).HasMaxLength(CourtOrders.InspectorNameMaxLength);
         builder.Ignore(x => x.DisplayNumber);
         builder.Ignore(x => x.IsOnHold);
         builder.Ignore(x => x.IsOpen);
         builder.Ignore(x => x.IsBeforeCarryOut);
         builder.Ignore(x => x.IsFinishedBySystem);
+        builder.Ignore(x => x.IsInspection);
+        builder.Ignore(x => x.InspectionCopyIsPrivate);
 
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         // The queue: an agency's orders in the open statuses by the date each is worked to.
@@ -110,6 +116,20 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
             l.Navigation(x => x.NameFields).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         builder.Navigation(x => x.ScopeLines).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // What was printed under an inspection order, and for whom (D19): a custodian of records alone finds the order.
+        builder.OwnsMany(x => x.InspectionPrints, p =>
+        {
+            p.ToTable("CourtOrderInspectionPrints");
+            p.WithOwner().HasForeignKey(x => x.OrderId);
+            p.HasKey(x => x.Id);
+            p.Property(x => x.Id).ValueGeneratedNever();
+            p.Property(x => x.InspectorKind).HasMaxLength(CourtOrders.InspectorKindMaxLength).IsRequired();
+            p.Property(x => x.InspectorName).HasMaxLength(CourtOrders.InspectorNameMaxLength).IsRequired();
+            p.Property(x => x.Purpose).HasMaxLength(CourtOrders.InspectionPurposeMaxLength).IsRequired();
+            p.Property(x => x.ReleasedTo).HasMaxLength(CourtOrders.InspectorNameMaxLength);
+        });
+        builder.Navigation(x => x.InspectionPrints).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         // The candidates a person decided the order does not cover (D8): one row per record per order.
         builder.OwnsMany(x => x.SetAsides, a =>
