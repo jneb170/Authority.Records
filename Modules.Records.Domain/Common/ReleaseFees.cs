@@ -205,7 +205,7 @@ public sealed record ReleaseFeeLineInput(string Kind, long Quantity, long? CostC
 
 /// <summary>What a statement letter says of its estimate.</summary>
 /// <param name="LessCostlyWay">A cheaper way to see the records, in the clerk's words; null when there is none.</param>
-/// <param name="ReplacesNumber">For an updated statement: the number of the one before, with the day it was sent and what it estimated.</param>
+/// <param name="ReplacesNumber">For an updated statement: the number of the estimate the requester has, with the day it was sent and its amount.</param>
 public sealed record ReleaseFeeStatementFacts(
     long TotalCents, string? LessCostlyWay = null, string? ReplacesNumber = null, DateOnly? ReplacesSentOn = null, long? ReplacesCents = null);
 
@@ -437,7 +437,7 @@ public static class ReleaseFees
     /// <summary>
     /// The most a final charge may be, and which statement sets it; null where no law is on file. A charge of the
     /// threshold or less is always allowed. <paramref name="firstCents"/>: the first statement sent, null when none
-    /// was; <paramref name="updatedCents"/>: the last updated statement sent, null when none was.
+    /// was; <paramref name="updatedCents"/>: the last estimate sent that updated it, null when none was.
     /// </summary>
     public static (long MaxCents, string Why)? FinalChargeLimit(long? firstCents, long? updatedCents, ReleaseFeeRules? rules)
     {
@@ -445,8 +445,9 @@ public static class ReleaseFees
             return null;
         var floor = rules.StatementOverCents;
         if (updatedCents is { } updated)
-            return (Math.Max(floor, updated),
-                $"The final charge may not be more than the updated statement, {Money(updated)} ({rules.FinalChargeCitation}(1)).");
+            return (Math.Max(floor, updated), updated >= floor
+                ? $"The final charge may not be more than the updated statement, {Money(updated)} ({rules.FinalChargeCitation}(1))."
+                : $"The updated estimate is {Money(updated)}, so the final charge may not be more than {Money(floor)} ({rules.FinalChargeCitation}(1)).");
         if (firstCents is { } first)
         {
             // Under 20 percent more: the largest whole cent below first x 1.20. The rule's "more than 20%" (70.7(c)(2))
@@ -495,7 +496,7 @@ public static class ReleaseFees
         var body = new List<string>();
         var over = Money(rules.StatementOverCents);
         if (facts.ReplacesNumber is { } before)
-            body.Add($"This is an updated itemized statement. It replaces statement {before}" +
+            body.Add($"This is an updated itemized statement. It replaces estimate {before}" +
                      (facts.ReplacesSentOn is { } sent ? $", sent to you on {ReleaseLetters.Day(sent)}" : "") +
                      (facts.ReplacesCents is { } was ? $", which estimated {Money(was)}" : "") + "." +
                      // Said only when it is so: an estimate worked out again for less, or for a little more, is not one (c) requires.

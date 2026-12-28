@@ -73,7 +73,7 @@ public sealed record TellReleaseFeeCommand(Guid RequestId, Guid Id, Guid? Expect
 [Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
 public sealed record StartReleaseFeeLetterCommand(Guid RequestId, Guid Id, Guid? ExpectedVersion) : IRequest<Guid>, IRateLimitedCommand;
 
-/// <summary>Records the requester's written answer to an itemized statement, and the day it arrived.</summary>
+/// <summary>Records the requester's written answer to an itemized statement, and the day it was mailed or sent, which is the day the law counts (Texas: 552.2615(f)).</summary>
 /// <param name="Answer">One of <see cref="ReleaseFeeStatements.Answers"/>.</param>
 [RequiresPermission(Permissions.ReleaseWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
@@ -124,7 +124,7 @@ public sealed record RecordReleasePaymentCommand(
 public sealed record ReverseReleasePaymentCommand(Guid RequestId, Guid Id, [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest;
 
 /// <summary>Waives a final charge or reduces it, on one of the grounds the state's law gives (Texas: Gov't Code 552.267).</summary>
-/// <param name="ToCents">What is still owed: 0 waives the charge.</param>
+/// <param name="ToCents">What is still owed, less than now: 0 waives the charge.</param>
 [RequiresPermission(Permissions.ReleaseIssue)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ReleaseRequest, SubjectKey = nameof(RequestId))]
 public sealed record WaiveReleaseFeeCommand(
@@ -135,7 +135,7 @@ public sealed record WaiveReleaseFeeCommand(
 /// written change arrived (Texas: Gov't Code 552.263(e-1)). Logs it with the same requester and the incidents the first one
 /// names, and notes each on the other. The first request stays open: the clerk closes it as withdrawn.
 /// </summary>
-/// <param name="Id">The estimate the deposit was asked on.</param>
+/// <param name="Id">The statement the deposit was asked on: an estimate, or the one for amounts unpaid on earlier requests.</param>
 /// <param name="ReceivedAtUtc">When the written change arrived; now when left out.</param>
 /// <param name="ExpectedVersion">The request's version as read.</param>
 [RequiresPermission(Permissions.ReleaseWrite)]
@@ -344,11 +344,7 @@ public sealed class StartReleaseFeeStatementHandler(IApplicationDbContext db, IT
         var c = await FeeContext.ReadAsync(db, tenant, zones, request.RequestId, cancellationToken);
         var rates = c.ConfirmedRates();
         var sequence = (c.Statements.Count == 0 ? 0 : c.Statements.Max(s => s.Sequence)) + 1;
-        // An estimate made after an itemized statement went out updates it, and its letter names that one.
-        var replaces = request.Kind == ReleaseFeeStatements.Estimate
-            ? c.Statements.Where(s => s.IsItemizedStatement).OrderBy(s => s.SentOn).ThenBy(s => s.Sequence).LastOrDefault()?.Id
-            : null;
-        var statement = ReleaseFeeStatement.Start(c.Request, sequence, request.Kind, replaces, c.UserId, c.NowUtc);
+        var statement = ReleaseFeeStatement.Start(c.Request, sequence, request.Kind, c.UserId, c.NowUtc);
         statement.SetLines(c.Request,
             FeeValidation.Edit(request.Lines, request.SeparateBuildingsOrRemoteStorage, request.LessCostlyWay, request.CombinedRequestIds),
             rates, c.State, c.Limit, await FeeRules.CombinableAsync(db, c.Request, cancellationToken), c.NowUtc);
@@ -396,8 +392,7 @@ public sealed class TellReleaseFeeHandler(IApplicationDbContext db, ITenantProvi
         var c = await FeeContext.ReadAsync(db, tenant, zones, request.RequestId, cancellationToken);
         var statement = FeeRules.Find(c.Statements, request.Id);
         statement.EnsureVersion(request.ExpectedVersion);
-        statement.MarkSent(c.Request, c.Settings.Policy, request.SentOn, request.Method, null, c.Limit, c.Today, c.UserId, c.NowUtc,
-            statement.Kind == ReleaseFeeStatements.FinalCharge ? ReleaseFeeStatement.StandingCharge(c.Statements) : null);
+        statement.MarkSent(c.Request, c.Settings.Policy, request.SentOn, request.Method, null, c.Limit, c.Statements, c.Today, c.UserId, c.NowUtc);
         await db.SaveChangesAsync(cancellationToken);
         return statement.ContentVersion.ToString();
     }
@@ -416,7 +411,7 @@ public sealed class StartReleaseFeeLetterHandler(IApplicationDbContext db, ITena
         if (sequence > ReleaseLetters.MaxPerRequest)
             throw new DomainException("release.letter.limit", $"A request holds at most {ReleaseLetters.MaxPerRequest} letters, thrown away ones included.");
         var signs = (await users.GetAgencyUsersAsync(c.AgencyId, cancellationToken)).Any(u => u.UserId == c.UserId && u.IsActive && u.HasName);
-        var letter = ReleaseLetter.StartCostStatement(c.Request, sequence, statement, c.State, c.UserId, c.NowUtc, signs);
+        var letter = ReleaseLetter.StartCostStatement(c.Request, sequence, statement, c.Statements, c.State, c.UserId, c.NowUtc, signs);
         db.ReleaseLetters.Add(letter);
         try
         {
@@ -561,8 +556,8 @@ public sealed class LogChangedReleaseRequestHandler(IApplicationDbContext db, IT
     {
         var c = await FeeContext.ReadAsync(db, tenant, zones, request.RequestId, cancellationToken);
         var statement = FeeRules.Find(c.Statements, request.Id);
-        if (c.Rules is not { } rules || statement.Kind != ReleaseFeeStatements.Estimate || statement.DepositAskedOn is not { } asked
-            || statement.DepositReceivedOn is not null)
+        // Any deposit the section authorizes: on an estimate (a), or for amounts unpaid on earlier requests (c).
+        if (c.Rules is not { } rules || statement.DepositAskedOn is not { } asked || statement.DepositReceivedOn is not null)
             throw new DomainException("release.fees.changed-request",
                 "Only a change the requester makes in answer to a deposit request that is still unpaid is logged as a new request. A change in answer to the statement stays this request: write an updated estimate.");
         c.Request.EnsureVersion(request.ExpectedVersion);

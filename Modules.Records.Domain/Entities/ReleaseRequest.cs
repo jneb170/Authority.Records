@@ -285,7 +285,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         Status = RulingWasRequested ? ReleaseRequests.RulingRequested : ReleaseRequests.Open;
         ClarificationWithdrawalOn = null;
         AddEntry(ReleaseRequests.ClarificationAnswered, answeredOn,
-            restartClock ? $"Deadlines restarted from this date. {trimmed}" : trimmed, byUserId, nowUtc);
+            restartClock ? $"{RestartedNote} {trimmed}" : trimmed, byUserId, nowUtc);
         Changed(restartClock ? "clarification received, deadlines restarted" : "clarification received");
     }
 
@@ -422,8 +422,20 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     }
 
     /// <summary>
+    /// The day the deadlines counted from before an arrival that moved them from <paramref name="movedFrom"/>, as it is now: the
+    /// day of a clarification answer they were restarted on, or else the day of receipt, which may have been corrected since.
+    /// </summary>
+    public DateOnly ClockDayBefore(DateOnly movedFrom) =>
+        _entries.Any(e => e.Kind == ReleaseRequests.ClarificationAnswered && e.OnDate == movedFrom && e.Note?.StartsWith(RestartedNote, StringComparison.Ordinal) == true)
+            ? movedFrom
+            : ReceivedOn;
+
+    private const string RestartedNote = "Deadlines restarted from this date.";
+
+    /// <summary>
     /// A deposit's arrival was entered by mistake and is taken back: the clock counts again from where it did, if the
-    /// arrival had moved it and nothing moved it since.
+    /// arrival had moved it and nothing moved it since. Also after a ruling was requested: the deposit never came, so the
+    /// law's dates are those without it, and a ruling asked for after them shows as late.
     /// </summary>
     /// <param name="movedFrom">The day to count from again; null when the arrival moved nothing, or another deposit of that day stands.</param>
     public void ReverseDepositReceived(DateOnly receivedOn, DateOnly? movedFrom, string reason, string? audited, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
@@ -431,7 +443,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         ArgumentNullException.ThrowIfNull(policy);
         var trimmed = Trim(reason, ReleaseRequests.ReasonMaxLength)
             ?? throw new DomainException("release.fees.reason", "Say why the entry is reversed.");
-        var restored = movedFrom is { } before && ClockStartsOn == receivedOn && !RulingWasRequested;
+        var restored = movedFrom is { } before && ClockStartsOn == receivedOn;
         if (restored)
         {
             ClockStartsOn = movedFrom!.Value;
@@ -602,7 +614,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         }
         if (restarted && receivedOn > ClockStartsOn)
             throw new DomainException("release.received.after-restart",
-                $"The request cannot have arrived after the clarification answer the deadlines count from ({ClockStartsOn:MM/dd/yyyy}).");
+                $"The request cannot have arrived after {ClockStartsOn:MM/dd/yyyy}, the day its deadlines count from since a clarification answer or a deposit.");
 
         PostmarkedOn = receipt.PostmarkedOn;
         ReceivedOn = receivedOn;

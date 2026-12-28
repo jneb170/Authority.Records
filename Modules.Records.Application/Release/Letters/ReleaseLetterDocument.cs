@@ -89,8 +89,12 @@ public sealed record ReleaseLetterFeeTable(string Title, IReadOnlyList<ReleaseLe
 /// The estimate a statement of estimated charges carries, and the statement it updates, as the letter reads them. Null for
 /// every other letter, and for one whose estimate is no longer tied to it (the letter was thrown away).
 /// </summary>
-public sealed record ReleaseLetterFees(ReleaseFeeStatement Estimate, ReleaseFeeStatement? Replaced)
+/// <param name="OfRequest">Every cost statement of the request, the two among them.</param>
+public sealed record ReleaseLetterFees(ReleaseFeeStatement Estimate, ReleaseFeeStatement? Replaced, IReadOnlyList<ReleaseFeeStatement> OfRequest)
 {
+    /// <summary>Why the letter no longer says what is so, once another estimate went out; null when it does.</summary>
+    public ReleaseLetterGap? WhyOld(ReleaseRequest request) => Estimate.IsDraft ? Estimate.WhyLetterOld(request, OfRequest) : null;
+
     public ReleaseFeeStatementFacts Facts(ReleaseRequest request) => new(
         Estimate.TotalCents, Estimate.LessCostlyWay,
         Replaced is null ? null : ReleaseFeeStatements.FormatNumber(request.DisplayNumber, Replaced.Sequence), Replaced?.SentOn, Replaced?.TotalCents);
@@ -112,16 +116,12 @@ public sealed record ReleaseLetterFees(ReleaseFeeStatement Estimate, ReleaseFeeS
     {
         if (letter.Kind != ReleaseLetters.CostStatement || letter.FeeStatementId is not { } id)
             return null;
-        var statements = db.ReleaseFeeStatements.Include(s => s.Lines).Where(s => s.RequestId == letter.RequestId);
-        if (!tracked)
-            statements = statements.AsNoTracking();
-        var estimate = await statements.FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
-        if (estimate is null || estimate.LetterId != letter.Id)
-            return null;
-        var replaced = estimate.ReplacesStatementId is { } before
-            ? await db.ReleaseFeeStatements.AsNoTracking().FirstOrDefaultAsync(s => s.Id == before && s.RequestId == letter.RequestId, cancellationToken)
-            : null;
-        return new ReleaseLetterFees(estimate, replaced);
+        var query = db.ReleaseFeeStatements.Include(s => s.Lines).Where(s => s.RequestId == letter.RequestId).OrderBy(s => s.Sequence);
+        var statements = await (tracked ? query : query.AsNoTracking()).ToListAsync(cancellationToken);
+        var estimate = statements.FirstOrDefault(s => s.Id == id);
+        return estimate is null || estimate.LetterId != letter.Id
+            ? null
+            : new ReleaseLetterFees(estimate, statements.FirstOrDefault(s => s.Id == estimate.ReplacesStatementId), statements);
     }
 }
 

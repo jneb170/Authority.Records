@@ -277,7 +277,7 @@ export function WaiveDialog({
   return (
     <StepDialog
       formId={formId}
-      title={`Waive or reduce ${money(statement.totalCents)}`}
+      title={`Waive or reduce ${money(statement.dueCents)}`}
       submitLabel="Record the waiver"
       schema={z.object({
         amount: z.string().refine((v) => toCents(v) !== undefined, 'Give what is still due: 0 waives it all.'),

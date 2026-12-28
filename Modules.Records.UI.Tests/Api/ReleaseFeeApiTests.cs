@@ -220,10 +220,15 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var path = $"/api/v1/release-requests/{await LogAsync(clerk)}";
         var asked = await JsonAsync(await clerk.PostAsync($"{path}/fees/earlier-unpaid",
             new { amountCents = 150_00, reason = "R-2026-000001 and R-2026-000002", askedOn = AgencyToday(), statementsAccepted = true, expectedVersion = await RequestVersionAsync(clerk, path) }));
-        // A deposit for earlier unpaid amounts is not one asked on an estimate: 552.263(e-1) is about the latter.
-        var refused = await clerk.PostAsync($"{path}/fees/{Statement(asked, 1).GetProperty("id").GetGuid()}/changed-request", new { description = "Only the first report", receivedVia = "Email", expectedVersion = await RequestVersionAsync(clerk, path) });
+        // A deposit for earlier unpaid amounts is one "authorized by this section" too (552.263(c), (e-1)): changed in answer to it, the
+        // request is a new one, once.
+        var changedPath = $"{path}/fees/{Statement(asked, 1).GetProperty("id").GetGuid()}/changed-request";
+        Assert.True(Statement(asked, 1).GetProperty("allowed").GetProperty("logChangedRequest").GetBoolean());
+        await JsonAsync(await clerk.PostAsync(changedPath, new { description = "Only the first report", receivedVia = "Email", expectedVersion = await RequestVersionAsync(clerk, path) }), HttpStatusCode.Created);
+        var refused = await clerk.PostAsync(changedPath, new { description = "Only the second report", receivedVia = "Email", expectedVersion = await RequestVersionAsync(clerk, path) });
         Assert.Equal("release.fees.changed-request", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.UnprocessableEntity)));
 
+        path = $"/api/v1/release-requests/{await LogAsync(clerk)}";
         var estimate = await JsonAsync(await clerk.PostAsync($"{path}/fees", new { kind = "Estimate", lines = new[] { new { kind = "StandardPage", quantity = 1200 } } }), HttpStatusCode.Created);
         var feePath = $"{path}/fees/{estimate.GetProperty("id").GetGuid()}";
         var letterPath = $"{path}/letters/{(await JsonAsync(await clerk.PostAsync($"{feePath}/letter", new { expectedVersion = Version(estimate) }), HttpStatusCode.Created)).GetProperty("id").GetGuid()}";
@@ -231,7 +236,7 @@ public sealed class ReleaseFeeApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var final = await JsonAsync(await clerk.PostAsync($"{letterPath}/final",
             new { textChecked = true, expectedVersion = Version(letter), textFingerprint = letter.GetProperty("textFingerprint").GetString() }));
         await JsonAsync(await clerk.PostAsync($"{letterPath}/sent", new { sentOn = AgencyToday(), method = "Email", expectedVersion = Version(final) }));
-        var sent = Statement(await JsonAsync(await clerk.GetAsync(path)), 2);
+        var sent = Statement(await JsonAsync(await clerk.GetAsync(path)), 1);
         await JsonAsync(await clerk.PostAsync($"{feePath}/deposit", new { amountCents = 60_00, askedOn = AgencyToday(), expectedVersion = Version(sent) }));
 
         var changed = await clerk.PostAsync($"{feePath}/changed-request", new { description = "Only the first report", receivedVia = "Email", expectedVersion = await RequestVersionAsync(clerk, path) });

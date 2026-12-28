@@ -300,6 +300,8 @@ public sealed class FinalizeReleaseLetterHandler(
         // Before a number is taken: a draft that cannot be made final takes none.
         var fees = await ReleaseLetterFees.ReadAsync(db, letter, tracked: false, cancellationToken);
         letter.EnsureReady(found, state, LocalNow(agencyId, DateTime.UtcNow), fees?.Facts(found));
+        if (fees?.WhyOld(found) is { } old)
+            throw new Domain.Common.Exceptions.DomainException(old.Code, old.Message);
         var signer = await LetterRules.SignerAsync(users, agencyId, letter.SignerUserId, settings, cancellationToken);
         if (signer.Name is null || signer.Title is null)
             throw new Domain.Common.Exceptions.DomainException("release.letter.signer", signer.Name is null ? LetterRules.SignerNeeded : LetterRules.TitleNeeded);
@@ -363,7 +365,7 @@ public sealed class MarkReleaseLetterSentHandler(IApplicationDbContext db, ITena
         // A statement of estimated charges sends its estimate with it: the estimate writes the request's entry and gets its last day.
         var fees = await ReleaseLetterFees.ReadAsync(db, letter, tracked: true, cancellationToken);
         letter.MarkSent(found, policy, request.SentOn, request.Method, request.CertifiedMailNumber,
-            RequestRules.Today(zones, agencyId, now), tenant.GetUserId(), now, fees?.Estimate);
+            RequestRules.Today(zones, agencyId, now), tenant.GetUserId(), now, fees?.Estimate, fees?.OfRequest);
         await db.SaveChangesAsync(cancellationToken);
         return letter.ContentVersion.ToString();
     }

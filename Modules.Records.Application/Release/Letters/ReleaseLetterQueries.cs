@@ -323,14 +323,14 @@ public sealed class GetReleaseLetterHandler(
             ReleaseLetters.Citation(letter.Kind, state), letter.Status,
             letter.RecipientName, letter.Address, letter.About, letter.Body, letter.AvailableOn, letter.AvailableAt, letter.Unavailability,
             letter.Determination, letter.EnclosureConfirmed, letter.SignerUserId, signers, preview, document.TextFingerprint(),
-            letter.IsDraft ? Missing(letter, found, state, signer, localNow, fees?.Facts(found)) : [],
+            letter.IsDraft ? Missing(letter, found, state, signer, localNow, fees) : [],
             warnings,
             reviewed,
             reviewed && wording!.ReviewedByUserId is { } by ? names.GetValueOrDefault(by) : null,
             reviewed ? wording!.ReviewedAtUtc : null,
             (letter.IsDraft || letter.IsFinal) && letter.PrintsFor(state) == state ? ReleaseLetters.Delivery(letter.Kind, state, found.ReceivedVia) : null,
             letter.IsFinal && letter.PromisePassed(localNow) is not null,
-            letter.IsFinal ? letter.WhyNotSent(found, state)?.Message : null,
+            letter.IsFinal ? (letter.WhyNotSent(found, state) ?? fees?.WhyOld(found))?.Message : null,
             letter.OutputNumber, letter.ContentSha256, letter.FinalAtUtc,
             letter.FinalByUserId is { } finalBy ? names.GetValueOrDefault(finalBy) : null,
             hasFile && outcome == RecordOutputs.Completed,
@@ -345,9 +345,11 @@ public sealed class GetReleaseLetterHandler(
     /// <summary>Everything the final step would refuse the draft for, so the page never offers a step the server refuses.</summary>
     private static List<ReleaseLetterMissingDto> Missing(
         ReleaseLetter letter, ReleaseRequest request, StateProfile state, ReleaseLetterSigner signer, DateTime localNow,
-        ReleaseFeeStatementFacts? fees)
+        ReleaseLetterFees? fees)
     {
-        var missing = letter.Gaps(request, state, fees).Select(g => new ReleaseLetterMissingDto(g.Code, g.Message)).ToList();
+        var missing = letter.Gaps(request, state, fees?.Facts(request)).Select(g => new ReleaseLetterMissingDto(g.Code, g.Message)).ToList();
+        if (fees?.WhyOld(request) is { } old)
+            missing.Add(new(old.Code, old.Message));
         if (letter.PromisePassed(localNow) is { } passed)
             missing.Add(new(passed.Code, passed.Message));
         if (letter.SignerUserId is not null && signer.Name is null)

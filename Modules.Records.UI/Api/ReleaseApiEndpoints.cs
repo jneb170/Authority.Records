@@ -525,7 +525,7 @@ public static class ReleaseApiEndpoints
 
         fees.MapPost("/{statementId:guid}/answer", RecordFeeAnswerAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record the requester's written answer to an itemized statement; 200 with the request")
-            .WithDescription($"Needs release.write and expectedVersion. answer is one of {List(ReleaseFeeStatements.Answers)}; answeredOn (required) is the day it arrived. "
+            .WithDescription($"Needs release.write and expectedVersion. answer is one of {List(ReleaseFeeStatements.Answers)}; answeredOn (required) is the day it was mailed or sent, from which the law counts it. "
                 + "An answer after the last day is still written down: the application closes no request.");
 
         fees.MapPost("/{statementId:guid}/deposit", AskDepositAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
@@ -546,7 +546,7 @@ public static class ReleaseApiEndpoints
 
         fees.MapPost("/{statementId:guid}/changed-request", LogChangedRequestAsync).Produces<LoggedReleaseRequest>(StatusCodes.Status201Created)
             .WithSummary("Log the requester's change, made in answer to a deposit request, as a separate request; 201 with it")
-            .WithDescription("Needs release.write and the request's expectedVersion. Only while the deposit asked for on the estimate is unpaid, and once (422 release.fees.changed-request). The new request has the "
+            .WithDescription("Needs release.write and the request's expectedVersion. Only while a deposit asked for on this statement, on the estimate or for earlier unpaid amounts, is unpaid, and once (422 release.fees.changed-request). The new request has the "
                 + "same requester and the incidents you can read of the first, is received on the day the written change arrived (receivedAt, now when left "
                 + "out), and each request's steps name the other. The first stays open for you to close as withdrawn.");
 
@@ -591,7 +591,7 @@ public static class ReleaseApiEndpoints
 
     private static Task<IResult> RecordFeeAnswerAsync(Guid id, Guid statementId, RecordReleaseFeeAnswerBody body, ISender sender, CancellationToken ct) =>
         body.AnsweredOn is not { } answeredOn
-            ? Missing(nameof(RecordReleaseFeeAnswerCommand.AnsweredOn), "Give the day the answer arrived (answeredOn).")
+            ? Missing(nameof(RecordReleaseFeeAnswerCommand.AnsweredOn), "Give the day the answer was mailed or sent (answeredOn).")
             : FeeChangeAsync(id, new RecordReleaseFeeAnswerCommand(id, statementId, body.ExpectedVersion, body.Answer ?? string.Empty, answeredOn), sender, ct);
 
     private static Task<IResult> AskDepositAsync(Guid id, Guid statementId, AskReleaseDepositBody body, ISender sender, CancellationToken ct) =>

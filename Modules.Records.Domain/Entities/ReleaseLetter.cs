@@ -146,14 +146,15 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     /// 552.2615). The estimate does not change while the letter is being written; throwing the letter away frees it.
     /// </summary>
     public static ReleaseLetter StartCostStatement(
-        ReleaseRequest request, int sequence, ReleaseFeeStatement estimate, StateProfile state, Guid byUserId, DateTime nowUtc, bool starterSigns = true)
+        ReleaseRequest request, int sequence, ReleaseFeeStatement estimate, IReadOnlyCollection<ReleaseFeeStatement> ofRequest, StateProfile state,
+        Guid byUserId, DateTime nowUtc, bool starterSigns = true)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(estimate);
         if (estimate.RequestId != request.Id)
             throw new ArgumentException("The estimate is of another request.", nameof(estimate));
         var letter = New(request, sequence, ReleaseLetters.CostStatement, state, byUserId, nowUtc, starterSigns, estimate.Id);
-        estimate.AttachLetter(letter.Id, state.ReleaseFeeRules);
+        estimate.AttachLetter(letter.Id, state.ReleaseFeeRules, ofRequest);
         return letter;
     }
 
@@ -356,9 +357,11 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
     /// </summary>
     /// <param name="sentOn">The day it was sent, on the agency's calendar.</param>
     /// <param name="method">One of <see cref="ReleaseLetters.SentMethods"/>.</param>
+    /// <param name="estimate">For a statement of estimated charges: the estimate it carries.</param>
+    /// <param name="costStatements">With <paramref name="estimate"/>: every cost statement of the request.</param>
     public void MarkSent(
         ReleaseRequest request, ReleaseDeadlinePolicy policy, DateOnly sentOn, string method, string? certifiedMailNumber,
-        DateOnly today, Guid byUserId, DateTime nowUtc, ReleaseFeeStatement? estimate = null)
+        DateOnly today, Guid byUserId, DateTime nowUtc, ReleaseFeeStatement? estimate = null, IReadOnlyCollection<ReleaseFeeStatement>? costStatements = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         EnsureOf(request);
@@ -401,7 +404,8 @@ public sealed class ReleaseLetter : AggregateRoot, IMultiTenant, IAgencyOwned, I
                 // The estimate writes the request's entry, with the last day for the written answer: sent only through this letter.
                 if (estimate is null || estimate.Id != FeeStatementId || estimate.LetterId != Id)
                     throw new DomainException("release.letter.estimate", "The estimate this letter carries is no longer its draft. Throw the letter away.");
-                estimate.MarkSent(request, policy, sentOn, method, ReleaseLetters.FormatNumber(request.DisplayNumber, Sequence), null, today, byUserId, nowUtc);
+                estimate.MarkSent(request, policy, sentOn, method, ReleaseLetters.FormatNumber(request.DisplayNumber, Sequence), null,
+                    costStatements ?? throw new ArgumentNullException(nameof(costStatements)), today, byUserId, nowUtc);
                 break;
             case ReleaseLetters.PreviousDetermination:
                 request.RecordStep(ReleaseRequests.PreviousDetermination, sentOn, $"{ReleaseLetters.DeterminationName(Determination)}. {how}", today, byUserId, nowUtc);

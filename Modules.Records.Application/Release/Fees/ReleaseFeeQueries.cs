@@ -140,6 +140,10 @@ internal static class ReleaseFeeLists
         var estimate = s.Kind == ReleaseFeeStatements.Estimate;
         var needsLetter = estimate && s.IsDraft && ReleaseFees.NeedsStatement(s.TotalCents, rules);
         var replaced = s.IsReplacedIn(ofRequest);
+        // A draft updates whichever estimate the requester has when it goes into its letter, or is told: that one now.
+        var before = estimate && s.IsDraft && s.LetterId is null
+            ? replaced ? null : ReleaseFeeStatement.LastEstimateSent(ofRequest)
+            : ofRequest.FirstOrDefault(o => o.Id == s.ReplacesStatementId);
 
         string? depositRefused = null;
         var askDeposit = false;
@@ -158,8 +162,7 @@ internal static class ReleaseFeeLists
         return new ReleaseFeeStatementDto(
             s.Id, ReleaseFeeStatements.FormatNumber(request.DisplayNumber, s.Sequence), s.Kind, s.Status, s.TotalCents, s.DueCents,
             s.SeparateBuildingsOrRemoteStorage, s.LessCostlyWay, s.CombinedWith, s.Reason,
-            ofRequest.FirstOrDefault(o => o.Id == s.ReplacesStatementId) is { } before
-                ? ReleaseFeeStatements.FormatNumber(request.DisplayNumber, before.Sequence) : null,
+            before is null ? null : ReleaseFeeStatements.FormatNumber(request.DisplayNumber, before.Sequence),
             s.LetterId, s.SentOn, s.SentMethod, s.IsItemizedStatement, needsLetter,
             s.AnswerDueOn, s.Answer, s.Answer is null ? null : ReleaseFeeStatements.AnswerLabel(s.Answer), s.AnsweredOn, s.ProduceByOn,
             s.UnansweredSince(today, replaced),
@@ -168,15 +171,15 @@ internal static class ReleaseFeeLists
             s.PayByOn, s.WaiverGround, s.WaivedCents, s.WaiverReason, s.CreatedAtUtc, names.GetValueOrDefault(s.CreatedByUserId),
             s.Lines.OrderBy(l => l.Position).Select(Line).ToList(),
             new ReleaseFeeAllowedDto(
-                Edit: s.IsDraft && s.LetterId is null && !s.IsReduced && open,
-                Tell: s.IsDraft && s.LetterId is null && hasLines && !needsLetter && open,
-                StartLetter: needsLetter && s.LetterId is null && hasLines && open,
+                Edit: s.IsDraft && s.LetterId is null && !s.IsReduced && !replaced && open,
+                Tell: s.IsDraft && s.LetterId is null && hasLines && !needsLetter && !replaced && open,
+                StartLetter: needsLetter && s.LetterId is null && hasLines && !replaced && open,
                 Answer: s.IsItemizedStatement && s.Answer is null && open,
                 AskDeposit: askDeposit,
                 RecordDeposit: s.DepositAskedOn is not null && s.DepositReceivedOn is null && open,
-                Waive: s.Kind == ReleaseFeeStatements.FinalCharge && s.Status != ReleaseFeeStatements.Discarded && !replaced && hasLines,
+                Waive: s.Kind == ReleaseFeeStatements.FinalCharge && s.Status != ReleaseFeeStatements.Discarded && !replaced && hasLines && s.DueCents > 0,
                 Discard: s.IsDraft && s.LetterId is null,
-                LogChangedRequest: estimate && s.DepositAskedOn is not null && s.DepositReceivedOn is null && open && rules is not null && !request.WasChangedIntoNewRequest,
+                LogChangedRequest: s.DepositAskedOn is not null && s.DepositReceivedOn is null && open && rules is not null && !request.WasChangedIntoNewRequest,
                 DepositRefused: depositRefused),
             s.ContentVersion.ToString(), replaced, askDeposit ? s.DepositMostIn(ofRequest) : null);
     }
@@ -190,6 +193,17 @@ internal static class ReleaseFeeLists
         var earlier = statements.Where(s => s.Kind == ReleaseFeeStatements.EarlierUnpaid).Select(s => (Guid?)s.Id).ToHashSet();
         var byUse = payments.ToLookup(p => p.StatementId is not null && earlier.Contains(p.StatementId), p => p.SignedCents);
         return (byUse[false].Sum(), byUse[true].Sum());
+    }
+
+    /// <summary>What is still due on the request's final charge; null when none was told, or it is paid.</summary>
+    public static async Task<long?> StillDueAsync(IApplicationDbContext db, Guid requestId, CancellationToken cancellationToken)
+    {
+        var statements = await FeeRules.Statements(db).AsNoTracking().Where(s => s.RequestId == requestId).ToListAsync(cancellationToken);
+        if (ReleaseFeeStatement.StandingCharge(statements) is not { DueCents: > 0 } charge)
+            return null;
+        var payments = await FeeRules.Payments(db).AsNoTracking().Where(p => p.RequestId == requestId).ToListAsync(cancellationToken);
+        var due = charge.DueCents - Received(statements, payments).Own;
+        return due > 0 ? due : null;
     }
 
     public static async Task<ReleaseFeesDto> OfRequestAsync(

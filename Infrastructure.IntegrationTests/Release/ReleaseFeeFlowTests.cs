@@ -236,9 +236,47 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         var updated = await EstimateAsync(requestId, Pages(900));
         Assert.Equal(first.Number, updated.ReplacesNumber);
         var (_, text) = await SendByLetterAsync(requestId, updated);
-        Assert.Contains($"It replaces statement {first.Number}", text);
+        Assert.Contains($"It replaces estimate {first.Number}", text);
         Assert.Contains("which estimated $60.00", text);
         Assert.Equal(90_00, (await RequestAsync(requestId)).Fees!.FinalChargeMaxCents);
+
+        // Told since that it comes to $30.00: that is the last estimate the requester has, so no more than $40.00 is charged.
+        var lower = await TellAsync(requestId, await EstimateAsync(requestId, Pages(300)));
+        Assert.Equal(updated.Number, lower.ReplacesNumber);
+        Assert.Equal(40_00, (await RequestAsync(requestId)).Fees!.FinalChargeMaxCents);
+        Assert.Equal("release.fees.over-limit", await CodeOf(() => FinalChargeAsync(requestId, Pages(401))));
+    }
+
+    [Fact]
+    public async Task A_letter_started_before_another_estimate_went_out_is_neither_made_final_nor_sent()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        async Task<Guid> StartAsync(ReleaseFeeStatementDto of) =>
+            await Send(new StartReleaseFeeLetterCommand(requestId, of.Id, Guid.Parse((await StatementAsync(requestId, of.Id)).Version)));
+        async Task<ReleaseLetterDto> ReadAsync(Guid id) => (await Send(new GetReleaseLetterQuery(requestId, id)))!;
+        async Task FinalAsync(Guid id) { var l = await ReadAsync(id); await Send(new FinalizeReleaseLetterCommand(requestId, id, Guid.Parse(l.Version), true, l.TextFingerprint)); }
+        async Task SentAsync(Guid id) => await Send(new MarkReleaseLetterSentCommand(requestId, id, Guid.Parse((await ReadAsync(id)).Version), Today(), ReleaseLetters.Email));
+
+        // Three estimates with their letters, none sent: the first two final, the third a draft.
+        var (one, two, three) = (await EstimateAsync(requestId, Pages(2000)), await EstimateAsync(requestId, Pages(1100)), await EstimateAsync(requestId, Pages(1200)));
+        var (first, second, third) = (await StartAsync(one), await StartAsync(two), await StartAsync(three));
+        await FinalAsync(first);
+        await FinalAsync(second);
+        await SentAsync(first);
+
+        // The second says nothing of the first: its words and its limit would be untrue. The page says so before the server refuses.
+        Assert.Contains($"Estimate {one.Number} was sent after this letter was started", (await ReadAsync(second)).CannotSend);
+        Assert.Equal("release.fees.letter-old", await CodeOf(() => SentAsync(second)));
+        Assert.Contains((await ReadAsync(third)).Missing, m => m.Code == "release.fees.letter-old");
+        Assert.Equal("release.fees.letter-old", await CodeOf(() => FinalAsync(third)));
+
+        // Thrown away and written again, it names the first, and its own amount is the most the final charge may be.
+        await Send(new DiscardReleaseLetterCommand(requestId, second, Guid.Parse((await ReadAsync(second)).Version), "Written before the first went out."));
+        Assert.Equal(one.Number, (await StatementAsync(requestId, two.Id)).ReplacesNumber);
+        var (_, text) = await SendByLetterAsync(requestId, await StatementAsync(requestId, two.Id));
+        Assert.Contains($"It replaces estimate {one.Number}", text);
+        Assert.Equal(110_00, (await RequestAsync(requestId)).Fees!.FinalChargeMaxCents);
     }
 
     [Fact]

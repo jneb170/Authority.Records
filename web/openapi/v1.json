@@ -95564,7 +95564,7 @@
     },
     "/api/v1/release-requests/{id}/fees/{statementId}/answer": {
       "post": {
-        "description": "Needs release.write and expectedVersion. answer is one of Accepted, Modified, Complained; answeredOn (required) is the day it arrived. An answer after the last day is still written down: the application closes no request.",
+        "description": "Needs release.write and expectedVersion. answer is one of Accepted, Modified, Complained; answeredOn (required) is the day it was mailed or sent, from which the law counts it. An answer after the last day is still written down: the application closes no request.",
         "parameters": [
           {
             "in": "path",
@@ -95618,7 +95618,7 @@
     },
     "/api/v1/release-requests/{id}/fees/{statementId}/changed-request": {
       "post": {
-        "description": "Needs release.write and the request's expectedVersion. Only while the deposit asked for on the estimate is unpaid, and once (422 release.fees.changed-request). The new request has the same requester and the incidents you can read of the first, is received on the day the written change arrived (receivedAt, now when left out), and each request's steps name the other. The first stays open for you to close as withdrawn.",
+        "description": "Needs release.write and the request's expectedVersion. Only while a deposit asked for on this statement, on the estimate or for earlier unpaid amounts, is unpaid, and once (422 release.fees.changed-request). The new request has the same requester and the incidents you can read of the first, is received on the day the written change arrived (receivedAt, now when left out), and each request's steps name the other. The first stays open for you to close as withdrawn.",
         "parameters": [
           {
             "in": "path",

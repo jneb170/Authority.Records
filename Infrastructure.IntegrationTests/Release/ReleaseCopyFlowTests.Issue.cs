@@ -6,6 +6,7 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Fees;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -43,6 +44,29 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.NotNull(file);
         Assert.Equal(ReleaseCopyFile.HashOf(file!.Content), file.Sha256);
         return Encoding.UTF8.GetString(file.Content);
+    }
+
+    [Fact]
+    public async Task A_copy_whose_charge_is_unpaid_warns_and_can_be_issued_all_the_same()
+    {
+        var report = await ReportAsync();
+        var copyId = await CopyAsync(report);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseFeeRates, ReleaseFeeRules.Texas.StateRates.ToString()));
+        var charge = await Send(new StartReleaseFeeStatementCommand(report.RequestId, ReleaseFeeStatements.FinalCharge, [new(ReleaseFees.StandardPage, 390)]));
+        async Task<string?> WarnedAsync() => (await WorkbenchAsync(copyId)).Warnings.SingleOrDefault(w => w.Contains("final charge"));
+        Assert.Null(await WarnedAsync()); // nobody was told a charge yet
+
+        async Task<ReleaseRequestDto> RequestAsync() => (await Send(new GetReleaseRequestQuery(report.RequestId)))!;
+        var day = (await RequestAsync()).ReceivedOn; // the agency's today, or the day before around midnight
+        await Send(new TellReleaseFeeCommand(report.RequestId, charge.Id, Guid.Parse(charge.Version), day, ReleaseLetters.Email));
+        Assert.StartsWith("$39.00 of the final charge on this request is not paid.", await WarnedAsync());
+
+        await Send(new RecordReleasePaymentCommand(report.RequestId, ReleasePayments.Payment, null, 9_00, day, ReleasePayments.Cash, Guid.Parse((await RequestAsync()).Version)));
+        Assert.StartsWith("$30.00 of", await WarnedAsync());
+        await DecideAllAsync(copyId);
+        ActAs(UserB, AgencyA);
+        await IssueAsync(copyId);
+        Assert.Null(await WarnedAsync()); // it is out: nothing left to hold back
     }
 
     [Fact]
