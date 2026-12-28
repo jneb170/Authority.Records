@@ -170,7 +170,7 @@ export function AcceptingSection({
             when={when}
             onTurnOn={() => setAsking(rule)}
             onTurnOff={() => set(rule, 'Off')}
-            onOption={(key, value) => set(rule, rule.position === 'Trial' ? 'Off' : rule.position, { [key]: value })}
+            onOption={(key, value) => set(rule, rule.position, { [key]: value })}
             onConfirm={() =>
               onChange(
                 async () => ({
@@ -268,7 +268,8 @@ function Rule({
         <OptionBox
           key={option.key}
           option={option}
-          canChange={canChange}
+          // A position this release cannot set (a trial, after a rollback) is not changed by the way: its option is shown only.
+          canChange={canChange && rule.position !== 'Trial'}
           isBusy={isBusy}
           onSave={(value) => onOption(option.key, value)}
         />
