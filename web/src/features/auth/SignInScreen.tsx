@@ -1,13 +1,12 @@
-// Signing in with the web app's accounts and second factor (POST /api/v1/auth/sign-in, /sign-in/mfa), and the public
-// demo's visitor sign-in through the existing Razor handler (Documents/specs/frontend-shell.md, "Sign-in"). The server's
-// notice about using the system comes before any field (roadmap 1.5 PR 4, CJIS AC-8).
+// Signing in with the web app's accounts and second factor (POST /api/v1/auth/sign-in, /sign-in/mfa), and the way to the
+// public demo (Documents/specs/frontend-shell.md, "Sign-in"). The server's notice about using the system comes before any
+// field (roadmap 1.5 PR 4, CJIS AC-8).
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogIn, PlayCircle } from 'lucide-react';
-import { antiforgeryToken } from '../../api/client';
 import { ApiProblem } from '../../api/problems';
-import { signInTarget } from '../../auth/returnPath';
+import { signInTarget, startPath } from '../../auth/returnPath';
 import {
   mustEnrol,
   mustSetPassword,
@@ -15,10 +14,9 @@ import {
   signIn,
   signInOptionsQuery,
   submitSecondFactor,
-  type SignInOptions,
 } from '../../auth/session';
 import { Button } from '../../components/Button';
-import { ChoiceField } from '../../components/ChoiceField';
+import buttons from '../../components/Button.module.css';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, TextField } from '../../components/fields';
@@ -105,7 +103,8 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
 
   return (
     <div className={styles.page}>
-      <main className={styles.card} id="main-content">
+      {/* Across a desktop's width while there are a notice and fields to put side by side; a code alone needs none of it. */}
+      <main className={step === 'password' ? `${styles.card} ${styles.cardWide}` : styles.card} id="main-content">
         <p className={styles.brand}>
           <span className={styles.brandMark} aria-hidden="true">
             AR
@@ -121,50 +120,52 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
             {error !== undefined && <SignInError error={error} />}
             {options ? (
               <>
-                <LogonNotice notice={options.notice} />
-                {needsTick && (
-                  <CheckboxField
-                    label="I have read the notice above and acknowledge it"
-                    isSelected={acknowledged}
-                    onChange={(on) => setTicked(on ? options.noticeVersion : undefined)}
-                    className={styles.tick}
-                  />
-                )}
-                <form onSubmit={submitPassword} className={styles.form} noValidate>
-                  <TextField
-                    label="Email"
-                    type="email"
-                    autoComplete="username"
-                    value={email}
-                    onChange={setEmail}
-                    isRequired
-                  />
-                  <TextField
-                    label="Password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={setPassword}
-                    isRequired
-                  />
-                  <Button
-                    variant="primary"
-                    type="submit"
-                    isDisabled={busy || !email || !password || !acknowledged}
-                    aria-describedby={needsTick ? undefined : acknowledgesId}
-                  >
-                    <LogIn aria-hidden="true" />
-                    {busy ? 'Signing in…' : 'Sign in'}
-                  </Button>
-                  {!needsTick && (
-                    <p id={acknowledgesId} className={styles.acknowledges}>
-                      Selecting Sign in acknowledges the notice above.
-                    </p>
-                  )}
-                </form>
-                {options.demoSignIn && (
-                  <DemoSignIn returnTo={target} options={options} needsTick={needsTick} acknowledged={acknowledged} />
-                )}
+                <div className={styles.columns}>
+                  <div>
+                    <LogonNotice notice={options.notice} />
+                    {needsTick && (
+                      <CheckboxField
+                        label="I have read the notice above and acknowledge it"
+                        isSelected={acknowledged}
+                        onChange={(on) => setTicked(on ? options.noticeVersion : undefined)}
+                        className={styles.tick}
+                      />
+                    )}
+                  </div>
+                  <form onSubmit={submitPassword} className={styles.form} noValidate>
+                    <TextField
+                      label="Email"
+                      type="email"
+                      autoComplete="username"
+                      value={email}
+                      onChange={setEmail}
+                      isRequired
+                    />
+                    <TextField
+                      label="Password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={setPassword}
+                      isRequired
+                    />
+                    <Button
+                      variant="primary"
+                      type="submit"
+                      isDisabled={busy || !email || !password || !acknowledged}
+                      aria-describedby={needsTick ? undefined : acknowledgesId}
+                    >
+                      <LogIn aria-hidden="true" />
+                      {busy ? 'Signing in…' : 'Sign in'}
+                    </Button>
+                    {!needsTick && (
+                      <p id={acknowledgesId} className={styles.acknowledges}>
+                        Selecting Sign in acknowledges the notice.
+                      </p>
+                    )}
+                  </form>
+                </div>
+                {options.demoSignIn && <DemoLink target={target} />}
               </>
             ) : optionsError ? (
               // No notice, no sign-in: it is shown before any field.
@@ -229,8 +230,9 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
               Choose a new password
             </h1>
             <StatusMessage kind="info" title="This account needs a new password first">
-              Your password is temporary, too old or on a list of leaked passwords, or your two-step sign-in was reset. Choose
-              a new password in the classic view: sign in there again, set the new password, and you will come back here.
+              Your password is temporary, too old or on a list of leaked passwords, or your two-step sign-in was reset.
+              Choose a new password in the classic view: sign in there again, set the new password, and you will come
+              back here.
               {codeGiven === 'authenticator' && ' Your last authentication code is used up, so wait for the next one.'}
               {codeGiven === 'recovery' && ' Your recovery code still works, so use the same one again.'}
             </StatusMessage>
@@ -272,68 +274,18 @@ function SignInError({ error }: { error: unknown }) {
 }
 
 /**
- * The public demo's visitor sign-in: a plain form post to the Razor sign-in page's demo handler, which creates the
- * visitor account and redirects back here. Shown only when the server offers it (GET /api/v1/auth/options). It sends the
- * notice shown here, its tick where one is asked for, and the role chosen, as that page's own form does.
+ * The way to the public demo: the server's first page, which says what the demo is and lets a visitor choose a role, and then
+ * opens the page asked for here. Shown only when the server offers the demo (GET /api/v1/auth/options).
  */
-function DemoSignIn({
-  returnTo,
-  options,
-  needsTick,
-  acknowledged,
-}: {
-  returnTo: string;
-  options: SignInOptions;
-  needsTick: boolean;
-  acknowledged: boolean;
-}) {
-  const [token, setToken] = useState<string>();
-  const [role, setRole] = useState<string>();
-  const acknowledgesId = useId();
-  useEffect(() => {
-    antiforgeryToken()
-      .then((t) => setToken(t.token))
-      .catch(() => setToken(undefined));
-  }, []);
-
+function DemoLink({ target }: { target: string }) {
+  const asked = target === startPath ? '' : `?returnUrl=${encodeURIComponent(target)}`;
   return (
-    <form
-      method="post"
-      action={`/Account/Login?handler=Demo&returnUrl=${encodeURIComponent(returnTo)}`}
-      className={styles.demo}
-    >
-      <input type="hidden" name="__RequestVerificationToken" value={token ?? ''} />
-      <input type="hidden" name="NoticeVersion" value={options.noticeVersion} />
-      {needsTick && acknowledged && <input type="hidden" name="NoticeAcknowledged" value="true" />}
-      <p className={styles.demoText}>
-        No account? Explore the demo at a fictional agency.
-        {options.demoRoles.length > 0 && ' You can switch role inside it.'}
-      </p>
-      {options.demoRoles.length > 0 && (
-        <ChoiceField
-          label="Choose your role"
-          name="DemoRole"
-          options={options.demoRoles.map((r) => ({ id: r.key, label: r.name, description: r.description }))}
-          value={role ?? options.demoRoles[0]?.key ?? ''}
-          onChange={setRole}
-        />
-      )}
-      <Button
-        type="submit"
-        isDisabled={!token || !acknowledged}
-        aria-describedby={needsTick ? undefined : acknowledgesId}
-      >
+    <p className={styles.demo}>
+      No account?
+      <a className={[buttons.button, buttons.secondary].join(' ')} href={`/account/login${asked}`}>
         <PlayCircle aria-hidden="true" />
         Explore the live demo
-      </Button>
-      {!needsTick && (
-        <p id={acknowledgesId} className={styles.acknowledges}>
-          Selecting Explore the live demo acknowledges the notice above.
-        </p>
-      )}
-      <Link className={styles.aboutLink} to="/about">
-        What this demo shows
-      </Link>
-    </form>
+      </a>
+    </p>
   );
 }
