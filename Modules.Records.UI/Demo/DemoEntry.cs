@@ -71,10 +71,10 @@ public sealed class DemoEntry(
     private string DemoEmail => DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
 
     /// <summary>
-    /// Signs a new visitor in as <paramref name="roleKey"/>, or as a supervisor when it names none. The caller has checked the
-    /// notice (<paramref name="noticeVersion"/>), which the session's row names.
+    /// Signs a new visitor in as <paramref name="roleKey"/>, or as a supervisor when it names none. The session's row names no logon
+    /// notice (<see cref="AuditingSignInManager.AcknowledgingNotice"/>): a visitor is not asked to acknowledge one.
     /// </summary>
-    public async Task<DemoEntryResult> EnterAsync(string? roleKey, string noticeVersion, CancellationToken cancellationToken)
+    public async Task<DemoEntryResult> EnterAsync(string? roleKey, CancellationToken cancellationToken)
     {
         if (!DemoSignIn.IsOffered(configuration))
             return Refused(DemoEntryOutcome.NotOffered, "Sign-in refused: the demo is switched off on this server.");
@@ -94,8 +94,7 @@ public sealed class DemoEntry(
         if (account is null && role != DemoVisitorRoles.Supervisor)
             return NoAccount("Sign-in refused");
 
-        using (AuditingSignInManager.AcknowledgingNotice(noticeVersion))
-            return await SignInAsync(account ?? demoUser!, clock.GetUtcNow());
+        return await SignInAsync(account ?? demoUser!, clock.GetUtcNow());
     }
 
     /// <summary>

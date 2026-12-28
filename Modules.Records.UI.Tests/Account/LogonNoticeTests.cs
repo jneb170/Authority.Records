@@ -240,33 +240,89 @@ public sealed partial class LogonNoticeTests(ApiTestHost host) : IClassFixture<A
 public sealed class LogonNoticeDemoTests(DemoLandingTests.DemoHost host) : IClassFixture<DemoLandingTests.DemoHost>
 {
     [Fact]
-    public async Task The_notice_comes_before_the_demo_button_and_names_the_demo_s_use()
+    public async Task The_notice_stands_in_the_sign_in_card_before_its_fields_and_nowhere_near_the_demo_button()
     {
         using var client = host.NewClient();
 
         var html = await client.Http.GetStringAsync("/account/login");
 
-        var button = html.IndexOf("Explore the live demo", StringComparison.Ordinal);
-        Assert.True(html.IndexOf(LogonNotice.Statements, StringComparison.Ordinal) is var notice && notice > 0 && notice < button);
-        Assert.True(html.IndexOf(LogonNotice.DemoStatement, StringComparison.Ordinal) is var demo && demo > notice && demo < button);
-        // The deploy's visitor check selects that text's first place on the page, which must be the button.
-        Assert.True(button < html.IndexOf("Selecting Explore the live demo acknowledges the notice above.", StringComparison.Ordinal));
+        var card = html.IndexOf("id=\"sign-in\"", StringComparison.Ordinal);
+        var notice = html.IndexOf(LogonNotice.Statements, StringComparison.Ordinal);
+        Assert.InRange(html.IndexOf("Explore the live demo", StringComparison.Ordinal), 1, card);
+        Assert.InRange(notice, card, html.IndexOf("name=\"Input.Email\"", StringComparison.Ordinal));
+        Assert.True(html.IndexOf(LogonNotice.DemoStatement, StringComparison.Ordinal) > notice);
         Assert.Equal(1, html.Split(LogonNotice.Statements).Length - 1);
+        // The bar's link goes to the card, so that the notice is not scrolled past on the way to the fields.
+        Assert.Contains("href=\"#sign-in\"", html);
+        // One sentence says what a button acknowledges, and it is the sign-in button's.
+        Assert.Contains("Selecting Sign in acknowledges the notice above.", html);
+        Assert.Equal(1, html.Split("acknowledges the notice").Length - 1);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0123456789abcdef")] // a page left open since before, whose form still sent one
+    public async Task A_visitor_comes_in_without_the_notice_and_the_session_s_row_names_none(string? sent)
+    {
+        using var client = host.NewClient();
+        Assert.EndsWith(LogonNotice.DemoStatement, (await LogonNoticeTests.OptionsAsync(client)).GetProperty("notice").GetString());
+        var before = (await host.AuthenticationRowsAsync()).Count;
+
+        var response = sent is null
+            ? await DemoLandingTests.ClickDemoAsync(client, "/account/login")
+            : await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo", ("NoticeVersion", sent));
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before));
+        Assert.Equal(AuthenticationActions.SignIn, row.ActionType);
+        Assert.Null(LogonNoticeTests.NoticeVersionOf(row.Payload));
     }
 
     [Fact]
-    public async Task A_visitor_s_session_row_names_the_notice()
+    public async Task Signing_in_with_an_account_there_still_needs_the_notice_and_names_it()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        using var client = host.NewClient();
+        var version = (await LogonNoticeTests.OptionsAsync(client)).GetProperty("noticeVersion").GetString();
+
+        var refused = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
+            ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password), ("NoticeVersion", ""));
+        Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
+        Assert.Empty(await host.SessionsOfAsync(officer.UserId));
+
+        var response = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
+            ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal([(AuthenticationActions.SignIn, version)], await LogonNoticeTests.SignInRowsAsync(host, officer.UserId));
+    }
+}
+
+/// <summary>An agency's own server with the project panel left on: the panel has a button above the card, so the notice is above both.</summary>
+public sealed class LogonNoticeWithoutTheDemoTests(BuiltByWithoutTheDemoTests.AgencyHost host) : IClassFixture<BuiltByWithoutTheDemoTests.AgencyHost>
+{
+    [Fact]
+    public async Task The_notice_comes_before_the_page_s_first_button()
     {
         using var client = host.NewClient();
-        var options = await LogonNoticeTests.OptionsAsync(client);
-        Assert.EndsWith(LogonNotice.DemoStatement, options.GetProperty("notice").GetString());
-        var before = (await host.AuthenticationRowsAsync()).Count;
 
-        Assert.Equal(HttpStatusCode.Redirect, (await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo")).StatusCode);
+        var html = await client.Http.GetStringAsync("/account/login");
 
-        var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before));
-        Assert.Equal(AuthenticationActions.SignIn, row.ActionType);
-        Assert.Equal(options.GetProperty("noticeVersion").GetString(), LogonNoticeTests.NoticeVersionOf(row.Payload));
+        Assert.InRange(html.IndexOf(LogonNotice.Statements, StringComparison.Ordinal), 1, html.IndexOf("<button", StringComparison.Ordinal));
+        Assert.Equal(1, html.Split(LogonNotice.Statements).Length - 1);
+        Assert.Contains("id=\"about-title\"", html);
+    }
+
+    [Fact]
+    public async Task A_form_without_the_present_notice_opens_the_page_at_its_top_with_the_message_above_the_notice()
+    {
+        using var client = host.NewClient();
+
+        var response = await SignInPageAuditTests.PostFormAsync(client, "/account/login",
+            ("Input.Email", "nobody@example.test"), ("Input.Password", "not-the-password"), ("NoticeVersion", "0123456789abcdef"));
+
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.InRange(html.IndexOf(LoginModel.NoticeNotShownMessage, StringComparison.Ordinal), 1, html.IndexOf(LogonNotice.Statements, StringComparison.Ordinal));
+        Assert.True(html.IndexOf("id=\"about-title\"", StringComparison.Ordinal) < html.IndexOf("id=\"sign-in\"", StringComparison.Ordinal));
     }
 }
 
@@ -276,7 +332,7 @@ public sealed partial class LogonNoticeCheckboxTests(LogonNoticeCheckboxTests.Ch
     private const string Paragraph = "Report misuse to the CSO <cso@example.test> & the watch commander.";
 
     [Fact]
-    public async Task Every_form_on_the_page_asks_for_the_tick_and_shows_the_installation_s_paragraph_as_text()
+    public async Task The_sign_in_form_alone_asks_for_the_tick_and_the_installation_s_paragraph_is_shown_as_text()
     {
         using var client = host.NewClient();
 
@@ -286,7 +342,9 @@ public sealed partial class LogonNoticeCheckboxTests(LogonNoticeCheckboxTests.Ch
         Assert.Contains(Paragraph, WebUtility.HtmlDecode(html));
         var forms = Forms().Matches(html);
         Assert.Equal(2, forms.Count);
-        Assert.All(forms, form => Assert.Matches("type=\"checkbox\" name=\"NoticeAcknowledged\" value=\"true\"[^>]* required", form.Value));
+        var asking = Assert.Single(forms, form => form.Value.Contains("name=\"NoticeAcknowledged\"", StringComparison.Ordinal));
+        Assert.Matches("type=\"checkbox\" name=\"NoticeAcknowledged\" value=\"true\"[^>]* required", asking.Value);
+        Assert.Contains("name=\"Input.Password\"", asking.Value);
         Assert.DoesNotContain("acknowledges the notice above", html);
 
         var options = await LogonNoticeTests.OptionsAsync(client);
@@ -322,31 +380,11 @@ public sealed partial class LogonNoticeCheckboxTests(LogonNoticeCheckboxTests.Ch
     }
 
     [Fact]
-    public async Task An_unticked_demo_button_signs_no_one_in_and_makes_no_visitor()
+    public async Task The_demo_button_needs_no_tick()
     {
         using var client = host.NewClient();
-        var before = (await host.AuthenticationRowsAsync()).Count;
-        var accounts = await AccountsAsync();
 
-        var unticked = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo");
-
-        Assert.Equal(HttpStatusCode.OK, unticked.StatusCode);
-        var html = await unticked.Content.ReadAsStringAsync();
-        Assert.Contains(LoginModel.NoticeNotTickedMessage, html);
-        Assert.DoesNotContain("field-validation-error", html); // the empty email and password are not the demo button's
-        var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before));
-        Assert.Equal((AuthenticationActions.NoticeNotAcknowledged, "DemoSignIn"), (row.ActionType, row.EventType));
-        Assert.Equal(accounts, await AccountsAsync());
-
-        var ticked = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo", ("NoticeAcknowledged", "true"));
-        Assert.Equal(HttpStatusCode.Redirect, ticked.StatusCode);
-        Assert.Equal(accounts + 1, await AccountsAsync());
-    }
-
-    private async Task<int> AccountsAsync()
-    {
-        using var scope = host.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Users.CountAsync();
+        Assert.Equal(HttpStatusCode.Redirect, (await DemoLandingTests.ClickDemoAsync(client, "/account/login")).StatusCode);
     }
 
     [GeneratedRegex("<form.*?</form>", RegexOptions.Singleline)]

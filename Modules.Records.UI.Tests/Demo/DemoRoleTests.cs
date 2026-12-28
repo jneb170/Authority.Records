@@ -126,19 +126,6 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         Assert.Equal("supervisor", (await MeAsync(client)).GetProperty("demoRole").GetString());
     }
 
-    [Fact]
-    public async Task The_notice_is_still_needed_whatever_the_role_and_the_choice_made_is_kept()
-    {
-        using var client = host.NewClient();
-
-        var refused = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo", ("DemoRole", "records"), ("NoticeVersion", "0123456789abcdef"));
-
-        var html = await refused.Content.ReadAsStringAsync();
-        Assert.Contains(LoginModel.NoticeNotShownMessage, html);
-        Assert.Matches("<input type=\"radio\" name=\"DemoRole\" value=\"records\"[^>]*checked", html);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
-    }
-
     // ----- Changing role later --------------------------------------------------------------------------------------------
 
     [Fact]
@@ -582,7 +569,9 @@ public sealed class DemoRoleLimitTests(DemoRoleLimitTests.OneAccountHost host) :
         using var second = host.NewClient();
         var refused = await SignInPageAuditTests.PostFormAsync(second, "/Account/Login?handler=Demo", ("DemoRole", "records"));
         Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
-        Assert.Contains(LoginModel.DemoRoleFullMessage(DemoVisitorRoles.Records), WebUtility.HtmlDecode(await refused.Content.ReadAsStringAsync()));
+        var html = await refused.Content.ReadAsStringAsync();
+        Assert.Contains(LoginModel.DemoRoleFullMessage(DemoVisitorRoles.Records), WebUtility.HtmlDecode(html));
+        Assert.Matches("<input type=\"radio\" name=\"DemoRole\" value=\"records\"[^>]*checked", html); // the choice made is kept
         Assert.Equal(HttpStatusCode.Unauthorized, (await second.GetAsync("/api/v1/auth/me")).StatusCode);
 
         // The supervisor shares the demo account, as every visitor past the limit did before there was a choice.

@@ -3,18 +3,22 @@
 @{
     Layout = null;
 
-    // Messages that belong at the top of the page: the project panel's own button was refused, or the notice is to be read first.
-    var messagesFirst = Model.About.Enabled && (Model.DemoRefused || Model.NoticeRefused);
+    // The demo's visitors come in without the notice, which is for signing in with an account (Documents/rulings/1.5.md, 28 December).
+    // So where the demo is offered it stands in the sign-in card alone; elsewhere the project panel has it across the top.
+    var noticeAcross = Model.About.Enabled && !Model.DemoOffered;
 
-    var cardFirst = Model.About.Enabled && Model.SignInRefused;
+    // Messages that belong at the top of the page: the project panel's own button was refused, or the notice there is to be read first.
+    var messagesFirst = Model.About.Enabled && (Model.DemoRefused || (Model.NoticeRefused && noticeAcross));
+
+    // The card first after a sign-in it refused, a stale notice in it included, so that the reason is in view as the page opens.
+    var cardFirst = Model.About.Enabled && (Model.SignInRefused || (Model.NoticeRefused && !noticeAcross));
 
     // Why the page came back, apart from what is said beside a field. Read out where the page opens at its top; after a refused
     // sign-in the email field has the focus and names it as its description.
     var hasMessage = ViewData.ModelState[string.Empty] is { Errors.Count: > 0 };
     var messageRole = hasMessage ? "alert" : null;
 
-    // The notice before every field and button (roadmap 1.5 PR 4, CJIS AC-8): across the top where the project panel is shown,
-    // since that panel has a sign-in button of its own, otherwise in the card.
+    // The notice before the sign-in card's fields and button (roadmap 1.5 PR 4, CJIS AC-8).
     void LogonNotice(string? place = null)
     {
         <section class="ar-auth-logon-notice @place" id="logon-notice" aria-label="Notice before you sign in">
@@ -23,19 +27,6 @@
                 <p>@paragraph</p>
             }
         </section>
-    }
-
-    // What every sign-in form sends: which notice this page showed and, where the server asks for one, the tick.
-    void NoticeFields(string id)
-    {
-        <input type="hidden" name="NoticeVersion" value="@Model.Notice.Version" />
-        @if (Model.Notice.NeedsTick)
-        {
-            <div class="form-check ar-auth-notice-tick">
-                <input class="form-check-input" type="checkbox" name="NoticeAcknowledged" value="true" id="@id" required />
-                <label class="form-check-label" for="@id">I have read the notice above and acknowledge it</label>
-            </div>
-        }
     }
 
     // The role a visitor goes in as (Demo/DemoVisitorRoles.cs): nothing where there is no choice. Plain radio buttons, so the form works
@@ -59,19 +50,10 @@
         }
     }
 
-    // After the button it names, never before it: the deploy's visitor check selects "Explore the live demo" by its text.
-    void SelectingAcknowledges(string id, string button)
-    {
-        if (!Model.Notice.NeedsTick)
-        {
-            <p class="ar-auth-notice-acknowledged" id="@id">Selecting @button acknowledges the notice above.</p>
-        }
-    }
-
-    // The sign-in card: below the project panel, but above it after a refused sign-in, so that the reason is in view as the page opens.
+    // The sign-in card: below the project panel, but above it after a refused sign-in.
     async Task SignInCard()
     {
-        <section class="ar-auth-card-panel @(cardFirst ? "ar-auth-card-panel-first" : "")">
+        <section class="ar-auth-card-panel @(cardFirst ? "ar-auth-card-panel-first" : "")" id="sign-in">
             <div class="ar-auth-card">
                 @if (!Model.About.Enabled)
                 {
@@ -90,7 +72,7 @@
                     <p class="ar-auth-card-text">Use your assigned credentials to enter the records workspace.</p>
                 </div>
 
-                @if (!Model.About.Enabled)
+                @if (!noticeAcross)
                 {
                     LogonNotice();
                 }
@@ -115,9 +97,20 @@
                         <span asp-validation-for="Input.Password" class="text-danger small"></span>
                     </div>
 
-                    @{ NoticeFields("notice-tick-sign-in"); }
+                    @* Which notice this page showed and, where the server asks for one, the tick. *@
+                    <input type="hidden" name="NoticeVersion" value="@Model.Notice.Version" />
+                    @if (Model.Notice.NeedsTick)
+                    {
+                        <div class="form-check ar-auth-notice-tick">
+                            <input class="form-check-input" type="checkbox" name="NoticeAcknowledged" value="true" id="notice-tick" required />
+                            <label class="form-check-label" for="notice-tick">I have read the notice above and acknowledge it</label>
+                        </div>
+                    }
                     <button type="submit" class="btn btn-primary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-sign-in")">Sign in</button>
-                    @{ SelectingAcknowledges("notice-by-sign-in", "Sign in"); }
+                    @if (!Model.Notice.NeedsTick)
+                    {
+                        <p class="ar-auth-notice-acknowledged" id="notice-by-sign-in">Selecting Sign in acknowledges the notice above.</p>
+                    }
                 </form>
 
                 @* The project panel has its own, more prominent demo button. *@
@@ -129,11 +122,9 @@
 
                     <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
                         @{ DemoRoleFields("role-card"); }
-                        @{ NoticeFields("notice-tick-demo"); }
-                        <button type="submit" class="btn btn-outline-secondary btn-lg w-100" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-demo")">
+                        <button type="submit" class="btn btn-outline-secondary btn-lg w-100">
                             <i class="bi bi-eye me-1"></i> Try the demo
                         </button>
-                        @{ SelectingAcknowledges("notice-by-demo", "Try the demo"); }
                         <p class="text-muted small mt-2 mb-0 text-center">
                             Browse a sample agency. No account required.
                         </p>
@@ -171,7 +162,8 @@
                         <a href="/app/features">Features</a>
                         <a href="/app/about">About<span class="ar-auth-bar-more"> this demo</span></a>
                     }
-                    <a href="#Input_Email">Sign in</a>
+                    @* To the card, not its first field: the notice stands between them. *@
+                    <a href="#sign-in">Sign in</a>
                 </nav>
             </header>
 
@@ -180,7 +172,10 @@
             {
                 <div asp-validation-summary="ModelOnly" class="ar-auth-validation ar-auth-validation-wide" id="sign-in-message" role="@messageRole"></div>
             }
-            LogonNotice("ar-auth-logon-notice-wide");
+            @if (noticeAcross)
+            {
+                LogonNotice("ar-auth-logon-notice-wide");
+            }
             @if (cardFirst)
             {
                 await SignInCard();
@@ -193,15 +188,13 @@
                     </p>
 
                     @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl).
-                       Above the picture and the lists, so that the button is in view on a phone with the notice over it. *@
+                       Above the picture and the lists, so that the button is in view on a phone. *@
                     <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
                         @{ DemoRoleFields("role-about"); }
-                        @{ NoticeFields("notice-tick-about"); }
-                        <button type="submit" class="btn btn-primary btn-lg" aria-describedby="@(Model.Notice.NeedsTick ? null : "notice-by-about")">
+                        <button type="submit" class="btn btn-primary btn-lg">
                             <i class="bi bi-play-circle me-1" aria-hidden="true"></i> Explore the live demo
                         </button>
-                        <span class="ar-auth-about-cta-note">No sign-up. @(Model.DemoRoles.Count > 0 ? "You can switch role inside the demo. " : "")The agency, its people and its records are made up.</span>
-                        @{ SelectingAcknowledges("notice-by-about", "Explore the live demo"); }
+                        <span class="ar-auth-about-cta-note">No sign-up. @(Model.DemoRoles.Count > 0 ? "You can switch role inside the demo. " : "")The agency, its people and its records are made up, so please don't enter anyone's real information.</span>
                     </form>
                 </div>
 

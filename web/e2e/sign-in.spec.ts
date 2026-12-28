@@ -1,25 +1,30 @@
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
-test('a signed-out visit goes to sign-in and comes back to the page asked for', async ({ page }) => {
+test('a signed-out visit goes to sign-in, on to the first page for the demo, and comes back to the page asked for', async ({
+  page,
+}) => {
   const noErrors = watchForErrors(page);
   await page.goto('/app/incidents?sort=incident&desc=false');
   await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=/);
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeFocused();
+  await page.getByRole('link', { name: 'Explore the live demo' }).click();
+  await expect(page).toHaveURL(/\/account\/login\?returnUrl=/);
+  await page.getByRole('group', { name: 'Choose your role' }).getByText('Patrol officer', { exact: true }).click();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
   await expect(page).toHaveURL(/\/app\/incidents\?.*sort=incident/);
   await expect(page.getByRole('columnheader', { name: /Incident #/ })).toHaveAttribute('aria-sort', 'ascending');
   noErrors();
 });
 
-test('the public About page is reached from sign-in without a session', async ({ page }) => {
+test('the public About page is reached from the first page without a session', async ({ page }) => {
   const noErrors = watchForErrors(page);
-  await page.goto('/app/sign-in');
-  await page.getByRole('link', { name: 'What this demo shows' }).click();
+  await page.goto('/account/login');
+  await page.getByRole('link', { name: 'About this demo' }).click();
   await expect(page).toHaveURL(/\/app\/about$/);
   await expect(page.getByRole('heading', { level: 1, name: 'About this demo' })).toBeVisible();
-  await page.getByRole('link', { name: 'Go to sign-in' }).click();
-  await expect(page).toHaveURL(/\/app\/sign-in/);
+  await page.getByRole('link', { name: 'Go to the first page' }).click();
+  await expect(page).toHaveURL(/\/account\/login$/);
   // A direct load works too, and asks the server for nothing but the demo switch.
   const apiCalls: string[] = [];
   page.on('request', (r) => {
@@ -48,6 +53,7 @@ test('the public features page is reached from the first page, and a record it n
   }
   await page.getByRole('link', { name: 'Arrest 10001', exact: true }).last().click();
   await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=/);
+  await page.getByRole('link', { name: 'Explore the live demo' }).click();
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
   await expect(page).toHaveURL(/\/app\/arrests\//);
   await page.goto('/app/');
@@ -192,4 +198,28 @@ test("a code page's form is sent once when its button is pressed twice", async (
   pressedTwice();
   await expect(page.getByText('Received')).toBeVisible();
   expect(sent).toBe(1);
+});
+
+test('the sign-in screen stands beside its notice on a computer and under it on a phone', async ({ page }) => {
+  const notice = page.getByRole('region', { name: 'Notice before you sign in' });
+  const email = page.getByRole('textbox', { name: /Email/ });
+  const button = page.getByRole('button', { name: 'Sign in' });
+  const boxOf = async (what: typeof email) => {
+    const box = await what.boundingBox();
+    if (!box) throw new Error('Not on the page.');
+    return box;
+  };
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/app/sign-in');
+  await expect(button).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('link', { name: 'Explore the live demo' })).toBeInViewport({ ratio: 1 });
+  const [beside, field] = [await boxOf(notice), await boxOf(email)];
+  expect(beside.x + beside.width).toBeLessThan(field.x);
+  expect(beside.y).toBeLessThan(field.y + field.height);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [above, under] = [await boxOf(notice), await boxOf(email)];
+  expect(above.y + above.height).toBeLessThan(under.y);
+  await expect(button).toBeInViewport({ ratio: 1 });
 });
