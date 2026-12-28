@@ -3,6 +3,7 @@ import { ApiProblem } from '../../../api/problems';
 import type { IncidentFormValues } from '../incidentForm';
 import { emptyUnidentified } from '../unidentified';
 import {
+  answerItemNotTheSame,
   answerNotTheSame,
   changePerson,
   emptyPerson,
@@ -12,6 +13,8 @@ import {
   personErrors,
   refusedPart,
   startQuestions,
+  takeItemOff,
+  takeItemOnFile,
   takeRecordOnFile,
   toStartRequest,
   unidentifiedLabel,
@@ -282,7 +285,45 @@ describe('startQuestions', () => {
     expect(asked?.people[0]?.problem).toMatchObject({ blocked: false, reasonRequired: true });
     expect(asked?.people[0]?.problem.matches[0]?.candidate.nameId).toBe('name-9');
     expect(asked?.reports.map((r) => r.incidentId)).toEqual(['inc-7']);
+    expect(asked?.items).toEqual([]);
     expect(asked?.other).toBe(false);
+  });
+
+  it('reads an item’s question by the page’s key, with the records on file and the page’s other items', () => {
+    const asked = startQuestions(
+      refusal({
+        people: [],
+        reports: [],
+        property: [
+          {
+            ref: 'item-2',
+            index: 1,
+            matches: [{ propertyItemId: 'prop-9', recordNumber: 88 }, null, { recordNumber: 3 }],
+            reasonRequired: true,
+            reasonMissing: false,
+            sameAsEntries: [{ ref: 'item-1', index: 0, action: 2, evidence: ['SameSerial'] }],
+          },
+        ],
+        vehicles: [],
+      }),
+    );
+    expect(asked?.items).toEqual([
+      {
+        ref: 'item-2',
+        matches: [{ propertyItemId: 'prop-9', recordNumber: 88 }],
+        reasonRequired: true,
+        reasonMissing: false,
+        sameAs: [{ ref: 'item-1', action: 2 }],
+      },
+    ]);
+    // It is asked on the page now: nothing about it is "a question this page cannot ask".
+    expect(asked?.other).toBe(false);
+  });
+
+  it('cannot place an item’s question that names no entry', () => {
+    expect(startQuestions(refusal({ people: [], reports: [], property: [{ index: 0, matches: [] }] }))?.other).toBe(
+      true,
+    );
   });
 
   it('says when a question is about a part this page cannot answer', () => {
@@ -413,6 +454,83 @@ describe('a crime pattern’s part of the save', () => {
       ownerAppliedNumber: null,
     });
     expect(item?.roles).toEqual([{ roleId: 'role-stolen', facts: { value: 1200, isValueUnknown: false } }]);
+  });
+
+  it('sends an item with a serial number as one that can be told apart, with the number as marked', () => {
+    const numbered = { ...laptop, serialNumber: ' 7hx-q2t3 ' };
+    const body = toStartRequest(page({ crime: { ...crime, items: [numbered] } }), zone, modes);
+    expect(body.property?.[0]?.new?.details).toMatchObject({
+      isIdentifiable: true,
+      serialNumberState: 'Known',
+      serialNumber: '7hx-q2t3',
+      ownerAppliedNumber: null,
+    });
+    // Nothing was answered about it yet.
+    expect(body.property?.[0]?.new).toMatchObject({ reviewedMatchItemIds: null, notDuplicateReason: null });
+    expect(body.property?.[0]?.differentFromRefs).toEqual([]);
+  });
+
+  it('answers an item’s question where its own create takes the answer', () => {
+    const second = { ...laptop, ref: 'item-2', serialNumber: '7HXQ2T3' };
+    const question = {
+      ref: 'item-2',
+      matches: [{ propertyItemId: 'prop-9' }, { propertyItemId: 'prop-8' }] as never[],
+      reasonRequired: true,
+      reasonMissing: false,
+      sameAs: [{ ref: 'item-1', action: 2 }],
+    };
+    const answered = answerItemNotTheSame([{ ...laptop, serialNumber: '7HXQ2T3' }, second], question, 'Sold as a pair');
+    const body = toStartRequest(page({ crime: { ...crime, items: answered } }), zone, modes);
+    expect(body.property?.[1]?.new).toMatchObject({
+      reviewedMatchItemIds: ['prop-9', 'prop-8'],
+      notDuplicateReason: 'Sold as a pair',
+    });
+    expect(body.property?.[1]?.differentFromRefs).toEqual(['item-1']);
+    // The other entry was asked nothing and says nothing.
+    expect(body.property?.[0]?.new).toMatchObject({ reviewedMatchItemIds: null, notDuplicateReason: null });
+    expect(body.property?.[0]?.differentFromRefs).toEqual([]);
+  });
+
+  it('sends an item answered "Use this one" as the record on file and nothing new, with the report’s own facts', () => {
+    const record = {
+      propertyItemId: 'prop-9',
+      recordNumber: 88,
+      propertyDescriptionCode: '07',
+      propertyDescriptionLabel: 'Computer Hardware/Software',
+      make: 'Dell',
+      model: null,
+    };
+    const used = takeItemOnFile([{ ...laptop, serialNumber: '7HXQ2T3', attached: true }], 'item-1', record);
+    expect(used).toEqual([
+      expect.objectContaining({ propertyItemId: 'prop-9', recordNumber: 88, make: 'Dell', model: '', attached: true }),
+    ]);
+    // The number typed is the record's own now, and is no longer held on the page.
+    expect(used[0]?.serialNumber).toBeUndefined();
+    const item = toStartRequest(page({ crime: { ...crime, items: used } }), zone, modes).property?.[0];
+    expect(item).toEqual({
+      ref: 'item-1',
+      propertyItemId: 'prop-9',
+      roles: [{ roleId: 'role-stolen', facts: { value: 1200, isValueUnknown: false } }],
+      differentFromRefs: [],
+    });
+  });
+
+  it('keeps one entry where the record used is on the page already', () => {
+    const record = {
+      propertyItemId: 'prop-9',
+      recordNumber: 88,
+      propertyDescriptionCode: '07',
+      propertyDescriptionLabel: 'Computer Hardware/Software',
+      make: 'Dell',
+      model: null,
+    };
+    const first = takeItemOnFile([laptop, { ...laptop, ref: 'item-2' }], 'item-1', record);
+    expect(takeItemOnFile(first, 'item-2', record).map((i) => i.ref)).toEqual(['item-1']);
+  });
+
+  it('drops an answer about an item that was taken off since', () => {
+    const items = [laptop, { ...laptop, ref: 'item-2', differentFromRefs: ['item-1', 'item-3'] }];
+    expect(takeItemOff(items, 'item-1')).toEqual([{ ...laptop, ref: 'item-2', differentFromRefs: ['item-3'] }]);
   });
 
   it('says the value is unknown when none was typed', () => {

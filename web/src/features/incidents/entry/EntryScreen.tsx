@@ -58,6 +58,7 @@ import {
   whoDidItChoices,
   type FillContext,
   type KindOfPlace,
+  type StagedItem,
   type VehicleBurglaryAnswers,
   type WhoDidIt,
 } from './fills';
@@ -280,7 +281,14 @@ function EntryForm({
         from: writtenTime(values.occurredOn, settings.timeDisplayFormat),
         to: writtenTime(values.occurredTo, settings.timeDisplayFormat),
         anythingTaken: crimeAnswers.anythingTaken,
-        items: crimeAnswers.items.map((i) => ({ ...i, kind: i.descriptionLabel })),
+        // Field by field: an item's serial number is on the page and never in a sentence (E18, rule 5).
+        items: crimeAnswers.items.map((i) => ({
+          kind: i.descriptionLabel,
+          make: i.make,
+          model: i.model,
+          color: i.color,
+          value: i.value,
+        })),
         whoDidIt: crimeAnswers.whoDidIt,
       }),
     );
@@ -337,7 +345,7 @@ function EntryForm({
     return () => clearTimeout(timer);
   }, [entered, done]);
 
-  const page = (with_: { people?: StagedPerson[]; notTheSame?: string[] } = {}): EntryPage => ({
+  const page = (with_: { people?: StagedPerson[]; notTheSame?: string[]; items?: StagedItem[] } = {}): EntryPage => ({
     startKey,
     type,
     keepsTypeCharge,
@@ -352,7 +360,17 @@ function EntryForm({
     narrativeKindId: narrativeKind?.id,
     notTheSameReportAs: with_.notTheSame ?? notTheSameReportAs,
     sentences,
-    crime: crimeState && { items: takenItems, stolenRoleId, state: crimeState },
+    // With the items as a duplicate question's answers left them: one taken as a record already on the page is gone,
+    // and the offenses follow the items that remain.
+    crime:
+      crimeState &&
+      (with_.items
+        ? {
+            items: with_.items,
+            stolenRoleId,
+            state: vehicleBurglaryState({ ...crimeAnswers, items: with_.items }, fillContext),
+          }
+        : { items: takenItems, stolenRoleId, state: crimeState }),
   });
 
   const fail = (error: unknown, sent: EntryPage) => {
@@ -972,6 +990,7 @@ function EntryForm({
             <Questions
               questions={questions}
               people={people}
+              items={takenItems}
               isSending={busy !== undefined}
               zone={zone}
               clock={settings.timeDisplayFormat}
@@ -979,12 +998,15 @@ function EntryForm({
                 setQuestions(undefined);
                 focusWhenPresent(() => document.getElementById('entry-who-title'));
               }}
-              onAnswered={(answered, otherEvents) => {
+              onAnswered={(answered, otherEvents, answeredItems) => {
                 if (heldByTyping()) return;
                 const notTheSame = [...new Set([...notTheSameReportAs, ...otherEvents])];
                 setPeople(answered);
                 setNotTheSameReportAs(notTheSame);
-                void send('draft', page({ people: answered, notTheSame }));
+                // Only where the page has items to answer about: a page without the part sends none of its keys.
+                const items = takenItems.length > 0 ? answeredItems : undefined;
+                if (items) setCrimeAnswers((a) => ({ ...a, items }));
+                void send('draft', page({ people: answered, notTheSame, ...(items && { items }) }));
               }}
             />
           )}

@@ -579,6 +579,62 @@ public sealed class StartReportPartsApiTests(StartReportHost host) : IClassFixtu
         Assert.Equal([null, 900L], items.Select(i => i.Value).Order());
     }
 
+    /// <summary>
+    /// The entry page's item with a serial number (4.13 PR 10a-2): sent as one that can be told apart, it is asked about where an
+    /// item on file has the number, and "Use this one" is the same request with the record's id in place of the new item.
+    /// </summary>
+    [Fact]
+    public async Task The_pages_item_with_a_serial_number_is_asked_about_and_the_record_on_file_takes_its_place()
+    {
+        var scene = await SceneAsync();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, scene.Agency));
+        var serial = Serial();
+        var onFile = (await ReadAsync(await client.PostAsync("/api/v1/property", Item(serial)), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var before = await RowsAsync(scene.Agency);
+        var key = Guid.NewGuid();
+        var roles = new object[] { new { roleId = scene.Stolen, facts = new { value = 900L, isValueUnknown = false } } };
+        // As the page builds it: every field of the details named, the number as the officer typed it, nothing answered yet.
+        var typed = new
+        {
+            @ref = "i1",
+            @new = new
+            {
+                details = new
+                {
+                    propertyDescriptionCode = "07", isIdentifiable = true, articleTypeCode = (string?)null, make = "Dell", model = (string?)null,
+                    serialNumberState = "Known", serialNumber = serial.ToLowerInvariant(), ownerAppliedNumber = (string?)null, color = (string?)null,
+                    size = (string?)null, description = (string?)null, gunTypeCode = (string?)null, gunMakeCode = (string?)null,
+                    caliber = (string?)null, barrelLength = (decimal?)null, finish = (string?)null, importer = (string?)null, vehicleId = (Guid?)null,
+                },
+                reviewedMatchItemIds = (Guid[]?)null, notDuplicateReason = (string?)null,
+            },
+            roles, differentFromRefs = Array.Empty<string>(),
+        };
+        object Request(object item) => new { startKey = key, description = "A laptop taken from a car", property = new[] { item } };
+
+        var asked = await Problem.ReadAsync(await client.PostAsync(Route, Request(typed)), HttpStatusCode.Conflict);
+
+        Assert.Equal("report.possible-duplicates", Problem.Code(asked));
+        var question = Assert.Single(asked.GetProperty("property").EnumerateArray());
+        Assert.Equal("i1", question.GetProperty("ref").GetString());
+        Assert.Equal(onFile, Assert.Single(question.GetProperty("matches").EnumerateArray()).GetProperty("propertyItemId").GetGuid());
+        // The question holds no serial number, however it was typed, and nothing was saved.
+        Assert.DoesNotContain(serial, asked.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(before, await RowsAsync(scene.Agency));
+
+        var started = await ReadAsync(
+            await client.PostAsync(Route, Request(new { @ref = "i1", propertyItemId = onFile, roles, differentFromRefs = Array.Empty<string>() })),
+            HttpStatusCode.Created);
+
+        // No second item: the report is on the record on file, with the value the officer gave.
+        var id = started.GetProperty("incidentId").GetGuid();
+        var after = await RowsAsync(scene.Agency);
+        Assert.Equal((before.Items, before.ItemLinks + 1), (after.Items, after.ItemLinks));
+        using var scope = host.Services.CreateScope();
+        var link = Assert.Single(await scope.ServiceProvider.GetRequiredService<AppDbContext>().PropertyInvolvements.IgnoreQueryFilters().Where(l => l.OwnerId == id).ToListAsync());
+        Assert.Equal((onFile, 900L), (link.PropertyItemId, link.Value));
+    }
+
     [Fact]
     public async Task An_attempt_with_nothing_taken_saves_the_offenses_answer_of_none()
     {

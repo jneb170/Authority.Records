@@ -1,6 +1,7 @@
 // Every duplicate question of one refused save, on one screen, in page order (roadmap 4.13, entry by type, E21): each new
-// person who may be on file already, two new people of the page who may be one, and reports that may be of the same
-// event. Nothing was saved. Each is answered where it is asked, and one button sends the report again with the answers.
+// person who may be on file already, two new people of the page who may be one, each new item with a serial number that
+// may be on file or twice on the page, and reports that may be of the same event. Nothing was saved. Each is answered
+// where it is asked, and one button sends the report again with the answers.
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { Button } from '../../../components/Button';
@@ -8,32 +9,58 @@ import { CheckboxField, TextField } from '../../../components/fields';
 import { MatchCard, MatchList, notDuplicateReasonMaxLength } from '../../../components/DuplicateReview';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
+import { MatchCard as ItemMatchCard, candidateTitle } from '../../property/PropertyMatches';
+import { propertyLimits } from '../../property/propertyForm';
+import type { PropertyMatchCandidate } from '../../property/api';
 import type { PossibleDuplicate } from '../api';
-import { answerNotTheSame, takeRecordOnFile, type StagedPerson, type StartQuestions } from './startRequest';
+import type { StagedItem } from './fills';
+import {
+  answerItemNotTheSame,
+  answerNotTheSame,
+  itemLabel,
+  takeItemOnFile,
+  takeRecordOnFile,
+  type StagedPerson,
+  type StartQuestions,
+} from './startRequest';
 import own from './entry.module.css';
 
 export interface QuestionsProps {
   questions: StartQuestions;
   people: readonly StagedPerson[];
+  /** The page's items under "What was taken"; a page without that part has none. */
+  items?: readonly StagedItem[] | undefined;
   isSending: boolean;
   zone: string;
   clock: string;
-  /** The page's people with the answers in them, and the reports said to be of another event. */
-  onAnswered: (people: StagedPerson[], notTheSameReports: string[]) => void;
+  /** The page's people and items with the answers in them, and the reports said to be of another event. */
+  onAnswered: (people: StagedPerson[], notTheSameReports: string[], items: StagedItem[]) => void;
   /** Back to the page, to change an entry there. */
   onBack: () => void;
 }
 
 type PersonAnswer = { use: { id: string; label: string; recordNumber: number } } | { different: true } | undefined;
+type ItemAnswer = { use: PropertyMatchCandidate } | { different: true } | undefined;
 
 const candidateLabel = (c: { lastOrBusinessName: string; firstName: string | null; middleName: string | null }) =>
   [c.lastOrBusinessName, [c.firstName, c.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 
-export function Questions({ questions, people, isSending, zone, clock, onAnswered, onBack }: QuestionsProps) {
+export function Questions({
+  questions,
+  people,
+  items = [],
+  isSending,
+  zone,
+  clock,
+  onAnswered,
+  onBack,
+}: QuestionsProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [questions]);
   const [answers, setAnswers] = useState<Record<string, PersonAnswer>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [itemAnswers, setItemAnswers] = useState<Record<string, ItemAnswer>>({});
+  const [itemReasons, setItemReasons] = useState<Record<string, string>>({});
   const [otherEvents, setOtherEvents] = useState<Record<string, boolean>>({});
   const [missing, setMissing] = useState(false);
 
@@ -47,7 +74,25 @@ export function Questions({ questions, people, isSending, zone, clock, onAnswere
     if ('use' in a) return false;
     return q.problem.blocked || mustBeOne(q) || (q.problem.reasonRequired && !(reasons[q.ref] ?? '').trim());
   };
-  const open = asked.filter(unanswered).length + questions.reports.filter((r) => !otherEvents[r.incidentId]).length;
+  const itemOf = (ref: string) => items.find((i) => i.ref === ref);
+  const itemName = (ref: string) => {
+    const item = itemOf(ref);
+    return item ? itemLabel(item) : 'An item';
+  };
+  const askedItems = questions.items.filter((q) => itemOf(q.ref) !== undefined);
+  /** Two new items that have to be one entry: only the page can settle it. */
+  const itemsMustBeOne = (q: (typeof askedItems)[number]) => q.sameAs.some((s) => s.action === 3);
+  const itemUnanswered = (q: (typeof askedItems)[number]) => {
+    const a = itemAnswers[q.ref];
+    if (!a) return true;
+    if ('use' in a) return false;
+    return itemsMustBeOne(q) || (q.reasonRequired && !(itemReasons[q.ref] ?? '').trim());
+  };
+  const open =
+    asked.filter(unanswered).length +
+    askedItems.filter(itemUnanswered).length +
+    questions.reports.filter((r) => !otherEvents[r.incidentId]).length;
+  const count = asked.length + askedItems.length + (questions.reports.length > 0 ? 1 : 0);
 
   const send = () => {
     if (open > 0) {
@@ -64,17 +109,23 @@ export function Questions({ questions, people, isSending, zone, clock, onAnswere
           notDuplicateReason: (reasons[q.ref] ?? '').trim() || null,
         });
     }
+    let nextItems = [...items];
+    for (const q of askedItems) {
+      const a = itemAnswers[q.ref];
+      if (a && 'use' in a) nextItems = takeItemOnFile(nextItems, q.ref, a.use);
+      else nextItems = answerItemNotTheSame(nextItems, q, (itemReasons[q.ref] ?? '').trim() || null);
+    }
     onAnswered(
       next,
       questions.reports.map((r) => r.incidentId),
+      nextItems,
     );
   };
 
   return (
     <section className={own.questions} aria-labelledby="entry-questions-title">
       <h2 id="entry-questions-title" ref={heading} tabIndex={-1}>
-        Before this is saved: {asked.length + (questions.reports.length > 0 ? 1 : 0)}{' '}
-        {asked.length + (questions.reports.length > 0 ? 1 : 0) === 1 ? 'question' : 'questions'}
+        Before this is saved: {count} {count === 1 ? 'question' : 'questions'}
       </h2>
       <p className={own.quiet}>Nothing is saved yet. Some of this report may be on file already.</p>
       {questions.other && (
@@ -169,6 +220,97 @@ export function Questions({ questions, people, isSending, zone, clock, onAnswere
             )}
             {missing && unanswered(q) && !(a && 'different' in a) && (
               <p className={own.entryError}>Answer this one: use a record on file, or say it is somebody else.</p>
+            )}
+          </fieldset>
+        );
+      })}
+
+      {askedItems.map((q) => {
+        const a = itemAnswers[q.ref];
+        const name = itemName(q.ref);
+        return (
+          <fieldset key={q.ref} className={own.question}>
+            <legend>
+              Is <strong>{name}</strong> {q.matches.length > 0 ? 'on file already?' : 'on this page twice?'}
+            </legend>
+            {q.matches.length > 0 && (
+              <>
+                <p className={own.quiet}>
+                  {q.matches.length === 1 ? 'An item' : 'Items'} in the property index may be this one. If it is the
+                  same item, use the record on file: this report is then added to it.
+                </p>
+                <MatchList>
+                  {q.matches.map((candidate) => {
+                    const used = a && 'use' in a && a.use.propertyItemId === candidate.propertyItemId;
+                    return (
+                      <ItemMatchCard
+                        key={candidate.propertyItemId}
+                        candidate={candidate}
+                        newTab
+                        actions={
+                          <Button
+                            variant={used ? 'primary' : 'secondary'}
+                            aria-pressed={used}
+                            onPress={() => setItemAnswers((all) => ({ ...all, [q.ref]: { use: candidate } }))}
+                          >
+                            Use this one
+                            <span className="sr-only">
+                              {' '}
+                              for {name}: No. {candidate.recordNumber}, {candidateTitle(candidate)}
+                            </span>
+                          </Button>
+                        }
+                      />
+                    );
+                  })}
+                </MatchList>
+              </>
+            )}
+            {q.sameAs.map((s) => (
+              <p key={s.ref}>
+                {s.action === 3 ? (
+                  <span className={own.entryError}>
+                    <strong>{name}</strong> and <strong>{itemName(s.ref)}</strong>, both new on this page, match as one
+                    item. Go back and take one of them off.
+                  </span>
+                ) : (
+                  <>
+                    <strong>{name}</strong> and <strong>{itemName(s.ref)}</strong>, both new on this page, may be one
+                    item. “Not the same” says they are two.
+                  </>
+                )}
+              </p>
+            ))}
+            {!itemsMustBeOne(q) && (
+              <>
+                <CheckboxField
+                  label={`Not the same: ${name} is another item`}
+                  isSelected={Boolean(a && 'different' in a)}
+                  onChange={(on) =>
+                    setItemAnswers((all) => ({ ...all, [q.ref]: on ? { different: true } : undefined }))
+                  }
+                />
+                {a && 'different' in a && q.reasonRequired && (
+                  <TextField
+                    label="How you know it is another item"
+                    description="Leave serial numbers out of the reason."
+                    value={itemReasons[q.ref] ?? ''}
+                    onChange={(reason) => setItemReasons((all) => ({ ...all, [q.ref]: reason }))}
+                    maxLength={propertyLimits.notDuplicateReason}
+                    error={
+                      missing && !(itemReasons[q.ref] ?? '').trim() ? 'Your agency asks for the reason.' : undefined
+                    }
+                    isRequired
+                  />
+                )}
+              </>
+            )}
+            {missing && itemUnanswered(q) && !(a && 'different' in a) && (
+              <p className={own.entryError}>
+                {q.matches.length > 0
+                  ? 'Answer this one: use a record on file, or say it is another item.'
+                  : 'Answer this one: say they are two items, or go back and take one off.'}
+              </p>
             )}
           </fieldset>
         );

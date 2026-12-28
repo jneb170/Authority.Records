@@ -102,6 +102,11 @@ describe('an item in a sentence', () => {
     );
     expect(itemWords(bag)).toBe('purses/handbags/wallets');
   });
+  it('never holds its serial number, also where the entry given carries one (E18, rule 5)', () => {
+    const numbered = { ...laptop, serialNumber: '7HXQ2T3' };
+    expect(itemWords(numbered)).toBe('a black Dell Latitude (computer hardware/software)');
+    expect(vehicleBurglarySentences(entries({ items: [numbered] })).join(' ')).not.toContain('7HXQ2T3');
+  });
   it('adds up only the items that have a value, from two on', () => {
     expect(totalLoss([laptop])).toBeUndefined();
     expect(totalLoss([laptop, { ...bag, value: '' }])).toBeUndefined();

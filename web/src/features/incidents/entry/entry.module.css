@@ -116,6 +116,11 @@
   align-self: center;
 }
 
+/* A serial number is read letter by letter: the face that tells 0 from O. */
+.serial {
+  font-family: var(--font-mono);
+}
+
 .roles {
   display: flex;
   flex-wrap: wrap;

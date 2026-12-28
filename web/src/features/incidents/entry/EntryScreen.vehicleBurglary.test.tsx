@@ -1,12 +1,14 @@
 // The vehicle burglary page (roadmap 4.13, entry by type, "Vehicle burglary", E12 to E18): what fills.ts and sentences.ts
 // cannot reach. The questions and the block on one page, what the one save sends and lists as filled in, an answer the
-// officer changes, the two holds of "Save and submit" (bias, and sentences alone), and an item typed in and not added.
+// officer changes, the two holds of "Save and submit" (bias, and sentences alone), an item typed in and not added, and
+// an item's serial number with the duplicate question that can come back for it.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../../api/problems';
 
 const navigate = vi.fn(() => Promise.resolve());
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -96,7 +98,17 @@ interface Listed {
 }
 interface Body {
   people: { ref: string; roles: { roleId: string }[] }[];
-  property: { new: { details: Record<string, unknown> }; roles: { roleId: string; facts: unknown }[] }[];
+  property: {
+    ref: string;
+    new?: {
+      details: Record<string, unknown>;
+      reviewedMatchItemIds: string[] | null;
+      notDuplicateReason: string | null;
+    };
+    propertyItemId?: string;
+    roles: { roleId: string; facts: unknown }[];
+    differentFromRefs: string[];
+  }[];
   offenses: { ref: string; offenseCode: string; details: Record<string, unknown>; propertyLoss: string | null }[];
   victims: { personRef: string; details: { victimType: string; offenseCodes: string[] } }[];
   offenders: unknown[];
@@ -106,6 +118,8 @@ interface Body {
   narrative: { content: string } | null;
 }
 const sent: Body[] = [];
+/** What the save answers next, in order; with none left, the report is saved. */
+let answers: ((body: Body) => unknown)[] = [];
 const secondSent = vi.fn();
 const answer = (data: unknown) => Promise.resolve({ data });
 vi.mock('../../../api/client', async (original) => ({
@@ -119,10 +133,11 @@ vi.mock('../../../api/client', async (original) => ({
       if (path.startsWith('/api/v1/picklists')) return answer(picklists[init?.params?.path?.type ?? ''] ?? []);
       return answer([]);
     },
-    POST: (path: string, init: { body: Body }) => {
+    POST: async (path: string, init: { body: Body }) => {
       if (path === '/api/v1/incidents/start') {
         sent.push(structuredClone(init.body));
-        return answer({ incident: saved, recordNumber: 10101, linked: [] });
+        const next = answers.shift() ?? (() => ({ incident: saved, recordNumber: 10101, linked: [] }));
+        return { data: await Promise.resolve(next(init.body)) };
       }
       if (path === '/api/v1/names/search') return answer({ items: [] });
       secondSent(path, init.body);
@@ -153,18 +168,45 @@ async function addVictim() {
   await user.click(button('Add to the report'));
   await user.click(await screen.findByRole('button', { name: /^Victim, and reported it/ }));
 }
-async function addLaptop() {
+async function addLaptop(serial?: string, make = 'Dell') {
   await choose('Was anything taken?', 'Yes');
   await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
   await user.click(await screen.findByRole('option', { name: 'Computer Hardware/Software' }));
-  await user.type(screen.getByRole('textbox', { name: 'Make' }), 'Dell');
+  await user.type(screen.getByRole('textbox', { name: 'Make' }), make);
   await user.type(screen.getByRole('textbox', { name: /^Value/ }), '900');
+  if (serial) await user.type(screen.getByRole('textbox', { name: /^Serial number/ }), serial);
   await user.click(button('Add the item'));
 }
+const refuse = (status: number, problem: Record<string, unknown>) => () => {
+  throw new ApiProblem(status, { status, ...problem });
+};
+/** An item in the property index, as a duplicate question shows it: never with its numbers. */
+const onFile = {
+  propertyItemId: 'prop-9',
+  recordNumber: 88,
+  propertyDescriptionCode: '07',
+  propertyDescriptionLabel: 'Computer Hardware/Software',
+  make: 'Dell',
+  model: 'Latitude 5440',
+  score: 95,
+  strength: 4,
+  hasConflicts: false,
+  evidence: [{ code: 'SameSerial', description: 'Same serial number', strength: 4 }],
+  reportedStolenBy: null,
+};
+const itemQuestion = (ref: string | undefined, more: Record<string, unknown> = {}) => ({
+  ref,
+  matches: [],
+  reasonRequired: false,
+  reasonMissing: false,
+  sameAsEntries: [],
+  ...more,
+});
 
 beforeEach(() => {
   nibrsReportsCargoTheft = true;
   sent.length = 0;
+  answers = [];
   navigate.mockClear();
   secondSent.mockClear();
 });
@@ -207,7 +249,7 @@ describe('the vehicle burglary page', () => {
       },
     ]);
     expect(body?.property).toHaveLength(1);
-    expect(body?.property[0]?.new.details).toMatchObject({
+    expect(body?.property[0]?.new?.details).toMatchObject({
       propertyDescriptionCode: '07',
       make: 'Dell',
       isIdentifiable: false,
@@ -365,5 +407,137 @@ describe('an item typed in and not added', () => {
     await user.click(button(/^Save as draft/));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.property).toEqual([]);
+  });
+});
+
+describe('an item’s serial number', () => {
+  it('is sent as marked on an item that can be told apart, shown on the list, and never in a sentence', async () => {
+    mount();
+    await addLaptop('7hx-Q2T3');
+    const taken = within(screen.getByRole('list', { name: 'What was taken' }));
+    expect(taken.getByText('7hx-Q2T3')).toBeInTheDocument();
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    const narrative = screen.getByRole<HTMLTextAreaElement>('textbox', { name: /What you saw and did/ });
+    expect(narrative.value).toBe('No suspect was seen.');
+
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sent[0]?.property[0]?.new?.details).toMatchObject({
+      isIdentifiable: true,
+      serialNumberState: 'Known',
+      serialNumber: '7hx-Q2T3',
+    });
+  });
+
+  it('is refused where it has no letter or digit, and the item is not added', async () => {
+    mount();
+    await addLaptop('--- ');
+    expect(await screen.findByText(/A serial number has at least one letter or digit/)).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'What was taken' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Serial number/ })).toHaveFocus();
+  });
+
+  it('brings a question where it matches an item on file, and "Use this one" sends the record in its place', async () => {
+    mount();
+    await addLaptop('7HXQ2T3');
+    answers = [
+      (body) =>
+        refuse(409, {
+          code: 'report.possible-duplicates',
+          people: [],
+          reports: [],
+          property: [itemQuestion(body.property[0]?.ref, { matches: [onFile] })],
+          vehicles: [],
+        })(),
+    ];
+    await user.click(button(/^Save as draft/));
+    const asked = await screen.findByRole('region', { name: 'Before this is saved: 1 question' });
+    expect(within(asked).getByRole('group', { name: 'Is Dell on file already?' })).toBeInTheDocument();
+    expect(within(asked).getByText('Same serial number')).toBeInTheDocument();
+    // Nothing here is "a question this page cannot ask" any more.
+    expect(within(asked).queryByText(/this page cannot ask/)).not.toBeInTheDocument();
+
+    await user.click(within(asked).getByRole('button', { name: 'Save with these answers' }));
+    expect(within(asked).getByText('1 still to answer.')).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+
+    await user.click(within(asked).getByRole('button', { name: /^Use this one ?for Dell: No\. 88/ }));
+    await user.click(within(asked).getByRole('button', { name: 'Save with these answers' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sent).toHaveLength(2);
+    // The record on file, under the same key, with the value the officer gave: nothing new, and no number sent again.
+    expect(sent[1]?.property).toEqual([
+      {
+        ref: sent[0]?.property[0]?.ref,
+        propertyItemId: 'prop-9',
+        roles: [{ roleId: 'id-7', facts: { value: 900, isValueUnknown: false } }],
+        differentFromRefs: [],
+      },
+    ]);
+    expect(JSON.stringify(sent[1])).not.toContain('7HXQ2T3');
+    // The offense still follows the item, and is still listed as nobody's choice.
+    expect(listed(sent[1])).toContain('offense=23F FromEntries');
+  });
+
+  it('asks about two new items that may be one, and "Not the same" is answered on the later one with the reason', async () => {
+    mount();
+    await addLaptop('7HXQ2T3');
+    await addLaptop('7HXQ2T3', 'Lenovo');
+    answers = [
+      (body) =>
+        refuse(409, {
+          code: 'report.possible-duplicates',
+          people: [],
+          reports: [],
+          property: [
+            itemQuestion(body.property[1]?.ref, {
+              matches: [onFile],
+              reasonRequired: true,
+              sameAsEntries: [{ ref: body.property[0]?.ref, index: 0, action: 2, evidence: ['SameSerial'] }],
+            }),
+          ],
+          vehicles: [],
+        })(),
+    ];
+    await user.click(button(/^Save as draft/));
+    const asked = await screen.findByRole('region', { name: 'Before this is saved: 1 question' });
+    expect(within(asked).getByText(/both new on this page, may be one\s+item/)).toBeInTheDocument();
+
+    await user.click(within(asked).getByRole('checkbox', { name: 'Not the same: Lenovo is another item' }));
+    await user.click(within(asked).getByRole('button', { name: 'Save with these answers' }));
+    expect(within(asked).getByText('Your agency asks for the reason.')).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+
+    await user.type(within(asked).getByRole('textbox', { name: /How you know it is another item/ }), 'Two laptops');
+    await user.click(within(asked).getByRole('button', { name: 'Save with these answers' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sent[1]?.property[1]?.new).toMatchObject({
+      reviewedMatchItemIds: ['prop-9'],
+      notDuplicateReason: 'Two laptops',
+    });
+    expect(sent[1]?.property[1]?.differentFromRefs).toEqual([sent[0]?.property[0]?.ref]);
+    // The first of the two was asked nothing.
+    expect(sent[1]?.property[0]?.new).toMatchObject({ reviewedMatchItemIds: null, notDuplicateReason: null });
+    expect(sent[1]?.property[0]?.differentFromRefs).toEqual([]);
+  });
+
+  it('keeps the page as it was on "Back to the page", with the number still on the item', async () => {
+    mount();
+    await addLaptop('7HXQ2T3');
+    answers = [
+      (body) =>
+        refuse(409, {
+          code: 'report.possible-duplicates',
+          people: [],
+          reports: [],
+          property: [itemQuestion(body.property[0]?.ref, { matches: [onFile] })],
+          vehicles: [],
+        })(),
+    ];
+    await user.click(button(/^Save as draft/));
+    const asked = await screen.findByRole('region', { name: 'Before this is saved: 1 question' });
+    await user.click(within(asked).getByRole('button', { name: 'Back to the page' }));
+    expect(within(screen.getByRole('list', { name: 'What was taken' })).getByText('7HXQ2T3')).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
   });
 });

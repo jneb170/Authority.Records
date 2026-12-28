@@ -7,7 +7,7 @@ import { Button } from '../../../components/Button';
 import { ChoiceField, yesNo } from '../../../components/ChoiceField';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
-import { propertyLimits } from '../../property/propertyForm';
+import { normalizeNumber, propertyLimits } from '../../property/propertyForm';
 import { factLimits } from '../../property/reportFacts';
 import type { NibrsCodeList, NibrsCodeLists } from '../nibrs/api';
 import {
@@ -23,6 +23,7 @@ import {
   type StateAnswers,
   type VehicleBurglaryAnswers,
 } from './fills';
+import { itemLabel, takeItemOff } from './startRequest';
 import own from './entry.module.css';
 
 /** An item being typed in and not yet on the page's list: it holds the save, as a person typed in does. */
@@ -32,13 +33,32 @@ export interface TypedItem {
   model: string;
   color: string;
   value: string;
+  /** As marked on the item, or empty where it has none or nobody knows it. */
+  serialNumber: string;
   /** "Was it attached to the car?", once the officer answered it; until then it follows the kind of item. */
   attached?: boolean | undefined;
 }
-export const emptyItem: TypedItem = { descriptionCode: '', make: '', model: '', color: '', value: '' };
+export const emptyItem: TypedItem = {
+  descriptionCode: '',
+  make: '',
+  model: '',
+  color: '',
+  value: '',
+  serialNumber: '',
+};
 export const holdsTypedItem = (typed: TypedItem | undefined) =>
   typed !== undefined &&
-  [typed.descriptionCode, typed.make, typed.model, typed.color, typed.value].some((v) => v.trim());
+  [typed.descriptionCode, typed.make, typed.model, typed.color, typed.value, typed.serialNumber].some((v) => v.trim());
+
+/** What is wrong with a serial number as typed, by the property form's own rules (PropertyItemDetailsValidator). */
+export function serialProblem(typed: string): string | undefined {
+  if (typed.trim() === '') return undefined;
+  const compared = normalizeNumber(typed);
+  if (!compared) return 'A serial number has at least one letter or digit. Leave it blank if there is none.';
+  if (compared.length > propertyLimits.serial)
+    return `A serial number cannot have more than ${propertyLimits.serial} letters and digits.`;
+  return undefined;
+}
 
 /** The line that says an item typed in is not on the report yet: the page puts the focus here when it holds its save. */
 export const itemHoldId = 'entry-item-hold';
@@ -61,6 +81,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
   const kindId = useId();
   const [error, setError] = useState<string>();
   const [said, setSaid] = useState('');
+  const serialId = useId();
   const set = (field: keyof TypedItem) => (value: string) => typing && onTyping({ ...typing, [field]: value });
   const attached = typing ? (typing.attached ?? attachedAhead(typing.descriptionCode)) : false;
   const label = (code: string) => descriptions.find((d) => d.value === code)?.label ?? code;
@@ -77,6 +98,12 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
       setError('The value is whole dollars, with no cents.');
       return;
     }
+    const serialError = serialProblem(typing.serialNumber);
+    if (serialError) {
+      setError(serialError);
+      focusWhenPresent(() => document.getElementById(serialId));
+      return;
+    }
     const item: StagedItem = {
       ref: crypto.randomUUID(),
       descriptionCode: typing.descriptionCode,
@@ -86,6 +113,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
       color: typing.color,
       value,
       attached,
+      serialNumber: typing.serialNumber.trim(),
     };
     onChange({ ...answers, items: [...answers.items, item] });
     setError(undefined);
@@ -130,13 +158,18 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
               {answers.items.map((item) => (
                 <li key={item.ref} className={own.person}>
                   <span className={own.personName}>
-                    <strong>
-                      {[item.color, item.make, item.model].filter((p) => p.trim()).join(' ') || item.descriptionLabel}
-                    </strong>
+                    <strong>{itemLabel(item)}</strong>
                     <span className={own.quiet}>
                       {' '}
                       {item.descriptionLabel}
                       {item.value ? ` · $${Number(item.value).toLocaleString('en-US')}` : ' · value not known'}
+                      {item.serialNumber ? (
+                        <>
+                          {' · serial number '}
+                          <strong className={own.serial}>{item.serialNumber}</strong>
+                        </>
+                      ) : null}
+                      {item.propertyItemId ? ` · on file, No. ${item.recordNumber ?? ''}`.trimEnd() : null}
                     </span>
                   </span>
                   <ChoiceField
@@ -153,7 +186,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   <Button
                     variant="quiet"
                     onPress={() => {
-                      onChange({ ...answers, items: answers.items.filter((i) => i.ref !== item.ref) });
+                      onChange({ ...answers, items: takeItemOff(answers.items, item.ref) });
                       setSaid(`${item.descriptionLabel} taken off.`);
                     }}
                   >
@@ -212,6 +245,19 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   inputMode="numeric"
                   maxLength={12}
                 />
+                <TextField
+                  id={serialId}
+                  label="Serial number"
+                  description="As marked on it. Leave blank if not known."
+                  value={typing.serialNumber}
+                  onChange={set('serialNumber')}
+                  onKeyDown={onKey}
+                  maxLength={propertyLimits.serialAsMarked}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  mono
+                />
               </div>
               <ChoiceField
                 label="Was it attached to the car?"
@@ -238,7 +284,6 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
               {answers.items.length === 0 ? 'Add an item' : 'Another item'}
             </Button>
           )}
-          <p className={own.quiet}>A serial number is added on the item after the first save.</p>
         </>
       )}
     </div>

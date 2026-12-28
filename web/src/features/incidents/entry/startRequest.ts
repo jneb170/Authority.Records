@@ -8,7 +8,7 @@ import type { DuplicateProblem, DuplicateReview } from '../../../components/Dupl
 import type { Charge, Incident, PossibleDuplicate } from '../api';
 import { instantIso, occurredOnIso, type IncidentFormValues } from '../incidentForm';
 import { unidentifiedNameRequest, unidentifiedRowRequest, type UnidentifiedValues } from '../unidentified';
-import { SerialStates } from '../../property/api';
+import { SerialStates, type PropertyMatchCandidate } from '../../property/api';
 import { emptyValues, toCreateRequest } from '../../property/propertyForm';
 import type { EntryChoice } from './api';
 import type { StagedItem, StateAnswers } from './fills';
@@ -109,30 +109,47 @@ const wholeDollars = (value: string) => {
   return value.trim() !== '' && Number.isInteger(n) && n >= 0 ? n : null;
 };
 
+/** An item as the page names it: its colour, make and model, or its kind where none of them was typed. */
+export const itemLabel = (item: Pick<StagedItem, 'color' | 'make' | 'model' | 'descriptionLabel'>) =>
+  [item.color, item.make, item.model]
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join(' ') || item.descriptionLabel;
+
 /**
- * An item as the save takes it: a new property item by its kind, make, model and colour, on the report as stolen with its
- * value. It carries no serial or owner-applied number, so it is not identifiable and matches nothing on file: a number is
- * added on the item after the first save, where its own duplicate question can be asked.
+ * An item as the save takes it, on the report as stolen with its value. A new one goes by its kind, make, model and
+ * colour; with a serial number it is one that can be told apart (the property form's own rule), so the save compares it
+ * with the items on file and may ask about it, and the answer goes back in the fields its own create takes. An item the
+ * officer answered "Use this one" for is sent as the record on file and nothing new.
  */
-const itemRequest = (item: StagedItem, stolenRoleId: string): components['schemas']['StartReportItemRequest'] => ({
-  ref: item.ref,
-  new: toCreateRequest({
-    ...emptyValues(),
-    propertyDescriptionCode: item.descriptionCode,
-    isIdentifiable: 'no',
-    serialNumberState: SerialStates.unknown,
-    make: item.make.trim(),
-    model: item.model.trim(),
-    color: item.color.trim(),
-  }),
-  roles: [
+const itemRequest = (item: StagedItem, stolenRoleId: string): components['schemas']['StartReportItemRequest'] => {
+  const roles = [
     {
       roleId: stolenRoleId,
       facts: { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null },
     },
-  ],
-  differentFromRefs: [],
-});
+  ];
+  if (item.propertyItemId) return { ref: item.ref, propertyItemId: item.propertyItemId, roles, differentFromRefs: [] };
+  const serial = (item.serialNumber ?? '').trim();
+  return {
+    ref: item.ref,
+    new: toCreateRequest(
+      {
+        ...emptyValues(),
+        propertyDescriptionCode: item.descriptionCode,
+        isIdentifiable: serial ? 'yes' : 'no',
+        serialNumberState: serial ? SerialStates.known : SerialStates.unknown,
+        serialNumber: serial,
+        make: item.make.trim(),
+        model: item.model.trim(),
+        color: item.color.trim(),
+      },
+      item.review,
+    ),
+    roles,
+    differentFromRefs: [...(item.differentFromRefs ?? [])],
+  };
+};
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'>;
 
@@ -259,11 +276,23 @@ export interface PersonQuestion {
   sameAs: SameEntry[];
 }
 
+/** One new item's question, by the page's key. It holds no serial number: only that a record on file matches. */
+export interface ItemQuestion {
+  ref: string;
+  matches: PropertyMatchCandidate[];
+  reasonRequired: boolean;
+  reasonMissing: boolean;
+  /** Other new items of the page that may be the same item. */
+  sameAs: SameEntry[];
+}
+
 /** Every duplicate question of one refused save (E21), in page order. */
 export interface StartQuestions {
   people: PersonQuestion[];
+  /** The new items under "What was taken" that may be on file, or may be one another. */
+  items: ItemQuestion[];
   reports: PossibleDuplicate[];
-  /** A question about a part this page never sends new (a place, an item, a vehicle): nothing here can answer it. */
+  /** A question about a part this page never sends new (a place, a vehicle): nothing here can answer it. */
   other: boolean;
 }
 
@@ -271,6 +300,14 @@ interface PersonQuestionBody {
   ref?: string | null;
   matches?: DuplicateProblem['matches'];
   blocked?: boolean;
+  reasonRequired?: boolean;
+  reasonMissing?: boolean;
+  sameAsEntries?: { ref?: string | null; action?: number }[];
+}
+
+interface ItemQuestionBody {
+  ref?: string | null;
+  matches?: PropertyMatchCandidate[];
   reasonRequired?: boolean;
   reasonMissing?: boolean;
   sameAsEntries?: { ref?: string | null; action?: number }[];
@@ -298,11 +335,29 @@ export function startQuestions(error: unknown): StartQuestions | undefined {
         .filter((s): s is { ref: string; action?: number } => typeof s?.ref === 'string')
         .map((s) => ({ ref: s.ref, action: s.action ?? 1 })),
     }));
+  const sameAs = (entries: unknown) =>
+    list<{ ref?: string | null; action?: number }>(entries)
+      .filter((s): s is { ref: string; action?: number } => typeof s?.ref === 'string')
+      .map((s) => ({ ref: s.ref, action: s.action ?? 1 }));
+  const property = list<ItemQuestionBody | null>(body.property);
+  const items = property
+    .filter((q): q is ItemQuestionBody & { ref: string } => typeof q?.ref === 'string')
+    .map((q) => ({
+      ref: q.ref,
+      matches: list<PropertyMatchCandidate>(q.matches).filter(
+        (m) => m && typeof m === 'object' && typeof m.propertyItemId === 'string',
+      ),
+      reasonRequired: q.reasonRequired === true,
+      reasonMissing: q.reasonMissing === true,
+      sameAs: sameAs(q.sameAsEntries),
+    }));
   const place = body.place as { matches?: unknown } | null | undefined;
   return {
     people,
+    items,
     reports: list<PossibleDuplicate>(body.reports),
-    other: list(place?.matches).length + list(body.property).length + list(body.vehicles).length > 0,
+    // An item's question with no key is one the page cannot place, as a place's or a vehicle's is.
+    other: list(place?.matches).length + (property.length - items.length) + list(body.vehicles).length > 0,
   };
 }
 
@@ -343,6 +398,65 @@ export const answerNotTheSame = (
           differentFromRefs: [...new Set([...p.differentFromRefs, ...question.sameAs.map((s) => s.ref)])],
         }
       : p,
+  );
+
+/** An item of the page's list taken off: no other item keeps an answer that it is not that one. */
+export const takeItemOff = (items: readonly StagedItem[], ref: string): StagedItem[] =>
+  items
+    .filter((i) => i.ref !== ref)
+    .map((i) =>
+      i.differentFromRefs?.includes(ref)
+        ? { ...i, differentFromRefs: i.differentFromRefs.filter((r) => r !== ref) }
+        : i,
+    );
+
+/**
+ * "Use this one" for an item: the record on file takes the place of what was typed, under the same key, with the value
+ * and "attached to the car?" the officer gave, which are the report's and not the record's. The serial number typed
+ * goes: the record holds its own. Where that record is on the page already the typed entry goes, since an item on file
+ * is on a report's request once.
+ */
+export function takeItemOnFile(
+  items: readonly StagedItem[],
+  ref: string,
+  record: Pick<
+    PropertyMatchCandidate,
+    'propertyItemId' | 'recordNumber' | 'propertyDescriptionCode' | 'propertyDescriptionLabel' | 'make' | 'model'
+  >,
+): StagedItem[] {
+  if (items.some((i) => i.ref !== ref && i.propertyItemId === record.propertyItemId)) return takeItemOff(items, ref);
+  return items.map((i) =>
+    i.ref === ref
+      ? {
+          ...i,
+          propertyItemId: record.propertyItemId,
+          recordNumber: record.recordNumber,
+          descriptionCode: record.propertyDescriptionCode,
+          descriptionLabel: record.propertyDescriptionLabel,
+          make: record.make ?? '',
+          model: record.model ?? '',
+          serialNumber: undefined,
+          review: undefined,
+          differentFromRefs: [],
+        }
+      : i,
+  );
+}
+
+/** "Not the same" for an item: the records shown, and the page's other new items named, are confirmed as other items. */
+export const answerItemNotTheSame = (
+  items: readonly StagedItem[],
+  question: ItemQuestion,
+  reason: string | null,
+): StagedItem[] =>
+  items.map((i) =>
+    i.ref === question.ref
+      ? {
+          ...i,
+          review: { reviewedMatchItemIds: question.matches.map((m) => m.propertyItemId), notDuplicateReason: reason },
+          differentFromRefs: [...new Set([...(i.differentFromRefs ?? []), ...question.sameAs.map((s) => s.ref)])],
+        }
+      : i,
   );
 
 /** The parts of the page a refusal can name. */

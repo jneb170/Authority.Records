@@ -82,6 +82,18 @@ export interface StagedItem {
   value: string;
   /** "Was it attached to the car?" */
   attached: boolean;
+  /**
+   * The serial number as marked on the item, where the officer has it. With one the item can be told apart, so it is
+   * compared with the items on file and a duplicate question can come back for it (E21). Left out or empty: no number.
+   */
+  serialNumber?: string | undefined;
+  /** The item on file, once its question was answered "Use this one": it takes the place of what was typed. */
+  propertyItemId?: string | undefined;
+  recordNumber?: number | undefined;
+  /** The answer to this item's duplicate question: every record shown was checked and is another item. */
+  review?: { reviewedMatchItemIds: string[]; notDuplicateReason: string | null } | undefined;
+  /** Other new items of the page the officer said are another item. */
+  differentFromRefs?: readonly string[] | undefined;
 }
 
 /** "Was it attached to the car?" as the page answers it ahead: Yes for vehicle parts, No for the rest (the officer can change either). */
