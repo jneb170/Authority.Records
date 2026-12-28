@@ -126,19 +126,6 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         Assert.Equal("supervisor", (await MeAsync(client)).GetProperty("demoRole").GetString());
     }
 
-    [Fact]
-    public async Task The_notice_is_still_needed_whatever_the_role_and_the_choice_made_is_kept()
-    {
-        using var client = host.NewClient();
-
-        var refused = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo", ("DemoRole", "records"), ("NoticeVersion", "0123456789abcdef"));
-
-        var html = await refused.Content.ReadAsStringAsync();
-        Assert.Contains(LoginModel.NoticeNotShownMessage, html);
-        Assert.Matches("<input type=\"radio\" name=\"DemoRole\" value=\"records\"[^>]*checked", html);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
-    }
-
     // ----- Changing role later --------------------------------------------------------------------------------------------
 
     [Fact]
@@ -189,6 +176,7 @@ public sealed class DemoRoleTests(DemoLandingTests.DemoHost host) : IClassFixtur
         Assert.Equal([(AuthenticationActions.SignIn, clerk), (AuthenticationActions.SessionReplaced, officer)],
             rows.Take(2).Select(r => (r.ActionType, r.UserId!.Value)));
         Assert.Equal("Signed in to the demo without a password: the visitor changed role.", rows[0].Message);
+        Assert.Null(LogonNoticeTests.NoticeVersionOf(rows[0].Payload)); // none was shown on the way in
         Assert.Contains("changed role", rows[1].Message);
     }
 
@@ -582,11 +570,17 @@ public sealed class DemoRoleLimitTests(DemoRoleLimitTests.OneAccountHost host) :
         using var second = host.NewClient();
         var refused = await SignInPageAuditTests.PostFormAsync(second, "/Account/Login?handler=Demo", ("DemoRole", "records"));
         Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
-        Assert.Contains(LoginModel.DemoRoleFullMessage(DemoVisitorRoles.Records), WebUtility.HtmlDecode(await refused.Content.ReadAsStringAsync()));
+        var html = await refused.Content.ReadAsStringAsync();
+        Assert.Contains(LoginModel.DemoRoleFullMessage(DemoVisitorRoles.Records), WebUtility.HtmlDecode(html));
+        Assert.Matches("<input type=\"radio\" name=\"DemoRole\" value=\"records\"[^>]*checked", html); // the choice made is kept
         Assert.Equal(HttpStatusCode.Unauthorized, (await second.GetAsync("/api/v1/auth/me")).StatusCode);
 
-        // The supervisor shares the demo account, as every visitor past the limit did before there was a choice.
+        // The supervisor shares the demo account, as every visitor past the limit did before there was a choice. Its row names no notice.
+        var before = (await host.AuthenticationRowsAsync()).Count;
         await DemoRoleTests.EnterAsync(second, "supervisor");
+        var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before));
+        Assert.Equal(AuthenticationActions.SignIn, row.ActionType);
+        Assert.Null(LogonNoticeTests.NoticeVersionOf(row.Payload));
         var shared = await DemoRoleTests.MeAsync(second);
         Assert.Equal((DemoUserDefaults.Email, "supervisor"), (shared.GetProperty("email").GetString(), shared.GetProperty("demoRole").GetString()));
 
