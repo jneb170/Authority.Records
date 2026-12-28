@@ -12,6 +12,7 @@ import { IncidentByNumberScreen } from './IncidentByNumberScreen';
 import { IncidentCreateScreen } from './IncidentCreateScreen';
 import { IncidentListScreen } from './IncidentListScreen';
 import { IncidentScreen } from './IncidentScreen';
+import { EntryScreen } from './entry/EntryScreen';
 import { WhatHappenedScreen } from './entry/WhatHappenedScreen';
 import { listSearch, withDefaults } from './listSearch';
 import { RecordsCheckScreen } from './RecordsCheckScreen';
@@ -58,6 +59,21 @@ const start = createRoute({
   component: function WhatHappenedRoute() {
     const { call } = start.useSearch();
     return <WhatHappenedScreen key={call ?? ''} callId={call} />;
+  },
+});
+
+// A type's entry page (E9): the type by its id, and the call the report is started from carried on. A type that is off,
+// or whose pattern has no page yet, leads on to the list or the blank report from the screen itself.
+const entry = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/incidents/start/$typeId',
+  beforeLoad: ({ context }) => requireRead(context.user, Permissions.incidentWrite, 'incidents'),
+  validateSearch: z.object({ call: z.guid().optional().catch(undefined) }),
+  component: function EntryRoute() {
+    const { typeId } = entry.useParams();
+    const { call } = entry.useSearch();
+    // Another type or another call is another report: nothing typed for the first is carried into it.
+    return <EntryScreen key={`${typeId} ${call ?? ''}`} typeId={typeId} callId={call} />;
   },
 });
 
@@ -113,4 +129,4 @@ const recordsCheck = createRoute({
   },
 });
 
-export const incidentRoutes = [list, create, start, recordsCheck, byNumber, detail] as const;
+export const incidentRoutes = [list, create, start, entry, recordsCheck, byNumber, detail] as const;

@@ -14,8 +14,9 @@ import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { callQuery } from '../../calls/api';
 import styles from '../incidents.module.css';
-import { entryChoicesQuery } from './api';
+import { entryChoicesQuery, type EntryChoice } from './api';
 import { listTypes, typeForKey } from './chooser';
+import { entryPattern } from './patterns';
 import own from './entry.module.css';
 
 const narrowId = 'what-happened-narrow';
@@ -38,8 +39,11 @@ export function WhatHappenedScreen({ callId }: { callId?: string | undefined }) 
   }, [loaded]);
 
   const search = callId ? { call: callId } : {};
-  // Every pattern opens the blank report until its own entry page is built; the address carries the call either way.
-  const start = () => void navigate({ to: '/incidents/new', search });
+  // A type opens its entry page; one whose pattern has no page yet opens the blank report. The call is carried either way.
+  const start = (type: EntryChoice) =>
+    void (entryPattern(type.pattern)
+      ? navigate({ to: '/incidents/start/$typeId', params: { typeId: type.id }, search })
+      : navigate({ to: '/incidents/new', search }));
 
   if (!mayStart)
     return (
@@ -78,7 +82,7 @@ export function WhatHappenedScreen({ callId }: { callId?: string | undefined }) 
     const chosen = byKey ?? (e.key === 'Enter' ? first : undefined);
     if (!chosen) return;
     e.preventDefault();
-    start();
+    start(chosen);
   };
 
   return (
@@ -131,7 +135,9 @@ export function WhatHappenedScreen({ callId }: { callId?: string | undefined }) 
               <li key={type.id}>
                 <Link
                   className={own.type}
-                  to="/incidents/new"
+                  {...(entryPattern(type.pattern)
+                    ? { to: '/incidents/start/$typeId', params: { typeId: type.id } }
+                    : { to: '/incidents/new' })}
                   search={search}
                   data-first={typed.trim() !== '' && type.id === first?.id}
                 >

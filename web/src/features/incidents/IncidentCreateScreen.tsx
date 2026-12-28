@@ -69,7 +69,7 @@ const serverFields: Record<string, keyof IncidentFormValues> = {
  * A new report's values: Reported on starts as now, to the minute, on the agency's clock. One started from a call starts
  * with the call's number and the time dispatch received it, as the server fills them in when they are not sent.
  */
-const startingValues = (zone: string, call: Call | undefined): IncidentFormValues => ({
+export const startingValues = (zone: string, call: Call | undefined): IncidentFormValues => ({
   incidentNum: '',
   cfsNum: call?.callNumber ?? '',
   localNum: '',

@@ -1,0 +1,229 @@
+// Every duplicate question of one refused save, on one screen, in page order (roadmap 4.13, entry by type, E21): each new
+// person who may be on file already, two new people of the page who may be one, and reports that may be of the same
+// event. Nothing was saved. Each is answered where it is asked, and one button sends the report again with the answers.
+import { useEffect, useRef, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { Button } from '../../../components/Button';
+import { CheckboxField, TextField } from '../../../components/fields';
+import { MatchCard, MatchList, notDuplicateReasonMaxLength } from '../../../components/DuplicateReview';
+import { StatusBadge } from '../../../components/StatusBadge';
+import { formatInstant, utcInstant } from '../../../time/zonedTime';
+import type { PossibleDuplicate } from '../api';
+import { answerNotTheSame, takeRecordOnFile, type StagedPerson, type StartQuestions } from './startRequest';
+import own from './entry.module.css';
+
+export interface QuestionsProps {
+  questions: StartQuestions;
+  people: readonly StagedPerson[];
+  isSending: boolean;
+  zone: string;
+  clock: string;
+  /** The page's people with the answers in them, and the reports said to be of another event. */
+  onAnswered: (people: StagedPerson[], notTheSameReports: string[]) => void;
+  /** Back to the page, to change an entry there. */
+  onBack: () => void;
+}
+
+type PersonAnswer = { use: { id: string; label: string; recordNumber: number } } | { different: true } | undefined;
+
+const candidateLabel = (c: { lastOrBusinessName: string; firstName: string | null; middleName: string | null }) =>
+  [c.lastOrBusinessName, [c.firstName, c.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+
+export function Questions({ questions, people, isSending, zone, clock, onAnswered, onBack }: QuestionsProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [questions]);
+  const [answers, setAnswers] = useState<Record<string, PersonAnswer>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [otherEvents, setOtherEvents] = useState<Record<string, boolean>>({});
+  const [missing, setMissing] = useState(false);
+
+  const labelOf = (ref: string) => people.find((p) => p.ref === ref)?.label ?? 'A person';
+  const asked = questions.people.filter((q) => people.some((p) => p.ref === q.ref));
+  /** Two new entries the agency's setting says have to be one: only the page can settle it. */
+  const mustBeOne = (q: (typeof asked)[number]) => q.sameAs.some((s) => s.action === 3);
+  const unanswered = (q: (typeof asked)[number]) => {
+    const a = answers[q.ref];
+    if (!a) return true;
+    if ('use' in a) return false;
+    return q.problem.blocked || mustBeOne(q) || (q.problem.reasonRequired && !(reasons[q.ref] ?? '').trim());
+  };
+  const open = asked.filter(unanswered).length + questions.reports.filter((r) => !otherEvents[r.incidentId]).length;
+
+  const send = () => {
+    if (open > 0) {
+      setMissing(true);
+      return;
+    }
+    let next = [...people];
+    for (const q of asked) {
+      const a = answers[q.ref];
+      if (a && 'use' in a) next = takeRecordOnFile(next, q.ref, a.use);
+      else
+        next = answerNotTheSame(next, q, {
+          reviewedMatchNameIds: q.problem.matches.map((m) => m.candidate.nameId),
+          notDuplicateReason: (reasons[q.ref] ?? '').trim() || null,
+        });
+    }
+    onAnswered(
+      next,
+      questions.reports.map((r) => r.incidentId),
+    );
+  };
+
+  return (
+    <section className={own.questions} aria-labelledby="entry-questions-title">
+      <h2 id="entry-questions-title" ref={heading} tabIndex={-1}>
+        Before this is saved: {asked.length + (questions.reports.length > 0 ? 1 : 0)}{' '}
+        {asked.length + (questions.reports.length > 0 ? 1 : 0) === 1 ? 'question' : 'questions'}
+      </h2>
+      <p className={own.quiet}>Nothing is saved yet. Some of this report may be on file already.</p>
+      {questions.other && (
+        <p className={own.entryError}>
+          A question came back that this page cannot ask. Go back to the page, and start with a blank report if it comes
+          again.
+        </p>
+      )}
+
+      {asked.map((q) => {
+        const a = answers[q.ref];
+        const name = labelOf(q.ref);
+        return (
+          <fieldset key={q.ref} className={own.question}>
+            <legend>
+              Is <strong>{name}</strong> on file already?
+            </legend>
+            {q.problem.matches.length > 0 && (
+              <MatchList>
+                {q.problem.matches.map(({ candidate }) => {
+                  const used = a && 'use' in a && a.use.id === candidate.nameId;
+                  return (
+                    <MatchCard
+                      key={candidate.nameId}
+                      candidate={candidate}
+                      actions={
+                        <Button
+                          variant={used ? 'primary' : 'secondary'}
+                          aria-pressed={used}
+                          onPress={() =>
+                            setAnswers((all) => ({
+                              ...all,
+                              [q.ref]: {
+                                use: {
+                                  id: candidate.nameId,
+                                  label: candidateLabel(candidate),
+                                  recordNumber: candidate.recordNumber,
+                                },
+                              },
+                            }))
+                          }
+                        >
+                          Use this one
+                          <span className="sr-only">
+                            {' '}
+                            for {name}: No. {candidate.recordNumber}
+                          </span>
+                        </Button>
+                      }
+                    />
+                  );
+                })}
+              </MatchList>
+            )}
+            {q.sameAs.map((s) => (
+              <p key={s.ref}>
+                {s.action === 3 ? (
+                  <span className={own.entryError}>
+                    <strong>{name}</strong> and <strong>{labelOf(s.ref)}</strong>, both new on this page, match as one
+                    person, and your agency does not file one person twice. Go back and take one of them off.
+                  </span>
+                ) : (
+                  <>
+                    <strong>{name}</strong> and <strong>{labelOf(s.ref)}</strong>, both new on this page, may be one
+                    person. “Not the same” says they are two.
+                  </>
+                )}
+              </p>
+            ))}
+            {q.problem.blocked ? (
+              <p className={own.quiet}>Your agency files a match this strong as the record on file: use it.</p>
+            ) : (
+              !mustBeOne(q) && (
+                <>
+                  <CheckboxField
+                    label={`Not the same: ${name} is somebody else`}
+                    isSelected={Boolean(a && 'different' in a)}
+                    onChange={(on) => setAnswers((all) => ({ ...all, [q.ref]: on ? { different: true } : undefined }))}
+                  />
+                  {a && 'different' in a && q.problem.reasonRequired && (
+                    <TextField
+                      label="How you know they are somebody else"
+                      value={reasons[q.ref] ?? ''}
+                      onChange={(reason) => setReasons((all) => ({ ...all, [q.ref]: reason }))}
+                      maxLength={notDuplicateReasonMaxLength}
+                      error={missing && !(reasons[q.ref] ?? '').trim() ? 'Your agency asks for the reason.' : undefined}
+                      isRequired
+                    />
+                  )}
+                </>
+              )
+            )}
+            {missing && unanswered(q) && !(a && 'different' in a) && (
+              <p className={own.entryError}>Answer this one: use a record on file, or say it is somebody else.</p>
+            )}
+          </fieldset>
+        );
+      })}
+
+      {questions.reports.length > 0 && (
+        <fieldset className={own.question}>
+          <legend>Is this the same event as a report on file?</legend>
+          <ul className={own.reports}>
+            {questions.reports.map((r) => (
+              <li key={r.incidentId}>
+                <a href={`/app/incidents/${r.incidentId}`} target="_blank" rel="noopener noreferrer">
+                  Incident <strong>{r.incidentNum || r.recordNumber}</strong>
+                  <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>{' '}
+                <StatusBadge status={r.status} /> <span className={own.quiet}>{reportReasons(r, zone, clock)}</span>
+                <CheckboxField
+                  label={`Not the same event as incident ${r.incidentNum || r.recordNumber}`}
+                  isSelected={otherEvents[r.incidentId] === true}
+                  onChange={(on) => setOtherEvents((all) => ({ ...all, [r.incidentId]: on }))}
+                />
+              </li>
+            ))}
+          </ul>
+          <p className={own.quiet}>
+            If it is the same event, open that report and add to it there. This page then saves nothing.
+          </p>
+          {missing && questions.reports.some((r) => !otherEvents[r.incidentId]) && (
+            <p className={own.entryError}>Tick each report that is another event, or open the one that is the same.</p>
+          )}
+        </fieldset>
+      )}
+
+      <div className={own.questionActions}>
+        <Button variant="primary" isDisabled={isSending} onPress={send}>
+          {isSending ? 'Saving…' : 'Save with these answers'}
+        </Button>
+        <Button isDisabled={isSending} onPress={onBack}>
+          Back to the page
+        </Button>
+        <p role="status" className={missing && open > 0 ? own.entryError : 'sr-only'}>
+          {missing && open > 0 ? `${open} still to answer.` : ''}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function reportReasons(m: PossibleDuplicate, zone: string, clock: string) {
+  const parts: string[] = [];
+  if (m.sameCfsNumber) parts.push(`same CFS number (${m.cfsNumber})`);
+  if (m.sameLocationNearTime)
+    parts.push(m.minutesApart ? `same location, ${m.minutesApart} min apart` : 'same location and time');
+  if (m.occurredOnUtc) parts.push(`occurred ${formatInstant(utcInstant(m.occurredOnUtc), zone, clock)}`);
+  if (m.location) parts.push(m.location);
+  return parts.join(' · ');
+}
