@@ -153,12 +153,13 @@ public sealed class GetAnalyticsHotSpotsHandler(
 
             // The grid's columns are as wide as a row is tall at one latitude, to the whole degree so a small move of it does
             // not move the squares: the agency's map starting point, or, where it has not set one (the default is the middle
-            // of the United States, which would size a Houston square wrongly), the middle of the records counted.
+            // of the United States, which would size a Houston square wrongly), the middle of the location index. Never the
+            // middle of the records counted: counting another kind would move it, and squares cut anew can lose records.
             var referenceLatitude =
                 MarkerCoordinates.TryParse(settings.StoredValue(ConfigurationKeys.MapStartCoordinates), out var startLat, out var startLng)
                 && HotSpotGrid.IsPlaceable(startLat, startLng)
                     ? Math.Round(startLat)
-                    : placed.Count > 0 ? Math.Round(placed.Average(p => p.Lat)) : 0;
+                    : placed.Count > 0 ? Math.Round(await MiddleLatitudeAsync(cancellationToken)) : 0;
 
             // A square is shown when its records, of whatever kinds, reach the minimum, so counting another kind never takes a
             // square away or lowers its number (owner, 27 December 2026). Two reads can be taken apart to find how many
@@ -182,6 +183,12 @@ public sealed class GetAnalyticsHotSpotsHandler(
                 UnitText, DateFieldText, HowCountedText(cellMeters, days, minimum, arrests, citations), shown, notIncluded);
         });
     }
+
+    /// <summary>The mean latitude of the locations a map can place, worked out by the database: no location is read.</summary>
+    private async Task<double> MiddleLatitudeAsync(CancellationToken cancellationToken) =>
+        await db.Locations.AsNoTracking()
+            .Where(l => l.Latitude >= -90 && l.Latitude <= 90 && l.Longitude >= -180 && l.Longitude <= 180)
+            .AverageAsync(l => l.Latitude, cancellationToken) ?? 0;
 
     /// <summary>What the layer counts and how to read it (police-analytics skill: say the unit, the date and the window).</summary>
     private static string HowCountedText(int cellMeters, int days, int minimum, bool arrests, bool citations)

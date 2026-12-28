@@ -332,13 +332,16 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           {heat ? (
             // The squares' days are the agency's setting: said where the window was, which also keeps the checkbox under
             // it from moving as it is ticked.
-            <p className={styles.fixedWindow}>
+            <p className={`${styles.window} ${styles.fixedWindow}`}>
               <span className={styles.fixedWindowLabel}>Window</span>{' '}
-              <span className={styles.fixedWindowDays}>{hot.data ? lastDays(hot.data.windowDays) : 'Counting…'}</span>
+              <span className={styles.fixedWindowDays}>
+                {hot.data ? lastDays(hot.data.windowDays) : hot.error ? 'Not counted' : 'Counting…'}
+              </span>
             </p>
           ) : (
             <SelectField
               label="Window"
+              className={styles.window}
               options={windows.map((w) => ({ id: w, label: windowLabels[w] }))}
               selectedKey={window}
               onSelectionChange={(w) =>
@@ -454,8 +457,8 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                   : `Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}`
               }
               // The window the records shown are of: the map refits once the new window's records come. The squares are
-              // fitted once, when they first come: counting another kind must not undo the reader's own zoom.
-              fitKey={heat ? (hot.data ? 'heat:squares' : 'heat') : (points?.window ?? window)}
+              // fitted once, when the first of them come: counting another kind must not undo the reader's own zoom.
+              fitKey={heat ? (hot.data?.cells.length ? 'heat:squares' : 'heat') : (points?.window ?? window)}
               onSelect={choose}
               onSelectCell={chooseSquare}
               instead={
@@ -798,9 +801,13 @@ function HotSpotPanel({
       </details>
       <p className={styles.note}>
         {formatDate(d.from)} to {formatDate(d.to)} · squares of about {d.cellMeters.toLocaleString()} m ·{' '}
-        {d.recordsInCells.toLocaleString()} {d.recordsInCells === 1 ? 'record' : 'records'} in{' '}
-        {cells.length.toLocaleString()} {cells.length === 1 ? 'square' : 'squares'} of at least{' '}
-        {d.minimumCount.toLocaleString()} · {d.cellsSuppressed.toLocaleString()}{' '}
+        {/* Read out when another kind is counted: the squares change in place, with no loading message between. */}
+        <span role="status">
+          {d.recordsInCells.toLocaleString()} {d.recordsInCells === 1 ? 'record' : 'records'} in{' '}
+          {cells.length.toLocaleString()} {cells.length === 1 ? 'square' : 'squares'} of at least{' '}
+          {d.minimumCount.toLocaleString()}
+        </span>{' '}
+        · {d.cellsSuppressed.toLocaleString()}{' '}
         {d.cellsSuppressed === 1 ? 'square' : 'squares'} held too few to show ·{' '}
         {d.recordsWithoutCoordinates.toLocaleString()}{' '}
         {d.recordsWithoutCoordinates === 1 ? 'record has' : 'records have'} no place on the map · as of{' '}

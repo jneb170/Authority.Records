@@ -148,6 +148,18 @@ test('the analytics page shows its figures with their reports, and the records o
   }
   const [most] = cells;
   if (most) await expect(squares.first()).toHaveAccessibleName(new RegExp(`^${most.count} records? in this square`));
+  // On a phone's width too, where the controls above the box stand under the title: unticked and ticked, it stays put.
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await heat.evaluate((label) => label.scrollIntoView({ block: 'center' }));
+  const narrow = await topOf(heat);
+  for (const ticked of [false, true]) {
+    await heat.click();
+    await expect(page.getByRole('checkbox', { name: 'Heat map (hot spots)' })).toBeChecked({ checked: ticked });
+    await expect(page.getByRole('button', { name: /Window/ })).toHaveCount(ticked ? 0 : 1);
+    expect(Math.abs((await topOf(heat)) - narrow)).toBeLessThan(4);
+  }
+  if (wide) await page.setViewportSize(wide);
 
   await arrests.getByRole('link', { name: 'See the report for arrests' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Arrests by charge' })).toBeVisible();

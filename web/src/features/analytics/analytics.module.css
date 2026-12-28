@@ -172,6 +172,13 @@
   line-height: var(--touch-target);
 }
 
+/* The "Window" field and the words that stand in for it are as wide as each other: were one narrower, the controls would
+   fit beside the title with it and drop under the title with the other, and the checkbox below would jump on a phone. */
+.window {
+  flex: 0 0 10rem;
+  min-width: 0;
+}
+
 /* The heat map's days, in the place and at the height of the "Window" field they stand in for: words, not a control. */
 .fixedWindow {
   display: flex;

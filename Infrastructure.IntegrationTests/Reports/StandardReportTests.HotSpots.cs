@@ -178,14 +178,14 @@ public sealed partial class StandardReportTests
     }
 
     [Fact]
-    public async Task The_square_is_the_agencys_size_wide_at_its_map_starting_latitude_and_otherwise_at_the_records_own()
+    public async Task The_square_is_the_agencys_size_wide_at_its_map_starting_latitude_and_otherwise_at_the_location_indexs_middle()
     {
         var f = await FixtureAsync();
         var mapped = await MappedLocationAsync(f.Today);
         await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
         await MoveIncidentsAsync(mapped, AgencyToday(), f.I1, f.I2);
 
-        // No map starting point stored: the records' own latitude (30.27, to the whole degree: 30) sizes the columns.
+        // No map starting point stored: the middle of the location index (30.27, to the whole degree: 30) sizes the columns.
         ActWith(Officer);
         var unset = Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells);
         Assert.Equal(250, (unset.North - unset.South) * HotSpotGrid.MetersPerDegree, 0);
@@ -286,6 +286,36 @@ public sealed partial class StandardReportTests
         // Each record in the square is one the same reader's activity map gives, so the number tells nothing more.
         var map = await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last28Days));
         Assert.Equal(7, map.Markers.Count(m => m.Lat >= all.Cells[0].South && m.Lat < all.Cells[0].North && m.Lng >= all.Cells[0].West && m.Lng < all.Cells[0].East));
+    }
+
+    /// <summary>
+    /// With no map starting point stored, the squares were sized at the middle of the records counted: arrests farther north
+    /// moved it past half a degree and every square was cut anew.
+    /// </summary>
+    [Fact]
+    public async Task Counting_another_kind_leaves_the_squares_where_they_were_with_no_map_starting_point_stored()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        var today = AgencyToday();
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        var north = await CreateLocationAsync("Northline", "Austin");
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == mapped).ExecuteUpdateAsync(s => s.SetProperty(l => l.Latitude, 30.45));
+            await db.Locations.Where(l => l.Id == north).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Latitude, 30.75).SetProperty(l => l.Longitude, -97.6));
+        }
+        await MoveIncidentsAsync(mapped, today, f.I1, f.I2);
+        await MoveArrestsAndCitationsAsync(north, today);
+
+        ActWith(Officer);
+        var incidents = Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells);
+        Assert.Equal(3, incidents.Count);
+        var all = (await Send(new GetAnalyticsHotSpotsQuery(true, true))).Cells;
+        Assert.Equal(2, all.Count);
+        // The same square, to the same edges, holding as many.
+        Assert.Contains(incidents, all);
     }
 
     [Fact]
