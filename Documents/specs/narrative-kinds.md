@@ -11,10 +11,8 @@ Owner rulings: [Documents/rulings/narrative-kinds.md](../rulings/narrative-kinds
 
 - [x] **PR 1: what kind of narrative it is, and who wrote it.** The kind on a narrative, its forms, prints, filing packets and
       templates; the writer's name and badge on screen. One additive migration. Fable `high`, up to 3 rounds.
-- [ ] **PR 2: the probable cause affidavit, signed on paper.** Packet `Documents/build-packets/post-mvp-12-pr2.md`; its part is
-      "The affidavit" below. Built so far: the rows, their rules, the review freeze, the lock once sworn, the setting, the
-      migration, the requests and their API, the print and its kept file, protected names. Still to build: the screen, the demo's
-      affidavit and the browser test (the list is under "The affidavit", "Still to build").
+- [x] **PR 2: the probable cause affidavit, signed on paper.** "The affidavit" below: written, printed, marked as sworn and kept on
+      an arrest, whatever the report's review says; its screen, its two settings, and one in the demo. One additive migration.
 - [ ] **PR 3: signing on a screen, and an officer's stored signature.** Packet `Documents/build-packets/post-mvp-12-pr3.md`; it
       adds a part "Signatures".
 
@@ -144,9 +142,29 @@ as a filter. The prints' writer line, which still shows an account with no name 
 
 ## The affidavit (PR 2)
 
-The probable cause affidavit of an arrest: written, printed, signed on paper, marked as sworn and kept. The packet
-(`Documents/build-packets/post-mvp-12-pr2.md`) holds the twelve decisions and the law as read; this part says how they are built. The
-packet and its index row go when the PR is complete.
+The probable cause affidavit of an arrest: written, printed, signed on paper, marked as sworn and kept. The law it follows, with what
+was read and when, is in the `texas-arrest-to-court` skill (`references/statutes-and-deadlines.md`, "The probable cause affidavit").
+
+### Decisions (PR 2)
+
+1. **A document of the arrest, on a narrative.** The statement is a narrative linked to the arrest, so its editor, lock, templates,
+   protected names, court order handling and history are those of any other. One row beside it, fixed when it is made, makes it an
+   affidavit; no other narrative is turned into one.
+2. **Several per arrest,** numbered; one can replace another.
+3. **It never waits for the report.** The magistrate's clock does not stop for a review, so the review's freeze and the amendment rule
+   leave it out, as they leave out the custody record. The arrest must still be one the writer may change.
+4. **Filled in, not typed:** the person as at the arrest, the ticked charges, the offense's date and place from the arrest's incident,
+   the arrest's own facts and the affiant. They are read again at each print until one is sworn, then kept as they were.
+5. **What is missing is listed before printing, and stops nothing:** an officer may print for a magistrate at night. The offense's date
+   and place are never replaced by the arrest's. For an offense that can bring an emergency protective order it reminds the officer to
+   give the magistrate what that order needs, and fills nothing in: a victim's details do not go into an affidavit by themselves.
+6. **What is kept is what was signed.** Every print but a draft keeps its file, since a second drawing would be another PDF. Marking one
+   as sworn is refused once the affidavit no longer says what that print says; the files of the others are then deleted.
+7. **Paper and an oath are every agency's default.** The declaration under penalty of perjury is an agency's choice, in a state that has one.
+8. **Once sworn the text is locked** and "sworn" is not taken back. A mistake in it is corrected by a new affidavit that names the one
+   it replaces; a mistake in the marking, with a reason.
+9. **The custody record is not written to:** its line reads the sworn affidavit. The time probable cause was found stays the magistrate's.
+10. **None on a juvenile's arrest,** whose detention follows the Family Code. **Outside Texas** it has a neutral title and names no law.
 
 ### As built
 
@@ -156,7 +174,8 @@ the declaration's words, and the Penal Code sections of Code of Criminal Procedu
 22.021, 42.072, beside any offense involving family violence) for which the list of missing things says "Give the magistrate the
 information for an emergency protective order (art. 15.052)". Texas has its own; every other state, and an agency whose state cannot be
 read, gets "Affidavit in support of arrest", an oath line, no citation, no declaration and no titles. `AffidavitForms` (`Oath`,
-`Declaration`) and `AffidavitSignings` (`Paper`; PR 3 adds to it) are beside it.
+`Declaration`) and `AffidavitSignings` (`Paper`; PR 3 adds to it) are beside it. `Wording` lists the fixed words, each with where it
+stands and the law on file for it.
 
 **The rows.** `ArrestAffidavit` is one row beside the narrative that holds the statement (`NarrativeId`, unique), fixed when it is made:
 its number among the arrest's affidavits, the sworn affidavit it replaces, the writer's choices (which of the arrest's charge lines it
@@ -181,6 +200,12 @@ requests make: `arrest.write` at a scope that covers the arrest, which is not cl
 **The setting.** `AffidavitForm` (`SettingsCatalog`, Arrests): `Oath` (default) or `Declaration`, offered only where the state has a
 declaration (`AppliesIn`); its description tells the agency to ask its magistrates and its prosecutor first. `AffidavitFormChoice`
 reads it: the writer's own choice for one document counts only where the setting is `Declaration`.
+
+**The agency's own line.** `AffidavitAddedLine` (Arrests, up to 500 characters, not set by default) is printed after the statement and
+above the first signature, under an oath and a declaration alike, so the affiant swears to it with the rest. It adds and takes nothing
+out. It is part of the fingerprint: a print made before it changed is made again before it can be marked as sworn. The settings page shows,
+folded under it, the wording it is printed with (`SettingDefinition.FixedWordsFor`, `fixedWords` in the settings API), for the agency's
+attorney to read; an agency outside Texas reads the neutral wording.
 
 **Court orders, deleted records, outputs.** Both tables are in `CourtOrderStoreCatalog` as part of the arrest (they go with the arrest,
 the affidavit with its narrative, a file with its affidavit); the reason of a corrected marking is listed as free text.
@@ -246,23 +271,18 @@ an employee of the following governmental agency": the stray "my" (left from sub
 form being required "in substantially" those words. The "Executed in ... County, State of ..., on the ... day of ..., ...." line and
 "Declarant" under the signature are the statute's.
 
-### Still to build
+**The screen** (`web/src/features/arrests/AffidavitSection.tsx`, after Custody on the arrest; `AffidavitSigningForm.tsx`). An arrest
+without one takes one line with "Write the affidavit", which opens the statement at once, and nothing at all for a reader who may not
+write one. The statement is written in the narratives' own editor (`NarrativeEditor`, with only its text asked: `textLabel`), under its
+own lock; the arrest is not locked. A draft shows the statement, the charges to tick and the affiant (each saved as it is chosen, one
+save after another), "Check before printing", "Print to sign" (or "Print a draft"), and once a print still says what the affidavit
+says, "Mark as sworn": the time, who gave the oath and their title, or the county for a declaration, and which print was signed where
+more than one could be. A sworn one shows when, before whom, the affiant and the charges, opens its signed print, and can be replaced or have its
+marking corrected with a reason. One that was replaced is folded at the end. The custody section's line reads "Yes, sworn … (affidavit
+n)" (`ArrestCustody.tsx`).
 
-1. **The screen** `web/src/features/arrests/AffidavitSection.tsx`, after Custody on the arrest (`ArrestScreen.tsx`): the list, the
-   statement's editor (a narrative's, with its lock: `NarrativeEditor` in `web/src/components/NarrativesSection.tsx` is not exported
-   yet), the charge ticks, "I am the affiant", the list of what is missing, Print, "Mark as sworn" with the print that was signed,
-   the correction, "Write a replacement", "Open the signed print"; the custody section's line (`ArrestCustody.tsx:240`) reading
-   `swornAffidavit`; the API client in `web/src/features/arrests/api.ts`.
-2. **The demo's one sworn affidavit** (`Modules.Records.UI/Demo/DemoDataset.Custody.cs`; the seeder can send the requests, the host
-   has the PDF renderer), an entry in `scripts/demo-browser/a11y.js`, the browser test in `web/e2e/arrests.spec.ts` (write, print,
-   mark sworn), and pictures.
-3. **Tests left of the packet's list:** an API test of the endpoints against the real host with the PDF's text
-   (`Modules.Records.UI.Tests/Api/ArrestApiTests.cs`, `ApiRecords.PdfAsync`); the court order suites with a real row in each of the
-   two tables.
-4. **The setting's page** showing the wording for the agency's attorney, with a line the agency may add (the packet's "Permissions,
-   audit, settings, state"): not built; the wording is in the setting's description only.
-5. The `texas-arrest-to-court` skill's articles; deleting the packet and its index row; the Progress line and
-   `Documents/cjis-evidence/controls.yml`.
+**The demo** has one: on the robbery's arrest, written by its arresting officer and sworn before the sergeant as a peace officer, made
+through the same requests (`DemoDataset.SwearAffidavitAsync`). A running demo gets it at its next data reset.
 
 ### Not verified
 
@@ -288,3 +308,10 @@ None of these was put to the owner.
 10. The history says that an affidavit was marked or its marking corrected, and which parts; the name and the reason stay on the affidavit.
 11. A kept print made before a victim had a pseudonym is opened only by a user who may see that victim's name.
 12. One affidavit at a time replaces a sworn one; a sworn one reads "Replaced" only once its replacement is sworn.
+13. A new affidavit opens on its statement; nothing else is asked first. Ticking a charge or choosing the affiant saves at once.
+14. An arrest without an affidavit shows one line, and nothing to a reader who may not write one.
+15. The statement's editor offers the agency's narrative templates that are for every report.
+16. Which print was signed is asked only where more than one still says what the affidavit says.
+17. "Write another affidavit", one that corrects nothing, is offered only when none is being written. A replaced one is folded away.
+18. The agency's own line stands above the signatures, so it is sworn to; changing it means printing again.
+19. The demo's affidavit is on the robbery's arrest, sworn before the sergeant in the minute the demo's data was made.

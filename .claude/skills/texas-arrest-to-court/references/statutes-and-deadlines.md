@@ -126,6 +126,24 @@ statute site before relying on them.
 The officer's sworn probable cause affidavit is what the magistrate reads for a
 warrantless arrest. It is the single most time-critical document an arrest produces.
 
+### The probable cause affidavit
+
+Read on 2026-12-28 in the current text at tcss.legis.texas.gov. The application writes, prints and keeps one
+(`Documents/specs/narrative-kinds.md`, "The affidavit").
+
+| Rule | Source | Tag |
+|---|---|---|
+| An affidavit made before a magistrate or a district or county attorney is a "complaint" if it charges an offense | CCP art. 15.04 | V (2026-12-28) |
+| A complaint is sufficient, whatever its form, if it states the accused's name or, if not known, a reasonably definite description; shows that the accused committed an offense, directly or that the affiant "has good reason to believe, and does believe" it; states the time and place **of the offense** as definitely as the affiant can; and is signed by the affiant | CCP art. 15.05 | V (2026-12-28) |
+| Whether art. 15.05 governs an affidavit written after an arrest without a warrant | none found | Not verified. The application asks for the same facts, because they are what a magistrate needs |
+| For an offense of art. 17.292(a) (family violence, or Penal Code 20A.02, 20A.03, 22.011, 22.012, 22.021 or 42.072) whoever makes the complaint includes what the magistrate needs for an emergency protective order; leaving it out does not make the complaint insufficient | CCP art. 15.052 (S.B. 1896, from 2025-09-01) | V (2026-12-28) |
+| On presenting a person arrested for one of those offenses, whoever arrested or holds them gives the magistrate the same information about the arrested person, whatever the affidavit says | CCP arts. 14.06(a-1), 15.17(a-2) | V (2026-12-28) |
+| That information: anything about the defendant that helps, about the victim as far as it is available, and at least what Gov't Code 411.042(b)(6) names; a form of the Office of Court Administration may be used | CCP art. 17.292(d-3) | V (2026-12-28) |
+| Who may give an oath in Texas: among others a judge, a justice of the peace, a magistrate, a clerk of a court of record, a justice court or a municipal court, a notary public, and a peace officer (CCP art. 2A.001) while performing the officer's duties, when the oath relates to them | Gov't Code 602.002(1) to (5), (18) | V (2026-12-28) |
+| A written unsworn declaration "as true under penalty of perjury" may take the place of an affidavit that a statute requires, but not of an oath required to be taken before a specified official other than a notary | CPRC 132.001(a) to (c) | V (2026-12-28) |
+| The closing words for an employee of a state agency or a political subdivision, "in substantially" the statute's form: name, agency, "as part of my assigned duties and responsibilities", the declaration, the county and state where it is signed, the date | CPRC 132.001(f) | V (2026-12-28). The statute's form has a stray "my" after the name |
+| Whether a given magistrate takes a declaration in place of a sworn affidavit, an oath given remotely, or an electronic signature | local practice | Not verified: paper and an oath are the application's defaults |
+
 ## Release when probable cause is not determined
 
 CCP art. 17.033, warrantless arrests, person still in jail and no magistrate has found
