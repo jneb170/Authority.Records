@@ -64,8 +64,10 @@ internal static class ArrestForBookingReader
     /// Whether an order's line takes the record away or closes it: such a record leaves no more, from the day the order names it until
     /// the order is finished, when the record is gone or carries its mark. One the order retains is closed (3.3, D16) unless the line says
     /// that it stays in ordinary use. An order that lets somebody see a sealed record does nothing to it (3.3, D19): the seal holds it, and once the seal is
-    /// lifted the order must not, or whoever is told why would learn of it. Nor does one that a later order has lifted, whose seal is off.
+    /// lifted the order must not, or whoever is told why would learn of it. Nor does one that a later order has lifted, whose seal is off, or a line that
+    /// retained its record closed and has ended since (D16): that record is in ordinary use again.
     /// </summary>
+    /// <param name="isLifted">The order was lifted, or the line that kept the record closed has ended.</param>
     internal static bool TakesAway(string status, string disposition, bool? retainClosed, bool isLifted) =>
         !OrdersNothing.Contains(status) && status != CourtOrders.Verified && !isLifted
         && disposition switch
@@ -113,7 +115,7 @@ internal static class ArrestForBookingReader
                 .Where(o => !OrdersNothing.Contains(o.Status))
                 .SelectMany(o => o.ScopeLines, (o, line) => new
                 {
-                    o.Status, line.RecordType, line.RecordId, line.Disposition, line.RetainClosed, IsLifted = o.Lift != null && o.Lift.ConfirmedAtUtc != null,
+                    o.Status, line.RecordType, line.RecordId, line.Disposition, line.RetainClosed, IsLifted = (o.Lift != null && o.Lift.ConfirmedAtUtc != null) || line.EndedAtUtc != null,
                 })
                 .Where(l => l.RecordType == CourtOrders.ArrestRecord && ids.Contains(l.RecordId))
                 .ToListAsync(cancellationToken))

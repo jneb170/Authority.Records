@@ -47,7 +47,9 @@ public sealed partial class CourtOrderRestoreCheck
         var orders = new List<SealedOrder>();
         var doubted = inDoubt.Select(e => e.Id).ToHashSet();
         var doubtedLifts = inDoubt.SelectMany(e => e.Copies).Where(c => c.Disposition == CourtOrderJournalEntry.Lifted).Select(c => c.OrderId).ToHashSet();
-        foreach (var group in seals.GroupBy(e => e.Entry!.OrderId).Select(g => g.OrderBy(e => e.Entry!.WrittenAtUtc).ToList()))
+        // The records an order to destroy keeps closed are held by themselves (PR 7b-3): such an order is not lifted, its lines end one by one.
+        var retained = seals.Where(IsOfRetainedLine).ToList();
+        foreach (var group in seals.Except(retained).GroupBy(e => e.Entry!.OrderId).Select(g => g.OrderBy(e => e.Entry!.WrittenAtUtc).ToList()))
         {
             var sound = group.Where(e => !doubted.Contains(e.Id)).ToList();
             // One order can have been carried out twice, with a restore between: its line was taken off since and the record put on again, as another.
@@ -80,6 +82,29 @@ public sealed partial class CourtOrderRestoreCheck
                 logger.LogError(exception,
                     "Court order {OrderId}, which seals records, could not be held against its journal, or put right. The next check tries again.", order.Of.OrderId);
                 // Lifted or not by the journal: a record without its seal is hidden until the seal is on again (B6).
+                if (apply)
+                {
+                    var accounted = await AccountedForAsync(order.Lines, cancellationToken);
+                    failed.AddRange(order.Lines.Where(l => !accounted.Contains(l.Id)));
+                }
+            }
+        }
+        foreach (var order in RetainedOrders(retained, inDoubt, canRepeat))
+        {
+            try
+            {
+                var (isSet, isLeft) = await SetRetainedLinesAsync(order, apply: false, cancellationToken);
+                if (apply && isLeft)
+                    (isSet, isLeft) = await SetRetainedLinesAsync(order, apply: true, cancellationToken);
+                set += isSet ? 1 : 0;
+                unresolved += isLeft ? Math.Max(order.Lines.Count, 1) : 0;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                unresolved += Math.Max(order.Lines.Count, 1);
+                logger.LogError(exception,
+                    "Court order {OrderId}, which keeps a record closed, could not be held against its journal, or put right. The next check tries again.", order.Of.OrderId);
+                // Ended or not by the journal: a record without its seal is hidden until the seal is on again (B6).
                 if (apply)
                 {
                     var accounted = await AccountedForAsync(order.Lines, cancellationToken);

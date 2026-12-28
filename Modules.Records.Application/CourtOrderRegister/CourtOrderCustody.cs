@@ -51,6 +51,13 @@ internal sealed record CourtOrderCustody(int Custodians, bool HoldsSealedRecord)
     /// <summary>Whether a scope, and a close that rests on the search, is a custodian's to confirm.</summary>
     public bool IsConfirmedByCustodian => HasCustodian || HoldsSealedRecord;
 
+    /// <summary>
+    /// The same of <paramref name="order"/>: the scope of one to destroy that keeps a record closed is a custodian's to confirm whatever the agency holds (B3).
+    /// Said only while there is a scope to confirm: once the order is carried out, which of its records it kept closed is a custodian's alone to know.
+    /// </summary>
+    public bool IsConfirmedByCustodianOf(CourtOrder order) =>
+        IsConfirmedByCustodian || (order.Status is CourtOrders.Received or CourtOrders.Scoped && order.HasClosedRetainedLine);
+
     public static async Task<CourtOrderCustody> ReadAsync(
         IApplicationDbContext db, IRecordsCustodians custodians, ITenantProvider tenant, CancellationToken cancellationToken)
     {
@@ -83,21 +90,31 @@ internal sealed record CourtOrderCustody(int Custodians, bool HoldsSealedRecord)
     /// Refuses what a custodian of records alone does under an order that seals, whatever the agency holds: carrying it out, and deciding what the names on
     /// its records keep (D18, B7). Asked before what is on the order is looked at.
     /// </summary>
-    public void RequireCustodian(RecordAccess access)
+    /// <param name="keepsClosed">
+    /// The order is one to destroy that lets the agency keep a record closed (D16): it seals that record, so its scope is a custodian's to confirm and the
+    /// whole order a custodian's to carry out (B3, B15 j). The refusal says so, which every reader of the register may know of such an order.
+    /// </param>
+    public void RequireCustodian(RecordAccess access, bool keepsClosed = false)
     {
         if (!access.SealedRecordsHidden)
             return;
         throw HasCustodian
-            ? new DomainException(CourtOrders.CustodianCode, "A custodian of records does this for an order that seals.")
+            ? new DomainException(CourtOrders.CustodianCode, keepsClosed
+                ? "A custodian of records does this for an order that keeps a record closed."
+                : "A custodian of records does this for an order that seals.")
             : new DomainException(CourtOrders.NoCustodianCode, NobodyMessage);
     }
 
+    /// <summary>Whether carrying <paramref name="order"/> out seals a record: an order that seals, or one to destroy with a record retained and closed.</summary>
+    public static bool SealsARecord(CourtOrder order) => order.Effect == CourtOrders.Seal || order.HasClosedRetainedLine;
+
     /// <summary>
     /// Whether <paramref name="order"/> cannot go on until the agency has a custodian of records, from the day it was received: its scope, or its close,
-    /// cannot be confirmed (B2), or it seals, which cannot be carried out (D18). A petition that no order followed yet waits for nobody.
+    /// cannot be confirmed (B2), or it seals, or keeps a record closed (B3), which cannot be carried out (D18). A petition that no order followed yet waits
+    /// for nobody.
     /// </summary>
     public bool IsWaitedForBy(CourtOrder order) =>
         !HasCustodian
-        && (order.Status is CourtOrders.Received or CourtOrders.Scoped ? HoldsSealedRecord || order.Effect == CourtOrders.Seal
-            : order.Status == CourtOrders.Confirmed && order.Effect == CourtOrders.Seal);
+        && (order.Status is CourtOrders.Received or CourtOrders.Scoped ? HoldsSealedRecord || SealsARecord(order)
+            : order.Status == CourtOrders.Confirmed && SealsARecord(order));
 }

@@ -279,6 +279,12 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(DecideCourtOrderLineRowsCommand)] = Permissions.CourtOrderWrite,
             [typeof(GetCourtOrderNameFieldsQuery)] = Permissions.RestrictedSealed,
             [typeof(DecideCourtOrderNameFieldsCommand)] = Permissions.CourtOrderWrite,
+            [typeof(SetCourtOrderRetainedLineTermsCommand)] = Permissions.CourtOrderWrite,
+            [typeof(SetCourtOrderRetainedLineReviewCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(EndCourtOrderRetainedLineCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(CancelCourtOrderRetainedLineEndCommand)] = Permissions.CourtOrderCarryOut,
+            [typeof(ConfirmCourtOrderRetainedLineEndCommand)] = Permissions.CourtOrderConfirm,
+            [typeof(GetCourtOrderRetainedLinesQuery)] = Permissions.RestrictedSealed,
             [typeof(GetCourtOrderCandidatesQuery)] = Permissions.CourtOrderWrite,
             [typeof(SetAsideCourtOrderCandidatesCommand)] = Permissions.CourtOrderWrite,
             [typeof(RemoveCourtOrderSetAsideCommand)] = Permissions.CourtOrderWrite,
@@ -426,7 +432,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var incidentId = await CreateIncidentAsync();
         await PutOnReportAsync(incidentId, nameId);
         var logged = await LogAsync();
-        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Retain, null, "Paragraph 6 names the co-defendant.", true));
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Retain, null, "Paragraph 6 names the co-defendant.", false));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Obliterate, nameId, "Shared report."));
         await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));

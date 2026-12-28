@@ -171,7 +171,9 @@ public sealed class CourtOrderStoreCatalogTests
         Assert.True(without.Count == 0, "Say what removing a record does to these tables: " + string.Join(", ", without));
 
         Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(CourtOrderStoreEffect.LeftAlone, CourtOrderStoreRules.For(s, CourtOrders.Retain)));
-        Assert.All(CourtOrderStoreCatalog.All, s => Assert.Null(CourtOrderStoreRules.For(s, CourtOrders.Retain, retainClosed: true)));
+        // A record retained and closed is sealed (D16, PR 7b-3): its rule is the seal's, table by table.
+        Assert.All(CourtOrderStoreCatalog.All, s => Assert.Equal(CourtOrderStoreRules.For(s, CourtOrders.Seal), CourtOrderStoreRules.For(s, CourtOrders.Retain, retainClosed: true)));
+        Assert.True(CourtOrderStoreRules.IsBuilt(CourtOrders.Retain, retainClosed: true));
         // Taking a person out of a record leaves the record, and does to every other table what removing one does.
         foreach (var disposition in new[] { CourtOrders.Obliterate, CourtOrders.ReIdentify })
         {

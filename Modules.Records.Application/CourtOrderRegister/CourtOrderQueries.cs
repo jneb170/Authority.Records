@@ -32,8 +32,8 @@ public sealed record GetCourtOrdersQuery(
 /// <param name="DaysLeft">Calendar days from today to <paramref name="DueOn"/>; negative when it has passed. Null once the order is closed.</param>
 /// <param name="NoticeDueOn">The last day to tell the court the order cannot be matched or nothing is held, where the law sets one; null once the scope is declared.</param>
 /// <param name="NeedsCustodian">
-/// True when the order needs a custodian of records and the agency has none: it seals records, or the agency holds a record a court sealed, so that nobody
-/// can confirm the order (D18, B2). From the day the order was received.
+/// True when the order needs a custodian of records and the agency has none: it seals records or keeps one closed (D16), or the agency holds a record a court
+/// sealed, so that nobody can confirm the order (D18, B2). From the day the order was received.
 /// </param>
 /// <param name="LiftToRepeat">
 /// True for an order that sealed, when the carried-out journal says that it was lifted and a restored backup brought it back in force (B6): it is listed
@@ -90,6 +90,7 @@ public sealed record CourtOrderMatterDto(
 /// For ReIdentify, before the order is carried out: how many details learned from the record are on somebody else's name record with nobody having
 /// decided them, those the caller cannot read included. The scope is neither declared nor confirmed while there is one. Null otherwise.
 /// </param>
+/// <param name="Retained">For a record retained and closed (B3): what lifts the retention, the day to look again and how the line ends. Null otherwise.</param>
 public sealed record CourtOrderScopeLineDto(
     Guid Id,
     bool Readable,
@@ -108,7 +109,24 @@ public sealed record CourtOrderScopeLineDto(
     string? IdentityBasis,
     Guid? SubstituteNameId,
     bool? ProtectionOrderNamedWrongPerson,
-    int? UndecidedRows);
+    int? UndecidedRows,
+    CourtOrderRetainedDto? Retained = null);
+
+/// <summary>
+/// What a line that retains a record and keeps it closed says (B3, D16). Once the order is carried out the line is a custodian's of records alone to
+/// read (D21), so this is theirs; before that, whoever can read the line reads its terms.
+/// </summary>
+/// <param name="LiftCondition">What lifts the retention, in the order's words.</param>
+/// <param name="ReviewOn">The day a custodian looks at it again; null when <paramref name="NoReviewDate"/> or not said yet.</param>
+/// <param name="NoReviewDate">The order gives no day to look again.</param>
+/// <param name="EndAskedAs">How the end that waits for its second person was asked for; null when none waits.</param>
+/// <param name="EndAuthority">What brings the end about, as typed; kept once it ended.</param>
+/// <param name="EndedAs">Lifted once the line ended; null while it keeps the record closed.</param>
+/// <param name="CanConfirmEnd">True when the caller may confirm the end that waits: a custodian of records, and another person where the agency wants one.</param>
+/// <param name="EndToRepeat">The carried-out journal says that the line ended, and a restored backup has it in force (B6): a custodian ends it again.</param>
+public sealed record CourtOrderRetainedDto(
+    string? LiftCondition, DateOnly? ReviewOn, bool NoReviewDate, string? EndAskedAs, string? EndAuthority, CourtOrderStepDto? EndAsked,
+    string? EndedAs, CourtOrderStepDto? Ended, bool CanConfirmEnd, bool EndToRepeat);
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
@@ -151,12 +169,13 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// <param name="ExemptHelp">For an order to seal: which records the state's law exempts, beside <c>Exempt</c> (D16); null where nothing is on file.</param>
 /// <param name="ConfirmedByCustodian">
 /// True when a custodian of records confirms the scope, and a close as no records or cannot identify: the agency has one, or holds a record a court sealed,
-/// and the search leaves such a record out for everybody else (D8, B1, B2).
+/// and the search leaves such a record out for everybody else (D8, B1, B2), or the order is one to destroy, not carried out yet, that keeps a record closed (B3).
 /// </param>
 /// <param name="NeedsCustodian">As in the queue (<see cref="CourtOrderListItemDto"/>).</param>
 /// <param name="TextsLeftAsTheyAre">
-/// Of an order that sealed and is in force: how many texts of records that stay open a custodian of records left as they were, though they speak of the
-/// person or may (B8). Nothing was taken out of them. Null for any other order, before it is carried out and after its lift.
+/// Of an order that sealed and is in force, or an order to destroy with a record it still keeps closed (D16): how many texts of records that stay open a
+/// custodian of records left as they were, though they speak of the person or may (B8). Nothing was taken out of them. Null for any other order, before it is
+/// carried out, and after its lift or the end of its last closed line.
 /// </param>
 /// <param name="Inspection">
 /// Of an order that lets somebody see sealed records (D19): whom it names, why, until when, and every print made under it. Null for any other order.
@@ -457,6 +476,7 @@ public sealed class GetCourtOrderHandler(
                 order.IsInspection ? order.CarriedOutByUserId ?? Guid.Empty : Guid.Empty,
             }
             .Concat(order.ScopeLines.Select(l => l.AddedByUserId))
+            .Concat(order.ScopeLines.SelectMany(l => new[] { l.EndAskedByUserId ?? Guid.Empty, l.EndedByUserId ?? Guid.Empty }))
             .Concat(order.SetAsides.Select(a => a.SetAsideByUserId))
             .Where(id => id != Guid.Empty).Distinct().ToList();
         IReadOnlyDictionary<Guid, string> names = userIds.Count == 0
@@ -487,7 +507,9 @@ public sealed class GetCourtOrderHandler(
             ? await CourtOrderIdentities.OpenAsync(db, access, order, cancellationToken)
             : CourtOrderIdentitiesOpen.None;
         // Only a custodian of records reads an order that sealed (D21), so the count is theirs alone.
+        // So is the count beside a record that an order to destroy keeps closed, while its line is in force (PR 7b-3).
         int? textsLeft = order is { Effect: CourtOrders.Seal, CarriedOutAtUtc: not null, IsLifted: false }
+                         || (!access.SealedRecordsHidden && order.ScopeLines.Any(l => l.KeepsClosed))
             ? await db.CourtOrderTextReviews.AsNoTracking().CountAsync(r => r.OrderId == order.Id && r.Decision == CourtOrderTexts.LeftAsItIs, cancellationToken)
             : null;
         return new CourtOrderDto(
@@ -511,7 +533,13 @@ public sealed class GetCourtOrderHandler(
                     CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId), l.Involvements.Select(i => i.InvolvementId).Order().ToList(),
                     l.IdentityBasis, l.SubstituteNameId, l.ProtectionOrderNamedWrongPerson,
-                    identities.UndecidedByLine.TryGetValue(l.Id, out var open) ? open : null)
+                    identities.UndecidedByLine.TryGetValue(l.Id, out var open) ? open : null,
+                    !l.IsRetainedClosed ? null : new CourtOrderRetainedDto(
+                        l.LiftCondition, l.ReviewOn, l.NoReviewDate, l.EndAskedAs, l.EndAuthority, Step(l.EndAskedAtUtc, l.EndAskedByUserId),
+                        l.EndedAs, Step(l.EndedAtUtc, l.EndedByUserId),
+                        l.KeepsClosed && l.EndAskedAtUtc is not null && !access.SealedRecordsHidden
+                        && !(settings.RequiresAnotherUser && l.EndAskedByUserId == callerId),
+                        l.IsEndToRepeat))
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, null, [], l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId), [], null, null, null, null)).ToList(),
@@ -523,7 +551,9 @@ public sealed class GetCourtOrderHandler(
                 .ToList(),
             undecided,
             order.ScopeVersion.ToString(),
-            order.Status == CourtOrders.Scoped && !order.IsOnHold && custody.MayConfirm(access) && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
+            order.Status == CourtOrders.Scoped && !order.IsOnHold && custody.MayConfirm(access)
+                // A record the order keeps closed is sealed when it is carried out: that scope is a custodian's to confirm (B3).
+                && !(order.HasClosedRetainedLine && access.SealedRecordsHidden) && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
                 && allReadable && !hidesDetail && undecided is null or 0 && linesNeedingInstruction == 0 && identities.IsNothing
                 && order.ScopeLines.All(l => !CourtOrders.NeedsIdentityBasis(l.Disposition) || l.IdentityBasis is not null),
             order.Lift is not { } lift ? null : new CourtOrderLiftDto(
@@ -531,7 +561,7 @@ public sealed class GetCourtOrderHandler(
                 !order.IsLifted && lift.AskedAtUtc is not null && readable.Count == order.ScopeLines.Count
                 && !(settings.RequiresAnotherUser && lift.AskedByUserId == callerId),
                 order.IsLiftToRepeat),
-            kind?.ExemptHelp, custody.IsConfirmedByCustodian, custody.IsWaitedForBy(order), textsLeft,
+            kind?.ExemptHelp, custody.IsConfirmedByCustodianOf(order), custody.IsWaitedForBy(order), textsLeft,
             await CourtOrderInspections.ReadAsync(db, order, today, Step, cancellationToken),
             order.ContentVersion.ToString());
     }
@@ -585,6 +615,10 @@ public sealed class GetCourtOrderCandidatesHandler(
         var withheld = await CourtOrderInvolvements.WithheldAsync(
             db, currentUser, access, found.Candidates.Select(c => (c.RecordType, c.RecordId)), CourtOrderRules.WithholdsArrests(order), cancellationToken);
         var kept = await CourtOrderRules.KeptSinceCarriedOutAsync(db, currentUser, access, order, cancellationToken);
+        // The record of a line that kept it closed is counted for everybody but a custodian, in force or ended since, as the order's page hides that line:
+        // the record is in ordinary use again after the end, and a row would say that it was the one the court's order let the agency keep (PR 7b-3).
+        if (access.SealedRecordsHidden)
+            kept = kept.Union(order.ScopeLines.Where(CourtOrderRules.IsCustodiansAlone).Select(l => l.RecordId)).ToHashSet();
         bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId))
                                              && !withheld.Contains(c.RecordId) && !kept.Contains(c.RecordId);
         var shownAll = found.Candidates.Where(Shown).ToList();

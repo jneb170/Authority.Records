@@ -245,6 +245,10 @@ public sealed class CourtOrderAfterCommit(
                 .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => l.JournalEntryId!.Value).ToListAsync(cancellationToken))
             .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id) && o.Lift!.JournalEntryId != null)
                 .Select(o => o.Lift!.JournalEntryId!.Value).ToListAsync(cancellationToken))
+            // The end of a retained line is named by the line that ended (PR 7b-3).
+            .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id))
+                .SelectMany(o => o.ScopeLines.Where(l => l.EndedAtUtc != null && l.EndJournalEntryId != null), (_, l) => l.EndJournalEntryId!.Value)
+                .ToListAsync(cancellationToken))
             .ToHashSet();
         foreach (var entry in open.Where(e => carriedOut.Contains(e.Id)))
         {
@@ -265,9 +269,9 @@ public sealed class CourtOrderAfterCommit(
         foreach (var entry in open.Where(e => !carriedOut.Contains(e.Id) && e.WrittenAtUtc < now - IntentGrace && _reported.TryAdd(e.Id, true)))
             if (entry.Disposition == CourtOrderJournalEntry.Lifted)
                 logger.LogWarning(
-                    "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to lift the order did not finish, "
-                    + "or its end was not recorded before a backup was restored. The system does not act on it. If the order is not lifted, "
-                    + "its lift has to be confirmed again.", entry.Id, entry.OrderId);
+                    "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to lift the order, or to end the line of a record it keeps closed, "
+                    + "did not finish, or its end was not recorded before a backup was restored. The system does not act on it. If the order is not lifted, "
+                    + "its lift has to be confirmed again, and so has the end of a line that has not ended.", entry.Id, entry.OrderId);
             else
                 logger.LogWarning(
                     "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish, "

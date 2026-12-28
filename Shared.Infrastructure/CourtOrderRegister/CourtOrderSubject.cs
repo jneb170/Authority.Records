@@ -34,7 +34,11 @@ internal sealed record CourtOrderSubject(
     /// </summary>
     public bool BesideSeal { get; private init; }
 
-    public static CourtOrderSubject Of(CourtOrder order, bool onlyLook) => order.Effect == CourtOrders.Seal ? BesideSealOf(order, onlyLook) : new(
+    /// <param name="besideClosed">
+    /// The look at the texts beside the records an order to destroy lets the agency keep closed (D16, B8; PR 7b-3): <see cref="BesideClosedOf"/>.
+    /// </param>
+    public static CourtOrderSubject Of(CourtOrder order, bool onlyLook, bool besideClosed = false) =>
+        besideClosed ? BesideClosedOf(order, onlyLook) : order.Effect == CourtOrders.Seal ? BesideSealOf(order, onlyLook) : new(
         order.Id, order.JurisdictionId, order.AgencyId,
         order.ScopeLines.Where(l => CourtOrders.TakesAway(l.Disposition)).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)
             .Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, l.Disposition, null)
@@ -58,6 +62,22 @@ internal sealed record CourtOrderSubject(
         : new(
             order.Id, order.JurisdictionId, order.AgencyId,
             order.ScopeLines.Where(l => l.Disposition == CourtOrders.Seal).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)
+                .Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, CourtOrders.Remove, null)).ToList(),
+            Kept: [], Again: false)
+        {
+            ScopeVersion = order.ScopeVersion, ConfirmedAtUtc = order.ConfirmedAtUtc, OnlyLook = true, BesideSeal = true, Asked = order,
+        };
+
+    /// <summary>
+    /// The second look of an order to destroy that keeps a record closed (D16, B8): its lines are the records the order removes whole and those it keeps
+    /// closed, all read as removed, so that what goes with the order is not listed as standing beside the closed record. The caller keeps the texts found
+    /// through a closed line that the removal's own plan does not list: those are answered as beside a seal, and never redacted. Only ever a look.
+    /// </summary>
+    private static CourtOrderSubject BesideClosedOf(CourtOrder order, bool onlyLook) => !onlyLook || order.Effect != CourtOrders.Remove
+        ? throw new InvalidOperationException("Only an order to destroy is looked at so, and nothing is removed by the look.")
+        : new(
+            order.Id, order.JurisdictionId, order.AgencyId,
+            order.ScopeLines.Where(l => l.Disposition == CourtOrders.Remove || l.IsRetainedClosed).OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id)
                 .Select(l => new CourtOrderSubjectLine(l.Id, l.RecordType, l.RecordId, CourtOrders.Remove, null)).ToList(),
             Kept: [], Again: false)
         {
