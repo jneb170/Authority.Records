@@ -39,12 +39,17 @@ export interface WorkWaitingProps {
   can: (permission: string) => boolean;
   /** The kinds of other people's work this person's page shows (layout.ts). Their own always shows. */
   areas: readonly WorkArea[];
+  /**
+   * Whether the page shows the agency's calls that need a report to somebody who has none of their own: where writing a
+   * report from a call is the person's job or their shift's (HomeScreen.tsx). Their own calls always show.
+   */
+  agencyCalls: boolean;
   /** The lists open under the cards, and what a card's "Show all" does. */
   opened: ReadonlySet<QueueKey>;
   onToggle: (queues: QueueKey[]) => void;
 }
 
-export function WorkWaiting({ can, areas, opened, onToggle }: WorkWaitingProps) {
+export function WorkWaiting({ can, areas, agencyCalls: owedCalls, opened, onToggle }: WorkWaitingProps) {
   const incidents = can(Permissions.incidentRead);
   const review = areas.includes('review');
   const records = areas.includes('records');
@@ -102,12 +107,13 @@ export function WorkWaiting({ can, areas, opened, onToggle }: WorkWaitingProps) 
     enabled: recordsReview && can(Permissions.incidentWrite),
   });
   // A call that needs a report waits for somebody who may write one. The agency's are asked for only when the person
-  // has none of their own, so someone new still sees what is owed.
+  // has none of their own, so someone new still sees what is owed, and only on a page whose job that is: a records
+  // clerk or a detective may write a report, and the patrol shift's calls are still not theirs.
   const reportWriter = can(Permissions.callRead) && can(Permissions.incidentWrite);
   const myCalls = useQuery({ ...callsNeedingReportQuery(true), enabled: reportWriter });
   const agencyCalls = useQuery({
     ...callsNeedingReportQuery(false),
-    enabled: reportWriter && myCalls.data?.totalCount === 0,
+    enabled: reportWriter && owedCalls && myCalls.data?.totalCount === 0,
   });
 
   const reads = [

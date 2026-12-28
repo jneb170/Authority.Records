@@ -11,7 +11,8 @@ colleague's (PR 3, below).
 
 **Changed (27 December 2026):** the reports framework (roadmap 1.21) since gave the counts defined measures, counted
 over the records the reader may open, so the agency's numbers are back on home, read from it and nothing else; and the
-page is put in the order of the reader's own work ("The page by what the person may do", below). The activity feed and
+page is put in the order of the reader's own work, and since later that day shows the work of the reader's job, not
+everything their permissions open ("The page by the person's job", below). The activity feed and
 the map stay off home: the map is on the Analytics page.
 
 ## Who sees it
@@ -28,6 +29,9 @@ the map stay off home: the map is on the Analytics page.
   a switched-off module's.
 
 ## What it shows
+
+The review tables this table names (rows three to six and "Sent back by Records") are since 27 December lists a card of
+"Waiting for you" opens, not a section of their own ("The review tables are off the page", below).
 
 | Classic home | React home | Route |
 | --- | --- | --- |
@@ -55,22 +59,73 @@ none), or a queue's own list read at one row, with that row shown on the card ("
 The review queues are read again each time the page is shown, so Back from a report just approved, returned or
 resubmitted does not list it still.
 
-## The page by what the person may do (27 December 2026)
+## The page by the person's job (27 December 2026)
 
-Home opens on the work, without a click: what is waiting for this person, the agency's numbers, and the ways to start
-a record. A part with nothing in it takes no room.
+Home opens on the work, without a click: what is waiting for this person, and no more. **Permission says what a person
+may do; home shows what their job is.** The page of the morning (the heading above was "The page by what the person may
+do") showed a card for every queue a permission let the person read, and a role is given wide permissions for coverage:
+the standard Supervisor role holds `nibrs.report`, `name.merge`, `release.read` and `interface.review` so a night
+sergeant can cover the records desk, and a patrol supervisor's page filled with the records unit's work. The owner asked
+the same day for pages that are not cluttered, give quick access, and are one place to check the common work of a job.
 
-**The order follows permissions, never a role's name** (`leadOf`, `workCards.ts`): agencies name and build their own
-roles, and a person may hold several. Somebody who holds any permission that makes other people's records their work
-(`incident.approve`, `arrest.approve`, `incident.reopen`, `fieldcontact.review`, `case.supervise`, `nibrs.report`,
-`name.merge`, `release.read`, `interface.review`) works from a desk: their notifications come first, then their
-queues, the numbers and Start. Anybody else writes their own reports: Start comes first, then their notifications,
-their own work and the numbers. Start is one
-row of small buttons for everybody ("New", then Incident report, Arrest, Citation, Field contact, then Search; two short
-rows on a phone): the owner asked on 27 December for no large boxes that take the room of the work. Document order is
-screen order at every width. There is no setting for it: the order is derived, so a new role gets a sensible page with nothing to set up.
+**Kinds of work** (`layout.ts`). Each card of "Waiting for you" belongs to one:
 
-Directly under the page header is the place of the demo's guided tour panel (`features/tour`, a later PR).
+| Kind | Its cards | Whose job (the permission that acts) | Who may open it (offered at the foot) |
+| --- | --- | --- | --- |
+| Review | Arrest reports, reports and supplements, field contacts to review; requests to reopen; the calls that need a report and nobody has taken | `incident.approve`, `arrest.approve`, `fieldcontact.review` | those, and `incident.reopen` |
+| Case queues | Cases to screen, with no investigator, requests to approve; cases to watch | `case.supervise` | the same |
+| Records queues | Reports for Records to check, incoming data, NIBRS reports to fix, possible duplicate names, records requests, cases ready to file | `nibrs.submit`, `release.prepare`, `incident.records-check` | `nibrs.report`, `name.merge`, `release.read`, `interface.review`, `incident.records-check` |
+| The person's own | What was returned to them, their drafts and supplements to finish, their calls, their cases and tasks | always shown | |
+
+**Five settings** say what a page shows, each for the agency, a role or a person (`SettingsCatalog`, area Display, layers
+Agency, Role and User; the ordinary layer rules of roadmap 3.11 resolve them: the person's own, then the highest-ranked
+role's stored value, the agency's, the default):
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `HomeReviewWork`, `HomeCaseQueues`, `HomeRecordsWork` | Automatic, Shown, Not shown (`Hidden`) | Automatic |
+| `HomeNewButtons` | Automatic, First on the page, Under what is waiting (`Lower`), Not shown | Automatic |
+| `HomeNumbers` | Automatic, In full, Three counts (`Brief`), Not shown | Automatic |
+
+The server only stores them. The web app reads the person's values with `GET /me/settings` and arranges the page; the
+page waits for that read before it shows anything a setting decides, so no queue is read and then taken away, and where
+the read fails the page of the person's roles shows. An agency sets them on Agency settings and on Settings by role (a
+small agency whose sergeant does the records work sets "Home page: records queues" to Shown on its Supervisor role
+once); a person sets their own in "Home page" on My settings (`mySettings/HomeSection.tsx`), which offers a choice only
+for work they may open, buttons they may use and numbers they may run, and says what their roles and agency give them.
+
+**Automatic** goes by the roles the person holds. A standard role has the page the product ships for that job
+(`standardRoles`):
+
+| Role | Kinds of work | New buttons | Numbers |
+| --- | --- | --- | --- |
+| Officer | own | first | none |
+| Supervisor | review | under what is waiting | three counts |
+| Investigator | own (their cases) | none | none |
+| Investigations supervisor | case queues | none | three counts |
+| Records, Records supervisor | records queues | none | none |
+| Command, Analyst | none | none | in full |
+| Admin, Dispatcher, Evidence technician, Custodian of records, Auditor, Internal affairs, Super | none | none | none |
+
+- **A role the agency made** (and somebody with no role) gets the kinds of work where it may act, not only read (the
+  third column of the first table); the buttons first for somebody who only writes, under the queues for a reviewer;
+  three counts for a reviewer or case supervisor, the numbers in full for somebody who writes nothing and works no queue
+  (`byWhatTheyMayDo`).
+- **Several roles add together**: every kind of work of each, the more prominent place for the buttons (never first
+  once the page has other people's work) and the fuller numbers. This is only for Automatic: a value stored for a role
+  follows the layer rules, where the highest-ranked role speaks.
+- **Permission is still the floor.** A setting shows a kind of work and never a record: every card is read with its own
+  request and permission (`WorkWaiting.tsx` asks each only where the permission admits it and the page shows its kind
+  of work), so "Shown" for somebody who may open none of it shows nothing.
+- **Never hidden:** the person's notifications and their own work, with what was returned to them.
+- **A queue the page leaves out is not read**, so it writes nothing to the audit log. The kinds of work the person may
+  open and their page leaves out are one line at the foot ("You can also work the records queues. Your home page leaves
+  them out.") with "Show them", which reads them and shows them under "Waiting for you" until the person leaves the page.
+
+**The order is fixed**, and document order is screen order at every width: the demo's tour panel, the New buttons when
+first, Notifications, Waiting for you (a small heading over each kind of work when the page has more than one), the
+person's own work, the lists a card opened, the New buttons when lower, pinned records, recently opened, my recent work,
+my open locks, the agency's numbers, the line of other work.
 
 ### Notifications (`Notifications.tsx`, roadmap 4.4)
 
@@ -80,44 +135,59 @@ is [4.4](4.4-notifications.md).
 
 ### Waiting for you (`WorkWaiting.tsx`, `workCards.ts`, `workQueries.ts`)
 
-A card for each queue that holds something: its count, its name as a link to the queue's own screen, and the one to
-take first. A queue is read only by somebody its route admits, so nobody is sent a refusal. With no card,
-the section says "Nothing is waiting for you.", but only when every read answered: with one that failed it says so.
+A card for each queue that holds something: its count, its name, and the one to take first. A queue with a screen of its
+own is a link to it. A queue is read only by somebody its route admits and whose page shows its kind of work, so nobody
+is sent a refusal. With no card, the section says "Nothing is waiting for you.", but only when every read answered: with
+one that failed it says so.
 
-| Card | For | Read | The one named |
-| --- | --- | --- | --- |
-| Reports to review, Supplements to review, Arrest reports to review, Requests to reopen a report | as the review tables further down, whose reads these are | the same queries, fetched once | the oldest |
-| Field contacts to review | `fieldcontact.review` | `GET /field-contacts/review-queue`, one row | the oldest |
-| Incoming from other systems | `interface.review` | `GET /suggestions/counts` (the menu's own count) | none; how many are overdue |
-| NIBRS reports to resubmit or delete, NIBRS reports the state rejected, NIBRS reports rejected after acceptance | `nibrs.report` with a record read | `GET /nibrs/queue`, `GET /nibrs/queue/submitted` with `Kind=Rejected` and with `Kind=RejectedAfterAcceptance`, one row each | the latest change; the latest rejected |
-| Possible duplicate names | `name.merge` | `GET /names/duplicates?Status=Open`, one row | the strongest match, by the two record numbers and the reason, never by a person's name |
-| Records requests open | `release.read` | `GET /release-requests`, one row | the next due, with its date and business days left; "Overdue" or "Due soon" in words. One with no date left to meet (its response is recorded) is named with its status |
-| Reports returned to you, Arrest reports returned to you, Supplements to finish | as the review tables | the same queries | the first of its list, with what to fix |
-| Sent back by Records | as its table further down | the same query | the first of its list, with what to correct |
-| Reports for Records to check | `incident.records-check` with `incident.read`, only while the agency has the check on | `GET /incidents/records-check`, one row | the oldest approval |
-| Drafts to finish | a reader of incidents, arrests or citations | `GET /me/recent-work` (the block's own read): its `toFinishCount`, which leaves out a report returned to the person (it has its own card) and one a reviewer has | the one last worked on |
-| Your calls that need a report | `call.read` with `incident.write` | `POST /calls/search` (mine, report needed, none written), one row | the longest waiting |
-| Calls that need a report | the same, **only when the person has none of their own** | the same search without "mine" | the longest waiting |
-| Your cases, Your open tasks, Your requests returned; Cases waiting | `case.read` with `incident.read`; the last for `case.supervise` | `GET /cases/counts` | none |
+| Card | Kind | For | Read | The one named |
+| --- | --- | --- | --- | --- |
+| Arrest reports to review | review | `arrest.approve` | `GET /arrests/reviews/awaiting` | the oldest; first of its kind, since a clock runs on somebody in custody |
+| Reports and supplements to review (Reports to review or Supplements to review when only one holds something) | review | `incident.approve` with `incident.read` | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/supplements/awaiting` | whichever has waited longer |
+| Field contacts to review | review | `fieldcontact.review` | `GET /field-contacts/review-queue`, one row | the oldest |
+| Requests to reopen a report | review | `incident.reopen` with `incident.read` | `GET /incidents/reopen-requests/awaiting` | the oldest |
+| Calls that need a report | review, or the person's own | `call.read` with `incident.write`, **only when the person has none of their own and their page has the New buttons** | `POST /calls/search` (report needed, none written), one row | the longest waiting |
+| Cases to screen, Cases with no investigator, Case requests to approve | case queues | `case.supervise` with `case.read` and `incident.read` | `GET /cases/counts` | none; each a link to its tab of the Cases screen |
+| Cases to watch | case queues | the same | the same | one wide card: overdue, no recent activity, to file, a count and a link each, a zero left out, and how many to file in custody are past the deadline |
+| Reports for Records to check | records | `incident.records-check` with `incident.read`, only while the agency has the check on | `GET /incidents/records-check`, one row | the oldest approval |
+| Incoming from other systems | records | `interface.review` | `GET /suggestions/counts` (the menu's own count) | none; how many are overdue |
+| NIBRS reports to fix | records | `nibrs.report` with a record read | `GET /nibrs/queue`, `GET /nibrs/queue/submitted` with `Kind=Rejected` and with `Kind=RejectedAfterAcceptance`, one row each | one card when more than one of the three holds a report, with how many of each; one alone keeps its own name and names its latest |
+| Possible duplicate names | records | `name.merge` | `GET /names/duplicates?Status=Open`, one row | the strongest match, by the two record numbers and the reason, never by a person's name |
+| Records requests open | records | `release.read` | `GET /release-requests`, one row | the next due, with its date and business days left; "Overdue" or "Due soon" in words. One with no date left to meet (its response is recorded) is named with its status |
+| Cases ready to file | records | `case.read` with `incident.read` | `GET /cases/counts` | none. The only case card the records unit sees |
+| Returned to you (Reports returned to you, Arrest reports returned to you or Sent back by Records when only one holds something) | own | `incident.write` with `incident.read`; `arrest.write`; the last only while the agency has Records check reports | `GET /incidents/reviews/returned`, `GET /arrests/reviews/returned`, `GET /incidents/records-check/sent-back` | the latest, with what to fix |
+| Drafts and supplements to finish (Drafts to finish, Supplements to finish) | own | a reader of incidents, arrests or citations; `records.write` with `incident.read` | `GET /me/recent-work` (its `toFinishCount`, which leaves out a report returned to the person and one a reviewer has), `GET /incidents/reviews/supplements/to-finish` | the oldest supplement owed, else the draft last worked on |
+| Your calls that need a report | own | `call.read` with `incident.write` | `POST /calls/search` (mine, report needed, none written), one row | the longest waiting |
+| Your cases (with their open tasks and how many are overdue), Your open tasks, Your requests returned | own | `case.read` with `incident.read` | `GET /cases/counts` | none |
 
-- **Somebody new owns nothing**, so their own cards are empty. The calls card then shows what the agency owes: the calls
-  dispatch marked as needing a report that nobody has written.
-- **The audit trail.** Each list is read at page size one and the card shows that row, so the list row the audit log
-  writes names exactly the record the page showed. Nothing is read to be counted and thrown away. The evidence the
-  person holds is left off for that reason: `GET /evidence/mine` returns the whole list.
+- **Whose page is their own work** (no other kind shows) has their own work as cards. **Somebody with other people's
+  work** has it first, and their own as one line under the cards ("Your own work": "2 returned to you", "1 draft to
+  finish"), each a link to its screen or record, or the press that opens its list.
+- **The review tables are off the page.** The queues that have no screen of their own (reports, supplements, arrest
+  reports and requests to reopen awaiting the person; what was returned or sent back to them; the supplements they owe)
+  open under the cards from the card's "Show all N" (`OpenedLists`, `HomeScreen.tsx`): ten rows each with the total,
+  each row a link to its record, as the tables under "Reports needing you" were. A card with one record has no "Show
+  all": it names the record. Opening a list reads nothing: it shows the card's own answer.
+- **Somebody new owns nothing**, so their own cards are empty. An officer's page then shows what the agency owes: the
+  calls dispatch marked as needing a report that nobody has written. A reviewer has that card with the shift's reports.
+  It is not asked for on a page without the New buttons: a records clerk or a detective may write a report, and the
+  patrol shift's calls are still not theirs.
+- **The audit trail.** Each list is read at page size one, or is the list the card opens, and the card shows that row,
+  so the list row the audit log writes names exactly the records the page could show. Nothing is read to be counted and
+  thrown away. The evidence the person holds is left off for that reason: `GET /evidence/mine` returns the whole list.
 - **What the reader may see** is the server's business: every read is the queue's own request, with its own
   permission, agency scope, sealing and protected names. The card adds no filtering and shows no field the queue's own
   screen does not.
-- The case queues of a supervisor are one card across the grid, a count and a link per queue. A case can wait in two
-  of them, so the card has no single figure.
 - The queues' one-row reads are made again whenever home is shown, and not on window focus (each is audited), but the
-  two rejected ones are kept five minutes: to answer the first, the server builds each rejected report again. The reads shared with
-  the sections further down, and the counts of cases and incoming items, keep the app's usual rules (read again on focus
-  once older than their stale time).
+  two rejected ones are kept five minutes: to answer the first, the server builds each rejected report again. The
+  counts of cases and incoming items keep the app's usual rules (read again on focus once older than their stale time).
 
 ### The agency's numbers (`AgencyNumbers.tsx`, `numbers.ts`)
 
-For `reports.run`, as the Analytics page; the two charts also need `incident.read`, as the offenses report does.
+For `reports.run`, as the Analytics page; the two charts also need `incident.read`, as the offenses report does. They
+stand at the foot of the page, in the size the person's page has (`HomeNumbers`): **in full** (the counts, the trend and
+the mix, below), **three counts** on one row with no charts (violent offenses, property offenses, and arrests, or open
+cases on a page with the case queues; the twelve-month offenses report is not run then), or not at all.
 
 - **Counts.** Incidents entered, violent offenses, property offenses, arrests, citations issued and open cases, from
   `GET /analytics/summary?period=Last28Days`: 28 days, so every weekday counts four times. Each says how it stands
@@ -145,19 +215,24 @@ For `reports.run`, as the Analytics page; the two charts also need `incident.rea
 
 ### Start (`StartActions.tsx`)
 
-New incident report, New arrest, New citation and New field contact, each only for somebody who may read and write
-that record (a field contact also needs `location.read`, as its form does), and Search records. Not shown to somebody
-who may write none of them.
+One row of small buttons ("New", then Incident report, Arrest, Citation, Field contact, then Search; two short rows on a
+phone): the owner asked on 27 December for no large boxes that take the room of the work. Each button only for somebody
+who may read and write that record (a field contact also needs `location.read`, as its form does). Not shown to somebody
+who may write none of them. Where it stands is the page's (`HomeNewButtons`): first for somebody who writes their own
+reports in the field, under what is waiting for a reviewer who also writes, and not on a page whose job starts none (the
+menu and each list's "New" still start one).
 
-### What folds
+### What takes no room
 
-The four lower sections (pinned records, recently opened, my recent work, my open locks) keep their one line of help when empty, on
-one line each with the title beside it, in place of a heading block over an empty space.
+Pinned records, recently opened, my recent work and my open locks show nothing at all while they are empty (each was one
+line). Releasing the last lock removes "My open locks" with it.
 
 ### Not on the page
 
-Open arrests' legal clocks, warrants and hazard notes are not cards: none has a request that reads "mine" at one row
-today. Each would be a small server change of its own.
+Open arrests' legal clocks, warrants, hazard notes, the evidence a person holds and what a shift owes are not cards: none
+has a request that reads "mine" at one row today. Each would be a small server change of its own (step 2 of the design
+of 27 December). The evidence room's, command's and the administrator's own cards are step 3; until then those roles'
+pages have no queue, and the line at the foot opens the ones the role may work.
 
 ## My recent work (PR 3)
 
@@ -205,9 +280,9 @@ user, agency and jurisdiction come from the session.
   `WhereVisibleTo`, as on the lists. A deleted incident and a name merged into another are left out.
 - **Its audit.** At most ten rows a section, and the read is audited as a list naming exactly the rows it returns,
   which are the rows shown; the count of drafts names no record.
-- **A returned report shows twice** for an author who holds `incident.write`: under "Reports needing you", Returned to
-  me (with what to fix and who returned it), and under My drafts. The queue is where the comments are; My drafts is
-  the whole of what the user has unfinished.
+- **A returned report shows twice** for an author who holds `incident.write`: on the card "Reports returned to you" of
+  "Waiting for you" (with what to fix; its list has who returned it), and under My drafts. The card is where the
+  comments are; My drafts is the whole of what the user has unfinished.
 - Read again whenever home is shown, as the review queues are.
 
 ## Progress
@@ -219,5 +294,6 @@ user, agency and jurisdiction come from the session.
   changes (Brief Z of the demo preparation, 30 November 2026).
 - [x] Pinned records (roadmap 5.5): `GET /api/v1/me/pins` and the "Pinned records" block beside "My recent work", for `records.read`; each row links to the record's React page (a vehicle, which has none yet, is named, not linked). The block says only "Nothing pinned" when the list is empty, never why a pin is missing.
 - [x] The page by what the person may do (27 December 2026): "Waiting for you", the agency's numbers, Start, the order by permission, and the folded empty sections. No new server request and no migration. The demo's records clerks start on Home (the dispatchers have Search in their place).
+- [x] The page by the person's job, step 1 (27 December 2026): the kinds of work, the five settings (agency, role, person), the standard roles' pages, merged cards, the review tables opened from their cards, the numbers at the foot in three sizes, empty sections gone, "Home page" on My settings. No migration and no new request. Steps 2 (small "mine" reads) and 3 (evidence room, command and administrator cards) are not built.
 - [x] Notifications (roadmap 4.4): `GET /api/v1/me/notices`, for `records.read` ([4.4](4.4-notifications.md)). A to-do list stood beside them for a day and was taken out.
 - [x] Recently opened (roadmap 5.1): the latest five records the user opened, after the pinned records, for `records.read`: `GET /api/v1/me/recent?take=5` ([5.1](5.1-recent-records.md)).

@@ -64,25 +64,39 @@ test('a supplement written on a closed report from the incident waits on the hom
   const review = supplement.getByRole('region', { name: /Supplement review/ });
   await expect(review).toContainText('Not submitted');
 
-  // Home lists it among the supplements its writer still owes, and opens the report from there.
+  // Home has it in the visitor's own work, among the supplements its writer still owes, and opens the report from there.
+  // The visitor account may be shared past the demo's hourly cap of new accounts: one owed alone is a link to its report,
+  // more open their list under the cards, where this test's own row is found by its title.
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await nav.getByRole('link', { name: 'Home' }).click();
-  const owed = page.getByRole('grid', { name: 'My supplements to finish' });
-  // The visitor account may be shared past the demo's hourly cap of new accounts: this test's own row, by its title.
-  const row = owed.getByRole('row').filter({ hasText: title });
-  await expect(row).toContainText('Not submitted');
-  await expect(row).toHaveAttribute('data-href', `/app/incidents/${id}`);
-  await row.click();
+  const own = page.getByRole('list', { name: 'Your own work' });
+  await expect(own.getByText(/supplements? to finish/)).toBeVisible();
+  const several = own.getByRole('button', { name: /supplements? to finish/ });
+  if ((await several.count()) > 0) {
+    await several.click();
+    const row = page.getByRole('grid', { name: 'My supplements to finish' }).getByRole('row').filter({ hasText: title });
+    await expect(row).toContainText('Not submitted');
+    await expect(row).toHaveAttribute('data-href', `/app/incidents/${id}`);
+    await row.click();
+  } else await own.getByRole('link', { name: /supplement to finish/ }).click();
   await expect(page).toHaveURL(new RegExp(`/app/incidents/${id}`));
 
   await review.getByRole('button', { name: 'Submit supplement for review' }).click();
   await expect(page.locator(':focus')).toContainText('Supplement submitted for review.');
 
-  // Submitted, it is no longer owed: it waits for a reviewer (under self-approval its writer may decide it too).
+  // Submitted, it is no longer owed: it waits for a reviewer (under self-approval its writer may decide it too), on the
+  // review card, whose list opens under the cards.
   await nav.getByRole('link', { name: 'Home' }).click();
-  await expect(
-    page.getByRole('grid', { name: 'Supplements awaiting my review' }).getByRole('row').filter({ hasText: title }),
-  ).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1);
+  const waiting = page.getByRole('region', { name: 'Waiting for you' });
+  const showAll = waiting.getByRole('button', { name: /^Show all \d+: .*[Ss]upplements/ });
+  await expect(waiting.getByRole('heading', { level: 3, name: /[Ss]upplements to review/ })).toBeVisible();
+  // The only one waiting is named on its card; with more, the card opens the list.
+  if ((await showAll.count()) > 0) {
+    await showAll.click();
+    await expect(
+      page.getByRole('grid', { name: 'Supplements awaiting my review' }).getByRole('row').filter({ hasText: title }),
+    ).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: title })).toHaveCount(1);
+  } else await expect(waiting.getByRole('link', { name: new RegExp(title) })).toBeVisible();
   noErrors();
 });

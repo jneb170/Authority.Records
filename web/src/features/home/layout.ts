@@ -172,9 +172,15 @@ export function homeLayout(roles: readonly string[], can: Can, mine: MySettings 
   };
 }
 
+/** Whether the person may open any queue of an area at all: a setting is offered only for work they could be shown. */
+export const mayOpen = (area: WorkArea, can: Can): boolean => opens[area].some(can);
+
+/** Whether the person may start a record of any kind, so the New buttons have something to hold. */
+export const mayWrite = (can: Can): boolean => writes.some(can);
+
 /** The areas the page leaves out that the person may still open: offered in one line at its foot, and read only when asked for. */
 export const otherAreas = (layout: HomeLayout, can: Can): WorkArea[] =>
-  workAreas.filter((area) => !layout.areas.includes(area) && opens[area].some(can));
+  workAreas.filter((area) => !layout.areas.includes(area) && mayOpen(area, can));
 
 /** An area in a sentence: "You can also work the records queues." */
 export const areaNames: Readonly<Record<WorkArea, string>> = {

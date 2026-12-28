@@ -342,6 +342,27 @@ describe('the cards', () => {
     });
     expect(agency?.next).toEqual({ lead: 'Oldest', text: 'N104402: THEFT, 2200 Harrow Ave', href: '/app/calls/c1' });
   });
+
+  it('puts the calls the agency owes with a reviewer’s queues, never under their own work', () => {
+    const owed: WorkAnswers = {
+      supervisor: false,
+      myCalls: page([]) as unknown as WorkAnswers['myCalls'],
+      agencyCalls: page([{ id: 'c1', callNumber: 'N104402' }], 5) as unknown as WorkAnswers['agencyCalls'],
+    };
+    const reviewer = homeWork(owed, ['review']);
+    expect(reviewer.groups.map((g) => [g.group, g.cards.map((c) => c.key)])).toEqual([
+      ['review', ['calls-needing-report']],
+    ]);
+    expect(reviewer.yours).toEqual([]);
+    // Somebody whose page is their own work has it among their cards.
+    expect(homeWork(owed, []).groups.map((g) => [g.group, g.cards.map((c) => c.key)])).toEqual([
+      ['yours', ['calls-needing-report']],
+    ]);
+    // The records unit's page has no place for the patrol shift's calls (they are not asked for there either).
+    const clerk = homeWork(owed, ['records']);
+    expect(clerk.groups).toEqual([]);
+    expect(clerk.yours).toEqual([]);
+  });
 });
 
 describe('Records’ check of approved reports', () => {

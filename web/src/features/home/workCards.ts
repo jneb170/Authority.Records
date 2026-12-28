@@ -604,14 +604,18 @@ const cardsOf: Readonly<Record<WorkArea, (a: WorkAnswers) => WorkCard[]>> = {
  * role's name: a queue the page leaves out was not asked for, so it is undefined in `answers` and has no card either way.
  */
 export function homeWork(answers: WorkAnswers, areas: readonly WorkArea[]): HomeWork {
+  const own = yourCards(answers);
+  // What the agency owes and nobody has taken (the calls that need a report) is nobody's own work: a reviewer has it
+  // with the shift's reports, somebody whose page is their own work has it among theirs.
+  const owed = own.filter((card) => card.group === 'agency');
+  const yours = own.filter((card) => card.group !== 'agency');
   const others = (['review', 'cases', 'records'] as const)
     .filter((area) => areas.includes(area))
-    .map((area) => ({ group: area, cards: cardsOf[area](answers) }))
+    .map((area) => ({ group: area, cards: [...cardsOf[area](answers), ...(area === 'review' ? owed : [])] }))
     .filter((g) => g.cards.length > 0);
-  const yours = yourCards(answers);
   // Whoever works other people's records has their own as one line under them, also while those queues are empty: the
   // page keeps its shape from one day to the next.
   return areas.length > 0
     ? { groups: others, yours }
-    : { groups: yours.length > 0 ? [{ group: 'yours', cards: yours }] : [], yours: [] };
+    : { groups: own.length > 0 ? [{ group: 'yours', cards: own }] : [], yours: [] };
 }

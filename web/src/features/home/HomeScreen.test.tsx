@@ -1736,6 +1736,39 @@ describe('the home page', () => {
       expect(screen.queryByRole('region', { name: 'Other work you can do' })).toBeNull();
     });
 
+    it('shows the calls the agency owes a report on to a reviewer with the queues, and not to the records unit', async () => {
+      const call = { id: 'c1', callNumber: 'N104402', typeReceived: 'THEFT', address: '2200 Harrow Ave' };
+      roles = ['Supervisor'];
+      permissions = [...sergeant, 'call.read'];
+      mySettings = [];
+      work = { 'agency-calls': { items: [call], totalCount: 5 } };
+      const first = mount();
+      const block = await waiting();
+      expect(await within(block).findByRole('link', { name: 'Calls that need a report' })).toBeInTheDocument();
+      // The shift's, not the sergeant's own.
+      expect(within(block).queryByText('Your own work')).toBeNull();
+      expect(askedWork).toEqual(['my-calls', 'agency-calls']);
+      first.unmount();
+
+      // A clerk may write a report, and the patrol shift's calls are still not theirs: they are not read.
+      askedWork.length = 0;
+      roles = ['Records'];
+      permissions = ['records.read', 'incident.read', 'incident.write', 'call.read', 'name.read', 'name.merge'];
+      work = {
+        'agency-calls': { items: [call], totalCount: 5 },
+        duplicates: {
+          items: [{ first: { recordNumber: 1 }, second: { recordNumber: 2 }, evidence: [] }],
+          totalCount: 4,
+        },
+      };
+      mount();
+      expect(
+        await within(await waiting()).findByRole('link', { name: 'Possible duplicate names' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Calls that need a report' })).toBeNull();
+      expect([...askedWork].sort()).toEqual(['duplicates', 'my-calls']);
+    });
+
     it('gives an officer the New buttons first, their own work as cards, and no numbers', async () => {
       roles = ['Officer'];
       permissions = [...officer, 'reports.run'];

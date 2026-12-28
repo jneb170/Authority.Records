@@ -133,7 +133,15 @@ export function HomeScreen() {
           {chosen.newButtons === 'first' && start}
           {/* What happened to the user's work (roadmap 4.4). */}
           {can(Permissions.recordsRead) && <Notifications />}
-          <WorkWaiting can={can} areas={areas} opened={opened} onToggle={toggle} />
+          <WorkWaiting
+            can={can}
+            areas={areas}
+            // What the agency owes on its calls: for somebody whose page starts reports, shown with their own work, or
+            // with the reports they review. Not on a page that shows other work only (the records unit's, the case queues).
+            agencyCalls={chosen.newButtons !== 'none' && (areas.length === 0 || areas.includes('review'))}
+            opened={opened}
+            onToggle={toggle}
+          />
           {opened.size > 0 && (
             <OpenedLists
               user={user}

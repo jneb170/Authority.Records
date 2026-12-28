@@ -25,10 +25,11 @@ const mock = vi.hoisted(() => ({
   read: vi.fn<() => Promise<MySettings>>(),
   save: vi.fn<(changes: MySettingChange[]) => Promise<MySettings>>(),
   permissions: [] as string[],
+  roles: [] as string[],
 }));
 vi.mock('../../auth/session', async (original) => ({
   ...(await original<typeof import('../../auth/session')>()),
-  useCurrentUser: () => ({ userId: 'me', permissions: mock.permissions, roles: [] }) as unknown as CurrentUser,
+  useCurrentUser: () => ({ userId: 'me', permissions: mock.permissions, roles: mock.roles }) as unknown as CurrentUser,
 }));
 vi.mock('../../api/mySettings', async (original) => ({
   ...(await original<typeof import('../../api/mySettings')>()),
@@ -59,6 +60,7 @@ const press = (name: string | RegExp) => user.click(screen.getByRole('button', {
 
 beforeEach(() => {
   mock.permissions = ['records.read', 'name.read'];
+  mock.roles = [];
   mock.read.mockReset().mockResolvedValue(mySettingsOf());
   mock.save.mockReset().mockResolvedValue(mySettingsOf());
   act(() => {
@@ -391,6 +393,98 @@ describe('the starting screen', () => {
     await user.click(await screen.findByRole('option', { name: 'Search' }));
     expect(await screen.findByText(/Could not save your starting screen/)).toBeInTheDocument();
     expect(await start()).toHaveTextContent('What my agency gives me: Home');
+  });
+});
+
+describe('the home page', () => {
+  const choice = (label: string | RegExp) => screen.findByRole('button', { name: label });
+  const optionsOf = async (label: string | RegExp) => {
+    await user.click(await choice(label));
+    return (await screen.findAllByRole('option')).map((o) => o.textContent);
+  };
+
+  it('offers a choice for each kind of work the user may open, and says what their roles give them', async () => {
+    mock.roles = ['Supervisor'];
+    mock.permissions = ['records.read', 'incident.write', 'incident.approve', 'nibrs.report', 'reports.run'];
+    const { container } = show();
+
+    expect(await optionsOf(/Reports and arrests to review/)).toEqual([
+      'What my agency gives me: Shown',
+      'Shown',
+      'Not shown',
+    ]);
+    await user.keyboard('{Escape}');
+    // The records queues are not a patrol supervisor's job, though the role may open them.
+    expect(await choice(/Records queues/)).toHaveTextContent('What my agency gives me: Not shown');
+    expect(await choice(/New buttons/)).toHaveTextContent('What my agency gives me: Under what is waiting');
+    expect(await choice(/The agency’s numbers/)).toHaveTextContent('What my agency gives me: Three counts');
+    // No case queue opens for them, so there is nothing to choose about it.
+    expect(screen.queryByRole('button', { name: /Case queues/ })).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('saves the one chosen alone, and goes back to what the agency gives by taking it away', async () => {
+    mock.roles = ['Supervisor'];
+    mock.permissions = ['records.read', 'incident.approve', 'nibrs.report'];
+    mock.save.mockResolvedValue(mySettingsOf({ HomeRecordsWork: 'Shown' }));
+    show();
+
+    await user.click(await choice(/Records queues/));
+    await user.click(await screen.findByRole('option', { name: 'Shown' }));
+    expect(mock.save.mock.calls).toEqual([[[{ key: 'HomeRecordsWork', value: 'Shown' }]]]);
+    expect(await screen.findByText('Your home page is saved.')).toBeInTheDocument();
+    expect(await choice(/Records queues/)).toHaveTextContent('Shown');
+
+    await user.click(await choice(/Records queues/));
+    await user.click(await screen.findByRole('option', { name: 'What my agency gives me: Not shown' }));
+    expect(mock.save.mock.calls[1]).toEqual([[{ key: 'HomeRecordsWork', value: null }]]);
+  });
+
+  it('says what a role’s or the agency’s value gives, and keeps the user’s own “by my roles” over it', async () => {
+    mock.roles = ['Supervisor'];
+    mock.permissions = ['records.read', 'incident.approve', 'nibrs.report'];
+    mock.read.mockResolvedValue(
+      mySettingsOf({
+        HomeRecordsWork: { value: 'Automatic', source: 'User', ownValue: 'Automatic', inheritedValue: 'Shown' },
+      }),
+    );
+    show();
+    expect(await optionsOf(/Records queues/)).toEqual([
+      'What my agency gives me: Shown',
+      'By my roles',
+      'Shown',
+      'Not shown',
+    ]);
+  });
+
+  it('shows a locked choice as it is, with nothing to change', async () => {
+    mock.roles = ['Officer'];
+    mock.permissions = ['records.read', 'incident.write'];
+    mock.read.mockResolvedValue(
+      mySettingsOf({ HomeNewButtons: { value: 'Hidden', inheritedValue: 'Hidden', lockedBy: 'Agency' } }),
+    );
+    const { container } = show();
+    expect(await screen.findByText('New buttons: Not shown.')).toBeInTheDocument();
+    expect(screen.getByText('Locked by your agency')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /New buttons/ })).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('is not shown to somebody with no work, buttons or numbers to arrange', async () => {
+    show();
+    expect(await screen.findByRole('group', { name: 'Theme' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Home page' })).toBeNull();
+  });
+
+  it('says so when it is not saved, and shows the one that stands', async () => {
+    mock.roles = ['Officer'];
+    mock.permissions = ['records.read', 'incident.write'];
+    mock.save.mockRejectedValue(new ApiProblem(503, { status: 503, title: 'Unavailable' }));
+    show();
+    await user.click(await choice(/New buttons/));
+    await user.click(await screen.findByRole('option', { name: 'Not shown' }));
+    expect(await screen.findByText(/Could not save your home page/)).toBeInTheDocument();
+    expect(await choice(/New buttons/)).toHaveTextContent('What my agency gives me: First on the page');
   });
 });
 
