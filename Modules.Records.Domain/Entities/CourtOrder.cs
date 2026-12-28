@@ -353,6 +353,13 @@ public sealed class CourtOrderScopeLine
         KeepAgain(line.Marked.Cleared ?? []);
     }
 
+    /// <summary>As the carried-out journal has it (<see cref="CourtOrder.NoteRetainedLineSealedAgain"/>): the line keeps its record closed, and what the check emptied of a name again.</summary>
+    internal void KeptClosedAgain(CourtOrderLineRemoval said)
+    {
+        (JournalEntryId, WasRestricted, WasSealed) = (said.JournalEntryId, WasRestricted || said.WasRestricted, true);
+        KeepAgain(said.Cleared ?? []);
+    }
+
     /// <summary>A line that exempts its record, of an order that the check carried out again: the journal has no entry of it, and it is left as the backup has it.</summary>
     internal void LeftAgain(DateTime carriedOutAtUtc) => DoneAtUtc = carriedOutAtUtc;
 

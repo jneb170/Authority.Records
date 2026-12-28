@@ -164,18 +164,6 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         Assert.Equal(Sealed, await MarksOfAsync(order.Kept.ArrestId));
     }
 
-    private Task AskEndAsync(Retaining order, string endAs = CourtOrders.EndedAsLifted) =>
-        Send(new EndCourtOrderRetainedLineCommand(order.OrderId, null, order.LineId, endAs, NewCharge));
-
-    /// <summary>A second custodian of records confirms the end that waits.</summary>
-    private async Task ConfirmEndAsync(Retaining order)
-    {
-        var asker = Acting;
-        ActAs(Supervisor, AgencyA);
-        await Send(new ConfirmCourtOrderRetainedLineEndCommand(order.OrderId, Guid.Parse((await GetAsync(order.OrderId)).Version), order.LineId));
-        ActAs(asker.UserId, asker.AgencyId);
-    }
-
     private async Task<CourtOrderRetainedDto> RetainedOfAsync(Retaining order) =>
         (await GetAsync(order.OrderId)).ScopeLines.Single(l => l.Id == order.LineId).Retained!;
 

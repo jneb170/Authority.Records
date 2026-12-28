@@ -73,4 +73,16 @@ public abstract class CourtOrderRetainedLineHarness : CourtOrderSealHarness
         await CarryOutAsync(order.OrderId);
         return order;
     }
+
+    protected Task AskEndAsync(Retaining order, string endAs = CourtOrders.EndedAsLifted) =>
+        Send(new EndCourtOrderRetainedLineCommand(order.OrderId, null, order.LineId, endAs, NewCharge));
+
+    /// <summary>A second custodian of records confirms the end that waits.</summary>
+    protected async Task ConfirmEndAsync(Retaining order)
+    {
+        var asker = Acting;
+        ActAs(Supervisor, AgencyA);
+        await Send(new ConfirmCourtOrderRetainedLineEndCommand(order.OrderId, Guid.Parse((await GetAsync(order.OrderId)).Version), order.LineId));
+        ActAs(asker.UserId, asker.AgencyId);
+    }
 }

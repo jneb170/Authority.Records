@@ -189,8 +189,10 @@ public sealed partial class CourtOrderRestoreCheck(
         }
         // An entry of a seal took nothing either, and neither did the lift of an order that sealed: the seal is put on again by the one, and nothing is
         // lifted by the other (B6).
-        var seals = known.Where(e => CourtOrderJournalForm.IsOfSealingOrder(e.Content!)).ToList();
-        known.RemoveAll(e => CourtOrderJournalForm.IsOfSealingOrder(e.Content!));
+        // So is the entry of a record retained and closed inside an order to destroy, and the end of its line (PR 7b-3): held with the seals, apart
+        // from what the order removed.
+        var seals = known.Where(e => CourtOrderJournalForm.IsOfSealingOrder(e.Content!) || IsOfRetainedLine(e)).ToList();
+        known.RemoveAll(e => CourtOrderJournalForm.IsOfSealingOrder(e.Content!) || IsOfRetainedLine(e));
         // An entry of a mark took nothing, so nothing of it can come back, and its record is always there: it is asked about by itself.
         var marks = known.Where(e => e.IsOfMark).ToList();
         known.RemoveAll(e => e.IsOfMark);
@@ -241,7 +243,9 @@ public sealed partial class CourtOrderRestoreCheck(
         // An entry nobody can read may be a line of any of these orders, or its lift: none is written, or lifted, as if the rest were all of it.
         var isAllRead = !journal.Any(e => e.Copies.Count == 0);
         // The orders that seal, by anything the journal says of them: the part about orders of nondisclosure leaves them alone.
-        var sealing = seals.Select(e => e.Entry!.OrderId).Concat(journal.Where(e => e.IsOfSeal).SelectMany(e => e.Copies).Select(c => c.OrderId)).ToHashSet();
+        // An order to destroy that keeps a record closed is not one of them: its entries in the seal's form are held by themselves.
+        var sealing = seals.Where(e => !IsOfRetainedLine(e)).Select(e => e.Entry!.OrderId)
+            .Concat(journal.Where(e => e.IsOfSeal && !IsOfRetainedLine(e)).SelectMany(e => e.Copies).Select(c => c.OrderId)).ToHashSet();
         var (set, notSet, failed) = await SetMarksAsync(marks, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
         unresolved += notSet;
         var (setSeals, notSealed, failedSeals) = await SetSealsAsync(seals, toHide, sealing, order => isAllRead && CanRepeat(order), apply, cancellationToken);
@@ -283,6 +287,12 @@ public sealed partial class CourtOrderRestoreCheck(
         if (unproven.Count > 0)
             named.UnionWith(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
                 .Where(o => o.Lift!.JournalEntryId != null && unproven.Contains(o.Lift.JournalEntryId.Value)).Select(o => o.Lift!.JournalEntryId!.Value).ToListAsync(cancellationToken));
+        // The end of a retained line is named by the line that ended (PR 7b-3).
+        if (unproven.Count > 0)
+            named.UnionWith(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
+                .SelectMany(o => o.ScopeLines.Where(l => l.EndedAtUtc != null && l.EndJournalEntryId != null && unproven.Contains(l.EndJournalEntryId.Value)),
+                    (_, l) => l.EndJournalEntryId!.Value)
+                .ToListAsync(cancellationToken));
         named.UnionWith(CommittedWithOthers(journal, named));
         var carriedOut = journal.Where(e => e.CompletedAtUtc is not null || named.Contains(e.Id)).ToList();
         var doubted = await DoubtedAsync(db, carriedOut, cancellationToken);
@@ -316,19 +326,32 @@ public sealed partial class CourtOrderRestoreCheck(
                 .Select(o => new
                 {
                     o.Id, o.JurisdictionId, o.AgencyId, o.Status, o.Effect, IsCarriedOut = o.CarriedOutAtUtc != null,
-                    Lines = o.ScopeLines.Select(l => new { l.Id, l.RecordType, l.RecordId, l.Disposition, l.IdentityBasis, l.SubstituteNameId }).ToList(),
+                    Lines = o.ScopeLines.Select(l => new { l.Id, l.RecordType, l.RecordId, l.Disposition, l.RetainClosed, l.IdentityBasis, l.SubstituteNameId }).ToList(),
                 }).ToListAsync(cancellationToken))
             .ToDictionary(o => o.Id);
+        // The end of a retained line is an entry of that line, after the one that sealed its record: the two say what happened, one after the other.
         var doubted = carriedOut.Where(e => e.Entry is not null).GroupBy(e => e.Entry!.LineId)
-            .Where(line => line.Select(e => e.Entry!.Disposition).Distinct().Count() > 1).SelectMany(line => line.Select(e => e.Id)).ToHashSet();
+            .Where(line => line.Select(e => e.Entry!.Disposition).Where(d => d != CourtOrderJournalEntry.Lifted).Distinct().Count() > 1)
+            .SelectMany(line => line.Select(e => e.Id)).ToHashSet();
         doubted.UnionWith(carriedOut.Where(e => e.Entry is { } entry && orders.TryGetValue(entry.OrderId, out var order)
                                      && (order.JurisdictionId != entry.JurisdictionId || order.AgencyId != entry.AgencyId
                                          || CourtOrders.FinalOutcomes.Contains(order.Status)
-                                         // A lift is of an order of nondisclosure, or of one that sealed: by the kind it names.
-                                         || (e.IsOfMark && order.Effect != (e.Content is { } of && CourtOrderJournalForm.IsOfSealingOrder(of) ? CourtOrders.Seal : CourtOrders.Restrict))
-                                         || (e.IsOfSeal && order.Effect != CourtOrders.Seal)
+                                         // A lift is of an order of nondisclosure, or of one that sealed, or the end of a line that an order to destroy
+                                         // kept closed: by the kind it names.
+                                         || (e.IsOfMark && order.Effect != (e.Content is not { } of ? CourtOrders.Restrict
+                                             : CourtOrderJournalForm.IsOfSealingOrder(of) ? CourtOrders.Seal
+                                             : IsOfRetainedLine(e) ? CourtOrders.Remove : CourtOrders.Restrict))
+                                         || (e.IsOfSeal && order.Effect != (IsOfRetainedLine(e) ? CourtOrders.Remove : CourtOrders.Seal))
+                                         // The end of a retained line is of a line the order has, and one that it keeps closed.
+                                         || (order.IsCarriedOut && entry.Disposition == CourtOrderJournalEntry.Lifted && entry.LineId != entry.OrderId
+                                             && !order.Lines.Any(l => l.Id == entry.LineId && l.Disposition == CourtOrders.Retain && l.RetainClosed == true))
                                          || (order.IsCarriedOut && entry.Disposition != CourtOrderJournalEntry.Lifted && !order.Lines.Any(l =>
-                                             l.Id == entry.LineId && l.Disposition == entry.Disposition && (e.Content is not { } content || (l.RecordType == content.RecordType && l.RecordId == content.RecordId
+                                             l.Id == entry.LineId
+                                             && (l.Disposition == entry.Disposition
+                                                 // A record retained and closed has its entry in the seal's form (PR 7b-3).
+                                                 || (entry.Disposition == CourtOrders.Seal && order.Effect == CourtOrders.Remove
+                                                     && l.Disposition == CourtOrders.Retain && l.RetainClosed == true))
+                                             && (e.Content is not { } content || (l.RecordType == content.RecordType && l.RecordId == content.RecordId
                                                  && (l.IdentityBasis == null || content.Identity is not { } identity
                                                      || (identity.Basis == l.IdentityBasis && identity.SubstituteNameId == l.SubstituteNameId))))))))
             .Select(e => e.Id));
@@ -383,7 +406,16 @@ public sealed partial class CourtOrderRestoreCheck(
     /// </summary>
     private static bool IsUnderstood(CourtOrderJournaled entry, CourtOrderTables tables) =>
         entry is { Entry: { Disposition: { } disposition } of, Content: { } content } && CourtOrderJournalForm.IsKnown(disposition, content, tables)
-        && (disposition != CourtOrderJournalEntry.Lifted || (of.LineId == of.OrderId && content.RecordId == of.OrderId)); // a lift is of its own order
+        // A lift is of its own order; the end of a retained line names its order too, under the line's id (PR 7b-3).
+        && (disposition != CourtOrderJournalEntry.Lifted
+            || (content.RecordId == of.OrderId && (of.LineId == of.OrderId || CourtOrderJournalForm.IsOfRetainedLine(content))));
+
+    /// <summary>
+    /// The entry is of a record that an order to destroy lets the agency keep closed (D16, PR 7b-3): the line's own, in the seal's form, or the end of
+    /// that line. What the order removed has entries of its own.
+    /// </summary>
+    private static bool IsOfRetainedLine(CourtOrderJournaled entry) =>
+        entry is { Entry.Disposition: CourtOrders.Seal or CourtOrderJournalEntry.Lifted, Content: { } content } && CourtOrderJournalForm.IsOfRetainedLine(content);
 
     /// <summary>
     /// The entries of which a row or a file is there again, or whose arrest or citation names somebody else than the order left on it. A file that this records database says is still to be deleted was never

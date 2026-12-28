@@ -245,6 +245,10 @@ public sealed class CourtOrderAfterCommit(
                 .SelectMany(o => o.ScopeLines.Where(l => l.JournalEntryId != null), (_, l) => l.JournalEntryId!.Value).ToListAsync(cancellationToken))
             .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id) && o.Lift!.JournalEntryId != null)
                 .Select(o => o.Lift!.JournalEntryId!.Value).ToListAsync(cancellationToken))
+            // The end of a retained line is named by the line that ended (PR 7b-3).
+            .Concat(await db.CourtOrders.IgnoreQueryFilters().AsNoTracking().Where(o => orders.Contains(o.Id))
+                .SelectMany(o => o.ScopeLines.Where(l => l.EndedAtUtc != null && l.EndJournalEntryId != null), (_, l) => l.EndJournalEntryId!.Value)
+                .ToListAsync(cancellationToken))
             .ToHashSet();
         foreach (var entry in open.Where(e => carriedOut.Contains(e.Id)))
         {

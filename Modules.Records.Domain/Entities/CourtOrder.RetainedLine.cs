@@ -118,6 +118,25 @@ public sealed partial class CourtOrder
     }
 
     /// <summary>
+    /// A restored backup brought the order back as it stood before it was carried out, and the system carried it out again on the word of the carried-out
+    /// journal (<see cref="CarryOutAgain"/>), which leaves a retained line without an entry. The check sealed the record of this one again (B6): the
+    /// line says so as the journal has it, with what the check emptied of a name again.
+    /// </summary>
+    /// <returns>False when the line names that entry already.</returns>
+    public bool NoteRetainedLineSealedAgain(Guid lineId, CourtOrderLineRemoval said)
+    {
+        var line = _scopeLines.Find(l => l.Id == lineId);
+        if (line is not { KeepsClosed: true } || CarriedOutAtUtc is null || said.JournalEntryId == Guid.Empty)
+            throw new InvalidOperationException("Only a record retained and closed, whose line is in force, is sealed again.");
+        if (line.JournalEntryId == said.JournalEntryId)
+            return false;
+        line.KeptClosedAgain(said);
+        MarkContentChanged();
+        AddDomainEvent(Changed("a record retained and closed was sealed again after a restored backup"));
+        return true;
+    }
+
+    /// <summary>
     /// The carried-out journal says that this retained line ended as lifted, and a restored backup has it in force (B6). Nothing is lifted on the
     /// journal's word: the record is sealed, the line says that its end is to be done again, and a custodian of records does it by the paper (D16).
     /// </summary>
