@@ -61,6 +61,9 @@ test('a report started with its time, place and an offense lands in the editor, 
   // The hotkeys are the agency's: wait until they are known (the New button shows its key).
   await expect(page.getByRole('link', { name: /New incident/ }).locator('kbd')).toBeVisible();
   await page.keyboard.press('Alt+n');
+  // New opens "What happened?" (roadmap 4.13, E7); the blank report is one press below the list.
+  await expect(page.getByRole('heading', { level: 1, name: 'What happened?' })).toBeVisible();
+  await page.getByRole('link', { name: 'Start with a blank report' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
 
   const description = `Started in the new interface ${Date.now()}`;
