@@ -55621,6 +55621,343 @@
         ],
         "type": "object"
       },
+      "StartReportLinked": {
+        "properties": {
+          "detailsNotKept": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "nameRecordNumber",
+          "detailsNotKept"
+        ],
+        "type": "object"
+      },
+      "StartReportNarrativeRequest": {
+        "properties": {
+          "content": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kindId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "type": "object"
+      },
+      "StartReportPersonRequest": {
+        "properties": {
+          "differentFromRefs": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "new": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CreateNameRequest"
+              }
+            ]
+          },
+          "ref": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportRoleRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartReportPlaceRequest": {
+        "properties": {
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "new": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocationRequest"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartReportRequest": {
+        "properties": {
+          "cfsNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromCallId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "localNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "narrative": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StartReportNarrativeRequest"
+              }
+            ]
+          },
+          "notTheSameReportAs": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "occurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOnTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredTo": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/OfficerOfRecordRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportPersonRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "place": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StartReportPlaceRequest"
+              }
+            ]
+          },
+          "reportedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startKey": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "startKey"
+        ],
+        "type": "object"
+      },
+      "StartReportResponse": {
+        "properties": {
+          "alreadyStarted": {
+            "type": "boolean"
+          },
+          "incident": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentDto"
+              }
+            ]
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linked": {
+            "items": {
+              "$ref": "#/components/schemas/StartReportLinked"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "alreadyStarted",
+          "linked",
+          "incident"
+        ],
+        "type": "object"
+      },
+      "StartReportRoleRequest": {
+        "properties": {
+          "descriptionAtTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimatedAgeHigh": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "estimatedAgeLow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statementTaken": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "roleId"
+        ],
+        "type": "object"
+      },
       "StateReportCountsDto": {
         "properties": {
           "changed": {
@@ -78268,6 +78605,47 @@
           }
         },
         "summary": "The incident search, with the term in the body: what to send for anything a person typed",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/start": {
+      "post": {
+        "description": "Each part passes the permission, field rules and duplicate check of its own request, and a refusal names the part it came from (part: report, place, people[1], charges, narrative; a field as People[1].New.LastOrBusinessName) and saves nothing. Every duplicate question comes at once, as a 409 report.possible-duplicates; send the request again with the answers. The same request sent again (the same startKey) is a 200 with the saved report; sent again with something added it is a 409 report.already-started with incidentId and recordNumber. A demo account that has too few records left for the whole request is a 429 before anything is saved. At most 50 people and organizations, 50 charges and a body of 4 MB. Needs incident.write, and for each part what its own request needs.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartReportResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartReportResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Save a whole new draft report at once: the report, its place, people and organizations, charges and narrative, all or nothing",
         "tags": [
           "Incidents"
         ]

@@ -96,6 +96,22 @@ internal sealed class NameMatchFinder
     }
 
     /// <summary>
+    /// How entries that are not in the index yet score against each other, by the same matcher: the new people of one request that
+    /// saves a whole report (roadmap 4.13, entry by type, E21), which the index learns of only after the commit. Each pair once, by
+    /// position, the later entry as the probe; the nicknames are read once for all of them, as <see cref="ScorePairsAsync"/> does.
+    /// </summary>
+    public async Task<IReadOnlyList<(int First, int Later, NameMatchResult Result)>> CompareEntriesAsync(
+        Guid jurisdictionId, IReadOnlyList<NameMatchProfile> entries, CancellationToken cancellationToken)
+    {
+        var nicknames = await NicknamesForAllAsync(jurisdictionId, entries, cancellationToken);
+        var results = new List<(int, int, NameMatchResult)>();
+        for (var first = 0; first < entries.Count; first++)
+            for (var later = first + 1; later < entries.Count; later++)
+                results.Add((first, later, NameMatcher.Compare(entries[later], entries[first], UsesNicknames(entries[later]) ? nicknames : NicknameTable.Empty)));
+        return results;
+    }
+
+    /// <summary>
     /// How two names in the index score against each other, the way the duplicate scan scores
     /// them; null when either is no longer in the index.
     /// </summary>
@@ -150,18 +166,25 @@ internal sealed class NameMatchFinder
         var profiles = names.ToDictionary(n => n.Id, n => ProfileOf(n, detail[n.Id]));
         var probes = pairs.Select(p => p.ProbeId).Distinct().Where(profiles.ContainsKey).Select(id => (Id: id, Profile: profiles[id])).ToList();
 
-        // One table for every probe: it holds each pair touching a probe's first names or their roots, as each probe's own
-        // table would, so it answers each probe as its own does (NicknameTable.AreEquivalent asks only those roots).
-        var withNicknames = probes.Where(p => UsesNicknames(p.Profile)).ToList();
-        var nicknames = withNicknames.Count == 0
-            ? NicknameTable.Empty
-            : await NicknameLookup.LoadForAsync(_db, jurisdictionId,
-                withNicknames.SelectMany(p => p.Profile.Aliases.Select(a => a.FirstName).Prepend(p.Profile.FirstName)), cancellationToken);
+        var nicknames = await NicknamesForAllAsync(jurisdictionId, probes.ConvertAll(p => p.Profile), cancellationToken);
 
         foreach (var (probeId, otherId) in pairs)
             if (otherId != probeId && profiles.TryGetValue(probeId, out var probe) && profiles.TryGetValue(otherId, out var other))
                 results.Add((probeId, otherId, NameMatcher.Compare(probe, other, UsesNicknames(probe) ? nicknames : NicknameTable.Empty)));
         return results;
+    }
+
+    /// <summary>
+    /// One nickname table for every probe: it holds each pair touching a probe's first names or their roots, as each probe's own
+    /// table would, so it answers each probe as its own does (NicknameTable.AreEquivalent asks only those roots).
+    /// </summary>
+    private async Task<NicknameTable> NicknamesForAllAsync(Guid jurisdictionId, IReadOnlyList<NameMatchProfile> probes, CancellationToken cancellationToken)
+    {
+        var withNicknames = probes.Where(UsesNicknames).ToList();
+        return withNicknames.Count == 0
+            ? NicknameTable.Empty
+            : await NicknameLookup.LoadForAsync(_db, jurisdictionId,
+                withNicknames.SelectMany(p => p.Aliases.Select(a => a.FirstName).Prepend(p.FirstName)), cancellationToken);
     }
 
     /// <summary>

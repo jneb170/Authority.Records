@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Mvc;
+using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Incidents.Officers;
 using System.Security.Claims;
 using MediatR;
@@ -90,6 +92,16 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/", CreateAsync).Produces<IncidentDto>(StatusCodes.Status201Created)
             .WithSummary("Create a draft incident")
             .WithDescription("201 with the record; or with only { recordNumber } when your roles may create but not read it.");
+        incidents.MapPost("/start", StartAsync).Produces<StartReportResponse>(StatusCodes.Status201Created).Produces<StartReportResponse>()
+            .WithMetadata(new RequestSizeLimitAttribute(StartReportBodyBytes))
+            .WithSummary("Save a whole new draft report at once: the report, its place, people and organizations, charges and narrative, all or nothing")
+            .WithDescription("Each part passes the permission, field rules and duplicate check of its own request, and a refusal names the part "
+                + "it came from (part: report, place, people[1], charges, narrative; a field as People[1].New.LastOrBusinessName) and saves nothing. "
+                + "Every duplicate question comes at once, as a 409 report.possible-duplicates; send the request again with the answers. "
+                + "The same request sent again (the same startKey) is a 200 with the saved report; sent again with something added it is a 409 "
+                + "report.already-started with incidentId and recordNumber. A demo account that has too few records left for the whole "
+                + $"request is a 429 before anything is saved. At most {StartReportCommand.MaxPeople} people and organizations, "
+                + $"{StartReportCommand.MaxCharges} charges and a body of {StartReportBodyBytes / (1024 * 1024)} MB. Needs incident.write, and for each part what its own request needs.");
         incidents.MapPut("/{id:guid}", SaveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the incident's fields and charge links (requires the lock)")
             .WithDescription("incidentNum must be the number the incident has: a different one is refused (422 incident.number.read-only); POST /incidents/{id}/correct-number changes it.");
@@ -300,6 +312,24 @@ public static class IncidentApiEndpoints
         return incident is null
             ? TypedResults.Created((string?)null, new CreatedRecordResponse(recordNumber))
             : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = incident.Id }), incident);
+    }
+
+    /// <summary>
+    /// The largest body of <c>POST /incidents/start</c>: a narrative of its full length (a million characters, three bytes each at most in
+    /// UTF-8), and a megabyte for the rest of the page.
+    /// </summary>
+    internal const int StartReportBodyBytes = 4 * 1024 * 1024;
+
+    private static async Task<IResult> StartAsync(StartReportRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
+    {
+        var started = await sender.Send(request.ToCommand(), ct);
+
+        // The save has happened (or had, on a resend): whatever the read-back says, the answer names the report.
+        var incident = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetIncidentByRecordNumberQuery(started.RecordNumber), ct));
+        var body = new StartReportResponse(started.IncidentId, started.RecordNumber, started.AlreadyStarted, started.Linked, incident);
+        return started.AlreadyStarted
+            ? TypedResults.Ok(body)
+            : TypedResults.Created(incident is null ? null : links.GetPathByName(http, GetRouteName, new { id = incident.Id }), body);
     }
 
     private static Task<IResult> SaveAsync(Guid id, UpdateIncidentRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>

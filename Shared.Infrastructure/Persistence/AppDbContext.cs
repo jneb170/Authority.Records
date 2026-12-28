@@ -1023,6 +1023,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             ? await Database.BeginTransactionAsync(cancellationToken)
             : null;
         int result;
+        var saved = false;
         try
         {
             await ReportRowLock.HoldAsync(this, evidenceReports, cancellationToken);
@@ -1039,6 +1040,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 await ReportAreaStamping.ApplyAsync(this, reportsToStamp, WriteAsync, CancellationToken.None);
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
+            saved = true;
         }
         catch (DbUpdateException ex) when (RecordNumberList.RefusalOf(this, ex) is { } taken)
         {
@@ -1085,6 +1087,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         }
         finally
         {
+            if (!saved)
+                KeptDeliveries?.NoteFailedSave();
             if (ownTransaction is not null)
                 await ownTransaction.DisposeAsync();
         }
@@ -1097,6 +1101,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // the row of a request whose transaction was rolled back does not say that its change was saved.
         if (changeRowsAdded && Database.CurrentTransaction is null)
             AuditScope.Current?.MarkChangeRowsWritten();
+        else if (changeRowsAdded)
+            KeptDeliveries?.NoteChangeRows();
 
         // Clear events only after successful save
         foreach (var entity in domainEntities)
@@ -1117,7 +1123,14 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             // jurisdiction in its log line, not none.
             tenantId ??= contentChanges[0].JurisdictionId;
         }
-        if (domainEvents.Count > 0)
+        if (domainEvents.Count > 0 && KeptDeliveries is { } kept)
+        {
+            // A shared save (roadmap 4.13, E20 step 5): nothing is delivered before its commit. The outbox rows are
+            // written with the save; the events are kept and dispatched once, on an ordinary context, after it
+            // (DeliverKeptAsync), so no handler runs inside the open transaction or on this context.
+            kept.Keep(domainEvents, outboxMessages, tenantId);
+        }
+        else if (domainEvents.Count > 0)
         {
             // Inside InOneTransactionAsync nothing is committed yet: the handlers, each on a connection of its own, would
             // read the records as they were. Its events are dispatched once it has committed.
@@ -1133,7 +1146,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The saves made inside <see cref="InOneTransactionAsync{T}"/> while it runs: their events wait for its commit.</summary>
     private List<(List<IDomainEvent> Events, Guid? TenantId, List<OutboxMessage> Rows)>? _heldForCommit;
 
-    private async Task DispatchAndMarkAsync(List<IDomainEvent> domainEvents, Guid? tenantId, List<OutboxMessage> outboxMessages)
+    private async Task DispatchAndMarkAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId, IReadOnlyList<OutboxMessage> outboxMessages)
     {
         var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
         // Only an event delivered in the jurisdiction its outbox row names is marked. The handlers read through
@@ -1148,9 +1161,22 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     }
 
     /// <summary>
+    /// While this context is a shared save's (<see cref="SharedSaveScope"/>, roadmap 4.13, E20): where its saves keep
+    /// their events instead of dispatching them. Null on every other context.
+    /// </summary>
+    internal SharedSaveScope.KeptDeliveries? KeptDeliveries { get; set; }
+
+    /// <summary>
+    /// Delivers the events a shared save kept, after its commit, on this ordinary context: dispatched once and their
+    /// outbox rows marked, as a save does for its own. What cannot be delivered is the outbox processor's, as there.
+    /// </summary>
+    internal Task DeliverKeptAsync(IReadOnlyList<IDomainEvent> domainEvents, IReadOnlyList<OutboxMessage> outboxMessages, Guid? tenantId) =>
+        DispatchAndMarkAsync(domainEvents, tenantId, outboxMessages);
+
+    /// <summary>
     /// Moves the saving user's rows forward and prunes them (roadmap 2.2, <see cref="UserRecordChangeRecorder.CompleteAsync"/>)
     /// once the save has succeeded, so a save that failed changes none of them. The caller's token no longer stops it, as
-    /// for the dispatch below. Outside a transaction of the caller's (only carrying out a court order opens one), a failure
+    /// for the dispatch below. Outside a transaction of the caller's (carrying out a court order opens one, and so does a shared save), a failure
     /// is logged and the committed change still returns: the rows are a convenience, and the user's next change puts them
     /// right.
     /// </summary>

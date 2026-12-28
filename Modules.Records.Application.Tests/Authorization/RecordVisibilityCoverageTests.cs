@@ -420,6 +420,13 @@ public sealed class RecordVisibilityCoverageTests
         // or a name merged into it (roadmap 1.13, D2, D17); only ids are read, and the refusal names an incident only when
         // the caller may open it and see the person there.
         ["Incidents/Nibrs/NibrsNameLinkKinds.cs"] = 1,
+        // A request that starts a whole report and is sent again finds the report its key made, though the person who saved it can no longer
+        // open it, so nothing is saved twice (roadmap 4.13, entry by type, E22): its id and number alone are told, and to that person alone.
+        // And the report the request itself just made is found for the parts that follow it, whatever its date or its people made of it.
+        ["Incidents/Commands/StartReport/StartReportHandler.cs"] = 2,
+        // Whether another user already qualifies for the restrictions of a report they are to be the reporting officer of (post-MVP item 1, D21). The
+        // question is theirs, not the saving user's, and only its answer is used.
+        ["Officers/OfficersOfRecordWriter.cs"] = 1,
         // The names on a record an order seals, by every way the record names one, and the four fields of those names that a seal can clear
         // (roadmap 1.20 PR 7b-1b, B7): one answer for everybody, since it decides what the seal empties. Shown to the custodian of records
         // alone, under a line of the order that they can open; otherwise compared with what was decided, and cleared.
@@ -597,10 +604,11 @@ public sealed class RecordVisibilityCoverageTests
         // By the ids of the people on a report the order seals, never by typed text; a report with a victim whose name is kept from
         // the caller names nobody (CourtOrderInvolvements.WithheldAsync).
         ["CourtOrderRegister/CourtOrderClosesWith.cs"] = 1,
-        // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check) shows a protected victim
-        // as any other: leaving them out makes every officer who meets them enter a second record, which is not protected
+        // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check, which the save of a whole new
+        // report asks too) shows a protected victim as any other: leaving them out makes every officer who meets them enter a
+        // second record, which is not protected
         // (Documents/rulings/1.14.md, 15 December 2026; the 1.14 spec's Risks).
-        ["Names/Commands/CreateName/CreateNameHandler.cs"] = 1,
+        ["Names/Commands/CreateName/NameCreateGate.cs"] = 1,
         ["Names/Matching/NameMatchFinder.cs"] = 4,
         // The duplicate queue's pairs, by the names each pair holds, for the reviewer who merges them.
         ["Names/Duplicates/Queries/GetNameDuplicateCandidates/GetNameDuplicateCandidatesHandler.cs"] = 1,

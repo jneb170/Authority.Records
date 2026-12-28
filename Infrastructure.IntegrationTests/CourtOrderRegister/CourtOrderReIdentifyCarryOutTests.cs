@@ -529,6 +529,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
     {
         var r = await SharedReportAsync();
         var real = await CreateNameAsync("Larkwright", "Tobin", new DateTime(1988, 8, 8));
+        var startKey = await SavedByOneRequestAsync(r.IncidentId);
         var orderId = await MistakenAsync();
         await LineAsync(orderId, r.ArrestId, r.PersonId, real);
         var report = await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.IncidentRecord, r.IncidentId, CourtOrders.ReIdentify, r.PersonId,
@@ -539,6 +540,7 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         await CarryOutAsync(orderId);
 
         Assert.Empty(await PlacesOfPersonAsync(r));
+        Assert.Equal((startKey, null), await StartOfAsync(r.IncidentId)); // the request it was saved from named the wrong person
         await using var db = CreateDb();
         var entries = await db.NameInvolvements.AsNoTracking().Where(x => x.OwnerId == r.IncidentId).ToListAsync();
         var theirs = entries.Where(x => x.NameId == real).ToList();
