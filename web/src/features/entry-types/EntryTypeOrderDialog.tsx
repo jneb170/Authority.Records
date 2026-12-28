@@ -1,6 +1,6 @@
 // The order of an agency's "What happened?" list (roadmap 4.13, entry by type, E2). An officer sees the list in its two groups, so a
 // type moves among the types of its group; which group it is in is the type's own form's. Moved by buttons, which a keyboard reaches,
-// and saved once as a whole with the order the list had when the dialog opened (`orderEdition`): refused because the list changed
+// and saved once as a whole with the order the list had at the first move (`orderEdition`): refused because the list changed
 // meanwhile, the order made here stays, laid over the list as it is now, and can be saved again.
 import { useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
@@ -16,7 +16,7 @@ import styles from './entryTypes.module.css';
 
 export interface EntryTypeOrderDialogProps {
   types: EntryType[];
-  /** The order the list was read in, sent back with the new one. The one the dialog opened on counts, not a later read's. */
+  /** The order the list was read in, sent back with the new one. The one shown at the first move counts, not a later read's. */
   orderEdition: string;
   onCancel: () => void;
   /** Refused: a type was added or the order changed meanwhile, so the list is read again. Answers the order it has now. */
@@ -42,7 +42,7 @@ export function EntryTypeOrderDialog({
 }: EntryTypeOrderDialogProps) {
   // The list is read again by itself (a return to the window), and the dialog shows it. The edition stays the one the order was made
   // over until a refusal has said that the list changed: else the save would write over somebody's order unseen.
-  const [edition, setEdition] = useState(orderEdition);
+  const [edition, setEdition] = useState<string>();
   const [moved, setMoved] = useState<string[]>();
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState(false);
@@ -65,6 +65,7 @@ export function EntryTypeOrderDialog({
     // The whole list is the groups one after the other, so a step inside a group is a step in the whole list.
     const next = stepped(ids, id, by);
     const at = stepped(ofGroup, id, by).indexOf(id);
+    if (!moved) setEdition(orderEdition);
     setMoved(next);
     setSaid(`${type.name} is now ${at + 1} of ${ofGroup.length}.`);
     // At either end the button just pressed is turned off: the keyboard stays with the type, on its other button.
@@ -84,7 +85,7 @@ export function EntryTypeOrderDialog({
     setBusy(true);
     setProblem(undefined);
     try {
-      await setEntryTypeOrder(ids, edition);
+      await setEntryTypeOrder(ids, edition ?? orderEdition);
       await onSaved();
     } catch (err) {
       const now = await onChangedMeanwhile();

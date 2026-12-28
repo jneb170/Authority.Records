@@ -143,7 +143,7 @@ export const administratorGuide: Guide = {
         'Choose **Change the order** to move types up or down, and **Switch off** for one you do not use.',
       ],
       notes: [
-        'A type the product supplies names the usual charges for your state, and follows them when they change. Choose **Choose its own charges** to name others. It then stops following your state until you choose **Use the usual charges again**.',
+        'Where your state has usual charges for a type the product supplies, the type names them and follows them when they change. To name others, use **Choose its own charges**. The type then stops following your state until you use **Use the usual charges again**.',
         'A type adds no question of its own, and what it **Asks like** cannot be changed later.',
         'A type that fills in an offense is only for what that offense covers. Put a robbery or a sex offense on **Other information report**, or start from the blank report.',
         'A type is never deleted: switch it off. At most 40 can be on at once.',

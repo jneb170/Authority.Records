@@ -360,8 +360,10 @@ export function EntryTypeDialog({
             </p>
             {returning ? (
               <>
-                <p className={styles.fixed}>The usual charges for this state</p>
-                <p className={styles.note}>Once saved, this type names the usual charges for this state again.</p>
+                <p className={styles.note}>
+                  Once saved, the type’s own charges are taken off and it follows the usual charges for this state. If
+                  this state has none for it, it names no charge.
+                </p>
                 <div className={styles.actions}>
                   <Button
                     data-charges="own"
@@ -400,7 +402,9 @@ export function EntryTypeDialog({
                       setSaid(
                         ownCharges
                           ? 'The type has the charges you chose again.'
-                          : 'The type has its own charges now, starting from the usual ones offered today.',
+                          : startingCharges(type).length > 0
+                            ? 'The type has its own charges now, starting from the usual ones offered today.'
+                            : 'The type has its own charges now, and names none yet.',
                       );
                       focusPicker();
                     }}

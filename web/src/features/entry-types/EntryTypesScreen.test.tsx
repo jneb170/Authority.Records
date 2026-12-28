@@ -534,7 +534,9 @@ describe('changing a type', () => {
     show();
     await user.click(await screen.findByRole('button', { name: 'Change Burglary' }));
     await user.click(within(dialog()).getByRole('button', { name: 'Use the usual charges again' }));
-    expect(dialog()).toHaveTextContent('Once saved, this type names the usual charges for this state again.');
+    expect(dialog()).toHaveTextContent(
+      'Once saved, the type’s own charges are taken off and it follows the usual charges for this state. If this state has none for it, it names no charge.',
+    );
     // The button pressed is gone: the keyboard is on the one that undoes it.
     await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Keep its own charges' })).toHaveFocus());
     // Its own charges are not shown as the state's, and it can still keep them.
@@ -565,6 +567,20 @@ describe('changing a type', () => {
     expect(mock.update.mock.calls[0]?.[1]).toMatchObject({ chargeIds: ['c3', 'c4', 'c9'] });
   });
 
+  it('a default that follows its state keeps the charges chosen while the form goes back and forth', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole('button', { name: 'Change Theft' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Choose its own charges' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Take out THEFT CLASS C' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Add a charge' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Use the usual charges again' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Choose its own charges' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mock.update).toHaveBeenCalledTimes(1));
+    expect(mock.update.mock.calls[0]?.[1]).toMatchObject({ chargeIds: ['c2', 'c9'] });
+  });
+
   it('a default with no usual charge says so, and does not speak of the state’s', async () => {
     const user = userEvent.setup();
     show();
@@ -574,6 +590,10 @@ describe('changing a type', () => {
     const charges = within(dialog()).getByRole('group', { name: 'Charges' });
     expect(charges).toHaveTextContent('This type has no usual charge. It names none until you choose.');
     expect(charges).not.toHaveTextContent('The usual charges for this state');
+    await user.click(within(charges).getByRole('button', { name: 'Choose its own charges' }));
+    expect(within(dialog()).getByRole('status')).toHaveTextContent(
+      'The type has its own charges now, and names none yet.',
+    );
   });
 
   it('takes the keyboard to the charges when they alone are refused, and reads the refusal with them', async () => {
@@ -794,7 +814,7 @@ describe('the order', () => {
     expect(mock.order).not.toHaveBeenCalled();
   });
 
-  it('names the order it was opened on, also when the list was read again behind it', async () => {
+  it('names the order the list had at the first move, also when it was read again behind it', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const user = userEvent.setup();
     show(client);
@@ -810,6 +830,20 @@ describe('the order', () => {
     await within(dialog()).findByText('Not saved: somebody changed the list while you were ordering it');
     await user.click(within(dialog()).getByRole('button', { name: 'Save the order' }));
     await waitFor(() => expect(mock.order).toHaveBeenLastCalledWith(['t2', 't1', 't4', 't3'], 'order-2'));
+  });
+
+  it('takes the order read again before anything is moved, since the move is made over it', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    show(client);
+    await user.click(await screen.findByRole('button', { name: 'Change the order' }));
+    mock.list.mockResolvedValue({ ...listOf(shoplifting, type(), burglary, information), orderEdition: 'order-2' });
+    await client.refetchQueries({ queryKey: ['entry-types'] });
+    const crime = within(within(dialog()).getByRole('region', { name: 'What happened?' }));
+    await waitFor(() => expect(crime.getAllByRole('listitem')[0]).toHaveTextContent('Shoplifting'));
+    await user.click(within(dialog()).getByRole('button', { name: 'Move Burglary up' }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Save the order' }));
+    await waitFor(() => expect(mock.order).toHaveBeenCalledWith(['t4', 't2', 't1', 't3'], 'order-2'));
   });
 
   it('refused because the list changed: keeps the order made, over the list as it is now, and saves with the new edition', async () => {
