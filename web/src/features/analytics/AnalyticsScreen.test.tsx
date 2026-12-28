@@ -97,12 +97,14 @@ vi.mock('../geofile/api', async (original) => ({
     queryFn: () => Promise.resolve(areas),
   }),
 }));
+let runsHold = false;
 vi.mock('../reports/api', async (original) => ({
   ...(await original<typeof import('../reports/api')>()),
   reportRunQuery: (key: string, parameters: ReportParameters) => ({
     queryKey: ['reports', 'run', key, parameters],
     queryFn: () => {
       runs.push({ key, parameters });
+      if (runsHold) return new Promise<ReportResult>(() => {});
       const answer = answers[key];
       return answer ? Promise.resolve(answer) : Promise.reject(new Error(`no answer for ${key}`));
     },
@@ -114,6 +116,7 @@ vi.mock('../home/numbers', async (original) => ({
     queryKey: ['home', 'numbers', 'offenses', from, to],
     queryFn: () => {
       runs.push({ key: 'offenses of the year', parameters: { from, to } as ReportParameters });
+      if (runsHold) return new Promise<ReportResult>(() => {});
       const answer = answers['offenses of the year'];
       return answer ? Promise.resolve(answer) : Promise.reject(new Error('no answer for the offenses of the year'));
     },
@@ -303,6 +306,7 @@ beforeEach(() => {
   mapFails = false;
   hotHold = false;
   hotFails = false;
+  runsHold = false;
   navigate.mockClear();
 });
 
@@ -1061,4 +1065,30 @@ it('with a map key and no boundaries, opens the street map with no drawing to go
   mount();
   expect(await screen.findByRole('region', { name: 'Map of 3 records, last 7 days' })).toHaveTextContent('Hide map');
   expect(screen.queryByText(/listed without a map/)).toBeNull();
+});
+
+/** The titles of the charts holding a place: each is hidden from a screen reader, which hears "Counting…". */
+const heldCharts = (container: HTMLElement) =>
+  [...container.querySelectorAll('figure[aria-hidden="true"] figcaption > span:first-child')].map((t) => t.textContent);
+
+it('holds a place for each chart the role may read while it is read, and none for one it may not', async () => {
+  runsHold = true;
+  permissions = ['reports.run', 'incident.read', 'arrest.read'];
+  const { container } = mount();
+  await vi.waitFor(() =>
+    expect(heldCharts(container)).toEqual([
+      'Offenses by month',
+      'Most reported offenses',
+      'Arrests by month',
+      'What the arrests were for',
+    ]),
+  );
+});
+
+it('gives a chart’s place up when its run fails', async () => {
+  // No run has an answer, so each is refused.
+  permissions = ['reports.run', 'incident.read', 'arrest.read'];
+  const { container } = mount();
+  await screen.findByText(/Could not count the arrests/);
+  await vi.waitFor(() => expect(heldCharts(container)).toEqual([]));
 });

@@ -42,6 +42,7 @@ import {
   areaCountsOf,
   areaParameters,
   areaRowKey,
+  barsFor,
   arrestsParameters,
   caseAges,
   casesParameters,
@@ -105,7 +106,7 @@ export function AreaCountsChart({
   period: AnalyticsPeriod;
   can: Can;
   settings: AgencySettings | undefined;
-  /** The layer the user counts by, held by the page: this chart leaves it while another period's figures are read. */
+  /** The layer the user counts by, held by the page, so that it stays while the period changes. */
   chosenLayer: string | undefined;
   onLayer: (id: string) => void;
 }) {
@@ -162,7 +163,7 @@ export function AreaCountsChart({
             <BarPlace
               title={layer ? `Offenses by area: ${layer.name}` : 'Offenses by area'}
               subtitle="The most first."
-              rows={Math.min(list?.length || 4, 24)}
+              rows={barsFor(list?.length || 4)}
               note="0 last year"
             />
           </div>
@@ -502,7 +503,8 @@ export function YearCharts({
           )}
         </div>
       )}
-      {!drawn && pending && (
+      {/* Held until every run has answered: each adds its own link and words, and the map would move with each. */}
+      {pending && (
         <p className={`${styles.chartNotes} ${styles.unseen}`} aria-hidden="true">
           <span>As of 00/00/0000, 00:00.</span>
           <span>Provisional: recent reports are still being written, reviewed and classified.</span>
@@ -516,7 +518,7 @@ export function YearCharts({
           </span>
         </p>
       )}
-      {drawn && (
+      {drawn && !pending && (
         <p className={styles.chartNotes}>
           {oldest && <span>{asOfText(oldest, settings)}</span>}
           {metas.some((m) => m.provisional) && (

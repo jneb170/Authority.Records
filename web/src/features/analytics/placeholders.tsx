@@ -67,6 +67,16 @@ export function standInTiles(reads: { incidents: boolean; arrests: boolean; cita
   ];
 }
 
+/** What the summary says it leaves out for such a reader, at its usual length. */
+export function standInWithheld(reads: { incidents: boolean; arrests: boolean; citations: boolean; cases: boolean }) {
+  return [
+    !reads.incidents && { what: 'Incidents and offenses', reason: 'needs incident.read' },
+    !reads.arrests && { what: 'Arrests', reason: 'needs arrest.read' },
+    !reads.citations && { what: 'Citations', reason: 'needs citation.read' },
+    !reads.cases && { what: 'Cases', reason: 'needs case.read' },
+  ].filter((w) => w !== false);
+}
+
 export function TilePlaces({ tiles }: { tiles: readonly StandInTile[] }) {
   return (
     <ul className={styles.tiles} aria-hidden="true">

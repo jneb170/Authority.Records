@@ -44,7 +44,7 @@ import { firstLayer, reports } from './charts';
 import { cellKey, counted, recordsIn, windowDaysOf, windowFor } from './hotSpots';
 import { markerTitle, recordPath, recordTypes, typeLabels, type MappedType } from './mapLabels';
 import { comparison, figure, reportSearchOf, unitText } from './tiles';
-import { standInTiles, TilePlaces } from './placeholders';
+import { standInTiles, standInWithheld, TilePlaces } from './placeholders';
 import { useAreaShapes } from './useAreaShapes';
 import styles from './analytics.module.css';
 
@@ -68,6 +68,13 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
     document.title = 'Analytics — Authority Records';
   }, []);
 
+  // The record types the summary's tiles come from, to hold their places while it is read.
+  const reads = {
+    incidents: can(Permissions.incidentRead),
+    arrests: can(Permissions.arrestRead),
+    citations: can(Permissions.citationRead),
+    cases: can(Permissions.caseRead) && can(Permissions.incidentRead),
+  };
   const meta = summary.data?.metadata;
   const asOf = (utc: string) =>
     settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
@@ -140,7 +147,13 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
                 Changes made in the last few minutes may not show yet.
               </StatusMessage>
             )}
-            <NotIncluded items={summary.data?.metadata.notIncluded ?? []} />
+            {summary.data ? (
+              <NotIncluded items={summary.data.metadata.notIncluded ?? []} />
+            ) : (
+              <div className={styles.unseen} aria-hidden="true">
+                <NotIncluded items={standInWithheld(reads)} />
+              </div>
+            )}
             {/* Beside each other on a wide screen, so the first screen holds the counts and where they happened. */}
             <div className={styles.figuresRow}>
               {summary.data ? (
@@ -150,14 +163,7 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
                   ))}
                 </ul>
               ) : (
-                <TilePlaces
-                  tiles={standInTiles({
-                    incidents: can(Permissions.incidentRead),
-                    arrests: can(Permissions.arrestRead),
-                    citations: can(Permissions.citationRead),
-                    cases: can(Permissions.caseRead) && can(Permissions.incidentRead),
-                  })}
-                />
+                <TilePlaces tiles={standInTiles(reads)} />
               )}
               <AreaCountsChart
                 period={period}
@@ -170,7 +176,7 @@ export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
           </div>
         )}
       </section>
-      <YearCharts can={can} settings={settings} settingsFailed={!!settingsError} />
+      <YearCharts can={can} settings={settings} settingsFailed={!!settingsError && !settings} />
       {hasPermission(user, Permissions.locationRead) ? (
         <ActivitySection search={search} settings={settings} />
       ) : (
