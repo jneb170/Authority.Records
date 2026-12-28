@@ -42,8 +42,10 @@ export function MyRecentWork({
   const recent = work.data?.recent ?? [];
   const draftCount = work.data?.draftCount ?? 0;
   const nothing = work.data !== undefined && drafts.length === 0 && recent.length === 0;
+  // Nothing started or changed yet: no room taken.
+  if (nothing) return null;
   return (
-    <section className={nothing ? styles.sectionFolded : styles.section} aria-labelledby="home-my-work-title">
+    <section className={styles.section} aria-labelledby="home-my-work-title">
       <div className={styles.sectionHeader}>
         <span className={styles.kicker}>My work</span>
         <h2 id="home-my-work-title" className={styles.sectionTitle}>
@@ -51,13 +53,7 @@ export function MyRecentWork({
         </h2>
       </div>
       {work.error ? <ProblemMessage error={work.error} action="Could not load your recent work" /> : null}
-      {nothing && (
-        <p className={styles.muted}>
-          Nothing yet. The drafts you start, the reports returned to you and the records you create or change will be
-          listed here.
-        </p>
-      )}
-      {work.data && !nothing && (
+      {work.data && (
         <>
           {showsDrafts && (
             <div className={styles.queue}>

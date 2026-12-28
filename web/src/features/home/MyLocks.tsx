@@ -17,11 +17,10 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
   if (!locks.data && !locks.error) return null;
   const rows = locks.data?.locks ?? [];
   const when = (utc: string) => (timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '');
+  // No lock held: no room taken.
+  if (locks.data && rows.length === 0) return null;
   return (
-    <section
-      className={locks.data && rows.length === 0 ? home.sectionFolded : home.section}
-      aria-labelledby="home-my-locks-title"
-    >
+    <section className={home.section} aria-labelledby="home-my-locks-title">
       <div className={home.sectionHeader}>
         <span className={home.kicker}>My work</span>
         <h2 id="home-my-locks-title" className={home.sectionTitle}>
@@ -29,11 +28,6 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
         </h2>
       </div>
       {locks.error && <ProblemMessage error={locks.error} action="Could not load your open locks" />}
-      {locks.data && rows.length === 0 && (
-        <p className={home.muted}>
-          No open locks on records. A record you start to edit is listed here until you save or release it.
-        </p>
-      )}
       {rows.length > 0 && (
         <ul className={styles.list} aria-label="My open locks">
           {rows.map((lock) => (

@@ -37,9 +37,18 @@ export interface AgencyNumbersProps {
   can: (permission: string) => boolean;
   timeZone: string | undefined;
   clock: string | undefined;
+  /**
+   * How much of them this person's page has (layout.ts). In brief, three counts and no charts: crimes against persons and
+   * property, and open cases for somebody whose page has the case queues, arrests for anybody else. The twelve months of
+   * offenses behind the charts are not run then.
+   */
+  size?: 'full' | 'brief';
+  cases?: boolean;
 }
 
-export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
+const briefTiles = (cases: boolean) => ['offenses-violent', 'offenses-property', cases ? 'cases-open' : 'arrests'];
+
+export function AgencyNumbers({ can, timeZone, clock, size = 'full', cases = false }: AgencyNumbersProps) {
   const client = useQueryClient();
   const tiles = useQuery(homeTilesQuery);
   // The offenses report counts incidents' offenses: without incident.read the server has nothing to run it over.
@@ -47,10 +56,11 @@ export function AgencyNumbers({ can, timeZone, clock }: AgencyNumbersProps) {
   const period = today ? lastTwelveMonths(today) : null;
   const offenses = useQuery({
     ...homeOffensesQuery(period?.from ?? '', period?.to ?? ''),
-    enabled: period !== null && can(Permissions.incidentRead),
+    enabled: size === 'full' && period !== null && can(Permissions.incidentRead),
   });
 
-  const shown = tiles.data ? homeTiles(tiles.data) : [];
+  const every = tiles.data ? homeTiles(tiles.data) : [];
+  const shown = size === 'brief' ? every.filter((t) => briefTiles(cases).includes(t.key)) : every;
   const trend = offenses.data ? trendOf(offenses.data, offenses.data.metadata?.to ?? today ?? '') : [];
   const mix = offenses.data ? mixOf(offenses.data) : [];
   const total = offenses.data ? totalOf(offenses.data) : null;

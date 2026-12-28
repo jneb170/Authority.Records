@@ -64,7 +64,8 @@ describe('releasing an open lock', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: 'Release lock on Arrest 26-A-5' }));
     expect(delete_).toHaveBeenCalledWith('/api/v1/arrests/{id}/lock', { params: { path: { id: 'a1' } } });
-    expect(await screen.findByText(/No open locks/)).toBeInTheDocument();
+    // The last lock gone, the section takes no room.
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'My open locks' })).toBeNull());
   });
 
   it("shows the server's refusal and keeps the lock listed", async () => {

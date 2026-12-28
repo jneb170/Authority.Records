@@ -7,6 +7,12 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
 let permissions: string[] = [];
+// The roles the user holds: with none, or one the agency made, the page goes by what they may act on (layout.ts).
+let roles: string[] = [];
+// Their own settings as the server resolves them (the five Home settings among them), and how often they were asked for.
+let mySettings: { key: string; value: string }[] = [];
+let failMySettings = false;
+let askedMySettings = 0;
 const asked: string[] = [];
 let awaiting: unknown[] = [];
 let returned: unknown[] = [];
@@ -71,9 +77,22 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 vi.mock('../../auth/session', () => ({
-  useCurrentUser: () => ({ userId: 'me', displayName: 'Demo Visitor 4041', permissions }),
+  useCurrentUser: () => ({ userId: 'me', displayName: 'Demo Visitor 4041', permissions, roles }),
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
 }));
+vi.mock('../../api/mySettings', async (original) => {
+  const actual = await original<typeof import('../../api/mySettings')>();
+  return {
+    ...actual,
+    mySettingsQuery: {
+      ...actual.mySettingsQuery,
+      queryFn: () => {
+        askedMySettings++;
+        return failMySettings ? Promise.reject(new Error('down')) : Promise.resolve({ settings: mySettings });
+      },
+    },
+  };
+});
 // Its own test: FeaturesScreen.test.tsx.
 vi.mock('../features-page/FeaturesLink', () => ({ FeaturesLink: () => null }));
 // The agency has Records check approved reports (post-MVP item 14), or its settings are still being read, or failed.
@@ -305,6 +324,12 @@ function mount() {
   );
 }
 
+/** Opens the list of a card of "Waiting for you", or of a line of the person's own work, by the press that shows it. */
+const showAll = async (name: RegExp) => (await screen.findByRole('button', { name })).click();
+
+/** A person whose own work is their page: an officer's cards, not the one line under a reviewer's queues. */
+const officer = ['records.read', 'incident.read', 'incident.write', 'arrest.read', 'arrest.write'];
+
 const report = (n: number, extra: object = {}) => ({
   reviewId: `r${n}`,
   incidentId: `i${n}`,
@@ -330,8 +355,20 @@ const everything = [
   'name.write',
 ];
 
+/** Every part of the page shown, whatever the roles: the tests of a part by its permission. The page by role is below. */
+const everyPart = [
+  { key: 'HomeReviewWork', value: 'Shown' },
+  { key: 'HomeCaseQueues', value: 'Shown' },
+  { key: 'HomeRecordsWork', value: 'Shown' },
+  { key: 'HomeNumbers', value: 'Full' },
+];
+
 beforeEach(() => {
   permissions = [...everything];
+  roles = [];
+  mySettings = [...everyPart];
+  failMySettings = false;
+  askedMySettings = 0;
   recordsReviewOn = false;
   settingsRead = 'read';
   asked.length = 0;
@@ -397,9 +434,11 @@ describe('the home page', () => {
       expect((await axe(container)).violations).toEqual([]);
     });
 
-    it('says only that nothing is pinned when the server lists nothing, whatever the reason', async () => {
+    it('takes no room when the server lists nothing, whatever the reason', async () => {
       mount();
-      expect(await screen.findByText(/Nothing pinned/)).toBeInTheDocument();
+      await waitFor(() => expect(askedPins).toEqual(['pins']));
+      await screen.findByText('Nothing is waiting for you.');
+      expect(screen.queryByRole('heading', { name: 'Pinned records' })).toBeNull();
     });
 
     it('is neither shown nor asked for by a role without records.read', async () => {
@@ -425,6 +464,16 @@ describe('the home page', () => {
           status: null,
           pinned: false,
           lastAtUtc: '2026-12-06T10:00:00Z',
+        },
+      ];
+      pinned = [
+        {
+          recordType: 'Incident',
+          recordId: 'i1',
+          recordNumber: 7,
+          identifier: '26-000123',
+          status: null,
+          pinnedAtUtc: '2026-12-06T10:00:00Z',
         },
       ];
       const { container } = mount();
@@ -481,9 +530,11 @@ describe('the home page', () => {
       expect((await axe(container)).violations).toEqual([]);
     });
 
-    it('says so when the user holds no lock', async () => {
+    it('takes no room when the user holds no lock', async () => {
       mount();
-      expect(await screen.findByText(/No open locks/)).toBeInTheDocument();
+      await waitFor(() => expect(askedLocks).toEqual(['locks']));
+      await screen.findByText('Nothing is waiting for you.');
+      expect(screen.queryByRole('heading', { name: 'My open locks' })).toBeNull();
     });
 
     it('is neither shown nor asked for by a role without records.read', async () => {
@@ -501,14 +552,18 @@ describe('the home page', () => {
     const { container } = mount();
     expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
     expect(screen.getByText('Demo Visitor 4041')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'New incident report' })).toHaveAttribute('href', '/app/incidents/new');
+    expect(await screen.findByRole('link', { name: 'New incident report' })).toHaveAttribute(
+      'href',
+      '/app/incidents/new',
+    );
     expect(screen.getByRole('link', { name: 'New citation' })).toHaveAttribute('href', '/app/citations/new');
     expect(screen.getByRole('link', { name: 'New arrest' })).toHaveAttribute('href', '/app/arrests/new');
     expect(screen.getByRole('link', { name: 'Search records' })).toHaveAttribute('href', '/app/search');
-    expect(await screen.findByRole('heading', { name: 'Reports needing you' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Reports to review/ })).toBeInTheDocument();
     // Only the queues and the user's own work are read: no record list, whose read is audited as naming the records
     // on its page; and no queue or number these permissions do not open.
-    await screen.findByRole('heading', { name: 'My recent work' });
+    recentWork = { ...recentWork };
+    await waitFor(() => expect(asked).toContain('recent-work'));
     expect([...new Set(asked)].sort()).toEqual(['awaiting', 'recent-work', 'returned']);
     expect(askedWork).toEqual([]);
     expect(askedNumbers).toEqual([]);
@@ -520,16 +575,17 @@ describe('the home page', () => {
     mount();
     expect(screen.queryByRole('heading', { name: 'Start' })).toBeNull();
     expect(screen.queryByRole('link', { name: /^New / })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Reports needing you' })).toBeNull();
+    await screen.findByText('Nothing is waiting for you.');
+    expect(screen.queryByRole('link', { name: /^New / })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'The lists you opened' })).toBeNull();
     expect(screen.queryByRole('heading', { name: /numbers/ })).toBeNull();
-    await new Promise((r) => setTimeout(r, 0));
     // Only the user's own work, which the server limits to the names they may read.
     expect(asked).toEqual(['recent-work']);
     expect(askedWork).toEqual([]);
     expect(askedNumbers).toEqual([]);
   });
 
-  it('offers New only where the user may write, and a field contact only with its place', () => {
+  it('offers New only where the user may write, and a field contact only with its place', async () => {
     permissions = [
       'records.read',
       'incident.read',
@@ -539,8 +595,8 @@ describe('the home page', () => {
       'fieldcontact.write',
     ];
     mount();
+    expect(await screen.findByRole('link', { name: 'New arrest' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'New incident report' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'New arrest' })).toBeInTheDocument();
     // Recording a contact needs location.read too, as its route asks.
     expect(screen.queryByRole('link', { name: 'New field contact' })).toBeNull();
   });
@@ -550,15 +606,16 @@ describe('the home page', () => {
 
     it('puts starting a report first for someone who writes their own', async () => {
       permissions = ['records.read', 'incident.read', 'incident.write', 'citation.read', 'citation.write'];
+      mySettings = [];
       mount();
       await screen.findByText('Nothing is waiting for you.');
       await screen.findByText('Nothing new.');
       expect(titles().slice(0, 3)).toEqual(['Start', 'Notifications', 'Waiting for you']);
     });
 
-    it('puts the queues first for someone whose permissions make other people’s records their work', async () => {
-      // Whatever the role is called: one permission of a desk (here, merging names) is enough.
-      permissions = ['records.read', 'incident.read', 'incident.write', 'name.read', 'name.merge'];
+    it('puts the queues first for someone who has other people’s records to work', async () => {
+      // Whatever the role is called: here, somebody who approves reports and writes their own.
+      permissions = ['records.read', 'incident.read', 'incident.write', 'incident.approve'];
       mount();
       await screen.findByText('Nothing is waiting for you.');
       await screen.findByText('Nothing new.');
@@ -638,17 +695,16 @@ describe('the home page', () => {
       // The count is in the card's name, for a reader who does not see the large figure.
       expect(incomingCard).toHaveAccessibleName(/Incoming from other systems, 5/);
 
+      // The three NIBRS queues are one card while more than one holds a report: how many of each, and the queue.
+      const nibrs = await card('NIBRS reports to fix');
+      expect(nibrs).toHaveAccessibleName(/NIBRS reports to fix, 6/);
+      expect(within(nibrs).getByRole('link', { name: 'NIBRS reports to fix' })).toHaveAttribute(
+        'href',
+        '/app/nibrs/queue',
+      );
       expect(
-        within(await card('NIBRS reports to resubmit or delete')).getByText(/26-004530: Changed since/),
+        within(nibrs).getByText('1 the state rejected, 3 to resubmit or delete, 2 rejected after acceptance'),
       ).toBeVisible();
-      expect(
-        within(await card('NIBRS reports the state rejected')).getByRole('link', {
-          name: 'NIBRS reports the state rejected',
-        }),
-      ).toHaveAttribute('href', '/app/nibrs/queue?queue=rejected');
-      const rejectedAfter = await card('NIBRS reports rejected after acceptance');
-      expect(rejectedAfter).toHaveAccessibleName(/, 2$/);
-      expect(within(rejectedAfter).getByRole('link')).toHaveAttribute('href', '/app/nibrs/queue?queue=rejectedAfter');
       // A possible duplicate is named by its record numbers, never by the people's names.
       expect(within(await card('Possible duplicate names')).getByText(/Names #10005 and #10031/)).toBeVisible();
       const requests = await card('Records requests open');
@@ -670,6 +726,7 @@ describe('the home page', () => {
 
     it('shows a new officer the calls the agency owes a report on, and their own once they have some', async () => {
       permissions = ['records.read', 'incident.read', 'incident.write', 'call.read'];
+      mySettings = [];
       const call = { id: 'c1', callNumber: 'N104402', typeReceived: 'THEFT', address: '2200 Harrow Ave' };
       work = { 'agency-calls': { items: [call], totalCount: 5 } };
       const first = mount();
@@ -725,7 +782,7 @@ describe('the home page', () => {
     it('never says that nothing is waiting when a review queue could not be read', async () => {
       failAwaiting = true;
       mount();
-      expect(await screen.findByText(/Some of what may be waiting could not be loaded/)).toBeInTheDocument();
+      expect(await screen.findByText(/Could not load everything that is waiting/)).toBeInTheDocument();
       expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
     });
 
@@ -935,17 +992,34 @@ describe('the home page', () => {
         returnedByName: 'Sgt. Ortiz',
         returnedAtUtc: '2026-11-27T16:00:00Z',
       }),
+      report(4, {
+        returnComments: 'Add the suspect',
+        returnedByName: 'Sgt. Ortiz',
+        returnedAtUtc: '2026-11-27T17:00:00Z',
+      }),
     ];
     mount();
+    // No list until its card is asked for it: the cards are the page.
+    await screen.findByRole('heading', { level: 3, name: /^Reports to review/ });
+    expect(screen.queryByRole('grid')).toBeNull();
+    await showAll(/Show all 2: Reports to review/);
+    // A reviewer's own returned reports are one line under the queues, and open their list the same way.
+    await showAll(/2 returned to you/);
     const awaitingTable = await screen.findByRole('grid', { name: 'Reports awaiting my review' });
     expect(within(awaitingTable).getByText('26-000001')).toBeInTheDocument();
     expect(within(awaitingTable).getByText('2 errors')).toBeInTheDocument();
     const returnedTable = screen.getByRole('grid', { name: 'Reports returned to me' });
     expect(within(returnedTable).getByText('Add the victim')).toBeInTheDocument();
-    expect(within(returnedTable).getByText('Sgt. Ortiz')).toBeInTheDocument();
+    expect(within(returnedTable).getAllByText('Sgt. Ortiz')).toHaveLength(2);
 
     // In the agency's zone: 15:00 UTC is 09:00 in Chicago.
     expect(within(awaitingTable).getAllByText(/09:00/).length).toBeGreaterThan(0);
+    // The lists are the cards' own answers: opening one reads nothing again.
+    expect(asked.filter((a) => a === 'awaiting')).toHaveLength(1);
+    expect(asked.filter((a) => a === 'returned')).toHaveLength(1);
+    // And the same press puts the list away.
+    await showAll(/Hide the list: Reports to review/);
+    await waitFor(() => expect(screen.queryByRole('grid', { name: 'Reports awaiting my review' })).toBeNull());
   });
 
   it('lists every report Records sent back, with what to correct, read once with the card above, only while the agency has the check on', async () => {
@@ -958,6 +1032,8 @@ describe('the home page', () => {
       lastNote: `Add detail ${n}.`,
     });
     work = { 'sent-back-by-records': { items: [sentBack(1), sentBack(2)], totalCount: 2 } };
+    permissions = officer;
+    mySettings = [];
     const off = mount();
     expect(await screen.findByText('Nothing is waiting for you.')).toBeInTheDocument();
     expect(askedWork).toEqual([]);
@@ -965,6 +1041,7 @@ describe('the home page', () => {
 
     recordsReviewOn = true;
     const { container } = mount();
+    await showAll(/Show all 2: Sent back by Records/);
     const table = await screen.findByRole('grid', { name: 'Reports sent back by Records' });
     expect(within(table).getByText('Add detail 1.')).toBeInTheDocument();
     expect(within(table).getByText('Add detail 2.')).toBeInTheDocument();
@@ -1005,8 +1082,10 @@ describe('the home page', () => {
         submittedByName: 'D. Reyes',
         submittedAtUtc: '2026-11-27T15:00:00Z',
       },
+      { reviewId: 'ar4', arrestId: 'a4', recordNumber: 20004, arrestNum: 'AR-2026-000004' },
     ];
     mount();
+    await showAll(/Show all 2: Arrest reports to review/);
     expect(await screen.findByRole('grid', { name: 'Arrest reports awaiting my review' })).toBeInTheDocument();
     expect(asked).not.toContain('awaiting');
     expect(asked).not.toContain('returned');
@@ -1023,8 +1102,10 @@ describe('the home page', () => {
         submittedByName: 'D. Reyes',
         submittedAtUtc: '2026-11-27T15:00:00Z',
       },
+      { reviewId: 'ar4', arrestId: 'a4', recordNumber: 20004, arrestNum: 'AR-2026-000004' },
     ];
     mount();
+    await showAll(/Show all 2: Arrest reports to review/);
     const table = await screen.findByRole('grid', { name: 'Arrest reports awaiting my review' });
     expect(within(table).getByText('AR-2026-000001')).toBeInTheDocument();
     expect(within(table).getByText('D. Reyes')).toBeInTheDocument();
@@ -1043,13 +1124,18 @@ describe('the home page', () => {
         returnedByName: 'Sgt. Ortiz',
         returnedAtUtc: '2026-11-27T16:00:00Z',
       },
+      { reviewId: 'ar5', arrestId: 'a5', recordNumber: 20005, arrestNum: 'AR-2026-000005', returnComments: 'Sign it.' },
     ];
+    permissions = officer;
+    mySettings = [];
     const { container } = mount();
+    await showAll(/Show all 2: Arrest reports returned to you/);
     const table = await screen.findByRole('grid', { name: 'Arrest reports returned to me' });
     expect(within(table).getByText('AR-2026-000002')).toBeInTheDocument();
     expect(within(table).getByText('Add the second charge.')).toBeInTheDocument();
     expect(within(table).getByText('Sgt. Ortiz')).toBeInTheDocument();
     expect(table.querySelector('[data-href]')?.getAttribute('data-href')).toBe('/app/arrests/a2');
+    expect(askedArrestsReturned).toEqual(['arrests-returned']);
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -1067,8 +1153,11 @@ describe('the home page', () => {
         returnedByName: 'Sgt. Ortiz',
         returnedAtUtc: '2026-11-27T16:00:00Z',
       },
+      { reviewId: 'ar5', arrestId: 'a5', recordNumber: 20005, arrestNum: 'AR-2026-000005', returnComments: 'Sign it.' },
     ];
+    mySettings = [];
     mount();
+    await showAll(/Show all 2: Arrest reports returned to you/);
     const table = await screen.findByRole('grid', { name: 'Arrest reports returned to me' });
     expect(within(table).getByText('Add the custody time.')).toBeInTheDocument();
   });
@@ -1092,6 +1181,7 @@ describe('the home page', () => {
         requestedAtUtc: '2026-11-27T15:00:00Z',
         reason: 'The victim’s address is wrong.',
       },
+      { requestId: 'q2', incidentId: 'i8', recordNumber: 10008, incidentNum: '26-000008', reason: 'A new witness.' },
     ];
     const first = mount();
     await waitFor(() => expect(asked).toContain('recent-work'));
@@ -1101,6 +1191,7 @@ describe('the home page', () => {
 
     permissions = [...everything, 'incident.reopen'];
     mount();
+    await showAll(/Show all 2: Requests to reopen a report/);
     const table = await screen.findByRole('grid', { name: 'Requests to reopen a closed report' });
     expect(within(table).getByText('26-000009')).toBeInTheDocument();
     expect(within(table).getByText('The victim’s address is wrong.')).toBeInTheDocument();
@@ -1122,9 +1213,18 @@ describe('the home page', () => {
         writtenByUserId: 'u2',
         writtenByName: 'Det. Whitfield',
       },
+      {
+        incidentId: 'i6',
+        recordNumber: 10006,
+        incidentNum: '26-000006',
+        narrativeId: 'n6',
+        title: 'Canvass',
+        reviewId: 'sr6',
+      },
     ];
     permissions = [...everything, 'case.read'];
     const { unmount } = mount();
+    await showAll(/Show all 2: Supplements to review/);
     const table = await screen.findByRole('grid', { name: 'Supplements awaiting my review' });
     expect(within(table).getByText('Follow-up interview')).toBeInTheDocument();
     expect(within(table).getByText('26-000007')).toBeInTheDocument();
@@ -1141,6 +1241,7 @@ describe('the home page', () => {
     // And for a reviewer who cannot read cases.
     permissions = [...everything];
     mount();
+    await showAll(/Show all 2: Supplements to review/);
     const plain = await screen.findByRole('grid', { name: 'Supplements awaiting my review' });
     const plainRow = within(plain)
       .getAllByRole('row')
@@ -1150,14 +1251,15 @@ describe('the home page', () => {
 
   it('does not ask for the supplements awaiting review without incident.approve, and says so when they cannot be read', async () => {
     permissions = ['records.read', 'incident.read', 'incident.write'];
-    mount();
+    const first = mount();
     await waitFor(() => expect(asked).toContain('recent-work'));
     expect(askedSupplements).toEqual([]);
+    first.unmount();
 
     permissions = [...everything];
     failSupplements = true;
     mount();
-    expect(await screen.findByText(/Could not load the review queues/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load everything that is waiting/)).toBeInTheDocument();
     expect(askedSupplements).toEqual(['supplements-awaiting']);
   });
 
@@ -1192,6 +1294,7 @@ describe('the home page', () => {
     ];
     permissions = [...everything, 'records.write'];
     const { container } = mount();
+    await showAll(/2 supplements to finish/);
     const table = await screen.findByRole('grid', { name: 'My supplements to finish' });
     expect(screen.getByRole('heading', { level: 3, name: /My supplements to finish/ })).toHaveTextContent('2');
     expect(within(table).getByText('Backup officer statement')).toBeInTheDocument();
@@ -1227,7 +1330,7 @@ describe('the home page', () => {
     permissions = ['records.read', 'incident.read', 'records.write'];
     failToFinish = true;
     mount();
-    expect(await screen.findByText(/Could not load the review queues/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load everything that is waiting/)).toBeInTheDocument();
   });
 
   it('does not ask an author who may not approve for the reports awaiting review', async () => {
@@ -1239,8 +1342,15 @@ describe('the home page', () => {
       }),
     ];
     permissions = ['records.read', 'incident.read', 'incident.write'];
+    mySettings = [];
     mount();
-    await screen.findByRole('grid', { name: 'Reports returned to me' });
+    // One report: the card names it, and has no list to open.
+    const card = (await screen.findByRole('heading', { level: 3, name: /^Reports returned to you/ })).closest('li');
+    expect(within(card as HTMLElement).getByRole('link', { name: '26-000003: Add the victim' })).toHaveAttribute(
+      'href',
+      '/app/incidents/i3',
+    );
+    expect(within(card as HTMLElement).queryByRole('button')).toBeNull();
     expect(asked.sort()).toEqual(['recent-work', 'returned']);
   });
 
@@ -1248,18 +1358,19 @@ describe('the home page', () => {
     awaiting = [report(1)];
     permissions = ['records.read', 'incident.read', 'incident.approve'];
     mount();
-    await screen.findByRole('grid', { name: 'Reports awaiting my review' });
+    await screen.findByRole('heading', { level: 3, name: /^Reports to review/ });
+    await waitFor(() => expect(asked).toContain('recent-work'));
     expect(asked.sort()).toEqual(['awaiting', 'recent-work']);
   });
 
-  it('shows no review section when both queues are empty, and says so when one could not be read', async () => {
+  it('shows no list when both queues are empty, and says so when one could not be read', async () => {
     mount();
-    await new Promise((r) => setTimeout(r, 0));
+    await screen.findByText('Nothing is waiting for you.');
     expect(asked.sort()).toEqual(['awaiting', 'recent-work', 'returned']);
-    expect(screen.queryByRole('heading', { name: 'Reports needing you' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'The lists you opened' })).toBeNull();
     failAwaiting = true;
     mount();
-    expect(await screen.findByText(/Could not load the review queues/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load everything that is waiting/)).toBeInTheDocument();
   });
 
   it('drops the classic home sections: no counts, activity or map placeholder, and no link to the classic home', () => {
@@ -1277,37 +1388,64 @@ describe('the home page', () => {
       return block;
     };
 
-    it('shows each non-zero count as a link to its list, hides zeros, and says how many tasks are overdue', async () => {
+    it('gives who supervises cases a card for each queue that holds somebody up, and their own cases one line', async () => {
       permissions = withCases;
-      caseCounts = { mine: 3, myTasks: 2, myOverdueTasks: 1, toScreen: 4, unassigned: 0, awaitingApproval: 0 };
+      caseCounts = {
+        mine: 3,
+        myTasks: 2,
+        myOverdueTasks: 1,
+        toScreen: 4,
+        unassigned: 0,
+        awaitingApproval: 0,
+        stalled: 2,
+      };
       mount();
       const block = await waiting();
       const link = (name: RegExp | string) => within(block).getByRole('link', { name });
-      expect(await within(block).findByRole('link', { name: 'Your cases' })).toHaveAttribute(
+      expect(await within(block).findByRole('link', { name: 'Cases to screen' })).toHaveAttribute(
         'href',
-        '/app/cases?queue=mine',
+        '/app/cases?queue=screening',
       );
-      expect(link('Your open tasks')).toHaveAttribute('href', '/app/cases?queue=tasks');
-      expect(within(link('Your open tasks').closest('li') as HTMLElement).getByText('1 overdue')).toBeInTheDocument();
-      expect(link('Your cases').closest('li')).toHaveAccessibleName(/Your cases, 3/);
-      // The agency's queues, on one card: a count and a link each.
-      expect(link('Cases waiting')).toHaveAttribute('href', '/app/cases');
-      expect(link('4 to screen')).toHaveAttribute('href', '/app/cases?queue=screening');
-      for (const zero of [/unassigned/, /awaiting approval/, /\d overdue$/, /to file/])
+      expect(link('Cases to screen').closest('li')).toHaveAccessibleName(/Cases to screen, 4/);
+      // The queues looked over now and then, on one card: a count and a link each.
+      expect(link('Cases to watch')).toHaveAttribute('href', '/app/cases');
+      expect(link('2 no recent activity')).toHaveAttribute('href', '/app/cases?queue=stalled');
+      for (const zero of [/no investigator/, /to approve/, /\d overdue$/, /to file/])
         expect(within(block).queryByRole('link', { name: zero })).toBeNull();
+      // Their own cases are one line under the queues, with the tasks that are late.
+      const own = within(block).getByRole('list', { name: 'Your own work' });
+      expect(within(own).getByRole('link', { name: /3 cases/ })).toHaveAttribute('href', '/app/cases?queue=mine');
+      expect(within(own).getByText('1 task overdue')).toBeInTheDocument();
       // Never asked for the task rows: that route is audited as a list of up to 500 cases.
       expect(asked).not.toContain('my-tasks');
       expect(asked).toContain('case-counts');
     });
 
+    it('puts a person’s cases and their tasks on one card where their own work is the page', async () => {
+      permissions = [...officer, 'case.read'];
+      mySettings = [];
+      caseCounts = { mine: 3, myTasks: 2, myOverdueTasks: 1, toScreen: 4 };
+      mount();
+      const block = await waiting();
+      const card = (await within(block).findByRole('link', { name: 'Your cases' })).closest('li') as HTMLElement;
+      expect(card).toHaveAccessibleName(/Your cases, 3/);
+      expect(within(card).getByRole('link', { name: '2 open' })).toHaveAttribute('href', '/app/cases?queue=tasks');
+      expect(within(card).getByText('1 task overdue')).toBeInTheDocument();
+      expect(within(block).queryByRole('link', { name: /to screen/ })).toBeNull();
+    });
+
     it('shows a user without case.supervise only their own counts, not the agency queues', async () => {
       permissions = [...everything, 'case.read'];
+      // Their page is set to show the case queues: a setting shows a kind of work, and never a queue the person may not work.
+      mySettings = [{ key: 'HomeCaseQueues', value: 'Shown' }];
       caseCounts = { mine: 2, toScreen: 4, unassigned: 7, awaitingApproval: 2, overdue: 3, stalled: 5, toFile: 1 };
       mount();
       const block = await waiting();
-      expect(await within(block).findByRole('link', { name: 'Your cases' })).toBeInTheDocument();
+      expect(await within(block).findByRole('link', { name: /2 cases/ })).toBeInTheDocument();
       for (const agency of [
-        /Cases waiting/,
+        /Cases to/,
+        /Cases with/,
+        /Case requests/,
         /to screen/,
         /unassigned/,
         /awaiting approval/,
@@ -1332,7 +1470,7 @@ describe('the home page', () => {
         permissions = [...everything, 'case.read', ...extra];
         caseCounts = { myTasks: 8, myOverdueTasks: 2 };
         const { unmount } = mount();
-        await screen.findByRole('link', { name: 'Your open tasks' });
+        await screen.findByRole('link', { name: /8 open tasks/ });
         unmount();
       }
       expect(asked).toContain('case-counts');
@@ -1470,11 +1608,12 @@ describe('the home page', () => {
       expect(within(block).getByText('No other records you created or changed.')).toBeInTheDocument();
     });
 
-    it('says there is nothing yet, rather than showing anyone else’s records, when the user has no work', async () => {
+    it('takes no room, rather than showing anyone else’s records, when the user has no work', async () => {
       mount();
-      const block = await section();
-      expect(within(block).getByText(/^Nothing yet\./)).toBeInTheDocument();
-      expect(within(block).queryByRole('grid')).toBeNull();
+      await waitFor(() => expect(asked).toContain('recent-work'));
+      await screen.findByText('Nothing is waiting for you.');
+      expect(screen.queryByRole('heading', { name: 'My recent work' })).toBeNull();
+      expect(screen.queryByRole('grid')).toBeNull();
     });
 
     it('says so when it could not be read', async () => {
@@ -1501,8 +1640,8 @@ describe('the home page', () => {
         <HomeScreen />
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('26-000001')).toBeInTheDocument();
-    await screen.findByRole('heading', { name: 'My recent work' });
+    expect(await screen.findByRole('link', { name: '26-000001: Theft' })).toBeInTheDocument();
+    await waitFor(() => expect(asked).toContain('recent-work'));
     expect(asked.sort()).toEqual(['awaiting', 'recent-work', 'returned']);
 
     first.unmount();
@@ -1521,9 +1660,122 @@ describe('the home page', () => {
         <HomeScreen />
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('Missing witness')).toBeInTheDocument();
-    expect(screen.queryByText('26-000001')).toBeNull();
-    await screen.findByRole('heading', { name: 'My recent work' });
+    expect(await screen.findByRole('link', { name: '1 returned to you' })).toHaveAttribute('href', '/app/incidents/i4');
+    expect(screen.queryByRole('link', { name: '26-000001: Theft' })).toBeNull();
+    await waitFor(() => expect(asked).toContain('recent-work'));
     expect(asked.sort()).toEqual(['awaiting', 'recent-work', 'returned']);
+  });
+
+  describe('the page by the person’s job', () => {
+    const sergeant = [
+      ...everything,
+      'arrest.approve',
+      'name.merge',
+      'nibrs.report',
+      'release.read',
+      'interface.review',
+      'reports.run',
+    ];
+    const waiting = async () =>
+      (await screen.findByRole('heading', { level: 2, name: 'Waiting for you' })).closest('section') as HTMLElement;
+
+    it('shows a patrol supervisor the reports to review, and reads none of the records unit’s queues', async () => {
+      roles = ['Supervisor'];
+      permissions = sergeant;
+      mySettings = [];
+      awaiting = [report(1), report(2)];
+      incoming = { open: 5, overdue: 0 };
+      work = {
+        duplicates: {
+          items: [{ first: { recordNumber: 1 }, second: { recordNumber: 2 }, evidence: [] }],
+          totalCount: 4,
+        },
+      };
+      const { container } = mount();
+      const block = await waiting();
+      expect(await within(block).findByRole('heading', { level: 3, name: /^Reports to review/ })).toBeInTheDocument();
+      expect(within(block).queryByRole('link', { name: 'Incoming from other systems' })).toBeNull();
+      expect(within(block).queryByRole('link', { name: 'Possible duplicate names' })).toBeNull();
+      // Not read, so not written to the audit log either, until the sergeant asks.
+      expect(askedWork).toEqual([]);
+      // The buttons stand under the queues, and the numbers are three counts at the foot (none was counted here).
+      const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+      expect(titles.indexOf('Waiting for you')).toBeLessThan(titles.indexOf('Start'));
+      expect(askedNumbers).toEqual(['tiles']);
+      expect((await axe(container)).violations).toEqual([]);
+
+      // One press at the foot shows the other queues the role may work, for this visit.
+      const other = screen.getByRole('region', { name: 'Other work you can do' });
+      expect(within(other).getByText(/You can also work the records queues/)).toBeInTheDocument();
+      within(other).getByRole('button', { name: 'Show them' }).click();
+      expect(await within(block).findByRole('link', { name: 'Incoming from other systems' })).toBeInTheDocument();
+      expect(await within(block).findByRole('link', { name: 'Possible duplicate names' })).toBeInTheDocument();
+      // More than one kind of work now: each group of cards has its name.
+      expect(within(block).getByRole('list', { name: 'Review' })).toBeInTheDocument();
+      expect(within(block).getByRole('list', { name: 'Records' })).toBeInTheDocument();
+      expect(within(other).getByRole('button', { name: 'Hide them' })).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('shows a records clerk the records queues, no New buttons and no numbers', async () => {
+      roles = ['Records'];
+      permissions = ['records.read', 'incident.read', 'incident.write', 'name.read', 'name.merge', 'reports.run'];
+      mySettings = [];
+      work = {
+        duplicates: {
+          items: [{ first: { recordNumber: 1 }, second: { recordNumber: 2 }, evidence: [] }],
+          totalCount: 4,
+        },
+      };
+      mount();
+      expect(
+        await within(await waiting()).findByRole('link', { name: 'Possible duplicate names' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^New / })).toBeNull();
+      expect(screen.queryByRole('heading', { name: /numbers/ })).toBeNull();
+      expect(askedNumbers).toEqual([]);
+      expect(screen.queryByRole('region', { name: 'Other work you can do' })).toBeNull();
+    });
+
+    it('gives an officer the New buttons first, their own work as cards, and no numbers', async () => {
+      roles = ['Officer'];
+      permissions = [...officer, 'reports.run'];
+      mySettings = [];
+      returned = [report(3, { returnComments: 'Add the victim' })];
+      mount();
+      await within(await waiting()).findByRole('heading', { level: 3, name: /^Reports returned to you/ });
+      const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+      expect(titles.slice(0, 3)).toEqual(['Start', 'Notifications', 'Waiting for you']);
+      expect(askedNumbers).toEqual([]);
+    });
+
+    it('follows what the agency, the role or the person set over the role’s page', async () => {
+      roles = ['Supervisor'];
+      permissions = sergeant;
+      // A small agency whose sergeant does the records work, and wants no buttons or numbers.
+      mySettings = [
+        { key: 'HomeRecordsWork', value: 'Shown' },
+        { key: 'HomeNewButtons', value: 'Hidden' },
+        { key: 'HomeNumbers', value: 'Hidden' },
+      ];
+      incoming = { open: 5, overdue: 0 };
+      mount();
+      expect(
+        await within(await waiting()).findByRole('link', { name: 'Incoming from other systems' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^New / })).toBeNull();
+      expect(askedNumbers).toEqual([]);
+      expect(screen.queryByRole('region', { name: 'Other work you can do' })).toBeNull();
+    });
+
+    it('shows the role’s page when the person’s settings could not be read', async () => {
+      roles = ['Supervisor'];
+      permissions = sergeant;
+      failMySettings = true;
+      awaiting = [report(1)];
+      mount();
+      expect(await screen.findByRole('heading', { level: 3, name: /^Reports to review/ })).toBeInTheDocument();
+      expect(askedWork).toEqual([]);
+      expect(askedMySettings).toBe(1);
+    });
   });
 });
