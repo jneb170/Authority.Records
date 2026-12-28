@@ -203,6 +203,12 @@ public sealed record ReleaseFeeRate(string Code, string Label, string Unit);
 /// <param name="Note">The clerk's words: what the supplies are, the citation of the other law.</param>
 public sealed record ReleaseFeeLineInput(string Kind, long Quantity, long? CostCents = null, string? Purpose = null, string? Note = null);
 
+/// <summary>What a statement letter says of its estimate.</summary>
+/// <param name="LessCostlyWay">A cheaper way to see the records, in the clerk's words; null when there is none.</param>
+/// <param name="ReplacesNumber">For an updated statement: the number of the one before, with the day it was sent and what it estimated.</param>
+public sealed record ReleaseFeeStatementFacts(
+    long TotalCents, string? LessCostlyWay = null, string? ReplacesNumber = null, DateOnly? ReplacesSentOn = null, long? ReplacesCents = null);
+
 /// <summary>One line as worked out. <paramref name="Rule"/> says in words why the law changed it, where it did.</summary>
 public sealed record ReleaseFeeLineResult(
     string Kind, string? Purpose, long Quantity, long? RateCents, long AmountCents, string? Rule, string? Note);
@@ -449,6 +455,68 @@ public static class ReleaseFees
                 $"With no updated statement sent, the final charge stays under {rules.UpdatedStatementPercent} percent above the statement of {Money(first)}: at most {Money(under)} ({rules.FinalChargeCitation}(2)).");
         }
         return (floor, $"No itemized statement was sent, so no more than {Money(floor)} may be collected ({rules.NoStatementCitation}).");
+    }
+
+    /// <summary>
+    /// What a Texas itemized statement of estimated charges must tell the requester, as the provision and words of it that
+    /// <see cref="StatementParagraphs"/> prints (Gov't Code 552.2615(a) to (d), read 28 December 2026). A test checks each,
+    /// so a change of the wording fails until the law is read again.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Statute, string Phrase)> TexasStatementRequirements =
+    [
+        ("552.2615(a)", "itemized"),
+        ("552.2615(a)", "you may contact this office regarding that method"),
+        ("552.2615(a)(1)", "a mailing, facsimile transmission, or electronic mail address"),
+        ("552.2615(a)(1)", "your choice which type of address to provide"),
+        ("552.2615(a)(2)", "considered automatically withdrawn if you do not respond in writing"),
+        ("552.2615(a)(2)", "any updated itemized statement"),
+        ("552.2615(b)", "within 10 business days after the date the statement is sent to you"),
+        ("552.2615(b)(1)", "you will accept the estimated charges"),
+        ("552.2615(b)(2)", "you are modifying your request in response to this itemized statement"),
+        ("552.2615(b)(3)", "you have sent to the Attorney General a complaint alleging that you have been overcharged"),
+        ("552.2615(a)(3)", "by mail, in person, by facsimile transmission if this office is capable of receiving documents transmitted in that manner, or by electronic mail if this office has an electronic mail address"),
+        ("552.2615(c)", "exceed this estimate by 20 percent or more"),
+        ("552.2615(d)", "If the actual charges exceed $40.00, they may not exceed"),
+    ];
+
+    /// <summary>
+    /// The statements a letter that carries an estimate prints after its lines, fixed, with their facts filled in: what the
+    /// state's law has the agency tell the requester (Texas: 552.2615(a) names the requester's duties under the section and
+    /// the rights the whole section grants). The day the answer is due is not printed as a date: the letter cannot know at
+    /// drawing when it will be sent.
+    /// </summary>
+    public static IReadOnlyList<string> StatementParagraphs(ReleaseFeeRules rules, ReleaseFeeStatementFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(facts);
+        var body = new List<string>();
+        var over = Money(rules.StatementOverCents);
+        if (facts.ReplacesNumber is { } before)
+            body.Add($"This is an updated itemized statement. It replaces statement {before}" +
+                     (facts.ReplacesSentOn is { } sent ? $", sent to you on {ReleaseLetters.Day(sent)}" : "") +
+                     (facts.ReplacesCents is { } was ? $", which estimated {Money(was)}" : "") +
+                     $". This office has determined that the charges will exceed that estimate by {rules.UpdatedStatementPercent} percent or more " +
+                     "(Government Code section 552.2615(c)).");
+        body.Add($"The charges for providing the copies you requested are estimated at {Money(facts.TotalCents)}, itemized above " +
+                 "(Government Code section 552.2615(a)).");
+        if (!string.IsNullOrWhiteSpace(facts.LessCostlyWay))
+            body.Add($"A less costly method of viewing the records is available: {facts.LessCostlyWay.Trim().TrimEnd('.')}. " +
+                     "If you wish, you may contact this office regarding that method.");
+        body.Add("You must provide this office with a mailing, facsimile transmission, or electronic mail address to receive this itemized " +
+                 "statement. It is your choice which type of address to provide.");
+        body.Add("Your request is considered automatically withdrawn if you do not respond in writing to this itemized statement, and to any " +
+                 $"updated itemized statement, within {rules.AnswerBusinessDays} business days after the date the statement is sent to you. Your written " +
+                 "response must inform this office that: (1) you will accept the estimated charges; (2) you are modifying your request in " +
+                 "response to this itemized statement; or (3) you have sent to the Attorney General a complaint alleging that you have been " +
+                 "overcharged for being provided with a copy of the public information (Government Code section 552.2615(b)).");
+        body.Add("You may deliver your written response to this office by mail, in person, by facsimile transmission if this office is capable " +
+                 "of receiving documents transmitted in that manner, or by electronic mail if this office has an electronic mail address.");
+        body.Add($"If this office later determines, before it makes the copies available, that the charges will exceed this estimate by " +
+                 $"{rules.UpdatedStatementPercent} percent or more, it will send you an updated itemized statement, and the same rule about responding in " +
+                 $"writing applies to it. If the actual charges exceed {over}, they may not exceed the amount estimated in an updated itemized " +
+                 $"statement or, if none is sent, an amount that exceeds this estimate by {rules.UpdatedStatementPercent} percent or more " +
+                 "(Government Code section 552.2615(c), (d)).");
+        return body;
     }
 
     /// <summary>

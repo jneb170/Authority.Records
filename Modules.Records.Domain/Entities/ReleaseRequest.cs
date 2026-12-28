@@ -350,6 +350,84 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         Changed("details corrected");
     }
 
+    /// <summary>
+    /// Writes a step about the request's cost (roadmap 3.4; <see cref="ReleaseRequests.FeeEntryKinds"/>). It moves no date:
+    /// only a deposit's arrival does (<see cref="RecordDepositReceived"/>). Money taken or given back is also written on a closed request.
+    /// </summary>
+    public void RecordFeeStep(string kind, DateOnly? onDate, string? note, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        if (!ReleaseRequests.FeeEntryKinds.Contains(kind) || kind == ReleaseRequests.DepositReceived)
+            throw new DomainException("release.entry.kind", $"'{kind}' is not a cost step.");
+        if (!ReleaseRequests.FeeEntryKindsOnClosed.Contains(kind))
+            EnsureNotClosed();
+        if (onDate is { } day)
+        {
+            EnsureDay(day, today, "billed");
+            if (day < EarliestReceipt)
+                throw new DomainException("release.fees.before-received", "That day is before the request was received.");
+        }
+        AddEntry(kind, onDate, Trim(note, ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
+        Changed(ReleaseRequests.EntryLabel(kind, StateProfile.Unknown).ToLowerInvariant());
+    }
+
+    /// <summary>
+    /// The deposit asked for under the state's law arrived (Texas: Gov't Code 552.263(e)): the request counts as received that
+    /// day for the charges and for asking for a ruling, so <see cref="ClockStartsOn"/> moves to it and the statutory date and the
+    /// agency's target are worked out again, the first statutory date kept. The production date counts from the receipt and
+    /// does not move (552.263(e) names subchapters F and G, not E). After a ruling was requested the arrival is only written
+    /// down: the day the comments are due would move with the clock. The clock never moves back.
+    /// </summary>
+    /// <returns>The day the clock counted from before, when it moved; null when it did not.</returns>
+    public DateOnly? RecordDepositReceived(DateOnly receivedOn, string? note, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        EnsureNotClosed();
+        EnsureDay(receivedOn, today, "paid a deposit");
+        if (receivedOn < ReceivedOn)
+            throw new DomainException("release.fees.before-received", "A deposit cannot arrive before the request was received.");
+
+        DateOnly? movedFrom = null;
+        string effect;
+        if (RulingWasRequested)
+        {
+            effect = "A ruling was already requested: the dates stay.";
+        }
+        else if (receivedOn > ClockStartsOn && policy.State.ReleaseFeeRules is { } rules)
+        {
+            movedFrom = ClockStartsOn;
+            ClockStartsOn = receivedOn;
+            RecomputeDeadlines(policy, keepOriginal: true);
+            effect = $"The request counts as received on this date ({rules.DepositReceivedCitation}); the production date is unchanged.";
+        }
+        else
+        {
+            effect = "The dates stay.";
+        }
+        AddEntry(ReleaseRequests.DepositReceived, receivedOn, Trim(Join(effect, note), ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
+        Changed(movedFrom is null ? "deposit received" : "deposit received, deadlines restarted");
+        return movedFrom;
+    }
+
+    /// <summary>
+    /// A deposit's arrival was entered by mistake and is taken back: the clock counts again from where it did, if the
+    /// arrival had moved it and nothing moved it since.
+    /// </summary>
+    public void ReverseDepositReceived(DateOnly receivedOn, DateOnly? movedFrom, string reason, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var trimmed = Trim(reason, ReleaseRequests.ReasonMaxLength)
+            ?? throw new DomainException("release.fees.reason", "Say why the entry is reversed.");
+        var restored = movedFrom is { } before && ClockStartsOn == receivedOn && !RulingWasRequested;
+        if (restored)
+        {
+            ClockStartsOn = movedFrom!.Value;
+            RecomputeDeadlines(policy, keepOriginal: true);
+        }
+        AddEntry(ReleaseRequests.PaymentReversed, receivedOn,
+            $"The deposit's arrival was entered by mistake. {(restored ? "The deadlines count again as before it. " : "")}{trimmed}", byUserId, nowUtc);
+        Changed(restored ? "deposit entry reversed, deadlines restored" : "deposit entry reversed");
+    }
+
     /// <summary>Notes on the request that a release copy was issued under it (written by the issue command).</summary>
     public void RecordCopyIssued(int copySequence, string outputNumber, DateOnly today, Guid byUserId, DateTime nowUtc)
     {
