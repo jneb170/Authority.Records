@@ -4,8 +4,8 @@ using Modules.Records.Domain.Common.Exceptions;
 namespace Modules.Records.Domain.Entities;
 
 /// <summary>
-/// The end of a carried-out order that marks records and deletes nothing (roadmap 1.20 PR 6b, D20): the later order that vacates it, who
-/// asked for the lift and who confirmed it (D32). It takes effect when it is confirmed. An order has one.
+/// The end of a carried-out order that marks records and deletes nothing (roadmap 1.20 PR 6b, D20; an order that seals since PR 7b-2): the later order
+/// that vacates it, who asked for the lift and who confirmed it (D32). It takes effect when it is confirmed. An order has one.
 /// </summary>
 public sealed class CourtOrderLift
 {
@@ -84,12 +84,18 @@ public sealed partial class CourtOrder
             throw new DomainException("court-order.second-person", "The lift must be confirmed by someone other than the person who asked for it.");
     }
 
-    /// <summary>A second person confirms the lift, in the transaction that takes the marks off the order's records.</summary>
+    /// <summary>
+    /// A second person confirms the lift, in the transaction that takes the marks off the order's records. Under an order that sealed, its lines keep
+    /// nothing of a name any more (B7, B11): each value was put back, went to another order that still seals a record of that name
+    /// (<see cref="KeepNameField"/>), or gave way to what the name holds since.
+    /// </summary>
     /// <param name="journalEntryId">The entry of the carried-out journal that says so.</param>
     public void ConfirmLift(Guid byUserId, bool anotherUserRequired, Guid journalEntryId, DateTime nowUtc)
     {
         EnsureLiftCanBeConfirmed(byUserId, anotherUserRequired);
         Lift!.Confirm(byUserId, nowUtc, journalEntryId);
+        foreach (var line in _scopeLines)
+            line.GiveBack();
         MarkContentChanged();
         AddDomainEvent(Changed("lifted"));
     }
@@ -98,9 +104,10 @@ public sealed partial class CourtOrder
     /// A restored backup brought the order back as it stood before it was lifted, and the carried-out journal says that it was (D29). Who confirmed it
     /// is not in the journal, and neither is what was typed: that is kept only where the backup has the lift as it was asked for.
     /// </summary>
+    /// <remarks>Never of an order that sealed: its records stay sealed until a custodian of records lifts it again (B6).</remarks>
     public void LiftAgain(DateTime liftedAtUtc, Guid journalEntryId)
     {
-        if (!MarksRecords || CarriedOutAtUtc is null || IsLifted)
+        if (Effect != CourtOrders.Restrict || CarriedOutAtUtc is null || IsLifted)
             throw new InvalidOperationException("The order is not one that can have been lifted since.");
         (Lift ??= new CourtOrderLift(Id)).Confirm(null, liftedAtUtc, journalEntryId);
         MarkContentChanged();
@@ -115,7 +122,7 @@ public sealed partial class CourtOrder
     /// <param name="lines">Every line the journal has of the order; none only for an order that has none, as all it reaches is handled by hand.</param>
     public void MarkAgain(IReadOnlyCollection<CourtOrderMarkedLine> lines, DateTime carriedOutAtUtc)
     {
-        if (!MarksRecords || CarriedOutAtUtc is not null || CourtOrders.FinalOutcomes.Contains(Status) || (lines.Count == 0 && _scopeLines.Count > 0))
+        if (Effect != CourtOrders.Restrict || CarriedOutAtUtc is not null || CourtOrders.FinalOutcomes.Contains(Status) || (lines.Count == 0 && _scopeLines.Count > 0))
             throw new InvalidOperationException("The order is not one that can have been carried out since.");
         _scopeLines.RemoveAll(l => !lines.Any(j => j.LineId == l.Id && j.RecordType == l.RecordType && j.RecordId == l.RecordId));
         foreach (var line in lines)
@@ -157,8 +164,25 @@ public sealed partial class CourtOrder
         return order;
     }
 
-    /// <summary>The order's effect is a mark on its records, which stay whole: it can be lifted. (Sealing joins it in PR 7.)</summary>
-    private bool MarksRecords => Effect == CourtOrders.Restrict;
+    /// <summary>
+    /// Takes over a value that a lifted order kept of a name (B7, B11): a record this order seals still names that person, so the value is not put back
+    /// on the name, and this order's lift decides about it in turn. Where the line keeps a value of that field already, it is the later one, and stays.
+    /// </summary>
+    /// <param name="lineId">A line of this order that sealed a record the name is on.</param>
+    public void KeepNameField(Guid lineId, Guid nameId, string field, string value)
+    {
+        if (Effect != CourtOrders.Seal || CarriedOutAtUtc is null || IsLifted || !CourtOrders.NameFields.Contains(field) || string.IsNullOrEmpty(value))
+            throw new InvalidOperationException("Only an order that seals, and is in force, keeps what a name held.");
+        var line = _scopeLines.Find(l => l.Id == lineId && l.Disposition == CourtOrders.Seal)
+                   ?? throw new InvalidOperationException("The order has no such line that seals.");
+        if (!line.Keep(nameId, field, value))
+            return;
+        MarkContentChanged();
+        AddDomainEvent(Changed("took over what a lifted order kept"));
+    }
+
+    /// <summary>The order's effect is a mark on its records, which stay whole: it can be lifted. An order that seals is one since PR 7b-2.</summary>
+    private bool MarksRecords => Effect is CourtOrders.Restrict or CourtOrders.Seal;
 
     private void EnsureCanBeLifted()
     {

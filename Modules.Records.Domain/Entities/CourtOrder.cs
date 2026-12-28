@@ -352,6 +352,22 @@ public sealed class CourtOrderScopeLine
             field.Cleared(cleared.First(c => c.NameId == field.NameId && c.Field == field.Field).Value);
     }
 
+    /// <summary>The order was lifted: the line keeps nothing of a name any more (<see cref="CourtOrder.ConfirmLift"/>).</summary>
+    internal void GiveBack() => _nameFields.Clear();
+
+    /// <summary>Keeps a value that a lifted order had kept of a name on this line's record (<see cref="CourtOrder.KeepNameField"/>).</summary>
+    /// <returns>False where the line keeps a value of that field already.</returns>
+    internal bool Keep(Guid nameId, string field, string value)
+    {
+        if (_nameFields.Any(f => f.NameId == nameId && f.Field == field))
+            return false;
+        var kept = new CourtOrderLineNameField(Id, nameId, field);
+        kept.Decide(clear: true, string.Empty);
+        kept.Cleared(value);
+        _nameFields.Add(kept);
+        return true;
+    }
+
     /// <summary>
     /// The record of a line removed again after a restore (<see cref="CourtOrder.CarryOutAgain"/>). Whatever an earlier part found
     /// restricted stays so: once the record is gone, asking again would find nothing that says it was.

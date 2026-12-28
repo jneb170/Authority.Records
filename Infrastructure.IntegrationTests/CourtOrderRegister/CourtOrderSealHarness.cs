@@ -97,4 +97,30 @@ public abstract class CourtOrderSealHarness : CourtOrderRestoreHarness
         Assert.Equal(code, refused.Code);
         return refused;
     }
+
+    /// <summary>Every column of one row, as it is stored.</summary>
+    protected async Task<string> RowAsync(string table, Guid id)
+    {
+        await using var db = CreateDb();
+        await db.Database.OpenConnectionAsync();
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = $"SELECT * FROM \"{table}\" WHERE \"Id\" = @id";
+        var parameter = command.CreateParameter();
+        (parameter.ParameterName, parameter.Value) = ("@id", id);
+        command.Parameters.Add(parameter);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        return string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(i => $"{reader.GetName(i)}={(reader.IsDBNull(i) ? "null" : reader.GetValue(i))}"));
+    }
+
+    /// <summary>A field contact with the person of <paramref name="nameId"/>.</summary>
+    protected async Task<Guid> ContactAsync(Guid nameId)
+    {
+        var place = await CreateLocationAsync("Main " + Guid.NewGuid().ToString("N")[..6]);
+        await using var db = CreateDb();
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place, UserA, TestFieldContacts.Named(await NameAsync(nameId), UserA));
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        return contact.Id;
+    }
 }

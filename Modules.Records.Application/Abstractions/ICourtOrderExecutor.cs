@@ -57,9 +57,30 @@ public interface ICourtOrderMarking : IAsyncDisposable
     /// <returns>The entry of the carried-out journal that will say so.</returns>
     Task<Guid> TakeOffAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Lifts an order that sealed (PR 7b-2, D20, B11): the seal comes off each of its records but one that another order in force still seals, the names get
+    /// back what <paramref name="work"/> says, where the field is still empty, and each name shows again the newest description that no record still sealed
+    /// gave. The locks are left alone. A record that is gone since is passed over. The caller holds the records and the names first, writes the read models
+    /// of <see cref="CourtOrderUnsealResult.Touched"/> again and saves, with the order.
+    /// </summary>
+    Task<CourtOrderUnsealResult> LiftSealAsync(CourtOrderUnsealWork work, CancellationToken cancellationToken);
+
     /// <summary>Writes the journal's intents outside the records database, commits, and marks them complete. Call it last, once the order itself is saved.</summary>
     Task CommitAsync(CancellationToken cancellationToken);
 }
+
+/// <param name="Names">Every name on a record the order sealed, or that one described, and each a line kept a value of, as held.</param>
+/// <param name="PutBack">What the order's lines kept that goes back on its name, where the field holds nothing now (B7).</param>
+public sealed record CourtOrderUnsealWork(IReadOnlyCollection<Guid> Names, IReadOnlyCollection<CourtOrderKeptNameField> PutBack);
+
+/// <summary>A value that a seal took off a name record and the order's line kept.</summary>
+/// <param name="Field">One of <see cref="Domain.Common.CourtOrders.NameFields"/>.</param>
+public sealed record CourtOrderKeptNameField(Guid NameId, string Field, string Value);
+
+/// <param name="JournalEntryId">The entry of the carried-out journal that will say the order was lifted.</param>
+/// <param name="Unsealed">How many records carried the seal and do not any more.</param>
+/// <param name="Touched">The names whose rows were written directly: their read models are written again.</param>
+public sealed record CourtOrderUnsealResult(Guid JournalEntryId, int Unsealed, CourtOrderSurvivors Touched);
 
 /// <param name="Counts">For each line whose record carries the mark now, that it does (D27).</param>
 /// <param name="Lines">For each line, the journal entry that will say so.</param>

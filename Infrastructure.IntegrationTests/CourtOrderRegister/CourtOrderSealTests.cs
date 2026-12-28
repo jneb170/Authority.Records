@@ -85,20 +85,6 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));
     }
 
-    private async Task<string> RowAsync(string table, Guid id)
-    {
-        await using var db = CreateDb();
-        await db.Database.OpenConnectionAsync();
-        await using var command = db.Database.GetDbConnection().CreateCommand();
-        command.CommandText = $"SELECT * FROM \"{table}\" WHERE \"Id\" = @id";
-        var parameter = command.CreateParameter();
-        (parameter.ParameterName, parameter.Value) = ("@id", id);
-        command.Parameters.Add(parameter);
-        await using var reader = await command.ExecuteReaderAsync();
-        Assert.True(await reader.ReadAsync());
-        return string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(i => $"{reader.GetName(i)}={(reader.IsDBNull(i) ? "null" : reader.GetValue(i))}"));
-    }
-
     [Fact]
     public async Task Only_a_custodian_of_records_carries_out_a_seal_and_the_refusal_comes_before_anything_of_the_order()
     {
@@ -297,31 +283,6 @@ public sealed class CourtOrderSealTests : CourtOrderSealHarness
         await CarryOutAsync(ofContact);
         Assert.False((await CheckAsync()).NeedsAttention);
         Assert.Equal((Sealed, Sealed), (await MarksOfAsync(r.ArrestId), await MarksOfAsync(contact)));
-    }
-
-    private async Task<Guid> ContactAsync(Guid nameId)
-    {
-        var place = await CreateLocationAsync("Main " + Guid.NewGuid().ToString("N")[..6]);
-        await using var db = CreateDb();
-        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place, UserA, TestFieldContacts.Named(await NameAsync(nameId), UserA));
-        db.FieldContacts.Add(contact);
-        await db.SaveChangesAsync();
-        return contact.Id;
-    }
-
-    /// <summary>Until a seal can be lifted as a seal (PR 7b-2, D20, B11), no lift of an order that seals is taken: nothing here would take a seal off.</summary>
-    [Fact]
-    public async Task An_order_that_sealed_cannot_be_lifted_before_the_lift_of_a_seal_is_built()
-    {
-        var r = await ArrestAsync();
-        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        await CarryOutAsync(orderId);
-
-        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new LiftCourtOrderCommand(orderId, null, Vacated)));
-
-        Assert.Equal("court-order.status", refused.Code);
-        Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));
-        Assert.Null((await OrderInDbAsync(orderId)).Lift);
     }
 
     // ---- Somebody at the record at that moment ----

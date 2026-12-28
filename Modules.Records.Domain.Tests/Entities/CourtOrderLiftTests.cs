@@ -116,6 +116,79 @@ public class CourtOrderLiftTests
         Assert.Equal("court-order.status", Code(() => CarriedOut(CourtOrderKinds.TexasExpunction).AskLift(Vacated, Clerk, Now)));
     }
 
+    /// <summary>An order that sealed, with what its line kept of a name (roadmap 1.20 PR 7b-2; B7, B11).</summary>
+    private static (CourtOrder Order, Guid Name) Sealed(string? kept = "730114KB6")
+    {
+        var order = CourtOrder.Log(Jurisdiction, Agency, 2026, 13, CourtOrderKinds.FindAny(CourtOrderKinds.TexasJuvenileSealing)!,
+            new CourtOrderDetails("County Court", "JS-1", "Example", Today.AddDays(-40), Today.AddDays(-5), "Jane Q. Example", null, null, false),
+            new CourtOrderReceipt(Today, CourtOrders.FromCourt, CourtOrders.SecureEmail), null,
+            [new CourtOrderMatterDetails("Theft", new DateOnly(2025, 3, 9), null, null, null, null)], 30, Today, Clerk, Now);
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Seal, null, null, null, Clerk, Now, instruction: "Adviser: go on.");
+        var name = Guid.NewGuid();
+        if (kept is not null)
+            order.DecideNameFields(order.ScopeLines[0].Id, [new CourtOrderNameFieldChoice(name, CourtOrders.NameFbiNumber, new string('a', CourtOrders.DigestLength), Clear: true)]);
+        order.DeclareScopeComplete(Clerk, Now, 0);
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, 0);
+        var cleared = kept is null ? null : new[] { new CourtOrderClearedNameField(name, CourtOrders.NameFbiNumber, kept) };
+        order.CarryOut(order.ScopeVersion, Today, order.ScopeLines.ToDictionary(l => l.Id, _ => new CourtOrderLineRemoval(Guid.NewGuid(), false, WasSealed: true, cleared)),
+            filesToDelete: false, Supervisor, Now);
+        order.ClearDomainEvents();
+        return (order, name);
+    }
+
+    [Fact]
+    public void An_order_that_sealed_is_lifted_like_one_of_nondisclosure_and_its_lines_keep_nothing_of_a_name_afterwards()
+    {
+        var (order, _) = Sealed();
+        Assert.Single(order.ScopeLines[0].NameFields);
+        order.AskLift(Vacated, Clerk, Now);
+        Assert.Equal("court-order.second-person", Code(() => order.ConfirmLift(Clerk, anotherUserRequired: true, Guid.NewGuid(), Now)));
+        Assert.Single(order.ScopeLines[0].NameFields); // nothing is given up before the lift takes effect
+
+        order.ConfirmLift(Supervisor, anotherUserRequired: true, Guid.NewGuid(), Now);
+
+        Assert.True(order.IsLifted);
+        Assert.Empty(order.ScopeLines[0].NameFields);
+        Assert.True(order.ScopeLines[0].WasSealed); // that the line sealed stays said
+        Assert.Equal("court-order.status", Code(() => order.AskLift(Vacated, Clerk, Now)));
+    }
+
+    [Fact]
+    public void An_order_in_force_takes_over_what_a_lifted_one_kept_unless_it_keeps_a_value_of_that_field_already()
+    {
+        var (order, name) = Sealed(kept: null);
+        var line = order.ScopeLines[0].Id;
+
+        order.KeepNameField(line, name, CourtOrders.NameFbiNumber, "730114KB6");
+        var kept = Assert.Single(order.ScopeLines[0].NameFields);
+        Assert.Equal((name, CourtOrders.NameFbiNumber, "730114KB6", true, string.Empty), (kept.NameId, kept.Field, kept.Kept, kept.Clear, kept.Digest));
+        Assert.Single(order.DomainEvents);
+
+        // The value it keeps already is the later one.
+        order.KeepNameField(line, name, CourtOrders.NameFbiNumber, "881200PA4");
+        Assert.Equal("730114KB6", Assert.Single(order.ScopeLines[0].NameFields).Kept);
+        Assert.Single(order.DomainEvents);
+
+        Assert.Throws<InvalidOperationException>(() => order.KeepNameField(Guid.NewGuid(), name, CourtOrders.NameFbiNumber, "1"));
+        Assert.Throws<InvalidOperationException>(() => order.KeepNameField(line, name, "DateOfBirth", "1"));
+        Assert.Throws<InvalidOperationException>(() => order.KeepNameField(line, name, CourtOrders.NameFbiNumber, ""));
+        Assert.Throws<InvalidOperationException>(() => CarriedOut().KeepNameField(line, name, CourtOrders.NameFbiNumber, "1"));
+        var (lifted, _) = Sealed();
+        lifted.AskLift(Vacated, Clerk, Now);
+        lifted.ConfirmLift(Supervisor, true, Guid.NewGuid(), Now);
+        Assert.Throws<InvalidOperationException>(() => lifted.KeepNameField(lifted.ScopeLines[0].Id, name, CourtOrders.NameFbiNumber, "1"));
+    }
+
+    /// <summary>The check after a restore never lifts a seal by the journal's word (B6): a custodian of records does, again.</summary>
+    [Fact]
+    public void An_order_that_sealed_is_never_lifted_or_carried_out_again_as_an_order_of_nondisclosure_is()
+    {
+        var (order, _) = Sealed();
+        Assert.Throws<InvalidOperationException>(() => order.LiftAgain(Now, Guid.NewGuid()));
+        Assert.False(order.IsLifted);
+        Assert.Throws<InvalidOperationException>(() => Confirmed(CourtOrderKinds.TexasJuvenileSealing).MarkAgain([], Now));
+    }
+
     [Fact]
     public void After_a_restore_it_is_carried_out_and_lifted_again_as_the_journal_says()
     {

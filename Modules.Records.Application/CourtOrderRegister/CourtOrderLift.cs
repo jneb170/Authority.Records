@@ -10,8 +10,10 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.CourtOrderRegister;
 
 /// <summary>
-/// Asks for the lift of a carried-out order of nondisclosure (roadmap 1.20 PR 6b, D20): a later order vacates it. Nothing changes until a second
-/// person confirms it (<see cref="ConfirmCourtOrderLiftCommand"/>). Asked again while one waits, it takes that one's place.
+/// Asks for the lift of a carried-out order of nondisclosure (roadmap 1.20 PR 6b, D20), or of one that sealed (PR 7b-2, B11): a later order vacates it.
+/// Nothing changes until a second person confirms it (<see cref="ConfirmCourtOrderLiftCommand"/>). Asked again while one waits, it takes that one's place.
+/// An order that sealed is a custodian's of records alone once it is carried out (D21), so only a custodian asks for its lift, takes it back or confirms it:
+/// two of them, or one where the agency lets the same person confirm.
 /// </summary>
 /// <param name="Authority">The later order, as the agency cites it. It names nobody.</param>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
@@ -26,7 +28,9 @@ public sealed record CancelCourtOrderLiftCommand(Guid Id, Guid? ExpectedVersion)
 
 /// <summary>
 /// A second person confirms the lift they were shown (D20, D32), and the order's records are open to the public's outputs again, but for one that
-/// another order still restricts. <paramref name="Version"/> is the order's version on the page that showed the lift: one asked for again since, by
+/// another order still restricts. Under an order that sealed, its records are open again to whoever could open them before, but for one that another
+/// order in force still seals; the names on them get back what the seal emptied, where nothing was entered since and no record still sealed names them;
+/// and each shows again the description that no record still sealed gave (B11). <paramref name="Version"/> is the order's version on the page that showed the lift: one asked for again since, by
 /// somebody else or under another authority, is refused and not confirmed unseen.
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderConfirm)]
@@ -54,9 +58,20 @@ public static class CourtOrderLifts
         if (currentUser.IsDemoUser)
             throw new DomainException(CourtOrderRules.DemoCode, "A court order cannot be lifted in the demo: every visitor shares its records.");
         var order = await CourtOrderRules.FindAsync(db, id, cancellationToken);
+        RequireCustodianOfSeal(db.Access, order);
         if ((await CourtOrderRules.ReadableLinesAsync(db, currentUser, db.Access, order, cancellationToken)).Count != order.ScopeLines.Count)
             throw new DomainException("court-order.scope.unreadable", $"This order's scope holds a record you cannot open, so you cannot {what}.");
         return order;
+    }
+
+    /// <summary>
+    /// An order that sealed is found only by a custodian of records once it is carried out (D21, <c>WhereVisibleTo</c>). Asked here as well, of the lift
+    /// itself: to anybody else the order is not there, in the same words.
+    /// </summary>
+    internal static void RequireCustodianOfSeal(RecordAccess access, CourtOrder order)
+    {
+        if (order.Effect == CourtOrders.Seal && access.SealedRecordsHidden)
+            throw new InvalidOperationException(CourtOrderRules.NotFound);
     }
 }
 
@@ -102,6 +117,7 @@ public sealed class CancelCourtOrderLiftHandler(IApplicationDbContext db, ITenan
     {
         CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
+        CourtOrderLifts.RequireCustodianOfSeal(db.Access, order);
         order.EnsureVersion(request.ExpectedVersion);
         order.CancelLift();
         await db.SaveChangesAsync(cancellationToken);
@@ -119,11 +135,45 @@ public sealed class ConfirmCourtOrderLiftHandler(
         order.EnsureVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         order.EnsureLiftCanBeConfirmed(tenant.GetUserId(), settings.RequiresAnotherUser);
+        if (order.Effect == CourtOrders.Seal)
+        {
+            await UnsealAsync(order, settings.RequiresAnotherUser, cancellationToken);
+            return;
+        }
 
         await using var marking = await executor.BeginMarkingAsync(db, order, cancellationToken);
         // Another order can keep one of the records under a mark that the caller knows nothing of: read whoever asks.
         using var system = SystemAccess.Begin();
         order.ConfirmLift(tenant.GetUserId(), settings.RequiresAnotherUser, await marking.TakeOffAsync(cancellationToken), DateTime.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+        await marking.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The lift of an order that sealed (PR 7b-2, B11). The seal comes off through the context, so that what stands beside each record (its report's counts,
+    /// its case's clock and filing numbers, its photographs, the names only it held) is worked out again in the same save, with no read model rebuilt
+    /// meanwhile (B15 h). That save writes no change row and no event of a record (B15 c): the order's own rows are the trail. The locks are left alone:
+    /// the seal ended them.
+    /// </summary>
+    private async Task UnsealAsync(CourtOrder order, bool requiresAnotherUser, CancellationToken cancellationToken)
+    {
+        using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
+            ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was lifted. Try again when that is done.");
+        await using var marking = await executor.BeginMarkingAsync(db, order, cancellationToken);
+        // Another order can seal one of the records, in another agency's hands a name: read whoever asks.
+        using var system = SystemAccess.Begin();
+        // A record that is gone since is passed over, so what stands in a line's way is not asked.
+        await marking.HoldRecordsAsync(cancellationToken);
+        var names = (await CourtOrderNameFieldReading.NamesAsync(db, order, cancellationToken))
+            .Concat(order.ScopeLines.SelectMany(l => l.NameFields).Select(f => f.NameId)).Distinct().ToList();
+        await marking.HoldNamesAsync(names, cancellationToken);
+        var kept = await CourtOrderNameFieldReading.KeptAsync(db, order, cancellationToken);
+
+        var done = await marking.LiftSealAsync(new CourtOrderUnsealWork(names, kept.PutBack), cancellationToken);
+        foreach (var (other, lineId, field) in kept.TakenOver)
+            other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+        order.ConfirmLift(tenant.GetUserId(), requiresAnotherUser, done.JournalEntryId, DateTime.UtcNow);
+        await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, done.Touched, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await marking.CommitAsync(cancellationToken);
     }
