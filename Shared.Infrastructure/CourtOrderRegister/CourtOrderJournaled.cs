@@ -67,8 +67,8 @@ internal sealed class CourtOrderJournaled
     public bool IsOfMark => Copies.Any(c => CourtOrderJournalForm.IsOfMark(c.Disposition));
 
     /// <summary>
-    /// It is about a seal, by any copy of it (PR 7b-1b). Its record stays, as a mark's does. This version can read such an entry and cannot do again what it says
-    /// (7b-2, B6): whether the record still carries the seal is all that is asked of it.
+    /// It is about a seal, by any copy of it (PR 7b-1b): a line that sealed its record. Its record stays, as a mark's does. The check puts the seal on again
+    /// by such an entry where it can be relied on (PR 7b-2, B6), and asks of every other whether the record still carries the seal.
     /// </summary>
     public bool IsOfSeal => Copies.Any(c => c.Disposition == CourtOrders.Seal);
 

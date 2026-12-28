@@ -20,6 +20,12 @@ public sealed record CourtOrderRemovedRecord(Guid LineId, string RecordType, Gui
         lines.Where(l => CourtOrders.TakesAway(l.Disposition))
             .Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId,
                 !CourtOrders.TakesPersonOut(l.Disposition) ? null : l.PersonNameId is { } person ? [person] : [])).ToList();
+
+    /// <summary>
+    /// The records an order seals, read as a removal of the same records would be to find the texts beside them and the person they are about (B8).
+    /// </summary>
+    public static List<CourtOrderRemovedRecord> OfSealed(IEnumerable<CourtOrderScopeLine> lines) =>
+        lines.Where(l => l.Disposition == CourtOrders.Seal).Select(l => new CourtOrderRemovedRecord(l.Id, l.RecordType, l.RecordId)).ToList();
 }
 
 /// <summary>
@@ -139,10 +145,36 @@ public sealed class CourtOrderRepeat
         await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
     }
 
+    /// <summary>
+    /// Writes on an order that seals, which the backup has from before it was carried out, what the journal says was carried out
+    /// (<see cref="CourtOrder.SealAgain"/>, B6), with the copies that left (D30). The caller sealed the records and emptied the names' fields, and saves.
+    /// </summary>
+    public static async Task SealAgainAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, IReadOnlyCollection<CourtOrderMarkedLine> lines, IEnumerable<CourtOrderStoreCount> counts,
+        DateTime carriedOutAtUtc, TimeZoneInfo zone, CancellationToken cancellationToken)
+    {
+        var scopeVersion = order.ScopeVersion;
+        order.SealAgain(lines, carriedOutAtUtc);
+        // The answers for the texts beside the seal are as the backup has them: those that left a text as it is, made against the scope it has, are kept for
+        // the count (B8), and the rest are done with, as when the order was carried out.
+        db.CourtOrderTextReviews.RemoveRange(await db.CourtOrderTextReviews
+            .Where(r => r.OrderId == order.Id && (r.Decision != CourtOrderTexts.LeftAsItIs || r.ScopeVersion != scopeVersion)).ToListAsync(cancellationToken));
+        await AddOutcomeAsync(db, access, order, counts, zone, cancellationToken);
+    }
+
+    /// <summary>
+    /// The names on records that are sealed, and those that took their description from one: the names whose description a seal sets again, and whose
+    /// own fields it can have emptied (B7). In system mode, one answer for everybody.
+    /// </summary>
+    public static Task<IReadOnlyCollection<Guid>> NamesOnSealedAsync(IApplicationDbContext db, IEnumerable<Guid> records, CancellationToken cancellationToken) =>
+        CourtOrderNameFieldReading.NamesAsync(db, records.Distinct().ToList(), cancellationToken);
+
     private static async Task AddOutcomeAsync(
         IApplicationDbContext db, RecordAccess access, CourtOrder order, IEnumerable<CourtOrderStoreCount> counts, TimeZoneInfo zone, CancellationToken cancellationToken)
     {
-        db.CourtOrderCopiesLeft.AddRange(CopiesLeft(order.Id, await CourtOrderCopies.ReadAsync(db, access, order.ScopeLines, zone, cancellationToken)));
+        // A record that the order exempts is left as it is: what left the agency of it tells nobody of the order.
+        db.CourtOrderCopiesLeft.AddRange(CopiesLeft(order.Id, await CourtOrderCopies.ReadAsync(
+            db, access, order.ScopeLines.Where(l => l.Disposition != CourtOrders.Exempt).ToList(), zone, cancellationToken)));
         db.CourtOrderStoreCounts.AddRange(counts);
     }
 

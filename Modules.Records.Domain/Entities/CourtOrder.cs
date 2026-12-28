@@ -267,19 +267,49 @@ public sealed class CourtOrderScopeLine
         AddedAtUtc = nowUtc;
     }
 
-    /// <summary>A line of an order that is written again after a restore (<see cref="CourtOrder.WriteAgain"/>), carried out as it was.</summary>
-    internal static CourtOrderScopeLine WrittenAgain(Guid orderId, CourtOrderMarkedLine line, DateTime carriedOutAtUtc) => new()
+    /// <summary>
+    /// A line of an order that is written again after a restore (<see cref="CourtOrder.WriteAgain"/>), carried out as it was: one that marked its record for
+    /// an order of nondisclosure, or one that sealed it, with what the seal emptied of a name again (B6).
+    /// </summary>
+    internal static CourtOrderScopeLine WrittenAgain(Guid orderId, CourtOrderMarkedLine line, DateTime carriedOutAtUtc)
     {
-        Id = line.LineId, OrderId = orderId, RecordType = line.RecordType, RecordId = line.RecordId, Disposition = CourtOrders.Restrict,
-        PersonNameId = line.PersonNameId, AddedAtUtc = carriedOutAtUtc, DoneAtUtc = carriedOutAtUtc, JournalEntryId = line.Marked.JournalEntryId,
-        WasRestricted = line.Marked.WasRestricted,
-    };
+        var written = new CourtOrderScopeLine
+        {
+            Id = line.LineId, OrderId = orderId, RecordType = line.RecordType, RecordId = line.RecordId,
+            Disposition = line.Disposition,
+            PersonNameId = line.PersonNameId, AddedAtUtc = carriedOutAtUtc, DoneAtUtc = carriedOutAtUtc, JournalEntryId = line.Marked.JournalEntryId,
+            WasRestricted = line.Marked.WasRestricted, WasSealed = line.Marked.WasSealed || line.Disposition == CourtOrders.Seal,
+        };
+        written.KeepAgain(line.Marked.Cleared ?? []);
+        return written;
+    }
 
     /// <summary>As the carried-out journal has it, whatever a restored backup had decided of it (<see cref="CourtOrder.MarkAgain"/>).</summary>
     internal void MarkedAgain(CourtOrderMarkedLine line, DateTime carriedOutAtUtc)
     {
         Decide(CourtOrders.Restrict, line.PersonNameId, Note, retainClosed: null, Instruction, [], identity: null);
         (DoneAtUtc, JournalEntryId, WasRestricted) = (carriedOutAtUtc, line.Marked.JournalEntryId, line.Marked.WasRestricted);
+    }
+
+    /// <summary>
+    /// As the carried-out journal has it (<see cref="CourtOrder.SealAgain"/>): the line sealed its record, and keeps what the check emptied of a name again.
+    /// What the backup had decided about a name's fields is gone with it: the journal says which were emptied, and those were.
+    /// </summary>
+    internal void SealedAgain(CourtOrderMarkedLine line, DateTime carriedOutAtUtc)
+    {
+        Decide(CourtOrders.Seal, personNameId: null, Note, retainClosed: null, Instruction, [], identity: null);
+        (DoneAtUtc, JournalEntryId, WasRestricted, WasSealed) = (carriedOutAtUtc, line.Marked.JournalEntryId, line.Marked.WasRestricted, true);
+        KeepAgain(line.Marked.Cleared ?? []);
+    }
+
+    /// <summary>A line that exempts its record, of an order that the check carried out again: the journal has no entry of it, and it is left as the backup has it.</summary>
+    internal void LeftAgain(DateTime carriedOutAtUtc) => DoneAtUtc = carriedOutAtUtc;
+
+    private void KeepAgain(IReadOnlyList<CourtOrderClearedNameField> cleared)
+    {
+        _nameFields.RemoveAll(f => !cleared.Any(c => c.NameId == f.NameId && c.Field == f.Field));
+        foreach (var field in cleared)
+            Keep(field.NameId, field.Field, field.Value);
     }
 
     internal void Decide(
@@ -351,6 +381,22 @@ public sealed class CourtOrderScopeLine
         foreach (var field in _nameFields)
             field.Cleared(cleared.First(c => c.NameId == field.NameId && c.Field == field.Field).Value);
     }
+
+    /// <summary>The order was lifted: the line keeps nothing of a name any more (<see cref="CourtOrder.ConfirmLift"/>).</summary>
+    internal void GiveBack() => _nameFields.Clear();
+
+    /// <summary>Keeps a value of a name's field that was emptied (<see cref="CourtOrder.KeepNameField"/>), in the place of what the line kept of that field.</summary>
+    internal void Keep(Guid nameId, string field, string value)
+    {
+        // The row that is there is written over, not replaced: its key is the line, the name and the field.
+        var kept = _nameFields.Find(f => f.NameId == nameId && f.Field == field);
+        if (kept is null)
+            _nameFields.Add(kept = new CourtOrderLineNameField(Id, nameId, field));
+        kept.Decide(clear: true, string.Empty);
+        kept.Cleared(value);
+    }
+
+    internal void ForgetNameField(Guid nameId, string field) => _nameFields.RemoveAll(f => f.NameId == nameId && f.Field == field);
 
     /// <summary>
     /// The record of a line removed again after a restore (<see cref="CourtOrder.CarryOutAgain"/>). Whatever an earlier part found
@@ -1543,9 +1589,11 @@ public sealed partial class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwn
     /// </summary>
     private void WhatTheOrderSaysChanged()
     {
+        // Also while the scope is open: what was answered for a text of a record that stays (D23, B8) was answered about the order as it read then, and a
+        // scope opened again keeps its version until something changes (reopening it by hand, or putting a text's record on an order that seals).
+        ScopeVersion = Guid.NewGuid();
         if (Status is not (CourtOrders.Scoped or CourtOrders.Confirmed))
             return;
-        ScopeVersion = Guid.NewGuid();
         ClearScopeSteps();
         var from = Status;
         Status = CourtOrders.Received;

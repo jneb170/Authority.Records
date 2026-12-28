@@ -150,4 +150,41 @@ public sealed class CourtOrderTextsTests
         Refused(() => Decide(CourtOrderTexts.DeleteRequest, Spans((0, 2))));
         Refused(() => Decide("Keep", []));
     }
+
+    [Fact]
+    public void Beside_a_seal_a_text_is_read_or_left_and_an_answer_carried_to_a_scope_its_own_review_opened_stands()
+    {
+        // Nothing that changes a text is said beside a seal (amendment B8), and a record still to join the order does not let it be carried out.
+        Assert.Equal([CourtOrderTexts.NoReference, CourtOrderTexts.JoinScope, CourtOrderTexts.LeftAsItIs], CourtOrderTexts.DecisionsBesideSeal);
+        Assert.All(CourtOrderTexts.DecisionsBesideSeal, d => Assert.Contains(d, CourtOrderTexts.Decisions));
+        Assert.True(CourtOrderTexts.AnswersBesideSeal(CourtOrderTexts.NoReference));
+        Assert.True(CourtOrderTexts.AnswersBesideSeal(CourtOrderTexts.LeftAsItIs));
+        Assert.All(new[] { CourtOrderTexts.JoinScope, CourtOrderTexts.Redact, CourtOrderTexts.DeleteRequest, CourtOrderTexts.KeepFile, CourtOrderTexts.DeleteFile },
+            d => Assert.False(CourtOrderTexts.AnswersBesideSeal(d)));
+
+        var (order, shown, opened, other) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var digest = CourtOrderTexts.Digest(Text);
+        CourtOrderTextReview Decided(string decision, Guid scope)
+        {
+            var review = new CourtOrderTextReview(order, Guid.NewGuid(), "Incidents", Guid.NewGuid(), "Description");
+            review.Decide(review.LineId, decision, digest, [], scope, Guid.NewGuid(), new DateTime(2026, 12, 1, 15, 0, 0, DateTimeKind.Utc));
+            return review;
+        }
+
+        // Left as it is against the scope that was shown: it stands against the scope the same review opened, and its version does not move.
+        var left = Decided(CourtOrderTexts.LeftAsItIs, shown);
+        var version = left.Version;
+        left.CarryTo(shown, opened);
+        Assert.True(left.Answers(opened, digest));
+        Assert.False(left.Answers(shown, digest));
+        Assert.Equal(version, left.Version);
+
+        // Not one made against another scope, and not the decision that put a record on the order.
+        var older = Decided(CourtOrderTexts.NoReference, other);
+        older.CarryTo(shown, opened);
+        Assert.False(older.Answers(opened, digest));
+        var joined = Decided(CourtOrderTexts.JoinScope, shown);
+        joined.CarryTo(shown, opened);
+        Assert.False(joined.Answers(opened, digest));
+    }
 }

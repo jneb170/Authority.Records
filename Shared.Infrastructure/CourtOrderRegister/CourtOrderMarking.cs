@@ -135,6 +135,28 @@ internal sealed class CourtOrderMarking(
         return entry;
     }
 
+    public async Task<CourtOrderUnsealResult> LiftSealAsync(CourtOrderUnsealWork work, CancellationToken cancellationToken)
+    {
+        if (_held is null)
+            throw new InvalidOperationException("The records are held before their seal is lifted.");
+        if (order.Effect != CourtOrders.Seal)
+            throw new InvalidOperationException("Only an order that seals is lifted so.");
+        var unsealed = await TakeSealOffAsync(db, order.Id, order.AgencyId, _lines.Where(l => _held.ContainsKey(l.RecordId)).Select(l => l.RecordId).ToList(), cancellationToken);
+
+        var sealing = new CourtOrderSealWriter(db, _tables);
+        var back = await sealing.PutBackNameFieldsAsync(work.PutBack, cancellationToken);
+        var described = await sealing.SetDescriptionsAfterLiftAsync(work.Names, unsealed, cancellationToken);
+        var names = back.Concat(described).Distinct().ToList();
+        // Somebody with one of those names open has a form from before: they read it again first, as when the seal emptied it.
+        await sealing.EndNameLocksAsync(names, cancellationToken);
+
+        var entry = Guid.NewGuid();
+        _entries.Add((entry, order.Id, CourtOrderJournalEntry.Lifted,
+            CourtOrderJournalContent.OfMark(AuditSubjects.CourtOrder, order.Id, MarkOf(order, null))));
+        _isDone = true;
+        return new CourtOrderUnsealResult(entry, unsealed.Count, CourtOrderSurvivors.None with { Names = names });
+    }
+
     public async Task CommitAsync(CancellationToken cancellationToken)
     {
         if (!_isDone)
@@ -220,6 +242,30 @@ internal sealed class CourtOrderMarking(
             else
                 mark.Set(mark.Flags & ~RecordRestrictions.Nondisclosed, DateTime.UtcNow);
         return marks.Count;
+    }
+
+    /// <summary>
+    /// Takes the seal off the records of an order that is lifted, but for those that another order of the agency still seals: one that was carried out and
+    /// is not lifted (B11). The caller holds them, and saves through the context, so that what stands beside each record is worked out again in that save
+    /// (<c>RecordRestrictionStamper</c>, <c>SealChanged</c>). Whatever else restricts a record stays on it.
+    /// </summary>
+    /// <returns>The records that carried the seal and do not any more.</returns>
+    internal static async Task<HashSet<Guid>> TakeSealOffAsync(
+        AppDbContext db, Guid orderId, Guid agencyId, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
+    {
+        var kept = await db.CourtOrders.IgnoreQueryFilters().AsNoTracking()
+            .Where(o => o.Id != orderId && o.AgencyId == agencyId && o.Effect == CourtOrders.Seal && o.CarriedOutAtUtc != null).WhereNotLifted()
+            .SelectMany(o => o.ScopeLines).Where(l => l.Disposition == CourtOrders.Seal && recordIds.Contains(l.RecordId))
+            .Select(l => l.RecordId).ToListAsync(cancellationToken);
+        var marks = await db.Set<RestrictedRecord>().IgnoreQueryFilters()
+            .Where(r => recordIds.Contains(r.RecordId) && !kept.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0)
+            .ToListAsync(cancellationToken);
+        foreach (var mark in marks)
+            if (mark.Flags == RecordRestrictions.Sealed)
+                db.Set<RestrictedRecord>().Remove(mark);
+            else
+                mark.Set(mark.Flags & ~RecordRestrictions.Sealed, DateTime.UtcNow);
+        return marks.Select(m => m.RecordId).ToHashSet();
     }
 
     /// <summary>A case has none: it carries its report's.</summary>

@@ -38,10 +38,11 @@ public sealed partial class CourtOrderRestoreCheck
     /// puts it on again.
     /// </summary>
     /// <param name="inDoubt">Every entry that was carried out and cannot be relied on, those included that this version does not understand.</param>
+    /// <param name="sealing">The orders that seal, by what the journal says: they are held against it by themselves (<c>SetSealsAsync</c>).</param>
     /// <returns>How many orders were put right, how many lines are not as they should be, and of these the entries whose records are to be hidden.</returns>
     private async Task<(int Set, int Unresolved, List<CourtOrderJournaled> Failed)> SetMarksAsync(
-        IReadOnlyList<CourtOrderJournaled> marks, IReadOnlyCollection<CourtOrderJournaled> inDoubt, Func<IEnumerable<CourtOrderJournaled>, bool> canRepeat, bool apply,
-        CancellationToken cancellationToken)
+        IReadOnlyList<CourtOrderJournaled> marks, IReadOnlyCollection<CourtOrderJournaled> inDoubt, IReadOnlySet<Guid> sealing,
+        Func<IEnumerable<CourtOrderJournaled>, bool> canRepeat, bool apply, CancellationToken cancellationToken)
     {
         var (set, unresolved, failed) = (0, 0, new List<CourtOrderJournaled>());
         var orders = new List<MarkedOrder>();
@@ -61,7 +62,7 @@ public sealed partial class CourtOrderRestoreCheck
         }
         // An order of which nothing can be relied on, and which somebody says was lifted: no line of it can say so.
         var held = orders.Select(o => o.Of.OrderId).ToHashSet();
-        orders.AddRange(inDoubt.SelectMany(e => e.Copies).Where(c => c.Disposition == CourtOrderJournalEntry.Lifted && !held.Contains(c.OrderId))
+        orders.AddRange(inDoubt.SelectMany(e => e.Copies).Where(c => c.Disposition == CourtOrderJournalEntry.Lifted && !held.Contains(c.OrderId) && !sealing.Contains(c.OrderId))
             .DistinctBy(c => c.OrderId).Select(c => new MarkedOrder(c, [], null, IsWhole: false, IsLiftInDoubt: true)));
         foreach (var order in orders.OrderBy(o => o.Lift is null).ThenBy(o => o.Of.WrittenAtUtc))
         {
@@ -178,7 +179,10 @@ public sealed partial class CourtOrderRestoreCheck
         db.AuditLogReadModels.Add(AuditRow(IntegrityActions.RestoredMarksSet, of.OrderId, of.JurisdictionId, of.AgencyId,
             (isNew
                 ? "An order of nondisclosure, or its lift, was not as it had been carried out, as after a restored backup."
-                : "An order of nondisclosure could not be held against all that the journal says of it.")
+                // Of an order that sealed, only a lift that nobody can read comes here: nothing else of it says what kind it is.
+                : order is { Effect: CourtOrders.Seal }
+                    ? "An order that sealed records could not be held against all that the journal says of it."
+                    : "An order of nondisclosure could not be held against all that the journal says of it.")
             + (added > 0 ? " Its records are kept from the public again." : string.Empty)
             + (toWrite && marked.Lift is not null ? " It had been lifted: its records are no longer kept from the public on its account." : string.Empty)
             + (toWrite, isCarriedOut, order) switch
