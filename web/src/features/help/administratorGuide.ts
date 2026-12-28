@@ -156,6 +156,28 @@ export const administratorGuide: Guide = {
       ],
     },
     {
+      id: 'entry-types',
+      title: 'Set up the “What happened?” list',
+      topic: 'setup',
+      menu: 'Entry types',
+      words: 'report type kinds of report usual charges',
+      intro:
+        'Officers do not start reports from this list yet. That comes with a later release, and what you set up is kept for it.',
+      steps: [
+        'Choose **Entry types**. Each type is a name on one of the ways the product asks for a report.',
+        'Choose **Change** to rename a type, reword its **Hint**, move it to the other group, choose its **Kind** ahead and tick the **Parts that start open**.',
+        'Under **Charges**, add the charges the type names. One charge is put on the report. Two or more are a list the officer chooses from.',
+        'Choose **Add a type** for one of your own, such as “Shoplifting”, and choose what it **Asks like**.',
+        'Choose **Change the order** to move types up or down, and **Switch off** for one you do not use.',
+      ],
+      notes: [
+        'Where your state has usual charges for a type the product supplies, the type names them and follows them when they change. To name others, use **Choose its own charges**. The type then stops following your state until you use **Use the usual charges again**.',
+        'A type adds no question of its own, and what it **Asks like** cannot be changed later.',
+        'A type that fills in an offense is only for what that offense covers. Put a robbery or a sex offense on **Other information report**, or start from the blank report.',
+        'A type is never deleted: switch it off. At most 40 can be on at once.',
+      ],
+    },
+    {
       id: 'added-fields',
       title: 'Add your own fields to incident reports',
       topic: 'setup',

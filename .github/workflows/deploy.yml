@@ -32,6 +32,19 @@ concurrency:
 env:
   DOTNET_VERSION: '10.0.x'
 
+# Runner: pull request and master-push runs of a PRIVATE repository run on the self-hosted runners whose label is in
+# the repository variable CI_RUNNER (for example `authority-ci`). Everything else runs on GitHub's `ubuntu-latest`:
+# a public repository, an unset variable, and every deploy (nightly or by hand), so a deploy never waits for a
+# personal machine. `publish-image` and `deploy` name `ubuntu-latest` outright: the token that writes packages and the
+# Lightsail SSH key never reach a self-hosted machine. The private check does not protect a public repository from a
+# fork that edits these files: remove the runners before making the repository public.
+# A self-hosted machine needs, for each runner, a Linux user of its own (own HOME, NuGet and browser caches) with
+# passwordless sudo and Docker, and in the runner's .env file its own DEMO_PORT, E2E_BASE
+# (http://127.0.0.1:<DEMO_PORT>), TEST_REGISTRY_PORT (deploy-script.yml), DOTNET_INSTALL_DIR and TMPDIR (some tests
+# write fixed file names to the temporary folder). PostgreSQL, the gh CLI, python3-yaml and Playwright's system
+# libraries are installed once by hand. The test shards build their own test project there
+# instead of downloading it: the built files name the folders of the runner that built them, and two runners on one
+# machine have different folders.
 jobs:
   # ─────────────────────────────────────────────
   # Job 0 – Classify changed paths so docs-only pushes skip builds and deploys,
@@ -41,7 +54,7 @@ jobs:
   # ─────────────────────────────────────────────
   changes:
     name: Changes
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -237,7 +250,7 @@ jobs:
     name: Area maps
     needs: changes
     if: ${{ needs.changes.outputs.maps == 'true' && needs.changes.outputs.dotnet == 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -255,8 +268,8 @@ jobs:
     name: Build & unit tests
     needs: changes
     if: ${{ needs.changes.outputs.dotnet != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v7
@@ -267,6 +280,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Cache NuGet packages
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
@@ -333,17 +347,19 @@ jobs:
           dotnet test ./Modules.Records.Application.Tests/Modules.Records.Application.Tests.csproj --no-build -c Release
 
       - name: Upload Integration test binaries
+        if: runner.environment == 'github-hosted'
         uses: actions/upload-artifact@v7
         with:
           name: test-bin-integration
           path: Infrastructure.IntegrationTests/bin/Release/net10.0
-          retention-days: 3
+          retention-days: ${{ github.event.repository.private && 1 || 3 }}
 
       # Package any non-workspace ContentRoots listed in Modules.Records.UI.staticwebassets.runtime.json
       # (such as ~/.nuget/packages/microsoft.aspnetcore.app.internal.assets/<patch>/_framework/, ~2.4 MB)
       # into a tarball so upload-artifact preserves hidden paths (e.g. .nuget) and ui-tests never depends
       # on the best-effort NuGet cache or SDK patch parity.
       - name: Package external static web assets for UI tests
+        if: runner.environment == 'github-hosted'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -367,6 +383,7 @@ jobs:
       # Include scopedcss, compressed, and packaged external static web assets referenced by
       # Modules.Records.UI.staticwebassets.runtime.json for Development-mode host tests (e.g. SecurityHeadersTests).
       - name: Upload UI test binaries
+        if: runner.environment == 'github-hosted'
         uses: actions/upload-artifact@v7
         with:
           name: test-bin-ui
@@ -375,7 +392,7 @@ jobs:
             Modules.Records.UI/obj/Release/net10.0/scopedcss
             Modules.Records.UI/obj/Release/net10.0/compressed
             ci-home-assets.tar.gz
-          retention-days: 3
+          retention-days: ${{ github.event.repository.private && 1 || 3 }}
 
   # ─────────────────────────────────────────────
   # Job 1b – Integration tests (sharded across 6 parallel runners, SQLite + PostgreSQL)
@@ -384,8 +401,8 @@ jobs:
     name: Integration tests (${{ matrix.shard }}/6)
     needs: [changes, build]
     if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -406,7 +423,12 @@ jobs:
         id: postgres
         uses: ./.github/actions/test-postgres
 
+      - name: Build the Integration tests (self-hosted)
+        if: runner.environment == 'self-hosted'
+        run: dotnet build Infrastructure.IntegrationTests/Infrastructure.IntegrationTests.csproj -c Release
+
       - name: Download Integration test binaries
+        if: runner.environment == 'github-hosted'
         uses: actions/download-artifact@v8
         with:
           name: test-bin-integration
@@ -429,8 +451,8 @@ jobs:
     name: UI tests (${{ matrix.shard }}/3)
     needs: [changes, build]
     if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -448,13 +470,19 @@ jobs:
         id: postgres
         uses: ./.github/actions/test-postgres
 
+      - name: Build the UI tests (self-hosted)
+        if: runner.environment == 'self-hosted'
+        run: dotnet build Modules.Records.UI.Tests/Modules.Records.UI.Tests.csproj -c Release
+
       - name: Download UI test binaries
+        if: runner.environment == 'github-hosted'
         uses: actions/download-artifact@v8
         with:
           name: test-bin-ui
           path: .
 
       - name: Restore packaged external static web assets
+        if: runner.environment == 'github-hosted'
         run: |
           set -euo pipefail
           tar -C "$HOME" -xzf ci-home-assets.tar.gz
@@ -487,7 +515,7 @@ jobs:
     name: Build & Test
     needs: [changes, build, integration-tests, ui-tests]
     if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
 
     steps:
@@ -511,7 +539,7 @@ jobs:
     name: Front end
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: web
@@ -521,7 +549,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
 
       - name: Install
@@ -551,7 +579,7 @@ jobs:
     name: Image build (no push)
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.image == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && (github.event_name == 'pull_request' || github.event_name == 'push') && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -567,6 +595,7 @@ jobs:
 
   publish-image:
     name: Publish Image
+    # Always GitHub-hosted: this job holds a token that can write packages (see the note above `jobs:`).
     runs-on: ubuntu-latest
     needs: [changes, build-and-test, front-end]
     # Implicit success() ensures changes, build-and-test, and front-end all passed (none skipped or failed).
@@ -645,6 +674,7 @@ jobs:
   # ─────────────────────────────────────────────
   deploy:
     name: Deploy to Lightsail
+    # Always GitHub-hosted: this job holds the Lightsail SSH key (see the note above `jobs:`).
     runs-on: ubuntu-latest
     needs: publish-image
     if: github.event_name == 'workflow_dispatch' || inputs.deploy

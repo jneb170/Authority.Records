@@ -16,12 +16,12 @@ The pipeline and the Lightsail stack:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `.github/workflows/deploy.yml` | 42-230 | `skip_all` (116), `run_all` (131), `DOCS_RE` (178), `OTHER_WORKFLOWS_RE` (179) | The `Changes` job: which jobs a change runs. A path it does not know (a new top-level folder) counts as .NET code and runs everything. |
-| `.github/workflows/deploy.yml` | 550-566 | `SOURCE_REVISION` (565) | `Image build (no push)`: a PR that changes the image's inputs (the Dockerfile, `deploy/`, a project file) builds it. |
-| `.github/workflows/deploy.yml` | 568-645 | `SOURCE_REVISION` (613) | `Publish Image`: to GHCR, tagged with the commit, from a manual or nightly run only. |
-| `.github/workflows/deploy.yml` | 646-767 | `DEPLOY_DIR`, `SSH_TARGET`, `DEMO_BASE_URL` (748), `EXPECTED_REVISION` (749) | `Deploy to Lightsail`: environment `production`, one at a time; copies the stack, runs `deploy.sh deploy` detached, then the visitor check, and `deploy.sh rollback` if that fails. |
+| `.github/workflows/deploy.yml` | 54-247 | `skip_all` (128), `run_all` (143), `DOCS_RE` (190), `OTHER_WORKFLOWS_RE` (191) | The `Changes` job: which jobs a change runs. A path it does not know (a new top-level folder) counts as .NET code and runs everything. |
+| `.github/workflows/deploy.yml` | 577-594 | `SOURCE_REVISION` (592) | `Image build (no push)`: a PR that changes the image's inputs (the Dockerfile, `deploy/`, a project file) builds it. |
+| `.github/workflows/deploy.yml` | 595-673 | `SOURCE_REVISION` (641) | `Publish Image`: to GHCR, tagged with the commit, from a manual or nightly run only. |
+| `.github/workflows/deploy.yml` | 674-796 | `DEPLOY_DIR`, `SSH_TARGET`, `DEMO_BASE_URL` (777), `EXPECTED_REVISION` (778) | `Deploy to Lightsail`: environment `production`, one at a time; copies the stack, runs `deploy.sh deploy` detached, then the visitor check, and `deploy.sh rollback` if that fails. |
 | `.github/workflows/nightly.yml` | 39-99 | `decide` (39), `check` (70), `reset` (94) | Did `master` move; the crawl; test and deploy; reset the demo. Off at present (the wrap-up's "Deploys"). |
-| `.github/workflows/deploy-script.yml` | 15-46 | | Runs `deploy/aws/test-deploy.sh` on any change under `deploy/aws/`, drafts included. |
+| `.github/workflows/deploy-script.yml` | 15-47 | | Runs `deploy/aws/test-deploy.sh` on any change under `deploy/aws/`, drafts included. |
 | `deploy/aws/deploy.sh` | 176-202 | `start_app` (176), `probe` (182), `wait_until_up` (188) | Start and wait: `/health` must report the expected commit. |
 | `deploy/aws/deploy.sh` | 218-433 | `ensure_postgres_env` (218), `check_postgres_env` (279), `start_db` (378), `ensure_app_role` (416) | The credential files and the role `authority`, whose password is set from `postgres.env` on every deploy. 1.6I D19 is this, for a platform with no host. |
 | `deploy/aws/deploy.sh` | 451-524 | `snapshot_postgres` (451), `restore_postgres` (485) | The pre-deploy copy of each database and its restore. |
@@ -88,6 +88,7 @@ State that assumes one process (1.6I PR 8):
 ## Entry points
 
 - **Workflows**: `deploy.yml` (push, pull request, manual, called by the nightly), `nightly.yml`, `demo-reset.yml`, `demo-check.yml`, `deploy-script.yml`, `a11y.yml`. Actions: `.github/actions/lightsail-ssh/action.yml`, `.github/actions/test-postgres/action.yml`.
+- **Where CI runs**: the repository variable `CI_RUNNER` sends a private repository's pull request and master-push jobs to self-hosted runners; deploys, resets and `publish-image` stay on GitHub's. What a self-hosted machine needs is in the note above `jobs:` in `deploy.yml`.
 - **On the host**: `deploy.sh deploy`, `rollback`, `reset`, `undo-reset` (`deploy/aws/deploy.sh:1031-1037` (`do_deploy`, `do_rollback`, `do_reset`)), each under the host lock; `deploy/aws/run-detached.sh` for the reset and rollback.
 - **HTTP**: `GET /health`, `/health/live`, `/health/ready` and `/.well-known/security.txt` (anonymous); `GET /mugshots/{id}` (signed in, `records.read`).
 - **Checks from outside**: `scripts/demo-browser/check-deploy.js:23-179` (`expectedRevision`, `checkHealth`, `settleReact`, `reactProblem`, `printContents`, `checkVisitorFlow`), which takes the site from `DEMO_BASE_URL` (`scripts/demo-browser/lib.js`); `scripts/demo-browser/smoke.js`.
@@ -110,7 +111,7 @@ State that assumes one process (1.6I PR 8):
 See "Shared files" and "Order between items" in `Documents/build-packets/README.md`.
 
 - **`deploy/aws/`** is in five other packets (1.5 PR 3a, 4, 6a, 7a; 1.20 PR 4b). **No 1.6I PR edits it.**
-- **`.github/workflows/deploy.yml`**: 1.6I PR 5 changes the classifier only (lines 107 to 230); 1.23 PR 2 and classic A0 touch other workflows.
+- **`.github/workflows/deploy.yml`**: 1.6I PR 5 changes the classifier only (lines 119 to 247); 1.23 PR 2 and classic A0 touch other workflows.
 - **`Modules.Records.UI/Program.cs`**: 1.6I PR 2 (the start-up block) and PR 4 (the Data Protection block, which 1.5 PR 5b also reads), against every PR that adds a data step there (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5b, 1.3R PR 8b, 1.20 PR 4c's restore check) or registers a hosted service there (1.12 PR 3, 1.13 PR 3b, 1.15 PR 5, 1.9 PR 7). A data step added after PR 2 goes into the prepare list, not beside `app.Run()`.
 - **`Shared.Infrastructure/DependencyInjection.cs`**: 1.6I PR 3, 4 and 8a, against any PR that registers a service (1.8 PR 2 among them).
 - **`Dockerfile`**: 1.6I PR 4 (the new project, the RDS certificate bundle) against 1.8 PR 2 (the attachments path).

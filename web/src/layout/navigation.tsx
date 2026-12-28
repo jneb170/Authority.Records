@@ -40,6 +40,7 @@ import {
   MapPinCheck,
   MapPinned,
   Megaphone,
+  MessageCircleQuestionMark,
   MessagesSquare,
   Network,
   Newspaper,
@@ -360,6 +361,13 @@ export const navigation: NavSection[] = [
         icon: icon(FileText),
         anyOf: [Permissions.adminPicklists],
         to: '/narrative-templates',
+      },
+      // A new module: a React screen only (roadmap 4.13, entry by type, E6). Managed with admin.picklists, as narrative templates are.
+      {
+        label: 'Entry types',
+        icon: icon(MessageCircleQuestionMark),
+        anyOf: [Permissions.adminPicklists],
+        to: '/entry-types',
       },
       { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
     ],
