@@ -27,6 +27,20 @@ export const cachePrefix = 'ar-app-';
 
 export const cacheName = (build: WorkerBuild) => cachePrefix + build.id;
 
+/**
+ * Deletes the files of the builds before this one, as its worker takes over. Not while a newer build's worker is on its way
+ * (`newerComes`): a name doesn't tell an older build from a newer one, and the newer one's store may be half filled. That worker
+ * deletes them all when its turn comes. Asked after the names are read, so a store that is among them has its worker counted.
+ */
+export async function dropOlderStores(
+  stores: Pick<CacheStorage, 'keys' | 'delete'>,
+  own: string,
+  newerComes: () => boolean,
+): Promise<void> {
+  const others = (await stores.keys()).filter((name) => name.startsWith(cachePrefix) && name !== own);
+  if (!newerComes()) await Promise.all(others.map((name) => stores.delete(name)));
+}
+
 /** How long the server has to answer with the app's page before the device's copy is shown (D32). */
 export const indexLimitMs = 3_000;
 

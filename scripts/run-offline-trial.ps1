@@ -65,8 +65,14 @@ $taken = $false
 try { $listener.Connect("127.0.0.1", $Port); $taken = $true } catch { } finally { $listener.Dispose() }
 if ($taken) { Stop-WithMessage "Something already runs at port $Port. Close the other window of this trial, or add: -Port 8090" }
 
-if (-not (Get-Command dotnet -ErrorAction SilentlyContinue) -or -not (@(dotnet --list-sdks) -match "^10\.")) {
-    Stop-WithMessage "The .NET 10 SDK is missing. Run this, then open a new window and start again:`n  winget install Microsoft.DotNet.SDK.10"
+# What global.json accepts: its own version or a later one of the same .NET. A preview has a suffix, and does not count.
+$sdk = [version] ((Get-Content -Raw (Join-Path $root "global.json") | ConvertFrom-Json).sdk.version)
+$installed = @()
+if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+    $installed = @(dotnet --list-sdks | ForEach-Object { if ($_ -match "^(\d+\.\d+\.\d+) ") { [version] $Matches[1] } })
+}
+if (-not ($installed | Where-Object { $_.Major -eq $sdk.Major -and $_.Minor -eq $sdk.Minor -and $_ -ge $sdk })) {
+    Stop-WithMessage "The .NET 10 SDK is missing, or is older than $sdk. Run this, then open a new window and start again:`n  winget install Microsoft.DotNet.SDK.10"
 }
 
 if (-not $NoBuild) {

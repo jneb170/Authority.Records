@@ -247,6 +247,18 @@ describe('a store that refuses', () => {
     expect(await screen.findByRole('group', { name: 'Passkey 1: This device' })).toBeInTheDocument();
   });
 
+  it('says so where another tab took the trial off the device meanwhile, and that nothing was kept', async () => {
+    const { user } = await setUp();
+    kept = undefined;
+    await user.click(button('Make the passkey'));
+    expect(
+      await screen.findByText(/^The trial was taken off this device meanwhile, and nothing more was kept\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The passkey was made\./)).toBeNull();
+    expect(screen.queryByRole('heading', { name: '1. Make a passkey' })).toBeNull();
+    expect(button('Set up this device')).toBeEnabled();
+  });
+
   it('says so when a passkey was made and can’t be kept', async () => {
     const { user } = await setUp();
     vi.mocked(trialStore.changeTrial).mockRejectedValue(full());

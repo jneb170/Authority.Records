@@ -2,7 +2,7 @@
 // when the trial is switched off, which the host holds (Modules.Records.UI/Endpoints/removing-worker.js).
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { answerIndex, cacheName, handlingOf } from './workerRules';
+import { answerIndex, cacheName, dropOlderStores, handlingOf } from './workerRules';
 
 const origin = 'https://records.example';
 const files = new Set(['/app/assets/index-abc.js', '/app/assets/index-abc.css']);
@@ -103,6 +103,36 @@ describe('the app’s page', () => {
     await expect(answerIndex(() => Promise.reject(new TypeError('Failed to fetch')), nothingKept)).rejects.toThrow(
       'Failed to fetch',
     );
+  });
+});
+
+describe('the files of the builds before', () => {
+  const [older, own, newer] = ['a', 'b', 'c'].map((id) => cacheName({ id, files: [] })) as [string, string, string];
+  const device = (...names: string[]) => {
+    const stores = new Set(names);
+    return {
+      stores,
+      keys: () => Promise.resolve([...stores]),
+      delete: (name: string) => Promise.resolve(stores.delete(name)),
+    };
+  };
+
+  it('go when a build takes over, and nothing else goes', async () => {
+    const caches = device(older, own, 'somebody-else');
+    await dropOlderStores(caches, own, () => false);
+    expect([...caches.stores]).toEqual([own, 'somebody-else']);
+  });
+
+  it('stay while a newer build is on its way, whose files would go with them', async () => {
+    const caches = device(older, own, newer);
+    // Its worker shows up only as the names are read.
+    let comes = false;
+    const keys = () => {
+      comes = true;
+      return caches.keys();
+    };
+    await dropOlderStores({ ...caches, keys }, own, () => comes);
+    expect([...caches.stores]).toEqual([older, own, newer]);
   });
 });
 

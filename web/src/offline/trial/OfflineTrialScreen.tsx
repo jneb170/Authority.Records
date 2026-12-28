@@ -106,10 +106,6 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
       },
     );
   }, []);
-  const note = useCallback(async (text: string, change: (kept: Trial) => Trial = (kept) => kept) => {
-    const changed = await changeTrial((kept) => ({ ...change(kept), events: [...kept.events, event(text)] }));
-    if (changed) setTrial(changed);
-  }, []);
 
   // What happened before the trial was set up, a failed set-up included, kept in memory until there is somewhere to write it.
   const [unwritten, setUnwritten] = useState<readonly TrialEvent[]>([]);
@@ -118,10 +114,28 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
   // The set-up and the removal take the button that was pressed off the page: the person is told here what happened, and the focus
   // goes to the page's heading.
   const [said, setSaid] = useState<string>();
-  const say = (text: string) => {
+  const say = useCallback((text: string) => {
     setSaid(text);
     heading.current?.focus();
-  };
+  }, []);
+  const showRemoved = useCallback(
+    (text: string) => {
+      setUnwritten([]);
+      setTrial(null);
+      say(`${text} The passkey stays until you delete it yourself.`);
+    },
+    [say],
+  );
+
+  const note = useCallback(
+    async (text: string, change: (kept: Trial) => Trial = (kept) => kept) => {
+      const changed = await changeTrial((kept) => ({ ...change(kept), events: [...kept.events, event(text)] }));
+      if (changed) setTrial(changed);
+      // In another tab, or with the browser's own data. Whatever the step that asked for this says next goes off the page too.
+      else showRemoved('The trial was taken off this device meanwhile, and nothing more was kept.');
+    },
+    [showRemoved],
+  );
 
   const installed = runsInstalled();
   const state = server.data?.state;
@@ -253,13 +267,7 @@ export function OfflineTrialScreen({ from, idle, onIdleRead }: OfflineTrialSearc
             </>
           )}
           {results}
-          <Remove
-            onRemoved={() => {
-              setUnwritten([]);
-              setTrial(null);
-              say('The trial is off this device. The passkey stays until you delete it yourself.');
-            }}
-          />
+          <Remove onRemoved={() => showRemoved('The trial is off this device.')} />
         </>
       )}
     </Page>

@@ -7,7 +7,7 @@
 import {
   answerIndex,
   cacheName,
-  cachePrefix,
+  dropOlderStores,
   handlingOf,
   indexPath,
   keepFilesRequest,
@@ -25,7 +25,9 @@ const files: ReadonlySet<string> = new Set(build.files);
 const store = cacheName(build);
 
 /** The device's copy of one of this build's files. The host's `Vary` is about compression, which the browser has undone. */
-const kept = (path: string) => caches.match(path, { cacheName: store, ignoreVary: true });
+const kept = (path: string) =>
+  // Storage that can't be read is no copy: the server is asked then, as if the file were not here.
+  caches.match(path, { cacheName: store, ignoreVary: true }).catch(() => undefined);
 
 /** Puts this build's files on the device, all of them or none. A redirect to another page is no file, and counts as a failure. */
 async function keepFiles() {
@@ -44,8 +46,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const older = (await caches.keys()).filter((name) => name.startsWith(cachePrefix) && name !== store);
-      await Promise.all(older.map((name) => caches.delete(name)));
+      const { registration } = self;
+      await dropOlderStores(caches, store, () => Boolean(registration.installing ?? registration.waiting));
       // The browser then sends the request for the app's page itself, as it would with no worker. One passed on by the worker
       // arrives without `Sec-Fetch-User`, by which the server knows that a person opened a page (SessionStateMiddleware), and
       // the idle lock would come earlier.

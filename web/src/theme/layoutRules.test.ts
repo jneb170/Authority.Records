@@ -82,7 +82,7 @@ describe('online only (R8)', () => {
 
   it('keeps nothing in the browser’s store for a worker’s files but the app’s own files, for the offline trial', () => {
     const using = sources.filter((f) => /\bcaches\s*[.[]|\bCacheStorage\b/.test(read(f))).sort();
-    expect(using).toEqual(['offline/trial/device.ts', 'offline/worker.ts']);
+    expect(using).toEqual(['offline/trial/device.ts', 'offline/worker.ts', 'offline/workerRules.ts']);
   });
 
   // The trial's: the one file that registers the worker, and the manifest it links while its page is open. The server serves neither
