@@ -158,6 +158,9 @@ export const administratorGuide: Guide = {
     {
       id: 'entry-types',
       title: 'Set up the “What happened?” list',
+      topic: 'setup',
+      menu: 'Entry types',
+      words: 'report type kinds of report usual charges',
       intro:
         'Officers do not start reports from this list yet. That comes with a later release, and what you set up is kept for it.',
       steps: [
