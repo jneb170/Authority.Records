@@ -7,13 +7,14 @@ import {
   createIncident,
   fillDateTime,
   focusInView,
+  followMenu,
   signInAsVisitor,
   waitUntilSearchable,
   watchForErrors,
 } from './helpers';
 
 async function openArrests(page: Page) {
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Arrests' }).click();
+  await followMenu(page, 'Arrests');
   await expect(page.getByRole('heading', { level: 1, name: 'Arrests' })).toBeVisible();
 }
 

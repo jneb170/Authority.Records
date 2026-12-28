@@ -1,3 +1,4 @@
+import { placesOfRole } from './dailyWork';
 import {
   currentEntryOf,
   isCurrentScreen,
@@ -7,6 +8,7 @@ import {
   switchedOnOf,
   visibleNavigation,
   type NavEntry,
+  type NavGroup,
 } from './navigation';
 
 describe('the lists of records', () => {
@@ -64,7 +66,7 @@ describe('visibleNavigation', () => {
 
   it('shows an entry for any of its permissions and drops empty sections', () => {
     expect(labels(['incident.read'])).toEqual(['Incidents']);
-    expect(sections(['incident.read']).map((s) => s.title)).toEqual(['Daily work']);
+    expect(sections(['incident.read']).map((s) => s.title)).toEqual(['Patrol']);
     expect(labels(['charge.seed'])).toEqual(['Charges']);
   });
 
@@ -160,34 +162,35 @@ describe('visibleNavigation', () => {
 });
 
 describe('menuGroups', () => {
-  const outline = (groups: ReturnType<typeof menuGroups>) =>
+  const everything = [
+    ...new Set(navigation.flatMap((s) => s.entries).flatMap((e) => [...e.anyOf, ...(e.andAnyOf ?? [])])),
+  ];
+  const menuOf = (roles: string[], permissions = everything) =>
+    menuGroups(visibleNavigation(permissions, false), { roles, permissions });
+  const outline = (groups: NavGroup[]) =>
     groups.map((g) => [g.title, g.openAtFirst, g.parts.map((p) => [p.title, p.entries.map((e) => e.label)])]);
+  const open = (groups: NavGroup[]) => groups.filter((g) => g.openAtFirst).map((g) => g.title);
+  const daily = (groups: NavGroup[]) => groups[0]?.parts.flatMap((p) => p.entries.map((e) => e.label));
 
-  it('puts every entry in its group, alike ones together, and folds Administration alone at first', () => {
-    expect(outline(menuGroups(navigation))).toEqual([
-      [
-        'Daily work',
-        true,
-        [
-          [
-            'Daily work',
-            ['Home', 'Search', 'Incidents', 'Arrests', 'Citations', 'Field contacts', 'Calls', 'Incoming review'],
-          ],
-        ],
-      ],
+  it('puts every entry in its group, alike ones together, for somebody whose role names no place', () => {
+    const all = menuGroups(navigation, { roles: [], permissions: everything });
+    expect(outline(all)).toEqual([
+      ['Daily work', true, [['Daily work', ['Home', 'Search']]]],
+      ['Patrol', true, [['Patrol', ['Incidents', 'Arrests', 'Citations', 'Field contacts', 'Calls']]]],
       [
         'Indexes',
-        true,
+        false,
         [['Indexes', ['Names', 'Organizations', 'Locations', 'Beats and districts', 'Vehicles', 'Property']]],
       ],
-      ['Investigations', true, [['Investigations', ['Cases', 'Evidence', 'Warrants', 'Protection orders']]]],
+      ['Investigations', false, [['Investigations', ['Cases', 'Evidence', 'Warrants', 'Protection orders']]]],
       [
         'Records',
-        true,
+        false,
         [
           [
             'Records',
             [
+              'Incoming review',
               'Records requests',
               'Reports to check',
               'NIBRS work queue',
@@ -199,17 +202,21 @@ describe('menuGroups', () => {
           ],
         ],
       ],
-      ['Reports', true, [['Reports', ['Reports', 'Analytics', 'Public outputs']]]],
+      ['Reports', false, [['Reports', ['Reports', 'Analytics', 'Public outputs']]]],
       [
         'Administration',
         false,
         [
           ['People and access', ['Users', 'Roles', 'Settings by role', 'Units', 'Shifts', 'Personnel']],
-          ['Lists and templates', ['Picklist items', 'Charges', 'Added fields', 'Narrative templates', 'Nicknames']],
+          [
+            'Lists and templates',
+            ['Picklist items', 'Charges', 'Added fields', 'Narrative templates', 'Entry types', 'Nicknames'],
+          ],
           [
             'System',
             [
               'Agency Settings',
+              'Letter wording',
               'Name index settings',
               'Location settings',
               'Agencies',
@@ -229,24 +236,96 @@ describe('menuGroups', () => {
       ['Personal', true, [['Personal', ['My settings', 'Help']]]],
       [
         'System',
-        true,
+        false,
         [['System', ['Jurisdictions', 'Installation notice', 'Former administrators', 'Demo visits', 'System logs']]],
       ],
     ]);
   });
 
-  it('starts Administration open for somebody with no other work in the menu', () => {
-    const open = (...permissions: string[]) =>
-      menuGroups(visibleNavigation(permissions, false)).map((g) => [g.title, g.openAtFirst]);
-    expect(open('jurisdiction.agency-setup', 'jurisdiction.settings', 'admin.org')).toEqual([
-      ['Administration', true],
-      ['Personal', true],
+  it('opens with the places of the job, the job’s order, and folds the rest', () => {
+    const officer = menuOf(['Officer']);
+    expect(daily(officer)).toEqual([
+      'Home',
+      'Search',
+      'Incidents',
+      'Arrests',
+      'Citations',
+      'Field contacts',
+      'Calls',
+      'Names',
+      'Vehicles',
     ]);
-    expect(open('evidence.read', 'admin.org')).toEqual([
-      ['Investigations', true],
-      ['Administration', false],
-      ['Personal', true],
+    expect(open(officer)).toEqual(['Daily work', 'Personal']);
+    // All of Patrol is an officer's daily work, so the group has nothing left to show.
+    expect(officer.map((g) => g.title)).not.toContain('Patrol');
+    expect(daily(menuOf(['Investigator']))?.slice(0, 4)).toEqual(['Home', 'Search', 'Cases', 'Incidents']);
+  });
+
+  it('loses no entry and shows none twice, whatever the role', () => {
+    const every = visibleNavigation(everything, false).flatMap((s) => s.entries.map((e) => e.label));
+    for (const role of Object.keys(placesOfRole)) {
+      const shown = menuOf([role]).flatMap((g) => g.parts.flatMap((p) => p.entries.map((e) => e.label)));
+      expect([...shown].sort()).toEqual([...every].sort());
+    }
+  });
+
+  it('keeps each job’s daily work to a short list', () => {
+    for (const places of Object.values(placesOfRole)) expect(places.length).toBeLessThanOrEqual(8);
+  });
+
+  it('gives somebody with two roles the places of both, each once', () => {
+    expect(daily(menuOf(['EvidenceTechnician', 'Officer']))).toEqual([
+      ...(daily(menuOf(['Officer'])) ?? []),
+      'Evidence',
+      'Property',
     ]);
+  });
+
+  it('puts nothing under Daily work that the person may not open', () => {
+    const held = ['records.read', 'incident.read'];
+    expect(daily(menuOf(['Officer'], held))).toEqual(['Home', 'Search', 'Incidents']);
+  });
+
+  it('reads the work of a role the agency made from what it may do', () => {
+    const reads = ['records.read', 'incident.read', 'arrest.read', 'name.read', 'evidence.read', 'property.read'];
+    expect(daily(menuOf(['custom-1'], [...reads, 'incident.write', 'evidence.custody']))).toEqual([
+      'Home',
+      'Search',
+      'Incidents',
+      'Evidence',
+      'Property',
+    ]);
+    // Beside a standard role, the kind of work it brings, and not what that role may write for coverage.
+    expect(daily(menuOf(['Command', 'custom-1'], [...reads, 'arrest.write', 'evidence.custody']))).toEqual([
+      'Home',
+      'Search',
+      'Incidents',
+      'Evidence',
+      'Property',
+    ]);
+    // An agency's own records role: what comes in, and duplicate names, are its work too, but not beside a standard role.
+    const clerk = [...reads, 'incident.write', 'interface.review', 'name.merge'];
+    expect(daily(menuOf(['custom-1'], clerk))).toEqual([
+      'Home',
+      'Search',
+      'Incidents',
+      'Incoming review',
+      'Possible duplicate names',
+    ]);
+    // Custodian of records is held beside such a role, and brings no places of its own.
+    expect(menuOf(['CustodianOfRecords', 'custom-1'], clerk)).toEqual(menuOf(['custom-1'], clerk));
+    expect(daily(menuOf(['Auditor', 'custom-1'], clerk))).toEqual(['Home', 'Search', 'Evidence']);
+    // One that only reads: its first group is open.
+    const reader = menuOf(['custom-1'], reads);
+    expect(daily(reader)).toEqual(['Home', 'Search']);
+    expect(open(reader)).toEqual(['Daily work', 'Patrol', 'Personal']);
+  });
+
+  it('opens the first group for somebody with no daily work here', () => {
+    const permissions = ['jurisdiction.agency-setup', 'jurisdiction.settings', 'admin.org'];
+    expect(open(menuOf([], permissions))).toEqual(['Administration', 'Personal']);
+    expect(open(menuOf([], ['evidence.read', 'admin.org']))).toEqual(['Investigations', 'Personal']);
+    expect(open(menuOf(['Super'], ['super.jurisdictions', 'super.audit-read']))).toEqual(['Personal', 'System']);
   });
 });
 

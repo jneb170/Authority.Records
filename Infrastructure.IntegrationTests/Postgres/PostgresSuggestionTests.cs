@@ -46,9 +46,11 @@ public sealed class PostgresSuggestionTests : SuggestionHarness
     [PostgresFact]
     public async Task Two_workers_at_once_make_one_draft_of_each_call_on_postgres()
     {
-        await DraftsOnAsync();
+        var dispatch = await DispatchAsync();
+        await DraftsOnAsync(dispatch);
         var numbers = Enumerable.Range(1, 6).Select(n => $"26-{n:D4}").ToArray();
-        await ImportAsync(await DispatchAsync(), [.. numbers.Select(n => Needed(n) with { Badge = "412" })]);
+        // Each at its own address: two calls for one officer at the same address within half an hour may be one call (PR 22).
+        await ImportAsync(dispatch, [.. numbers.Select((n, i) => Needed(n) with { Badge = "412", Address = $"{500 + i} Oak St" })]);
 
         await MakeDraftsAsync(workers: 3).WaitAsync(TimeSpan.FromMinutes(2));
         // One that lost to another worker's try, or for the agency's next number, is made on the pass after its wait.
@@ -66,8 +68,7 @@ public sealed class PostgresSuggestionTests : SuggestionHarness
     public async Task Two_workers_at_once_write_each_correction_once_on_postgres()
     {
         var connection = await DispatchAsync();
-        AsAdmin();
-        await Send(new SetAutomaticAcceptanceCommand(connection.Id, true, (await Send(new GetInterfaceConnectionQuery(connection.Id))).Version));
+        await RuleAsync(connection, InterfaceAcceptanceKinds.ReportCorrection);
         var numbers = Enumerable.Range(1, 6).Select(n => $"26-{n:D4}").ToArray();
         await ImportAsync(connection, [.. numbers.Select(n => new Row(n) { Seq = "1" })]);
         foreach (var number in numbers)

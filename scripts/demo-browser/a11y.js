@@ -127,6 +127,8 @@ const DEFAULT_PAGES = [
     { route: '/app/features', who: 'anon' },
     { route: '/app/help' },
     { route: '/app/help/officer-start-a-report' },
+    // The offline unlock trial (roadmap 3.10, PR 4), before its set-up; "not found" on a host that has it switched off, as a local one has.
+    { route: '/app/offline-trial', admin: true, waitFor: 'h1' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     // Roadmap 5.1: the Recent panel by itself, and beside a record that is being edited where it has a column of its own.
@@ -285,6 +287,12 @@ const DEFAULT_PAGES = [
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("Hide by role")'], waitFor: '[role="dialog"]', as: 'narrative template roles dialog' },
+    // Entry types (roadmap 4.13, entry by type): the "What happened?" list, the add dialog, a default type's form with its
+    // state's usual charges, and the order. The first type of the list, whichever it is: a test may have added others.
+    { route: '/app/entry-types', waitFor: 'ul[aria-label="What happened?"]' },
+    { route: '/app/entry-types', clicks: ['button:has-text("Add a type")'], waitFor: '[role="dialog"]', as: 'entry type dialog' },
+    { route: '/app/entry-types', clicks: ['ul[aria-label="What happened?"] > li:first-child button:has-text("Change")'], waitFor: '[role="dialog"]', as: 'entry type change dialog' },
+    { route: '/app/entry-types', clicks: ['button:has-text("Change the order")'], waitFor: '[role="dialog"]', as: 'entry type order dialog' },
     // Added fields (roadmap 4.11), as the demo admin (admin.config): the list, the add dialog and the seeded field's
     // preview.
     { route: '/app/admin/added-fields', admin: true },
@@ -369,6 +377,9 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },
     { route: '/app/admin/interfaces/catalog', admin: true, clicks: ['button:has-text("Set up")'], waitFor: '[role="dialog"]', as: 'connection name dialog' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'h1:has-text("Northline")', as: 'live connection' },
+    // "Incoming data" on the live connection (roadmap 1G.0 PR 22), and the question before a kind is accepted with no one checking.
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'h2:has-text("Incoming data") ~ ul li', as: 'connection incoming data' },
+    { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'button[aria-label="Turn on Draft reports from calls"]'], waitFor: '[role="alertdialog"]', as: 'accept automatically question' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")'], waitFor: 'text=Nothing here reaches live records', as: 'connection in test' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match fields")'], waitFor: 'h1:has-text("Match fields")', as: 'connection fields' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match codes")'], waitFor: 'h3:has-text("No answer yet")', as: 'connection codes' },
@@ -528,6 +539,10 @@ const DEFAULT_PAGES = [
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'button:has-text("Record a step")'], waitFor: '[role="dialog"]', as: 'records request step' },
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")'], waitFor: 'h2:has-text("Issue")', as: 'release copy workbench' },
     { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")', 'button:has-text("Review and decide")', 'button:has-text("Show the preview")'], waitFor: 'text=Withheld from this copy', as: 'release copy review and preview' },
+    // Letters to the requester (3.4, post-MVP 17 PR 1): the sent letter the seeded clerk wrote, found by its link on whichever
+    // request holds it (the insurer's), and the agency's wording of the letters, which is an administrator's page.
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=0', 'a:has-text("Letter 1")'], waitFor: 'h2:has-text("The letter")', as: 'release letter' },
+    { route: '/app/release/letter-wording', admin: true, waitFor: 'h2:has-text("Required statements"), h3:has-text("Required statements")' },
     // Reports (1.21 PR 6): the catalog, a report with comparisons, the clearance report's measures side by side, a
     // drill-down, the daily activity report, and the analytics page.
     { route: '/app/reports' },

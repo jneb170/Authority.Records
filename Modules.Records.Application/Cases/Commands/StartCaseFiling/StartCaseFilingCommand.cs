@@ -69,7 +69,7 @@ public sealed class StartCaseFilingHandler(
 
         CaseFiling? refiles = null;
         if (request.RefilesFilingId is { } refId && refId != Guid.Empty)
-            refiles = await db.CaseFilings.FirstOrDefaultAsync(f => f.Id == refId && f.CaseId == caseRecord.Id, cancellationToken)
+            refiles = await db.CaseFilings.WhereArrestOpenTo(db.Access).FirstOrDefaultAsync(f => f.Id == refId && f.CaseId == caseRecord.Id, cancellationToken)
                       ?? throw new InvalidOperationException("Choose a filing on this case to refile.");
         if (refiles is not null)
             await CaseFilingSupport.EnsureArrestReadableAsync(db, refiles, cancellationToken);
@@ -82,7 +82,8 @@ public sealed class StartCaseFilingHandler(
 
         var now = DateTime.UtcNow;
         var number = await CaseFilingSupport.NextNumberAsync(db, caseRecord.Id, cancellationToken);
-        var alreadyRefiled = refiles is not null && await db.CaseFilings.AnyAsync(
+        // One that a court's seal closed with its arrest is no refiling any more, for anybody (3.3 B15 g): the case's page offers the refile, and a refusal would tell of it.
+        var alreadyRefiled = refiles is not null && await db.CaseFilings.WhereArrestNotSealed(db).AnyAsync(
             f => f.RefilesFilingId == refiles.Id && f.Status != CaseFilings.Discarded, cancellationToken);
         var filing = caseRecord.StartFiling(number, details, userId, now, refiles, alreadyRefiled);
 

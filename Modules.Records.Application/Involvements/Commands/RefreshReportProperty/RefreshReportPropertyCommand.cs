@@ -36,8 +36,8 @@ public sealed class RefreshReportPropertyHandler : IRequestHandler<RefreshReport
     public async Task Handle(RefreshReportPropertyCommand request, CancellationToken cancellationToken)
     {
         PropertyReportRules.EnsureCanReadProperty(_currentUser);
-        var involvement = await _dbContext.PropertyInvolvements
-            .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
+        var involvement = await InvolvementRules.OpenAsync(_dbContext, await _dbContext.PropertyInvolvements
+                .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken), cancellationToken)
             ?? throw new InvalidOperationException("The property is not on this report.");
 
         var roleValue = await PropertyReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, involvement.RoleId, cancellationToken);

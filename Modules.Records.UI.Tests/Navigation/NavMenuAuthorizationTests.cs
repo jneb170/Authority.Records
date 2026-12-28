@@ -115,6 +115,28 @@ public sealed class NavMenuAuthorizationTests
             (e.Everyone || (e.AnyOf.Any(held.Contains) && (e.AndAnyOf is null || e.AndAnyOf.Any(held.Contains))))));
     }
 
+    /// <summary>
+    /// The places each role's menu opens with (<c>web/src/layout/dailyWork.ts</c>): every role the product ships has a list, but
+    /// Super, whose menu is a few entries, and each place on it is one the role may open by default, or the list promises what
+    /// the menu then leaves out.
+    /// </summary>
+    [Fact]
+    public void Each_role_s_daily_places_are_entries_it_may_open()
+    {
+        var entries = HostMenu.Sections.SelectMany(s => s.Entries).ToDictionary(e => e.Address);
+        foreach (var role in RoleNames.All.Except([RoleNames.Super, RoleNames.CustodianOfRecords]))
+        {
+            var held = RolePermissions.For(role);
+            var places = HostMenu.DailyPlaces([role], held);
+
+            Assert.NotEmpty(places);
+            Assert.All(places, p => Assert.True(
+                entries[p].AnyOf.Any(held.Contains) && (entries[p].AndAnyOf is null || entries[p].AndAnyOf!.Any(held.Contains)), $"{role} may not open {p}."));
+        }
+        // A custodian's own work has no entry, and the role is a standard one: it is not read as one the agency made.
+        Assert.Empty(HostMenu.DailyPlaces([RoleNames.CustodianOfRecords], RolePermissions.For(RoleNames.Admin)));
+    }
+
     [Fact]
     public void Every_page_the_host_serves_shows_in_the_menu()
     {

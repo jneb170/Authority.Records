@@ -20,8 +20,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 3. Add the area's routes on one line in `web/src/router.tsx` (`...incidentRoutes`), hung from `signedInRoute`
    (`web/src/routes/base.tsx`), which checks the session and wraps the screen in the layout.
 4. Change the area's navigation entry in `web/src/layout/navigation.tsx` from `href` (the Blazor page) to `to`
-   (the React route), with the `anyOf` permissions its requests need, in the group it is like (Daily work, Indexes,
-   Investigations, Records, Reports, Administration's three parts), then run `npm run menu` in `web/`: the pages the host
+   (the React route), with the `anyOf` permissions its requests need, in the group it is like (Patrol, Indexes,
+   Investigations, Records, Reports, Administration's three parts) and, where a standard role comes to the menu for it, in that
+   role's short list in `layout/dailyWork.ts` (the rest starts folded), then run `npm run menu` in `web/`: the pages the host
    still serves draw the same menu from the generated `Modules.Records.UI/Shared/menu.json`, and a test fails when it is
    behind (a change to `tokens.css` needs it too). That line and the one in `router.tsx` are the only shared lines
    between tracks.
@@ -103,9 +104,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
-- **Nothing in browser storage** but six things, none of them a record: the theme and density chosen on the
+- **Nothing in browser storage** but seven things, none of them a record: the theme and density chosen on the
   device with a copy of the user's defaults, which the server keeps (`web/src/theme/preferences.ts`; roadmap 3.11 PR 8), the release notes a user has seen (`layout/releaseNotes.ts`), the menu groups they folded and whether the Recent panel stands open (`layout/deviceChoice.ts`), the stop a demo visitor is at in the guided tour (`features/tour/tourProgress.ts`), the
-  maintenance notices dismissed for the session (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a seventh use
+  maintenance notices dismissed for the session (`layout/maintenanceNotice.ts`), a reload-once flag after a deploy (`main.tsx`), and what the offline trial keeps where the host turned it on (`offline/trial/trialStore.ts`: a made-up sentence, sealed; roadmap 3.10, PR 4); an eighth use
   fails `web/src/theme/layoutRules.test.ts` (roadmap 1.23, R8). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
   sign-in, sign-out and change of user (`web/src/auth/session.ts`, `web/src/main.tsx`).
 

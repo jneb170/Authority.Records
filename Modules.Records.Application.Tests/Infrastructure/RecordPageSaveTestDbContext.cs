@@ -162,6 +162,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         modelBuilder.Ignore<NameProposedUpdate>();
         modelBuilder.Ignore<CourtOrderLineInvolvement>();
         modelBuilder.Ignore<CourtOrderLineRowDecision>();
+        modelBuilder.Ignore<CourtOrderLineNameField>();
         modelBuilder.Entity<RecordNumberInUse>().HasKey(n => n.RecordId);
         ConfigureEntity<Incident>(modelBuilder);
         ConfigureEntity<Arrest>(modelBuilder);

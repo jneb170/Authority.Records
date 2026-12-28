@@ -2,9 +2,11 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Release.Letters;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -136,6 +138,62 @@ public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
     }
 
+    /// <summary>
+    /// The stored PDF of a letter to a requester (roadmap 3.4) was drawn with the words that are taken out of it, so it goes with them, and goes
+    /// again after a restore. A letter that said nothing of the person keeps its file.
+    /// </summary>
+    [Fact]
+    public async Task A_letters_stored_file_goes_with_the_words_that_were_taken_out_of_it_and_goes_again()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var request = (await Send(new LogReleaseRequestCommand("Avery Quill", null, null, ReleaseRequests.Media, ReleaseRequests.Email, "The report about the shed.",
+            DateTime.UtcNow.AddMinutes(-5), IncidentIds: [r.IncidentId]))).Id;
+        var told = await FinalLetterAsync(request, "The heron man hid in the shed.");
+        var plain = await FinalLetterAsync(request, "We looked under both spellings of the street.");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "The heron man");
+        BackUp();
+        await CarryOutAsync(orderId);
+        await OnlyThePlainFileAsync();
+
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            Assert.Equal(2, await db.ReleaseLetterFiles.CountAsync());
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 1, RemovedAgain: 1, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+        await OnlyThePlainFileAsync();
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+
+        async Task OnlyThePlainFileAsync()
+        {
+            await using var db = CreateDb();
+            Assert.Equal(plain, (await db.ReleaseLetterFiles.SingleAsync()).LetterId);
+            // The letter stays, final and numbered, without the words and without a file to open.
+            var letter = await db.ReleaseLetters.SingleAsync(l => l.Id == told);
+            Assert.Equal(("[redacted] hid in the shed.", ReleaseLetters.Final), (letter.Body, letter.Status));
+        }
+    }
+
+    /// <summary>A letter made final, with its file and its line in the output log, as the final step writes them.</summary>
+    private async Task<Guid> FinalLetterAsync(Guid requestId, string? paragraph)
+    {
+        var letterId = await Send(new StartReleaseLetterCommand(requestId, ReleaseLetters.NoRecords));
+        await using var db = CreateDb();
+        var letter = await db.ReleaseLetters.SingleAsync(l => l.Id == letterId);
+        var request = await db.ReleaseRequests.SingleAsync(x => x.Id == requestId);
+        var now = DateTime.UtcNow;
+        letter.Edit(request, new ReleaseLetterEdit(letter.RecipientName, letter.Address, null, paragraph, null, null, null, null, false, UserA), DateOnly.FromDateTime(now), now);
+        var file = ReleaseLetterFile.For(letter, System.Text.Encoding.UTF8.GetBytes(paragraph ?? "Nothing was found."), now);
+        var output = RecordOutput.Print(letter.JurisdictionId, letter.AgencyId, 2026, 900 + letter.Sequence, RecordOutputs.ReleaseLetter, RecordOutputs.Pdf,
+            AuditSubjects.ReleaseRequest, requestId, null, [letter.Kind], $"Requester of {request.DisplayNumber}", UserA, now);
+        letter.MakeFinal(request, StateProfile.Texas, new ReleaseLetterFinal("Opening.", "Closing.", "Dana Signwell", "Records", DateOnly.FromDateTime(now),
+            output.Id, output.DisplayNumber, file.Sha256), now, UserA, now);
+        db.RecordOutputs.Add(output);
+        db.ReleaseLetterFiles.Add(file);
+        await db.SaveChangesAsync();
+        return letterId;
+    }
+
     /// <summary>A request the person made went whole with the records it was about, so it goes whole again, and leaves no decision about its text.</summary>
     [Fact]
     public async Task A_request_that_was_deleted_and_came_back_is_deleted_again()
@@ -144,25 +202,38 @@ public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
         await WithoutTextAsync(r.IncidentId);
         var request = (await Send(new LogReleaseRequestCommand("Marlowe Quillfeather", null, null, ReleaseRequests.Media, ReleaseRequests.Email,
             "My own report, please.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [r.IncidentId]))).Id;
+        // With a letter to them (roadmap 3.4): its file, and its line in the output log, which is of the request.
+        var letter = await FinalLetterAsync(request, null);
         await DeliverOutboxAsync();
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
         var review = await TextsAsync(orderId);
-        var text = Assert.Single(review.Texts);
+        // The request's own and the letter's: the letter's go with the request, so one decision is of all of them.
+        var text = review.Texts.First(t => t.Store == "ReleaseRequests");
         await Send(new DeleteCourtOrderTextRequestCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion));
         BackUp();
         await CarryOutAsync(orderId);
-        Assert.Empty(await TracesAsync([request], MayNameIt));
+        Assert.Empty(await TracesAsync([request, letter], MayNameIt));
+        Assert.Equal((0, 0, 0), await LettersLeftAsync());
         await RestoreAsync();
         await using (var db = CreateDb())
             Assert.Equal((1, 1), (await db.ReleaseRequests.CountAsync(), await db.CourtOrderTextReviews.CountAsync()));
+        Assert.Equal((1, 1, 1), await LettersLeftAsync());
 
         Assert.Equal(new CourtOrderRestoreReport(Entries: 2, RemovedAgain: 2, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
 
-        Assert.Empty(await TracesAsync([request, r.IncidentId, r.ArrestId], MayNameIt));
+        Assert.Empty(await TracesAsync([request, letter, r.IncidentId, r.ArrestId], MayNameIt));
+        Assert.Equal((0, 0, 0), await LettersLeftAsync());
         await using (var db = CreateDb())
             Assert.Equal((0, 0), (await db.ReleaseRequests.CountAsync(), await db.CourtOrderTextReviews.CountAsync()));
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
+
+        async Task<(int Letters, int Files, int Outputs)> LettersLeftAsync()
+        {
+            await using var db = CreateDb();
+            return (await db.ReleaseLetters.CountAsync(), await db.ReleaseLetterFiles.CountAsync(),
+                await db.RecordOutputs.CountAsync(o => o.OutputType == RecordOutputs.ReleaseLetter));
+        }
     }
 
     /// <summary>A report goes on being written after an order: that is no restored backup, and nobody is told of one.</summary>

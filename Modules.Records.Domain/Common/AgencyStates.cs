@@ -461,6 +461,14 @@ public sealed record StateProfile(string Code)
     public bool RequiresFamilyViolenceSection => IsTexas;
 
     /// <summary>
+    /// The state's offense codes a default "What happened?" type on <paramref name="pattern"/> names as its charges (roadmap 4.13,
+    /// entry by type, E4), looked up in the agency's own catalog each time the list is read. None where no list is on file for the
+    /// state, so no Texas charge or statute reaches another state's agency through a type.
+    /// </summary>
+    public IReadOnlyList<string> EntryTypeChargeCodes(string pattern) =>
+        HasDpsOffenseCodeList && EntryPatterns.TexasChargeCodes.TryGetValue(pattern, out var codes) ? codes : [];
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

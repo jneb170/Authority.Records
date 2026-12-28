@@ -401,7 +401,7 @@ public sealed class CourtOrderTextReading(
         ["ProtectionOrderConditionLines"] = [], ["ProtectionOrderCustodyNotices"] = [], ["ProtectionOrderExpiryChanges"] = [],
         ["ProtectionOrderModifications"] = [], ["ProtectionOrderRelatedOrders"] = [], ["ProtectionOrders"] = [],
         ["ProtectionOrderServiceEntries"] = [], ["ProtectionOrderTerminations"] = [],
-        ["ReleaseRequestEntries"] = [], ["ReleaseRequests"] = [],
+        ["ReleaseLetters"] = [], ["ReleaseRequestEntries"] = [], ["ReleaseRequests"] = [],
         ["WarrantConfirmations"] = [], ["WarrantLocates"] = [], ["Warrants"] = [], ["WarrantSecondPartyChecks"] = [], ["WarrantServiceAttempts"] = [],
         ["WarrantServices"] = [], ["WarrantStateFileEntries"] = [], ["WarrantStatusEntries"] = [], ["WarrantSubjectRelinks"] = [], ["WarrantValidations"] = [],
         // What hangs on a report and has a read of its own.
@@ -469,8 +469,13 @@ public sealed class CourtOrderTextReading(
 
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
         var besideSealed = await BesideSealedEvidenceAsync(db, access.AgencyId, texts, cancellationToken);
+        // No category opens a court's seal (D18): where the agency holds a sealed record, a text that belongs to no record is a custodian's of records
+        // to read. One answer for everybody about the agency, asked without a reader, as CourtOrderCustody asks it.
+        var sealedFlag = (int)RecordRestrictions.Sealed;
+        var keptBySeal = access.SealedRecordsHidden && texts.Any(t => t.Records.Count == 0)
+            && await db.RestrictedRecords.AsNoTracking().AnyAsync(r => r.AgencyId == access.AgencyId && (r.Restrictions & sealedFlag) != 0, cancellationToken);
         var readable = texts.Select(t =>
-            (t.Records.Count > 0 ? t.Everywhere.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
+            (t.Records.Count > 0 ? t.Everywhere.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory && !keptBySeal)
             && Asks.TryGetValue(t.Store, out var asks) && asks.All(currentUser.HasPermission)
             // A child's relatives, on an arrest that may have proved an adult's and is then open to everybody who reads arrests.
             && (t.Store != "ArrestCustodies" || !JuvenileCustody.NameColumns.Contains(t.Field) || access.QualifiesForJuvenile)

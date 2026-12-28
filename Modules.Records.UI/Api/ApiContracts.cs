@@ -177,12 +177,18 @@ public sealed record SwitchedOffModuleResponse(string Key, string Name, string? 
 /// When the incident was reported to the agency (post-MVP item 2), with its UTC offset (ISO 8601). Left out, the minute
 /// the report is created. Not in the future (400 <c>validation</c>).
 /// </param>
+/// <param name="EntryTypeId">
+/// The type the report begins from (roadmap 4.13, entry by type), one of <c>GET /entry-types/for-entry</c>. Left out, the report
+/// starts blank. Another agency's is a 404; one switched off a 422 <c>incident.entry-type.off</c>. The report keeps it as an aid
+/// to entry, shown as <c>entryType</c> while it is a draft.
+/// </param>
 public sealed record CreateIncidentRequest(
     string? IncidentNum,
     string? LocalNum,
     string? Description,
     string? CfsNum,
-    DateTimeOffset? ReportedOn = null)
+    DateTimeOffset? ReportedOn = null,
+    Guid? EntryTypeId = null)
 {
     public IncidentDetails ToDetails() => new()
     {

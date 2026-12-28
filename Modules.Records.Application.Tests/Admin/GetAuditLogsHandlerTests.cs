@@ -403,6 +403,7 @@ public sealed class GetAuditLogsHandlerTests
             modelBuilder.Ignore<NameProposedUpdate>();
             modelBuilder.Ignore<CourtOrderLineInvolvement>();
             modelBuilder.Ignore<CourtOrderLineRowDecision>();
+            modelBuilder.Ignore<CourtOrderLineNameField>();
             modelBuilder.Entity<IncidentReadModel>(builder =>
             {
                 builder.HasKey(x => x.Id);

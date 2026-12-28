@@ -1,7 +1,7 @@
 // The interface engine's screens (roadmap 1G.0 PR 6), as the agency's administrator: from Interfaces to the catalog, a
 // practice connection set up, tested, turned on, paused, turned on again and retired, each step asked first where it
 // matters; a dispatch connection that cannot be tested until its set-up is done, with its agreement recorded; and (PR 7) one
-// whose fields and codes are matched from a sample, tested and put live; and (PR 11) a key made for a practice connection, which
+// whose fields and codes are matched from a sample, tested and put live, and (PR 22) a kind of incoming data turned on and off; and (PR 11) a key made for a practice connection, which
 // a program calls in with until it is revoked; and (PR 13) a simulated jail given a signing secret and (PR 14) a rule for what
 // it is sent, which an arrest's page then tells, and an arrest it was sent, in the list of what was sent. A demo visitor reads the interfaces and what was sent: they look
 // and change nothing. Each test makes its own connection and retires it, so a run leaves on only the ones the demo is seeded with.
@@ -96,6 +96,60 @@ test('matches a dispatch file’s fields and codes with a sample, and puts the m
 
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true });
+
+  test('turns a kind of incoming data on after asking, and off without', async ({ page }) => {
+    const noErrors = watchForErrors(page);
+    await signInAsAdmin(page);
+    const name = `Dispatch ${Date.now()}`;
+    await setUp(page, 'Dispatch file import', name);
+
+    // Roadmap 1G.0 PR 22: a rule per kind in place of the checkbox. Nothing is accepted until someone says so.
+    const incoming = page.getByRole('region', { name: 'Incoming data' });
+    await expect(incoming).toContainText('Nothing is accepted automatically');
+    await expect(incoming.getByText('Off: a person decides each one')).toHaveCount(2);
+    await keepsLayoutRules(page, 'incoming data, both kinds off');
+
+    const drafts = 'Draft reports from calls';
+    await incoming.getByRole('button', { name: `Turn on ${drafts}` }).click();
+    const question = page.getByRole('alertdialog', {
+      name: `Accept draft reports from calls from ${name} automatically?`,
+    });
+    await expect(question).toContainText('No report is approved by this.');
+    await question.getByRole('button', { name: 'Keep a person checking' }).click();
+    await expect(incoming.getByText('Off: a person decides each one')).toHaveCount(2);
+
+    await incoming.getByRole('button', { name: `Turn on ${drafts}` }).click();
+    await question.getByRole('button', { name: 'Accept automatically' }).click();
+    await expect(page.getByText(`${drafts} is on.`)).toBeVisible();
+    await expect(incoming.getByText('On: clean ones are accepted automatically')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'History' })).toContainText(
+      `${drafts}: set to accept clean ones automatically`,
+    );
+    await keepsLayoutRules(page, 'incoming data, one kind on');
+
+    // How far a corrected time may move the report's, within the kind's bounds.
+    const hours = incoming.getByRole('textbox', { name: 'Largest change of a time (hours)' });
+    await hours.fill('100');
+    await expect(incoming.getByText('Enter a whole number from 1 to 72.')).toBeVisible();
+    await hours.fill('36');
+    await incoming.getByRole('button', { name: 'Save' }).click();
+    await expect(
+      page
+        .getByText('Dispatch’s corrections to reports: saved.')
+        .or(page.getByText("Dispatch's corrections to reports: saved.")),
+    ).toBeVisible();
+    await expect(incoming.getByRole('textbox', { name: 'Largest change of a time (hours)' })).toHaveValue('36');
+
+    // Back to a person takes no question.
+    await incoming.getByRole('button', { name: `Turn off ${drafts}` }).click();
+    await expect(page.getByText(`${drafts} is off.`)).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(incoming).toContainText('Nothing is accepted automatically');
+
+    await retire(page, name);
+    await expect(page.getByRole('region', { name: 'Incoming data' })).toHaveCount(0);
+    noErrors();
+  });
 
   test('gives an outside system a key that lets its messages in, and stops it', async ({
     page,

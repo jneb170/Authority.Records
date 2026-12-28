@@ -6,7 +6,7 @@
 // The crawl (scripts/demo-browser/a11y.js) checks these screens over the calls the demo is seeded with (PR 10); the states only
 // this test reaches are checked against the layout rules here, on a touch screen of each size.
 import { expect, test } from './test';
-import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, openWholeMenu, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 import { answer, keepsLayoutRules, matchDispatchFile, retire, setUp, upload } from './interfaceHelpers';
 
 test.use({ hasTouch: true });
@@ -75,7 +75,7 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
   await expect(page.getByText(`THEFT, call ${second}: rejected`)).toBeVisible();
 
   // The calls list finds it by its number, which stays out of the URL, and the call names its report.
-  await page.getByRole('link', { name: 'Calls', exact: true }).click();
+  await followMenu(page, 'Calls');
   await page.getByRole('searchbox', { name: 'Call number or address' }).fill(third);
   await page.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByRole('row').filter({ hasText: third })).toBeVisible();
@@ -125,12 +125,12 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
 test('shows a demo visitor the queue and the calls, and takes no file from them', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.getByRole('link', { name: /^Incoming review/ }).click();
+  await (await openWholeMenu(page)).getByRole('link', { name: /^Incoming review/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Incoming review' })).toBeVisible();
   await page.getByRole('link', { name: 'Import a file' }).click();
   await expect(page.getByText('Visitors to the demo cannot import a file')).toBeVisible();
   await expect(page.locator('input[type=file]')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Calls', exact: true }).first().click();
+  await followMenu(page, 'Calls');
   await expect(page.getByRole('grid', { name: 'Calls' })).toBeVisible();
   noErrors();
 });

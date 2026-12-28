@@ -16,14 +16,17 @@ function choicesIn(text: string): Readonly<Record<string, unknown>> {
   }
 }
 
+/** What a fold is kept by, and how it starts: a group of entries, or the display controls under them (AppShell.tsx). */
+type Foldable = Pick<NavGroup, 'title' | 'openAtFirst'>;
+
 export function useMenuFolds(userId: string) {
   const choices = choicesIn(folds.useChoice(userId));
   return {
-    isOpen: (group: NavGroup): boolean => {
+    isOpen: (group: Foldable): boolean => {
       const choice = Object.hasOwn(choices, group.title) ? choices[group.title] : undefined;
       return typeof choice === 'boolean' ? choice : group.openAtFirst;
     },
-    setOpen: (group: NavGroup, open: boolean) =>
+    setOpen: (group: Foldable, open: boolean) =>
       folds.write(userId, JSON.stringify({ ...choicesIn(folds.read(userId)), [group.title]: open })),
   };
 }

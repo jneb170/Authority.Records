@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Incidents;
 public static class SealedBesideReports
 {
     /// <summary>
-    /// Writes the rows of every report one of <paramref name="records"/> is linked to, and of their cases, whoever saves. Asks for no user, agency
+    /// Writes the rows of every report one of <paramref name="records"/> is linked to, or was when a filing named it, and of their cases, whoever saves. Asks for no user, agency
     /// or jurisdiction, as the rest of the save that marks a record does not: the start-up check after a restore seals with nobody signed in,
     /// and a report passed over here would go on counting the record.
     /// </summary>
@@ -28,6 +28,9 @@ public static class SealedBesideReports
             .Where(l => records.Contains(l.ArrestId)).Select(l => l.IncidentId)
             .Union(db.IncidentCitationLinks.IgnoreQueryFilters(anyJurisdiction).AsNoTracking()
                 .Where(l => records.Contains(l.CitationId)).Select(l => l.IncidentId))
+            // A filing goes with its arrest also where that has been taken off the report since: no link leads to the case then.
+            .Union(db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.Jurisdiction]).AsNoTracking()
+                .Where(f => f.ArrestId != null && records.Contains(f.ArrestId.Value)).Select(f => f.IncidentId))
             .ToListAsync(cancellationToken);
         if (reports.Count == 0)
             return;
@@ -65,8 +68,13 @@ public static class SealedBesideReports
         {
             await db.CaseReadModels.Where(c => c.Id == id)
                 .ExecuteUpdateAsync(
+                    // The numbers too: a filing goes with its arrest once that is sealed (3.3 B15 g), and comes back with it.
                     s => s.SetProperty(c => c.UnfiledArrestAtUtc, filing.UnfiledArrestAtUtc)
-                        .SetProperty(c => c.FilingInCustodySinceUtc, filing.InCustodySinceUtc),
+                        .SetProperty(c => c.FilingInCustodySinceUtc, filing.InCustodySinceUtc)
+                        .SetProperty(c => c.FilingDraftCount, filing.DraftCount)
+                        .SetProperty(c => c.FilingsAwaitingDecision, filing.AwaitingDecisionCount)
+                        .SetProperty(c => c.FilingNeedsRefiling, filing.NeedsRefiling)
+                        .SetProperty(c => c.LatestFilingStatus, filing.LatestStatus),
                     cancellationToken);
         }
     }

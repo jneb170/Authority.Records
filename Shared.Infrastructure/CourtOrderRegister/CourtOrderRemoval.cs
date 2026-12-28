@@ -48,6 +48,7 @@ internal sealed partial class CourtOrderRemoval(
     private CourtOrderSurvivors _survivors = CourtOrderSurvivors.None;
     private Dictionary<Guid, CourtOrderLineRemoval> _entries = [];
     private HashSet<Guid> _restricted = [];
+    private HashSet<Guid> _sealed = [];
     private Dictionary<Guid, CourtOrderJournalContent> _journaled = [];
     private bool _planned;
     private bool _deleted;
@@ -120,6 +121,7 @@ internal sealed partial class CourtOrderRemoval(
                     .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Line), cancellationToken);
             await CountCopiesOfTextsAsync(cancellationToken);
             _restricted = await RestrictedAsync(db, _tables, _lines, cancellationToken);
+            _sealed = await SealedAsync(db, _lines, cancellationToken);
             await ListFilesAsync(cancellationToken);
         }
         _planned = true;
@@ -517,12 +519,25 @@ internal sealed partial class CourtOrderRemoval(
             .Concat(await db.Set<JuvenileOnlyNameRecord>().IgnoreQueryFilters().AsNoTracking()
                 .Where(r => records.Contains(r.NameId)).Select(r => r.NameId).ToListAsync(cancellationToken))
             .ToHashSet();
-        foreach (var group in lines.GroupBy(l => TableOf(l.RecordType)).Where(g => tables[g.Key].Columns("IsDeleted").Count > 0))
+        foreach (var group in lines.GroupBy(l => CourtOrderMarking.TableOf(l.RecordType)).Where(g => tables[g.Key].Columns("IsDeleted").Count > 0))
             foreach (var row in await tables.SelectAsync(tables[group.Key], "Id", group.Select(l => l.RecordId).ToList(), ["IsDeleted"], cancellationToken))
                 if (Convert.ToBoolean(row[^1], System.Globalization.CultureInfo.InvariantCulture))
                     restricted.Add(CourtOrderTables.ToGuid(row[0]));
         return lines.Where(l => restricted.Contains(l.RecordId)
                                 || (incidentOf.TryGetValue(l.RecordId, out var incident) && restricted.Contains(incident)))
+            .Select(l => l.Id).ToHashSet();
+    }
+
+    /// <summary>Those of <paramref name="lines"/> whose record is under a court's seal, or, for a case, whose report is: a custodian's of records to read (D18).</summary>
+    internal static async Task<HashSet<Guid>> SealedAsync(AppDbContext db, IReadOnlyCollection<CourtOrderSubjectLine> lines, CancellationToken cancellationToken)
+    {
+        var cases = lines.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
+        var incidentOf = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => cases.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        var records = lines.Select(l => l.RecordId).Concat(incidentOf.Values).Distinct().ToList();
+        var sealedOnes = await db.Set<RestrictedRecord>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => records.Contains(r.RecordId) && (r.Restrictions & (int)RecordRestrictions.Sealed) != 0).Select(r => r.RecordId).ToHashSetAsync(cancellationToken);
+        return lines.Where(l => sealedOnes.Contains(l.RecordId) || (incidentOf.TryGetValue(l.RecordId, out var incident) && sealedOnes.Contains(incident)))
             .Select(l => l.Id).ToHashSet();
     }
 
@@ -589,7 +604,7 @@ internal sealed partial class CourtOrderRemoval(
                 if (count > 0)
                     counts[(of.Key, store)] = (count, count);
 
-        _entries = _lines.ToDictionary(l => l.Id, l => new CourtOrderLineRemoval(l.Journaled?.EntryId ?? Guid.NewGuid(), _restricted.Contains(l.Id)));
+        _entries = _lines.ToDictionary(l => l.Id, l => new CourtOrderLineRemoval(l.Journaled?.EntryId ?? Guid.NewGuid(), _restricted.Contains(l.Id), _sealed.Contains(l.Id)));
         _journaled = _lines.ToDictionary(l => l.Id, JournalOf);
         // Before anything is gone for good: what the check after a restore could not read, it could not remove again (D29).
         if (!order.Again && _lines.Any(l => !CourtOrderJournalForm.IsKnown(l.Disposition, _journaled[l.Id], _tables)))

@@ -29,3 +29,13 @@ public sealed record ReleaseCopyDecidedDomainEvent(Guid CopyId, Guid RequestId, 
 
 /// <summary>A draft release copy was discarded.</summary>
 public sealed record ReleaseCopyDiscardedDomainEvent(Guid CopyId, Guid RequestId, int Sequence) : DomainEvent;
+
+/// <summary>
+/// A letter to a request's requester was started, changed, made final, marked sent or thrown away (roadmap 3.4).
+/// <paramref name="What"/> is in the application's words and never holds the requester's details, the address or the letter's text.
+/// </summary>
+public sealed record ReleaseLetterChangedDomainEvent(
+    Guid LetterId, Guid RequestId, int RequestYear, long RequestNumber, int Sequence, string Kind, string What) : DomainEvent;
+
+/// <summary>An agency's own wording of a kind of letter was changed, or its attorney's review marked. Names the kind, never the text.</summary>
+public sealed record ReleaseLetterWordingChangedDomainEvent(Guid WordingId, string Kind, string What) : DomainEvent;

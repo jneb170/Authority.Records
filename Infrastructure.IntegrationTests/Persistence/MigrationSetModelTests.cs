@@ -71,6 +71,9 @@ public sealed class MigrationSetModelTests
         ["SwitchOffRetiredVehicleRoles"] = "FROM \"PicklistItems\"",
         // The audit row for each edited role that deletes arrests and gains arrest.approve (roadmap 1.1 PR 7, ArrestReviewData).
         ["AddArrestReview"] = "FROM \"AgencyRoles\"",
+        // The rule for each connection that accepted by its checkbox or under the agency's retired setting, and the line of the
+        // connection's history that says so (roadmap 1G.0 PR 22, automatic acceptance A23 to A25). No audit row.
+        ["AddInterfaceAcceptanceRules"] = "FROM \"InterfaceConnections\"",
     };
 
     private static bool CopiesStoredRowsOnly(string migrationId, string sql) =>

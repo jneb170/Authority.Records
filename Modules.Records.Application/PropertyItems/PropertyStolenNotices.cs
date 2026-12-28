@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
@@ -104,7 +105,7 @@ internal static class PropertyStolenNotices
 
     private static readonly string[] OtherAgenciesReports = [QueryFilterNames.Agency, QueryFilterNames.Visibility];
 
-    /// <summary>The reports that still stand: not deleted, and for an incident not voided.</summary>
+    /// <summary>The reports that still stand: not deleted, not sealed by a court, and for an incident not voided.</summary>
     private static async Task<HashSet<(string, Guid)>> LiveOwnersAsync(
         IApplicationDbContext db, IReadOnlyList<(string OwnerType, Guid OwnerId)> owners, CancellationToken cancellationToken)
     {
@@ -115,19 +116,22 @@ internal static class PropertyStolenNotices
 
         // Agency filter lifted (the reports are other agencies'), and Visibility with it: the caller is in another
         // agency and is told only that agency's name, and a protective notice must not go quiet because the report
-        // became restricted (D36). Soft delete stays on.
+        // became restricted (D36). Soft delete stays on. A report a court sealed is the exception (roadmap 1.20 PR 7b-1b; 3.3 D25):
+        // the notice would tell another agency that the sealed report is there, so it is left out, for everybody. Its custodian is
+        // shown the items before the seal is carried out (GetCourtOrderClosesWithQuery).
+        var sealedRecords = SealedRecords.Ids(db);
         if (incidentIds.Count > 0)
             foreach (var id in await db.Incidents.AsNoTracking().IgnoreQueryFilters(OtherAgenciesReports)
-                         .Where(i => incidentIds.Contains(i.Id) && i.Status != RecordStatus.Voided)
+                         .Where(i => incidentIds.Contains(i.Id) && i.Status != RecordStatus.Voided && !sealedRecords.Contains(i.Id))
                          .Select(i => i.Id).ToListAsync(cancellationToken))
                 live.Add((InvolvementOwnerTypes.Incident, id));
         if (arrestIds.Count > 0)
             foreach (var id in await db.Arrests.AsNoTracking().IgnoreQueryFilters(OtherAgenciesReports)
-                         .Where(a => arrestIds.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken))
+                         .Where(a => arrestIds.Contains(a.Id) && !sealedRecords.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken))
                 live.Add((InvolvementOwnerTypes.Arrest, id));
         if (citationIds.Count > 0)
             foreach (var id in await db.Citations.AsNoTracking().IgnoreQueryFilters(OtherAgenciesReports)
-                         .Where(c => citationIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken))
+                         .Where(c => citationIds.Contains(c.Id) && !sealedRecords.Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken))
                 live.Add((InvolvementOwnerTypes.Citation, id));
         return live;
     }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -16,15 +17,24 @@ public sealed class InterfaceSuggestionConfiguration : IEntityTypeConfiguration<
         builder.ToTable("InterfaceSuggestions");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
-        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(InterfaceSuggestion.KindMaxLength).IsRequired();
-        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(InterfaceSuggestion.StatusMaxLength).IsRequired();
-        builder.Property(x => x.Rejection).HasConversion<string>().HasMaxLength(InterfaceSuggestion.RejectionMaxLength);
-        builder.Property(x => x.LastRefusal).HasConversion<string>().HasMaxLength(InterfaceSuggestion.RefusalMaxLength);
+        // Read by name without failing on one a later release stored (automatic acceptance, A26): see NameOrStandIn.
+        builder.Property(x => x.Kind).HasConversion(new NameOrStandIn<InterfaceSuggestionKind>(InterfaceSuggestionKind.Unknown))
+            .HasMaxLength(InterfaceSuggestion.KindMaxLength).IsRequired();
+        builder.Property(x => x.Status).HasConversion(new NameOrStandIn<InterfaceSuggestionStatus>(InterfaceSuggestionStatus.Unknown))
+            .HasMaxLength(InterfaceSuggestion.StatusMaxLength).IsRequired();
+        builder.Property(x => x.Rejection).HasConversion(new NameOrStandIn<InterfaceSuggestionRejection>(InterfaceSuggestionRejection.AnotherReason))
+            .HasMaxLength(InterfaceSuggestion.RejectionMaxLength);
+        builder.Property(x => x.LastRefusal).HasConversion(new NameOrStandIn<InterfaceSuggestionRefusal>(InterfaceSuggestionRefusal.AnotherReason))
+            .HasMaxLength(InterfaceSuggestion.RefusalMaxLength);
         builder.Property(x => x.RecordType).HasMaxLength(InterfaceSuggestion.RecordTypeMaxLength);
         builder.Property(x => x.ProposedJson).IsRequired();
         // The default is for the version before, which writes the row without it.
         builder.Property(x => x.DraftTries).HasDefaultValue(0);
+        // The column the release before PR 22 reads, with its failing converter: only names it knows are stored here (A26), which the
+        // suggestion itself sees to. A newer reason's name is in LeftReason, plain text.
         builder.Property(x => x.NoDraftReason).HasConversion<string>().HasMaxLength(InterfaceSuggestion.NoDraftReasonMaxLength);
+        builder.Property(x => x.LeftReason).HasMaxLength(InterfaceSuggestion.LeftReasonMaxLength);
+        builder.Ignore(x => x.Reason);
         builder.Ignore(x => x.Proposed);
         builder.Ignore(x => x.IsOpen);
 
@@ -60,6 +70,7 @@ public sealed class InterfaceRecordSourceConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.RecordType).HasMaxLength(InterfaceRecordSource.RecordTypeMaxLength).IsRequired();
         builder.Property(x => x.ChangesJson).IsRequired();
         builder.Ignore(x => x.Changes);
+        builder.Ignore(x => x.HasUnknownField);
 
         builder.HasOne<InterfaceSuggestion>()
                .WithMany()
@@ -78,4 +89,31 @@ public sealed class InterfaceRecordSourceConfiguration : IEntityTypeConfiguratio
                .IsConcurrencyToken()
                .ValueGeneratedNever();
     }
+}
+
+/// <summary>
+/// Stores one of our names as text and reads it back without failing (roadmap 1G.0 PR 22, automatic acceptance, A26). A name this release
+/// does not know, which a later release wrote, reads as <paramref name="standIn"/>, a member the enum declares for that and nothing writes.
+/// The stand-in is refused on the way to the database, so a row read with an unknown name is never saved back saying less than it did: a
+/// save of another column of that row leaves the stored name as it is, since only changed columns are written.
+/// </summary>
+/// <remarks>
+/// <c>HasConversion&lt;string&gt;()</c>, which these columns had, fails on an unknown name for every row of the query, so one such row broke a whole
+/// page of the queue and every later message of its call.
+/// </remarks>
+public sealed class NameOrStandIn<TEnum>(TEnum standIn) : ValueConverter<TEnum, string>(
+    value => Stored(value, standIn),
+    stored => Read(stored, standIn))
+    where TEnum : struct, Enum
+{
+    private static string Stored(TEnum value, TEnum standIn) =>
+        EqualityComparer<TEnum>.Default.Equals(value, standIn) || !Enum.IsDefined(value)
+            ? throw new InvalidOperationException($"{typeof(TEnum).Name}.{value} stands for a name this release does not know, and is never written.")
+            : value.ToString();
+
+    private static TEnum Read(string stored, TEnum standIn) =>
+        Enum.TryParse<TEnum>(stored, ignoreCase: false, out var value) && Enum.IsDefined(value) && value.ToString() == stored
+        && !EqualityComparer<TEnum>.Default.Equals(value, standIn)
+            ? value
+            : standIn;
 }

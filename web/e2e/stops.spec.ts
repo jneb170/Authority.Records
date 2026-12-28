@@ -1,6 +1,6 @@
 import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
-import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // Field contacts and stop data (roadmap 1.17, PR 8a). The demo agency is in Texas, so its stops are asked the state's
 // questions. Each test records its own contact or citation: the seeded ones (Modules.Records.UI/Demo/DemoFieldContacts.cs)
@@ -37,10 +37,7 @@ test('record a detention of somebody nobody identified, have it returned, correc
   test.slow();
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page
-    .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'Field contacts', exact: true })
-    .click();
+  await followMenu(page, 'Field contacts');
   await expect(page.getByRole('heading', { level: 1, name: 'Field contacts' })).toBeVisible();
   await page.getByRole('link', { name: /New contact/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New field contact' })).toBeVisible();

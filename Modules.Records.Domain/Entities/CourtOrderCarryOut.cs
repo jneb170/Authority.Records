@@ -2,10 +2,17 @@ using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Domain.Entities;
 
-/// <summary>What the executor says of a line whose record it removed.</summary>
+/// <summary>What the executor says of a line whose record it removed, or marked.</summary>
 /// <param name="JournalEntryId">The journal entry that names the rows that went (<see cref="CourtOrderScopeLine.JournalEntryId"/>).</param>
 /// <param name="WasRestricted">The record was restricted or deleted when it went (<see cref="CourtOrderScopeLine.WasRestricted"/>).</param>
-public sealed record CourtOrderLineRemoval(Guid JournalEntryId, bool WasRestricted);
+/// <param name="WasSealed">The record was under a court's seal then (<see cref="CourtOrderScopeLine.WasSealed"/>).</param>
+/// <param name="Cleared">For a line that sealed its record: the fields of the names on it that were emptied, with what each held (B7); null otherwise.</param>
+public sealed record CourtOrderLineRemoval(
+    Guid JournalEntryId, bool WasRestricted, bool WasSealed = false, IReadOnlyList<CourtOrderClearedNameField>? Cleared = null);
+
+/// <summary>One field of a name record that a seal emptied, and what it held (B7).</summary>
+/// <param name="Field">One of <see cref="CourtOrders.NameFields"/>.</param>
+public sealed record CourtOrderClearedNameField(Guid NameId, string Field, string Value);
 
 /// <summary>
 /// What carrying out a scope line did to one table (roadmap 1.20, D27): the rows found there that the line reached, and the

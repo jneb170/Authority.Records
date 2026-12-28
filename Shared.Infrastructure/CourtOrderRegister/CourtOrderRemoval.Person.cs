@@ -574,10 +574,20 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>
     /// What was sent holds the texts as they were: once one of the case or of its report is redacted, the packets of the case go, and those of any
     /// case that were sent a narrative or a file whose text is (an arrest's go with the filings of every case it is on); and of every
-    /// record whose text changed the files of the copies issued; a copy that was being prepared is discarded.
+    /// record whose text changed the files of the copies issued; a copy that was being prepared is discarded. The stored file of a letter to a
+    /// requester goes once anything typed on that letter is redacted: it was drawn with the words that were taken out.
     /// </summary>
     private async Task TakeCopiesOfTextsAsync(CancellationToken cancellationToken)
     {
+        var letters = RedactedIn("ReleaseLetters");
+        if (letters.Count > 0)
+        {
+            var written = letters.Keys.ToList();
+            foreach (var file in await db.ReleaseLetterFiles.IgnoreQueryFilters().AsNoTracking().Where(f => written.Contains(f.LetterId))
+                         .Select(f => new { f.Id, f.LetterId }).ToListAsync(cancellationToken))
+                _taken.Add("ReleaseLetterFiles", file.Id, letters[file.LetterId]);
+        }
+
         var redacted = _redacted.GroupBy(r => r.Key.Id).ToDictionary(g => g.Key, g => g.First().Value);
         if (redacted.Count == 0)
             return;
