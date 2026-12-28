@@ -212,9 +212,10 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   expect(covered, 'R6: a focused control under the header or the bar').toEqual([]);
   expect(reachedSave, 'Tab reaches the bar’s Save').toBe(true);
   expect(visited).toEqual(fields);
-  expect(slotStops.map((t) => t.replace(/\s+/g, ' ').replace(/(Release|Save).*/, '$1'))).toEqual([
+  expect(slotStops.map((t) => t.replace(/\s+/g, ' ').replace(/(Release|Open all|Save).*/, '$1'))).toEqual([
     'Sections',
     'Release',
+    'Open all',
     'Save',
   ]);
 

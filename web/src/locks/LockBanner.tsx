@@ -42,6 +42,8 @@ export interface LockBannerProps {
    * and puts the newest values back in the form.
    */
   onRelease?: () => void;
+  /** What else the editing bar offers, between Release and Save. */
+  editingActions?: ReactNode;
   /**
    * Modify, where the record needs more than taking its lock (an approved incident report asks for a reason first,
    * 1.1 PR 3). Defaults to `lock.startEditing()`.
@@ -91,6 +93,7 @@ export function LockBanner({
   classicHref,
   shortcuts = {},
   onRelease,
+  editingActions,
   onModify,
   modifyLabel = 'Modify',
   saveBlocked,
@@ -274,6 +277,7 @@ export function LockBanner({
                 Release
                 {shortcuts.release && <kbd aria-hidden="true">{shortcuts.release}</kbd>}
               </Button>
+              {editingActions}
               <Button
                 variant="primary"
                 type="submit"

@@ -1,5 +1,6 @@
 // What one person chose on this device about the app's own layout, as text under a key with their id: which groups of the menu
-// are folded (menuFolds.ts), whether the Recent panel stands open (features/recent/RecentProvider.tsx). Never anything about a
+// are folded (menuFolds.ts), whether the Recent panel stands open (features/recent/RecentProvider.tsx),
+// whether every part of a record's form opens with Modify (components/openAllChoice.ts). Never anything about a
 // record. Every tab follows a change, and where storage is blocked (a private window) the choice lasts as long as the page.
 import { useSyncExternalStore } from 'react';
 
