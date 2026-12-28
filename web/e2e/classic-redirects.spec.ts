@@ -140,14 +140,14 @@ test('an administration page the host serves shows the same menu, whose links op
   await expect(administration).toHaveAttribute('aria-expanded', 'false');
   await expect(hotkeys).toBeVisible();
 
-  for (const name of ['Home', 'Incidents']) {
+  for (const name of ['Home', 'Users']) {
     await page.goto('/admin/logs');
     await expect(async () => {
       await page.locator('.list-filter-card-header').click();
       await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeHidden({ timeout: 2000 });
     }).toPass({ timeout: 20000 });
     await menu.getByRole('link', { name, exact: true }).click();
-    await expect(page).toHaveURL(name === 'Incidents' ? /\/app\/incidents$/ : /\/app\/$/);
+    await expect(page).toHaveURL(name === 'Users' ? /\/app\/admin\/users$/ : /\/app\/$/);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   }
   noErrors();
