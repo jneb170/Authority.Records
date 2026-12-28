@@ -34,11 +34,17 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         builder.Property(x => x.ClosedNote).HasMaxLength(CourtOrders.NoteMaxLength);
         builder.Property(x => x.ProposedOutcome).HasMaxLength(30);
         builder.Property(x => x.ProposedNote).HasMaxLength(CourtOrders.NoteMaxLength);
+        builder.Property(x => x.InspectorKind).HasMaxLength(CourtOrders.InspectorKindMaxLength);
+        builder.Property(x => x.InspectorName).HasMaxLength(CourtOrders.InspectorNameMaxLength);
+        builder.Property(x => x.InspectionPurpose).HasMaxLength(CourtOrders.InspectionPurposeMaxLength);
+        builder.Property(x => x.InspectionReleasedTo).HasMaxLength(CourtOrders.InspectorNameMaxLength);
         builder.Ignore(x => x.DisplayNumber);
         builder.Ignore(x => x.IsOnHold);
         builder.Ignore(x => x.IsOpen);
         builder.Ignore(x => x.IsBeforeCarryOut);
         builder.Ignore(x => x.IsFinishedBySystem);
+        builder.Ignore(x => x.IsInspection);
+        builder.Ignore(x => x.InspectorIsPrivate);
 
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         // The queue: an agency's orders in the open statuses by the date each is worked to.

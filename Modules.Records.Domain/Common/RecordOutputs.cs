@@ -94,11 +94,18 @@ public static class RecordOutputs
     /// </summary>
     public const string ReleaseLetter = "ReleaseLetter";
 
+    /// <summary>
+    /// A sealed record printed for the person an inspection order names (roadmap 1.20 PR 7c, D19). Its subject is the order, never the record, as a return
+    /// package's is: the output log outlives the seal, and a row that named the record would say for good that it was once sealed. Which of the order's
+    /// lines was printed is on the row for the order's own page (<c>RecordOutput.InspectionLineId</c>).
+    /// </summary>
+    public const string InspectionCopy = "InspectionCopy";
+
     public static readonly IReadOnlyList<string> PrintTypes =
     [
         IncidentReport, ArrestReport, CaseReport, NamePrint, CitationForm, EvidenceLabels, EvidenceLocationLabels, EvidenceReceipt,
         EvidenceChain, EvidenceDisposition, EvidenceDiscrepancies, CourtOrderReturnPackage, InterfaceLedger, ReleaseLetter,
-        ProbableCauseAffidavit,
+        ProbableCauseAffidavit, InspectionCopy,
     ];
 
     /// <summary>The prints of several records at once, which name each in <see cref="Entities.RecordOutputSubject"/> rows: what <see cref="Entities.RecordOutput.PrintOfSeveral"/> logs.</summary>
@@ -201,6 +208,7 @@ public static class RecordOutputs
         CourtOrderReturnPackage => "Court order return package",
         InterfaceLedger => "List of what was sent to other systems",
         ReleaseLetter => "Letter to a requester",
+        InspectionCopy => "Sealed record printed under an inspection order",
         IncidentList => "Incident list",
         ArrestList => "Arrest list",
         CitationList => "Citation list",

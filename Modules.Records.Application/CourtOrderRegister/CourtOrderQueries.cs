@@ -158,6 +158,9 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// Of an order that sealed and is in force: how many texts of records that stay open a custodian of records left as they were, though they speak of the
 /// person or may (B8). Nothing was taken out of them. Null for any other order, before it is carried out and after its lift.
 /// </param>
+/// <param name="Inspection">
+/// Of an order that lets somebody see sealed records (D19): whom it names, why, until when, and every print made under it. Null for any other order.
+/// </param>
 public sealed record CourtOrderDto(
     Guid Id,
     string Number,
@@ -209,6 +212,7 @@ public sealed record CourtOrderDto(
     bool ConfirmedByCustodian,
     bool NeedsCustodian,
     int? TextsLeftAsTheyAre,
+    CourtOrderInspectionDto? Inspection,
     string Version);
 
 /// <summary>The lift of a carried-out order of nondisclosure (D20), or of one that sealed (B11).</summary>
@@ -347,9 +351,10 @@ public sealed record GetCourtOrderKindsQuery : IRequest<IReadOnlyList<CourtOrder
 /// <param name="Authority">The law the kind rests on; null for a generic kind, whose authority the clerk types.</param>
 /// <param name="DateRule">How the kind's date is counted, in words.</param>
 /// <param name="ExemptHelp">For a kind that seals: which records the state's law exempts (D16); null where nothing is on file.</param>
+/// <param name="Inspectors">For a kind that lets somebody see sealed records: whom such an order can name (B12); null for any other kind.</param>
 public sealed record CourtOrderKindDto(
     string Code, string Label, string Effect, string? Authority, bool NeedsAuthority, string DateRule, bool DateIsStatutory,
-    string? ReturnOnlyHelp, string? ExemptHelp);
+    string? ReturnOnlyHelp, string? ExemptHelp, IReadOnlyList<CourtOrderInspectorKindDto>? Inspectors = null);
 
 public sealed class GetCourtOrdersValidator : AbstractValidator<GetCourtOrdersQuery>
 {
@@ -449,6 +454,7 @@ public sealed class GetCourtOrderHandler(
                 order.LoggedByUserId, order.ScopedByUserId ?? Guid.Empty, order.ConfirmedByUserId ?? Guid.Empty,
                 order.ClosedByUserId ?? Guid.Empty, order.ProposedByUserId ?? Guid.Empty,
                 order.Lift?.AskedByUserId ?? Guid.Empty, order.Lift?.ConfirmedByUserId ?? Guid.Empty,
+                order.IsInspection ? order.CarriedOutByUserId ?? Guid.Empty : Guid.Empty,
             }
             .Concat(order.ScopeLines.Select(l => l.AddedByUserId))
             .Concat(order.SetAsides.Select(a => a.SetAsideByUserId))
@@ -526,6 +532,7 @@ public sealed class GetCourtOrderHandler(
                 && !(settings.RequiresAnotherUser && lift.AskedByUserId == callerId),
                 order.IsLiftToRepeat),
             kind?.ExemptHelp, custody.IsConfirmedByCustodian, custody.IsWaitedForBy(order), textsLeft,
+            await CourtOrderInspections.ReadAsync(db, order, today, Step, cancellationToken),
             order.ContentVersion.ToString());
     }
 }
@@ -537,9 +544,12 @@ public sealed class GetCourtOrderKindsHandler(IApplicationDbContext db, ITenantP
     {
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
-        return settings.State.CourtOrderKinds.Select(k => new CourtOrderKindDto(
+        // A kind that lets somebody see sealed records is offered to a custodian of records alone, who alone logs one (D19).
+        var custodian = !db.Access.SealedRecordsHidden;
+        return settings.State.CourtOrderKinds.Where(k => custodian || k.Effect != CourtOrders.Inspect).Select(k => new CourtOrderKindDto(
             k.Code, k.Label, k.Effect, k.Authority, k.NeedsAuthority,
-            CourtOrderViews.DateRuleText(k.DateRule, settings.TargetDays), k.DateRule.IsStatutory, k.ReturnOnlyHelp, k.ExemptHelp)).ToList();
+            CourtOrderViews.DateRuleText(k.DateRule, settings.TargetDays), k.DateRule.IsStatutory, k.ReturnOnlyHelp, k.ExemptHelp,
+            k.Inspectors?.Select(i => new CourtOrderInspectorKindDto(i.Code, i.Label, i.IsCriminalJustice)).ToList())).ToList();
     }
 }
 
@@ -635,15 +645,19 @@ public sealed class GetCourtOrderCandidatesHandler(
             var setAside = line is null ? order.SetAsides.FirstOrDefault(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId) : null;
             bool? concerns = removing ? concernsOthers.Contains(c.RecordId) : null;
             var start = starts?[(c.RecordType, c.RecordId)];
+            var allowed = CourtOrders.AllowedDispositions(order.Effect, c.RecordType, order.ReturnOnly);
             return new CourtOrderCandidateDto(
                 c.RecordType, c.RecordId, c.RecordNumber,
                 isDateWithheld ? null : c.On,
                 isDateWithheld ? c.Reasons.Where(r => r is not (CourtOrders.MatchedMatterDate or CourtOrders.MatchedDateOfBirth)).ToList() : c.Reasons.ToList(),
                 c.Roles.ToList(),
                 shownPersons is null ? null : c.PersonNameIds.Where(shownPersons.Contains).ToList(),
-                start is null ? Suggested(order, c.RecordType, concernsOthers.Contains(c.RecordId)) : start.Disposition,
+                start is not null ? start.Disposition
+                    // B12: only a sealed record goes on an order that lets somebody see sealed records.
+                    : order.IsInspection ? c.IsSealed ? allowed.FirstOrDefault() : null
+                    : Suggested(order, c.RecordType, concernsOthers.Contains(c.RecordId)),
                 start?.Note,
-                CourtOrders.AllowedDispositions(order.Effect, c.RecordType, order.ReturnOnly),
+                order.IsInspection && !c.IsSealed ? [] : allowed,
                 juvenile.Contains(c.RecordId),
                 concerns,
                 sealing && c.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord ? othersMatter.Contains(c.RecordId) : null,
