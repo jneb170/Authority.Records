@@ -122,8 +122,6 @@ export interface NibrsSectionProps {
   settings: AgencySettings;
   /** Whether this user is editing the report under its lock. */
   editing: boolean;
-  /** The report is laid out for reading, with no form on the page: the section is one line that opens (roadmap 4.13, D5). */
-  reading: boolean;
   /** Whether the NIBRS segments may change while editing (incidentEditability's `sections.nibrs`). */
   canChange: boolean;
   /** The id of the section's heading, which it draws and which names the card. */
@@ -166,7 +164,6 @@ export function NibrsSection({
   user,
   settings,
   editing,
-  reading,
   canChange,
   headingId,
   onActivity,
@@ -245,7 +242,6 @@ export function NibrsSection({
     panelHolds.length > 0;
   const opening = usePartOpening({
     headingId,
-    reading,
     held,
     settled: (view.data !== undefined && lists.data !== undefined) || Boolean(view.error ?? lists.error),
   });

@@ -8,16 +8,16 @@ test('a report started with nothing folds its empty parts, and each opens at its
   await page.goto('/app/incidents/new');
   await page.getByRole('button', { name: /Create report/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
-  // What the agency requires stays in its place, ready to type in; the rest is one card.
+  // What the agency requires stays in its place, ready to type in; the rest, the description too, is one card.
   const narratives = page.getByRole('region', { name: 'Narratives' });
   await expect(narratives.getByRole('textbox', { name: /^Title/ })).toBeVisible();
   const folded = page.getByRole('region', { name: 'Not on this report' });
-  await expect(folded.getByRole('listitem')).toHaveCount(7);
+  await expect(folded.getByRole('listitem')).toHaveCount(8);
   await expect(page.getByRole('heading', { level: 2, name: 'Vehicles' })).toHaveCount(0);
 
   await folded.getByRole('button', { name: 'Add property' }).click();
   await expect(page.getByRole('heading', { name: 'Add property to the report' })).toBeFocused();
-  await expect(folded.getByRole('listitem')).toHaveCount(6);
+  await expect(folded.getByRole('listitem')).toHaveCount(7);
 
   // A dialog opened from the card has no button to go back to: the part it opened takes the focus.
   await folded.getByRole('button', { name: 'Add a vehicle' }).click();

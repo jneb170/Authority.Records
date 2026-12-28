@@ -29,6 +29,28 @@ const calls = {
   recordNibrsDeletion: vi.fn(),
 };
 
+// The tests of what the open part holds start with it open; those of the line, and of what opens it, as it is (closed).
+const partStart = vi.hoisted(() => ({ open: false }));
+vi.mock('./NibrsPart', async (original) => {
+  const { useState } = await import('react');
+  const part = await original<typeof import('./NibrsPart')>();
+  return {
+    ...part,
+    usePartOpening: (args: Parameters<typeof part.usePartOpening>[0]) => {
+      const opening = part.usePartOpening(args);
+      const [first, setFirst] = useState(partStart.open);
+      return {
+        ...opening,
+        shown: first || opening.shown,
+        setOpened: (open: boolean) => {
+          setFirst(false);
+          opening.setOpened(open);
+        },
+      };
+    },
+  };
+});
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, params }: { children: ReactNode; to: string; params?: Record<string, string> }) => (
     <a href={`/app${Object.entries(params ?? {}).reduce((p, [k, v]) => p.replace(`$${k}`, v), to)}`}>{children}</a>
@@ -64,6 +86,7 @@ const writer = ['incident.read', 'incident.write', 'name.read'];
 function show({ editing = false, permissions = writer }: { editing?: boolean; permissions?: string[] } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onDraft = vi.fn();
+  partStart.open = editing;
   const ui = (editingNow: boolean) => (
     <QueryClientProvider client={client}>
       <section aria-labelledby="sec-nibrs">
@@ -72,7 +95,6 @@ function show({ editing = false, permissions = writer }: { editing?: boolean; pe
           user={user(...permissions)}
           settings={settings}
           editing={editingNow}
-          reading={!editingNow}
           canChange
           headingId="sec-nibrs"
           onActivity={vi.fn()}

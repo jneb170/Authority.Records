@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import { OpeningRow, RowFact, openingRowList, useOpenedRow } from './OpeningRow';
 
-function Rows({ opens = true, held = false }: { opens?: boolean; held?: boolean }) {
-  const [open, setOpen] = useOpenedRow('row-1', opens && held);
+function Rows({ held = false }: { held?: boolean }) {
+  const [open, setOpen] = useOpenedRow('row-1', held);
   return (
     <ul className={openingRowList} aria-label="People">
       <OpeningRow
@@ -20,7 +20,6 @@ function Rows({ opens = true, held = false }: { opens?: boolean; held?: boolean 
           </>
         }
         always={<p>The name record has changed since this report copied it.</p>}
-        opens={opens}
         open={open}
         onOpenChange={setOpen}
         held={held}
@@ -73,44 +72,10 @@ describe('OpeningRow', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('keeps what is typed in its slot when it becomes a card and a row again', async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(<Rows held />);
-    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'half typed');
-    rerender(<Rows held opens={false} />);
-    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('half typed');
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    rerender(<Rows held />);
-    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('half typed');
-  });
-
   it('stays open once what held it is done, so that the focus has somewhere to go back to', () => {
     const { rerender } = render(<Rows held />);
     rerender(<Rows />);
     expect(screen.getByRole('button', { name: 'Close Victim: Doe, Jane' })).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it('keeps the focus when the card becomes a row: on its heading, or on a button in it, whose row is open', () => {
-    const { rerender } = render(<Rows opens={false} />);
-    const heading = screen.getByRole('heading', { level: 3 });
-    act(() => heading.focus());
-    rerender(<Rows />);
-    expect(heading).toHaveFocus();
-
-    rerender(<Rows opens={false} />);
-    const reason = screen.getByRole('textbox', { name: 'Reason' });
-    act(() => reason.focus());
-    rerender(<Rows />);
-    expect(reason).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Close Victim: Doe, Jane' })).toBeInTheDocument();
-  });
-
-  it('is closed as a row when nothing in the card had the focus', () => {
-    const { rerender } = render(<Rows opens={false} />);
-    act(() => screen.getByRole('textbox', { name: 'Reason' }).focus());
-    act(() => screen.getByRole('textbox', { name: 'Reason' }).blur());
-    rerender(<Rows />);
-    expect(screen.getByRole('button', { name: 'Open Victim: Doe, Jane' })).toBeInTheDocument();
   });
 
   it('opens when a link in the page names it, and not for another row’s', () => {
@@ -125,13 +90,6 @@ describe('OpeningRow', () => {
     follow('#row-1');
     expect(screen.getByRole('button', { name: 'Close Victim: Doe, Jane' })).toBeInTheDocument();
     window.history.replaceState(null, '', window.location.pathname);
-  });
-
-  it('is a card that is always open where rows do not open', () => {
-    render(<Rows opens={false} />);
-    expect(screen.getByText('What the card holds')).toBeInTheDocument();
-    expect(screen.queryByText('34')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('passes axe closed and open', async () => {

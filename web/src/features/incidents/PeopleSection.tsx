@@ -101,12 +101,8 @@ export interface PeopleSectionProps {
   onEditDraft?: ((hasInput: boolean) => void) | undefined;
   /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
   startAdding?: boolean | undefined;
-  /**
-   * The reading layout (roadmap 4.13, D4): each person is a short row that opens to what the card holds. Left out, the
-   * cards of the report being edited. The entries are the same elements either way, so a row being edited keeps what
-   * was typed when the layout changes.
-   */
-  rows?: boolean | undefined;
+  /** The report is being edited: a person can be dragged here from the Recent panel though the Add form is not open. */
+  takesRecent?: boolean | undefined;
   /** Opens with this person in the Add form: dropped on the folded part from the Recent panel, or put there with "Use". */
   startWith?: RecentRecord | undefined;
 }
@@ -151,7 +147,7 @@ export function PeopleSection({
   onDraft,
   onEditDraft,
   startAdding = false,
-  rows = false,
+  takesRecent = false,
   startWith,
 }: PeopleSectionProps) {
   const queryClient = useQueryClient();
@@ -211,7 +207,7 @@ export function PeopleSection({
     label: 'People',
     hint: 'Drop here to add this person to the report.',
     // Never by who is on the report: the server says so when the person is added, as after a search.
-    enabled: rules.canAdd && (adding || !rows) && !choiceFixed,
+    enabled: rules.canAdd && (adding || takesRecent) && !choiceFixed,
     // Somebody described instead is another choice, whoever was chosen before.
     value: choice.unknown ? undefined : choice.chosen?.id,
     take: (record) => {
@@ -271,12 +267,11 @@ export function PeopleSection({
         <p className={styles.muted}>No people are recorded on this report.</p>
       )}
       {people.length > 0 && (
-        <ul className={rows ? openingRowList : styles.entries} aria-labelledby={headingId}>
+        <ul className={openingRowList} aria-labelledby={headingId}>
           {people.map((p) => (
             <PersonCard
               key={p.involvementId}
               person={p}
-              rows={rows}
               incidentId={incident.id}
               rules={rules}
               hotkeys={settings.hotkeys}
@@ -302,9 +297,9 @@ export function PeopleSection({
             From the linked arrests and citations
           </h3>
           <p className={styles.muted}>They are changed on those records.</p>
-          <ul className={rows ? openingRowList : styles.entries} aria-labelledby={arresteesId}>
+          <ul className={openingRowList} aria-labelledby={arresteesId}>
             {arrestees.map((a) => (
-              <ArresteeCard key={`${a.recordType}-${a.recordId}`} arrestee={a} rows={rows} />
+              <ArresteeCard key={`${a.recordType}-${a.recordId}`} arrestee={a} />
             ))}
           </ul>
         </>
@@ -375,7 +370,6 @@ export function PeopleSection({
 /** One person on the report: their role and number, the report's copy of them, and what may be done. */
 function PersonCard({
   person: p,
-  rows,
   incidentId,
   rules,
   hotkeys,
@@ -388,8 +382,6 @@ function PersonCard({
   onChanged,
 }: {
   person: ReportPerson;
-  /** A short row that opens (the reading layout), not a card. */
-  rows: boolean;
   incidentId: string;
   rules: PeopleRules;
   hotkeys: Hotkeys;
@@ -415,7 +407,7 @@ function PersonCard({
   const headingId = `person-${p.involvementId}`;
   // A row being edited, a question about it and a refusal are never behind a closed row.
   const held = (editing && rules.canEdit) || confirmRemove || busy || problem !== undefined;
-  const [opened, setOpened] = useOpenedRow(headingId, rows && held);
+  const [opened, setOpened] = useOpenedRow(headingId, held);
   const detailsId = `${headingId}-details`;
   const who = `${roleText(p)}: ${personName(p)}`;
   if (editing && !rules.canEdit) setEditing(false);
@@ -453,13 +445,9 @@ function PersonCard({
       headingRef={heading}
       heading={who}
       about={who}
-      opens={rows}
       open={opened}
       onOpenChange={setOpened}
       held={held}
-      cardClassName={styles.entry}
-      headClassName={styles.entryHead}
-      titleClassName={styles.entryTitle}
       marks={
         <>
           {s?.isUnidentified && <span className={styles.tag}>Unidentified</span>}
@@ -1307,11 +1295,11 @@ function UnidentifiedFields({
 }
 
 /** A person a linked arrest or citation names: read from that record, changed there. */
-function ArresteeCard({ arrestee: a, rows }: { arrestee: LinkedArrestee; rows: boolean }) {
+function ArresteeCard({ arrestee: a }: { arrestee: LinkedArrestee }) {
   const cited = a.recordType === 'Citation';
   const number = a.recordNum ?? `No. ${a.recordNumber}`;
   return (
-    <li className={rows ? styles.plainRow : styles.entry}>
+    <li className={styles.plainRow}>
       <p>
         <strong>{cited ? 'Cited' : 'Arrestee'}: </strong>
         {a.nameId && a.nameRecordNumber != null ? (

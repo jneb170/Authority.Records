@@ -35,9 +35,22 @@ export interface OfficersSectionProps {
   onChange: (next: StagedOfficer[]) => void;
   /** What the record calls its officers: a report's (the default), an arrest's or a field contact's. */
   parts?: OfficerParts;
-  /** A part of another card (the incident's side column while the report is read), not a card of its own. */
-  compact?: boolean;
 }
+
+/** An officer of another agency, typed and not added yet. */
+export interface OtherOfficer {
+  name: string;
+  agency: string;
+  badge: string;
+}
+export const noOtherOfficer: OtherOfficer = { name: '', agency: '', badge: '' };
+/** What was typed of them, in the order it is asked. */
+export const describeTypedOfficer = (o: OtherOfficer) =>
+  [o.name, o.agency, o.badge]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(', ');
+export const isTypedOfficer = (o: OtherOfficer) => Boolean(o.name.trim() || o.agency.trim() || o.badge.trim());
 
 export function OfficersSection({
   officers,
@@ -45,65 +58,76 @@ export function OfficersSection({
   me,
   onChange,
   parts = incidentOfficerParts,
-  compact = false,
 }: OfficersSectionProps) {
-  const answering = answeringOf(officers);
-  const transporting = transportingOf(officers);
-  const assisting = assistingOf(officers);
   return (
-    <section className={compact ? styles.sidePart : styles.card} aria-labelledby="sec-officers">
-      {compact ? (
-        <h3 id="sec-officers" tabIndex={-1} className={`${styles.sideTitle} ${styles.anchorTarget}`}>
-          Officers
-        </h3>
-      ) : (
-        <h2 id="sec-officers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-          Officers
-        </h2>
-      )}
+    <section className={styles.card} aria-labelledby="sec-officers">
+      <h2 id="sec-officers" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+        Officers
+      </h2>
       {editing ? (
         <OfficersEditor officers={officers} me={me} onChange={onChange} parts={parts} />
       ) : (
-        <dl className={styles.facts}>
-          <dt>{parts.answeringLabel}</dt>
-          <Dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</Dd>
-          {parts.transporting && (
-            <>
-              <dt>Transporting officer</dt>
-              <Dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</Dd>
-            </>
-          )}
-          <dt>Assisting officers</dt>
-          <Dd>
-            {assisting.length === 0 ? (
-              <span className={styles.muted}>None</span>
-            ) : (
-              assisting.map((o) => describeOfficer(o)).join('; ')
-            )}
-          </Dd>
-        </dl>
+        <OfficersList officers={officers} parts={parts} />
       )}
     </section>
   );
 }
 
-function OfficersEditor({
+/** The officers as text. */
+export function OfficersList({
+  officers,
+  parts = incidentOfficerParts,
+}: Pick<OfficersSectionProps, 'officers' | 'parts'>) {
+  const answering = answeringOf(officers);
+  const transporting = transportingOf(officers);
+  const assisting = assistingOf(officers);
+  return (
+    <dl className={styles.facts}>
+      <dt>{parts.answeringLabel}</dt>
+      <Dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</Dd>
+      {parts.transporting && (
+        <>
+          <dt>Transporting officer</dt>
+          <Dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</Dd>
+        </>
+      )}
+      <dt>Assisting officers</dt>
+      <Dd>
+        {assisting.length === 0 ? (
+          <span className={styles.muted}>None</span>
+        ) : (
+          assisting.map((o) => describeOfficer(o)).join('; ')
+        )}
+      </Dd>
+    </dl>
+  );
+}
+
+export function OfficersEditor({
   officers,
   me,
   onChange,
-  parts,
-}: Omit<OfficersSectionProps, 'editing' | 'parts'> & { parts: OfficerParts }) {
+  parts = incidentOfficerParts,
+  typed,
+  onTyped,
+}: Omit<OfficersSectionProps, 'editing'> & {
+  /** The officer of another agency as typed so far, where the screen keeps it (it must outlive these fields). */
+  typed?: OtherOfficer;
+  onTyped?: (typed: OtherOfficer) => void;
+}) {
   const id = useId();
   const choices = useQuery(officerChoicesQuery(parts.record));
   const reporting = answeringOf(officers);
   const transporting = transportingOf(officers);
   const assisting = assistingOf(officers);
-  const [other, setOther] = useState({ name: '', agency: '', badge: '' });
+  const [ownTyped, setOwnTyped] = useState(noOtherOfficer);
+  const other = typed ?? ownTyped;
+  const setOther = onTyped ?? setOwnTyped;
   const [otherError, setOtherError] = useState<string>();
   const [repeated, setRepeated] = useState<string>();
-  const editOther = (patch: Partial<typeof other>) => {
+  const editOther = (patch: Partial<OtherOfficer>) => {
     setRepeated(undefined);
-    setOther((o) => ({ ...o, ...patch }));
+    setOther({ ...other, ...patch });
   };
 
   const list = choices.data ?? [];
@@ -151,17 +175,17 @@ function OfficersEditor({
       setOtherError('Give the officer’s name and their agency.');
       return;
     }
-    const typed = { userId: null, name, otherAgency: agency, badgeNumber: other.badge.trim() || null };
+    const named = { userId: null, name, otherAgency: agency, badgeNumber: other.badge.trim() || null };
     // The transporting officer moves over from assisting; an assisting officer named already would be refused.
-    if (as === 'assisting' && isNamed(officers, typed)) {
+    if (as === 'assisting' && isNamed(officers, named)) {
       setOtherError(undefined);
       setRepeated(`${name} of ${agency} is already named on this ${parts.noun}.`);
       return;
     }
     setOtherError(undefined);
     setRepeated(undefined);
-    onChange(as === 'transporting' ? setTransporting(officers, typed) : addAssisting(officers, typed));
-    setOther({ name: '', agency: '', badge: '' });
+    onChange(as === 'transporting' ? setTransporting(officers, named) : addAssisting(officers, named));
+    setOther(noOtherOfficer);
   };
 
   return (

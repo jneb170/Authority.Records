@@ -160,23 +160,24 @@ async function mount(status: string) {
 }
 
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
-const form = () => screen.getByRole<HTMLFormElement>('form', { name: 'Incident details' });
+/** The form the bar's Save submits, by its id. */
+const form = () => document.getElementById('incident') as HTMLFormElement;
 
 describe('the report’s Sections menu (roadmap 1.23 D18)', () => {
   it('offers the sections on the page in its order, each with a heading that takes the focus', async () => {
     await mount('None');
     const sections = sectionsOnScreen();
     expect(sections.map((s) => s.label)).toEqual([
-      'Report numbers',
-      'When and where',
-      'Officers',
-      'Offenses',
-      'Description',
       'Narratives',
-      'Attachments',
+      'Description',
       'People',
+      'Offenses',
+      'Attachments',
       'NIBRS',
+      'When and where',
       'Record',
+      'Report numbers',
+      'Officers',
     ]);
     for (const { id } of sections) expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
     expect(screen.getByRole('button', { name: 'Sections' })).toBeVisible();

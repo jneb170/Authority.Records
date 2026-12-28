@@ -70,6 +70,7 @@ test('the NIBRS segments are added from the charges, given a victim and an offen
 
   await nibrs.getByRole('button', { name: /Add from charges/ }).click();
   await expect(nibrs.getByText('Added 120 Robbery.')).toBeVisible();
+  await openRow(nibrs);
   await expect(nibrs.getByRole('heading', { name: '120 Robbery' })).toBeVisible();
   // The check now finds what the new offense lacks, each finding with its source.
   const check = nibrs.getByRole('region', { name: 'NIBRS check' });
@@ -102,7 +103,9 @@ test('the NIBRS segments are added from the charges, given a victim and an offen
   await expect(nibrs.getByRole('button', { name: 'Nothing known (00)' })).toBeVisible();
 
   await page.getByRole('button', { name: /^Release/ }).click();
-  // Read, the section is one line (roadmap 4.13, D5): what the check still finds stands under it, unopened.
+  // Opened, the section stays open for the visit. Closed, it is one line (roadmap 4.13, D5): what the check still finds
+  // stands under it, unopened.
+  await nibrs.getByRole('button', { name: 'Close NIBRS' }).click();
   await expect(nibrs.getByRole('button', { name: 'Open NIBRS' })).toBeVisible();
   await expect(nibrs.getByText(/^\d+ to fix$/)).toBeVisible();
   await expect(check.getByText(/^FBI error \d+$/).first()).toBeVisible();
@@ -203,6 +206,7 @@ test("a victim and an offender are linked from the report's own people, before a
   const nibrs = page.getByRole('region', { name: 'NIBRS', exact: true });
   await nibrs.getByRole('button', { name: /Add from charges/ }).click();
   await expect(nibrs.getByText('Added 120 Robbery.')).toBeVisible();
+  await openRow(nibrs);
 
   // The victim: the report's people are offered above the name search, the victim first.
   await nibrs.getByRole('button', { name: /Add victim/ }).click();

@@ -80,11 +80,8 @@ export interface IncidentVehiclesSectionProps {
   approval?: ApprovalState | undefined;
   /** Opens with its Add form showing: the part was folded, and its button on the card pressed (components/EmptyParts). */
   startAdding?: boolean | undefined;
-  /**
-   * The reading layout (roadmap 4.13, D4): each vehicle is a short row that opens to what the card holds. Left out, the
-   * cards of the report being edited.
-   */
-  rows?: boolean | undefined;
+  /** The report is being edited: a vehicle can be dragged here from the Recent panel. */
+  takesRecent?: boolean | undefined;
   /** Opens with this vehicle in its Add form: dropped on the folded part from the Recent panel, or put there with "Use". */
   startWith?: RecentRecord | undefined;
 }
@@ -95,7 +92,7 @@ export function IncidentVehiclesSection({
   headingId,
   approval,
   startAdding = false,
-  rows = false,
+  takesRecent = false,
   startWith,
 }: IncidentVehiclesSectionProps) {
   const user = useCurrentUser();
@@ -112,7 +109,7 @@ export function IncidentVehiclesSection({
     label: 'Vehicles',
     hint: 'Drop here to add this vehicle to the report.',
     // Never by what is on the report: the server says so when the vehicle is added, as after a search.
-    enabled: rules.canLink && !rows,
+    enabled: rules.canLink && takesRecent,
     value: undefined,
     // The form is a window with its own ways back, "Choose another vehicle" and Cancel, so nothing more is offered here.
     take: (record) => {
@@ -162,12 +159,11 @@ export function IncidentVehiclesSection({
       )}
       {data && vehicles.length === 0 && <p className={styles.muted}>No vehicle is listed on this report.</p>}
       {vehicles.length > 0 && (
-        <ul className={rows ? openingRowList : styles.entries} aria-labelledby={headingId}>
+        <ul className={openingRowList} aria-labelledby={headingId}>
           {vehicles.map((entry) => (
             <EntryCard
               key={entry.involvementId}
               entry={entry}
-              rows={rows}
               incidentId={incident.id}
               rules={rules}
               dates={dates}
@@ -264,7 +260,6 @@ function useVehicleRoles() {
 /** One entry: the report's copy of the vehicle, its role and date, the report's facts, and what may be done with it. */
 function EntryCard({
   entry,
-  rows,
   incidentId,
   rules,
   dates,
@@ -273,8 +268,6 @@ function EntryCard({
   onChanged,
 }: {
   entry: ReportVehicle;
-  /** A short row that opens (the reading layout), not a card. */
-  rows: boolean;
   incidentId: string;
   rules: VehicleReportRules;
   dates: Dates;
@@ -319,7 +312,7 @@ function EntryCard({
   const headingId = `vehicle-entry-${entry.involvementId}`;
   // A question, a dialog and a refusal are never behind a closed row.
   const kept = editing !== undefined || confirm !== undefined || busy || error !== undefined;
-  const [opened, setOpened] = useOpenedRow(headingId, rows && kept);
+  const [opened, setOpened] = useOpenedRow(headingId, kept);
   const vinWarnings = acceptedWarningsText(entry.vinWarnings ?? []);
   const plate = withheld
     ? 'Withheld'
@@ -339,13 +332,9 @@ function EntryCard({
         )
       }
       about={`${title} (${entry.roleLabel})`}
-      opens={rows}
       open={opened}
       onOpenChange={setOpened}
       held={kept}
-      cardClassName={styles.entry}
-      headClassName={styles.entryHead}
-      titleClassName={styles.entryTitle}
       marks={
         <>
           <span className={styles.badge}>{entry.roleLabel}</span>
@@ -373,7 +362,7 @@ function EntryCard({
       // What never folds (D3): why the vehicle is withheld, a driver's or owner's withheld name or the pseudonym to use on
       // what leaves, and the warnings. The opened row says each among its facts.
       always={
-        rows && !opened && !kept ? (
+        !opened && !kept ? (
           <>
             {withheld && <p className={styles.muted}>{vehicleWithheldHint}</p>}
             <PersonInRowNote as="Driver" pseudonym={entry.driverPseudonym} withheld={entry.driverWithheld} />

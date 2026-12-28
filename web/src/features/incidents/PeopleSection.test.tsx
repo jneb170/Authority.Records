@@ -21,6 +21,25 @@ const refreshPerson = vi.fn();
 const removePerson = vi.fn();
 const createName = vi.fn();
 
+// The tests of what a row holds start with every row open; those of the rows themselves start with them closed.
+const rowsStart = vi.hoisted(() => ({ open: true }));
+vi.mock('../../components/OpeningRow', async (original) => {
+  const { useState } = await import('react');
+  const row = await original<typeof import('../../components/OpeningRow')>();
+  return {
+    ...row,
+    useOpenedRow: (headingId: string, held: boolean) => {
+      const [opened, setOpened] = row.useOpenedRow(headingId, held);
+      const [first, setFirst] = useState(rowsStart.open);
+      const change = (open: boolean) => {
+        setFirst(false);
+        setOpened(open);
+      };
+      return [first || opened, change] as const;
+    },
+  };
+});
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, params }: { children: ReactNode; to: string; params?: Record<string, string> }) => (
     <a href={`/app${Object.entries(params ?? {}).reduce((p, [k, v]) => p.replace(`$${k}`, v), to)}`}>{children}</a>
@@ -175,7 +194,8 @@ function show(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onActivity = vi.fn();
   const recent = recentForm();
-  const ui = (r: PeopleRules, asRows = rows) => (
+  rowsStart.open = !rows;
+  const ui = (r: PeopleRules, takesRecent = !rows) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-people" tabIndex={-1}>
         People
@@ -188,7 +208,7 @@ function show(
         rules={r}
         onActivity={onActivity}
         onDraft={onDraft}
-        rows={asRows}
+        takesRecent={takesRecent}
         startAdding={startWith !== undefined}
         startWith={startWith}
       />
@@ -201,8 +221,8 @@ function show(
     recent,
     unmount,
     withRules: (r: PeopleRules) => rerender(ui(r)),
-    /** The layout changes under the same people: rows while the report is read, cards while it is edited. */
-    withRows: (asRows: boolean, r = rules) => rerender(ui(r, asRows)),
+    /** Modify, Save and Release under the same people. */
+    withEditing: (editing: boolean, r = rules) => rerender(ui(r, editing)),
   };
 }
 
@@ -1032,9 +1052,9 @@ describe('the people as short rows while the report is read (roadmap 4.13, D4)',
     expect(deleted).toHaveTextContent('The name record was deleted.');
   });
 
-  it('holds a row being edited open, and keeps what was typed when the layout becomes cards and rows again', async () => {
+  it('holds a row being edited open, and keeps what was typed through Modify, Save and Release', async () => {
     persons = { people: [person()], arrestees: [] };
-    const { withRows } = show(all, undefined, undefined, true);
+    const { withEditing } = show(all, undefined, undefined, true);
     const row = (await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' })).closest('li') as HTMLElement;
     await userEvent.click(within(row).getByRole('button', { name: 'Open Victim 1: Lee, Ann' }));
     await userEvent.click(within(row).getByRole('button', { name: 'Edit Victim 1: Lee, Ann' }));
@@ -1044,26 +1064,26 @@ describe('the people as short rows while the report is read (roadmap 4.13, D4)',
     // A row with input offers no button to close it.
     expect(within(row).queryByRole('button', { name: /^Close Victim 1/ })).not.toBeInTheDocument();
 
-    // Modify: the report is edited, and its people are cards.
-    withRows(false);
+    // Modify: the report is edited, and nothing about the row changes.
+    withEditing(true);
     expect(screen.getByRole('textbox', { name: /Description and clothing at the time/ })).toHaveValue('Half typed');
     expect(screen.queryByRole('button', { name: /^(Open|Close) Victim 1/ })).not.toBeInTheDocument();
-    // Save or Release: rows again, the one being edited still open.
-    withRows(true);
+    // Save or Release: it is still open.
+    withEditing(false);
     expect(screen.getByRole('textbox', { name: /Description and clothing at the time/ })).toHaveValue('Half typed');
   });
 
-  it('keeps the Add form and what was typed in it through both layouts', async () => {
+  it('keeps the Add form and what was typed in it through Modify, Save and Release', async () => {
     persons = { people: [person()], arrestees: [] };
-    const { withRows } = show(all, undefined, undefined, true);
+    const { withEditing } = show(all, undefined, undefined, true);
     await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' });
     await userEvent.click(screen.getByRole('button', { name: 'Add person' }));
     // The test's name picker chooses Doe, John when pressed.
     await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
     expect(screen.getByText('Doe, John')).toBeInTheDocument();
-    withRows(false);
+    withEditing(true);
     expect(screen.getByText('Doe, John')).toBeInTheDocument();
-    withRows(true);
+    withEditing(false);
     expect(screen.getByText('Doe, John')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add to the report' })).toBeInTheDocument();
   });
@@ -1273,14 +1293,14 @@ describe('a person from the Recent panel (roadmap 5.1)', () => {
   });
 
   it('is taken only while the report is edited, or the Add form is open, by a user who may add', async () => {
-    const { recent, withRows, withRules } = show(all, undefined, undefined, true);
+    const { recent, withEditing, withRules } = show(all, undefined, undefined, true);
     await screen.findByText('No people are recorded on this report.');
     expect(recent.offers('person')).toEqual([]);
-    withRows(false);
+    withEditing(true);
     expect(recent.offers('person')).toEqual(['People']);
     withRules(none);
     expect(recent.offers('person')).toEqual([]);
-    withRows(true, all);
+    withEditing(true, all);
     await userEvent.click(screen.getByRole('button', { name: /Add person/ }));
     expect(recent.offers('person')).toEqual(['People']);
   });

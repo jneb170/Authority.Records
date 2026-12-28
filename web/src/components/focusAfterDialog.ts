@@ -61,13 +61,19 @@ export const isTyping = () =>
     ),
   );
 
+/** The first field inside `element` that takes input; a list to choose from is its button, not the hidden select in it. */
+export function firstEditableIn(element: Element): HTMLElement | null {
+  const fields = element.querySelectorAll<HTMLElement>(
+    'input:not([type="hidden"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), select:not([disabled]), button[aria-haspopup="listbox"]:not([disabled])',
+  );
+  return [...fields].find((field) => !field.closest('[aria-hidden="true"]')) ?? null;
+}
+
 /** The first field of the form `formId` that takes input, to focus when editing starts from a dialog. */
 export function firstEditableField(formId: string): HTMLElement | null {
-  return (
-    document
-      .getElementById(formId)
-      ?.querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), select:not([disabled])',
-      ) ?? null
-  );
+  const form = document.getElementById(formId);
+  return form && firstEditableIn(form);
 }
+
+/** The first button of the bar that says the record is being edited: where the focus goes when Modify, which had it, is gone. */
+export const editingBarButton = () => document.querySelector<HTMLElement>('[data-editing-bar] button');

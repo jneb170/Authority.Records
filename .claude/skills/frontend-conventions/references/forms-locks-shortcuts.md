@@ -136,26 +136,33 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
     a part this user may not see are never told as empty.
   - `goToSection`, the readiness links and Ctrl+K open a folded part on the way (`openFolded`); an anchor of your own must
     call it too. In an end-to-end test use `openPart` (`web/e2e/helpers.ts`).
-- **A record that is read, not edited, reads as text** (roadmap 4.13, D4; the incident is the pattern,
+- **A record reads as text, and Modify moves nothing** (roadmap 4.13, D4 and D6; the incident is the pattern,
   `IncidentScreen.tsx`):
-  - The form is on the page only while there is something to edit or to keep (`showsForm`: editing, or typed values after
-    a lost lock). Otherwise its values are facts (`<Dd>`) and prose, never read-only fields.
-  - The parts stand in two orders, one per mode. Build each part once, under one key (`parts`, `editingOrder`,
-    `readingOrder`), and move it in the document, never with CSS `order`: a part that changes parent or key is mounted
-    anew and loses what was typed in it. A part with forms used without the lock keeps one parent in both modes.
-  - Every heading id stays on the page in both modes; a link to a field of the form names a second target that is there
-    while reading (`readinessTargets`).
+  - One order, read or edited. Its values are facts (`<Dd>`) and prose, never read-only fields.
+  - Each part of the record's form is a `FormPart` (`components/FormPart.tsx`): its text, and while the record is edited one
+    "Change" button that puts its fields there instead. `useFormParts` keeps which are open; the screen gives it, for each
+    part, whether something in it is not saved, has an error, or is asked for (a pure function beside the screen,
+    `incidentFormParts.ts`). A part that holds something is open and offers no Close. Keep one `useForm`, one Save and one
+    request: a closed part's values are in the form and are sent. What is staged beside the form (officers, charges, an entry
+    half typed) lives in the screen, since a closing part takes its fields off the page. A test checks that every field is
+    in exactly one part.
+  - The bar's Save submits a hidden `<form id>`; each part has a form of its own for Enter.
+  - Each part keeps one parent and one key in both modes: one that changes either is mounted anew and loses what was typed.
+  - Every heading id stays on the page in both modes; a link to a field names a second target that is there while its part
+    is closed (`readinessTargets`), and going to it opens the part (`anchors`). In an end-to-end test use `changePart`
+    (`web/e2e/helpers.ts`) before a field of the form.
   - A list of things on the record is rows that open (`components/OpeningRow.tsx`): closed, the heading, its tags and the
     few facts somebody entered; opened, the rest and the actions. Pass `held` while the row holds a form, a question or a
-    refusal (and to `useOpenedRow`, which keeps whether it is open), and `opens={false}` to draw the same content as a card while editing. A closed row keeps every warning and
-    every "withheld" in the part's own words. In an end-to-end test use `openRow` (`web/e2e/helpers.ts`).
+    refusal (and to `useOpenedRow`, which keeps whether it is open). Rows are the same while the record is edited. A closed row keeps every
+    warning and every "withheld" in the part's own words. In an end-to-end test use `openRow` (`web/e2e/helpers.ts`).
   - A whole part most readers do not need is one line that opens (D5; the state report, `nibrs/NibrsPart.tsx`): the heading,
     what it says in a few words, and `OpenToggle`. What asks somebody to act (a finding, a refusal, a message, an answer from
     outside) is drawn under the closed line, in the same place of the tree as in the open part. Each panel says what it holds
     (`useHold`), and a part that holds something is open and offers no Close. While closed it declares every heading id inside
     it (`declareFolded`), and a test compares that list with the headings of the open part.
-  - The form leaves the page when editing ends, so give the focus of a field in it a place to go: the heading of the same
-    part in the reading order. Never move the focus while somebody is typing (`isTyping`): a lock takes a moment.
+  - Fields leave the page when a part closes or editing ends: `FormPart` gives their focus to the part's heading. After
+    Modify only a lost focus is moved, to the bar's first button (`editingBarButton`). Never move the focus while somebody
+    is typing (`isTyping`): a lock takes a moment.
   - A form that adds something and is not needed by most readers is a button until asked for (`foldAddLabel` on
     `NarrativesSection`); it never folds while it holds text.
 - Renew on the user's input (`lock.noteActivity()` from a `watch` subscription), never on a timer. The timeout is

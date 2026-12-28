@@ -90,6 +90,7 @@ test('the derived None of an attempted burglary, answered None, then gone once i
   const nibrs = page.getByRole('region', { name: 'NIBRS', exact: true });
   const offense = nibrs.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /^220 Burglary/ }) });
   const property = nibrs.getByRole('region', { name: 'Property (Segment 3)' });
+  await openRow(nibrs);
   await expect(offense.getByText('None (derived: every offense that uses property was attempted)')).toBeVisible();
   await expect(property.getByRole('heading', { name: '1 = None' })).toBeVisible();
   await expect(property.getByText('Derived', { exact: true })).toBeVisible();

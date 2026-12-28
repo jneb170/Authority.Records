@@ -14,6 +14,25 @@ import type { ReportProperty } from './api';
 const state = vi.hoisted(() => ({ entries: [] as unknown[] }));
 const saveReportFacts = vi.fn();
 
+// The tests of what a row holds start with every row open; those of the rows themselves start with them closed.
+const rowsStart = vi.hoisted(() => ({ open: true }));
+vi.mock('../../components/OpeningRow', async (original) => {
+  const { useState } = await import('react');
+  const row = await original<typeof import('../../components/OpeningRow')>();
+  return {
+    ...row,
+    useOpenedRow: (headingId: string, held: boolean) => {
+      const [opened, setOpened] = row.useOpenedRow(headingId, held);
+      const [first, setFirst] = useState(rowsStart.open);
+      const change = (open: boolean) => {
+        setFirst(false);
+        setOpened(open);
+      };
+      return [first || opened, change] as const;
+    },
+  };
+});
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
 }));
@@ -189,15 +208,19 @@ it('names no item, serial or record of a vehicle that leads back to a protected 
 });
 
 describe('the property as short rows while the report is read (roadmap 4.13, D4)', () => {
-  const show = (rows: boolean) => {
+  beforeEach(() => {
+    rowsStart.open = false;
+  });
+  afterEach(() => {
+    rowsStart.open = true;
+  });
+  const show = () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const ui = (asRows: boolean) => (
+    render(
       <QueryClientProvider client={client}>
-        <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" rows={asRows} />
-      </QueryClientProvider>
+        <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+      </QueryClientProvider>,
     );
-    const { rerender } = render(ui(rows));
-    return { withRows: (asRows: boolean) => rerender(ui(asRows)) };
   };
   const rowOf = async (name: string | RegExp) => {
     const row = (await screen.findByRole('heading', { level: 3, name })).closest('li');
@@ -209,7 +232,7 @@ describe('the property as short rows while the report is read (roadmap 4.13, D4)
     state.entries = [
       entry({ serialNumberState: 'Known', serialNumberAsMarked: 'SN-778', remarks: 'In the glove box.' }),
     ];
-    show(true);
+    show();
     const row = await rowOf('Item 1: Firearms');
     expect(row).toHaveTextContent('Stolen');
     expect(row).toHaveTextContent('SN-778');
@@ -226,14 +249,14 @@ describe('the property as short rows while the report is read (roadmap 4.13, D4)
 
   it('leaves a serial number that is unknown, and a value that is, to the opened row', async () => {
     state.entries = [entry({ isValueUnknown: true, value: null })];
-    show(true);
+    show();
     const row = await rowOf('Item 1: Firearms');
     expect(row).not.toHaveTextContent('Unknown');
   });
 
   it('says on the closed row that an item which leads to a protected victim is withheld', async () => {
     state.entries = [entry({ propertyItemId: null, itemWithheld: true, serialNumberAsMarked: null })];
-    show(true);
+    show();
     const row = await rowOf(/^Item 1/);
     expect(row).toHaveTextContent(vehicleWithheldHint);
     expect(row).toHaveTextContent('Withheld');
@@ -242,20 +265,20 @@ describe('the property as short rows while the report is read (roadmap 4.13, D4)
 
   it('says on the closed row that the owner’s name is withheld, or which pseudonym to use on what leaves', async () => {
     state.entries = [entry({ ownerNameId: null, ownerWithheld: true, ownerPseudonym: 'Jane Roe' })];
-    show(true);
+    show();
     expect(await rowOf(/^Item 1/)).toHaveTextContent('Owner: Jane Roe (pseudonym)');
   });
 
   it('says on the closed row which pseudonym to use for an owner whose name the reader may see', async () => {
     state.entries = [entry({ ownerNameId: 'n1', ownerWithheld: false, ownerPseudonym: 'Jane Roe' })];
-    show(true);
+    show();
     const row = await rowOf(/^Item 1/);
     expect(row).toHaveTextContent('Owner: pseudonym on file, use Jane Roe on anything that leaves');
   });
 
-  it('holds a row with its facts form open, and keeps what was typed when the layout changes', async () => {
+  it('holds a row with its facts form open, and keeps what was typed in it', async () => {
     state.entries = [entry({ remarksWithheld: false, remarks: 'In the glove box.' })];
-    const { withRows } = show(true);
+    show();
     const row = await rowOf('Item 1: Firearms');
     await userEvent.click(screen.getByRole('button', { name: 'Open Item 1: Firearms (Stolen)' }));
     await userEvent.click(screen.getByRole('button', { name: /Edit the facts/ }));
@@ -263,11 +286,6 @@ describe('the property as short rows while the report is read (roadmap 4.13, D4)
     await userEvent.type(remarks, ' Half typed');
     // A row with a form open offers no button to close it.
     expect(screen.queryByRole('button', { name: /^Close Item 1/ })).not.toBeInTheDocument();
-
-    // Modify makes the entries cards; Save or Release makes them rows again.
-    withRows(false);
-    expect(screen.getByRole('textbox', { name: /Remarks/ })).toHaveValue('In the glove box. Half typed');
-    withRows(true);
     expect(screen.getByRole('textbox', { name: /Remarks/ })).toHaveValue('In the glove box. Half typed');
     expect(row).toBeInTheDocument();
   });

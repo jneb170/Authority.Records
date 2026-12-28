@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { openFreeIncident, pressModify, signInAsVisitor, watchForErrors } from './helpers';
+import { changePart, openFreeIncident, pressModify, signInAsVisitor, watchForErrors } from './helpers';
 
 test('the list sorts and pages in the URL, so Back restores it', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -27,6 +27,12 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
   await page.keyboard.press('F2');
   await expect(page.getByText('You are editing')).toBeVisible();
 
+  // Modify moves nothing: each part of the form is opened by itself, and a draft opens what it lacks (roadmap 4.13, D6).
+  for (const part of ['Offenses', 'When and where', 'Report numbers', 'Officers'])
+    await expect(page.getByRole('button', { name: new RegExp(`^(Change|Close) ${part}$`) })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Description' })).toHaveCount(0);
+  await changePart(page, 'Report numbers');
+
   // The incident number is set when the report is created and read only after (owner, 14 December).
   const incidentNumber = page.getByRole('textbox', { name: /Incident number/ });
   await expect(incidentNumber).toHaveAttribute('readonly', '');
@@ -44,7 +50,10 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
 
   await number.fill(original);
   const edited = `Edited in the new interface ${Date.now()}`;
-  await page.getByRole('textbox', { name: 'Description' }).fill(edited);
+  await (await changePart(page, 'Description')).getByRole('textbox', { name: 'Description' }).fill(edited);
+  // Not saved yet, so it stays in view: the part says so, and offers no button that would hide it.
+  await expect(page.getByRole('region', { name: 'Description' }).getByText('Not saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close Description' })).toHaveCount(0);
   await page.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
@@ -87,6 +96,7 @@ test('releasing with unsaved changes asks first, and Cancel keeps them', async (
   await signInAsVisitor(page);
   await openFreeIncident(page, 2);
   await pressModify(page);
+  await changePart(page, 'Description');
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('A change I have not saved');
   await page.getByRole('button', { name: /^Release/ }).click();
@@ -110,6 +120,7 @@ test('a save over a version saved meanwhile is refused, and the newest version c
   await expect(page.getByText('You are editing')).toBeVisible();
   const id = new URL(page.url()).pathname.split('/').pop() ?? '';
 
+  await changePart(page, 'Description');
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Changed on screen, not saved yet.');
 
@@ -160,6 +171,7 @@ test('a newer read landing while editing keeps the edit, and the save over it is
   await expect(page.getByText('You are editing')).toBeVisible();
   const id = new URL(page.url()).pathname.split('/').pop() ?? '';
 
+  await changePart(page, 'Description');
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Changed on screen, not saved yet.');
 
@@ -232,7 +244,7 @@ test('Save cannot be pressed again while the save is still refreshing the report
     await route.continue();
   });
 
-  await page.getByRole('textbox', { name: 'Description' }).fill('Saved once.');
+  await (await changePart(page, 'Description')).getByRole('textbox', { name: 'Description' }).fill('Saved once.');
   await page.keyboard.press('Alt+s');
   await isHolding;
   // The save's answer is in the cache and its re-read is held: the hotkey, and Enter in a one-line field, do nothing.

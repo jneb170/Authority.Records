@@ -143,6 +143,8 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW], waitFor: '#sec-not-on-report', as: 'incident' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Sections")', '[role="menuitem"]:has-text("Digital evidence")'], waitFor: 'h2#sec-digital-evidence', as: 'incident opened part' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    // Modify opens no part of the form by itself on this report (roadmap 4.13, D6): every part opened, one after another.
+    { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', ...['Description', 'Offenses', 'When and where', 'Report numbers', 'Officers'].map((part) => `button[aria-label="Change ${part}"]`)], waitFor: 'button[aria-label="Close Officers"]', as: 'incident editing every part' },
     { route: '/app/incidents?q=26-004596', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button[aria-label="Recent"]'], waitFor: '#recent-panel [data-recent-link]', as: 'incident editing beside recent', profiles: ['desktop', 'laptop'] },
     // A form that takes a record from the panel: each row's grip and "Use" (5.1 PR 2), on a phone too.
     { route: '/app/arrests/new', clicks: ['button[aria-label="Recent"]'], waitFor: '#recent-panel button:text-is("Use")', as: 'new arrest beside recent' },

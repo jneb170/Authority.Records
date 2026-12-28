@@ -117,15 +117,34 @@ export async function openPart(page: Page, name: string): Promise<Locator> {
 }
 
 /**
- * Opens a person, an item or a vehicle of a report that is being read: each is a short row there, which opens in place to
- * the rest and to what may be done (roadmap 4.13), and so does the state report (region "NIBRS"), which is one line. What
- * is open already, and a card of a report being edited, is left as it is.
+ * Opens a person, an item or a vehicle of a report: each is a short row, which opens in place to the rest and to what may
+ * be done (roadmap 4.13), and so does the state report (region "NIBRS"), which is one line. What is open already is left as
+ * it is.
  */
 export async function openRow(row: Locator) {
   await expect(row).toBeVisible();
   const open = row.getByRole('button', { name: /^Open / });
   if ((await open.count()) > 0) await open.click();
   await expect(open).toHaveCount(0);
+}
+
+/**
+ * Opens a part of the report's own form while the report is edited (roadmap 4.13, D6): "Report numbers", "When and where",
+ * "Officers", "Offenses" or "Description". Each stands where it is read, as text, with a Change button that puts its fields
+ * there. One that is open already (a draft opens what it lacks, and what is not saved stays open) is left as it is. A
+ * description nobody wrote is folded into "Not on this report", and is gone to from the Sections menu, which opens it.
+ */
+export async function changePart(page: Page, name: string): Promise<Locator> {
+  const part = page.getByRole('region', { name, exact: true });
+  const folded = page
+    .getByRole('region', { name: 'Not on this report' })
+    .getByRole('button', { name: 'Add a description' });
+  await expect((name === 'Description' ? part.or(folded) : part).first()).toBeVisible();
+  if (!(await part.isVisible())) await openPart(page, name);
+  const change = part.getByRole('button', { name: `Change ${name}`, exact: true });
+  if ((await change.count()) > 0) await change.click();
+  await expect(change).toHaveCount(0);
+  return part;
 }
 
 /**

@@ -3,7 +3,13 @@
 // (PR 6a) and the header stuck to the top, and Ctrl+K to a screen and to a section of the report (PR 6b).
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
+import { changePart, openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
+
+/** The parts of the report's own form (components/FormPart.tsx), in the page's order, and their sections. */
+const formParts = ['Description', 'Offenses', 'When and where', 'Report numbers', 'Officers'];
+const partsSelector = ['desc', 'offenses', 'when', 'numbers', 'officers']
+  .map((part) => `section[aria-labelledby="sec-${part}"]`)
+  .join(', ');
 
 /** Modify by its hotkey, answering the approved report's reason dialog if the screen asks (as pressModify does). */
 async function modifyByKey(page: Page) {
@@ -23,7 +29,7 @@ async function modifyByKey(page: Page) {
  * of them or intersects neither. `key` names the element for the sequence the test checks.
  */
 async function focused(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate((parts) => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || el === document.body) return { key: 'body', covered: '', inForm: false, inSlot: false, text: '' };
     const header = [...document.querySelectorAll('header')].find((h) => !h.closest('main'));
@@ -44,11 +50,10 @@ async function focused(page: Page) {
           : overlaps(slot)
             ? 'the action slot'
             : '';
-    const form = (el as HTMLInputElement).form?.id ?? el.closest('form')?.id;
     const key =
       el.id || `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`;
-    return { key, covered, inForm: form === 'incident' && !inSlot, inSlot, text: el.textContent?.trim() ?? '' };
-  });
+    return { key, covered, inForm: el.closest(parts) !== null && !inSlot, inSlot, text: el.textContent?.trim() ?? '' };
+  }, partsSelector);
 }
 
 test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => {
@@ -58,6 +63,7 @@ test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => 
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
 
   await modifyByKey(page);
+  await page.getByRole('button', { name: 'Change Description' }).press('Enter');
   const description = page.getByRole('textbox', { name: 'Description' });
   const words = `Read back by keyboard ${Date.now() % 100_000}`;
   await description.fill(words);
@@ -169,25 +175,25 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   await signInAsVisitor(page);
   await openFreeIncident(page, 1);
   await modifyByKey(page);
+  for (const name of formParts) await changePart(page, name);
 
-  // The form's fields as the document orders them: what Tab must visit, in this order.
-  const fields = await page.evaluate(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        '#incident input, #incident textarea, #incident select, #incident button',
-      ),
-    ]
-      .filter((el) => el.tabIndex >= 0 && !(el as HTMLInputElement).disabled && el.getClientRects().length > 0)
-      .filter((el) => el.getBoundingClientRect().width > 1 && el.getBoundingClientRect().height > 1)
-      .map(
-        (el) =>
-          el.id ||
-          `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`,
-      ),
+  // The parts' fields as the document orders them: what Tab must visit, in this order.
+  const fields = await page.evaluate(
+    (parts) =>
+      [...document.querySelectorAll<HTMLElement>(parts)]
+        .flatMap((part) => [...part.querySelectorAll<HTMLElement>('input, textarea, select, button')])
+        .filter((el) => el.tabIndex >= 0 && !(el as HTMLInputElement).disabled && el.getClientRects().length > 0)
+        .filter((el) => el.getBoundingClientRect().width > 1 && el.getBoundingClientRect().height > 1)
+        .map(
+          (el) =>
+            el.id ||
+            `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`,
+        ),
+    partsSelector,
   );
-  expect(fields.length).toBeGreaterThan(3);
+  expect(fields.length).toBeGreaterThan(10);
 
-  await page.locator('#incident').locator('input, textarea').first().focus();
+  await page.locator(partsSelector).first().getByRole('button').first().focus();
   const visited: string[] = [];
   const covered: string[] = [];
   let first = await focused(page);

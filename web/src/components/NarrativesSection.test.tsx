@@ -849,6 +849,14 @@ describe('NarrativesSection read like a report (roadmap 4.13, D4)', () => {
     expect(screen.getByRole('button', { name: 'Write a supplement' })).toBeInTheDocument();
   });
 
+  it('opens one kind’s form at a time: the button pressed for a narrative does not open the supplement’s', async () => {
+    const { withOptions } = show(undefined, {}, { foldAddLabel: 'Add a narrative' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a narrative' }));
+    expect(screen.getByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
+    withOptions({ foldAddLabel: 'Write a supplement' });
+    expect(screen.getByRole('button', { name: 'Write a supplement' })).toBeInTheDocument();
+  });
+
   it('leaves the form open, as it always was, where nothing asks for it to be folded', async () => {
     show();
     expect(await screen.findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();

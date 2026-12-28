@@ -173,3 +173,7 @@ export function toOfficersRequest(list: readonly StagedOfficer[]): OfficerOfReco
       : { role: o.role, name: o.name, otherAgency: o.otherAgency ?? null, badgeNumber: o.badgeNumber ?? null },
   );
 }
+
+/** Two lists say the same officers in the same roles and order: nothing for a save to send. */
+export const sameOfficers = (a: readonly StagedOfficer[], b: readonly StagedOfficer[]) =>
+  JSON.stringify(toOfficersRequest(a)) === JSON.stringify(toOfficersRequest(b));
