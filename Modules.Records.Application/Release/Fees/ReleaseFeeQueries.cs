@@ -269,6 +269,22 @@ internal static class FeeRules
     public static ReleaseFeeStatement Find(IEnumerable<ReleaseFeeStatement> ofRequest, Guid id) =>
         ofRequest.FirstOrDefault(s => s.Id == id) ?? throw new InvalidOperationException(NotFound);
 
+    /// <summary>Saves a statement just added: two started under one request at once take the same number (the unique request and sequence).</summary>
+    public static async Task SaveStartedAsync(IApplicationDbContext db, ReleaseFeeStatement statement, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            var (requestId, sequence, id) = (statement.RequestId, statement.Sequence, statement.Id);
+            if (await db.ReleaseFeeStatements.AsNoTracking().AnyAsync(s => s.RequestId == requestId && s.Sequence == sequence && s.Id != id, cancellationToken))
+                throw new DbUpdateConcurrencyException("Another cost statement was started under this request at the same time. Try again.", ex);
+            throw;
+        }
+    }
+
     /// <summary>The most a final charge may be after the statements sent, and which sets it; null where no law is on file.</summary>
     public static (long MaxCents, string Why)? Limit(IEnumerable<ReleaseFeeStatement> ofRequest, ReleaseFeeRules? rules)
     {

@@ -265,7 +265,8 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
             s.DepositAskedOn = askedOn;
         });
         request.RecordFeeStep(ReleaseRequests.DepositRequested, askedOn,
-            $"{ReleaseFees.Money(unpaidCents)} for amounts unpaid on earlier requests ({rules.EarlierUnpaidCitation}).", today, byUserId, nowUtc);
+            $"{ReleaseFees.Money(unpaidCents)} for amounts unpaid on earlier requests ({rules.EarlierUnpaidCitation}).",
+            statement.Audited(ReleaseFees.Money(unpaidCents)), today, byUserId, nowUtc);
         return statement;
     }
 
@@ -378,7 +379,7 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
             request.RecordFeeStep(ReleaseRequests.FeeStatementSent, sentOn,
                 $"{(ReplacesStatementId is null ? "Estimate" : "Updated estimate")} {number}, {ReleaseFees.Money(TotalCents)}, sent by {by}." +
                 (AnswerDueOn is { } due ? $" A written answer is due by {due:MM/dd/yyyy} ({rules!.AnswerCitation})." : ""),
-                today, byUserId, nowUtc);
+                Audited(ReleaseFees.Money(TotalCents)), today, byUserId, nowUtc);
         }
         else
         {
@@ -389,7 +390,7 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
             request.RecordFeeStep(ReleaseRequests.ChargeTold, sentOn,
                 $"Final charge {number}, {ReleaseFees.Money(DueCents)}, told by {by}." +
                 (PayByOn is { } payBy ? $" To be paid by {payBy:MM/dd/yyyy} ({rules!.UnpaidWithdrawalCitation})." : ""),
-                today, byUserId, nowUtc);
+                Audited(ReleaseFees.Money(DueCents)), today, byUserId, nowUtc);
         }
         Status = ReleaseFeeStatements.Sent;
         SentOn = sentOn;
@@ -421,7 +422,8 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         if (policy.State.ReleaseFeeRules is { } rules)
             ProduceByOn = policy.Calendar.AddBusinessDays(answeredOn, rules.ProductionAfterAnswerBusinessDays);
         request.RecordFeeStep(ReleaseRequests.FeeStatementAnswered, answeredOn,
-            $"{ReleaseFeeStatements.AnswerLabel(answer)} ({ReleaseFeeStatements.FormatNumber(request.DisplayNumber, Sequence)}).", today, byUserId, nowUtc);
+            $"{ReleaseFeeStatements.AnswerLabel(answer)} ({ReleaseFeeStatements.FormatNumber(request.DisplayNumber, Sequence)}).",
+            Audited(ReleaseFeeStatements.AnswerLabel(answer).ToLowerInvariant()), today, byUserId, nowUtc);
         MarkContentChanged();
     }
 
@@ -456,34 +458,43 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         DepositDueBefore = policy.Calendar.AddBusinessDays(askedOn, rules.DepositBusinessDays);
         request.RecordFeeStep(ReleaseRequests.DepositRequested, askedOn,
             $"{ReleaseFees.Money(cents)} on estimate {ReleaseFeeStatements.FormatNumber(request.DisplayNumber, Sequence)} ({rules.DepositCitation}). " +
-            $"To be paid before {DepositDueBefore:MM/dd/yyyy} ({rules.DepositUnpaidCitation}).", today, byUserId, nowUtc);
+            $"To be paid before {DepositDueBefore:MM/dd/yyyy} ({rules.DepositUnpaidCitation}).",
+            Audited(ReleaseFees.Money(cents)), today, byUserId, nowUtc);
         MarkContentChanged();
     }
 
-    /// <summary>The deposit arrived: the request's clock restarts as <see cref="ReleaseRequest.RecordDepositReceived"/> says.</summary>
-    public void RecordDepositReceived(ReleaseRequest request, DateOnly receivedOn, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+    /// <summary>
+    /// The deposit arrived, all of it: the request's clock restarts as <see cref="ReleaseRequest.RecordDepositReceived"/> says.
+    /// Less than was asked for is a payment, and restarts nothing.
+    /// </summary>
+    public void RecordDepositReceived(
+        ReleaseRequest request, long receivedCents, DateOnly receivedOn, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
     {
         EnsureOf(request);
         if (DepositAskedOn is not { } asked || DepositCents is not { } cents)
             throw new DomainException("release.deposit.none", "No deposit was asked for on this statement.");
         if (DepositReceivedOn is not null)
             throw new DomainException("release.deposit.received", "The deposit's arrival is already recorded.");
+        if (receivedCents < cents)
+            throw new DomainException("release.deposit.amount",
+                $"The deposit asked for is {ReleaseFees.Money(cents)}. Write a smaller amount down as a payment: the deposit has arrived once all of it has.");
         if (receivedOn < asked)
             throw new DomainException("release.deposit.before-asked", "The deposit cannot arrive before it was asked for.");
 
         ClockMovedFrom = request.RecordDepositReceived(receivedOn,
-            $"{ReleaseFees.Money(cents)} ({ReleaseFeeStatements.FormatNumber(request.DisplayNumber, Sequence)}).", policy, today, byUserId, nowUtc);
+            $"{ReleaseFees.Money(receivedCents)} ({ReleaseFeeStatements.FormatNumber(request.DisplayNumber, Sequence)}).",
+            Audited(ReleaseFees.Money(receivedCents)), policy, today, byUserId, nowUtc);
         DepositReceivedOn = receivedOn;
         MarkContentChanged();
     }
 
     /// <summary>The deposit's arrival was entered by mistake: it is taken back, and the request's clock with it.</summary>
-    public void ReverseDepositReceived(ReleaseRequest request, string reason, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
+    public void ReverseDepositReceived(ReleaseRequest request, long receivedCents, string reason, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
     {
         EnsureOf(request);
         if (DepositReceivedOn is not { } received)
             throw new DomainException("release.deposit.none", "No deposit's arrival is recorded on this statement.");
-        request.ReverseDepositReceived(received, ClockMovedFrom, reason, policy, byUserId, nowUtc);
+        request.ReverseDepositReceived(received, ClockMovedFrom, reason, Audited(ReleaseFees.Money(receivedCents)), policy, byUserId, nowUtc);
         DepositReceivedOn = null;
         ClockMovedFrom = null;
         MarkContentChanged();
@@ -514,7 +525,8 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
             PayByOn = null;
         request.RecordFeeStep(ReleaseRequests.ChargeWaived, null,
             $"{ReleaseFeeStatements.FormatNumber(request.DisplayNumber, Sequence)}: {(toCents == 0 ? "waived" : $"reduced to {ReleaseFees.Money(toCents)}")} " +
-            $"from {ReleaseFees.Money(TotalCents)}. {ReleaseFeeStatements.WaiverGroundLabel(ground)}.", today, byUserId, nowUtc);
+            $"from {ReleaseFees.Money(TotalCents)}. {ReleaseFeeStatements.WaiverGroundLabel(ground)}.",
+            Audited($"{ReleaseFees.Money(TotalCents)} to {ReleaseFees.Money(toCents)}"), today, byUserId, nowUtc);
         MarkContentChanged();
     }
 
@@ -547,7 +559,7 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
     public void EnsureVersion(Guid? expected)
     {
         if (expected is { } version && version != ContentVersion)
-            throw new DomainException("concurrency", "The statement changed since you opened it. Load it again.");
+            throw new RecordVersionConflictException("statement");
     }
 
     public void MarkContentChanged() => ContentVersion = Guid.NewGuid();
@@ -583,6 +595,9 @@ public sealed class ReleaseFeeStatement : IMultiTenant, IAgencyOwned, IContentVe
         fill(statement);
         return statement;
     }
+
+    /// <summary>What the audit trail says of a step on this statement: the amount, or the answer, and the statement's place.</summary>
+    private string Audited(string what) => $"{what}, statement C{Sequence}";
 
     private void EnsureOf(ReleaseRequest request)
     {
@@ -739,7 +754,7 @@ public sealed class ReleasePayment : IMultiTenant, IAgencyOwned
         if (kind != ReleasePayments.Deposit)
             request.RecordFeeStep(ReleaseRequests.PaymentRecorded, paidOn,
                 $"{(kind == ReleasePayments.Refund ? "Refund of " : "")}{ReleaseFees.Money(amountCents)}, {ReleasePayments.MethodLabel(method).ToLowerInvariant()}" +
-                $"{(receipt is null ? "" : $", receipt {receipt}")}.", today, byUserId, nowUtc);
+                $"{(receipt is null ? "" : $", receipt {receipt}")}.", payment.Audited, today, byUserId, nowUtc);
         return payment;
     }
 
@@ -759,8 +774,13 @@ public sealed class ReleasePayment : IMultiTenant, IAgencyOwned
         ReversalReason = why;
         if (Kind != ReleasePayments.Deposit)
             request.RecordFeeStep(ReleaseRequests.PaymentReversed, PaidOn,
-                $"{(Kind == ReleasePayments.Refund ? "Refund" : "Payment")} of {ReleaseFees.Money(AmountCents)} entered by mistake. {why}", today, byUserId, nowUtc);
+                $"{(Kind == ReleasePayments.Refund ? "Refund" : "Payment")} of {ReleaseFees.Money(AmountCents)} entered by mistake. {why}",
+                Audited, today, byUserId, nowUtc);
     }
+
+    /// <summary>What the audit trail says of the entry: the amount and how it was paid, never the receipt or who paid.</summary>
+    private string Audited =>
+        $"{(Kind == ReleasePayments.Refund ? "refund of " : "")}{ReleaseFees.Money(AmountCents)}, {ReleasePayments.MethodLabel(Method).ToLowerInvariant()}";
 
     private static string? Bounded(string? value, int max)
     {

@@ -494,9 +494,12 @@ public static class ReleaseFees
         if (facts.ReplacesNumber is { } before)
             body.Add($"This is an updated itemized statement. It replaces statement {before}" +
                      (facts.ReplacesSentOn is { } sent ? $", sent to you on {ReleaseLetters.Day(sent)}" : "") +
-                     (facts.ReplacesCents is { } was ? $", which estimated {Money(was)}" : "") +
-                     $". This office has determined that the charges will exceed that estimate by {rules.UpdatedStatementPercent} percent or more " +
-                     "(Government Code section 552.2615(c)).");
+                     (facts.ReplacesCents is { } was ? $", which estimated {Money(was)}" : "") + "." +
+                     // Said only when it is so: an estimate worked out again for less, or for a little more, is not one (c) requires.
+                     (facts.ReplacesCents is { } earlier && NeedsUpdatedStatement(facts.TotalCents, earlier, rules)
+                         ? $" This office has determined that the charges will exceed that estimate by {rules.UpdatedStatementPercent} percent or more " +
+                           "(Government Code section 552.2615(c))."
+                         : ""));
         body.Add($"The charges for providing the copies you requested are estimated at {Money(facts.TotalCents)}, itemized above " +
                  "(Government Code section 552.2615(a)).");
         if (!string.IsNullOrWhiteSpace(facts.LessCostlyWay))

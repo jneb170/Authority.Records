@@ -3913,6 +3913,64 @@
         },
         "type": "object"
       },
+      "AskReleaseDepositBody": {
+        "properties": {
+          "amountCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "askedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "amountCents",
+          "askedOn"
+        ],
+        "type": "object"
+      },
+      "AskReleaseEarlierUnpaidDepositBody": {
+        "properties": {
+          "amountCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "askedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statementsAccepted": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "amountCents",
+          "reason",
+          "askedOn"
+        ],
+        "type": "object"
+      },
       "AssessCaseSolvabilityRequest": {
         "properties": {
           "presentFactors": {
@@ -18000,6 +18058,23 @@
         ],
         "type": "object"
       },
+      "ExportReleasePaymentsBody": {
+        "properties": {
+          "month": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "year": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month"
+        ],
+        "type": "object"
+      },
       "ExportedChargeSearch": {
         "properties": {
           "movedUp": {
@@ -30608,6 +30683,34 @@
           "typeCode",
           "performedAt",
           "summary"
+        ],
+        "type": "object"
+      },
+      "LogChangedReleaseRequestBody": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedVia": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "description",
+          "receivedVia"
         ],
         "type": "object"
       },
@@ -45600,6 +45703,94 @@
         ],
         "type": "object"
       },
+      "RecordReleaseFeeAnswerBody": {
+        "properties": {
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "answeredOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "answer",
+          "answeredOn"
+        ],
+        "type": "object"
+      },
+      "RecordReleasePaymentBody": {
+        "properties": {
+          "amountCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "method": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paidOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "payerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receiptNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statementId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "amountCents",
+          "paidOn",
+          "method"
+        ],
+        "type": "object"
+      },
       "RecordReleaseRequestStepBody": {
         "properties": {
           "consequenceStated": {
@@ -47624,6 +47815,41 @@
         ],
         "type": "object"
       },
+      "ReleaseFeeLineEntry": {
+        "properties": {
+          "costCents": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purpose": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "quantity"
+        ],
+        "type": "object"
+      },
       "ReleaseFeeNoticeDto": {
         "properties": {
           "date": {
@@ -47903,6 +48129,21 @@
           "lines",
           "allowed",
           "version"
+        ],
+        "type": "object"
+      },
+      "ReleaseFeeVersionBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -52392,6 +52633,20 @@
         ],
         "type": "object"
       },
+      "ReverseReleasePaymentBody": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "ReviewDecisionRequest": {
         "properties": {
           "note": {
@@ -53488,6 +53743,50 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SaveReleaseFeeStatementBody": {
+        "properties": {
+          "combinedRequestIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lessCostlyWay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseFeeLineEntry"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "separateBuildingsOrRemoteStorage": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lines"
+        ],
         "type": "object"
       },
       "SaveReleaseLetterBody": {
@@ -55871,6 +56170,50 @@
         ],
         "type": "object"
       },
+      "StartReleaseFeeStatementBody": {
+        "properties": {
+          "combinedRequestIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lessCostlyWay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseFeeLineEntry"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "separateBuildingsOrRemoteStorage": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "lines"
+        ],
+        "type": "object"
+      },
       "StartReleaseLetterBody": {
         "properties": {
           "kind": {
@@ -57233,6 +57576,35 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "TellReleaseFeeBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "method": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sentOn",
+          "method"
         ],
         "type": "object"
       },
@@ -61112,6 +61484,39 @@
         "required": [
           "value",
           "takesEffectAtUtc"
+        ],
+        "type": "object"
+      },
+      "WaiveReleaseFeeBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ground": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toCents": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ground",
+          "toCents",
+          "reason"
         ],
         "type": "object"
       },
@@ -94974,6 +95379,519 @@
         ]
       }
     },
+    "/api/v1/release-requests/{id}/fees": {
+      "post": {
+        "description": "Needs release.write, on an open request, and the agency's confirmed rates (422 release.fees.rates-unconfirmed). kind is Estimate or FinalCharge. Each line's kind is one of StandardPage, OversizePage, Disc, Dvd, VhsTape, AudioCassette, OtherMedia, Labor, Programming, Mainframe, Midsize, ClientServer, Pc, Retrieval, Supplies, Postage, CardFee, OtherLaw; quantity is pages or items, quarter hours of labor or programming, or seconds of computer time; costCents is the amount of a line at cost or set by another law; purpose, for labor, is one of LocateAndCopy, RedactMandatory, DecideOrRuling, RedactChosen. Amounts are whole cents. The answer's lines carry the amounts worked out at the agency's rates and, in rule, why the state's law changed a line. An estimate started after an itemized statement went out is its update. A final charge above what the statements sent allow is refused, saying which one sets the limit (422 release.fees.over-limit). combinedRequestIds are other requests of the same requester and day (fees.combinable of the request; 422 release.fees.combined for any other). A text that looks like a card number is refused (422 release.payment.card-number). Nobody is told anything yet.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartReleaseFeeStatementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseFeeStatementDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Start a draft estimate or final charge and work its lines out; 201 with the statement",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/earlier-unpaid": {
+      "post": {
+        "description": "Needs release.write. reason names the earlier requests; statementsAccepted must be true: the statements for them were sent and accepted. 422 release.deposit.not-allowed without it, or at or under the law's amount.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskReleaseEarlierUnpaidDepositBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Ask for a deposit for amounts left unpaid on earlier requests; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/{statementId}": {
+      "put": {
+        "description": "Needs release.write. Replaces every line and field. expectedVersion is the statement's version as you read it (required). 422 release.fees.not-draft once the requester was told, release.fees.in-letter while a letter carries it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "statementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReleaseFeeStatementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save a draft statement's lines and work them out again; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/{statementId}/answer": {
+      "post": {
+        "description": "Needs release.write and expectedVersion. answer is one of Accepted, Modified, Complained; answeredOn (required) is the day it arrived. An answer after the last day is still written down: the application closes no request.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "statementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordReleaseFeeAnswerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record the requester's written answer to an itemized statement; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/{statementId}/changed-request": {
+      "post": {
+        "description": "Needs release.write. Only while the deposit asked for on the estimate is unpaid (422 release.fees.changed-request). The new request has the same requester and the incidents you can read of the first, is received on the day the written change arrived (receivedAt, now when left out), and each request's steps name the other. The first stays open for you to close as withdrawn.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "statementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogChangedReleaseRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedReleaseRequest"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Log the requester's change, made in answer to a deposit request, as a separate request; 201 with it",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/{statementId}/deposit": {
+      "post": {
+        "description": "Needs release.write and expectedVersion. amountCents is at most the estimate; askedOn (required) is the day. 422 release.deposit.not-allowed at or under the law's amount or with no statement sent, release.deposit.staff until the agency says whether it has more than 15 full-time employees. Its arrival is written down as a payment of kind Deposit.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "statementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskReleaseDepositBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Ask for a deposit on an estimate whose statement letter was sent; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/{statementId}/discard": {
+      "post": {
+        "description": "Needs release.write and expectedVersion. The row stays; the request no longer lists it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "statementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseFeeVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Throw away a draft statement nobody was told of; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/{statementId}/letter": {
+      "post": {
+        "description": "Needs release.write and expectedVersion, and a state whose law has the statement (422 release.letter.kind elsewhere). The letter is read, made final and marked sent as every other (GET /release-requests/{id}/letters/{letterId}); the estimate cannot change until the letter is thrown away, and marking the letter sent marks the estimate sent, with the last day for the written answer.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "statementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseFeeVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Start the letter that carries an estimate as the law's itemized statement; 201 with the letter's id",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/{statementId}/told": {
+      "post": {
+        "description": "Needs release.write and expectedVersion. sentOn (required) is the day; method is one of FirstClassMail, CertifiedMail, Email, InPerson, Fax. An estimate over the law's amount goes out only as its letter (422 release.fees.letter). Telling a final charge starts the days the law gives to pay it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "statementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TellReleaseFeeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that the requester was told a charge that needs no letter; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/fees/{statementId}/waive": {
+      "post": {
+        "description": "Needs release.issue and expectedVersion. ground is one of PublicInterest, CollectionCostsMore; toCents is what is still owed, 0 to waive all of it. Also on a closed request.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "statementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaiveReleaseFeeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Waive a final charge or reduce it, with the ground and the reason; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
     "/api/v1/release-requests/{id}/letters": {
       "post": {
         "description": "Needs release.write, on an open request. kind is one of Clarification, MoreTime, InUseOrStorage, NoRecords, PreviousDetermination, RulingNotice; RulingNotice and PreviousDetermination only where the agency's state has those steps (422 release.letter.kind elsewhere). The draft is addressed from the request's requester and contact. Nothing is recorded on the request until the letter is marked sent. Read it from GET /release-requests/{id}/letters/{letterId}.",
@@ -95310,6 +96228,105 @@
         ]
       }
     },
+    "/api/v1/release-requests/{id}/payments": {
+      "post": {
+        "description": "Needs release.write. The system takes no money. kind is one of Payment, Deposit, Refund; a Deposit names in statementId the statement it was asked on, is all of the amount asked, and restarts the request's clock as the state's law says. paidOn (required) is the day; method is one of Cash, Check, MoneyOrder, CardAtCounter. A text that looks like a card or account number is refused (422 release.payment.card-number). The payer's name and the note are left out of the audit trail. Also on a closed request, but for a deposit.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordReleasePaymentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Write down a payment, a deposit's arrival or a refund; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/payments/{paymentId}/reverse": {
+      "post": {
+        "description": "Needs release.issue. The entry stays and counts as nothing. A deposit's arrival taken back moves the request's clock back, unless something else moved it since.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "paymentId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseReleasePaymentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Reverse a payment entry made by mistake, with the reason; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
     "/api/v1/release-requests/{id}/reopen": {
       "post": {
         "parameters": [
@@ -95548,6 +96565,37 @@
           }
         },
         "summary": "Record that the agency's attorney reviewed a kind's wording, or take the mark off",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release/payments/export": {
+      "post": {
+        "description": "year and month say which payments: those whose day of payment is in it. One row an entry: the day, the request's number, the kind, how it was paid, the receipt, the amount, and what it counts as (below zero for a refund, 0.00 once reversed). It holds neither the requester, who paid, nor a note. More entries than the agency's ExportMaxRows is a 422 refused, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. Audited as an Export of each request in it.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportReleasePaymentsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export a month's payments on records requests as CSV, for the finance office (records.export and release.read)",
         "tags": [
           "Records release"
         ]

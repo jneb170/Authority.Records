@@ -603,6 +603,8 @@ Modules.Records.Application.Release.Copies.SetReleaseCopyDecisionsCommand	Record
 Modules.Records.Application.Release.Fees.AskReleaseDepositCommand	Admin,Records,RecordsSupervisor,Supervisor	release
 Modules.Records.Application.Release.Fees.AskReleaseEarlierUnpaidDepositCommand	Admin,Records,RecordsSupervisor,Supervisor	release
 Modules.Records.Application.Release.Fees.DiscardReleaseFeeStatementCommand	Admin,Records,RecordsSupervisor,Supervisor	release
+Modules.Records.Application.Release.Fees.ExportReleasePaymentsCommand	Admin,Analyst,Command,Records,RecordsSupervisor,Supervisor	records
+Modules.Records.Application.Release.Fees.GetReleasePaymentsQuery	Admin,Command,Records,RecordsSupervisor,Supervisor	release
 Modules.Records.Application.Release.Fees.LogChangedReleaseRequestCommand	Admin,Records,RecordsSupervisor,Supervisor	release
 Modules.Records.Application.Release.Fees.RecordReleaseFeeAnswerCommand	Admin,Records,RecordsSupervisor,Supervisor	release
 Modules.Records.Application.Release.Fees.RecordReleasePaymentCommand	Admin,Records,RecordsSupervisor,Supervisor	release

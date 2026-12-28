@@ -362,8 +362,74 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         Assert.Equal("release.payment.card-number", await CodeOf(() => Send(new RecordReleasePaymentCommand(
             requestId, ReleasePayments.Payment, null, 4_00, Today(), ReleasePayments.CardAtCounter, "R-1", Note: "card 4111-1111-1111-1111"))));
 
+        Assert.Equal("release.payment.card-number", await CodeOf(() => EstimateAsync(requestId, Pages(10),
+            new ReleaseFeeLineEntry(ReleaseFees.CardFee, 0, 1_25, Note: "on 4111 1111 1111 1111"))));
+
         await using var db = CreateDb();
         Assert.False(await db.ReleasePayments.IgnoreQueryFilters().AnyAsync());
+        Assert.False(await db.ReleaseFeeStatements.IgnoreQueryFilters().AnyAsync());
+    }
+
+    [Fact]
+    public async Task A_deposit_that_arrives_after_a_ruling_was_requested_is_written_down_and_moves_no_date()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var estimate = await EstimateAsync(requestId, Pages(1200));
+        await SendByLetterAsync(requestId, estimate);
+        await Send(new AskReleaseDepositCommand(requestId, estimate.Id, Guid.Parse((await StatementAsync(requestId, estimate.Id)).Version), 60_00, Today()));
+        await Send(new RecordReleaseRequestStepCommand(requestId, null, ReleaseRequests.RulingRequestedEntry, Today(), null));
+        var before = (await RequestAsync(requestId)).Dates;
+
+        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Deposit, estimate.Id, 60_00, Today(), ReleasePayments.Check, "R-1001"));
+
+        var after = await RequestAsync(requestId);
+        Assert.Equal(before.ClockStartsOn, after.Dates.ClockStartsOn);
+        Assert.Equal(before.StatutoryDueOn, after.Dates.StatutoryDueOn);
+        Assert.Equal(before.RulingSubmissionDueOn, after.Dates.RulingSubmissionDueOn);
+        Assert.Contains(after.Entries, e => e.Kind == ReleaseRequests.DepositReceived && e.Note!.Contains("the dates stay"));
+        Assert.Equal(60_00, after.Fees!.ReceivedCents);
+    }
+
+    [Fact]
+    public async Task A_months_payments_are_a_file_for_the_finance_office_with_every_entry_and_no_ones_name()
+    {
+        await ConfirmRatesAsync();
+        var requestId = await LogAsync();
+        var otherId = await LogAsync(name: "Petra Otherly");
+        var day = Today();
+        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 12_50, day, ReleasePayments.Cash, "=R-1", "Ana Payer", "Paid by her sister"));
+        var wrong = await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Payment, null, 7_00, day, ReleasePayments.Check, "R-2"));
+        await Send(new ReverseReleasePaymentCommand(requestId, wrong, "Entered on the wrong request."));
+        await Send(new RecordReleasePaymentCommand(requestId, ReleasePayments.Refund, null, 2_25, day, ReleasePayments.Check, "R-3"));
+        await Send(new RecordReleasePaymentCommand(otherId, ReleasePayments.Payment, null, 1000_00, day, ReleasePayments.MoneyOrder));
+
+        var file = await Send(new ExportReleasePaymentsCommand(day.Year, day.Month));
+        var rows = Encoding.UTF8.GetString(file.Content).TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("Paid on,Request,Entry,How paid,Receipt,Amount,Counts as,Written down on,Written down by,Reversed on", rows[0]);
+        var (paid, number) = ($"{day:yyyy-MM-dd}", (await RequestAsync(requestId)).Number);
+        // Several entries of one request each keep their row. A typed receipt cannot be a formula; an amount below zero stays a number.
+        Assert.StartsWith($"{paid},{number},Payment,Cash,'=R-1,12.50,12.50,", rows[1]);
+        Assert.StartsWith($"{paid},{number},Payment,Check,R-2,7.00,0.00,", rows[2]);
+        Assert.EndsWith($",{paid}", rows[2]); // reversed today
+        Assert.StartsWith($"{paid},{number},Refund,Check,R-3,2.25,-2.25,", rows[3]);
+        Assert.StartsWith($"{paid},{(await RequestAsync(otherId)).Number},Payment,Money order,,1000.00,1000.00,", rows[4]);
+        Assert.Equal(4, file.RowCount);
+        Assert.Equal([requestId, otherId], file.Records.Select(r => r.Id));
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(rows), "Quentin", "Requesterly", "Otherly", "Ana Payer", "sister", "wrong request");
+
+        await using (var db = CreateDb())
+        {
+            var output = Assert.Single(await db.RecordOutputs.Where(o => o.OutputType == RecordOutputs.ReleasePaymentList).ToListAsync());
+            Assert.Equal((4, RecordOutputs.Csv), (output.RowCount, output.Format));
+        }
+
+        // Another month has none of them, and the file is for those who read the request log and may export.
+        Assert.Equal(0, (await Send(new ExportReleasePaymentsCommand(day.AddMonths(-2).Year, day.AddMonths(-2).Month))).RowCount);
+        ActWith(Clerk.Where(p => p != Permissions.RecordsExport).ToHashSet());
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new ExportReleasePaymentsCommand(day.Year, day.Month)));
+        ActWith(Clerk.Where(p => p != Permissions.ReleaseRead).ToHashSet());
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new ExportReleasePaymentsCommand(day.Year, day.Month)));
     }
 
     [Fact]
@@ -462,8 +528,9 @@ public sealed class ReleaseFeeFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().ToListAsync();
         Assert.Contains(audit, a => a.RequestName == nameof(StartReleaseFeeStatementCommand));
-        Assert.Contains(audit, a => a.Message.Contains("R-2026-000001: payment recorded", StringComparison.Ordinal));
-        // The amount is in the request's own history, with the receipt number.
+        // The amount is in the sealed trail (packet, "Permissions, audit"); the receipt number only in the request's own history.
+        Assert.Contains(audit, a => a.Message.Contains("R-2026-000001: payment recorded: $5.15, cash.", StringComparison.Ordinal));
+        Assert.DoesNotContain(audit, a => a.Message.Contains("R-77", StringComparison.Ordinal));
         Assert.Contains((await RequestAsync(requestId)).Entries, e => e.Kind == ReleaseRequests.PaymentRecorded && e.Note!.Contains("$5.15") && e.Note.Contains("R-77"));
         string[] typed = ["Quillfeather", "front desk", "sister"];
         IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit), typed);

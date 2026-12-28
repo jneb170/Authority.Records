@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Domain.Tests.Entities;
@@ -165,9 +166,11 @@ public sealed class ReleaseFeeStatementTests
         var statement = SentInLetter(request, 2000);
         statement.AskForDeposit(request, 10000, Sent, true, Policy, Today, Clerk, Now);
         var arrived = new DateOnly(2026, 6, 8);
-        Assert.Equal("release.deposit.before-asked", Code(() => statement.RecordDepositReceived(request, Sent.AddDays(-1), Policy, Today, Clerk, Now)));
+        Assert.Equal("release.deposit.before-asked", Code(() => statement.RecordDepositReceived(request, 100_00, Sent.AddDays(-1), Policy, Today, Clerk, Now)));
 
-        statement.RecordDepositReceived(request, arrived, Policy, Today, Clerk, Now);
+        Assert.Equal("release.deposit.amount", Code(() => statement.RecordDepositReceived(request, 99_99, arrived, Policy, Today, Clerk, Now)));
+
+        statement.RecordDepositReceived(request, 100_00, arrived, Policy, Today, Clerk, Now);
 
         Assert.Equal(arrived, request.ClockStartsOn);
         Assert.Equal(Policy.StatutoryDueOn(arrived), request.StatutoryDueOn);
@@ -180,7 +183,7 @@ public sealed class ReleaseFeeStatementTests
         Assert.Contains("552.263(e)", request.Entries.Single(e => e.Kind == ReleaseRequests.DepositReceived).Note);
 
         // Entered by mistake: the dates count again as before.
-        statement.ReverseDepositReceived(request, "Entered on the wrong request.", Policy, Clerk, Now);
+        statement.ReverseDepositReceived(request, 100_00, "Entered on the wrong request.", Policy, Clerk, Now);
         Assert.Equal(Received, request.ClockStartsOn);
         Assert.Equal(statutory, request.StatutoryDueOn);
         Assert.Null(statement.DepositReceivedOn);
@@ -195,7 +198,7 @@ public sealed class ReleaseFeeStatementTests
         request.RecordRulingRequested(new DateOnly(2026, 6, 2), null, Policy, Today, Clerk, Now);
         var (statutory, submission) = (request.StatutoryDueOn, request.RulingSubmissionDueOn);
 
-        statement.RecordDepositReceived(request, new DateOnly(2026, 6, 8), Policy, Today, Clerk, Now);
+        statement.RecordDepositReceived(request, 100_00, new DateOnly(2026, 6, 8), Policy, Today, Clerk, Now);
 
         Assert.Equal(Received, request.ClockStartsOn);
         Assert.Equal(statutory, request.StatutoryDueOn);
@@ -344,6 +347,39 @@ public sealed class ReleaseFeeStatementTests
         Assert.Equal(0, payment.SignedCents);
         Assert.True(payment.IsReversed);
         Assert.Equal("release.payment.reversed", Code(() => payment.Reverse(request, "Again.", Today, Clerk, Now)));
+    }
+
+    [Fact]
+    public void The_audit_trail_gets_the_amount_of_every_step_and_no_word_somebody_typed()
+    {
+        var request = Request();
+        var estimate = SentInLetter(request, 2000); // $200.00
+        estimate.RecordAnswer(request, ReleaseFeeStatements.Accepted, Sent, Policy, Today, Clerk, Now);
+        estimate.AskForDeposit(request, 100_00, Sent, true, Policy, Today, Clerk, Now);
+        estimate.RecordDepositReceived(request, 120_00, Sent, Policy, Today, Clerk, Now);
+        estimate.ReverseDepositReceived(request, 120_00, "Typed reason", Policy, Clerk, Now);
+        var charge = Draft(request, Pages(1000), ReleaseFeeStatements.FinalCharge, sequence: 2);
+        charge.MarkSent(request, Policy, Sent, ReleaseLetters.Email, null, null, Today, Clerk, Now);
+        var payment = ReleasePayment.Record(request, 1, ReleasePayments.Payment, null, 60_00, Sent, ReleasePayments.Check, "TYPED-77", "Typed Payer", "Typed note", Today, Clerk, Now);
+        payment.Reverse(request, "Typed reason", Today, Clerk, Now);
+        ReleasePayment.Record(request, 2, ReleasePayments.Refund, null, 5_25, Sent, ReleasePayments.Cash, null, null, null, Today, Clerk, Now);
+        charge.Waive(request, ReleaseFeeStatements.PublicInterest, 0, "Typed reason", Today, Clerk, Now);
+
+        var audited = request.DomainEvents.OfType<ReleaseRequestChangedDomainEvent>().Select(e => e.What).ToList();
+        Assert.Equal(
+        [
+            "cost statement sent: $200.00, statement C1",
+            "cost statement answered: accepted the estimated charges, statement C1",
+            "deposit asked for: $100.00, statement C1",
+            "deposit received and deadlines restarted: $120.00, statement C1", // what arrived, not what was asked
+            "deposit entry reversed and deadlines restored: $120.00, statement C1",
+            "requester told the charge: $100.00, statement C2",
+            "payment recorded: $60.00, check",
+            "payment entry reversed: $60.00, check",
+            "payment recorded: refund of $5.25, cash",
+            "charge waived or reduced: $100.00 to $0.00, statement C2",
+        ], audited);
+        Assert.DoesNotContain(audited, w => w.Contains("Typed", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

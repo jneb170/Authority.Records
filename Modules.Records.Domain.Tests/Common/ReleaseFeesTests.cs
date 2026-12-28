@@ -298,6 +298,17 @@ public sealed class ReleaseFeesTests
     public void An_updated_statement_is_due_at_twenty_percent_or_more(long estimate, long stated, bool due) =>
         Assert.Equal(due, ReleaseFees.NeedsUpdatedStatement(estimate, stated, Texas));
 
+    [Theory]
+    [InlineData(12000, 10000, true)]
+    [InlineData(11999, 10000, false)] // worked out again for a little more, or for less: nothing (c) speaks of was determined
+    [InlineData(8000, 10000, false)]
+    public void An_updated_statement_says_twenty_percent_only_when_it_is_so(long estimate, long before, bool said)
+    {
+        var first = ReleaseFees.StatementParagraphs(Texas, new(estimate, null, "R-2026-000001-C1", new DateOnly(2026, 8, 3), before))[0];
+        Assert.StartsWith("This is an updated itemized statement. It replaces statement R-2026-000001-C1, sent to you on August 3, 2026, which estimated $100.00.", first);
+        Assert.Equal(said, first.Contains("will exceed that estimate by 20 percent or more", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Where_no_law_is_on_file_every_line_is_charged_as_typed()
     {

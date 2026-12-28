@@ -354,7 +354,12 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     /// Writes a step about the request's cost (roadmap 3.4; <see cref="ReleaseRequests.FeeEntryKinds"/>). It moves no date:
     /// only a deposit's arrival does (<see cref="RecordDepositReceived"/>). Money taken or given back is also written on a closed request.
     /// </summary>
-    public void RecordFeeStep(string kind, DateOnly? onDate, string? note, DateOnly today, Guid byUserId, DateTime nowUtc)
+    /// <param name="audited">
+    /// What the audit trail says of the step beside its kind: the amount and the statement it is on. This entry's own row can be
+    /// changed in the database; the audit row is sealed, so an amount that was told, paid or waived is in both. Never a word
+    /// somebody typed, a receipt number or who paid.
+    /// </param>
+    public void RecordFeeStep(string kind, DateOnly? onDate, string? note, string? audited, DateOnly today, Guid byUserId, DateTime nowUtc)
     {
         if (!ReleaseRequests.FeeEntryKinds.Contains(kind) || kind == ReleaseRequests.DepositReceived)
             throw new DomainException("release.entry.kind", $"'{kind}' is not a cost step.");
@@ -367,7 +372,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
                 throw new DomainException("release.fees.before-received", "That day is before the request was received.");
         }
         AddEntry(kind, onDate, Trim(note, ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
-        Changed(ReleaseRequests.EntryLabel(kind, StateProfile.Unknown).ToLowerInvariant());
+        Changed(With(ReleaseRequests.EntryLabel(kind, StateProfile.Unknown).ToLowerInvariant(), audited));
     }
 
     /// <summary>
@@ -377,8 +382,9 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     /// does not move (552.263(e) names subchapters F and G, not E). After a ruling was requested the arrival is only written
     /// down: the day the comments are due would move with the clock. The clock never moves back.
     /// </summary>
+    /// <param name="audited">The amount and the statement, for the audit trail (<see cref="RecordFeeStep"/>).</param>
     /// <returns>The day the clock counted from before, when it moved; null when it did not.</returns>
-    public DateOnly? RecordDepositReceived(DateOnly receivedOn, string? note, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+    public DateOnly? RecordDepositReceived(DateOnly receivedOn, string? note, string? audited, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(policy);
         EnsureNotClosed();
@@ -404,7 +410,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
             effect = "The dates stay.";
         }
         AddEntry(ReleaseRequests.DepositReceived, receivedOn, Trim(Join(effect, note), ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
-        Changed(movedFrom is null ? "deposit received" : "deposit received, deadlines restarted");
+        Changed(With(movedFrom is null ? "deposit received" : "deposit received and deadlines restarted", audited));
         return movedFrom;
     }
 
@@ -412,7 +418,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     /// A deposit's arrival was entered by mistake and is taken back: the clock counts again from where it did, if the
     /// arrival had moved it and nothing moved it since.
     /// </summary>
-    public void ReverseDepositReceived(DateOnly receivedOn, DateOnly? movedFrom, string reason, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
+    public void ReverseDepositReceived(DateOnly receivedOn, DateOnly? movedFrom, string reason, string? audited, ReleaseDeadlinePolicy policy, Guid byUserId, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(policy);
         var trimmed = Trim(reason, ReleaseRequests.ReasonMaxLength)
@@ -425,8 +431,10 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         }
         AddEntry(ReleaseRequests.PaymentReversed, receivedOn,
             $"The deposit's arrival was entered by mistake. {(restored ? "The deadlines count again as before it. " : "")}{trimmed}", byUserId, nowUtc);
-        Changed(restored ? "deposit entry reversed, deadlines restored" : "deposit entry reversed");
+        Changed(With(restored ? "deposit entry reversed and deadlines restored" : "deposit entry reversed", audited));
     }
+
+    private static string With(string what, string? audited) => audited is null ? what : $"{what}: {audited}";
 
     /// <summary>Notes on the request that a release copy was issued under it (written by the issue command).</summary>
     public void RecordCopyIssued(int copySequence, string outputNumber, DateOnly today, Guid byUserId, DateTime nowUtc)

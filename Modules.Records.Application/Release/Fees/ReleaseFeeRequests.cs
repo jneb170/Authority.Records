@@ -196,12 +196,33 @@ public sealed class TellReleaseFeeValidator : AbstractValidator<TellReleaseFeeCo
     }
 }
 
+public sealed class DiscardReleaseFeeStatementValidator : AbstractValidator<DiscardReleaseFeeStatementCommand>
+{
+    public DiscardReleaseFeeStatementValidator()
+    {
+        RuleFor(x => x.RequestId).NotEmpty();
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the statement's version as you read it.");
+    }
+}
+
+public sealed class StartReleaseFeeLetterValidator : AbstractValidator<StartReleaseFeeLetterCommand>
+{
+    public StartReleaseFeeLetterValidator()
+    {
+        RuleFor(x => x.RequestId).NotEmpty();
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the statement's version as you read it.");
+    }
+}
+
 public sealed class RecordReleaseFeeAnswerValidator : AbstractValidator<RecordReleaseFeeAnswerCommand>
 {
     public RecordReleaseFeeAnswerValidator()
     {
         RuleFor(x => x.RequestId).NotEmpty();
         RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the statement's version as you read it.");
         RuleFor(x => x.Answer).Must(a => ReleaseFeeStatements.Answers.Contains(a))
             .WithMessage($"Use one of: {string.Join(", ", ReleaseFeeStatements.Answers)}.");
     }
@@ -213,6 +234,7 @@ public sealed class AskReleaseDepositValidator : AbstractValidator<AskReleaseDep
     {
         RuleFor(x => x.RequestId).NotEmpty();
         RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the statement's version as you read it.");
         RuleFor(x => x.AmountCents).InclusiveBetween(1, ReleaseFees.MaxCostCents);
     }
 }
@@ -258,6 +280,7 @@ public sealed class WaiveReleaseFeeValidator : AbstractValidator<WaiveReleaseFee
     {
         RuleFor(x => x.RequestId).NotEmpty();
         RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the statement's version as you read it.");
         RuleFor(x => x.Ground).Must(g => ReleaseFeeStatements.WaiverGrounds.Contains(g))
             .WithMessage($"Use one of: {string.Join(", ", ReleaseFeeStatements.WaiverGrounds)}.");
         RuleFor(x => x.ToCents).InclusiveBetween(0, ReleaseFees.MaxCostCents);
@@ -323,18 +346,7 @@ public sealed class StartReleaseFeeStatementHandler(IApplicationDbContext db, IT
             rates, c.State, c.Limit, await FeeRules.CombinableAsync(db, c.Request, cancellationToken), c.NowUtc);
         db.ReleaseFeeStatements.Add(statement);
         c.Statements.Add(statement);
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
-        {
-            // Two statements started under one request at once took the same number (the unique request and sequence).
-            if (await db.ReleaseFeeStatements.AsNoTracking()
-                    .AnyAsync(s => s.RequestId == c.Request.Id && s.Sequence == sequence && s.Id != statement.Id, cancellationToken))
-                throw new DbUpdateConcurrencyException("Another cost statement was started under this request at the same time. Try again.", ex);
-            throw;
-        }
+        await FeeRules.SaveStartedAsync(db, statement, cancellationToken);
         return c.Dto(statement);
     }
 }
@@ -455,7 +467,7 @@ public sealed class AskReleaseEarlierUnpaidDepositHandler(IApplicationDbContext 
         var statement = ReleaseFeeStatement.AskForEarlierUnpaid(
             c.Request, sequence, request.AmountCents, request.Reason, request.StatementsAccepted, c.State, request.AskedOn, c.Today, c.UserId, c.NowUtc);
         db.ReleaseFeeStatements.Add(statement);
-        await db.SaveChangesAsync(cancellationToken);
+        await FeeRules.SaveStartedAsync(db, statement, cancellationToken);
         return statement.Id;
     }
 }
@@ -473,9 +485,6 @@ public sealed class RecordReleasePaymentHandler(IApplicationDbContext db, ITenan
         if (request.Kind == ReleasePayments.Deposit)
         {
             askedOn = FeeRules.Find(c.Statements, request.StatementId ?? Guid.Empty);
-            if (askedOn.DepositCents is { } asked && request.AmountCents < asked)
-                throw new DomainException("release.deposit.amount",
-                    $"The deposit asked for is {ReleaseFees.Money(asked)}. Write a smaller amount down as a payment: the deposit has arrived once all of it has.");
         }
         else if (request.Kind == ReleasePayments.Refund && request.AmountCents > payments.Sum(p => p.SignedCents))
         {
@@ -486,7 +495,7 @@ public sealed class RecordReleasePaymentHandler(IApplicationDbContext db, ITenan
             c.Request, sequence, request.Kind, request.Kind == ReleasePayments.Deposit ? askedOn!.Id : null, request.AmountCents, request.PaidOn,
             request.Method, request.ReceiptNumber, request.PayerName, request.Note, c.Today, c.UserId, c.NowUtc);
         // The deposit's arrival restarts the request's clock where the state's law says so, and writes the request's entry.
-        askedOn?.RecordDepositReceived(c.Request, request.PaidOn, c.Settings.Policy, c.Today, c.UserId, c.NowUtc);
+        askedOn?.RecordDepositReceived(c.Request, request.AmountCents, request.PaidOn, c.Settings.Policy, c.Today, c.UserId, c.NowUtc);
         db.ReleasePayments.Add(payment);
         try
         {
@@ -512,7 +521,7 @@ public sealed class ReverseReleasePaymentHandler(IApplicationDbContext db, ITena
             ?? throw new InvalidOperationException(FeeRules.PaymentNotFound);
         payment.Reverse(c.Request, request.Reason, c.Today, c.UserId, c.NowUtc);
         if (payment.Kind == ReleasePayments.Deposit && c.Statements.FirstOrDefault(s => s.Id == payment.StatementId) is { DepositReceivedOn: not null } statement)
-            statement.ReverseDepositReceived(c.Request, request.Reason, c.Settings.Policy, c.UserId, c.NowUtc);
+            statement.ReverseDepositReceived(c.Request, payment.AmountCents, request.Reason, c.Settings.Policy, c.UserId, c.NowUtc);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -570,7 +579,7 @@ public sealed class LogChangedReleaseRequestHandler(IApplicationDbContext db, IT
             c.Today, c.UserId, c.NowUtc);
         first.RecordFeeStep(ReleaseRequests.ChangedIntoNewRequest, receivedOn,
             $"Logged as {logged.DisplayNumber} ({rules.ChangedAfterDepositCitation}). Close this request as withdrawn, with that number in the summary.",
-            c.Today, c.UserId, c.NowUtc);
+            logged.DisplayNumber, c.Today, c.UserId, c.NowUtc);
         db.ReleaseRequests.Add(logged);
         await db.SaveChangesAsync(cancellationToken);
         return new LoggedReleaseRequest(logged.Id, logged.DisplayNumber, logged.DueOn);
