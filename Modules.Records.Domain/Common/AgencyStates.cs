@@ -524,6 +524,13 @@ public sealed record StateProfile(string Code)
     public string? MotorVehicleStopDataAuthority => IsTexas ? "Code of Criminal Procedure arts. 2B.0053 and 2B.0054" : null;
 
     /// <summary>
+    /// What the state's law fixes about the cost of a copy of public information (roadmap 3.4): every amount, count of
+    /// days and citation the fee calculator uses. Null where no law is on file: lines, the agency's own rates and
+    /// payments work, and no threshold, deposit rule, withdrawal or citation is applied.
+    /// </summary>
+    public ReleaseFeeRules? ReleaseFeeRules => IsTexas ? global::Modules.Records.Domain.Common.ReleaseFeeRules.Texas : null;
+
+    /// <summary>
     /// Business days after receiving a written request by which a body that wishes to withhold must ask the Attorney
     /// General for a decision and tell the requester (Gov't Code 552.301(b), (d)); also the 552.221(d) and (f) limit.
     /// Null where no law is on file.
