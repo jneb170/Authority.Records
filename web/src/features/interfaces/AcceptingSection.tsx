@@ -212,16 +212,18 @@ export function AcceptingSection({
         ))}
       </ul>
       {anyOn && (
-        <p className={styles.note}>
-          What cannot be accepted cleanly still waits for a person, with the reason: a call with no officer matched
-          here, a restricted report, or a report that is in review, approved or closed, or where a person turned down or
-          changed an earlier correction.{' '}
+        <>
+          <p className={styles.note}>
+            What cannot be accepted cleanly still waits for a person, with the reason: a call with no officer matched
+            here, a restricted report, or a report that is in review, approved or closed, or where a person turned down
+            or changed an earlier correction.
+          </p>
           {canReview && (
-            <Link to="/incoming" search={{}}>
+            <Link className="standaloneLink" to="/incoming" search={{}}>
               Open Incoming review
             </Link>
           )}
-        </p>
+        </>
       )}
       <ConfirmDialog
         isOpen={asking !== undefined}
