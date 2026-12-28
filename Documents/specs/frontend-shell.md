@@ -656,7 +656,7 @@ switches it off. A place is a guess: a phone or a VPN can show another city.
 
 **A visitor does not wait for a place, and a failure stops nobody.** One row is written after the sign-in; if it cannot be, the log names the
 kind of error, without the address, and the visitor comes in all the same. At most 300 visits an hour are recorded
-(`DemoVisitLog.MostInAnHour`), and 30 of them from one address (`MostFromOneAddressInAnHour`), so a machine pressing the button neither fills the
+(`DemoVisitLog.MostInAnHour`), and 30 of them from one address (`MostFromOneAddressInAnHour`), counted one visitor at a time, so a machine pressing the button neither fills the
 list nor keeps the people of that hour out of it; many machines together could. An IPv6 address counts as its /64. Only coming in adds an entry: a
 change of role adds none, so somebody whose visit was not recorded stays unrecorded. `DemoVisitUpkeep` does the rest every minute: how long each visit has lasted, copied from its session; the places of the new ones; and once a day the rows past their year. Until the file is there, places wait.
 

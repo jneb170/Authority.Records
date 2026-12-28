@@ -74,9 +74,8 @@ export function DemoVisitsScreen({ params }: { params: DemoVisitsParams }) {
         }
       />
       <p className={styles.note}>
-        Each time somebody pressed &ldquo;Explore the live demo&rdquo;, newest first. The place is a guess from the IP
-        address, and can be another city for a phone or a VPN. A visit is kept for a year, also when the demo&rsquo;s
-        data is reset.
+        Visits that began with the demo&rsquo;s button, newest first. The place is a guess from the IP address, and can
+        be another city for a phone or a VPN. A visit is kept for a year, also when the demo&rsquo;s data is reset.
       </p>
       <div className={styles.filter}>
         <CheckboxField

@@ -232,6 +232,24 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         Assert.Contains(personAt, others);
     }
 
+    /// <summary>Presses at the same moment, as a machine makes them: each has to see the entries of the ones before it.</summary>
+    [Fact]
+    public async Task Visits_at_the_same_moment_do_not_pass_the_most_from_one_address()
+    {
+        var log = host.Services.GetRequiredService<DemoVisitLog>();
+        try
+        {
+            await Task.WhenAll(Enumerable.Range(0, DemoVisitLog.MostFromOneAddressInAnHour + 10).Select(i =>
+                Task.Run(() => log.EnteredAsync($"flood-{i}", "Supervisor", "8.8.4.22", automatic: false))));
+
+            Assert.Equal(DemoVisitLog.MostFromOneAddressInAnHour, await InAuthAsync(db => db.DemoVisits.CountAsync(v => v.Address == "8.8.4.22")));
+        }
+        finally
+        {
+            await InAuthAsync(db => db.DemoVisits.Where(v => v.SessionId.StartsWith("flood-")).ExecuteDeleteAsync());
+        }
+    }
+
     /// <summary>Changes of role have no hourly limit: only coming in may add an entry.</summary>
     [Fact]
     public async Task Changes_of_role_add_no_entry_however_many_at_once_or_when_the_visit_has_none()
@@ -251,16 +269,23 @@ public sealed class DemoVisitsTests(DemoVisitsTests.VisitHost host) : IClassFixt
         Assert.False(await InAuthAsync(db => db.DemoVisits.AnyAsync(v => v.Address == "8.8.4.21")));
     }
 
-    /// <summary>Pressed twice before the demo opens, the button would make two visits of one (<c>wwwroot/js/submitOnce.js</c>).</summary>
+    /// <summary>
+    /// Pressed twice before the demo opens, the button would make two visits of one (<c>wwwroot/js/submitOnce.js</c>). Here the sign-in
+    /// card's own button, which stands where the project panel is hidden; the panel's is in <see cref="DemoLandingTests"/>.
+    /// </summary>
     [Fact]
-    public async Task The_demo_button_of_the_sign_in_page_is_sent_once()
+    public async Task The_demo_button_of_the_sign_in_card_is_sent_once()
     {
         using var client = host.NewClient();
-        var page = await (await client.Http.GetAsync("/Account/Login")).Content.ReadAsStringAsync();
+        AssertDemoButtonIsSentOnce(await client.Http.GetStringAsync("/Account/Login"), "Try the demo");
+    }
 
-        var forms = System.Text.RegularExpressions.Regex.Matches(page, "<form[^>]*handler=Demo[^>]*>");
-        Assert.NotEmpty(forms);
-        Assert.All(forms, f => Assert.Contains("data-submit-once", f.Value));
+    internal static void AssertDemoButtonIsSentOnce(string page, string button)
+    {
+        var form = Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "<form[^>]*handler=Demo[^>]*>.*?</form>",
+            System.Text.RegularExpressions.RegexOptions.Singleline)).Value;
+        Assert.Contains(button, form);
+        Assert.Contains("data-submit-once", form[..form.IndexOf('>')]);
         Assert.Contains("<script src=\"/js/submitOnce.js\"></script>", page);
     }
 

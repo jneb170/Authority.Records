@@ -31,22 +31,40 @@ public sealed class DemoVisitLog(IServiceScopeFactory scopes, TimeProvider clock
     /// </summary>
     internal const int MostFromOneAddressInAnHour = 30;
 
+    /// <summary>No visitor waits longer than this for the ones before them; past it the visit is not recorded.</summary>
+    private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// One visitor at a time between the count and the new entry: presses at the same moment would otherwise all find room for one more. One
+    /// server runs the demo, so this is enough.
+    /// </summary>
+    private readonly SemaphoreSlim _comingIn = new(1, 1);
+
     /// <summary>Records that somebody came in. The place is found later (<see cref="DemoVisitUpkeep"/>): nobody waits for it.</summary>
     public Task EnteredAsync(string? sessionId, string role, string? address, bool automatic) =>
         WriteAsync(sessionId, async (db, now) =>
         {
-            if (await IsFullAsync(db.DemoVisits, address, now))
-                return;
-            db.DemoVisits.Add(new RecordedDemoVisit
+            if (!await _comingIn.WaitAsync(LongestWait))
+                throw new TimeoutException();
+            try
             {
-                SessionId = sessionId!,
-                Roles = role,
-                Address = Shortened(address, RecordedDemoVisit.AddressMaxLength),
-                Automatic = automatic,
-                StartedUtc = now,
-                LastActiveUtc = now,
-            });
-            await db.SaveChangesAsync();
+                if (await IsFullAsync(db.DemoVisits, address, now))
+                    return;
+                db.DemoVisits.Add(new RecordedDemoVisit
+                {
+                    SessionId = sessionId!,
+                    Roles = role,
+                    Address = Shortened(address, RecordedDemoVisit.AddressMaxLength),
+                    Automatic = automatic,
+                    StartedUtc = now,
+                    LastActiveUtc = now,
+                });
+                await db.SaveChangesAsync();
+            }
+            finally
+            {
+                _comingIn.Release();
+            }
         });
 
     /// <summary>
