@@ -58,6 +58,9 @@ export function RoleSettingsScreen() {
   );
 }
 
+/** More roles than this with nothing of their own are one line of a setting's list, until they are asked for. */
+const foldFrom = 5;
+
 function SettingSection({ setting, roles }: { setting: SettingByRole; roles: RoleRank[] }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -68,6 +71,14 @@ function SettingSection({ setting, roles }: { setting: SettingByRole; roles: Rol
   const heading = useRef<HTMLHeadingElement>(null);
   const names = new Map(roles.map((r) => [r.role, r]));
   const headingId = `setting-${setting.key}`;
+  // A role with nothing of its own, and nothing to be warned of, says only "The same as everyone". Many of them are
+  // one line until they are asked for: the page shows what was set, and has a setting for each thing a role can be given.
+  const [all, setAll] = useState(false);
+  const plain = (given: RoleSetting) =>
+    given.ownValue === null && given.value === setting.agencyValue && !names.get(given.role)?.isRetired;
+  const same = setting.roles.filter(plain);
+  const folds = same.length > foldFrom;
+  const listed = folds && !all ? setting.roles.filter((given) => !plain(given)) : setting.roles;
 
   const change = (target: ValueFor) => {
     setNotice(undefined);
@@ -129,7 +140,7 @@ function SettingSection({ setting, roles }: { setting: SettingByRole; roles: Rol
             <p className={styles.note}>Set by somebody who may change the agency&rsquo;s settings.</p>
           )}
         </li>
-        {setting.roles.map((given) => {
+        {listed.map((given) => {
           const rank = names.get(given.role);
           const name = rank?.name ?? given.role;
           return (
@@ -156,6 +167,19 @@ function SettingSection({ setting, roles }: { setting: SettingByRole; roles: Rol
             </li>
           );
         })}
+        {folds && (
+          <li className={styles.row}>
+            <p className={styles.note}>
+              {all
+                ? 'Every role is listed.'
+                : `${same.length} ${listed.length > 0 ? 'other roles' : 'roles'} have the same as everyone.`}
+            </p>
+            <Button variant="quiet" aria-expanded={all} onPress={() => setAll(!all)}>
+              {all ? 'Show only what was set' : 'Show all roles'}
+              <span className="sr-only">: {setting.title}</span>
+            </Button>
+          </li>
+        )}
       </ul>
       {open && (
         <ValueByRoleDialog
