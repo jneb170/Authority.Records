@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -160,5 +162,155 @@ public sealed class CourtOrderRetainedLineTests : CourtOrderRetainedLineHarness
         // The retained line has not ended: the record stays closed (B11 (1)).
         Assert.True((await OrderInDbAsync(sealing)).IsLifted);
         Assert.Equal(Sealed, await MarksOfAsync(order.Kept.ArrestId));
+    }
+
+    private Task AskEndAsync(Retaining order, string endAs = CourtOrders.EndedAsLifted) =>
+        Send(new EndCourtOrderRetainedLineCommand(order.OrderId, null, order.LineId, endAs, NewCharge));
+
+    /// <summary>A second custodian of records confirms the end that waits.</summary>
+    private async Task ConfirmEndAsync(Retaining order)
+    {
+        var asker = Acting;
+        ActAs(Supervisor, AgencyA);
+        await Send(new ConfirmCourtOrderRetainedLineEndCommand(order.OrderId, Guid.Parse((await GetAsync(order.OrderId)).Version), order.LineId));
+        ActAs(asker.UserId, asker.AgencyId);
+    }
+
+    private async Task<CourtOrderRetainedDto> RetainedOfAsync(Retaining order) =>
+        (await GetAsync(order.OrderId)).ScopeLines.Single(l => l.Id == order.LineId).Retained!;
+
+    [Fact]
+    public async Task The_end_of_a_retained_line_is_asked_by_a_custodian_confirmed_by_a_second_and_gives_the_record_back()
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        await SetNameFieldsAsync(kept.NameId, Fbi);
+        var order = await ConfirmedRetainingAsync(removed, kept, clear: true);
+        await CarryOutAsync(order.OrderId);
+        Assert.True(await RetainedOfAsync(order) is { LiftCondition: LiftCondition, EndAskedAs: null, EndedAs: null, CanConfirmEnd: false, EndToRepeat: false });
+
+        // Nobody but a custodian of records asks for it, takes it back or confirms it.
+        AsClerk();
+        Assert.Equal(CourtOrders.NoCustodianCode, (await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(order))).Code);
+        AsCustodian();
+        // A retained record is not removed from here yet (PR 7b-4).
+        Assert.Equal(CourtOrders.RetainedLineCode, (await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(order, CourtOrders.EndedAsRemoved))).Code);
+        await AskEndAsync(order);
+        var version = Guid.Parse((await GetAsync(order.OrderId)).Version);
+        Assert.True(await RetainedOfAsync(order) is { EndAskedAs: CourtOrders.EndedAsLifted, EndAuthority: NewCharge, EndAsked: not null, CanConfirmEnd: false });
+        AsClerk();
+        Assert.Equal(CourtOrders.NoCustodianCode, (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new ConfirmCourtOrderRetainedLineEndCommand(order.OrderId, version, order.LineId)))).Code);
+        Assert.Equal(CourtOrders.NoCustodianCode, (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new CancelCourtOrderRetainedLineEndCommand(order.OrderId, null, order.LineId)))).Code);
+
+        // Whoever asked does not confirm, unless the agency allows it (D32).
+        AsCustodian();
+        Assert.Equal("court-order.second-person", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new ConfirmCourtOrderRetainedLineEndCommand(order.OrderId, version, order.LineId)))).Code);
+        await Send(new CancelCourtOrderRetainedLineEndCommand(order.OrderId, null, order.LineId));
+        Assert.Null((await RetainedOfAsync(order)).EndAskedAs);
+        Assert.Equal((Sealed, (string?)null), (await MarksOfAsync(kept.ArrestId), (await NameAsync(kept.NameId)).FbiNumber));
+
+        await AskEndAsync(order);
+        ActAs(Supervisor, AgencyA);
+        Assert.True((await RetainedOfAsync(order)).CanConfirmEnd);
+        AsCustodian();
+        await ConfirmEndAsync(order);
+
+        // The seal is off, the name has back what the line kept of it, and the journal says that the line ended (B7, B11).
+        Assert.Equal((None, Fbi), (await MarksOfAsync(kept.ArrestId), (await NameAsync(kept.NameId)).FbiNumber));
+        var stored = await OrderInDbAsync(order.OrderId);
+        var line = stored.ScopeLines.Single(l => l.Id == order.LineId);
+        Assert.True(line is { EndedAs: CourtOrders.EndedAsLifted, EndedAtUtc: not null, KeepsClosed: false, EndAskedAs: null, ReviewOn: null });
+        Assert.Equal((Clause, LiftCondition, NewCharge), (line.Note, line.LiftCondition, line.EndAuthority));
+        Assert.Empty(line.NameFields);
+        Assert.False(stored.HoldsSeal(line));
+        Assert.Equal(CourtOrders.CarriedOut, stored.Status);
+        var lifted = Assert.Single(await JournalAsync(), e => e.Disposition == CourtOrderJournalEntry.Lifted);
+        Assert.Equal((order.OrderId, order.LineId, line.EndJournalEntryId), (lifted.OrderId, lifted.LineId, lifted.Id));
+        Assert.True(await RetainedOfAsync(order) is { EndedAs: CourtOrders.EndedAsLifted, Ended: not null, CanConfirmEnd: false });
+
+        // It ended once: nothing more is asked of it. What it said stays a custodian's to read.
+        Assert.Equal("court-order.status", (await Assert.ThrowsAsync<DomainException>(() => AskEndAsync(order))).Code);
+        AsClerk();
+        Assert.False((await GetAsync(order.OrderId)).ScopeLines.Single(l => l.Id == order.LineId).Readable);
+    }
+
+    [Fact]
+    public async Task The_end_of_a_line_leaves_the_seal_where_an_order_that_seals_the_same_record_holds_it()
+    {
+        var order = await RetainedAsync();
+        var sealing = await SealedAsync((CourtOrders.ArrestRecord, order.Kept.ArrestId));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CourtOrderConfirmation, CourtOrders.SameUserMayConfirm));
+
+        await AskEndAsync(order);
+        await Send(new ConfirmCourtOrderRetainedLineEndCommand(order.OrderId, Guid.Parse((await GetAsync(order.OrderId)).Version), order.LineId));
+
+        // The line ended, and the court's own seal stays (B11 (1)); when that is lifted the record is in ordinary use.
+        Assert.False((await OrderInDbAsync(order.OrderId)).ScopeLines.Single(l => l.Id == order.LineId).KeepsClosed);
+        Assert.Equal(Sealed, await MarksOfAsync(order.Kept.ArrestId));
+        await LiftSealAsync(sealing);
+        Assert.Equal(None, await MarksOfAsync(order.Kept.ArrestId));
+    }
+
+    [Fact]
+    public async Task Nothing_ends_while_the_read_models_are_rebuilt_or_when_the_journal_cannot_be_written()
+    {
+        var (removed, kept) = await TwoArrestsAsync();
+        await SetNameFieldsAsync(kept.NameId, Fbi);
+        var order = await ConfirmedRetainingAsync(removed, kept, clear: true);
+        await CarryOutAsync(order.OrderId);
+        await AskEndAsync(order);
+        var version = Guid.Parse((await GetAsync(order.OrderId)).Version);
+        ActAs(Supervisor, AgencyA);
+        var confirm = new ConfirmCourtOrderRetainedLineEndCommand(order.OrderId, version, order.LineId);
+
+        using (RebuildReadModelsHandler.Begin(JurisdictionId))
+            Assert.Equal("court-order.busy", (await Assert.ThrowsAsync<DomainException>(() => Send(confirm))).Code);
+        Executor.JournalFails = new IOException("No space left on device");
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(confirm));
+        Executor.JournalFails = null;
+
+        Assert.Equal((Sealed, (string?)null), (await MarksOfAsync(kept.ArrestId), (await NameAsync(kept.NameId)).FbiNumber));
+        var line = (await OrderInDbAsync(order.OrderId)).ScopeLines.Single(l => l.Id == order.LineId);
+        Assert.True(line is { KeepsClosed: true, EndJournalEntryId: null });
+        Assert.Equal(Fbi, Assert.Single(line.NameFields).Kept);
+
+        await Send(confirm);
+        Assert.Equal((None, Fbi), (await MarksOfAsync(kept.ArrestId), (await NameAsync(kept.NameId)).FbiNumber));
+    }
+
+    [Fact]
+    public async Task The_custodians_queue_lists_a_line_whose_day_has_come_whose_end_waits_or_whose_person_is_arrested_again()
+    {
+        var order = await RetainedAsync();
+        Assert.Empty(await Send(new GetCourtOrderRetainedLinesQuery()));
+
+        // The day to look again comes.
+        await Send(new SetCourtOrderRetainedLineReviewCommand(order.OrderId, null, order.LineId, Today.AddDays(-1)));
+        var due = Assert.Single(await Send(new GetCourtOrderRetainedLinesQuery()));
+        Assert.Equal((order.OrderId, order.LineId, 2), (due.OrderId, due.LineId, due.Line));
+        Assert.True(due is { ReviewDue: true, EndWaits: false, EndToRepeat: false, NewMatches: 0 });
+        // The custodian looked, and the order gives no other day: nothing waits.
+        await Send(new SetCourtOrderRetainedLineReviewCommand(order.OrderId, null, order.LineId, null, NoReviewDate: true));
+        Assert.Empty(await Send(new GetCourtOrderRetainedLinesQuery()));
+        Assert.Equal(CourtOrders.RetainedLineCode, (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new SetCourtOrderRetainedLineReviewCommand(order.OrderId, null, order.LineId, null)))).Code);
+
+        // The order's person is arrested again: its search finds what nobody decided on (D8).
+        await ArrestAsync("AR-26-RT3");
+        Assert.True(Assert.Single(await Send(new GetCourtOrderRetainedLinesQuery())) is { ReviewDue: false, NewMatches: 1 });
+
+        // An end that waits for its second person is listed too, and no longer once it is confirmed.
+        await AskEndAsync(order);
+        Assert.True(Assert.Single(await Send(new GetCourtOrderRetainedLinesQuery())).EndWaits);
+        // Nobody else is shown the queue, or may change the day.
+        AsClerk();
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new GetCourtOrderRetainedLinesQuery()));
+        Assert.Equal(CourtOrders.NoCustodianCode, (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new SetCourtOrderRetainedLineReviewCommand(order.OrderId, null, order.LineId, Today.AddDays(30))))).Code);
+        AsCustodian();
+        await ConfirmEndAsync(order);
+        Assert.Empty(await Send(new GetCourtOrderRetainedLinesQuery()));
     }
 }

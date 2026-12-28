@@ -90,6 +90,7 @@ public sealed record CourtOrderMatterDto(
 /// For ReIdentify, before the order is carried out: how many details learned from the record are on somebody else's name record with nobody having
 /// decided them, those the caller cannot read included. The scope is neither declared nor confirmed while there is one. Null otherwise.
 /// </param>
+/// <param name="Retained">For a record retained and closed (B3): what lifts the retention, the day to look again and how the line ends. Null otherwise.</param>
 public sealed record CourtOrderScopeLineDto(
     Guid Id,
     bool Readable,
@@ -108,7 +109,24 @@ public sealed record CourtOrderScopeLineDto(
     string? IdentityBasis,
     Guid? SubstituteNameId,
     bool? ProtectionOrderNamedWrongPerson,
-    int? UndecidedRows);
+    int? UndecidedRows,
+    CourtOrderRetainedDto? Retained = null);
+
+/// <summary>
+/// What a line that retains a record and keeps it closed says (B3, D16). Once the order is carried out the line is a custodian's of records alone to
+/// read (D21), so this is theirs; before that, whoever can read the line reads its terms.
+/// </summary>
+/// <param name="LiftCondition">What lifts the retention, in the order's words.</param>
+/// <param name="ReviewOn">The day a custodian looks at it again; null when <paramref name="NoReviewDate"/> or not said yet.</param>
+/// <param name="NoReviewDate">The order gives no day to look again.</param>
+/// <param name="EndAskedAs">How the end that waits for its second person was asked for; null when none waits.</param>
+/// <param name="EndAuthority">What brings the end about, as typed; kept once it ended.</param>
+/// <param name="EndedAs">Lifted once the line ended; null while it keeps the record closed.</param>
+/// <param name="CanConfirmEnd">True when the caller may confirm the end that waits: a custodian of records, and another person where the agency wants one.</param>
+/// <param name="EndToRepeat">The carried-out journal says that the line ended, and a restored backup has it in force (B6): a custodian ends it again.</param>
+public sealed record CourtOrderRetainedDto(
+    string? LiftCondition, DateOnly? ReviewOn, bool NoReviewDate, string? EndAskedAs, string? EndAuthority, CourtOrderStepDto? EndAsked,
+    string? EndedAs, CourtOrderStepDto? Ended, bool CanConfirmEnd, bool EndToRepeat);
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
@@ -457,6 +475,7 @@ public sealed class GetCourtOrderHandler(
                 order.IsInspection ? order.CarriedOutByUserId ?? Guid.Empty : Guid.Empty,
             }
             .Concat(order.ScopeLines.Select(l => l.AddedByUserId))
+            .Concat(order.ScopeLines.SelectMany(l => new[] { l.EndAskedByUserId ?? Guid.Empty, l.EndedByUserId ?? Guid.Empty }))
             .Concat(order.SetAsides.Select(a => a.SetAsideByUserId))
             .Where(id => id != Guid.Empty).Distinct().ToList();
         IReadOnlyDictionary<Guid, string> names = userIds.Count == 0
@@ -513,7 +532,13 @@ public sealed class GetCourtOrderHandler(
                     CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId), l.Involvements.Select(i => i.InvolvementId).Order().ToList(),
                     l.IdentityBasis, l.SubstituteNameId, l.ProtectionOrderNamedWrongPerson,
-                    identities.UndecidedByLine.TryGetValue(l.Id, out var open) ? open : null)
+                    identities.UndecidedByLine.TryGetValue(l.Id, out var open) ? open : null,
+                    !l.IsRetainedClosed ? null : new CourtOrderRetainedDto(
+                        l.LiftCondition, l.ReviewOn, l.NoReviewDate, l.EndAskedAs, l.EndAuthority, Step(l.EndAskedAtUtc, l.EndAskedByUserId),
+                        l.EndedAs, Step(l.EndedAtUtc, l.EndedByUserId),
+                        l.KeepsClosed && l.EndAskedAtUtc is not null && !access.SealedRecordsHidden
+                        && !(settings.RequiresAnotherUser && l.EndAskedByUserId == callerId),
+                        l.IsEndToRepeat))
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, null, [], l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId), [], null, null, null, null)).ToList(),

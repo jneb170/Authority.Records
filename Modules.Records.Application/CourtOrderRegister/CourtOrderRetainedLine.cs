@@ -1,9 +1,12 @@
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.CourtOrderRegister;
@@ -58,5 +61,249 @@ public sealed class SetCourtOrderRetainedLineTermsHandler(IApplicationDbContext 
         // What lifts the retention says nothing of any text: what was answered about the texts stands (B8).
         await CourtOrderTextReading.CarryAnswersAsync(db, order, shown, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// A custodian of records looked at a record retained and closed, and sets the next day to look or says that the order gives none (B3 (3)). Nothing else
+/// on a carried-out order changes.
+/// </summary>
+[RequiresPermission(Permissions.CourtOrderCarryOut)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record SetCourtOrderRetainedLineReviewCommand(Guid Id, Guid? ExpectedVersion, Guid LineId, DateOnly? ReviewOn, bool NoReviewDate = false) : IRequest;
+
+/// <summary>
+/// Asks for the end of a retained line (D16): what lifts the retention came about, so the record goes back into ordinary use. Nothing changes until a second
+/// custodian of records confirms it (<see cref="ConfirmCourtOrderRetainedLineEndCommand"/>, D32). Asked again while one waits, it takes that one's place.
+/// </summary>
+/// <param name="EndAs">Lifted. Removed is refused by name until a retained record can be removed from here (PR 7b-4).</param>
+/// <param name="Authority">What brings the ending about: the new arrest or charge, or the later order. It can tell of the person, so the trail leaves it out.</param>
+[RequiresPermission(Permissions.CourtOrderCarryOut)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record EndCourtOrderRetainedLineCommand(
+    Guid Id, Guid? ExpectedVersion, Guid LineId, [property: AuditKeep] string EndAs, [property: AuditRedact(AuditMask.Omit)] string Authority) : IRequest;
+
+/// <summary>Takes back the end of a retained line that waits for its confirmation.</summary>
+[RequiresPermission(Permissions.CourtOrderCarryOut)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record CancelCourtOrderRetainedLineEndCommand(Guid Id, Guid? ExpectedVersion, Guid LineId) : IRequest;
+
+/// <summary>
+/// A second custodian of records confirms the end of a retained line (D16, D32): the seal comes off its record, unless another holder keeps it (B11 (1)),
+/// in one transaction with the journal's entry. The names get back what the line kept of them where the field is still empty, or another line that still
+/// seals a record of that person takes it over (B7).
+/// </summary>
+/// <param name="Version">The order as the caller was shown it, with the ending that waits.</param>
+[RequiresPermission(Permissions.CourtOrderConfirm)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
+public sealed record ConfirmCourtOrderRetainedLineEndCommand(Guid Id, Guid Version, Guid LineId) : IRequest;
+
+/// <summary>
+/// What waits for a custodian of records on the records the agency keeps closed (B3 (3)): the lines whose day to look again has come, those whose end is
+/// asked for and waits for its second person, those whose end a restored backup lost (B6), and those whose person a new arrest or citation matches, as
+/// the order's own search matches (D8). Nobody else is shown it. The row names the orders, and no record (D21).
+/// </summary>
+[RequiresPermission(Permissions.RestrictedSealed)]
+[Audited(AuditKind.List)]
+public sealed record GetCourtOrderRetainedLinesQuery : IRequest<IReadOnlyList<CourtOrderRetainedLineItemDto>>;
+
+/// <summary>One record retained and closed that waits for a custodian of records.</summary>
+/// <param name="Line">The line's place on the order's page, from 1.</param>
+/// <param name="ReviewDue">The day to look at it again has come.</param>
+/// <param name="EndWaits">Its end was asked for, and waits for a second custodian.</param>
+/// <param name="EndToRepeat">The carried-out journal says that it ended, and a restored backup has it in force: a custodian ends it again by the paper.</param>
+/// <param name="NewMatches">How many arrests and citations the order's search finds now that nobody decided on: entered since, and matching its person.</param>
+public sealed record CourtOrderRetainedLineItemDto(
+    Guid OrderId, string Number, Guid LineId, int Line, DateOnly? ReviewOn, bool ReviewDue, bool EndWaits, bool EndToRepeat, int NewMatches) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.CourtOrder, OrderId);
+}
+
+public sealed class SetCourtOrderRetainedLineReviewValidator : AbstractValidator<SetCourtOrderRetainedLineReviewCommand>
+{
+    public SetCourtOrderRetainedLineReviewValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.LineId).NotEmpty();
+    }
+}
+
+public sealed class EndCourtOrderRetainedLineValidator : AbstractValidator<EndCourtOrderRetainedLineCommand>
+{
+    public EndCourtOrderRetainedLineValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.LineId).NotEmpty();
+        RuleFor(x => x.EndAs).NotEmpty().Must(e => CourtOrders.RetainedLineEndings.Contains(e))
+            .WithMessage($"Use one of: {string.Join(", ", CourtOrders.RetainedLineEndings)}.");
+        RuleFor(x => x.Authority).NotEmpty().MaximumLength(CourtOrders.LiftAuthorityMaxLength);
+    }
+}
+
+public sealed class CancelCourtOrderRetainedLineEndValidator : AbstractValidator<CancelCourtOrderRetainedLineEndCommand>
+{
+    public CancelCourtOrderRetainedLineEndValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.LineId).NotEmpty();
+    }
+}
+
+public sealed class ConfirmCourtOrderRetainedLineEndValidator : AbstractValidator<ConfirmCourtOrderRetainedLineEndCommand>
+{
+    public ConfirmCourtOrderRetainedLineEndValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.Version).NotEmpty();
+        RuleFor(x => x.LineId).NotEmpty();
+    }
+}
+
+/// <summary>What the requests about a record retained and closed, once its order is carried out, share: they are a custodian's of records alone (D16).</summary>
+internal static class CourtOrderRetainedLines
+{
+    /// <summary>
+    /// The order, for a custodian of records who can open the line's record. To anybody else a closed retained line is not there, in the words of an order
+    /// that is not there; where the agency has no custodian at all, the refusal says so, since nothing can be done until it has one (B2).
+    /// </summary>
+    public static async Task<CourtOrder> FindAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, IRecordsCustodians custodians, ITenantProvider tenant, Guid id, Guid lineId,
+        CancellationToken cancellationToken)
+    {
+        if (currentUser.IsDemoUser)
+            throw new DomainException(CourtOrderRules.DemoCode, "A retained record cannot be given back in the demo: every visitor shares its records.");
+        CourtOrderRules.RequireAgency(tenant);
+        var access = db.Access;
+        if (access.SealedRecordsHidden)
+            throw (await CourtOrderCustody.ReadAsync(db, custodians, tenant, cancellationToken)).HasCustodian
+                ? new InvalidOperationException(CourtOrderRules.NotFound)
+                : new DomainException(CourtOrders.NoCustodianCode, CourtOrderCustody.NobodyMessage);
+        var order = await CourtOrderRules.FindAsync(db, id, cancellationToken);
+        if (order.ScopeLines.FirstOrDefault(l => l.Id == lineId) is not { IsRetainedClosed: true })
+            throw new InvalidOperationException(CourtOrderRules.NotFound);
+        await CourtOrderRules.RequireLineRecordReadableAsync(db, currentUser, access, order, lineId, cancellationToken);
+        return order;
+    }
+}
+
+public sealed class SetCourtOrderRetainedLineReviewHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IRecordsCustodians custodians)
+    : IRequestHandler<SetCourtOrderRetainedLineReviewCommand>
+{
+    public async Task Handle(SetCourtOrderRetainedLineReviewCommand request, CancellationToken cancellationToken)
+    {
+        var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
+        order.EnsureVersion(request.ExpectedVersion);
+        order.SetRetainedLineReview(request.LineId, request.ReviewOn, request.NoReviewDate);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class EndCourtOrderRetainedLineHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IRecordsCustodians custodians)
+    : IRequestHandler<EndCourtOrderRetainedLineCommand>
+{
+    public async Task Handle(EndCourtOrderRetainedLineCommand request, CancellationToken cancellationToken)
+    {
+        var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
+        order.EnsureVersion(request.ExpectedVersion);
+        order.AskRetainedLineEnd(request.LineId, request.EndAs, request.Authority, tenant.GetUserId(), DateTime.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class CancelCourtOrderRetainedLineEndHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IRecordsCustodians custodians)
+    : IRequestHandler<CancelCourtOrderRetainedLineEndCommand>
+{
+    public async Task Handle(CancelCourtOrderRetainedLineEndCommand request, CancellationToken cancellationToken)
+    {
+        var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
+        order.EnsureVersion(request.ExpectedVersion);
+        order.CancelRetainedLineEnd(request.LineId);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class ConfirmCourtOrderRetainedLineEndHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IRecordsCustodians custodians, ICourtOrderExecutor executor)
+    : IRequestHandler<ConfirmCourtOrderRetainedLineEndCommand>
+{
+    /// <summary>
+    /// The lift of an order that sealed, for one line (<see cref="ConfirmCourtOrderLiftHandler"/>; PR 7b-2, B11). The seal comes off through the context,
+    /// so that what stands beside the record is worked out again in the same save, with no read model rebuilt meanwhile (B15 h). That save writes no change
+    /// row and no event of the record (B15 c): the order's own rows are the trail. The locks are left alone: the seal ended them.
+    /// </summary>
+    public async Task Handle(ConfirmCourtOrderRetainedLineEndCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = CourtOrderRules.RequireAgency(tenant);
+        var order = await CourtOrderRetainedLines.FindAsync(db, currentUser, custodians, tenant, request.Id, request.LineId, cancellationToken);
+        order.EnsureVersion(request.Version);
+        var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
+        order.EnsureRetainedLineEndCanBeConfirmed(request.LineId, tenant.GetUserId(), settings.RequiresAnotherUser);
+
+        using var noRebuild = CourtOrderRepeat.TryHoldRebuilds(order.JurisdictionId)
+            ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was lifted. Try again when that is done.");
+        await using var marking = await executor.BeginMarkingAsync(db, order, cancellationToken);
+        // Another order can seal the record, in another agency's hands a name: read whoever asks.
+        using var system = SystemAccess.Begin();
+        // A record that is gone since is passed over, so what stands in the line's way is not asked.
+        await marking.HoldRecordsAsync(cancellationToken, request.LineId);
+        var line = order.ScopeLines.Single(l => l.Id == request.LineId);
+        var names = (await CourtOrderNameFieldReading.NamesAsync(db, [line.RecordId], cancellationToken))
+            .Concat(line.NameFields.Select(f => f.NameId)).Distinct().ToList();
+        await marking.HoldNamesAsync(names, cancellationToken);
+        var kept = await CourtOrderNameFieldReading.KeptAsync(db, order, cancellationToken, request.LineId);
+
+        var now = DateTime.UtcNow;
+        var done = await marking.LiftSealAsync(new CourtOrderUnsealWork(names, kept.PutBack, request.LineId), cancellationToken);
+        foreach (var (other, lineId, field) in kept.TakenOver)
+            other.KeepNameField(lineId, field.NameId, field.Field, field.Value);
+        order.ConfirmRetainedLineEnd(request.LineId, tenant.GetUserId(), settings.RequiresAnotherUser, done.JournalEntryId, now);
+        // B12: an order that lets somebody see this record has nothing sealed left to show, and closes with the end of the line.
+        await CourtOrderInspections.CloseWhereSealLiftedAsync(db, order, tenant.GetUserId(), now, cancellationToken, request.LineId);
+        // The texts that were left as they were beside the closed record (B8) are beside nothing now.
+        db.CourtOrderTextReviews.RemoveRange(
+            await db.CourtOrderTextReviews.Where(r => r.OrderId == order.Id && r.LineId == request.LineId).ToListAsync(cancellationToken));
+        await CourtOrderResync.RunAsync(db, order.JurisdictionId, order.AgencyId, done.Touched, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await marking.CommitAsync(cancellationToken);
+    }
+}
+
+public sealed class GetCourtOrderRetainedLinesHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
+    : IRequestHandler<GetCourtOrderRetainedLinesQuery, IReadOnlyList<CourtOrderRetainedLineItemDto>>
+{
+    public async Task<IReadOnlyList<CourtOrderRetainedLineItemDto>> Handle(GetCourtOrderRetainedLinesQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = CourtOrderRules.RequireAgency(tenant);
+        var access = db.Access;
+        // The permission is a custodian's alone; asked of the access as well, which decides what the search leaves out.
+        if (access.SealedRecordsHidden)
+            return [];
+        var today = CourtOrderRules.Today(zones, agencyId, DateTime.UtcNow);
+        var zone = zones.GetTimeZone(agencyId);
+        var orders = await db.CourtOrders.AsNoTracking().WhereVisibleTo(access)
+            .Where(o => o.CarriedOutAtUtc != null
+                        && o.ScopeLines.Any(l => l.Disposition == CourtOrders.Retain && l.RetainClosed == true && l.DoneAtUtc != null && l.EndedAtUtc == null))
+            .OrderBy(o => o.Year).ThenBy(o => o.Number).ToListAsync(cancellationToken);
+        var items = new List<CourtOrderRetainedLineItemDto>();
+        foreach (var order in orders)
+        {
+            var readable = await CourtOrderRules.ReadableLinesAsync(db, currentUser, access, order, cancellationToken);
+            var lines = order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).ToList();
+            // The order's own search, as it stands now (D8): an arrest or a citation that nobody decided on was entered since the order was carried out, since
+            // none was undecided then. It matches the order's person, whose record every closed line of the order is.
+            var found = (await CourtOrderCandidateSearch.RunAsync(db, access, tenant.GetJurisdictionId(), order, zone, cancellationToken)).Undecided(order)
+                .Count(c => c.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord);
+            foreach (var line in lines.Where(l => l.KeepsClosed && readable.Contains(l.Id)))
+            {
+                var due = line.ReviewOn is { } on && on <= today;
+                if (due || line.EndAskedAtUtc is not null || line.IsEndToRepeat || found > 0)
+                    items.Add(new CourtOrderRetainedLineItemDto(
+                        order.Id, order.DisplayNumber, line.Id, lines.IndexOf(line) + 1, line.ReviewOn, due, line.EndAskedAtUtc is not null, line.IsEndToRepeat, found));
+            }
+        }
+        return items;
     }
 }

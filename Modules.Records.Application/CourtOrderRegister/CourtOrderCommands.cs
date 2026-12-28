@@ -398,7 +398,8 @@ internal static class CourtOrderRules
             return;
         // The same test as the order page's (ReadableLinesAsync): a line that names a person is not one for a caller
         // who cannot read name records, so what the page hides the caller cannot change or take out either.
-        if (!CanReadType(access, line.RecordType) || (line.PersonNameId is not null && !access.CanReadNames))
+        if (!CanReadType(access, line.RecordType) || (line.PersonNameId is not null && !access.CanReadNames)
+            || (IsCustodiansAlone(line) && access.SealedRecordsHidden))
             throw new InvalidOperationException("Record not found.");
         if ((await KeptSinceCarriedOutAsync(db, user, access, order, cancellationToken)).Contains(line.RecordId))
             throw new InvalidOperationException("Record not found.");
@@ -502,7 +503,9 @@ internal static class CourtOrderRules
             // whoever reads every record of its kind, one that was restricted or deleted only to whoever could see any such record.
             // One the person was taken out of is there and is asked, unless another order removed it since: whether a victim's name was kept
             // from them on it can then not be asked either (of a report or its case it never can, once the line is carried out: KeptSinceCarriedOutAsync).
-            foreach (var line in group.Where(l => l.PersonNameId is null || access.CanReadNames))
+            // A record that was retained and closed was a custodian's of records alone to read, and what its line says stays theirs once the line
+            // ended and the record is in ordinary use again (D16, D21): the clause, what lifted the retention and by what.
+            foreach (var line in group.Where(l => (l.PersonNameId is null || access.CanReadNames) && !(IsCustodiansAlone(l) && access.SealedRecordsHidden)))
                 if (set.Contains(line.RecordId)
                     || (line.JournalEntryId is not null && ReadsEveryRecordLike(access, line)
                         && (line.Disposition == CourtOrders.Remove
@@ -544,6 +547,9 @@ internal static class CourtOrderRules
         IApplicationDbContext db, ICurrentUserContext user, RecordAccess access, CancellationToken cancellationToken) =>
         (user.HasPermission(Permissions.RecordsPseudonym) && access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency)
         || !await PseudonymScreens.IsOnAsync(db, access.AgencyId, cancellationToken);
+
+    /// <summary>Whether the line kept its record closed when the order was carried out, in force or ended since: a custodian's of records alone to read.</summary>
+    public static bool IsCustodiansAlone(CourtOrderScopeLine line) => line is { IsRetainedClosed: true, DoneAtUtc: not null };
 
     /// <summary>Whether the line removed its record and the caller reads every record of the kind: they could have opened it.</summary>
     public static bool CouldOpenRemoved(RecordAccess access, CourtOrderScopeLine line) =>
