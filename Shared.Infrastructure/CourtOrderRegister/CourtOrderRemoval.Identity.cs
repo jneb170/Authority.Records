@@ -38,6 +38,9 @@ internal sealed partial class CourtOrderRemoval
 
         /// <summary>What is written otherwise than it was, beside what every row of its table loses.</summary>
         public Dictionary<string, object?> Set { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Of a victim's entry: the numbers of the offenders the order takes off the report, whom a relationship no longer names.</summary>
+        public HashSet<int> OffendersGone { get; } = [];
     }
 
     /// <summary>The arrests and the citations that stay without the person they named, by id.</summary>
@@ -528,6 +531,7 @@ internal sealed partial class CourtOrderRemoval
                 rows.Add((table, move, row));
             }
         }
+        await ReadFilledAnswersAsync(rows, cancellationToken);
         return rows;
 
         static string[] Lost(string table) => table switch
@@ -538,6 +542,35 @@ internal sealed partial class CourtOrderRemoval
                 [nameof(IncidentVictim.Age), nameof(IncidentVictim.Sex), nameof(IncidentVictim.Race), nameof(IncidentVictim.Ethnicity), nameof(IncidentVictim.ResidentStatus)],
             _ => [],
         };
+    }
+
+    /// <summary>
+    /// The answers the entry page filled in on an entry of the crime data that goes to somebody else (4.13 entry by type, E13). The entry keeps
+    /// them under a new id, and nobody chose them now either, so each is listed again on that id. Without its row an answer would read as the
+    /// officer's own. Only an answer the entry keeps is listed at all: how the first one looked and how old they were never is.
+    /// </summary>
+    private async Task ReadFilledAnswersAsync(List<(CourtOrderTable Table, Move Move, Dictionary<string, object?> Row)> rows, CancellationToken cancellationToken)
+    {
+        var entries = _moves.Where(m => m.Key.Table is "IncidentOffenders" or "IncidentVictims" && _taken.Has(m.Key.Table, m.Key.Id)).ToDictionary(m => m.Key.Id, m => m.Value);
+        if (entries.Count == 0)
+            return;
+        var table = _tables[FilledAnswers];
+        var (entry, answer, value) = (table.Column(nameof(IncidentFilledAnswer.EntryId)), table.Column(nameof(IncidentFilledAnswer.Answer)), table.Column(nameof(IncidentFilledAnswer.Value)));
+        foreach (var (_, row) in (await _tables.WholeAsync(table, entry, entries.Keys, cancellationToken)).OrderBy(r => r.Key))
+        {
+            var move = entries[CourtOrderTables.ToGuid(row[entry])];
+            if (FilledAnswerRules.Find(row[answer] as string) is not { } rule)
+                continue;
+            if (rule.Answer == FilledAnswerRules.VictimRelationships && WithoutOffenders(row[value] as string, move.OffendersGone) is { } left)
+            {
+                if (left.Length == 0)
+                    continue; // the entry has no such answer left
+                row[value] = left;
+            }
+            row[entry] = move.Id;
+            row[table.KeyColumns[0]] = Guid.NewGuid();
+            rows.Add((table, move, row));
+        }
     }
 
     /// <summary>Whose a row is, in a table whose rows can go to somebody else.</summary>

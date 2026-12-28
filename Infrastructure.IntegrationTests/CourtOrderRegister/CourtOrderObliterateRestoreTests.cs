@@ -90,6 +90,26 @@ public sealed class CourtOrderObliterateRestoreTests : CourtOrderRestoreHarness
         Assert.Equal((key, null), await StartOfAsync(r.IncidentId));
     }
 
+    /// <summary>The list of what the entry page filled in says what the victim was to the person too: a backup brings that back, and it goes again.</summary>
+    [Fact]
+    public async Task A_listed_relationship_a_backup_brings_back_goes_again_with_the_person()
+    {
+        async Task<string> ListedAsync(Guid incident)
+        {
+            await using var db = CreateDb();
+            return Assert.Single((await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident)).FilledAnswers).Value;
+        }
+
+        var (r, _) = await TakenOutAsync(r => [r.Suspect, r.Witness], r => FilledInAsync(r.IncidentId, "01AQ,02ST", ("35", "01AQ,02ST")));
+        Assert.Equal("02ST", await ListedAsync(r.IncidentId));
+        await RestoreAsync();
+        Assert.Equal("01AQ,02ST", await ListedAsync(r.IncidentId));
+
+        Assert.Equal(new CourtOrderRestoreReport(2, 2, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal("02ST", await ListedAsync(r.IncidentId));
+    }
+
     /// <summary>The journal has no entry of theirs to go by: the arrest that is back says who they were.</summary>
     [Fact]
     public async Task A_person_whom_only_their_arrest_put_on_the_report_is_taken_out_of_it_again()

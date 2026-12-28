@@ -137,6 +137,13 @@ public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string Offe
 
     /// <summary>A 35A answered None: the drug types that were not seized (D10), in code order; none otherwise.</summary>
     public IReadOnlyList<string> DrugTypesNotSeized { get; init; } = [];
+
+    /// <summary>
+    /// The incident's version this offense was read with: send it back as <c>expectedVersion</c> with the offense's save, which is
+    /// refused (409 <c>concurrency</c>) once the incident has moved on, as it does when an answer the entry page filled in follows a
+    /// later entry (roadmap 4.13, entry by type, E13).
+    /// </summary>
+    public Guid IncidentVersion { get; init; }
 }
 
 /// <param name="NameDisplay">"LAST, FIRST" of the linked name, or null (also for a reader without <c>name.read</c>).</param>
@@ -213,7 +220,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 : (null, null);
 
         var offenses = incident.Offenses
-            .Select(o => new IncidentOffenseDto(o.Id, o.OffenseCode, o.Offense.Name, o.Offense.CrimeAgainst, o.Details))
+            .Select(o => new IncidentOffenseDto(o.Id, o.OffenseCode, o.Offense.Name, o.Offense.CrimeAgainst, o.Details) { IncidentVersion = incident.ContentVersion })
             .ToList();
 
         // Victim pseudonyms (roadmap 1.27): a segment linked to a victim with one shows the pseudonym, with no record number

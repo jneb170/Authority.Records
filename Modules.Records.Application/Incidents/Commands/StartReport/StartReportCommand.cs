@@ -3,8 +3,13 @@ using System.Text.Json;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Incidents.FamilyViolence;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ValueObjects;
 
@@ -51,8 +56,30 @@ public sealed record StartReportCommand(
     StartReportPlace? Place = null,
     IReadOnlyList<StartReportPerson>? People = null,
     StartReportNarrative? Narrative = null,
-    IReadOnlyList<Guid>? NotTheSameReportAs = null) : IRequest<StartReportResult>, IAuditSubjectSource
+    IReadOnlyList<Guid>? NotTheSameReportAs = null,
+    IReadOnlyList<StartReportItem>? Property = null,
+    IReadOnlyList<StartReportVehicle>? Vehicles = null,
+    IReadOnlyList<StartReportOffense>? Offenses = null,
+    IReadOnlyList<StartReportOffender>? Offenders = null,
+    bool UnknownOffender = false,
+    IReadOnlyList<StartReportVictim>? Victims = null,
+    bool? CargoTheft = null,
+    // Never kept in the audit log, as the section's own save keeps none of it: it says whether the report is family violence.
+    [property: AuditRedact(AuditMask.Omit)] StartReportFamilyViolence? FamilyViolence = null,
+    IReadOnlyList<StartReportFilledAnswer>? FilledAnswers = null) : IRequest<StartReportResult>, IAuditSubjectSource
 {
+    /// <summary>The most property items one request carries.</summary>
+    public const int MaxItems = 50;
+
+    /// <summary>The most vehicles one request carries.</summary>
+    public const int MaxVehicles = 20;
+
+    /// <summary>The most victims, and the most offenders, one request carries.</summary>
+    public const int MaxVictimsOrOffenders = 50;
+
+    /// <summary>The most answers one request lists as filled in.</summary>
+    public const int MaxFilledAnswers = 200;
+
     /// <summary>The most people and organizations one request carries.</summary>
     public const int MaxPeople = 50;
 
@@ -72,11 +99,15 @@ public sealed record StartReportCommand(
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
         AuditSubjects.ByIds((AuditSubjects.CallForService, FromCallId), (AuditSubjects.Location, Place?.LocationId))
             .Concat((People ?? []).Where(p => p?.NameId is not null).Take(MaxPeople)
-                .Select(p => AuditSubject.ById(AuditSubjects.Name, p.NameId!.Value)));
+                .Select(p => AuditSubject.ById(AuditSubjects.Name, p.NameId!.Value)))
+            .Concat((Property ?? []).Where(p => p?.PropertyItemId is not null).Take(MaxItems)
+                .Select(p => AuditSubject.ById(AuditSubjects.PropertyItem, p.PropertyItemId!.Value)))
+            .Concat((Vehicles ?? []).Where(v => v?.VehicleId is not null).Take(MaxVehicles)
+                .Select(v => AuditSubject.ById(AuditSubjects.Vehicle, v.VehicleId!.Value)));
 
     /// <summary>The request holds typed text about people; keep it out of logs.</summary>
     public override string ToString() =>
-        $"{nameof(StartReportCommand)} {{ StartKey = {StartKey}, People = {People?.Count ?? 0}, Charges = {ChargeIds?.Count ?? 0}, NewPlace = {Place?.New is not null}, Narrative = {Narrative is not null} }}";
+        $"{nameof(StartReportCommand)} {{ StartKey = {StartKey}, People = {People?.Count ?? 0}, Charges = {ChargeIds?.Count ?? 0}, NewPlace = {Place?.New is not null}, Narrative = {Narrative is not null}, Property = {Property?.Count ?? 0}, Vehicles = {Vehicles?.Count ?? 0}, Offenses = {Offenses?.Count ?? 0}, Victims = {Victims?.Count ?? 0}, Offenders = {Offenders?.Count ?? 0}, FilledAnswers = {FilledAnswers?.Count ?? 0} }}";
 
     private static readonly JsonSerializerOptions DigestOptions = new() { WriteIndented = false };
 
@@ -127,6 +158,115 @@ public sealed record StartReportNarrative(string Title, string Content, Guid? Ki
     /// <summary>The narrative is free text; keep it out of logs.</summary>
     public override string ToString() => $"{nameof(StartReportNarrative)} {{ KindId = {KindId} }}";
 }
+
+/// <summary>
+/// A property item on the report (4.13 PR 9b): one in the property index (<paramref name="PropertyItemId"/>) or a new one
+/// (<paramref name="New"/>), never both, in one role or more.
+/// </summary>
+/// <param name="Ref">The key the page made up for the entry, unique in the request; required for a new one.</param>
+/// <param name="VehicleRef">
+/// With <paramref name="New"/>: the vehicle of this request the item is (roadmap 1.9, D24, a stolen or recovered vehicle). The
+/// save gives the item that vehicle's id and makes it not identifiable, whatever was sent, so it stays the agency's own.
+/// </param>
+/// <param name="DifferentFromRefs">Other new items of this request the user was shown as possibly the same item and said are not.</param>
+public sealed record StartReportItem(
+    string? Ref,
+    Guid? PropertyItemId = null,
+    CreatePropertyItemCommand? New = null,
+    string? VehicleRef = null,
+    IReadOnlyList<StartReportItemRole>? Roles = null,
+    IReadOnlyList<string>? DifferentFromRefs = null);
+
+/// <summary>One role of an item on the report, with what the report says about it (what <c>LinkPropertyInvolvementCommand</c> takes).</summary>
+/// <param name="OwnerRef">The person of this request who owns it, by <c>ref</c>, in place of <c>Facts.OwnerNameId</c>.</param>
+public sealed record StartReportItemRole(Guid RoleId, DateTime? InvolvedOn = null, ReportPropertyFactsInput? Facts = null, string? OwnerRef = null)
+{
+    /// <summary>The remarks and value stay out of logs.</summary>
+    public override string ToString() => $"{nameof(StartReportItemRole)} {{ RoleId = {RoleId} }}";
+}
+
+/// <summary>
+/// A vehicle on the report (4.13 PR 9b): one in the vehicle index (<paramref name="VehicleId"/>) or a new one
+/// (<paramref name="New"/>), never both. Its roles may be none where an item of the request names it
+/// (<see cref="StartReportItem.VehicleRef"/>): a stolen vehicle is on the report as property.
+/// </summary>
+/// <param name="Ref">The key the page made up for the entry, unique in the request; required for a new one, and for one an item names.</param>
+/// <param name="DifferentFromRefs">Other new vehicles of this request the user was shown as possibly the same vehicle and said are not.</param>
+public sealed record StartReportVehicle(
+    string? Ref,
+    Guid? VehicleId = null,
+    CreateVehicleCommand? New = null,
+    IReadOnlyList<StartReportVehicleRole>? Roles = null,
+    IReadOnlyList<string>? DifferentFromRefs = null);
+
+/// <summary>One role of a vehicle on the report, with what the report says about it (what <c>LinkVehicleInvolvementCommand</c> takes).</summary>
+/// <param name="OwnerRef">The person of this request who owns it, by <c>ref</c>, in place of <c>Facts.OwnerNameId</c>.</param>
+/// <param name="DriverRef">The person of this request who drove it, by <c>ref</c>, in place of <c>Facts.DriverNameId</c>.</param>
+public sealed record StartReportVehicleRole(
+    Guid RoleId, DateTime? InvolvedOn = null, ReportVehicleFactsInput? Facts = null, string? OwnerRef = null, string? DriverRef = null)
+{
+    /// <summary>The damage and remarks stay out of logs.</summary>
+    public override string ToString() => $"{nameof(StartReportVehicleRole)} {{ RoleId = {RoleId} }}";
+}
+
+/// <summary>A NIBRS offense of the report, as <c>SaveIncidentOffenseCommand</c> takes it, with its property answer of None or Unknown.</summary>
+/// <param name="Ref">The key the page made up for it; required where a filled-in answer names it.</param>
+/// <param name="PropertyLoss">1 = None or 8 = Unknown (DE 14), as <c>SetOffensePropertyLossCommand</c> takes it; null for no answer.</param>
+public sealed record StartReportOffense(
+    string? Ref,
+    [property: AuditKeep] string OffenseCode,
+    IncidentOffenseDetails? Details = null,
+    [property: AuditKeep] string? PropertyLoss = null,
+    [property: AuditKeep] IReadOnlyList<string>? DrugTypesNotSeized = null);
+
+/// <summary>A numbered offender of the report, as <c>SaveIncidentOffenderCommand</c> takes it.</summary>
+/// <param name="Ref">The key the page made up for it; required where a victim's relationship names it.</param>
+/// <param name="PersonRef">The person of this request the offender is, by <c>ref</c>, in place of <c>Details.NameId</c>; null for one nobody identified.</param>
+public sealed record StartReportOffender(string? Ref, string? PersonRef = null, IncidentOffenderDetails? Details = null);
+
+/// <summary>A victim of the report, as <c>SaveIncidentVictimCommand</c> takes it.</summary>
+/// <param name="Ref">The key the page made up for it; required where a filled-in answer names it.</param>
+/// <param name="PersonRef">The person or organization of this request the victim is, by <c>ref</c>, in place of <c>Details.NameId</c>.</param>
+/// <param name="Details">The victim's fields. Its relationships are given in <paramref name="Relationships"/>: an offender's number is the save's to give.</param>
+/// <param name="Relationships">The victim's relationship to offenders of this request, each by the offender's <c>ref</c>.</param>
+public sealed record StartReportVictim(
+    string? Ref, string? PersonRef, IncidentVictimDetails Details, IReadOnlyList<StartReportRelationship>? Relationships = null);
+
+/// <summary>A victim's relationship (DE 35) to an offender of the request.</summary>
+public sealed record StartReportRelationship(string OffenderRef, [property: AuditKeep] string Code);
+
+/// <summary>
+/// The report's family violence section, as <c>SaveFamilyViolenceCommand</c> takes it. Nothing of it is ever chosen ahead (E15).
+/// </summary>
+/// <param name="Section">The section's answers; its own list of victims is left out.</param>
+/// <param name="Victims">Each victim of the section: a person of this request, by <c>ref</c>, in one of their roles.</param>
+public sealed record StartReportFamilyViolence(
+    FamilyViolenceInput Section, IReadOnlyList<StartReportFamilyViolenceVictim>? Victims = null, string? EntryTimeZoneId = null)
+{
+    /// <summary>It says whether the report is family violence; keep it out of logs.</summary>
+    public override string ToString() => nameof(StartReportFamilyViolence);
+}
+
+/// <param name="Answers">What the section records of the victim; its <c>InvolvementId</c> is the save's to give.</param>
+public sealed record StartReportFamilyViolenceVictim(string PersonRef, Guid RoleId, FamilyViolenceVictimInput? Answers = null)
+{
+    public override string ToString() => nameof(StartReportFamilyViolenceVictim);
+}
+
+/// <summary>
+/// An answer the entry page filled in (E13). The save lists it only where the answer may be filled in at all
+/// (<see cref="FilledAnswerRules"/>) and the saved report holds <paramref name="Value"/>.
+/// </summary>
+/// <param name="Answer">The NIBRS data element's number ("7", "9", "24"), or <c>offense</c> or <c>charge</c>.</param>
+/// <param name="Ref">The <c>ref</c> of the offense or victim the answer is on; null for the report's own answer (2A) and for the unknown offender (36).</param>
+/// <param name="Value">The value filled in, as the answer is stored: several codes joined with commas, in any order. Not needed for <c>charge</c>.</param>
+/// <param name="ChargeId">For <c>charge</c>: the charge of <c>ChargeIds</c> the type put on.</param>
+public sealed record StartReportFilledAnswer(
+    [property: AuditKeep] string Answer,
+    string? Ref,
+    [property: AuditKeep] string? Value,
+    FilledAnswerKind Kind,
+    Guid? ChargeId = null);
 
 /// <summary>The report a start request ended on.</summary>
 /// <param name="AlreadyStarted">True when the request had been saved before (the same start key and digest): this is that report, and nothing was saved now.</param>

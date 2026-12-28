@@ -143,39 +143,42 @@ public static class VehicleDuplicateOverrideAudit
         VehicleDuplicateCheckResult check,
         string? reason)
     {
-        var matches = check.SavedPast;
-        if (matches.Count == 0)
+        if (check.SavedPast.Count == 0)
             return;
+        db.AuditLogReadModels.Add(Row(
+            vehicle.Id, vehicle.Version, vehicle.JurisdictionId, action,
+            check.SavedPast.Select(m => new Other(m.VehicleId, m.RecordNumber, m.Evidence.Select(e => e.Code).ToList())).ToList(),
+            check.MatchCount, reason, tenantProvider.GetUserId()));
+    }
 
-        var userId = tenantProvider.GetUserId();
-        db.AuditLogReadModels.Add(AuditLogReadModel.Create(
+    /// <summary>A vehicle the saved one went past: its record, and the evidence as codes, never a number.</summary>
+    internal sealed record Other(Guid VehicleId, long RecordNumber, IReadOnlyList<string> Evidence);
+
+    /// <summary>The row itself, for a vehicle and the vehicles it went past, however they were found.</summary>
+    internal static AuditLogReadModel Row(
+        Guid vehicleId, long vehicleVersion, Guid jurisdictionId, string action, IReadOnlyList<Other> matches, int matchCount, string? reason, Guid userId) =>
+        AuditLogReadModel.Create(
             id: Guid.NewGuid(),
             eventId: Guid.NewGuid(),
             eventType: EventType,
             severity: "Information",
             occurredOnUtc: DateTime.UtcNow,
-            jurisdictionId: vehicle.JurisdictionId,
-            aggregateId: vehicle.Id,
-            aggregateVersion: vehicle.Version,
+            jurisdictionId: jurisdictionId,
+            aggregateId: vehicleId,
+            aggregateVersion: vehicleVersion,
             recordType: "Vehicle",
             actionType: ActionType,
             userId: userId == Guid.Empty ? null : userId,
             message: Message,
             payload: JsonSerializer.Serialize(new
             {
-                VehicleId = vehicle.Id,
+                VehicleId = vehicleId,
                 Action = action,
-                Matches = matches.Select(m => new
-                {
-                    m.VehicleId,
-                    m.RecordNumber,
-                    Evidence = m.Evidence.Select(e => e.Code).ToList()
-                }).ToList(),
-                MatchCount = check.MatchCount,
+                Matches = matches.Select(m => new { m.VehicleId, m.RecordNumber, m.Evidence }).ToList(),
+                MatchCount = matchCount,
                 Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
             }),
-            agencyId: null));
-    }
+            agencyId: null);
 
     /// <summary>The <c>Action</c> values in the payload.</summary>
     public static class Actions

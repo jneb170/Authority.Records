@@ -32,23 +32,21 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
 
-        var details = request.Details.ToDetails();
-        await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, details, existing: null, cancellationToken);
-        details = await PropertyItemRules.ResolveVehicleAsync(_dbContext, _tenantProvider, _currentUser, details, existing: null, cancellationToken);
-
-        // The aggregate normalises and checks the entry; build it before matching so the probe is
+        // The aggregate normalises and checks the entry; it is built before matching so the probe is
         // exactly what would be stored. It is not added to the context until the check passes.
-        var item = new PropertyItem(jurisdictionId, agencyId, details);
+        var item = await PropertyCreateGate.ProbeAsync(_dbContext, _tenantProvider, _currentUser, request.Details, cancellationToken);
         await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
             _dbContext, _tenantProvider, _currentUser, item.VehicleId, item.IsIdentifiable, item.AgencyId,
             linkOrSharingChanges: true, cancellationToken);
 
         var scored = await new PropertyMatchFinder(_dbContext).FindForItemAsync(item, excludeItemId: null, cancellationToken);
-        var overridden = await CheckForDuplicatesAsync(request, scored, agencyId, cancellationToken);
+        var overridden = await PropertyCreateGate.CheckAsync(_dbContext, _directory, request, scored, agencyId, cancellationToken);
 
         _dbContext.PropertyItems.Add(item);
         if (overridden.Count > 0)
-            AddDuplicateOverrideAudit(item, overridden, request.NotDuplicateReason, jurisdictionId);
+            _dbContext.AuditLogReadModels.Add(PropertyDuplicateOverrideAudit.Row(
+                item.Id, item.Version, overridden.Select(m => new PropertyDuplicateOverrideAudit.Other(m.PropertyItemId, m.RecordNumber, m.Evidence.Select(e => e.Code).ToList())).ToList(),
+                request.NotDuplicateReason, jurisdictionId, _tenantProvider.GetUserId()));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -59,6 +57,71 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
                 scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
                 _tenantProvider.GetAgencyId(), cancellationToken));
     }
+}
+
+/// <summary>Audit log values for a property item created past strong candidates.</summary>
+public static class PropertyDuplicateOverrideAudit
+{
+    public const string EventType = "PropertyItemCreatedDespiteMatches";
+    public const string ActionType = "CreatedDespiteMatches";
+    public const string Message =
+        "Property item created after the user confirmed it is not the same as the existing items it matched.";
+
+    /// <summary>An item the new one was created past: its record, and the evidence as codes, never a number.</summary>
+    internal sealed record Other(Guid PropertyItemId, long RecordNumber, IReadOnlyList<string> Evidence);
+
+    /// <summary>
+    /// Records that an item was created although the user was shown strong candidates: which ones, on
+    /// what evidence (codes only, never a number) and the reason given. A shared record's history, so
+    /// no agency on the row, as for names (an item that cannot be told apart never matches).
+    /// </summary>
+    internal static AuditLogReadModel Row(
+        Guid itemId, long itemVersion, IReadOnlyList<Other> matches, string? reason, Guid jurisdictionId, Guid userId) =>
+        AuditLogReadModel.Create(
+            id: Guid.NewGuid(),
+            eventId: Guid.NewGuid(),
+            eventType: EventType,
+            severity: "Information",
+            occurredOnUtc: DateTime.UtcNow,
+            jurisdictionId: jurisdictionId,
+            aggregateId: itemId,
+            aggregateVersion: itemVersion,
+            recordType: "PropertyItem",
+            actionType: ActionType,
+            userId: userId == Guid.Empty ? null : userId,
+            message: Message,
+            payload: JsonSerializer.Serialize(new
+            {
+                PropertyItemId = itemId,
+                Matches = matches.Select(m => new { m.PropertyItemId, m.RecordNumber, m.Evidence }).ToList(),
+                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+            }),
+            agencyId: null);
+}
+
+/// <summary>
+/// The steps of a property item's create that decide whether it may be made, apart from the handler so the save of a whole new
+/// report (roadmap 4.13, entry by type, E21) asks the same question before anything is saved.
+/// </summary>
+internal static class PropertyCreateGate
+{
+    /// <summary>The item as the create would store it, checked and normalised; it is added to no context.</summary>
+    /// <param name="resolveVehicle">Whether the vehicle the item names is looked up, as the create looks it up.</param>
+    public static async Task<PropertyItem> ProbeAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, PropertyItemDetailsInput input,
+        CancellationToken cancellationToken, bool resolveVehicle = true)
+    {
+        var details = input.ToDetails();
+        await PropertyItemRules.EnsureNcicCodesAsync(db, tenantProvider, details, existing: null, cancellationToken);
+        // Left out only for a vehicle the caller's own request is about to make, which no context holds yet.
+        if (resolveVehicle)
+            details = await PropertyItemRules.ResolveVehicleAsync(db, tenantProvider, currentUser, details, existing: null, cancellationToken);
+        return new PropertyItem(tenantProvider.GetJurisdictionId(), tenantProvider.GetAgencyId(), details);
+    }
+
+    /// <summary>The agency's <c>PropertyDuplicateMatch</c> setting: Advise, Confirm or RequireReason.</summary>
+    public static async Task<string> ModeAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).Effective(ConfigurationKeys.PropertyDuplicateMatch);
 
     /// <summary>
     /// D9: under Confirm or RequireReason, a strong or very strong candidate the user has not
@@ -67,7 +130,9 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
     /// appeared since the user looked (another user's entry) is shown before anything is created.
     /// Returns the strong candidates created past, for the audit entry.
     /// </summary>
-    private async Task<IReadOnlyList<PropertyMatchCandidateDto>> CheckForDuplicatesAsync(
+    public static async Task<IReadOnlyList<PropertyMatchCandidateDto>> CheckAsync(
+        IApplicationDbContext db,
+        ICaseAssigneeDirectory directory,
         CreatePropertyItemCommand request,
         IReadOnlyList<ScoredPropertyCandidate> scored,
         Guid agencyId,
@@ -81,13 +146,13 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
         if (gated.Count == 0)
             return [];
 
-        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var mode = settings.Effective(ConfigurationKeys.PropertyDuplicateMatch);
         if (mode == PropertyDuplicateMatchModes.Advise)
             return gated; // created at once, and audited as created past these matches
 
         // The candidates shown to stop the create carry the D10 notice, as every cross-reference does.
-        gated = await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory, gated, agencyId, cancellationToken);
+        gated = await PropertyStolenNotices.WithNoticesAsync(db, directory, gated, agencyId, cancellationToken);
         var reasonRequired = mode == PropertyDuplicateMatchModes.RequireReason;
         var reviewed = request.ReviewedMatchItemIds ?? [];
         if (gated.Any(m => !reviewed.Contains(m.PropertyItemId)))
@@ -98,49 +163,4 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
 
         return gated;
     }
-
-    /// <summary>
-    /// Records that an item was created although the user was shown strong candidates: which ones, on
-    /// what evidence (codes only, never a number) and the reason given. A shared record's history, so
-    /// no agency on the row, as for names (an item that cannot be told apart never matches).
-    /// </summary>
-    private void AddDuplicateOverrideAudit(
-        PropertyItem item, IReadOnlyList<PropertyMatchCandidateDto> matches, string? reason, Guid jurisdictionId)
-    {
-        var userId = _tenantProvider.GetUserId();
-        _dbContext.AuditLogReadModels.Add(AuditLogReadModel.Create(
-            id: Guid.NewGuid(),
-            eventId: Guid.NewGuid(),
-            eventType: PropertyDuplicateOverrideAudit.EventType,
-            severity: "Information",
-            occurredOnUtc: DateTime.UtcNow,
-            jurisdictionId: jurisdictionId,
-            aggregateId: item.Id,
-            aggregateVersion: item.Version,
-            recordType: "PropertyItem",
-            actionType: PropertyDuplicateOverrideAudit.ActionType,
-            userId: userId == Guid.Empty ? null : userId,
-            message: PropertyDuplicateOverrideAudit.Message,
-            payload: JsonSerializer.Serialize(new
-            {
-                PropertyItemId = item.Id,
-                Matches = matches.Select(m => new
-                {
-                    m.PropertyItemId,
-                    m.RecordNumber,
-                    Evidence = m.Evidence.Select(e => e.Code).ToList()
-                }).ToList(),
-                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
-            }),
-            agencyId: null));
-    }
-}
-
-/// <summary>Audit log values for a property item created past strong candidates.</summary>
-public static class PropertyDuplicateOverrideAudit
-{
-    public const string EventType = "PropertyItemCreatedDespiteMatches";
-    public const string ActionType = "CreatedDespiteMatches";
-    public const string Message =
-        "Property item created after the user confirmed it is not the same as the existing items it matched.";
 }

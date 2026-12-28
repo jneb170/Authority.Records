@@ -46,7 +46,7 @@ namespace Modules.Records.Application.Incidents.Commands.StartReport;
 /// while the shared save is open, a read on another connection does not see what the sends before it wrote (PostgreSQL), or
 /// fails as locked (the test host's SQLite).
 /// </remarks>
-public sealed class StartReportHandler(
+public sealed partial class StartReportHandler(
     IApplicationDbContext db,
     ISharedSaveScope shared,
     ISender sender,
@@ -56,6 +56,8 @@ public sealed class StartReportHandler(
     IAgencyWallClock agencyClock,
     IServiceProvider services,
     IOptions<DemoRateLimitOptions> demo,
+    IModificationContext modification,
+    ICaseAssigneeDirectory directory,
     TimeProvider? time = null) : IRequestHandler<StartReportCommand, StartReportResult>
 {
     /// <summary>The refusal of a start key that belongs to somebody else's report: invalid, and nothing of that report.</summary>
@@ -112,7 +114,7 @@ public sealed class StartReportHandler(
 
         // Step 1: everything that can refuse without saving. Step 2: every duplicate question. Neither takes a number.
         var known = await RefuseEarlyAsync(request, place, people, where, cancellationToken);
-        var apart = await AskEveryQuestionAsync(request, place, people, known, where, cancellationToken);
+        var (apart, things) = await AskEveryQuestionAsync(request, place, people, known, where, cancellationToken);
 
         // Step 3: the number, in a save of its own before the transaction, so the agency's counter is not held for its length.
         var details = request.Details;
@@ -123,7 +125,7 @@ public sealed class StartReportHandler(
                     db, where.JurisdictionId, where.AgencyId, InvolvementOwnerTypes.Incident, _time.GetUtcNow().UtcDateTime, cancellationToken),
             };
 
-        return await SaveAsync(request, details, digest, place, people, known, apart, where, cancellationToken);
+        return await SaveAsync(request, details, digest, place, people, known, apart, things, where, cancellationToken);
     }
 
     private sealed record Where(Guid JurisdictionId, Guid AgencyId, Guid UserId);
@@ -185,6 +187,7 @@ public sealed class StartReportHandler(
                     await ValidateAsync(RowOf(NotYet, roles[r]), RolePath(i, r), failures, cancellationToken);
             }
         }
+        await ValidatePartsAsync(request, failures, cancellationToken);
         if (request.Narrative is { } narrative)
             await ValidateAsync(NarrativeOf(NotYet, narrative), NarrativePath, failures, cancellationToken);
         if (failures.Count > 0)
@@ -208,6 +211,7 @@ public sealed class StartReportHandler(
             if ((people[i].Roles ?? []).Any(r => r.HasDetails))
                 EnsureMay<UpdateReportPersonCommand>(StartReportParts.Person(i), where);
         }
+        EnsureMayParts(request, where);
         if (request.Narrative is not null)
             EnsureMay<CreateNarrativeCommand>(StartReportParts.Narrative, where);
 
@@ -289,6 +293,7 @@ public sealed class StartReportHandler(
                 return true;
             });
 
+        await ReadPartsAsync(request, where, cancellationToken);
         await EnsureDemoRoomAsync(request, place, people, where, cancellationToken);
         return new Known(call, nameIds);
     }
@@ -308,8 +313,8 @@ public sealed class StartReportHandler(
     /// <summary>
     /// The demo limit for the whole request (E24), so a visitor never loses a page to it halfway. Each create the request sends is
     /// refused by <see cref="DemoRateLimitBehavior{TRequest, TResponse}"/> once the account's records in the window reach the
-    /// limit, and the places, the report and the names made before it count: so the request needs one free for each of them, and
-    /// one more when a narrative follows, whose create is checked last though a narrative is not counted.
+    /// limit, and the places, the report, the names, the vehicles and the items made before it count: so the request needs one free
+    /// for each of them, and one more when a narrative follows, whose create is checked last though a narrative is not counted.
     /// </summary>
     private async Task EnsureDemoRoomAsync(
         StartReportCommand request, CreateLocationCommand? place, List<StartReportPerson> people, Where where, CancellationToken cancellationToken)
@@ -319,7 +324,7 @@ public sealed class StartReportHandler(
             return;
         var window = Math.Max(1, demo.Value.WindowMinutes);
         var created = await DemoCreates.CountSinceAsync(db, where.UserId, DateTime.UtcNow.AddMinutes(-window), cancellationToken);
-        var needed = (place is null ? 0 : 1) + 1 + people.Count(p => p.New is not null) + (request.Narrative is null ? 0 : 1);
+        var needed = (place is null ? 0 : 1) + 1 + people.Count(p => p.New is not null) + DemoRoomOfParts(request) + (request.Narrative is null ? 0 : 1);
         var left = Math.Max(0, limit - created);
         if (needed > left)
             throw new DemoLimitExceededException(
@@ -329,8 +334,8 @@ public sealed class StartReportHandler(
 
     // ---- Step 2 --------------------------------------------------------------------------------------------------------------
 
-    /// <returns>The pairs of new entries that match and were confirmed as two people.</returns>
-    private async Task<IReadOnlyList<Apart>> AskEveryQuestionAsync(
+    /// <returns>The pairs of new entries that match and were confirmed as two people, and what was found of the new items and vehicles.</returns>
+    private async Task<(IReadOnlyList<Apart> People, Things Things)> AskEveryQuestionAsync(
         StartReportCommand request, CreateLocationCommand? place, List<StartReportPerson> people, Known known, Where where, CancellationToken cancellationToken)
     {
         IReadOnlyList<LocationMatchDto>? placeMatches = null;
@@ -424,9 +429,11 @@ public sealed class StartReportHandler(
                 reports = matches;
         }
 
-        if (placeMatches is not null || questions.Count > 0 || reports.Count > 0)
-            throw new ReportPossibleDuplicatesException(placeMatches, [.. questions.Values], reports);
-        return apart;
+        var things = await AskOfThingsAsync(request, where, cancellationToken);
+
+        if (placeMatches is not null || questions.Count > 0 || reports.Count > 0 || things.Asks)
+            throw new ReportPossibleDuplicatesException(placeMatches, [.. questions.Values], reports, things.ItemQuestions, things.VehicleQuestions);
+        return (apart, things);
     }
 
     private static ReportPersonQuestion QuestionOf(StartReportPerson person, int index, PossibleDuplicateNameException possible, IReadOnlyList<ReportSameEntry> same) =>
@@ -436,7 +443,7 @@ public sealed class StartReportHandler(
 
     private async Task<StartReportResult> SaveAsync(
         StartReportCommand request, IncidentDetails details, string digest, CreateLocationCommand? place, List<StartReportPerson> people,
-        Known known, IReadOnlyList<Apart> apart, Where where, CancellationToken cancellationToken)
+        Known known, IReadOnlyList<Apart> apart, Things things, Where where, CancellationToken cancellationToken)
     {
         await using var save = await shared.OpenAsync(cancellationToken);
         var context = save.Context;
@@ -464,6 +471,7 @@ public sealed class StartReportHandler(
         var linked = new List<StartReportLinked>();
         var made = new Dictionary<int, NameDuplicateOverrideAudit.Other>();
         var entries = new HashSet<Guid>();
+        var parts = new Made();
         for (var i = 0; i < people.Count; i++)
         {
             var part = StartReportParts.Person(i);
@@ -493,6 +501,8 @@ public sealed class StartReportHandler(
             {
                 nameId = known.NameIds[i];
             }
+            if (!string.IsNullOrEmpty(people[i].Ref))
+                parts.Names[people[i].Ref!] = nameId;
 
             var roles = people[i].Roles ?? [];
             for (var r = 0; r < roles.Count; r++)
@@ -503,6 +513,8 @@ public sealed class StartReportHandler(
                 // same record since step 1 (a merge, or a number that links it now). Its details are not written over.
                 if (!entries.Add(involvementId))
                     throw Refused(GivenTwice(RolePath(i, r) + nameof(StartReportRole.RoleId)), part);
+                if (!string.IsNullOrEmpty(people[i].Ref))
+                    parts.Entries[(people[i].Ref!, roles[r].RoleId)] = involvementId;
                 if (roles[r].HasDetails)
                     await SendAsync(save, part, RolePath(i, r), null, RowOf(involvementId, roles[r]), cancellationToken);
             }
@@ -523,6 +535,8 @@ public sealed class StartReportHandler(
         }
         await SavePageAsync(PartOfWhenAndCharges(request), version => WhenAndCharges(request, incident.Id, version, stored, locationId, incident.ReportedOnUtc));
         await SavePageAsync(StartReportParts.Report, version => OfficersOf(request, incident.Id, version, stored, locationId, incident.ReportedOnUtc));
+
+        await SavePartsAsync(save, request, incident.Id, parts, things, where, cancellationToken);
 
         if (request.Narrative is { } narrative)
             await SendAsync(save, StartReportParts.Narrative, NarrativePath, null, NarrativeOf(incident.Id, narrative), cancellationToken);
