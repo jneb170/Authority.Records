@@ -2,10 +2,10 @@
 // the demo seeds few cases in each state, and a test that used one up would fail on its retry and on every later run.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
+import { followMenu, openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
 
 async function openCases(page: Page) {
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Cases' }).click();
+  await followMenu(page, 'Cases');
   await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeVisible();
 }
 

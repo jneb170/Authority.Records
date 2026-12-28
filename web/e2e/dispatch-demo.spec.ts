@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
+import { openWholeMenu, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 import { answer, makeKey, retire, setUp } from './interfaceHelpers';
 
 /** What the demo script has a presenter upload: every field and code Northline sends, in made-up calls. */
@@ -115,7 +115,7 @@ test('connects the simulated dispatch system from a sample, and its calls arrive
 test('lets a visitor correct a call that waits and accept it as a report', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.getByRole('link', { name: /^Incoming review/ }).click();
+  await (await openWholeMenu(page)).getByRole('link', { name: /^Incoming review/ }).click();
   const waiting = page.getByRole('link', { name: /^New report/ });
   // The simulated dispatch system keeps some waiting, whatever others have answered.
   await expect(async () => {

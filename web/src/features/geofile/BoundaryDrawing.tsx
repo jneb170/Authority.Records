@@ -27,6 +27,15 @@ export const mostLabels = 60;
 /** With more areas than this, only the codes are written, not each area's figure under it: the two take twice the room. */
 export const mostFigures = 24;
 
+/** The sheet of a drawing whose boundaries are still being read, empty, at the size the drawing will take. */
+export function DrawingPlace() {
+  return (
+    <figure className={styles.drawing} aria-hidden="true">
+      <div className={styles.sheet} />
+    </figure>
+  );
+}
+
 export function BoundaryDrawing({
   areas,
   before,

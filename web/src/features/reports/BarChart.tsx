@@ -25,12 +25,17 @@ export interface BarChartProps {
   items: BarItem[];
   /** The top of the scale where it is not the longest bar's own: 100 for shares, so half the track reads as half. */
   max?: number;
+  /**
+   * A chart still being read, holding its place with stand-in rows: its caption shows, its bars are laid out unseen, and
+   * a screen reader is told nothing of it (the page says it is counting).
+   */
+  pending?: boolean;
 }
 
-export function BarChart({ title, subtitle, items, max: top }: BarChartProps) {
+export function BarChart({ title, subtitle, items, max: top, pending }: BarChartProps) {
   const max = Math.max(top ?? 0, ...items.map((i) => i.value ?? 0));
   return (
-    <figure className={styles.chart}>
+    <figure className={pending ? `${styles.chart} ${styles.chartPending}` : styles.chart} aria-hidden={pending}>
       <figcaption className={styles.chartCaption}>
         <span className={styles.chartTitle}>{title}</span>
         {subtitle && <span className={styles.chartSubtitle}>{subtitle}</span>}

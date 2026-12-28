@@ -132,6 +132,10 @@
   background: var(--color-surface);
 }
 
+.chartPending > :not(figcaption) {
+  visibility: hidden;
+}
+
 .chartCaption {
   display: flex;
   flex-direction: column;

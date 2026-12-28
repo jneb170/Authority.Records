@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { fillDateTime, signInAsVisitor, watchForErrors } from './helpers';
+import { fillDateTime, followMenu, signInAsVisitor, watchForErrors } from './helpers';
 
 // The demo agency's nine synthetic warrants (Modules.Records.UI/Demo/DemoWarrants.cs), one of each case a reader meets:
 // active and armed and dangerous, a capias pro fine kept locally, one served by Marcus Carter's arrest, one recalled,
@@ -11,7 +11,7 @@ test('list the active warrants, search one by its number without it reaching the
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Warrants', exact: true }).click();
+  await followMenu(page, 'Warrants');
   await expect(page.getByRole('heading', { level: 1, name: 'Warrants' })).toBeVisible();
   const rows = page.locator('[role="row"][data-href]');
   await expect(rows.first()).toBeVisible();
