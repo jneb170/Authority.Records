@@ -216,6 +216,7 @@ describe('menuGroups', () => {
             'System',
             [
               'Agency Settings',
+              'Letter wording',
               'Name index settings',
               'Location settings',
               'Agencies',

@@ -16,6 +16,9 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <summary>One stored picklist item, as an import compares it.</summary>
 internal sealed record StoredPicklistItem(string Type, string Value, string Label, int SortOrder, bool IsActive, bool CannotBeSwitchedOff);
 
+/// <summary>An agency's own wording of one kind of letter to a records requester (roadmap 3.4), as an import compares it.</summary>
+internal sealed record StoredLetterWording(string Kind, string? Opening, string? Closing);
+
 /// <summary>
 /// Everything of an agency's configuration an import compares and may change (roadmap 1.26): its settings, its picklist
 /// items and required flags, the default roles it changed and the roles it made for itself. Read once, so the preview and the import see
@@ -33,7 +36,8 @@ internal sealed record ConfigurationTarget(
     IReadOnlyList<AgencyRole>? StoredRoles = null,
     IReadOnlySet<string>? UsedRoleKeys = null,
     IReadOnlyList<ChargeSearchEntry>? ChargeSearchEntries = null,
-    ConfigurationEntryTypes? StoredEntryTypes = null)
+    ConfigurationEntryTypes? StoredEntryTypes = null,
+    IReadOnlyList<StoredLetterWording>? StoredLetterWordings = null)
 {
     /// <summary>The agency's shorthand lines, by their words.</summary>
     public IReadOnlyList<ChargeSearchEntry> Shorthands { get; } =
@@ -45,6 +49,11 @@ internal sealed record ConfigurationTarget(
 
     /// <summary>The agency's "What happened?" list, and the catalog charges it and the file name (roadmap 4.13, entry by type, E6).</summary>
     public ConfigurationEntryTypes EntryTypes { get; } = StoredEntryTypes ?? ConfigurationEntryTypes.None;
+
+    /// <summary>The kinds of letter the agency wrote its own opening or closing for (roadmap 3.4), in the order of the kinds.</summary>
+    public IReadOnlyList<StoredLetterWording> LetterWordings { get; } =
+        (StoredLetterWordings ?? []).Where(w => w.Opening is not null || w.Closing is not null)
+            .OrderBy(w => ReleaseLetters.Kinds.ToList().IndexOf(w.Kind)).ThenBy(w => w.Kind, StringComparer.Ordinal).ToList();
 
     /// <summary>The agency's stored roles, default and its own, retired ones included: what a role's name is checked against (roadmap 1.3R, R4).</summary>
     public IReadOnlyList<AgencyRole> RoleRows { get; } = StoredRoles ?? [];
@@ -123,7 +132,9 @@ internal sealed record ConfigurationTarget(
             rows,
             usedKeys,
             await db.ChargeSearchEntries.AsNoTracking().Where(e => e.AgencyId == agencyId).ToListAsync(cancellationToken),
-            await ConfigurationEntryTypes.ReadAsync(db, agencyId, file, EntryTypeCharges.Today(settings, clock), cancellationToken));
+            await ConfigurationEntryTypes.ReadAsync(db, agencyId, file, EntryTypeCharges.Today(settings, clock), cancellationToken),
+            await db.ReleaseLetterWordings.AsNoTracking().Where(w => w.AgencyId == agencyId)
+                .Select(w => new StoredLetterWording(w.Kind, w.Opening, w.Closing)).ToListAsync(cancellationToken));
     }
 
     /// <summary>
@@ -184,6 +195,8 @@ internal sealed record ConfigurationTarget(
         foreach (var role in CustomRoles.OrderBy(r => r.RoleName, StringComparer.Ordinal))
             Part("own-role", role.RoleName, role.DisplayName, role.Description, role.IsRetired,
                 string.Join(' ', PermissionsOf(role.RoleName).Order(StringComparer.Ordinal)));
+        foreach (var wording in LetterWordings)
+            Part("letter", wording.Kind, wording.Opening, wording.Closing);
 
         foreach (var line in Shorthands)
             Part("shorthand", line.Key, line.Words, line.Finds, line.IsEnabled);
@@ -221,6 +234,8 @@ internal sealed record ConfigurationTarget(
         }
         foreach (var part in ConfigurationEntryTypes.FingerprintParts(document?.EntryTypes))
             Part(part);
+        foreach (var letter in (document?.Letters ?? []).OrderBy(l => l.Kind, StringComparer.Ordinal))
+            Part("letter", letter.Kind, letter.Opening, letter.Closing);
         Part(changeStateAndTimeZone ? "state:take" : "state:keep");
         Part("importer", importer);
 

@@ -26,9 +26,9 @@ import {
 import styles from './release.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
-const date = /^\d{4}-\d{2}-\d{2}$/;
+export const date = /^\d{4}-\d{2}-\d{2}$/;
 
-function ControlledSelect<T extends FieldValues>({
+export function ControlledSelect<T extends FieldValues>({
   formId,
   name,
   control,
@@ -60,7 +60,7 @@ function ControlledSelect<T extends FieldValues>({
 }
 
 /** The shell every dialog shares: the error summary, the server's refusal, and the buttons. */
-function DialogForm({
+export function DialogForm({
   formId,
   label,
   onSubmit,
@@ -111,7 +111,7 @@ function DialogForm({
 }
 
 /** Sends, and on a refusal puts the validator's errors on their fields or keeps the problem for the dialog. */
-function useSend<T extends FieldValues>(
+export function useSend<T extends FieldValues>(
   form: ReturnType<typeof useForm<T>>,
   fieldFor: (name: string) => Path<T> | undefined,
 ) {
@@ -309,7 +309,7 @@ export function RecordStepDialog({
   );
 }
 
-function BoolField<T extends FieldValues>({
+export function BoolField<T extends FieldValues>({
   control,
   name,
   label,
@@ -374,6 +374,12 @@ export function CloseDialog({
           <p className={styles.refusal}>
             {request.rulingNeeded} Until one is requested or a previous determination is recorded, the request closes
             only as withdrawn.
+          </p>
+        )}
+        {(request.letters ?? []).some((l) => l.notSent) && (
+          <p className={styles.refusal}>
+            A final letter on this request is not marked sent. If it went out, mark it sent first, so its step and date
+            are recorded; if it did not, throw it away. Closing does neither.
           </p>
         )}
         <ControlledSelect

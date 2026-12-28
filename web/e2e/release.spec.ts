@@ -122,3 +122,57 @@ test('the seeded copy shows the victim only by her pseudonym and the duty still 
   await expect(preview).not.toContainText('Venn');
   noErrors();
 });
+
+// Letters to the requester (Documents/specs/3.4-letters-and-fees.md): a letter is written on the request, made final
+// with the tick that it was read, shown as not sent until somebody says it went, and only then recorded as the step.
+test('write a nothing-found letter, make it final, and mark it sent', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/release/new');
+  await page.getByRole('textbox', { name: /^Requester/ }).fill('Casey Lettertest');
+  await chooseOption(page, /Kind of requester/, 'Member of the public');
+  await chooseOption(page, /How it arrived/, 'E-mail');
+  await page.getByRole('textbox', { name: /^What was asked for/ }).fill('Any report about a lost bicycle on Quarry Rd.');
+  await page.getByRole('button', { name: 'Log the request' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Letters to the requester' })).toBeVisible();
+  await expect(page.getByText('No letter written here yet.')).toBeVisible();
+
+  await chooseOption(page, /Write a letter/, "Nothing found (Gov't Code 552.221(f))");
+  await page.getByRole('button', { name: 'Start the draft' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nothing found' })).toBeVisible();
+  // The draft says its wording is not reviewed, and marks the statement the law fixes.
+  await expect(page.getByText('Your attorney has not reviewed this wording')).toBeVisible();
+  const preview = page.getByRole('region', { name: 'The letter as it will print' });
+  await expect(preview).toContainText('Required statement');
+  await expect(preview).toContainText('has no information responsive to your request');
+  await expect(preview).toContainText('Casey Lettertest');
+
+  // A demo visitor cannot sign a letter (a visitor is not a user of the agency), so the draft asks for its signer.
+  await expect(page.getByText('Choose who signs the letter.')).toBeVisible();
+  await chooseOption(page, /Signed by/, 'Jordan Pell');
+  await page.getByRole('button', { name: 'Save the draft' }).click();
+  await expect(preview).toContainText('Jordan Pell');
+
+  await page.getByRole('button', { name: 'Make final' }).click();
+  const final = page.getByRole('dialog', { name: 'Make the letter final' });
+  // A React Aria checkbox: Space on the box, as from the keyboard.
+  await final.getByRole('checkbox', { name: /I have read the letter as it prints/ }).focus();
+  await page.keyboard.press('Space');
+  await final.getByRole('button', { name: 'Make final' }).click();
+  await expect(page.getByText(/nobody has recorded that it was sent/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download the letter (PDF)' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Mark sent' }).click();
+  const sent = page.getByRole('dialog', { name: 'Mark the letter sent' });
+  await sent.getByRole('button', { name: /Sent by/ }).click();
+  await page.getByRole('option', { name: 'E-mail', exact: true }).click();
+  await sent.getByRole('button', { name: 'Mark sent' }).click();
+  await expect(page.getByText('The letter is marked sent, and the step is recorded on the request.')).toBeVisible();
+
+  // Back on the request: the letter is sent, and its step is there with the letter's number.
+  await page.getByRole('link', { name: /^R-\d{4}-\d{6}$/ }).click();
+  const letters = page.getByRole('region', { name: 'Letters to the requester' });
+  await expect(letters.getByText('Sent', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Steps' })).toContainText(/Letter R-\d{4}-\d{6}-L1/);
+  noErrors();
+});

@@ -36,6 +36,7 @@ import {
   ListChecks,
   ListOrdered,
   Map as MapIcon,
+  Mail,
   MapPin,
   MapPinCheck,
   MapPinned,
@@ -381,6 +382,14 @@ export const navigation: NavSection[] = [
         icon: icon(Settings),
         anyOf: [Permissions.adminConfig],
         href: '/admin/configurations',
+      },
+      {
+        label: 'Letter wording',
+        icon: icon(Mail),
+        anyOf: [Permissions.adminConfig],
+        to: '/release/letter-wording',
+        // Opened now and then, when the agency's attorney has looked at a letter: not where a day starts.
+        neverLanding: true,
       },
       {
         label: 'Name index settings',
