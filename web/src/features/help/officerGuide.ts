@@ -275,6 +275,33 @@ export const officerGuide: Guide = {
       ],
     },
     {
+      id: 'write-an-affidavit',
+      title: 'Write a probable cause affidavit',
+      topic: 'citations-arrests',
+      menu: 'Arrests',
+      needs: [Permissions.arrestWrite],
+      words:
+        'PC affidavit in support of arrest complaint magistrate judge oath sworn swear notary declaration perjury sign',
+      intro:
+        'On the arrest. It does not wait for the report’s review, and the arrest does not need to be in edit mode.',
+      steps: [
+        'Open the arrest and choose **Write the affidavit**.',
+        'Write what happened under **Statement**, then choose **Save**. The person, the charges, the dates and the places are filled in from the arrest and its incident.',
+        'Under **Charges it alleges**, take the tick off a charge it does not allege. If you are the affiant and did not make the arrest, tick the box that says so.',
+        'Read **Check before printing**, correct what is missing, then choose **Print to sign**.',
+        'Sign the paper before the person who gives the oath, and have them sign it.',
+        'Choose **Mark as sworn**, then enter when it was sworn and before whom.',
+      ],
+      notes: [
+        'Once it is marked as sworn, its text is locked. To correct it, choose **Write a replacement**: both are kept.',
+        'A wrong date or name in the marking is corrected with **Correct the marking**, with a reason.',
+        'If something changes after you print, print it again and have the new print signed.',
+        'The app keeps the print without the signatures. The signed paper goes where your agency sends it.',
+        'Some agencies let you sign a declaration under penalty of perjury instead of taking an oath.',
+        'None is written here on a juvenile’s arrest.',
+      ],
+    },
+    {
       id: 'record-a-field-contact',
       title: 'Record a field contact or a stop',
       topic: 'citations-arrests',
