@@ -121,6 +121,7 @@ public sealed class GetAgencySetupDefaultsHandler(IApplicationDbContext db, ITen
                 "The licence-state choices (State) and name suffixes (Suffix) picklists.",
                 "The official code tables (NCIC and NIBRS), loaded from the Picklists page.",
                 "For an agency in Texas, the DPS offense code list, loaded from the Charges screen.",
+                "Its own shorthand for charges and the charges to list first, on the Charges screen, if it wants any: the charge pickers put the charges it uses most first by themselves.",
                 "The agency's ORI and report heading, on the settings page.",
                 "Its units, shifts and assignments, if it organises access by unit (the OrganizationScope setting; agency-wide by default).",
                 "Another agency's settings, if it starts from those: import that agency's file on the settings page. The preview points out a value that is another state's default, and one the region has locked.",

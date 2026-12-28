@@ -32,6 +32,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.CaseActivityType => "Case Activity Type",
         PicklistTypes.ProsecutorOffice => "Prosecutor Office",
         PicklistTypes.FilingChecklistItem => "Filing Checklist Item",
+        PicklistTypes.NarrativeKind => "Narrative Kind",
         _ => SplitPascalCase(type)
     };
 
@@ -95,6 +96,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.CaseActivityType => "Kinds of logged case work and tasks: victim contact, canvass, lab submission and so on.",
         PicklistTypes.ProsecutorOffice => "Prosecutor's offices the agency files cases with, such as the county or district attorney.",
         PicklistTypes.FilingChecklistItem => "What a prosecutor's filing packet must include beyond what the RMS generates: probable cause affidavit, lab results, media index and so on.",
+        PicklistTypes.NarrativeKind => "What a narrative is: a report, an arrest narrative, a statement, a follow-up. Shown beside its title and on prints; a narrative keeps the kind it was given after the kind is switched off.",
         PicklistTypes.ProtectionOrderType => "Kinds of protection order the agency records. A Texas agency gets the Texas orders with the law that sets their length; values marked for another state are never offered.",
         PicklistTypes.ProtectionOrderCondition => "What an order forbids or requires. The nine NCIC protection order conditions (PCO 01 to 09) cannot be switched off; any other condition is sent to NCIC as 08 with its text.",
         PicklistTypes.ProtectionOrderRelationship => "The restrained person's relationship to a protected person, as the order or the state system records it.",
@@ -148,6 +150,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.AreaType or PicklistTypes.HighwayType
             or PicklistTypes.CaseActivityType
             or PicklistTypes.ProsecutorOffice or PicklistTypes.FilingChecklistItem
+            or PicklistTypes.NarrativeKind
             or PicklistTypes.ProtectionOrderType or PicklistTypes.ProtectionOrderCondition
             or PicklistTypes.ProtectionOrderRelationship or PicklistTypes.ProtectionOrderServiceMethod
             or PicklistTypes.WarrantType or PicklistTypes.WarrantCaution or PicklistTypes.WarrantBondType or PicklistTypes.WarrantAttemptResult

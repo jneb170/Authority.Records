@@ -76,8 +76,21 @@ vi.mock('../../auth/session', () => ({
 }));
 // Its own test: FeaturesScreen.test.tsx.
 vi.mock('../features-page/FeaturesLink', () => ({ FeaturesLink: () => null }));
+// The agency has Records check approved reports (post-MVP item 14), or its settings are still being read, or failed.
+let recordsReviewOn = false;
+let settingsRead: 'read' | 'pending' | 'failed' = 'read';
 vi.mock('../../api/agency', () => ({
-  useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' }, error: null }),
+  useAgencySettings: () => ({
+    data:
+      settingsRead === 'read'
+        ? { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', recordsReviewOn }
+        : undefined,
+    error: settingsRead === 'failed' ? new Error('down') : null,
+    isPending: settingsRead === 'pending',
+    isLoading: settingsRead === 'pending',
+    isError: settingsRead === 'failed',
+    isSuccess: settingsRead === 'read',
+  }),
 }));
 const page = (items: unknown[]) => ({ items, totalCount: items.length, pageNumber: 1, pageSize: 10 });
 vi.mock('./api', async (original) => {
@@ -236,6 +249,8 @@ vi.mock('./workQueries', async (original) => {
     duplicateNamesQuery: { ...actual.duplicateNamesQuery, queryFn: answer('duplicates') },
     openReleaseRequestsQuery: { ...actual.openReleaseRequestsQuery, queryFn: answer('release') },
     fieldContactsToReviewQuery: { ...actual.fieldContactsToReviewQuery, queryFn: answer('field-contacts') },
+    reportsForRecordsQuery: { ...actual.reportsForRecordsQuery, queryFn: answer('records-to-check') },
+    sentBackByRecordsQuery: { ...actual.sentBackByRecordsQuery, queryFn: answer('sent-back-by-records') },
   };
 });
 let incoming = { open: 0, overdue: 0 };
@@ -317,6 +332,8 @@ const everything = [
 
 beforeEach(() => {
   permissions = [...everything];
+  recordsReviewOn = false;
+  settingsRead = 'read';
   asked.length = 0;
   awaiting = [];
   returned = [];
@@ -712,6 +729,19 @@ describe('the home page', () => {
       expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
     });
 
+    it('never says that nothing is waiting while the agency’s settings are being read, or could not be read', async () => {
+      settingsRead = 'pending';
+      const first = mount();
+      expect(await screen.findByText('Checking what is waiting…')).toBeInTheDocument();
+      expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+      first.unmount();
+
+      settingsRead = 'failed';
+      mount();
+      expect(await screen.findByText(/Some of what may be waiting could not be loaded/)).toBeInTheDocument();
+      expect(screen.queryByText('Nothing is waiting for you.')).toBeNull();
+    });
+
     it('says so when a queue could not be read, beside the cards that could', async () => {
       permissions = [...records];
       incoming = { open: 1, overdue: 0 };
@@ -916,6 +946,35 @@ describe('the home page', () => {
 
     // In the agency's zone: 15:00 UTC is 09:00 in Chicago.
     expect(within(awaitingTable).getAllByText(/09:00/).length).toBeGreaterThan(0);
+  });
+
+  it('lists every report Records sent back, with what to correct, read once with the card above, only while the agency has the check on', async () => {
+    const sentBack = (n: number) => ({
+      incidentId: `i${n}`,
+      recordNumber: 10000 + n,
+      incidentNum: `26-00000${n}`,
+      lastByName: 'Rita Records',
+      lastAtUtc: '2026-11-27T16:00:00Z',
+      lastNote: `Add detail ${n}.`,
+    });
+    work = { 'sent-back-by-records': { items: [sentBack(1), sentBack(2)], totalCount: 2 } };
+    const off = mount();
+    expect(await screen.findByText('Nothing is waiting for you.')).toBeInTheDocument();
+    expect(askedWork).toEqual([]);
+    off.unmount();
+
+    recordsReviewOn = true;
+    const { container } = mount();
+    const table = await screen.findByRole('grid', { name: 'Reports sent back by Records' });
+    expect(within(table).getByText('Add detail 1.')).toBeInTheDocument();
+    expect(within(table).getByText('Add detail 2.')).toBeInTheDocument();
+    expect(within(table).getAllByText('Rita Records')).toHaveLength(2);
+    expect(await screen.findByRole('link', { name: '26-000001: Add detail 1.' })).toHaveAttribute(
+      'href',
+      '/app/incidents/i1',
+    );
+    expect(askedWork).toEqual(['sent-back-by-records']);
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it('lists the arrest reports awaiting review only for a holder of arrest.approve (1.1 PR 7)', async () => {

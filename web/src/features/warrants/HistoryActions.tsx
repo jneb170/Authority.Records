@@ -682,7 +682,6 @@ export function EntryDialog({
         label={label}
         timeZone={timeZoneId}
         isRequired
-        description={`In the agency's time zone (${timeZoneId}).`}
         value={v[name] ?? ''}
         onChange={set(name)}
         error={errors[name]}

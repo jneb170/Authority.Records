@@ -19,7 +19,8 @@ import { DownloadPdfButton } from '../../components/DownloadButtons';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
+import { formatInstant, formatInstantDate, toLocalInput, utcInstant } from '../../time/zonedTime';
+import { recordsCheckMark } from '../incidents/review/recordsCheckApi';
 import {
   copyFile,
   decideCopy,
@@ -173,6 +174,13 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
   };
 
   const preparedByText = copy.preparedBy.length > 0 ? copy.preparedBy.join(', ') : 'nobody yet';
+  // While the copy is being prepared only: an issued or discarded copy is no longer anybody's work.
+  const recordsMark = draft
+    ? recordsCheckMark(
+        copy.recordsCheckState,
+        copy.recordsSentBackAtUtc ? formatInstantDate(utcInstant(copy.recordsSentBackAtUtc), timeZone) : undefined,
+      )
+    : undefined;
   // People on the report as suspects (their role element, "person.{id}.role"): no pseudonym is offered for them.
   const suspects = new Set(
     copy.sections
@@ -204,6 +212,9 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
                 Back to the request
               </Link>
             </span>
+            {/* Records' check after approval (post-MVP item 14): a plain mark for the preparer. The copy never carries
+                it, and issuing does not wait for it. */}
+            {recordsMark && <span>{recordsMark}</span>}
           </span>
         }
         actions={

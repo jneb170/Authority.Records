@@ -24,7 +24,8 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { Tabs } from '../../components/Tabs';
 import { formatWallDate } from '../../time/wallClock';
-import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { formatInstant, formatInstantDate, utcInstant } from '../../time/zonedTime';
+import { recordsCheckMark } from '../incidents/review/recordsCheckApi';
 import {
   nibrsKeys,
   nibrsQueueQuery,
@@ -113,17 +114,30 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
   const when = (utc: string | null | undefined) =>
     !utc ? '—' : settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
 
+  const recordsMark = (i: NibrsQueueItem) =>
+    recordsCheckMark(
+      i.recordsCheckState,
+      i.recordsSentBackAtUtc && settings
+        ? formatInstantDate(utcInstant(i.recordsSentBackAtUtc), settings.timeZoneId)
+        : undefined,
+    );
+
   const columns: DataColumn<NibrsQueueItem>[] = [
     {
       id: 'record',
       header: 'Record',
-      width: 8.5,
+      width: 11,
+      wraps: true,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => (
-        <span className={styles.recordLink}>
-          {sourceLabels[i.sourceKind]} #{i.sourceRecordNumber}
-          <span className="sr-only">, opens its NIBRS section</span>
+        <span className={styles.stack}>
+          <span className={styles.recordLink}>
+            {sourceLabels[i.sourceKind]} #{i.sourceRecordNumber}
+            <span className="sr-only">, opens its NIBRS section</span>
+          </span>
+          {/* Records' check after approval (post-MVP item 14): a plain mark. Nothing here waits for the check. */}
+          {recordsMark(i) && <span className={styles.muted}>{recordsMark(i)}</span>}
         </span>
       ),
     },

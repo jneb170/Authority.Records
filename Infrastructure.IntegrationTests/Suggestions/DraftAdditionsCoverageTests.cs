@@ -33,6 +33,7 @@ public sealed class DraftAdditionsCoverageTests : SuggestionHarness
     {
         [typeof(IncidentAmendment)] = "opened only on an approved report, which has a review, and that is asked about",
         [typeof(IncidentReopenRequest)] = "asked for only on a closed report, which is not a draft",
+        [typeof(IncidentRecordsCheck)] = "Records' check of an approved report (post-MVP item 14), which is not a draft",
         [typeof(CaseActivity)] = "part of the case, which is asked about",
         [typeof(CaseTask)] = "part of the case, which is asked about",
         [typeof(CaseSolvabilityAssessment)] = "part of the case, which is asked about",

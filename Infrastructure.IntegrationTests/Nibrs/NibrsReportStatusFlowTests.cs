@@ -12,6 +12,7 @@ using Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Application.Incidents.RecordsChecks;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -150,6 +151,54 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
     }
 
     // ---------------------------------------------------------------------
+
+    /// <summary>Records' check after approval (post-MVP item 14): the queue says where the report stands, and lists it all the same.</summary>
+    [Fact]
+    public async Task The_queue_says_where_Records_check_of_the_report_stands_only_while_the_agency_has_the_check_on()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+        await SetVictimAgeAsync(incidentId, "41");
+        var approvedAt = new DateTime(2026, 7, 2, 15, 0, 0, DateTimeKind.Utc);
+        await using (var db = CreateDb())
+            await db.Incidents.Where(i => i.Id == incidentId).ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.ReviewStatus, ReviewStatuses.Approved).SetProperty(i => i.ApprovedAtUtc, approvedAt));
+
+        async Task<(string? State, DateTime? SentBackAtUtc)> MarkAsync()
+        {
+            var item = Assert.Single((await Send(new GetNibrsWorkQueueQuery())).Items);
+            Assert.Equal((incidentId, NibrsReportStatus.ChangedSinceAcceptance), (item.SourceId, item.Status));
+            return (item.RecordsCheckState, item.RecordsSentBackAtUtc);
+        }
+
+        Assert.Equal((null, null), await MarkAsync());
+
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.RecordsReviewFrom, "2026-07-01"));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal((RecordsCheckStates.Due, null), await MarkAsync());
+
+        var sentBackAt = approvedAt.AddHours(1);
+        IncidentRecordsCheck sentBack;
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId);
+            sentBack = IncidentRecordsCheck.SentBack(incident, null, UserA, sentBackAt, approvedAt, "The victim's age changed.");
+            db.IncidentRecordsChecks.Add(sentBack);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal((RecordsCheckStates.WithOfficer, sentBackAt), await MarkAsync());
+
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId);
+            db.IncidentRecordsChecks.Add(IncidentRecordsCheck.Checked(incident, sentBack, UserA, sentBackAt.AddHours(1), approvedAt));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal((null, null), await MarkAsync());
+    }
 
     [Fact]
     public async Task A_changed_victim_age_marks_the_accepted_report_and_undoing_it_clears_the_mark()

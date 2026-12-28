@@ -308,20 +308,20 @@ export const narrativesQuery = (incidentId: string) =>
   });
 
 /** Adds a report narrative (a supplement is `addSupplement`'s). Saved at once, as the page does. */
-export const addNarrative = (incidentId: string, title: string, content: string) =>
+export const addNarrative = (incidentId: string, title: string, content: string, kindId: string | null = null) =>
   unwrap(() =>
     api.POST('/api/v1/incidents/{id}/narratives', {
       params: { path: { id: incidentId } },
-      body: { title, content, asSupplement: false },
+      body: { title, content, asSupplement: false, kindId },
     }),
   );
 
 /** A supplement on an open or closed report (post-MVP item 3): who may write one is the agency's choice, as the review's
  * `actions.canWriteSupplement` reports it. */
-export const addSupplement = (incidentId: string, title: string, content: string) =>
+export const addSupplement = (incidentId: string, title: string, content: string, kindId: string | null = null) =>
   unwrap(() =>
     api.POST('/api/v1/incidents/{id}/narratives', {
       params: { path: { id: incidentId } },
-      body: { title, content, asSupplement: true },
+      body: { title, content, asSupplement: true, kindId },
     }),
   );

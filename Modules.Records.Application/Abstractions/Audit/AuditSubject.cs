@@ -172,6 +172,9 @@ public static class AuditSubjects
     /// <summary>A pair of the jurisdiction's nickname table, by its id: the record type its change rows carry, "Nickname" (1.25 PR 14).</summary>
     public const string NameNickname = "Nickname";
 
+    /// <summary>A line of an agency's list for finding a charge, by its id: a shorthand, or a charge moved up (post-MVP item 11).</summary>
+    public const string ChargeSearchEntry = "ChargeSearchEntry";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role, RoleAssignment,
@@ -179,7 +182,7 @@ public static class AuditSubjects
         FieldContactDisposal,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
         NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, EvidenceHold, EvidenceDisposition, PicklistItem, NameNickname, Attachment,
-        CallForService, InterfaceSuggestion, InterfaceMessage,
+        CallForService, InterfaceSuggestion, InterfaceMessage, ChargeSearchEntry,
     };
 
     /// <summary>

@@ -180,9 +180,8 @@ export function ModulesScreen() {
     <>
       <PageHeader eyebrow="Administration" title="Modules" meta="The parts of the records system the agency uses" />
       <p className={styles.note}>
-        A module switched off takes its permissions from everyone in the agency: its screens and records are hidden, and
-        nothing is deleted, so switching it on again brings everything back. A module limited to units is used only by
-        members of those units and the units beneath them, as far as their roles allow.
+        Switching a module off hides its screens and records from everyone; nothing is deleted. A module limited to
+        units is used only by members of those units and the units beneath them, as far as their roles allow.
       </p>
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {problem && (
@@ -280,9 +279,8 @@ export function ModulesScreen() {
         {switchingOff && (
           <>
             <p>
-              Everyone in the agency loses its permissions while it is off: its screens answer "Page not found" and its
-              records leave every list and related-record view. Nothing is deleted, and switching it on again brings
-              everything back.
+              Everyone in the agency loses its permissions while it is off, and its screens and records are hidden.
+              Nothing is deleted, and switching it on again brings everything back.
             </p>
             {offDependants.length > 0 && (
               <p>

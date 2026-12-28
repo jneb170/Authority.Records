@@ -131,3 +131,47 @@
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
+
+/* The charges moved up (ChargeSearchPanel): a numbered list, each with its buttons at the end of its line. */
+.movedUp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-5);
+}
+
+.movedUpRow {
+  padding: var(--space-1) 0;
+}
+
+.movedUpRow > .rowActions {
+  margin-top: var(--space-1);
+}
+
+.movedUpText {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+
+.movedUpName {
+  font-weight: var(--value-weight);
+  color: var(--color-value);
+  overflow-wrap: anywhere;
+}
+
+.movedUpSub {
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.movedUpAdd {
+  max-width: 40rem;
+}
+
+.finds {
+  overflow-wrap: anywhere;
+}

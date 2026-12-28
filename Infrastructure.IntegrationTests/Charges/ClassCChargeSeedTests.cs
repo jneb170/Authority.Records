@@ -156,8 +156,10 @@ public sealed class ClassCChargeSeedTests : IDisposable
             found.Select(c => c.OffenseName).Order());
     }
 
+    // "speeding" is also shorthand for TRC 545.351 (post-MVP item 11), so it adds that section's fourth row, Failure to
+    // Control Speed, after the three named for speeding.
     [Theory]
-    [InlineData("speeding", 3)]
+    [InlineData("speeding", 4)]
     [InlineData("red light", 1)]
     [InlineData("stop sign", 1)]
     [InlineData("seat belt", 2)]
