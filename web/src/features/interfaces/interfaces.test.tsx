@@ -47,6 +47,7 @@ vi.mock('../../api/agency', () => ({
 
 let connection: Connection;
 let acceptance: Acceptance;
+let acceptanceProblem: Error | undefined;
 let activity: ConnectionActivity[] = [];
 let mappings: MappingVersion[] = [];
 let mappingsFail = false;
@@ -93,7 +94,10 @@ vi.mock('./api', async (original) => {
     createConnection: (...args: unknown[]) => createConnection(...args) as unknown,
     recordAgreement: (...args: unknown[]) => recordAgreement(...args) as unknown,
     renameConnection: (...args: unknown[]) => renameConnection(...args) as unknown,
-    acceptanceQuery: (id: string) => answers(real.interfaceKeys.acceptance(id), () => acceptance),
+    acceptanceQuery: (id: string) => ({
+      queryKey: real.interfaceKeys.acceptance(id),
+      queryFn: () => (acceptanceProblem ? Promise.reject(acceptanceProblem) : Promise.resolve(acceptance)),
+    }),
     setAcceptance: (...args: unknown[]) => setAcceptance(...args) as unknown,
     confirmAcceptance: (...args: unknown[]) => confirmAcceptance(...args) as unknown,
     takeBackAcceptanceProposal: (...args: unknown[]) => takeBackAcceptanceProposal(...args) as unknown,
@@ -130,6 +134,7 @@ beforeEach(() => {
   permissions = everything;
   connection = aConnection();
   acceptance = anAcceptance();
+  acceptanceProblem = undefined;
   activity = [traffic()];
   mappings = [];
   mappingsFail = false;
@@ -344,6 +349,8 @@ describe('a connection', () => {
     expect(section).toHaveTextContent('You proposed it, so someone else confirms it.');
     expect(within(section).getByText('Off: a person decides each one')).toBeInTheDocument();
     expect(within(section).queryByRole('button', { name: `Confirm ${drafts}` })).toBeNull();
+    // It is asked for already: there is only the proposal to take back or confirm.
+    expect(within(section).queryByRole('button', { name: `Turn on ${drafts}` })).toBeNull();
 
     takeBackAcceptanceProposal.mockResolvedValue(
       anAcceptance({ secondPersonRequired: true, kinds: [draftRule({ revision: 3 })] }),
@@ -352,6 +359,7 @@ describe('a connection', () => {
     expect(takeBackAcceptanceProposal).toHaveBeenCalledExactlyOnceWith(connection.id, 'report-draft', 2);
     expect(await screen.findByText(`${drafts}: what was proposed is taken back.`)).toBeInTheDocument();
     expect(within(section).queryByText(/Waiting for a second person/)).toBeNull();
+    expect(within(section).getByRole('button', { name: `Turn on ${drafts}` })).toBeEnabled();
     view.unmount();
 
     // Someone else reads it and confirms.
@@ -451,6 +459,16 @@ describe('a connection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
     question = await screen.findByRole('alertdialog', { name: 'Turn on County dispatch?' });
     expect(question).toHaveTextContent('Nothing it brings changes a report until a person accepts it.');
+  });
+
+  it('never says that a person accepts everything while what is accepted automatically is not read', async () => {
+    acceptanceProblem = new ApiProblem(500, { status: 500, code: 'unexpected', title: 'Something went wrong.' });
+    await open(aCadConnection({ status: 'Paused', beforeLive: [] }));
+    await screen.findByText(/Could not load what this connection accepts automatically/);
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    const question = await screen.findByRole('alertdialog', { name: 'Turn on County dispatch?' });
+    expect(question).toHaveTextContent('What it accepts automatically has not loaded. Check Incoming data');
+    expect(question).not.toHaveTextContent('Nothing it brings changes a report');
   });
 
   it('shows a refused change of a kind in the server’s words and reads the kinds again', async () => {

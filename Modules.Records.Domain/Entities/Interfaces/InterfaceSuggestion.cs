@@ -322,7 +322,9 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     /// <summary>
     /// The exact reason, by name, where it is one the release before PR 22 does not know (A26). It counts only while
     /// <see cref="NoDraftReason"/> says <see cref="InterfaceNoDraftReason.NotMade"/>: that release changes and clears the old column and
-    /// does not know this one, so after a rollback a name can stand here beside another reason, or beside none.
+    /// does not know this one, so after a rollback a name can stand here beside another reason, or beside none. One case shows the wrong
+    /// reason: that release leaves the same suggestion with <see cref="InterfaceNoDraftReason.NotMade"/> of its own, and this name, from
+    /// before, is read again after the next upgrade, until the suggestion is answered or asked for anew. It changes nothing that is done.
     /// </summary>
     public string? LeftReason { get; private set; }
 

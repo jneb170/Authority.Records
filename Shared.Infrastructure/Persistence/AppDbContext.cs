@@ -569,6 +569,21 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     private const string InterfaceHistoryIndex = "IX_InterfaceConnectionChanges_Agency_Connection_Version";
 
     /// <summary>
+    /// True for two first rules of one kind of incoming data on one connection, saved at once (roadmap 1G.0 PR 22): a kind nobody set has no
+    /// row, so both read revision 0 and both add one. EF writes the rule before the connection's update, so this shows as the collision
+    /// rather than the stale row version, as <see cref="IsInterfaceHistoryRace"/> does.
+    /// </summary>
+    internal static bool IsAcceptanceRuleRace(DbUpdateException ex) => IsUniqueViolation(ex.InnerException) && ex.InnerException switch
+    {
+        Npgsql.PostgresException pg => pg.ConstraintName == AcceptanceRuleIndex,
+        Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains(
+            "InterfaceConnectionAcceptances.ConnectionId, InterfaceConnectionAcceptances.Kind", StringComparison.Ordinal),
+        _ => false,
+    };
+
+    private const string AcceptanceRuleIndex = "IX_InterfaceConnectionAcceptances_ConnectionId_Kind";
+
+    /// <summary>
     /// True when the unique violation names one of the restriction tables (PostgreSQL gives the table; SQLite names it in its
     /// message), or when the provider does not say which table, as before.
     /// </summary>
@@ -1052,7 +1067,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         {
             throw new DbUpdateConcurrencyException("Someone else saved this incident's family violence section at the same moment. Read it again and retry.", ex);
         }
-        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && (IsInterfaceHistoryRace(ex) || IsAcceptanceRuleRace(ex)))
         {
             throw new DbUpdateConcurrencyException(
                 "Someone else changed this interface connection at the same moment. Read it again and retry.", ex);

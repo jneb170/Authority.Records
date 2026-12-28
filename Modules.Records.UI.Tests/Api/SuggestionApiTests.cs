@@ -329,6 +329,18 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
             ], history);
     }
 
+    [Theory]
+    [InlineData("Unknown")]
+    [InlineData("0")]
+    public async Task The_queue_is_not_asked_for_a_kind_this_release_cannot_read(string kind)
+    {
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+
+        var refused = await JsonAsync(await supervisor.GetAsync($"{Suggestions}?kind={kind}"), HttpStatusCode.BadRequest);
+
+        Assert.True(refused.GetProperty("errors").TryGetProperty("Kind", out var _));
+    }
+
     [Fact]
     public async Task A_change_needs_the_version_read_and_names_who_holds_the_report()
     {

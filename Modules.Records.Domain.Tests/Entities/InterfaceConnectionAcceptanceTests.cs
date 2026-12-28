@@ -152,16 +152,16 @@ public sealed class InterfaceConnectionAcceptanceTests
             (proposal.Position, proposal.ProposedByUserId, proposal.ProposedAtUtc, proposal.LapsesUtc));
 
         // Not the proposer's to confirm, and not at a revision that is not the one read.
-        Assert.Equal(InterfaceConnection.SecondPersonCode, Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, Admin, Now)));
-        Assert.Throws<RecordVersionConflictException>(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 0, Mapping, OtherAdmin, Now));
+        Assert.Equal(InterfaceConnection.SecondPersonCode, Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, "{}", Admin, Now)));
+        Assert.Throws<RecordVersionConflictException>(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 0, Mapping, "{}", OtherAdmin, Now));
         Assert.False(rule.IsOn);
 
-        connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, OtherAdmin, Now.AddHours(1));
+        connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, "{}", OtherAdmin, Now.AddHours(1));
 
         Assert.Equal((true, 2, (Guid?)OtherAdmin, null), (rule.IsOn, rule.Revision, rule.ChangedByUserId, rule.ProposedPosition));
         Assert.Null(rule.ProposalAt(Now.AddHours(1)));
         Assert.Equal("Draft reports from calls: set to accept clean ones automatically, confirmed as it was proposed.", connection.Changes.Last().Summary);
-        Assert.Equal(InterfaceConnection.NoProposalCode, Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 2, Mapping, Admin, Now.AddHours(2))));
+        Assert.Equal(InterfaceConnection.NoProposalCode, Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 2, Mapping, "{}", Admin, Now.AddHours(2))));
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class InterfaceConnectionAcceptanceTests
 
         Assert.NotNull(Rule(rules, Drafts).ProposalAt(later.AddSeconds(-1)));
         Assert.Null(Rule(rules, Drafts).ProposalAt(later));
-        Assert.Equal(InterfaceConnection.NoProposalCode, Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, OtherAdmin, later)));
+        Assert.Equal(InterfaceConnection.NoProposalCode, Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, "{}", OtherAdmin, later)));
         Assert.False(Rule(rules, Drafts).IsOn);
     }
 
@@ -203,6 +203,32 @@ public sealed class InterfaceConnectionAcceptanceTests
     }
 
     [Fact]
+    public void Off_with_a_looser_option_is_off_at_once_and_only_the_option_waits()
+    {
+        var connection = Live();
+        List<InterfaceConnectionAcceptance> rules = [];
+        connection.SetAcceptance(rules, Setting(Drafts, InterfaceAcceptancePosition.On, 0), Admin, Now);
+        connection.SetAcceptance(rules, Setting(Corrections, InterfaceAcceptancePosition.On, 0), Admin, Now);
+        Assert.True(connection.AcceptsAutomatically);
+        var rule = Rule(rules, Corrections);
+
+        Assert.Equal(InterfaceAcceptanceChange.Proposed, connection.SetAcceptance(
+            rules, Setting(Corrections, InterfaceAcceptancePosition.Off, 1, secondPerson: true, options: Hours48, optionsAcceptMore: true), Admin, Now));
+
+        Assert.Equal((false, Hours24), (rule.IsOn, rule.OptionsJson));
+        Assert.False(connection.AcceptsAutomatically);
+        var proposal = rule.ProposalAt(Now)!;
+        Assert.Equal((InterfaceAcceptancePosition.Off, Hours48, Admin), (proposal.Position, proposal.OptionsJson, proposal.ProposedByUserId));
+        // The history says both, and the second person can confirm what waits.
+        Assert.Equal(
+            ["Dispatch's corrections to reports: set to a person decides.",
+             "Dispatch's corrections to reports: a person decides (largest change of a time 24 hours) proposed; it waits for a second person."],
+            connection.Changes.TakeLast(2).Select(c => c.Summary));
+        connection.ConfirmAcceptance(rules, Corrections, "Dispatch's corrections to reports", rule.Revision, Mapping, Hours48, OtherAdmin, Now);
+        Assert.Equal((false, Hours48), (rule.IsOn, rule.OptionsJson));
+    }
+
+    [Fact]
     public void A_proposal_is_confirmed_only_against_the_matching_it_was_made_with_and_whatever_else_changed()
     {
         var connection = Live();
@@ -213,14 +239,14 @@ public sealed class InterfaceConnectionAcceptanceTests
         // A rename and the other kind's rule move the connection's version, and neither touches this proposal.
         connection.Rename("Dispatch, north", Admin, Now);
         Assert.Equal(InterfaceConnection.ProposalStaleCode,
-            Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Guid.NewGuid(), OtherAdmin, Now)));
+            Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Guid.NewGuid(), "{}", OtherAdmin, Now)));
         Assert.Equal(InterfaceConnection.ProposalStaleCode,
-            Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, null, OtherAdmin, Now)));
+            Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, null, "{}", OtherAdmin, Now)));
         Assert.False(Rule(rules, Drafts).IsOn);
 
-        connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, OtherAdmin, Now);
+        connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, "{}", OtherAdmin, Now);
         Assert.False(connection.AcceptsAutomatically);
-        connection.ConfirmAcceptance(rules, Corrections, "Dispatch's corrections to reports", 1, Mapping, OtherAdmin, Now);
+        connection.ConfirmAcceptance(rules, Corrections, "Dispatch's corrections to reports", 1, Mapping, Hours24, OtherAdmin, Now);
 
         Assert.True(Rule(rules, Drafts).IsOn && Rule(rules, Corrections).IsOn);
         Assert.True(connection.AcceptsAutomatically);
@@ -251,7 +277,7 @@ public sealed class InterfaceConnectionAcceptanceTests
         connection.Retire(Admin, Now);
 
         Assert.Equal("interface.connection.retired", Code(() => connection.SetAcceptance(rules, Setting(Drafts, InterfaceAcceptancePosition.Off, 1), Admin, Now)));
-        Assert.Equal("interface.connection.retired", Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, OtherAdmin, Now)));
+        Assert.Equal("interface.connection.retired", Code(() => connection.ConfirmAcceptance(rules, Drafts, "Draft reports from calls", 1, Mapping, "{}", OtherAdmin, Now)));
         Assert.Equal("interface.connection.retired", Code(() => connection.TakeBackAcceptanceProposal(rules, Drafts, "Draft reports from calls", 1, Admin, Now)));
     }
 

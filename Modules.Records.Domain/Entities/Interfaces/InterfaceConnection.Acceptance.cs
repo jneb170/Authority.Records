@@ -29,8 +29,9 @@ public sealed partial class InterfaceConnection
     /// <summary>
     /// Sets the rule of one kind (A2): its position and options. A change that accepts more (a higher position, a looser option) is, where
     /// the agency requires a second person, only proposed: the rule stands as it was until someone else confirms it
-    /// (<see cref="ConfirmAcceptance"/>). Anything else takes effect at once and clears a proposal that waited. The connection is not paused
-    /// for any of it, whatever its status; a retired one takes no rule. A request that changes nothing records nothing.
+    /// (<see cref="ConfirmAcceptance"/>). Anything else takes effect at once and clears a proposal that waited; so does a lower position that
+    /// comes with a looser option, of which only the option waits. The connection is not paused for any of it, whatever its status; a retired
+    /// one takes no rule. A request that changes nothing records nothing.
     /// </summary>
     /// <exception cref="RecordVersionConflictException">The rule was changed since <see cref="InterfaceAcceptanceSetting.ExpectedRevision"/>.</exception>
     public InterfaceAcceptanceChange SetAcceptance(
@@ -53,6 +54,13 @@ public sealed partial class InterfaceConnection
         var acceptsMore = setting.Position > now || setting.OptionsAcceptMore;
         if (acceptsMore && setting.SecondPersonRequired)
         {
+            // Accepting less never waits for anybody: the lower position holds from now, at the options as they stand.
+            if (rule is not null && setting.Position < now)
+            {
+                rule.Set(setting.Position, rule.OptionsJson, byUserId, atUtc);
+                KeepTheCheckboxTrue(rules);
+                Say($"{setting.KindName}: set to {InWords(setting.Position)}", byUserId, atUtc);
+            }
             rule ??= Added(rules, setting, atUtc);
             rule.Propose(setting.Position, setting.OptionsJson, byUserId, setting.LiveMappingId, atUtc);
             Say($"{setting.KindName}: {InWords(setting.Position)}{Options(setting)} proposed; it waits for a second person", byUserId, atUtc);
@@ -76,9 +84,11 @@ public sealed partial class InterfaceConnection
     /// once the proposal lapsed, and when the rule or the live mapping (<paramref name="liveMappingId"/>) is no longer what the proposal was
     /// made against: the second person would confirm something other than they read. Nothing else of the connection touches it.
     /// </summary>
+    /// <param name="optionsJson">The proposed options in the form the kind's declaration makes of them, which is how the second person saw them:
+    /// one a later release proposed outside this release's bounds was shown at its default, and is stored so.</param>
     public void ConfirmAcceptance(
         IReadOnlyCollection<InterfaceConnectionAcceptance> rules, string kind, string kindName, int expectedRevision, Guid? liveMappingId,
-        Guid byUserId, DateTime atUtc)
+        string optionsJson, Guid byUserId, DateTime atUtc)
     {
         if (byUserId == Guid.Empty)
             throw new ArgumentException("A person confirms a rule.", nameof(byUserId));
@@ -96,7 +106,7 @@ public sealed partial class InterfaceConnection
         if (proposal.Position == InterfaceAcceptancePosition.Trial)
             throw new DomainException(TrialNotYetCode, "A kind of incoming data cannot be put on trial yet.");
 
-        rule.Set(proposal.Position, proposal.OptionsJson, byUserId, atUtc);
+        rule.Set(proposal.Position, optionsJson, byUserId, atUtc);
         KeepTheCheckboxTrue(rules);
         Say($"{kindName}: set to {InWords(proposal.Position)}, confirmed as it was proposed", byUserId, atUtc);
     }

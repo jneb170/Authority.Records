@@ -5,7 +5,7 @@
 // Its fields, its codes, the sample test (PR 7) and a test file (PR 8) are pages of their own, opened from the steps; a live
 // connection that takes files links to the import screen. The keys its system calls in with (PR 11) have a page too, and a live
 // key that is about to end is told here. One we call has a section for that (PR 13), and its signing secret's end is told the same way.
-// Whether what it brings is accepted without a person (D17) is a checkbox in a section of its own, off by default.
+// Whether what it brings is accepted without a person (D17) is set by kind in a section of its own, off by default.
 // The rule that says what is sent (PR 14) is a page too. Its messages, and their counts by day (PR 9), open from the counts.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -131,9 +131,10 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
   });
   // What it accepts without a person (PR 22): the question before it is turned on says so.
   const acceptance = useQuery({ ...acceptanceQuery(connection.id), enabled: connection.status !== 'Retired' });
+  // Undefined until it is read: the question then says that, never that nothing is accepted.
   const accepted = acceptance.data?.stopped
     ? []
-    : (acceptance.data?.kinds.filter((k) => k.position === 'On').map((k) => k.name.toLowerCase()) ?? []);
+    : acceptance.data?.kinds.filter((k) => k.position === 'On').map((k) => k.name.toLowerCase());
   // A question and the name box keep the version they were opened on: coming back to the window reads the connection again,
   // and a change made meanwhile must be refused, never confirmed or overwritten unseen.
   const [asking, setAsking] = useState<{ to: Exclude<StatusChange, 'start-testing'>; version: number }>();
@@ -462,7 +463,7 @@ function StatusQuestion({
   connection: Connection;
   other: string;
   /** The kinds of incoming data it is set to accept automatically, by name; none while that is stopped. */
-  accepted: string[];
+  accepted: string[] | undefined;
   onCancel: () => void;
   onConfirm: (to: StatusChange) => void;
 }) {
@@ -484,9 +485,11 @@ function StatusQuestion({
               What arrives from {other} is then real, not a test.{' '}
               {connection.connector?.systemKind === 'Jail'
                 ? 'It is shown on the arrest beside the jail’s name, and changes nothing in the report.'
-                : accepted.length > 0
-                  ? `It is set to accept these automatically, with no one checking first: ${accepted.join('; ')}. Anything else waits for a person.`
-                  : 'Nothing it brings changes a report until a person accepts it.'}
+                : accepted === undefined
+                  ? 'What it accepts automatically has not loaded. Check Incoming data on this page before you turn it on.'
+                  : accepted.length > 0
+                    ? `It is set to accept these automatically, with no one checking first: ${accepted.join('; ')}. Anything else waits for a person.`
+                    : 'Nothing it brings changes a report until a person accepts it.'}
             </p>
           )}
           {!practice && direction !== 'Inbound' && <p>What is sent to {other} is then real, not a test.</p>}

@@ -53,7 +53,8 @@ public sealed class GetSuggestionsPageValidator : AbstractValidator<GetSuggestio
     {
         this.AddPagingRules(x => x.PageNumber, x => x.PageSize);
         RuleFor(x => x.View).IsInEnum();
-        RuleFor(x => x.Kind).IsInEnum().When(x => x.Kind is not null);
+        // "Unknown" is what a later release's name reads as, never one to ask for.
+        RuleFor(x => x.Kind).IsInEnum().NotEqual(InterfaceSuggestionKind.Unknown).When(x => x.Kind is not null);
     }
 }
 

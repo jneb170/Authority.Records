@@ -458,6 +458,73 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
     }
 
     [Fact]
+    public async Task A_report_marked_juvenile_takes_no_correction_though_its_call_is_of_a_general_type()
+    {
+        var (report, connection) = await ReportedAsync();
+        await using (var db = CreateDb())
+        {
+            db.Add(new RestrictedRecord(report, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        await SystemSendsAsync(connection, Second);
+
+        await MakeDraftsAsync();
+
+        await LeftAsync(report, InterfaceNoDraftReason.ReportRestricted);
+    }
+
+    [Fact]
+    public async Task A_connection_paused_while_a_pass_runs_accepts_no_more_of_it()
+    {
+        var connection = await OnAsync();
+        await ImportAsync(connection, Needed("26-0001") with { Badge = "412" }, Needed("26-0002") with { Badge = "412", Address = "12 Elm St" });
+        // The engine asks the directory for the first call's officer: the connection is paused at that moment.
+        DirectoryHook = () => StatusAsync(connection, InterfaceConnectionStatus.Paused);
+
+        Assert.Equal(1, await MakeDraftsAsync());
+
+        Assert.Single(await ReportsAsync());
+        var other = Assert.Single(await StoredSuggestionsAsync(), s => s.Status == InterfaceSuggestionStatus.Waiting);
+        // Not a try, and nothing said: it is due again when the connection runs.
+        Assert.Equal((0, null), (other.DraftTries, other.Reason));
+        Assert.NotNull(other.DraftDueUtc);
+
+        await StatusAsync(connection, InterfaceConnectionStatus.Live);
+        Assert.Equal(1, await MakeDraftsAsync());
+        Assert.Equal(2, (await ReportsAsync()).Count);
+    }
+
+    private async Task StatusAsync(InterfaceConnection connection, InterfaceConnectionStatus status)
+    {
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.Id == connection.Id)
+            .ExecuteUpdateAsync(c => c.SetProperty(x => x.Status, status)));
+    }
+
+    [Fact]
+    public async Task A_stop_alone_accepts_nothing_where_only_one_kind_is_on()
+    {
+        // One kind on: the older column says off whatever happens, so only the stop itself can hold it.
+        var connection = await DispatchAsync();
+        await RuleAsync(connection, InterfaceAcceptanceKinds.ReportDraft);
+        AsAdmin();
+        await ImportAsync(connection, Needed("26-0001") with { Badge = "412" });
+        Assert.NotNull((await StoredSuggestionAsync()).DraftDueUtc);
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.InterfaceConnections.IgnoreQueryFilters().Where(c => c.Id == connection.Id)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.AcceptanceStoppedUtc, Now).SetProperty(x => x.AcceptanceStopReason, "Volume")));
+
+        await MakeDraftsAsync();
+
+        Assert.Empty(await ReportsAsync());
+        // Left to a person, and what comes while it is stopped is not even asked for.
+        var left = await StoredSuggestionAsync();
+        Assert.Equal((InterfaceSuggestionStatus.Waiting, null, null), (left.Status, left.Reason, left.DraftDueUtc));
+        await ImportAsync(connection, Needed("26-0002") with { Badge = "412", Address = "12 Elm St" });
+        Assert.All(await StoredSuggestionsAsync(), s => Assert.Null(s.DraftDueUtc));
+    }
+
+    [Fact]
     public async Task A_report_restricted_or_closed_by_an_order_between_the_checks_and_the_save_is_not_written()
     {
         var (report, connection) = await ReportedAsync();
@@ -473,7 +540,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
 
         await MakeDraftsAsync();
 
-                await LeftAsync(report, InterfaceNoDraftReason.ReportRestricted);
+        await LeftAsync(report, InterfaceNoDraftReason.ReportRestricted);
         Assert.Empty(await SourcesAsync());
 
         // The same with a court order's mark: nothing written, and nothing said.
@@ -490,7 +557,7 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
 
         await MakeDraftsAsync();
 
-                await LeftAsync(report, null);
+        await LeftAsync(report, null);
         Assert.Empty(await SourcesAsync());
     }
 

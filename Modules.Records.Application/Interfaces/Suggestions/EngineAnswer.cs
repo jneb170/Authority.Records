@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// <summary>What became of one try of the engine to answer a suggestion itself (D17).</summary>
 public enum EngineAnswerResult
 {
-    /// <summary>Nothing was due any more: a person answered it, dispatch took it back, or another worker has it.</summary>
+    /// <summary>Nothing was due any more: a person answered it, dispatch took it back, another worker has it, or its connection does not run now.</summary>
     NotDue = 0,
 
     /// <summary>The draft, or the change to the report, was made.</summary>
@@ -36,6 +36,10 @@ internal static class EngineAnswer
         var suggestion = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency])
             .SingleOrDefaultAsync(s => s.Id == suggestionId && s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId, cancellationToken);
         if (suggestion is null || !suggestion.DraftIsDue(nowUtc))
+            return (null, EngineAnswerResult.NotDue);
+        // Paused or retired since the pass listed it: no try is counted, and it is due again when the connection runs again.
+        if (!await db.InterfaceConnections.IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AnyAsync(c => c.Id == suggestion.ConnectionId && c.AgencyId == agencyId && c.Status == InterfaceConnectionStatus.Live, cancellationToken))
             return (null, EngineAnswerResult.NotDue);
         var trying = suggestion.BeginDraftTry(nowUtc);
         await db.SaveChangesAsync(cancellationToken);

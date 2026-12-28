@@ -9,6 +9,7 @@ using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Suggestions;
 
@@ -277,6 +278,53 @@ public sealed class AcceptanceRuleTests : SuggestionHarness
             () => Send(new ConfirmInterfaceAcceptanceCommand(connection.Id, Correction, 3)))).Code);
         Assert.Equal(InterfaceAcceptancePosition.Off, (await ShownAsync(connection, Correction)).Position);
         Assert.False(await ColumnAsync(connection));
+    }
+
+    [Fact]
+    public async Task Two_first_rules_of_one_kind_at_once_are_a_conflict_to_read_again_and_retry()
+    {
+        var connection = await DispatchAsync();
+        // As two administrators' requests: a kind nobody set has no row, so both read revision 0 and both add its first.
+        await using var first = CreateDb();
+        await using var second = CreateDb();
+        async Task<InterfaceConnection> SetAsync(AppDbContext db)
+        {
+            var read = await db.InterfaceConnections.IgnoreQueryFilters().SingleAsync(c => c.Id == connection.Id);
+            List<InterfaceConnectionAcceptance> rules = [];
+            read.SetAcceptance(
+                rules,
+                new InterfaceAcceptanceSetting(
+                    Draft, "Draft reports from calls", InterfaceAcceptancePosition.On, "{}", "{}", OptionsAcceptMore: false, string.Empty,
+                    ExpectedRevision: 0, SecondPersonRequired: false, LiveMappingId: null),
+                UserA, Now);
+            db.InterfaceConnectionAcceptances.AddRange(rules);
+            return read;
+        }
+        await SetAsync(first);
+        await SetAsync(second);
+        await first.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+
+        Assert.Equal((Draft, true, 1), Assert.Single(await StoredRulesAsync(connection.Id)) is var kept ? (kept.Kind, kept.IsOn, kept.Revision) : default);
+    }
+
+    [Fact]
+    public async Task What_the_second_person_confirms_is_stored_as_it_was_shown_to_them()
+    {
+        var connection = await WithSecondPersonAsync();
+        await SetAsync(connection, Correction, InterfaceAcceptancePosition.On, 0);
+        // A later release allows more hours, one of its administrators proposed them, and then the software was rolled back.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.InterfaceConnectionAcceptances.IgnoreQueryFilters().Where(r => r.Kind == Correction)
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.ProposedOptionsJson, "{\"largest-time-change-hours\":500}")));
+        AsSecondAdmin();
+        Assert.Equal(24, Assert.Single((await ShownAsync(connection, Correction)).Proposal!.Options).Value);
+
+        await Send(new ConfirmInterfaceAcceptanceCommand(connection.Id, Correction, 1));
+
+        Assert.Equal((true, "{\"largest-time-change-hours\":24}"),
+            Assert.Single(await StoredRulesAsync(connection.Id)) is var kept ? (kept.IsOn, kept.OptionsJson) : default);
     }
 
     [Fact]

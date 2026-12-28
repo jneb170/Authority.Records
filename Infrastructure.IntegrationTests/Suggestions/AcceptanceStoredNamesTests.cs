@@ -271,9 +271,12 @@ public sealed class AcceptanceStoredNamesTests : SuggestionHarness
     }
 
     [Theory]
-    [InlineData(Current.InterfaceSuggestionStatus.Rejected)]
-    [InlineData(Current.InterfaceSuggestionStatus.Undone)]
-    public async Task What_a_person_decided_in_a_later_releases_word_still_keeps_dispatchs_next_correction_from_the_report(Current.InterfaceSuggestionStatus decided)
+    [InlineData(Current.InterfaceSuggestionStatus.Rejected, "Status", "DecidedTogether")]
+    [InlineData(Current.InterfaceSuggestionStatus.Undone, "Status", "DecidedTogether")]
+    [InlineData(Current.InterfaceSuggestionStatus.Rejected, "Kind", "TimeOfReport")]
+    [InlineData(Current.InterfaceSuggestionStatus.Undone, "Kind", "TimeOfReport")]
+    public async Task What_a_person_decided_in_a_later_releases_word_still_keeps_dispatchs_next_correction_from_the_report(
+        Current.InterfaceSuggestionStatus decided, string column, string word)
     {
         var connection = await OnAsync();
         AsAdmin();
@@ -298,8 +301,9 @@ public sealed class AcceptanceStoredNamesTests : SuggestionHarness
         AsAdmin();
         await ImportAsync(connection, Second with { Seq = "3", Received = "12/20/2026 13:50" });
         Assert.Single(await StoredSuggestionsAsync(), s => s.DraftDueUtc is not null);
-        await using (var db = CreateDb())
-            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE \"InterfaceSuggestions\" SET \"Status\" = 'DecidedTogether' WHERE \"Id\" = {0}", first.Id));
+        await (column == "Kind"
+            ? SqlAsync($"UPDATE \"InterfaceSuggestions\" SET \"Kind\" = {word} WHERE \"Id\" = {first.Id}")
+            : SqlAsync($"UPDATE \"InterfaceSuggestions\" SET \"Status\" = {word} WHERE \"Id\" = {first.Id}"));
 
         Assert.Equal(1, await MakeDraftsAsync());
 

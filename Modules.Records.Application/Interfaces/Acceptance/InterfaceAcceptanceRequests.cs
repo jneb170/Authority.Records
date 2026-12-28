@@ -290,6 +290,8 @@ public sealed class ConfirmInterfaceAcceptanceHandler(
         connection.ConfirmAcceptance(
             rules, kind.Key, kind.Name, request.ExpectedRevision,
             await InterfaceAcceptanceRules.LiveMappingIdAsync(db, connection, kind, cancellationToken),
+            // The options as the page showed them to the second person.
+            kind.Canonical(null, rules.SingleOrDefault(r => r.Kind == kind.Key)?.ProposedOptionsJson, out _) ?? kind.DefaultOptionsJson,
             tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(cancellationToken);
     }

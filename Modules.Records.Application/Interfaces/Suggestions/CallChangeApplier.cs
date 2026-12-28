@@ -209,19 +209,21 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
     /// </summary>
     /// <remarks>
     /// A correction in a status a later release stored counts as overruled (automatic acceptance, A26): what was decided about it is not
-    /// known here, and after a rollback a rejection in that release's words must not read as if nobody had said anything.
+    /// known here, and after a rollback a rejection in that release's words must not read as if nobody had said anything. So does a
+    /// rejection or an undoing of a kind of that release's own; what such a kind proposed is not read, since its values may be of another form.
     /// </remarks>
     private static async Task<bool> OverruledAsync(
         IApplicationDbContext db, Incident report, SuggestedFieldsOfReport holds, List<InterfaceProposedValue> toWrite, CancellationToken cancellationToken)
     {
         var answered = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.KnownNames]).AsNoTracking()
             .Where(s => s.RecordId == report.Id && s.JurisdictionId == report.JurisdictionId && s.AgencyId == report.AgencyId
-                        && s.Kind == InterfaceSuggestionKind.ReportChange
+                        && s.Kind != InterfaceSuggestionKind.NewReport
                         && s.Status != InterfaceSuggestionStatus.Waiting && s.Status != InterfaceSuggestionStatus.BeingAccepted
                         && s.Status != InterfaceSuggestionStatus.Withdrawn)
             .OrderByDescending(s => s.AnsweredUtc).ToListAsync(cancellationToken);
         return answered.Exists(s => s.Status != InterfaceSuggestionStatus.Accepted)
-               || toWrite.Exists(v => answered.SelectMany(s => s.Proposed).FirstOrDefault(p => p.Field == v.Field) is { } last
+               || toWrite.Exists(v => answered.Where(s => s.Kind == InterfaceSuggestionKind.ReportChange)
+                                          .SelectMany(s => s.Proposed).FirstOrDefault(p => p.Field == v.Field) is { } last
                                       && !holds.Says(last.Field, last.Value));
     }
 

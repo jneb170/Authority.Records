@@ -35,6 +35,12 @@ const positionWords: Record<AcceptanceRule['position'], string> = {
   On: 'On: clean ones are accepted automatically',
 };
 
+const positionProposed: Record<AcceptanceRule['position'], string> = {
+  Off: 'leave each one to a person',
+  Trial: 'put it on trial',
+  On: 'turn it on',
+};
+
 const optionText = (option: Option) => `${option.name.toLowerCase()} ${option.value} ${option.unit}`;
 
 /** What a proposal would change, in the page's words. */
@@ -42,7 +48,7 @@ function proposed(rule: AcceptanceRule): string {
   const waiting = rule.proposal;
   if (!waiting) return '';
   const parts: string[] = [];
-  if (waiting.position !== rule.position) parts.push(waiting.position === 'On' ? 'turn it on' : 'put it on trial');
+  if (waiting.position !== rule.position) parts.push(positionProposed[waiting.position]);
   for (const option of waiting.options) {
     const standing = rule.options.find((o) => o.key === option.key);
     if (standing?.value !== option.value) parts.push(`set the ${optionText(option)}`);
@@ -276,7 +282,8 @@ function Rule({
       ))}
       {canChange && (
         <div className={styles.actions}>
-          {rule.position !== 'On' && (
+          {/* While turning it on waits for its second person, there is only that to confirm or take back. */}
+          {rule.position !== 'On' && waiting?.position !== 'On' && (
             <Button isDisabled={isBusy} onPress={onTurnOn} aria-label={`Turn on ${rule.name}`}>
               Turn on
             </Button>

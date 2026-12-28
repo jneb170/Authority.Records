@@ -96,7 +96,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             // 2. The agency's setting "Start a draft report when dispatch says one is needed" (InterfaceCallDrafts), where its live row
             //    says On (not one that was reset): each of the agency's connections that brings calls and is not retired keeps drafts.
             //    The connectors that receive call-for-service in this release, as literals: a migration never changes with the registry
-            //    (AcceptanceMigrationTests compares them with it).
+            //    (AcceptanceRulesMigrationTests compares them with it).
             migrationBuilder.Sql(CarriedRule(InterfaceAcceptanceKindKeys.ReportDraft, DraftOptions, FromSetting,
                 $"""
                 WHERE c."IsDeleted" = false AND c."Status" <> 'Retired' AND c."ConnectorKey" IN ({string.Join(", ", CallConnectors.Select(k => $"'{k}'"))})
