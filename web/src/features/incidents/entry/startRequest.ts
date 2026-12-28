@@ -69,6 +69,8 @@ export const holdsTyped = (typed: TypedPerson | undefined) =>
 export interface EntryPage {
   startKey: string;
   type: Pick<EntryChoice, 'id' | 'putsChargeOn' | 'charges'>;
+  /** The type was switched off while the page was open, and the officer saves the report without one, as a blank report. */
+  withoutType?: boolean | undefined;
   /** False once the officer took the type's charge off. */
   keepsTypeCharge: boolean;
   callId: string | undefined;
@@ -114,7 +116,7 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
   const narrative = page.narrative.trim();
   return {
     startKey: page.startKey,
-    entryTypeId: page.type.id,
+    entryTypeId: page.withoutType ? null : page.type.id,
     fromCallId: page.callId ?? null,
     incidentNum: v.incidentNum.trim() || null,
     cfsNum: v.cfsNum,
@@ -138,7 +140,8 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
       differentFromRefs: p.nameId ? [] : p.differentFromRefs,
     })),
     chargeIds: [...(typeCharge ? [typeCharge.id] : []), ...added],
-    filledAnswers: typeCharge ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' }] : [],
+    filledAnswers:
+      typeCharge && !page.withoutType ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' }] : [],
     narrative: narrative
       ? { title: narrativeTitle, content: page.narrative, kindId: page.narrativeKindId || null }
       : null,
@@ -277,8 +280,18 @@ export const answerNotTheSame = (
       : p,
   );
 
+/** The most reports one request may answer for (`FindPossibleDuplicateIncidentsQuery.MaxResults`): as many as one question shows. */
+const maxReportsAnswered = 10;
+
+/**
+ * The reports said to be of another event, those of the last question among them. A question shows every report it is about,
+ * answered before or not, so what is left off the front was asked of a place or a time the page no longer has.
+ */
+export const answeredReports = (before: readonly string[], now: readonly string[]) =>
+  [...before.filter((id) => !now.includes(id)), ...now].slice(-maxReportsAnswered);
+
 /** The parts of the page a refusal can name. */
-export type EntryPart = 'report' | 'when' | 'place' | 'people' | 'charges' | 'narrative';
+export type EntryPart = 'report' | 'place' | 'people' | 'charges' | 'narrative';
 
 /**
  * Where a refusal belongs: `part` on the problem (`report`, `place`, `people[1]`, `charges`, `narrative`), with the entry's
@@ -311,7 +324,7 @@ export function personErrors(
   return byRef;
 }
 
-/** The refusal without its people's errors, which are shown on their entries. */
+/** The refusal without its people's errors, which are shown on their entries: it is of other fields, or of none. */
 export function withoutPersonErrors(error: ApiProblem): ApiProblem {
   const errors = Object.fromEntries(
     Object.entries(error.problem.errors ?? {}).filter(([key]) => !/^People\[/i.test(key)),
@@ -344,4 +357,30 @@ export function notOnDraft(page: EntryPage, draft: Pick<Incident, 'details' | 'l
   if (page.charges.length > 0) missing.push('the charges you added');
   if (page.narrative.trim()) missing.push('the narrative as it is now');
   return missing;
+}
+
+/**
+ * What the page holds now that the request it was saved from did not: the fields stay open while a save runs. In the page's
+ * words, for the officer to add on the report. Answers to a question are not among them: they went with the request.
+ */
+export function changedSince(sent: EntryPage, now: EntryPage): string[] {
+  const changed: string[] = [];
+  const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
+  if (differs('description')) changed.push('the description as it is now');
+  if (differs('locationId')) changed.push('the place');
+  if (differs('occurredOn', 'occurredOnChoice', 'occurredTo', 'occurredToChoice')) changed.push('when it happened');
+  if (differs('reportedOn', 'reportedOnChoice')) changed.push('when it was reported');
+  if (differs('incidentNum', 'cfsNum', 'localNum')) changed.push('the report numbers you typed');
+  const saysOf = (p: StagedPerson) => JSON.stringify([p.nameId, p.fresh, p.unidentified, p.roleIds]);
+  for (const p of now.people) {
+    const was = sent.people.find((s) => s.ref === p.ref);
+    if (!was) changed.push(p.label);
+    else if (saysOf(was) !== saysOf(p)) changed.push(`${p.label}, as changed since`);
+  }
+  for (const p of sent.people)
+    if (!now.people.some((n) => n.ref === p.ref)) changed.push(`${p.label}, who is on it and whom you took off`);
+  const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
+  if (charges(sent) !== charges(now)) changed.push('the charges as they are now');
+  if (sent.narrative !== now.narrative) changed.push('the narrative as it is now');
+  return changed;
 }

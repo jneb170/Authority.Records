@@ -22,7 +22,10 @@ test('an information report entered by keyboard alone is saved once when Save is
   const noErrors = watchForErrors(page);
   const saves = watchSaves(page);
   await signInAsVisitor(page, 'Patrol officer');
-  await page.goto('/app/incidents/start');
+  // Reached from inside the app, as an officer does: the heading must not take the focus back from the box.
+  await page.goto('/app/incidents');
+  await page.getByRole('link', { name: 'New incident' }).click();
+  await expect(page).toHaveURL(/\/app\/incidents\/start$/);
 
   // The box has the focus: typing narrows the list and Enter starts the first type left.
   await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
@@ -96,7 +99,7 @@ test('a new person who is on file already is asked about, and the record on file
   await asked
     .getByRole('button', { name: new RegExp(`^Use this one for ${last}, Dana: No\\. ${name.recordNumber}$`) })
     .click();
-  await asked.getByRole('button', { name: 'Save with these answers' }).click();
+  await asked.getByRole('button', { name: 'Save as draft with these answers' }).click();
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
   await expect(page.getByText(`${last}, Dana`).first()).toBeVisible();
   // Asked once, saved once, and the record on file is the one on the report.

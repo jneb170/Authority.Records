@@ -12,11 +12,19 @@ import { SelectField, TextField } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
+import { heightInches, heightText } from '../../../components/typedHeight';
 import { fieldId } from '../../../components/form';
 import { NameSearch } from '../../arrests/ArresteePicker';
+import { NamePicklists } from '../../names/api';
 import { personRolePicklist } from '../people';
 import { UnidentifiedFields } from '../UnidentifiedFields';
-import { emptyUnidentified, rowDetailsText, unidentifiedIssues, type UnidentifiedField } from '../unidentified';
+import {
+  emptyUnidentified,
+  rowDetailsText,
+  unidentifiedIssues,
+  type UnidentifiedField,
+  type UnidentifiedValues,
+} from '../unidentified';
 import {
   changePerson,
   emptyPerson,
@@ -51,6 +59,9 @@ export interface WhoPartProps {
 /** The line that says a person typed in is not on the report yet: the page puts the focus here when it holds its save. */
 export const typingHoldId = 'entry-typing-hold';
 
+/** An entry of the list, by the page's key: the page puts the focus here when a save refuses that person. */
+export const personEntryId = (ref: string) => `entry-person-entry-${ref}`;
+
 const newRef = () => crypto.randomUUID();
 
 export function WhoPart({
@@ -65,6 +76,7 @@ export function WhoPart({
   typingHeld,
 }: WhoPartProps) {
   const roles = useQuery(picklistQuery(personRolePicklist));
+  const describedAs = useDescribedAs(people.some((p) => p.unidentified));
   const roleOptions = (roles.data ?? []).filter((r) => r.isActive).map((r) => ({ id: r.id, label: r.label }));
   const [typingError, setTypingError] = useState<string>();
   const [issues, setIssues] = useState<Partial<Record<UnidentifiedField, string>>>({});
@@ -154,7 +166,7 @@ export function WhoPart({
                 ? { kind: 'unidentified', ref: p.ref, values: p.unidentified }
                 : p.fresh && { kind: 'person', ref: p.ref, values: p.fresh };
             return (
-              <li key={p.ref} className={own.person}>
+              <li key={p.ref} id={personEntryId(p.ref)} tabIndex={-1} className={own.person}>
                 <div className={own.personName}>
                   <strong>{p.label}</strong>
                   <span className={own.quiet}>
@@ -163,7 +175,7 @@ export function WhoPart({
                       : p.nameId
                         ? 'on file'
                         : p.unidentified
-                          ? rowDetailsText(p.unidentified) || 'nothing described yet'
+                          ? describedAs(p.unidentified) || 'nothing described yet'
                           : 'new'}
                   </span>
                 </div>
@@ -379,6 +391,33 @@ export function WhoPart({
       </p>
     </div>
   );
+}
+
+/** How somebody not identified was described, in the words of the lists their fields were chosen from. */
+function useDescribedAs(enabled: boolean) {
+  const [sexes, races, ethnicities, hair, eyes] = [
+    useQuery({ ...picklistQuery(NamePicklists.sex), enabled }),
+    useQuery({ ...picklistQuery(NamePicklists.race), enabled }),
+    useQuery({ ...picklistQuery(NamePicklists.ethnicity), enabled }),
+    useQuery({ ...picklistQuery(NamePicklists.hairColor), enabled }),
+    useQuery({ ...picklistQuery(NamePicklists.eyeColor), enabled }),
+  ].map((q) => q.data);
+  const word = (items: typeof sexes, id: string) => items?.find((i) => i.id === id)?.label;
+  return (v: UnidentifiedValues) => {
+    const colored = (label: string | undefined, of: string) => label && `${label.toLowerCase()} ${of}`;
+    return [
+      word(sexes, v.sexId),
+      word(races, v.raceId),
+      word(ethnicities, v.ethnicityId),
+      heightText(heightInches(v.height)),
+      v.weightLbs.trim() && `${v.weightLbs.trim()} lb`,
+      colored(word(hair, v.hairColorId), 'hair'),
+      colored(word(eyes, v.eyeColorId), 'eyes'),
+      rowDetailsText(v),
+    ]
+      .filter(Boolean)
+      .join(', ');
+  };
 }
 
 /** The button that puts what is typed away: nothing of it reaches the report. */

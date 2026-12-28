@@ -4,6 +4,8 @@ import type { IncidentFormValues } from '../incidentForm';
 import { emptyUnidentified } from '../unidentified';
 import {
   answerNotTheSame,
+  answeredReports,
+  changedSince,
   changePerson,
   emptyPerson,
   holdsTyped,
@@ -132,6 +134,13 @@ describe('toStartRequest', () => {
     expect(
       toStartRequest(page({ type: putsOn, keepsTypeCharge: false, charges: [{ id: 'c-1' }] }), zone, modes),
     ).toMatchObject({ chargeIds: ['c-1'], filledAnswers: [] });
+  });
+
+  it('without the type sends a blank report, with the charge still on and nothing listed as filled in', () => {
+    const withCharge = page({ type: { ...page().type, putsChargeOn: true, charges: [{ id: 'c-1' }] as never } });
+    const body = toStartRequest({ ...withCharge, withoutType: true }, zone, modes);
+    expect(toStartRequest(withCharge, zone, modes).filledAnswers).toHaveLength(1);
+    expect([body.entryTypeId, body.chargeIds, body.filledAnswers]).toEqual([null, ['c-1'], []]);
   });
 
   it('sends a narrative only when something is typed', () => {
@@ -361,5 +370,48 @@ describe('notOnDraft', () => {
 
   it('names them too where the draft cannot be read', () => {
     expect(notOnDraft(full, undefined).slice(0, 2)).toEqual(['the description', 'the place']);
+  });
+});
+
+describe('changedSince', () => {
+  const sent = page({ charges: [{ id: 'c-2' }], narrative: 'I spoke to Jane.' });
+
+  it('is empty for the page the request was made from, also once answers were added to it', () => {
+    expect(changedSince(sent, { ...sent, people: [...sent.people], notTheSameReportAs: ['i-1'] })).toEqual([]);
+  });
+
+  it('names each thing typed since, and the people added, changed or taken off', () => {
+    const [first, second] = sent.people as [StagedPerson, StagedPerson];
+    const now: EntryPage = {
+      ...sent,
+      values: { ...sent.values, description: 'Found a purse', cfsNum: '26-1', locationId: 'loc-2', occurredOn: '' },
+      people: [
+        { ...first, roleIds: [...first.roleIds, 'r-9'] },
+        { ...first, ref: 'z', label: 'Poe, Ann' },
+      ],
+      charges: [],
+      narrative: 'I spoke to Jane and Sam.',
+    };
+    expect(changedSince(sent, now)).toEqual([
+      'the description as it is now',
+      'the place',
+      'when it happened',
+      'the report numbers you typed',
+      `${first.label}, as changed since`,
+      'Poe, Ann',
+      `${second.label}, who is on it and whom you took off`,
+      'the charges as they are now',
+      'the narrative as it is now',
+    ]);
+  });
+});
+
+describe('answeredReports', () => {
+  it('holds each report once and stays within what the server takes, the last question’s kept', () => {
+    expect(answeredReports(['a', 'b'], ['b', 'c'])).toEqual(['a', 'b', 'c']);
+    const before = Array.from({ length: 9 }, (_, i) => `old-${i}`);
+    const all = answeredReports(before, ['x', 'y', 'z']);
+    expect(all).toHaveLength(10);
+    expect(all.slice(-3)).toEqual(['x', 'y', 'z']);
   });
 });

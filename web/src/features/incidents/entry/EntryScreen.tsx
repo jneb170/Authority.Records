@@ -8,6 +8,7 @@ import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate } from '@tanstack/react-router';
+import { ExternalLink } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../../api/agency';
 import { locationQuery } from '../../../api/lookups';
 import { ApiProblem } from '../../../api/problems';
@@ -33,13 +34,22 @@ import { PageHeader } from '../../../components/PageHeader';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import type { SummaryCell } from '../../../components/RecordSummary';
 import { StatusMessage } from '../../../components/StatusMessage';
+import { StickyActions } from '../../../components/StickyActions';
 import { useUnsavedGuard } from '../../../components/useUnsavedGuard';
+import { useMediaQuery } from '../../../layout/AppFrame';
 import { showBinding, useShortcuts } from '../../../layout/shortcuts';
 import { callGotReport, callQuery, type Call } from '../../calls/api';
 import { CallBeside } from '../../calls/CallBeside';
 import { incidentKeys, incidentQuery, runLifecycle, type Charge, type Incident } from '../api';
 import { startingValues } from '../IncidentCreateScreen';
-import { incidentFormSchema, incidentLimits, type IncidentFormValues } from '../incidentForm';
+import {
+  incidentFormSchema,
+  incidentLimits,
+  instantIso,
+  occurredOnIso,
+  type IncidentFormValues,
+} from '../incidentForm';
+import { whenCell } from '../incidentSummary';
 import { OffensesSection } from '../OffensesSection';
 import { noStagedCharges, occurredOnDate, stageAdd, stageRemove, type StagedCharges } from '../offenses';
 import { WhenFields, whenLabels, whenServerFields } from '../WhenFields';
@@ -48,6 +58,8 @@ import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice }
 import { entryPattern, type EntryPattern } from './patterns';
 import { Questions } from './Questions';
 import {
+  answeredReports,
+  changedSince,
   holdsTyped,
   notOnDraft,
   personErrors,
@@ -63,11 +75,12 @@ import {
   type StartQuestions,
   type TypedPerson,
 } from './startRequest';
-import { WhoPart, typingHoldId } from './WhoPart';
+import { WhoPart, personEntryId, typingHoldId } from './WhoPart';
 import own from './entry.module.css';
 
 const formId = 'entry';
 const narrativeId = `${formId}-narrative`;
+const searchId = `${formId}-person`;
 const noOffenseCodes: readonly string[] = [];
 /** After this long with nothing saved the page offers "Save as draft", once (E9). */
 export const offerDraftAfterMs = 10 * 60_000;
@@ -98,6 +111,12 @@ export function EntryScreen({ typeId, callId }: { typeId: string; callId?: strin
   const choices = useQuery({ ...entryChoicesQuery, enabled: mayStart });
   const call = useQuery({ ...callQuery(callId ?? ''), enabled: callId !== undefined && mayStart });
   const search = callId ? { call: callId } : {};
+  // The type as the page opened with it. The list is read again when the window takes the focus back: a read that fails
+  // then, or that no longer has the type, never takes the page and what is typed on it away. The save says if it is off.
+  const listed = choices.data?.types.find((t) => t.id === typeId);
+  const [opened, setOpened] = useState<EntryChoice>();
+  if (!opened && listed && entryPattern(listed.pattern)) setOpened(listed);
+  const type = opened ?? listed;
 
   if (!mayStart)
     return (
@@ -111,7 +130,10 @@ export function EntryScreen({ typeId, callId }: { typeId: string; callId?: strin
         </StatusMessage>
       </>
     );
-  const loadError = settingsError ?? choices.error ?? (callId && !call.data ? call.error : undefined);
+  const loadError =
+    (settings ? undefined : settingsError) ??
+    (type ? undefined : choices.error) ??
+    (callId && !call.data ? call.error : undefined);
   if (loadError)
     return (
       <>
@@ -122,9 +144,8 @@ export function EntryScreen({ typeId, callId }: { typeId: string; callId?: strin
         </Link>
       </>
     );
-  if (!settings || !choices.data || (callId && !call.data)) return <p aria-busy="true">Loading…</p>;
+  if (!settings || (!type && !choices.data) || (callId && !call.data)) return <p aria-busy="true">Loading…</p>;
 
-  const type = choices.data.types.find((t) => t.id === typeId);
   // A type switched off since the list was read, or an address typed by hand: back to the list, which is current.
   if (!type) return <Navigate to="/incidents/start" search={search} replace />;
   const pattern = entryPattern(type.pattern);
@@ -133,14 +154,34 @@ export function EntryScreen({ typeId, callId }: { typeId: string; callId?: strin
   return <EntryForm type={type} pattern={pattern} settings={settings} call={callId ? call.data : undefined} />;
 }
 
+/** A save that has something to say before the officer goes on to the report. */
 type Saved =
-  | { kind: 'no-report'; recordNumber: number }
+  | { kind: 'no-report'; recordNumber: number; mayRead: boolean }
   | {
-      kind: 'linked';
+      kind: 'saved';
       incident: Incident;
       linked: { label: string; nameRecordNumber: number; detailsNotKept: string[] }[];
+      /** What became of "Save and submit" or "Save and open"; left out where a draft was asked for. */
+      sentOn?: { done: boolean; error?: unknown } | undefined;
+      /** What the officer typed while the save ran, so the report does not hold it. */
+      missing: string[];
     }
+  /** An earlier try whose answer was lost had saved the report. */
   | { kind: 'earlier'; recordNumber: number; incident: Incident | undefined; missing: string[] };
+
+/** Where the focus goes when a save ends in a message: they stand above fields that may be out of sight. */
+const problemId = `${formId}-problem`;
+const savedId = `${formId}-saved`;
+/** Submit and open refuse a report that lacks what the agency requires; its draft lists that itself. */
+const incompleteCode = 'incident.incomplete';
+const typeOffCode = 'incident.entry-type.off';
+
+/** What is given with a save that goes again. */
+interface Answered {
+  people?: StagedPerson[];
+  notTheSame?: string[];
+  withoutType?: boolean;
+}
 
 function EntryForm({
   type,
@@ -202,9 +243,24 @@ function EntryForm({
     );
     setPeopleList(next);
   };
+  // Who can be changed while questions stand under it. One about an entry typed again or taken off asks of somebody the
+  // page no longer holds, so the questions close, and the next save asks what is left to ask.
+  const changePeople = (next: StagedPerson[]) => {
+    const same = (ref: string) => {
+      const [was, is] = [people, next].map((all) => all.find((p) => p.ref === ref));
+      return was?.fresh === is?.fresh && was?.unidentified === is?.unidentified && Boolean(was) === Boolean(is);
+    };
+    if (questions?.people.some((q) => [q.ref, ...q.sameAs.map((s) => s.ref)].some((ref) => !same(ref))))
+      setQuestions(undefined);
+    setPeople(next);
+  };
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSaves, setFailedSaves] = useState(0);
+  // The questions of the last refused save, counted: each time they are asked nothing is answered yet.
   const [questions, setQuestions] = useState<StartQuestions>();
+  const [timesAsked, setTimesAsked] = useState(0);
+  // The type was switched off since the page opened, and the officer saves the report without one.
+  const [withoutType, setWithoutType] = useState(false);
   const [saved, setSaved] = useState<Saved>();
   const [leaving, setLeaving] = useState(false);
   const [destination, setDestination] = useState<{ id: string; edit: boolean }>();
@@ -226,6 +282,9 @@ function EntryForm({
     !keepsTypeCharge;
   const blocker = useUnsavedGuard(entered && !leaving);
   const done = saved !== undefined || leaving;
+  useEffect(() => {
+    if (saved) focusWhenPresent(() => document.getElementById(savedId));
+  }, [saved]);
 
   // Ten minutes after the first entry with nothing saved, the page offers the draft once (E9).
   const [offerDraft, setOfferDraft] = useState(false);
@@ -239,9 +298,10 @@ function EntryForm({
     return () => clearTimeout(timer);
   }, [entered, done]);
 
-  const page = (with_: { people?: StagedPerson[]; notTheSame?: string[] } = {}): EntryPage => ({
+  const page = (with_: Answered = {}): EntryPage => ({
     startKey,
     type,
+    withoutType: with_.withoutType ?? withoutType,
     keepsTypeCharge,
     callId: call?.id,
     values: form.getValues(),
@@ -254,34 +314,61 @@ function EntryForm({
     narrativeKindId: narrativeKind?.id,
     notTheSameReportAs: with_.notTheSame ?? notTheSameReportAs,
   });
+  // As it is now, for a save that comes back: the fields stay open while it runs, and may hold more than was sent.
+  const latest = useRef<{ page: () => EntryPage; typing: TypedPerson | undefined }>({ page, typing });
+  useEffect(() => {
+    latest.current = { page, typing };
+  });
+  // A save starts with nobody half typed, so somebody typed in now came after it.
+  const personBeingTyped = () => (holdsTyped(latest.current.typing) ? ['the person you were typing in'] : []);
+  const typedSince = (sent: EntryPage) => [...changedSince(sent, latest.current.page()), ...personBeingTyped()];
+
+  const showProblem = (shown: { error: unknown; part?: EntryPart | undefined }) => {
+    setProblem(shown);
+    focusWhenPresent(() => document.getElementById(problemId));
+  };
+  const showPeopleErrors = (wrong: ReadonlyMap<string, string[]>) => {
+    setPeopleErrors(wrong);
+    const [first] = wrong.keys();
+    if (first !== undefined) focusWhenPresent(() => document.getElementById(personEntryId(first)));
+  };
 
   const fail = (error: unknown, sent: EntryPage) => {
     const asked = startQuestions(error);
     if (asked) {
       setQuestions(asked);
+      setTimesAsked((n) => n + 1);
       return;
     }
     setQuestions(undefined);
     if (!(error instanceof ApiProblem)) {
       // A lost answer: the same press again is answered with the report if it was saved (E22).
-      setProblem({ error });
+      showProblem({ error });
       return;
     }
     const wrongPeople = personErrors(error.problem, sent.people);
-    setPeopleErrors(wrongPeople);
+    if (wrongPeople.size > 0) showPeopleErrors(wrongPeople);
     const rest = withoutPersonErrors(error);
+    // Nothing but people was refused: the page has no summary to add to what their entries say.
+    if (wrongPeople.size > 0 && Object.keys(rest.problem.errors ?? {}).length === 0) return;
     const { handled, unplaced: other } = applyServerErrors(rest, form, (name) => serverFields[serverFieldKey(name)]);
-    if (handled || wrongPeople.size > 0) {
-      setUnplaced(handled ? other : []);
+    if (handled) {
+      setUnplaced(other);
       setFailedSaves((n) => n + 1);
-      if (wrongPeople.size > 0) focusWhenPresent(() => document.getElementById('entry-who-title'));
       return;
     }
-    setProblem({ error, part: refusedPart(error.problem)?.part });
+    const refused = refusedPart(error.problem);
+    // One person of the list as it was sent: said on their entry, unless they were taken off meanwhile.
+    const who = refused?.part === 'people' && refused.index !== undefined ? sent.people[refused.index]?.ref : undefined;
+    if (who !== undefined && latest.current.page().people.some((p) => p.ref === who)) {
+      showPeopleErrors(new Map([[who, [error.problem.detail ?? error.problem.title ?? 'This person was refused.']]]));
+      return;
+    }
+    showProblem({ error, part: refused?.part });
   };
 
   /** A report this key saved on an earlier try, which the page has since moved on from (E22): never dropped in silence. */
-  const savedEarlier = async (error: ApiProblem, sent: EntryPage) => {
+  const savedEarlier = async (error: ApiProblem) => {
     const body = error.problem as Record<string, unknown>;
     const id = typeof body.incidentId === 'string' ? body.incidentId : undefined;
     const recordNumber = typeof body.recordNumber === 'number' ? body.recordNumber : 0;
@@ -289,8 +376,13 @@ function EntryForm({
     const incident = id
       ? await queryClient.fetchQuery({ ...incidentQuery(id), staleTime: 0 }).catch(() => undefined)
       : undefined;
-    setSaved({ kind: 'earlier', recordNumber, incident, missing: notOnDraft(sent, incident) });
-    setLeaving(true);
+    // What is typed is not saved, so leaving still asks: the page stays to copy from.
+    setSaved({
+      kind: 'earlier',
+      recordNumber,
+      incident,
+      missing: [...notOnDraft(latest.current.page(), incident), ...personBeingTyped()],
+    });
   };
 
   const send = async (then: 'draft' | 'finish', sent: EntryPage) => {
@@ -309,41 +401,54 @@ function EntryForm({
       setQuestions(undefined);
       const incident = answer.incident;
       if (!incident) {
-        // Saved, and no longer this user's to open: say so, with its number, and stop.
-        setSaved({ kind: 'no-report', recordNumber: answer.recordNumber });
+        // Saved, and not this user's to open: say so, with its number, and stop.
+        const mayRead = hasPermission(user, Permissions.incidentRead);
+        setSaved({ kind: 'no-report', recordNumber: answer.recordNumber, mayRead });
         setLeaving(true);
         return;
       }
-      let edit = true;
+      // Typed on while it was saved: a report that lacks some of it is not sent on, and nothing is dropped in silence.
+      let missing = typedSince(sent);
+      let sentOn: { done: boolean; error?: unknown } | undefined;
       if (then === 'finish') {
-        // The second request (E23). Refused, the report is still saved: the draft opens with what it lacks listed.
-        try {
-          if (settings.incidentReviewOn === false) await runLifecycle(incident.id, 'open');
-          else await submitForReview(incident.id);
-          edit = false;
-        } catch {
-          edit = true;
+        // The second request (E23). Refused, the report is still saved, as a draft.
+        sentOn = { done: false };
+        if (missing.length === 0) {
+          try {
+            if (settings.incidentReviewOn === false) await runLifecycle(incident.id, 'open');
+            else await submitForReview(incident.id);
+            sentOn = { done: true };
+          } catch (error) {
+            sentOn = { done: false, error };
+          }
+          missing = typedSince(sent);
         }
       }
-      if (answer.linked.length > 0) {
+      // What the report lacks is listed on the draft itself; any other reason is said here, before the officer goes on.
+      const { done: wasSent, error: refusal } = sentOn ?? {};
+      const saysWhy = wasSent === false && !(refusal instanceof ApiProblem && refusal.code === incompleteCode);
+      if (answer.linked.length > 0 || missing.length > 0 || saysWhy) {
         setSaved({
-          kind: 'linked',
+          kind: 'saved',
           incident,
           linked: answer.linked.map((l) => ({
             label: sent.people.find((p) => p.ref === l.ref)?.label ?? 'A person',
             nameRecordNumber: l.nameRecordNumber,
             detailsNotKept: l.detailsNotKept,
           })),
+          sentOn,
+          missing,
         });
-        setLeaving(true);
+        // With something typed that is not saved, leaving still asks.
+        setLeaving(missing.length === 0);
         return;
       }
-      setDestination({ id: incident.id, edit });
+      setDestination({ id: incident.id, edit: wasSent !== true });
       setLeaving(true);
     } catch (e) {
       if (e instanceof ApiProblem && e.status === 409 && e.code === startCodes.alreadyStarted) {
         left = true;
-        await savedEarlier(e, sent);
+        await savedEarlier(e);
       } else fail(e, sent);
     } finally {
       if (!left) inFlight.current = false;
@@ -359,32 +464,45 @@ function EntryForm({
     return held;
   };
 
-  const save = (then: 'draft' | 'finish') =>
+  /** `answered`: what the questions of a refused save, or its refusal, were answered with, not on the page before this. */
+  const save = (then: 'draft' | 'finish', answered: Answered = {}) =>
     handleSubmit(
       async () => {
         if (heldByTyping()) return;
-        const noRole = people.filter((p) => p.roleIds.length === 0);
+        const noRole = (answered.people ?? people).filter((p) => p.roleIds.length === 0);
         if (noRole.length > 0) {
           setPeopleErrors(new Map(noRole.map((p) => [p.ref, ['Choose a role, or take this person off.']])));
           setFailedSaves((n) => n + 1);
-          focusWhenPresent(() => document.getElementById(`${formId}-person-role-${noRole[0]?.ref}`));
+          focusWhenPresent(() => document.getElementById(`${searchId}-role-${noRole[0]?.ref}`));
           return;
         }
-        await send(then, page());
+        if (answered.people) setPeople(answered.people);
+        if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
+        if (answered.withoutType) setWithoutType(true);
+        // The page as it will render with the answers, should the save come back before it has.
+        latest.current = { page: () => page(answered), typing };
+        await send(then, page(answered));
       },
       () => setFailedSaves((n) => n + 1),
     )();
 
   const bindings = useShortcuts({ save: !busy && !done && !questions ? () => void save('draft') : undefined });
+  const phone = useMediaQuery('(max-width: 40rem)');
   const finishLabel = settings.incidentReviewOn === false ? 'Save and open' : 'Save and submit';
   const place = useQuery({ ...locationQuery(location.value ?? ''), enabled: Boolean(location.value) });
   const cells: SummaryCell[] = [
     values.description.trim()
       ? { label: 'What', lines: [values.description.trim()] }
       : { label: 'What', lines: ['Not described yet'], muted: true },
-    values.occurredOn
-      ? { label: 'When', lines: [values.occurredOn.replace('T', ' ')] }
-      : { label: 'When', lines: ['No time yet'], muted: true },
+    whenCell(
+      {
+        occurredOn: occurredOnIso(values, zone, settings),
+        occurredTo: instantIso(values.occurredTo, values.occurredToChoice, zone, settings),
+        reportedOn: null,
+      },
+      zone,
+      settings.timeDisplayFormat,
+    ),
     location.value && place.data
       ? { label: 'Where', lines: [locationLine(place.data)] }
       : { label: 'Where', lines: [location.value ? 'Chosen' : 'No location yet'], muted: true },
@@ -392,11 +510,42 @@ function EntryForm({
       ? { label: 'Who', lines: people.map((p) => p.label) }
       : { label: 'Who', lines: ['Nobody yet'], muted: true },
   ];
-  const partProblem = (part: EntryPart) =>
-    problem?.part === part && (
-      <ProblemMessage error={problem.error} action="Not saved" onDismiss={() => setProblem(undefined)} />
-    );
+  const problemMessage = problem && (
+    <div id={problemId} tabIndex={-1}>
+      <ProblemMessage
+        error={problem.error}
+        action="Not saved"
+        actions={
+          problem.error instanceof ApiProblem &&
+          problem.error.code === typeOffCode && (
+            <Button isDisabled={busy !== undefined} onPress={() => void save('draft', { withoutType: true })}>
+              Save as a draft without the type
+            </Button>
+          )
+        }
+        onDismiss={() => setProblem(undefined)}
+      />
+    </div>
+  );
+  const partProblem = (part: EntryPart) => problem?.part === part && problemMessage;
   const listSearch = call ? { call: call.id } : {};
+
+  // At the bottom of the window with the frame's other bars, which keep a field that takes the focus clear of them; on a
+  // phone it wraps to two rows, so there it ends the page and takes no room from the fields.
+  const bar = !done && !questions && (
+    <div className={styles.formActions}>
+      <Button variant="primary" isDisabled={busy !== undefined} onPress={() => void save('finish')}>
+        {busy === 'finish' ? 'Saving…' : finishLabel}
+      </Button>
+      <Button type="submit" form={formId} isDisabled={busy !== undefined}>
+        {busy === 'draft' ? 'Saving…' : 'Save as draft'}
+        {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
+      </Button>
+      <Link to="/incidents" search={{}} className={styles.secondaryLink}>
+        Cancel
+      </Link>
+    </div>
+  );
 
   return (
     <>
@@ -419,67 +568,29 @@ function EntryForm({
         title="New incident"
         meta={
           <span>
-            {call && `From call ${call.callNumber}. `}Nothing is saved until you press Save.{' '}
+            {call && `From call ${call.callNumber}. `}
             {!done && (
-              <Link to="/incidents/start" search={listSearch}>
-                Change type
-              </Link>
+              <>
+                Nothing is saved until you press Save.{' '}
+                <Link to="/incidents/start" search={listSearch}>
+                  Change type
+                </Link>
+              </>
             )}
           </span>
         }
         summary={{ headline: type.name, cells }}
       />
 
-      {saved?.kind === 'no-report' && (
-        <StatusMessage kind="warning" title={`Saved as ID ${saved.recordNumber}`}>
-          The report was saved, and it is no longer open to you: it may have been deleted or restricted since. Nothing
-          more can be done from this page.
-        </StatusMessage>
+      {saved && (
+        <div id={savedId} tabIndex={-1}>
+          <SavedMessage
+            saved={saved}
+            finish={settings.incidentReviewOn === false ? 'opened' : 'submitted for review'}
+          />
+        </div>
       )}
-      {saved?.kind === 'linked' && (
-        <StatusMessage
-          kind="success"
-          title={`Saved as incident ${saved.incident.details.incidentNum || saved.incident.recordNumber}`}
-        >
-          <ul>
-            {saved.linked.map((l) => (
-              <li key={l.nameRecordNumber}>
-                <strong>{l.label}</strong> is on file as name No. {l.nameRecordNumber}, and that record was used.
-                {l.detailsNotKept.length > 0 &&
-                  ` Not kept from what you typed: ${l.detailsNotKept.join(', ')}. They wait on the name record as a proposed update.`}
-              </li>
-            ))}
-          </ul>
-          <Link to="/incidents/$incidentId" params={{ incidentId: saved.incident.id }} search={{ edit: true }}>
-            Open the report
-          </Link>
-        </StatusMessage>
-      )}
-      {saved?.kind === 'earlier' && (
-        <StatusMessage kind="warning" title={`Saved earlier as ID ${saved.recordNumber}`}>
-          <p>
-            An earlier press of Save did save this report, before what you entered since. Nothing was saved twice.
-            {saved.incident
-              ? ' Add the rest on the report:'
-              : ' It is no longer open to you, so nothing more can be done from this page.'}
-          </p>
-          {saved.incident && (
-            <>
-              <ul>
-                {saved.missing.map((m) => (
-                  <li key={m}>{m}</li>
-                ))}
-              </ul>
-              <Link to="/incidents/$incidentId" params={{ incidentId: saved.incident.id }} search={{ edit: true }}>
-                Open the report
-              </Link>
-            </>
-          )}
-        </StatusMessage>
-      )}
-      {problem && problem.part === undefined && (
-        <ProblemMessage error={problem.error} action="Not saved" onDismiss={() => setProblem(undefined)} />
-      )}
+      {problem && problem.part === undefined && problemMessage}
       <ErrorSummary
         formId={formId}
         errors={formState.errors}
@@ -524,7 +635,6 @@ function EntryForm({
             <h2 id="entry-when-title" className={styles.cardTitle}>
               When and where
             </h2>
-            {partProblem('when')}
             {partProblem('place')}
             <div className={styles.grid2}>
               <div className={styles.times}>
@@ -561,11 +671,11 @@ function EntryForm({
             {partProblem('people')}
             <WhoPart
               people={people}
-              onChange={setPeople}
+              onChange={changePeople}
               canSearch={hasPermission(user, Permissions.nameRead)}
               canAdd={hasPermission(user, Permissions.nameWrite) && hasPermission(user, Permissions.nameRead)}
               errors={peopleErrors}
-              searchId={`${formId}-person`}
+              searchId={searchId}
               typing={typing}
               onTyping={(next) => {
                 setTyping(next);
@@ -711,6 +821,7 @@ function EntryForm({
 
           {questions && !done && (
             <Questions
+              key={timesAsked}
               questions={questions}
               people={people}
               isSending={busy !== undefined}
@@ -720,13 +831,12 @@ function EntryForm({
                 setQuestions(undefined);
                 focusWhenPresent(() => document.getElementById('entry-who-title'));
               }}
-              onAnswered={(answered, otherEvents) => {
-                if (heldByTyping()) return;
-                const notTheSame = [...new Set([...notTheSameReportAs, ...otherEvents])];
-                setPeople(answered);
-                setNotTheSameReportAs(notTheSame);
-                void send('draft', page({ people: answered, notTheSame }));
-              }}
+              onAnswered={(answered, otherEvents) =>
+                void save('draft', {
+                  people: answered,
+                  notTheSame: answeredReports(notTheSameReportAs, otherEvents),
+                })
+              }
             />
           )}
 
@@ -738,32 +848,107 @@ function EntryForm({
               </Button>
             </StatusMessage>
           )}
-          {!done && !questions && (
-            <div className={`${styles.formActions} ${own.bar}`}>
-              <Button variant="primary" isDisabled={busy !== undefined} onPress={() => void save('finish')}>
-                {busy === 'finish' ? 'Saving…' : finishLabel}
-              </Button>
-              <Button type="submit" isDisabled={busy !== undefined}>
-                {busy === 'draft' ? 'Saving…' : 'Save as draft'}
-                {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
-              </Button>
-              <Link to="/incidents" search={{}} className={styles.secondaryLink}>
-                Cancel
-              </Link>
-            </div>
-          )}
+          {phone && bar}
         </Form>
       </div>
 
+      {!phone && bar && <StickyActions>{bar}</StickyActions>}
+
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
-        title="Leave without saving the report?"
+        title={saved ? 'Leave this page?' : 'Leave without saving the report?'}
         confirmLabel="Leave"
         onCancel={() => blocker.reset?.()}
         onConfirm={() => blocker.proceed?.()}
       >
-        What you entered here is not saved anywhere.
+        {saved
+          ? 'The report is saved, without what is listed at the top of this page. That is kept nowhere else.'
+          : busy
+            ? 'The report is being saved now. Stay to see that it was.'
+            : 'What you entered here is not saved anywhere.'}
       </ConfirmDialog>
     </>
+  );
+}
+
+/** How a save ended, where the officer has something to know before the report: with its number, always. */
+function SavedMessage({ saved, finish }: { saved: Saved; finish: string }) {
+  if (saved.kind === 'no-report')
+    return (
+      <StatusMessage kind="warning" title={`Saved as ID ${saved.recordNumber}`}>
+        {saved.mayRead
+          ? 'The report was saved, and it is not open to you: it may have been deleted or restricted since.'
+          : 'The report was saved as a draft. Your roles don’t let you open reports.'}{' '}
+        Nothing more can be done from this page.
+      </StatusMessage>
+    );
+  const { incident, missing } = saved;
+  const heading =
+    saved.kind === 'earlier'
+      ? `Saved earlier as ID ${saved.recordNumber}`
+      : `Saved as incident ${saved.incident.details.incidentNum || saved.incident.recordNumber}` +
+        (saved.sentOn ? (saved.sentOn.done ? ` and ${finish}` : `, but not ${finish}`) : '');
+  // In a tab of its own where the report lacks something: that is on this page alone.
+  const newTab = missing.length > 0 ? { target: '_blank', rel: 'noopener noreferrer' } : {};
+  return (
+    <StatusMessage
+      kind={saved.kind === 'earlier' || missing.length > 0 || saved.sentOn?.done === false ? 'warning' : 'success'}
+      title={heading}
+    >
+      {saved.kind === 'earlier' && (
+        <p>
+          An earlier press of Save did save this report, before what you entered since. Nothing was saved twice.
+          {!incident && ' It is no longer open to you.'}
+        </p>
+      )}
+      {saved.kind === 'saved' && saved.sentOn?.error !== undefined && (
+        <p>
+          It is a draft.{' '}
+          {saved.sentOn.error instanceof ApiProblem
+            ? (saved.sentOn.error.problem.detail ?? saved.sentOn.error.problem.title)
+            : 'The server could not be reached for that step: do it from the report.'}
+        </p>
+      )}
+      {incident && missing.length > 0 && (
+        <>
+          <p>
+            {saved.kind === 'saved' && 'You went on typing while it was being saved. '}
+            Add this on the report; this page stays open to copy from:
+          </p>
+          <ul>
+            {missing.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {saved.kind === 'saved' && saved.linked.length > 0 && (
+        <ul>
+          {saved.linked.map((l) => (
+            <li key={l.nameRecordNumber}>
+              <strong>{l.label}</strong> is on file as name No. {l.nameRecordNumber}, and that record was used.
+              {l.detailsNotKept.length > 0 &&
+                ` Not kept from what you typed: ${l.detailsNotKept.join(', ')}. They wait on the name record as a proposed update.`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {incident && (
+        <Link
+          to="/incidents/$incidentId"
+          params={{ incidentId: incident.id }}
+          search={saved.kind === 'saved' && saved.sentOn?.done ? {} : { edit: true }}
+          {...newTab}
+        >
+          Open the report
+          {missing.length > 0 && (
+            <>
+              <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </>
+          )}
+        </Link>
+      )}
+    </StatusMessage>
   );
 }

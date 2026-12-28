@@ -1,7 +1,8 @@
 // What the Entry types screen calls things, and what its form holds and sends (roadmap 4.13, entry by type, E1 to E3). Which
 // patterns, kinds and parts there are, and which code each files, is read from `patterns` of GET /entry-types and never listed
-// here: this file only gives the server's names their words, and a name it does not know is shown spelt out ("FromBuilding" as
-// "From building"), so a pattern added on the server shows before its words are written. The server is the authority on every rule.
+// here. The words for the server's names are in components/entryWords.ts, which the "What happened?" list uses too: a name it does
+// not know is shown spelt out ("FromBuilding" as "From building"), so a pattern added on the server shows before its words are
+// written. The server is the authority on every rule.
 import { kindWords, partLabel, patternLabel } from '../../components/entryWords';
 import type { EntryPattern, EntryType, EntryTypeCharge, EntryTypeChargeStatus, SaveEntryTypeRequest } from './api';
 
