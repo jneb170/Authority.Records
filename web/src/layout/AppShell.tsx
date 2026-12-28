@@ -140,7 +140,9 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               inAgency={inAgency}
               recent={recent}
               startsReports={
-                inAgency && hasPermission(user, Permissions.incidentRead) && hasPermission(user, Permissions.incidentWrite)
+                inAgency &&
+                hasPermission(user, Permissions.incidentRead) &&
+                hasPermission(user, Permissions.incidentWrite)
               }
             />
             <div className={`${frameStyles.user} ${styles.user}`}>
