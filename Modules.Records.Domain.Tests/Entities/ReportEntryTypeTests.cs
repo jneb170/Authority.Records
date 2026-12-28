@@ -38,7 +38,7 @@ public sealed class ReportEntryTypeTests
     }
 
     [Fact]
-    public void Create_keeps_what_was_chosen_in_stored_form_and_says_so_once_without_a_charge_id()
+    public void Create_keeps_what_was_chosen_in_stored_form_and_says_so_once_with_its_charges()
     {
         var charge = Guid.NewGuid();
         var type = New(Content("  Shoplifting  ", kind: "shoplifting", parts: ["witness", " SuspectVehicle "], hint: "  At a shop "), [charge, charge]);
@@ -51,7 +51,10 @@ public sealed class ReportEntryTypeTests
         Assert.False(type.FollowsStateCharges);
         Assert.True(type.IsActive);
         var saved = Assert.IsType<ReportEntryTypeSavedDomainEvent>(Assert.Single(type.DomainEvents));
-        Assert.Equal((true, "Shoplifting", EntryPatterns.Theft, 1), (saved.Created, saved.TypeName, saved.Pattern, saved.ChargeCount));
+        Assert.Equal((true, "Shoplifting", EntryPatterns.Theft), (saved.Created, saved.EntryTypeName, saved.Pattern));
+        // A type with one charge puts it on reports by itself, so the event says which it is.
+        Assert.Equal([charge], saved.ChargeIds!);
+        Assert.Empty(saved.Changed);
     }
 
     [Fact]
@@ -116,10 +119,42 @@ public sealed class ReportEntryTypeTests
         Assert.Equal("entry-type.pattern-fixed",
             Assert.Throws<DomainException>(() => type.Update(Content(pattern: EntryPatterns.Fraud), [])).Code);
 
-        type.Update(Content("Shop theft"), [Guid.NewGuid(), Guid.NewGuid()]);
+        Guid[] two = [Guid.NewGuid(), Guid.NewGuid()];
+        type.Update(Content("Shop theft"), two);
         var saved = Assert.IsType<ReportEntryTypeSavedDomainEvent>(Assert.Single(type.DomainEvents));
-        Assert.Equal((false, "Shop theft", 2), (saved.Created, saved.TypeName, saved.ChargeCount));
+        Assert.Equal((false, "Shop theft", "Shoplifting"), (saved.Created, saved.EntryTypeName, saved.PreviousEntryTypeName));
+        Assert.Equal([ReportEntryTypeParts.Name, ReportEntryTypeParts.Charges], saved.Changed);
+        Assert.Equal(two, saved.ChargeIds!);
+        Assert.Empty(saved.PreviousChargeIds!);
         Assert.Equal(before + 1, type.Version);
+
+        // The next change names only what it changed: the charges as they were are not told as changed.
+        type.ClearDomainEvents();
+        type.Update(Content("Shop theft", kind: "Shoplifting", hint: "In a shop"), two);
+        saved = Assert.IsType<ReportEntryTypeSavedDomainEvent>(Assert.Single(type.DomainEvents));
+        Assert.Equal([ReportEntryTypeParts.Hint, ReportEntryTypeParts.Kind], saved.Changed);
+        Assert.Null(saved.PreviousEntryTypeName);
+        Assert.Null(saved.PreviousChargeIds);
+
+        // One of the two swapped for another is a change of charges, though the count is the same.
+        type.ClearDomainEvents();
+        type.Update(Content("Shop theft", kind: "Shoplifting", hint: "In a shop"), [two[0], Guid.NewGuid()]);
+        saved = Assert.IsType<ReportEntryTypeSavedDomainEvent>(Assert.Single(type.DomainEvents));
+        Assert.Equal([ReportEntryTypeParts.Charges], saved.Changed);
+        Assert.Equal(two, saved.PreviousChargeIds!);
+    }
+
+    [Fact]
+    public void A_types_place_is_held_to_its_limit()
+    {
+        var type = New();
+
+        Assert.True(type.MoveTo(ReportEntryTypes.MaxSortOrder));
+        Assert.Equal("entry-type.order", Assert.Throws<DomainException>(() => type.MoveTo(ReportEntryTypes.MaxSortOrder + 1)).Code);
+        Assert.Equal("entry-type.order", Assert.Throws<DomainException>(() => type.MoveTo(-1)).Code);
+        Assert.Equal("entry-type.order", Assert.Throws<DomainException>(
+            () => ReportEntryType.Create(Jurisdiction, Agency, "own-2", Content(), int.MaxValue, [])).Code);
+        Assert.Equal(ReportEntryTypes.MaxSortOrder, type.SortOrder);
     }
 
     [Fact]

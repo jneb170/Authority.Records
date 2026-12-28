@@ -168,6 +168,9 @@ public static class ReportEntryTypes
     /// <summary>The most an agency keeps, on or off: a type is never deleted.</summary>
     public const int MaxPerAgency = 200;
 
+    /// <summary>The last place in the order: far past the most types, and far from the end of the column, so one more always fits.</summary>
+    public const int MaxSortOrder = 9_999;
+
     /// <summary>The most charges one type names.</summary>
     public const int MaxCharges = 20;
 

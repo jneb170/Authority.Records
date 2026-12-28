@@ -9,6 +9,7 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.EntryTypes;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Abstractions;
@@ -49,11 +50,12 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         public Task<string?> GetNameAsync(Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
     }
 
-    private async Task<Guid> AddChargeAsync(string name, string ucrCode, Guid? agency = null, string state = "TX", bool active = true, string? dps = null)
+    private async Task<Guid> AddChargeAsync(
+        string name, string ucrCode, Guid? agency = null, string state = "TX", bool active = true, string? dps = null, string? statute = null, string? citation = null)
     {
         await using var db = CreateDb();
         var charge = new Charge(JurisdictionId, agency ?? AgencyA, state, name, "Cat", "Group A", "Property", ucrCode,
-            OffenseLevel.ClassBMisdemeanor, isCitationEligible: false, dpsOffenseCode: dps);
+            OffenseLevel.ClassBMisdemeanor, isCitationEligible: false, statute, citation, dps);
         if (!active)
             charge.Deactivate();
         db.Charges.Add(charge);
@@ -168,6 +170,8 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         var assault = await AddChargeAsync("Assault by contact", "13B");
         var vandalism = await TypeAsync("vandalism");
 
+        Assert.All((await Send(new GetEntryTypesQuery())).Types, t => Assert.True(t.CanFollowStateCharges));
+
         // Renamed with no charges named: it still follows its state's.
         var renamed = await Send(Change(vandalism, "Criminal mischief"));
         Assert.True(renamed is { Name: "Criminal mischief", FollowsStateCharges: true });
@@ -181,6 +185,9 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         var added = await AddTypeAsync("  Tagging  ", EntryPatterns.Vandalism, graffiti);
         Assert.StartsWith("own-", added.Key);
         Assert.Equal(("Tagging", 12, true, false), (added.Name, added.SortOrder, added.IsActive, added.FollowsStateCharges));
+        // Only a default can go back to its state's usual charges, and one that names its own can.
+        Assert.False(added.CanFollowStateCharges);
+        Assert.True(chosen.CanFollowStateCharges);
         // A type an agency adds names no charge until one is chosen, whatever its pattern's defaults name.
         Assert.Empty((await AddTypeAsync("Shop theft", EntryPatterns.Theft)).Charges);
 
@@ -188,6 +195,41 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         var rows = await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "ReportEntryType").Select(a => new { RecordId = a.AggregateId, Action = a.ActionType }).ToListAsync();
         Assert.Equal(2, rows.Count(r => r.RecordId == vandalism.Id && r.Action == "Updated"));
         Assert.Single(rows, r => r.RecordId == added.Id && r.Action == "Created");
+    }
+
+    [Fact]
+    public async Task The_trail_says_what_of_a_type_changed_and_keeps_which_charges_it_named_before_and_after()
+    {
+        var graffiti = await AddChargeAsync("Graffiti", "290");
+        var mischief = await AddChargeAsync("Criminal mischief", "290");
+        var type = await AddTypeAsync("Tagging", EntryPatterns.Vandalism, graffiti);
+
+        // One charge for another: the count is the same, and the type with one charge puts it on reports by itself.
+        await Send(Change(type, "Graffiti tags", [mischief]));
+
+        await using var db = CreateDb();
+        var row = await db.AuditLogReadModels.AsNoTracking().SingleAsync(a => a.AggregateId == type.Id && a.ActionType == "Updated");
+        Assert.Contains("renamed from \"Tagging\"", row.Message);
+        Assert.Contains("charges (before: 1 charge chosen)", row.Message);
+        Assert.Contains(graffiti.ToString(), row.Payload);
+        Assert.Contains(mischief.ToString(), row.Payload);
+    }
+
+    [Fact]
+    public async Task A_types_name_is_masked_on_the_trail_in_the_payload_as_in_the_message()
+    {
+        var type = await AddTypeAsync("Call 214-555-0100", EntryPatterns.Theft);
+        type = await Send(Change(type, "SSN 123-45-6789", []));
+        await Send(new SetEntryTypeActiveCommand(type.Id, false, type.Edition));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == type.Id).ToListAsync();
+        Assert.Equal(["Created", "Deactivated", "Updated"], rows.Select(r => r.ActionType).Order());
+        Assert.All(rows, r =>
+        {
+            Assert.DoesNotContain("214-555-0100", r.Message + r.Payload);
+            Assert.DoesNotContain("123-45-6789", r.Message + r.Payload);
+        });
     }
 
     [Fact]
@@ -377,6 +419,66 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_change_of_type_is_on_the_reports_trail_as_one_with_what_it_put_on_and_took_off()
+    {
+        var tagging = await AddTypeAsync("Tagging Oakhurst", EntryPatterns.Vandalism);
+        var id = await DraftAsync();
+
+        var first = await Send(new ChangeIncidentEntryTypeCommand(id, tagging.Id, await VersionAsync(id), AddOffenseCodes: ["290"]));
+        await Send(new ChangeIncidentEntryTypeCommand(id, (await TypeAsync("burglary")).Id, first.Version,
+            RemoveOffenseIds: [Assert.Single(first.AddedOffenses).Id], AddOffenseCodes: ["220"]));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == id && a.ActionType == "EntryTypeChanged").ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Equal(("Incident", (Guid?)UserA), (r.RecordType, r.UserId)));
+        var blank = Assert.Single(rows, r => r.Message.Contains("a blank report"));
+        Assert.Contains("to one on the Vandalism pattern. The type put on NIBRS offense 290.", blank.Message);
+        var second = Assert.Single(rows, r => r.Id != blank.Id);
+        Assert.Contains("from one on the Vandalism pattern to one on the Burglary pattern", second.Message);
+        Assert.Contains("put on NIBRS offense 220.", second.Message);
+        Assert.Contains("Taken off with the old type: 290.", second.Message);
+        // The name is what an administrator typed: the report's rows name the pattern, never that.
+        Assert.All(rows, r => Assert.DoesNotContain("Oakhurst", r.Message + r.Payload));
+    }
+
+    [Fact]
+    public async Task What_the_officer_answered_on_an_offense_that_goes_is_carried_or_named_in_the_answer()
+    {
+        var id = await DraftAsync();
+        var first = await Send(new ChangeIncidentEntryTypeCommand(id, (await TypeAsync("burglary")).Id, await VersionAsync(id), AddOffenseCodes: ["220"]));
+        var burglary = Assert.Single(first.AddedOffenses).Id;
+        await Send(new Modules.Records.Application.Incidents.Nibrs.Commands.SaveIncidentOffenseCommand(id, burglary, "220",
+            new IncidentOffenseDetails { AttemptedCompleted = "C", LocationType = "20", MethodOfEntry = "F", BiasMotivations = ["88"] }));
+
+        var second = await Send(new ChangeIncidentEntryTypeCommand(id, (await TypeAsync("vandalism")).Id, await VersionAsync(id),
+            RemoveOffenseIds: [burglary], AddOffenseCodes: ["290"]));
+
+        var left = Assert.Single(second.AnswersLeftBehind);
+        Assert.Equal((burglary, "220"), (left.OffenseId, left.OffenseCode));
+        Assert.Equal(["11"], left.Elements);
+        // The rest is on the new offense, as it is read back from the database.
+        var offense = Assert.Single((await ReportAsync(id)).Offenses);
+        Assert.Equal(("290", "C", "20", "88"), (offense.OffenseCode, offense.AttemptedCompleted, offense.LocationType, offense.BiasMotivations));
+    }
+
+    [Fact]
+    public async Task A_charge_taken_off_with_the_reports_own_save_leaves_the_list_of_filled_in_answers()
+    {
+        var graffiti = await AddChargeAsync("Graffiti", "290");
+        var tagging = await AddTypeAsync("Tagging", EntryPatterns.Vandalism, graffiti);
+        var id = await DraftAsync();
+        await Send(new ChangeIncidentEntryTypeCommand(id, tagging.Id, await VersionAsync(id), AddOffenseCodes: ["290"], AddChargeIds: [graffiti]));
+        var report = await ReportAsync(id);
+        Assert.Equal(2, report.FilledAnswers.Count);
+
+        await Send(new SaveIncidentPageCommand(id, report.Details, ChargeIdsToRemove: [graffiti], ExpectedVersion: report.ContentVersion));
+
+        // The offense's row stays: only the charge's went.
+        Assert.Equal(IncidentFilledAnswer.Offense, Assert.Single((await ReportAsync(id)).FilledAnswers).Answer);
+    }
+
+    [Fact]
     public async Task A_charge_the_officer_took_off_and_put_back_is_theirs_and_a_change_of_type_leaves_it_on()
     {
         var graffiti = await AddChargeAsync("Graffiti", "290");
@@ -546,6 +648,175 @@ public sealed class ReportEntryTypeFlowTests : MasterIndexHarness
         Assert.All(after.Types, t => Assert.True(t.IsActive));
         Assert.Equal("Assault", after.Types.Single(t => t.Key == "assault").Name);
         Assert.Contains(after.Types, t => t.Id == own.Id);
+    }
+
+    private Task<ConfigurationImportPreview> PreviewAsync(AgencyConfigurationDocument file) =>
+        Send(new PreviewAgencyConfigurationImportQuery(file, Sections: [ConfigurationSections.EntryTypes]));
+
+    private static ImportRow RowOf(ConfigurationImportPreview preview, string key) =>
+        Assert.Single(preview.Rows, r => r.Section == ConfigurationSections.EntryTypes && r.Key == key);
+
+    [Fact]
+    public async Task An_import_never_guesses_between_two_charges_and_its_row_names_each_charge_it_takes()
+    {
+        // The agency's file: a charge by name and statute, with no state code to find it by.
+        var theirs = await AddChargeAsync("Criminal mischief", "290", statute: "PC", citation: "28.03(b)(2)");
+        var type = await AddTypeAsync("Damage", EntryPatterns.Vandalism, theirs);
+        var file = await Send(new ExportAgencyConfigurationQuery());
+        var named = new ExportedEntryTypeCharge(null, "PC", "Criminal mischief", "28.03(b)(2)");
+        Assert.Equal([named], file.EntryTypes!.Single(t => t.Key == type.Key).Charges);
+        AgencyConfigurationDocument Naming(params ExportedEntryTypeCharge[] charges) =>
+            file with { EntryTypes = [file.EntryTypes!.Single(t => t.Key == type.Key) with { Charges = charges }] };
+
+        ActAs(UserB, AgencyB);
+        // A catalog holds one charge of a name for each NIBRS code, so the two differ in that as well.
+        await AddChargeAsync("Criminal mischief", "90Z", AgencyB, statute: "PC", citation: "28.03(b)(1)");
+        var right = await AddChargeAsync("Criminal mischief", "290", AgencyB, statute: "PC", citation: "28.03(b)(2)");
+
+        // Told apart by the section of the law.
+        var row = RowOf(await PreviewAsync(Naming(named)), type.Key);
+        Assert.Contains("1 charge: Criminal mischief (PC 28.03(b)(2))", row.IncomingValue);
+        Assert.Null(row.Reason);
+
+        // By the name alone two fit. Neither is taken, and the row says so.
+        var unclear = await PreviewAsync(Naming(named with { StatuteCitation = null }));
+        row = RowOf(unclear, type.Key);
+        Assert.Contains("no charges", row.IncomingValue);
+        Assert.Contains("More than one of this agency's charges fits", row.Reason);
+        Assert.Contains("Criminal mischief", row.Reason);
+
+        // Once the type has one of the two, the same file means that one.
+        var plan = await PreviewAsync(Naming(named));
+        await Send(new ImportAgencyConfigurationCommand(Naming(named), [ConfigurationSections.EntryTypes], plan.BaseFingerprint));
+        Assert.Equal([right], (await TypeAsync(type.Key)).Charges.Select(c => c.Id!.Value));
+        Assert.Equal(ImportRowKind.Unchanged, RowOf(await PreviewAsync(Naming(named with { StatuteCitation = null })), type.Key).Kind);
+
+        // A charge named by its code of law alone names none, and the file is refused.
+        await Assert.ThrowsAsync<ValidationException>(() => PreviewAsync(Naming(new ExportedEntryTypeCharge(null, "PC", ""))));
+    }
+
+    [Fact]
+    public async Task An_import_takes_the_charge_in_effect_today_and_keeps_the_one_a_type_has()
+    {
+        // The state's next list is loaded ahead: one row of the code is in force and ends, the next has not begun. Years either side of
+        // any day this runs.
+        var begins = new DateOnly(2024, 1, 1);
+        var changes = new DateOnly(DateTime.UtcNow.Year + 2, 1, 1);
+        async Task<(Guid Now, Guid Next)> TwoRowsAsync(Guid agency)
+        {
+            var now = Charge.FromDpsList(JurisdictionId, agency, "29990042", "CRIMINAL MISCHIEF >=$100<$750", "PC", "28.03(b)(2)", OffenseLevel.ClassBMisdemeanor, 20, begins);
+            now.EndEffectivePeriod(changes);
+            var next = Charge.FromDpsList(JurisdictionId, agency, "29990042", "CRIMINAL MISCHIEF >=$100<$750", "PC", "28.03(b)(2)", OffenseLevel.ClassBMisdemeanor, 21, changes);
+            await using var db = CreateDb();
+            db.Charges.AddRange(now, next);
+            await db.SaveChangesAsync();
+            return (now.Id, next.Id);
+        }
+        var mine = await TwoRowsAsync(AgencyA);
+        var type = await AddTypeAsync("Damage", EntryPatterns.Vandalism, mine.Now);
+        var exported = await Send(new ExportAgencyConfigurationQuery());
+        var file = exported with { EntryTypes = [exported.EntryTypes!.Single(t => t.Key == type.Key)] };
+
+        // The agency's own file changes nothing.
+        Assert.Equal(ImportRowKind.Unchanged, RowOf(await PreviewAsync(file), type.Key).Kind);
+
+        // Another agency gets the row its officers are offered today, not the one to come.
+        ActAs(UserB, AgencyB);
+        var theirs = await TwoRowsAsync(AgencyB);
+        var plan = await PreviewAsync(file);
+        Assert.Null(RowOf(plan, type.Key).Reason);
+        await Send(new ImportAgencyConfigurationCommand(file, [ConfigurationSections.EntryTypes], plan.BaseFingerprint));
+        var charge = Assert.Single((await TypeAsync(type.Key)).Charges);
+        Assert.Equal((theirs.Now, EntryTypeChargeStatus.Offered), (charge.Id!.Value, charge.Status));
+
+        // A type that has a row no longer offered keeps it, as when it is saved, and the row says so.
+        await using (var db = CreateDb())
+        {
+            var row = await db.Charges.SingleAsync(c => c.Id == theirs.Now);
+            row.Deactivate();
+            await db.SaveChangesAsync();
+        }
+        var again = RowOf(await PreviewAsync(file), type.Key);
+        Assert.Equal(ImportRowKind.Unchanged, again.Kind);
+        Assert.Contains("(29990042, switched off)", again.CurrentValue);
+    }
+
+    [Fact]
+    public async Task An_import_gives_a_type_no_charge_a_save_would_refuse()
+    {
+        var charge = await AddChargeAsync("Graffiti", "290", dps: "29990042");
+        var type = await AddTypeAsync("Tagging", EntryPatterns.Vandalism, charge);
+        var exported = await Send(new ExportAgencyConfigurationQuery());
+        // Named twice, it is still one charge.
+        var tagging = exported.EntryTypes!.Single(t => t.Key == type.Key);
+        var file = exported with { EntryTypes = [tagging with { Charges = [.. tagging.Charges!, .. tagging.Charges!] }] };
+        Assert.Equal(ImportRowKind.Unchanged, RowOf(await PreviewAsync(file), type.Key).Kind);
+        // The agency's own file changes nothing on a type whose charge is another state's by now.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        Assert.Equal(ImportRowKind.Unchanged, RowOf(await PreviewAsync(file), type.Key).Kind);
+
+        ActAs(UserB, AgencyB);
+        await AddChargeAsync("Graffiti", "290", AgencyB, active: false, dps: "29990042");
+
+        var row = RowOf(await PreviewAsync(file), type.Key);
+        Assert.Contains("no charges", row.IncomingValue);
+        Assert.Contains("Switched off or not in effect today", row.Reason);
+        Assert.Contains("Graffiti (offense code 29990042)", row.Reason);
+    }
+
+    [Fact]
+    public async Task A_row_shows_what_else_of_a_type_the_file_changes_and_holds_its_place_to_the_limit()
+    {
+        var file = await Send(new ExportAgencyConfigurationQuery());
+        var theft = file.EntryTypes!.Single(t => t.Key == "theft");
+        AgencyConfigurationDocument With(ExportedEntryType type) => file with { EntryTypes = [type] };
+
+        var row = RowOf(await PreviewAsync(With(theft with { Hint = "Taken from a shop", Kind = "Shoplifting", SentencesStartNarrative = false })), "theft");
+
+        Assert.Equal(ImportRowKind.Change, row.Kind);
+        Assert.Contains("Shoplifting, taken from a yard or porch", row.CurrentValue);
+        Assert.Contains("hint: \"Taken from a shop\"", row.IncomingValue);
+        Assert.Contains("kind: Shoplifting", row.IncomingValue);
+        Assert.Contains("the narrative starts empty", row.IncomingValue);
+
+        await Assert.ThrowsAsync<ValidationException>(() => PreviewAsync(With(theft with { SortOrder = ReportEntryTypes.MaxSortOrder + 1 })));
+        // At the limit it is taken, and a type added after it still has a place.
+        var last = With(theft with { SortOrder = ReportEntryTypes.MaxSortOrder });
+        var plan = await PreviewAsync(last);
+        await Send(new ImportAgencyConfigurationCommand(last, [ConfigurationSections.EntryTypes], plan.BaseFingerprint));
+        Assert.Equal(ReportEntryTypes.MaxSortOrder, (await AddTypeAsync("After the last", EntryPatterns.Information)).SortOrder);
+    }
+
+    [Fact]
+    public async Task An_agency_is_given_no_type_by_an_import_that_may_not_change_its_types_or_leaves_them_out()
+    {
+        var file = await Send(new ExportAgencyConfigurationQuery());
+        ActAs(UserB, AgencyB);
+
+        // Without admin.picklists the section is skipped, and nothing is written for it.
+        ActWith(new HashSet<string> { Permissions.AdminConfig });
+        Assert.Equal(ImportRowKind.Skipped, RowOf(await PreviewAsync(file), ConfigurationSections.EntryTypes).Kind);
+        ActWith(null);
+        ActAs(UserB, AgencyB);
+        await Send(new PreviewAgencyConfigurationImportQuery(file, Sections: [ConfigurationSections.Picklists]));
+
+        await using var db = CreateDb();
+        Assert.False(await db.ReportEntryTypes.IgnoreQueryFilters().AnyAsync(t => t.AgencyId == AgencyB));
+    }
+
+    [Fact]
+    public async Task A_type_changed_since_the_plan_was_read_is_not_overwritten()
+    {
+        var file = await Send(new ExportAgencyConfigurationQuery());
+        var renamed = file with { EntryTypes = [file.EntryTypes!.Single(t => t.Key == "theft") with { Name = "Larceny" }] };
+        var plan = await PreviewAsync(renamed);
+
+        await Send(Change(await TypeAsync("theft"), "Stealing"));
+
+        var stale = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ImportAgencyConfigurationCommand(renamed, [ConfigurationSections.EntryTypes], plan.BaseFingerprint)));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
+        Assert.Equal("Stealing", (await TypeAsync("theft")).Name);
     }
 
     private static string FindAbove(string relative)

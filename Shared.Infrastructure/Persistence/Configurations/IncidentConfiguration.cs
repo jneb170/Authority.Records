@@ -115,6 +115,7 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
             a.HasIndex(x => new { x.IncidentId, x.StartedAtUtc });
             a.Property(x => x.Reason).HasMaxLength(ReportReviewRules.MaxAmendmentReasonLength).IsRequired();
             a.Ignore(x => x.IsEnded);
+            a.Ignore(x => x.LatestChangeUtc);
         });
         builder.Navigation(x => x.Amendments).HasField("_amendments").UsePropertyAccessMode(PropertyAccessMode.Field);
 

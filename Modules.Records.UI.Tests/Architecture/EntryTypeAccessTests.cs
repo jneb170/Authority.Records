@@ -17,7 +17,7 @@ public sealed partial class EntryTypeAccessTests
         ["Modules.Records.Domain/Common/EntryPatterns.cs"] = "The patterns and what a type may say inside one.",
         ["Modules.Records.Domain/Entities/ReportEntryType.cs"] = "The type.",
         ["Modules.Records.Domain/DomainEvents/ReportEntryTypeDomainEvents.cs"] = "A change to the list, for the audit trail.",
-        ["Shared.Infrastructure/Audit/AuditLogEntryFactory.cs"] = "Words those changes for the audit trail: a type's name and pattern, never a report's.",
+        ["Shared.Infrastructure/Audit/AuditLogEntryFactory.cs"] = "Words those changes, and a draft's change of type, for the audit trail.",
 
         // The list: its defaults, the administrator's requests, the officer's choices.
         ["Modules.Records.Application/Incidents/EntryTypes/EntryTypeDefaults.cs"] = "Gives an agency its twelve defaults.",
@@ -29,6 +29,7 @@ public sealed partial class EntryTypeAccessTests
 
         // The report: begun from a type, changed to another while a draft, and its answer while a draft.
         ["Modules.Records.Domain/Entities/Incident.EntryType.cs"] = "The report's two columns and its change of type.",
+        ["Modules.Records.Domain/DomainEvents/IncidentEntryTypeChangedDomainEvent.cs"] = "A draft's change of type, for the audit trail.",
         ["Modules.Records.Domain/Entities/Incident.cs"] = "A new report begins from its type.",
         ["Modules.Records.Domain/Factories/CreateIncidentRequest.cs"] = "Carries the type to the new report.",
         ["Modules.Records.Application/Incidents/Commands/CreateIncident/CreateIncidentCommand.cs"] = "The create request names the type.",
@@ -75,6 +76,8 @@ public sealed partial class EntryTypeAccessTests
     [InlineData("        var name = dto.EntryType?.Name;", true)]
     [InlineData("        return new IncidentEntryTypeDto(id, name, pattern);", true)]
     [InlineData("        catch (ReportEntryTypeSavedDomainEvent saved)", true)]
+    [InlineData("        if (dto is { EntryType: not null })", true)]
+    [InlineData("        var theft = dto is { Status: 0, EntryType.Pattern: \"Theft\" };", true)]
     // The list's own helpers and the patterns' names are not a read of a report's type.
     [InlineData("        await EntryTypeDefaults.EnsureAsync(db, tenant, ct);", false)]
     [InlineData("        var codes = EntryPatterns.Get(pattern).OffenseCodes;", false)]
@@ -84,9 +87,9 @@ public sealed partial class EntryTypeAccessTests
 
     /// <summary>
     /// The table and its entity, a change event of the list, the report's two columns, the type's id on a request, the answer's own
-    /// shape, and a read of the type from a request or an answer (<c>.EntryType</c>; the name alone is also the audit chain's word for
-    /// a kind of entry).
+    /// shape, and a read of the type from a request or an answer (<c>.EntryType</c>, or in a property pattern <c>EntryType:</c> and
+    /// <c>EntryType.Name:</c>; the name alone is also the audit chain's word for a kind of entry).
     /// </summary>
-    [GeneratedRegex(@"\b(ReportEntryTypes?|ReportEntryType\w*DomainEvent|EntryTypeId|EntryPattern|IncidentEntryType\w*)\b|\.EntryType\b")]
+    [GeneratedRegex(@"\b(ReportEntryTypes?|ReportEntryType\w*DomainEvent|EntryTypeId|EntryPattern|IncidentEntryType\w*)\b|\.EntryType\b|\bEntryType(\.\w+)*\s*:")]
     private static partial Regex TypeRead();
 }

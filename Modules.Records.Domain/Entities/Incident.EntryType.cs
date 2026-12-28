@@ -3,6 +3,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities;
 
@@ -11,11 +12,22 @@ namespace Modules.Records.Domain.Entities;
 /// <param name="KeptOffenseIds">The offenses asked for that stay: the officer added or changed each.</param>
 /// <param name="AddedOffenses">The offenses the new type put on.</param>
 /// <param name="AlreadyReportedCodes">The codes the new type would have put on that the report already has, which stay as they are.</param>
+/// <param name="AnswersLeftBehind">What the officer had answered on an offense that went and no offense took over, an entry for each such offense.</param>
 public sealed record IncidentEntryTypeChange(
     IReadOnlyList<Guid> RemovedOffenseIds,
     IReadOnlyList<Guid> KeptOffenseIds,
     IReadOnlyList<IncidentOffense> AddedOffenses,
-    IReadOnlyList<string> AlreadyReportedCodes);
+    IReadOnlyList<string> AlreadyReportedCodes,
+    IReadOnlyList<IncidentAnswersLeftBehind> AnswersLeftBehind);
+
+/// <summary>
+/// The officer's own answers that went with an offense a change of type took off (roadmap 4.13, entry by type, E10): nothing the
+/// officer answered goes without being named.
+/// </summary>
+/// <param name="OffenseId">The offense that went.</param>
+/// <param name="OffenseCode">Its code.</param>
+/// <param name="Elements">The NIBRS data elements answered on it and not carried to another offense: numbers, never the answers.</param>
+public sealed record IncidentAnswersLeftBehind(Guid OffenseId, string OffenseCode, IReadOnlyList<string> Elements);
 
 /// <summary>
 /// The type a report began from, and the answers the entry page filled in (roadmap 4.13, entry by type, E5, E13, E14 and E22).
@@ -128,8 +140,10 @@ public sealed partial class Incident
     /// (<see cref="IsUntouchedChargeOfType"/>).
     /// <para>
     /// What the officer answered on an offense that goes is carried to the offense that replaces it, where that offense asks
-    /// the same question: the first removed to the first put on, the second to the second. Carried, it is still the officer's
-    /// own and is not listed. An answer the entry page filled in on the removed offense goes with it.
+    /// the same question: to the same code where the new type puts it on again, and otherwise the first removed to the first put
+    /// on, the second to the second. Carried, it is still the officer's own and is not listed. The victims connected to it are connected to the one that replaces it, as when an offense is
+    /// reclassified. An answer the entry page filled in on the removed offense goes with it. One of the officer's that no
+    /// offense takes over goes too, and the answer names it (<see cref="IncidentEntryTypeChange.AnswersLeftBehind"/>).
     /// </para>
     /// </summary>
     /// <param name="addOffenseCodes">
@@ -153,9 +167,9 @@ public sealed partial class Incident
                 ? $"The type \"{type.Name}\" files no offense, so it puts none on the report."
                 : $"The type \"{type.Name}\" does not file offense {other}. It files: {string.Join(", ", allowed)}.");
 
-        var removed = new List<Guid>();
+        var (previousTypeId, previousPattern) = (EntryTypeId, EntryPattern);
         var kept = new List<Guid>();
-        var officers = new List<OfficersOffenseAnswers>();
+        var leavers = new List<LeavingOffense>();
         foreach (var offenseId in removeOffenseIds.Distinct())
         {
             // One that is gone already is neither removed nor kept.
@@ -166,36 +180,65 @@ public sealed partial class Incident
                 kept.Add(offenseId);
                 continue;
             }
-            // Read before the offense goes: its list rows go with it.
-            officers.Add(OfficersAnswersOn(leaving));
+            // Read before the offense goes: its list rows and its victims' connections go with it.
+            leavers.Add(new LeavingOffense(offenseId, leaving.OffenseCode, OfficersAnswersOn(leaving),
+                [.. _victims.Where(v => v.OffenseCodeList.Contains(leaving.OffenseCode, StringComparer.Ordinal))]));
             RemoveOffense(offenseId, context);
-            removed.Add(offenseId);
         }
 
         EntryTypeId = type.Id;
         EntryPattern = type.Pattern;
 
+        var already = codes.Where(c => _offenses.Any(o => o.OffenseCode == c)).ToList();
+        var putOn = codes.Except(already, StringComparer.Ordinal).ToList();
+        // An offense that comes back takes over from itself, and only the others pair in order: by order alone a type that puts
+        // a code back on would hand it another offense's answers and lose its own.
+        var inOrder = new Queue<LeavingOffense>(leavers.Where(l => !putOn.Contains(l.OffenseCode, StringComparer.Ordinal)));
+        var takenOverBy = new Dictionary<Guid, string>();
         var added = new List<IncidentOffense>();
-        var already = new List<string>();
-        foreach (var code in codes)
+        foreach (var code in putOn)
         {
-            if (_offenses.Any(o => o.OffenseCode == code))
-            {
-                already.Add(code);
-                continue;
-            }
-            var carried = added.Count < officers.Count ? officers[added.Count].AskedBy(code) : OfficersOffenseAnswers.None;
+            var replaced = leavers.Find(l => l.OffenseCode == code) ?? (inOrder.TryDequeue(out var next) ? next : null);
+            if (replaced is not null)
+                takenOverBy[replaced.OffenseId] = code;
+            var carried = replaced?.Answers.AskedBy(code) ?? OfficersOffenseAnswers.None;
             var offense = AddOffense(code, carried.Details, context);
             if (carried.PropertyLoss is not null)
-                offense.SetPropertyLoss(carried.PropertyLoss, []);
+                offense.SetPropertyLoss(carried.PropertyLoss, carried.DrugTypesNotSeized);
+            foreach (var victim in replaced?.Victims ?? [])
+                victim.ConnectOffenseCode(code);
             NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, code, FilledAnswerKind.FromType, context);
             added.Add(offense);
         }
 
+        var leftBehind = new List<IncidentAnswersLeftBehind>();
+        foreach (var leaver in leavers)
+        {
+            var isTakenOver = takenOverBy.TryGetValue(leaver.OffenseId, out var by);
+            var carried = isTakenOver ? leaver.Answers.AskedBy(by!) : OfficersOffenseAnswers.None;
+            var left = leaver.Answers.Elements().Except(carried.Elements(), StringComparer.Ordinal).ToList();
+            if (!isTakenOver && leaver.Victims.Count > 0)
+                left.Add(VictimConnectionElement);
+            if (left.Count > 0)
+                leftBehind.Add(new IncidentAnswersLeftBehind(leaver.OffenseId, leaver.OffenseCode, left));
+        }
+
+        // The offenses' and charges' own events say what was put on and taken off, as for a change by hand. This one says that the
+        // type did it: without it the trail would show the officer adding them.
+        AddDomainEvent(new IncidentEntryTypeChangedDomainEvent(
+            Id, type.Id, type.Pattern, previousTypeId, previousPattern,
+            [.. added.Select(o => o.OffenseCode)], [.. leavers.Select(l => l.OffenseCode)], context.UserId));
+
         // Another screen that has the draft open read the old type: its next save is refused, as after any change to the report.
         MarkContentChanged();
-        return new IncidentEntryTypeChange(removed, kept, added, already);
+        return new IncidentEntryTypeChange([.. leavers.Select(l => l.OffenseId)], kept, added, already, leftBehind);
     }
+
+    /// <summary>DE 24, the offenses a victim is connected to: on the victim, and lost with the offense it names.</summary>
+    private const string VictimConnectionElement = "24";
+
+    /// <summary>An offense a change of type takes off, as it was: the officer's answers on it and the victims connected to it.</summary>
+    private sealed record LeavingOffense(Guid OffenseId, string OffenseCode, OfficersOffenseAnswers Answers, IReadOnlyList<IncidentVictim> Victims);
 
     /// <summary>
     /// What the officer answered on an offense (E10, E13): each answer of its segment that is set, except one the entry page
@@ -219,13 +262,32 @@ public sealed partial class Incident
                 CriminalActivities = Own("12", offense.CriminalActivities) ? offense.CriminalActivityCodes : [],
                 Weapons = Own("13", offense.Weapons) ? offense.WeaponList : [],
             },
-            Own("14", offense.PropertyLoss) ? offense.PropertyLoss : null);
+            Own("14", offense.PropertyLoss) ? offense.PropertyLoss : null,
+            Own("20", offense.DrugTypesNotSeized) ? offense.DrugTypesNotSeizedCodes : []);
     }
 
-    /// <summary>The officer's answers on one offense: its segment's fields, and its property answer of None or Unknown.</summary>
-    private sealed record OfficersOffenseAnswers(IncidentOffenseDetails Details, string? PropertyLoss)
+    /// <summary>
+    /// The officer's answers on one offense: its segment's fields, its property answer of None or Unknown, and the drug types
+    /// that were not seized where it is a 35A answered None.
+    /// </summary>
+    private sealed record OfficersOffenseAnswers(IncidentOffenseDetails Details, string? PropertyLoss, IReadOnlyList<string> DrugTypesNotSeized)
     {
-        public static OfficersOffenseAnswers None { get; } = new(new IncidentOffenseDetails(), null);
+        public static OfficersOffenseAnswers None { get; } = new(new IncidentOffenseDetails(), null, []);
+
+        /// <summary>The NIBRS data elements that hold an answer, in the order of the offense's form.</summary>
+        public IEnumerable<string> Elements()
+        {
+            if (Details.AttemptedCompleted is not null) yield return "7";
+            if (Details.OffenderSuspectedOfUsing.Count > 0) yield return "8";
+            if (Details.BiasMotivations.Count > 0) yield return "8A";
+            if (Details.LocationType is not null) yield return "9";
+            if (Details.PremisesEntered is not null) yield return "10";
+            if (Details.MethodOfEntry is not null) yield return "11";
+            if (Details.CriminalActivities.Count > 0) yield return "12";
+            if (Details.Weapons.Count > 0) yield return "13";
+            if (PropertyLoss is not null) yield return "14";
+            if (DrugTypesNotSeized.Count > 0) yield return "20";
+        }
 
         /// <summary>
         /// The answers an offense of that code asks for too, by the rules the entry screens follow
@@ -240,6 +302,7 @@ public sealed partial class Incident
             var onlyBias = NibrsOffenseFields.OnlyBiasMotivations(code);
             var activities = NibrsOffenseFields.CriminalActivities(code).Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
             var notWeapons = NibrsOffenseFields.WeaponsNotAllowed(code);
+            var loss = NibrsOffenseFields.UsesProperty(code) ? PropertyLoss : null;
 
             return new OfficersOffenseAnswers(
                 new IncidentOffenseDetails
@@ -253,7 +316,9 @@ public sealed partial class Incident
                     CriminalActivities = Details.CriminalActivities.All(activities.Contains) ? Details.CriminalActivities : [],
                     Weapons = NibrsOffenseFields.UsesWeapons(code) && !Details.Weapons.Any(w => notWeapons.Contains(w.Code)) ? Details.Weapons : [],
                 },
-                NibrsOffenseFields.UsesProperty(code) ? PropertyLoss : null);
+                loss,
+                // Taken only by a 35A answered None (error 365).
+                code == NibrsPropertySegments.DrugViolations && loss == NibrsCodes.LossNone ? DrugTypesNotSeized : []);
         }
     }
 

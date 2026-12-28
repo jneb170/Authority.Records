@@ -80,6 +80,9 @@ internal static class EntryTypeDefaults
         {
             // Another request gave the agency its defaults first: these twelve are not added a second time.
             db.ReportEntryTypes.RemoveRange(added);
+            // Any other failure is one: an agency left with no type would read as one that switched them all off.
+            if (!await db.ReportEntryTypes.AnyAsync(t => t.AgencyId == agencyId, cancellationToken))
+                throw;
         }
     }
 }

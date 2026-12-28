@@ -75,8 +75,7 @@ internal sealed class EntryTypeCharges
     {
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var state = settings.State;
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
-            (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId))));
+        var today = Today(settings, clock);
 
         var ids = types.SelectMany(t => t.ChargeIdList).Concat(alsoIds ?? []).Distinct().ToList();
         var codes = types.Where(t => t.FollowsStateCharges).SelectMany(t => state.EntryTypeChargeCodes(t.Pattern)).Distinct().ToList();
@@ -93,6 +92,11 @@ internal sealed class EntryTypeCharges
             : null;
         return new EntryTypeCharges(state, today, firstListDate, charges);
     }
+
+    /// <summary>The agency's own calendar date now.</summary>
+    public static DateOnly Today(AgencySettings settings, TimeProvider? clock) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
+            (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId))));
 
     /// <summary>Every charge the type names, in its order, offered or not.</summary>
     public IReadOnlyList<EntryTypeChargeDto> Of(ReportEntryType type)

@@ -193,7 +193,9 @@ public static class CourtOrderStoreCatalog
         Row("IncidentOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentChargeLinks", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         // The answers the entry page filled in on the report (4.13 entry by type, E13): codes and ids, no text anyone typed.
-        Row("IncidentFilledAnswers", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
+        // A row goes with the entry its answer is on too: an order can take one person's segment out of a report that stays.
+        Row("IncidentFilledAnswers", CourtOrderStoreClass.PartOf, Incidents)
+            .GoesWith("IncidentId").GoesWith("EntryId", "IncidentOffenders", "IncidentVictims", "IncidentOffenses", "IncidentChargeLinks"),
         Row("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
         Row("IncidentTexasPrecursors", CourtOrderStoreClass.PartOf, Incidents).GoesWith("IncidentId"),
@@ -237,6 +239,8 @@ public static class CourtOrderStoreCatalog
         new("UserSettings", CourtOrderStoreClass.NoPersonData),
         Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),
         Row("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason").GoesWith("IncidentId"),
+        // Records' check after approval (post-MVP item 14): what Records asked the officer to correct, and the officer's answer.
+        Row("IncidentRecordsChecks", CourtOrderStoreClass.PartOf, Incidents, "Note").GoesWith("IncidentId"),
         // Requests to reopen the closed report (roadmap 1.1 PR 8): the reason asked with and a decline's reason.
         Row("IncidentReopenRequests", CourtOrderStoreClass.PartOf, Incidents, "Reason", "DeclineReason").GoesWith("IncidentId"),
         Row("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason")

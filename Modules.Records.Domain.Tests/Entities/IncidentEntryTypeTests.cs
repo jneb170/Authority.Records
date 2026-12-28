@@ -4,6 +4,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.Tests.Nibrs;
@@ -140,6 +141,147 @@ public sealed class IncidentEntryTypeTests
         Assert.Null(assault.AttemptedCompleted);
         Assert.Null(assault.PropertyLoss);
         Assert.Equal(("14", "88"), (assault.LocationType, assault.BiasMotivations));
+    }
+
+    [Fact]
+    public void What_of_the_officers_no_offense_took_over_is_named_by_its_data_element()
+    {
+        var incident = Draft(Type(EntryPatterns.Burglary));
+        var burglary = incident.AddOffense("220", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", LocationType = "14", PremisesEntered = 3, MethodOfEntry = "F", BiasMotivations = ["88"],
+        }, Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, burglary.Id, "220", FilledAnswerKind.FromType, Context);
+        // Where it happened is still the entry page's own answer: it is not the officer's, so it is not told as lost.
+        incident.NoteFilledAnswer("9", burglary.Id, "14", FilledAnswerKind.FromEntries, Context);
+        incident.AddVictim(NibrsTestIncident.NonPerson("B", "220"), Context);
+
+        var change = incident.ChangeEntryType(Type(EntryPatterns.Vandalism), [burglary.Id], ["290"], incident.ContentVersion, Context);
+
+        // Vandalism asks neither how many rooms (10) nor the way in (11).
+        var left = Assert.Single(change.AnswersLeftBehind);
+        Assert.Equal((burglary.Id, "220"), (left.OffenseId, left.OffenseCode));
+        Assert.Equal(["10", "11"], left.Elements);
+
+        // With no offense in its place, every one of the officer's answers goes, and so does the victim's connection (24).
+        var vandalism = Assert.Single(change.AddedOffenses);
+        change = incident.ChangeEntryType(Type(EntryPatterns.WelfareCheck), [vandalism.Id], [], incident.ContentVersion, Context);
+        left = Assert.Single(change.AnswersLeftBehind);
+        Assert.Equal((vandalism.Id, "290"), (left.OffenseId, left.OffenseCode));
+        Assert.Equal(["7", "8A", "24"], left.Elements);
+        Assert.Empty(Assert.Single(incident.Victims).OffenseCodeList);
+
+        // And a change that takes nothing off leaves nothing behind.
+        Assert.Empty(incident.ChangeEntryType(Type(EntryPatterns.Burglary), [], ["220"], incident.ContentVersion, Context).AnswersLeftBehind);
+    }
+
+    [Fact]
+    public void A_victim_of_a_replaced_offense_is_connected_to_the_one_in_its_place()
+    {
+        var incident = Draft(Type(EntryPatterns.Theft));
+        var theft = incident.AddOffense("23D", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, theft.Id, "23D", FilledAnswerKind.FromType, Context);
+        incident.AddOffense("290", new IncidentOffenseDetails(), Context);
+        var both = incident.AddVictim(NibrsTestIncident.Person(["23D", "290"]), Context);
+        var other = incident.AddVictim(NibrsTestIncident.Person(["290"]), Context);
+
+        var change = incident.ChangeEntryType(Type(EntryPatterns.Burglary), [theft.Id], ["220"], incident.ContentVersion, Context);
+
+        Assert.Equal(["220", "290"], both.OffenseCodeList.Order());
+        // Somebody who was no victim of the offense that went is no victim of the one that came.
+        Assert.Equal(["290"], other.OffenseCodeList);
+        Assert.Empty(change.AnswersLeftBehind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_offense_the_new_type_puts_on_again_keeps_its_own_answers_and_victims_whatever_the_order(bool reversed)
+    {
+        var incident = Draft(Type(EntryPatterns.VehicleBurglary));
+        var fromVehicle = incident.AddOffense("23F", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, fromVehicle.Id, "23F", FilledAnswerKind.FromType, Context);
+        incident.UpdateOffense(fromVehicle.Id, "23F", new IncidentOffenseDetails { AttemptedCompleted = "C", LocationType = "18", BiasMotivations = ["88"] }, Context);
+        var parts = incident.AddOffense("23G", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, parts.Id, "23G", FilledAnswerKind.FromType, Context);
+        incident.UpdateOffense(parts.Id, "23G", new IncidentOffenseDetails { AttemptedCompleted = "A", LocationType = "20", BiasMotivations = ["99"] }, Context);
+        var ofParts = incident.AddVictim(NibrsTestIncident.NonPerson("B", "23G"), Context);
+        var ofVehicle = incident.AddVictim(NibrsTestIncident.NonPerson("B", "23F"), Context);
+        Guid[] both = reversed ? [parts.Id, fromVehicle.Id] : [fromVehicle.Id, parts.Id];
+
+        // From a vehicle burglary to a stolen catalytic converter: the same 23G, put on again.
+        var change = incident.ChangeEntryType(Type(EntryPatterns.Theft, "VehiclePart"), both, ["23G"], incident.ContentVersion, Context);
+
+        var again = Assert.Single(change.AddedOffenses);
+        Assert.Equal(("23G", "A", "20", "99"), (again.OffenseCode, again.AttemptedCompleted, again.LocationType, again.BiasMotivations));
+        Assert.Equal(["23G"], ofParts.OffenseCodeList);
+        // The other one is what went, with its answers and its victim's connection.
+        Assert.Empty(ofVehicle.OffenseCodeList);
+        var left = Assert.Single(change.AnswersLeftBehind);
+        Assert.Equal((fromVehicle.Id, "23F"), (left.OffenseId, left.OffenseCode));
+        Assert.Equal(["7", "8A", "9", "24"], left.Elements);
+    }
+
+    [Fact]
+    public void Beside_an_offense_put_on_again_the_others_are_replaced_in_order()
+    {
+        var incident = Draft(Type(EntryPatterns.Theft));
+        foreach (var (code, bias) in new[] { ("23C", "88"), ("23D", "99") })
+        {
+            var offense = incident.AddOffense(code, new IncidentOffenseDetails { BiasMotivations = [bias] }, Context);
+            incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, code, FilledAnswerKind.FromType, Context);
+        }
+
+        // The first put on is new and takes over from the first that does not come back.
+        var change = incident.ChangeEntryType(
+            Type(EntryPatterns.Theft), [.. incident.Offenses.OrderBy(o => o.OffenseCode).Select(o => o.Id)], ["23H", "23C"], incident.ContentVersion, Context);
+
+        Assert.Equal([("23H", "99"), ("23C", "88")], change.AddedOffenses.Select(o => (o.OffenseCode, o.BiasMotivations)));
+        Assert.Empty(change.AnswersLeftBehind);
+    }
+
+    [Fact]
+    public void The_drug_types_not_seized_go_to_the_drug_offense_in_its_place_and_to_no_other()
+    {
+        var incident = Draft(Type(EntryPatterns.DrugsOrWeapon));
+        var drugs = incident.AddOffense("35A", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, drugs.Id, "35A", FilledAnswerKind.FromType, Context);
+        incident.SetOffensePropertyLoss(drugs.Id, NibrsCodes.LossNone, ["E"], Context);
+
+        // The agency has two types on the pattern: from one to the other the same offense is put on again.
+        var change = incident.ChangeEntryType(Type(EntryPatterns.DrugsOrWeapon), [drugs.Id], ["35A"], incident.ContentVersion, Context);
+        var again = Assert.Single(change.AddedOffenses);
+        Assert.NotEqual(drugs.Id, again.Id);
+        Assert.Equal((NibrsCodes.LossNone, "E"), (again.PropertyLoss, again.DrugTypesNotSeized));
+        Assert.Empty(change.AnswersLeftBehind);
+
+        change = incident.ChangeEntryType(Type(EntryPatterns.DrugsOrWeapon), [again.Id], ["35B"], incident.ContentVersion, Context);
+        Assert.Null(Assert.Single(change.AddedOffenses).DrugTypesNotSeized);
+        Assert.Equal(["20"], Assert.Single(change.AnswersLeftBehind).Elements);
+    }
+
+    [Fact]
+    public void A_change_of_type_says_that_the_type_did_it()
+    {
+        var theft = Type(EntryPatterns.Theft);
+        var incident = Draft(theft);
+        var offense = incident.AddOffense("23C", new IncidentOffenseDetails(), Context);
+        incident.NoteFilledAnswer(IncidentFilledAnswer.Offense, offense.Id, "23C", FilledAnswerKind.FromType, Context);
+        incident.ClearDomainEvents();
+        var burglary = Type(EntryPatterns.Burglary);
+
+        incident.ChangeEntryType(burglary, [offense.Id], ["220"], incident.ContentVersion, Context);
+
+        var changed = Assert.Single(incident.DomainEvents.OfType<IncidentEntryTypeChangedDomainEvent>());
+        Assert.Equal((incident.Id, burglary.Id, EntryPatterns.Burglary, theft.Id, EntryPatterns.Theft, Context.UserId),
+            (changed.IncidentId, changed.EntryTypeId, changed.Pattern, changed.PreviousEntryTypeId, changed.PreviousPattern, changed.UserId));
+        Assert.Equal(["220"], changed.OffensesPutOn);
+        Assert.Equal(["23C"], changed.OffensesTakenOff);
+
+        // A refused change says nothing.
+        incident.ClearDomainEvents();
+        Assert.Throws<RecordVersionConflictException>(() => incident.ChangeEntryType(theft, [], [], Guid.NewGuid(), Context));
+        Assert.Empty(incident.DomainEvents);
     }
 
     [Fact]

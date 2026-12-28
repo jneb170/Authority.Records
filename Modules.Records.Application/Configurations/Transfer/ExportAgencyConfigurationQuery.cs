@@ -118,14 +118,6 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
                 .ToList();
         }
 
-        // The agency's "What happened?" list (roadmap 4.13, entry by type, E6), under the permission that manages it.
-        IReadOnlyList<ExportedEntryType>? entryTypes = null;
-        if (May(ConfigurationSections.EntryTypes))
-        {
-            sections.Add(ConfigurationSections.EntryTypes);
-            entryTypes = configuration.EntryTypes.Exported();
-        }
-
         ExportedChargeSearch? chargeSearch = null;
         if (May(ConfigurationSections.ChargeSearch))
         {
@@ -135,6 +127,14 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             chargeSearch = new ExportedChargeSearch(
                 configuration.Shorthands.Select(e => new ExportedChargeShorthand(e.Words, e.FindList.Select(t => t.ToString()).ToList(), e.IsEnabled)).ToList(),
                 configuration.MovedUp.Select(e => new ExportedMovedUpCharge(e.OffenseName, e.StateCode, e.StatuteCode, e.StatuteCitation)).ToList());
+        }
+
+        // The agency's "What happened?" list (roadmap 4.13, entry by type, E6), under the permission that manages it.
+        IReadOnlyList<ExportedEntryType>? entryTypes = null;
+        if (May(ConfigurationSections.EntryTypes))
+        {
+            sections.Add(ConfigurationSections.EntryTypes);
+            entryTypes = configuration.EntryTypes.Exported();
         }
 
         return new AgencyConfigurationDocument(

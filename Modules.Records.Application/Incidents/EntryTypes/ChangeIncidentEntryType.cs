@@ -21,6 +21,13 @@ public sealed record IncidentEntryTypeDto(Guid Id, string Name, string Pattern);
 public sealed record EntryTypeAddedOffenseDto(Guid Id, string OffenseCode);
 
 /// <summary>
+/// What the officer had answered on an offense a change of type took off, and no other offense took over (E10). The page says so:
+/// the answers are gone from the report.
+/// </summary>
+/// <param name="Elements">The NIBRS data elements that were answered ("7", "8A", "24" for a victim connected to the offense): never the answers.</param>
+public sealed record EntryTypeAnswersLeftBehindDto(Guid OffenseId, string OffenseCode, IReadOnlyList<string> Elements);
+
+/// <summary>
 /// What a change of a draft's type did (E10). Of what was asked to go, an offense or a charge went only if the old type put it
 /// on and nobody had changed it since; the rest stayed and is named here, so the page can say so.
 /// </summary>
@@ -29,6 +36,7 @@ public sealed record EntryTypeAddedOffenseDto(Guid Id, string OffenseCode);
 /// <param name="AlreadyReportedOffenseCodes">Codes the new type would have put on that the report already has; they stay as they are.</param>
 /// <param name="KeptChargeIds">Asked to go, and stayed: the officer chose each.</param>
 /// <param name="AlreadyLinkedChargeIds">Charges the new type would have put on that the report already has.</param>
+/// <param name="AnswersLeftBehind">The officer's own answers that went with an offense and were not carried to another, an entry for each such offense.</param>
 public sealed record IncidentEntryTypeChangeDto(
     Guid IncidentId,
     Guid Version,
@@ -40,7 +48,8 @@ public sealed record IncidentEntryTypeChangeDto(
     IReadOnlyList<Guid> RemovedChargeIds,
     IReadOnlyList<Guid> KeptChargeIds,
     IReadOnlyList<Guid> AddedChargeIds,
-    IReadOnlyList<Guid> AlreadyLinkedChargeIds);
+    IReadOnlyList<Guid> AlreadyLinkedChargeIds,
+    IReadOnlyList<EntryTypeAnswersLeftBehindDto> AnswersLeftBehind);
 
 /// <summary>
 /// Changes the type of a draft (roadmap 4.13, entry by type, E10): a change to the report, under its lock as any change to a draft
@@ -168,6 +177,7 @@ public sealed class ChangeIncidentEntryTypeHandler(
             incident.Id, incident.ContentVersion, new IncidentEntryTypeDto(type.Id, type.Name, type.Pattern),
             change.RemovedOffenseIds, change.KeptOffenseIds,
             [.. change.AddedOffenses.Select(o => new EntryTypeAddedOffenseDto(o.Id, o.OffenseCode))], change.AlreadyReportedCodes,
-            removedCharges, keptCharges, addedCharges, alreadyLinked);
+            removedCharges, keptCharges, addedCharges, alreadyLinked,
+            [.. change.AnswersLeftBehind.Select(l => new EntryTypeAnswersLeftBehindDto(l.OffenseId, l.OffenseCode, l.Elements))]);
     }
 }
