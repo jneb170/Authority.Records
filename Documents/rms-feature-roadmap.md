@@ -253,7 +253,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 3.7 | Texas compliance pack: racial profiling, OAG and custodial death reports | 3 | M | 5 | Stop data is captured on stop contacts (1.17 PR 5, screens PR 8a) and not yet reported; OAG reports need 4.2 |
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
-| 3.10 | Offline field reporting | 3 | XL | 4 | Partly done: record numbers (`Documents/specs/3.10-record-numbers.md`); the offline work itself specified (`Documents/specs/3.10-offline-mode.md`), not started |
+| 3.10 | Offline field reporting | 3 | XL | 4 | Partly done: record numbers (`Documents/specs/3.10-record-numbers.md`); the offline work itself specified (`Documents/specs/3.10-offline-mode.md`), its trial (PR 4) built, not yet tried on a real device |
 | 3.11 | Customization layers: one catalog of settings held by the product, the state, the region, the agency, a role and a user | 3 | XL | 4 | Specified (`Documents/specs/3.11-customization-layers.md`, nineteen build PRs); PRs 1 to 8 built (layers in the catalog, the rule reader, "Set by", the reads of a setting's value on that reader, the exceptions on a closed list, the region's table, and the region's own values and locks with their permission, over the API and on the Region settings screen, and in setup, export and import; each user's theme and density kept on the server for a device where they chose nothing), the region's old columns out of use (PR 4b-1) and, with the old table of people's shortcuts, deleted once their copies are checked (PR 4b-2), and My settings, where a person sets their theme, density and shortcuts, with a region's lock reaching the shortcuts (PR 9a), and the role layer (PR 10: a role's own values, the order of the roles, and the agency's and a role's locks, over the API and on the shortcuts page), with its screens (PR 11: Settings by role, and the starting screen by person, role and agency, where a sign-in lands), and a region's picklists, copied into each agency's own and locked where the region says so (PR 12), and narrative templates of a region, a role and a person beside the agency's, over the API and in the writer's list (PR 13a), with their screens and the clearing of a departed person's (PR 13b), and each person's own list columns and starting filters in My settings (PR 9b), and a Super user's page that clears the templates of a jurisdiction administrator who has left (PR 13c); PR 14, state packs, waits for a second state. The citation close rule waits until citations can be closed |
 | 4.1 | Crime analysis: comparisons, hot spots, repeat locations | 4 | L | 4 | Not built |
 | 4.2 | Use-of-force and pursuit reports | 4 | L | 4 | Not built |
@@ -1218,7 +1218,8 @@ client. Its first three PRs are useful with a connection too, and are specified 
 one list of numbers in use, so two arrests or two citations of an agency can't share one (PR 1), then books of numbers held
 in advance (PRs 2a, 2b and 3). The offline work itself is specified in `Documents/specs/3.10-offline-mode.md` (27 December
 2026): registered devices, a passkey that unlocks the device's encrypted store with no connection, unsent work sealed to the
-server's key and filed once. It starts with a trial on a real laptop and a real iPhone (PR 4); the rest waits for 1.5 and for
+server's key and filed once. It starts with a trial on a real laptop and a real iPhone (PR 4, built, off unless the host turns it
+on; steps in `Documents/offline-trial-steps.md`); the rest waits for 1.5 and for
 the owner's word. Open questions for the state's CJIS office are listed there, and nothing in it claims compliance.
 
 ### 3.11 Customization layers
