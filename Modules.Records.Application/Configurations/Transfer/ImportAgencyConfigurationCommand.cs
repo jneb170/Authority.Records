@@ -139,7 +139,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (refused.Count > 0)
             throw new ValidationException(refused);
 
-        // Roles first, then settings, picklists, the charge search and the entry types, in one save: every change, or none.
+        // Roles first, then settings, picklists, the letter wording, the charge search and the entry types, in one save: every change, or none.
         await ApplyRolesAsync(plan.Roles, opened, target, jurisdictionId, agencyId, cancellationToken);
         using var waits = await SettingWaits.SerializeAsync(cancellationToken);
         await ApplySettingsAsync(rows, opened.Scope, target, jurisdictionId, agencyId, userId, cancellationToken);
