@@ -1146,7 +1146,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The saves made inside <see cref="InOneTransactionAsync{T}"/> while it runs: their events wait for its commit.</summary>
     private List<(List<IDomainEvent> Events, Guid? TenantId, List<OutboxMessage> Rows)>? _heldForCommit;
 
-    private async Task DispatchAndMarkAsync(List<IDomainEvent> domainEvents, Guid? tenantId, List<OutboxMessage> outboxMessages)
+    private async Task DispatchAndMarkAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId, IReadOnlyList<OutboxMessage> outboxMessages)
     {
         var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
         // Only an event delivered in the jurisdiction its outbox row names is marked. The handlers read through
@@ -1168,18 +1168,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// Delivers the events a shared save kept, after its commit, on this ordinary context: dispatched once and their
-    /// outbox rows marked, as a save does for its own (<see cref="DispatchCommittedEventsAsync"/>,
-    /// <see cref="MarkDeliveredAsync"/>). What cannot be delivered is the outbox processor's, as there.
+    /// outbox rows marked, as a save does for its own. What cannot be delivered is the outbox processor's, as there.
     /// </summary>
-    internal async Task DeliverKeptAsync(IReadOnlyList<IDomainEvent> domainEvents, IReadOnlyList<OutboxMessage> outboxMessages, Guid? tenantId)
-    {
-        var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
-        var deliveredIn = TryGetCurrentTenantId();
-        await MarkDeliveredAsync(delivered
-            .Select(index => outboxMessages[index])
-            .Where(message => message.JurisdictionId == deliveredIn)
-            .ToList());
-    }
+    internal Task DeliverKeptAsync(IReadOnlyList<IDomainEvent> domainEvents, IReadOnlyList<OutboxMessage> outboxMessages, Guid? tenantId) =>
+        DispatchAndMarkAsync(domainEvents, tenantId, outboxMessages);
 
     /// <summary>
     /// Moves the saving user's rows forward and prunes them (roadmap 2.2, <see cref="UserRecordChangeRecorder.CompleteAsync"/>)

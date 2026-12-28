@@ -1,11 +1,16 @@
 using MediatR;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.UI.Api;
 using Shared.Infrastructure.Persistence;
@@ -169,7 +174,10 @@ public sealed class SharedSaveScopeTests(SharedSaveHost host) : IClassFixture<Sh
                 await services.GetRequiredService<ISender>().Send(new CreateNameRequest("Person", lastName, "Second").ToCommand());
                 save.BetweenCommands();
 
-                await Assert.ThrowsAsync<InvalidOperationException>(() => save.CommitAsync(CancellationToken.None));
+                // Answered as a lost race, 409, and not as a fault of the server.
+                var refused = await Assert.ThrowsAsync<RecordVersionConflictException>(() => save.CommitAsync(CancellationToken.None));
+                Assert.Equal(StatusCodes.Status409Conflict, Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(refused)).StatusCode);
+                Assert.Equal(AuditOutcomes.Rejected, RequestExceptionClassifier.Classify(refused));
             }
             Assert.Null(shared.Current);
             return true;

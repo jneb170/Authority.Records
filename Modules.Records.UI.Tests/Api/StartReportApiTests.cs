@@ -14,6 +14,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.StartReport;
+using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Common;
 using Modules.Records.UI.Api;
@@ -27,21 +28,33 @@ public sealed class StartReportHost : ApiTestHost
     /// <summary>Run once, by the next report the host validates, then forgotten.</summary>
     public Func<Task>? BeforeTheSave { get; set; }
 
+    /// <summary>Run once, by the next report asked for its duplicates, then forgotten: its people have been looked up, and nothing is saved yet.</summary>
+    public Func<Task>? AfterThePeopleWereRead { get; set; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.ConfigureTestServices(services => services.AddScoped<IValidator<CreateIncidentCommand>>(_ => new Step(this)));
+        builder.ConfigureTestServices(services => services
+            .AddScoped<IValidator<CreateIncidentCommand>>(_ => new Step<CreateIncidentCommand>(() =>
+            {
+                var step = BeforeTheSave;
+                BeforeTheSave = null;
+                return step?.Invoke();
+            }))
+            .AddScoped<IValidator<FindPossibleDuplicateIncidentsQuery>>(_ => new Step<FindPossibleDuplicateIncidentsQuery>(() =>
+            {
+                var step = AfterThePeopleWereRead;
+                AfterThePeopleWereRead = null;
+                return step?.Invoke();
+            })));
     }
 
-    private sealed class Step(StartReportHost host) : AbstractValidator<CreateIncidentCommand>
+    private sealed class Step<T>(Func<Task?> run) : AbstractValidator<T>
     {
-        public override async Task<ValidationResult> ValidateAsync(ValidationContext<CreateIncidentCommand> context, CancellationToken cancellation = default)
+        public override async Task<ValidationResult> ValidateAsync(ValidationContext<T> context, CancellationToken cancellation = default)
         {
-            if (host.BeforeTheSave is { } step)
-            {
-                host.BeforeTheSave = null;
-                await step();
-            }
+            if (run() is { } step)
+                await step;
             return new ValidationResult();
         }
     }
@@ -58,7 +71,7 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
 
     private static string Unique(string text) => $"{text}-{Guid.NewGuid():N}"[..(text.Length + 9)];
 
-    private static long Sequence(string? number) => long.Parse(number![(number.LastIndexOf('-') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+    private static long Sequence(string? number) => long.Parse(number![(number!.LastIndexOf('-') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed record Rows(int Incidents, int Names, int Locations, int Links, int Narratives, int Outbox, int ChangeRows, int ReadModels);
 
@@ -809,6 +822,44 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         Assert.Contains(StartReportHandler.PersonTwice, problem.GetProperty("errors").GetProperty("People[1].NameId").GetRawText(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The same merge, made by a clerk after the request's people were looked up: the link of the second answers with the entry the first
+    /// one made, and its details would have replaced the first's.
+    /// </summary>
+    [Fact]
+    public async Task Two_records_merged_while_the_report_is_being_saved_are_one_person_of_the_request()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var witness = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Witness", "Witness");
+        async Task<Guid> CreateAsync(string first) => (await ReadAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = Unique("Mergednow"), firstName = first }), HttpStatusCode.Created)).GetProperty("name").GetProperty("id").GetGuid();
+        var (kept, retired) = (await CreateAsync("Moe"), await CreateAsync("Moses"));
+        Rows? rows = null;
+        host.AfterThePeopleWereRead = async () =>
+        {
+            await ReadAsync(await clerk.PostAsync("/api/v1/names/merge",
+                new { survivorNameId = kept, retiredNameId = retired, fieldsFromRetired = Array.Empty<string>(), reason = "Same person" }), HttpStatusCode.OK);
+            rows = await RowsAsync(agency);
+        };
+
+        var refused = await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(),
+            description = "One person by two numbers",
+            people = new[]
+            {
+                new { nameId = kept, roles = new[] { new { roleId = witness, descriptionAtTime = "In a red coat" } } },
+                new { nameId = retired, roles = new[] { new { roleId = witness, descriptionAtTime = "In a blue coat" } } },
+            },
+        });
+
+        Assert.NotNull(rows);
+        var problem = await RefusedAsync(refused, "people[1]", agency, rows);
+        Assert.Contains(StartReportHandler.PersonTwice, problem.GetProperty("errors").GetProperty("People[1].Roles[0].RoleId").GetRawText(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_new_place_that_may_be_on_file_is_a_question_whether_or_not_the_request_asked()
     {
@@ -923,6 +974,70 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         Assert.Equal(id, right.GetProperty("incidentId").GetGuid());
         Assert.Equal(Problem.WithoutTrace(right.GetRawText()), Problem.WithoutTrace(wrong.GetRawText()));
         Assert.Equal(rows, await RowsAsync(agency));
+    }
+
+    /// <summary>
+    /// A report a court sealed is closed to the officer who wrote it (3.3, D18). Its key still answers them with the id and number they were
+    /// given when it was saved, word for word as the key of a report that was deleted does, so the answer doesn't say which of the two
+    /// happened; and nothing in their own audit log says that a sealed record was touched (3.3, D25), where anybody else's says only that.
+    /// </summary>
+    [Fact]
+    public async Task A_sealed_report_answers_its_own_key_as_a_deleted_one_does_and_the_log_tells_its_writer_of_no_seal()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer, OfficerBut(string.Empty, Permissions.AuditRead));
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(officer);
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.RecordsSupervisor, agency));
+        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+
+        async Task<(Guid Id, long Number, string Told)> ClosedAsync(Func<Guid, Task> close)
+        {
+            var key = Guid.NewGuid();
+            object Body(string description) => new { startKey = key, description };
+            var saved = await ReadAsync(await client.PostAsync(Route, Body("Loud music")), HttpStatusCode.Created);
+            var (id, number) = (saved.GetProperty("incidentId").GetGuid(), saved.GetProperty("recordNumber").GetInt64());
+            await close(id);
+            await Problem.ReadAsync(await client.GetAsync($"/api/v1/incidents/{id}"), HttpStatusCode.NotFound);
+            var rows = await RowsAsync(agency);
+
+            var same = await ReadAsync(await client.PostAsync(Route, Body("Loud music")), HttpStatusCode.OK);
+            Assert.Equal((id, number), (same.GetProperty("incidentId").GetGuid(), same.GetProperty("recordNumber").GetInt64()));
+            Assert.Equal(JsonValueKind.Null, same.GetProperty("incident").ValueKind);
+            var more = await Problem.ReadAsync(await client.PostAsync(Route, Body("Loud music, and a fight")), HttpStatusCode.Conflict);
+            Assert.Equal((id, number), (more.GetProperty("incidentId").GetGuid(), more.GetProperty("recordNumber").GetInt64()));
+            var theirs = await Problem.ReadAsync(await stranger.PostAsync(Route, Body("Loud music")), HttpStatusCode.BadRequest);
+            Assert.False(theirs.TryGetProperty("incidentId", out _));
+            Assert.Equal(rows, await RowsAsync(agency));
+
+            var told = string.Join('\n', same.GetRawText(), Problem.WithoutTrace(more.GetRawText()), Problem.WithoutTrace(theirs.GetRawText()));
+            return (id, number, told.Replace(id.ToString(), "ID", StringComparison.OrdinalIgnoreCase)
+                .Replace(number.ToString(System.Globalization.CultureInfo.InvariantCulture), "NUMBER", StringComparison.Ordinal));
+        }
+
+        var deleted = await ClosedAsync(async id =>
+        {
+            (await supervisor.PostAsync($"/api/v1/incidents/{id}/lock")).EnsureSuccessStatusCode();
+            Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{id}")).StatusCode);
+        });
+        var @sealed = await ClosedAsync(id =>
+            host.RestrictRecordAsync(id, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sealed, removeGrants: false));
+        Assert.Equal(deleted.Told, @sealed.Told);
+
+        // The audit log: to the auditor each send is one about a sealed record, and no more; to the writer it's what they typed and were told.
+        const string sealedRecord = "Sealed record";
+        await host.AuditRowsForAsync(officer.UserId);
+        async Task<List<JsonElement>> SendsAsync(ApiClient reader) =>
+            [.. (await ReadAsync(await reader.PostAsync("/api/v1/audit/entries/search", new { userId = officer.UserId, pageSize = 200 }), HttpStatusCode.OK))
+                .GetProperty("items").EnumerateArray()];
+        var others = await SendsAsync(auditor);
+        Assert.Equal(2, others.Count(row => row.GetProperty("recordType").GetString() == sealedRecord && row.GetProperty("category").GetString() == AuditCategories.Command));
+        Assert.DoesNotContain(others, row => row.GetRawText().Contains(@sealed.Id.ToString(), StringComparison.OrdinalIgnoreCase));
+        var own = await SendsAsync(client);
+        Assert.Equal(2, own.Count(row => row.GetProperty("eventType").GetString() == nameof(StartReportCommand)
+            && row.GetProperty("recordNumber").ValueKind == JsonValueKind.Number && row.GetProperty("recordNumber").GetInt64() == @sealed.Number));
+        Assert.DoesNotContain(own, row => row.GetProperty("recordType").GetString() == sealedRecord);
     }
 
     [Fact]

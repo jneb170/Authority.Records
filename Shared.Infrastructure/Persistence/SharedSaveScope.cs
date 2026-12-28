@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
 using Shared.Infrastructure.Outbox;
 
@@ -92,8 +93,9 @@ internal sealed class SharedSaveScope(IServiceProvider services) : ISharedSaveSc
             // A save writes in more than one step (the rows, then who may see them). Alone, a failure of the second takes the first
             // with it; here the first is still in the open transaction, so a command that went on after a failed save must not be
             // committed: a link could stand without the restriction it brings.
+            // Answered as any lost race is (409 concurrency), in words for somebody who had opened nothing.
             if (kept.SaveFailed)
-                throw new InvalidOperationException("Something else was saved at the same moment, so nothing of this was. Send it again.");
+                throw new RecordVersionConflictException("report", "Something else was saved at the same moment, so nothing of this was. Send it again.");
 
             // The last point at which a caller who left still leaves nothing: a commit cut off halfway could be saved or not.
             cancellationToken.ThrowIfCancellationRequested();

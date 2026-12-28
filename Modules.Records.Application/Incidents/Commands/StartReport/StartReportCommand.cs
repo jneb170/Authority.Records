@@ -130,7 +130,8 @@ public sealed record StartReportNarrative(string Title, string Content, Guid? Ki
 
 /// <summary>The report a start request ended on.</summary>
 /// <param name="AlreadyStarted">True when the request had been saved before (the same start key and digest): this is that report, and nothing was saved now.</param>
-/// <param name="Linked">The new people the agency's automatic linking found in the index: the existing record was used and nothing was created.</param>
+/// <param name="Linked">The new people the agency's automatic linking found in the index: the existing record was used and nothing was created.
+/// Empty where <paramref name="AlreadyStarted"/>: a report doesn't keep whom its save linked.</param>
 public sealed record StartReportResult(Guid IncidentId, long RecordNumber, bool AlreadyStarted, IReadOnlyList<StartReportLinked> Linked) : IAuditSubjects
 {
     /// <summary>

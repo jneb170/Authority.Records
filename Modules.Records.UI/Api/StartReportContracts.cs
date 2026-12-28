@@ -112,7 +112,8 @@ public sealed record StartReportNarrativeRequest(string? Title, string? Content,
 /// <summary>The report a start request ended on.</summary>
 /// <param name="AlreadyStarted">True on a 200: the request had been saved before, and this is that report.</param>
 /// <param name="Linked">New people the agency's automatic linking found in the index, by <c>ref</c>: the existing record was used,
-/// and <c>detailsNotKept</c> names the typed fields it does not hold (they wait on it as a proposed update).</param>
+/// and <c>detailsNotKept</c> names the typed fields it does not hold (they wait on it as a proposed update).
+/// Always empty on a 200, whoever was linked when the report was saved.</param>
 /// <param name="Incident">The report; null on a 200 for one that was deleted since, or that you can no longer open.</param>
 public sealed record StartReportResponse(
     Guid IncidentId,
