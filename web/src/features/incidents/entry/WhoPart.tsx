@@ -186,7 +186,10 @@ export function WhoPart({
                       <Button
                         variant="quiet"
                         aria-label={`Take the role ${roleOptions.find((r) => r.id === id)?.label ?? ''} from ${p.label}`}
-                        onPress={() => change(p.ref, { roleIds: p.roleIds.filter((r) => r !== id) })}
+                        onPress={() => {
+                          change(p.ref, { roleIds: p.roleIds.filter((r) => r !== id) });
+                          focusWhenPresent(() => document.getElementById(`${searchId}-role-${p.ref}`));
+                        }}
                       >
                         <X aria-hidden="true" />
                       </Button>

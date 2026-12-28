@@ -9,7 +9,6 @@ import {
   changePerson,
   emptyPerson,
   holdsTyped,
-  notOnDraft,
   personErrors,
   refusedPart,
   startQuestions,
@@ -334,75 +333,48 @@ describe('a refusal', () => {
   });
 });
 
-describe('notOnDraft', () => {
-  const full = page({ charges: [{ id: 'c-2' }], narrative: 'I spoke to Jane.' });
-
-  it('lists what the page holds that the earlier draft may not, and never lists nothing in silence', () => {
-    const draft = { details: { description: 'Found a wallet' }, locationId: 'loc-1' } as never;
-    expect(notOnDraft(full, draft)).toEqual([
-      'when it happened, if you changed it',
-      'Doe, Jane, if not on it yet',
-      'Roe, Sam, if not on it yet',
-      'the charges you added',
-      'the narrative as it is now',
-    ]);
-  });
-
-  it('names the description and the place where the draft holds others', () => {
-    const draft = { details: { description: 'Found a purse' }, locationId: 'loc-2' } as never;
-    expect(notOnDraft(full, draft).slice(0, 2)).toEqual(['the description as it is now', 'the place']);
-  });
-
-  it('names the numbers the draft does not hold, and when it was reported once that was changed', () => {
-    const numbered = page({
-      people: [],
-      values: { ...values, cfsNum: '26-1', occurredOn: '' },
-      reportedOnTouched: true,
-    });
-    const draft = (cfsNum: string) =>
-      ({ details: { description: 'Found a wallet', cfsNum }, locationId: 'loc-1' }) as never;
-    expect(notOnDraft(numbered, draft(''))).toEqual([
-      'the report numbers you typed',
-      'when it was reported, if you changed it',
-    ]);
-    expect(notOnDraft(numbered, draft('26-1'))).toEqual(['when it was reported, if you changed it']);
-  });
-
-  it('names them too where the draft cannot be read', () => {
-    expect(notOnDraft(full, undefined).slice(0, 2)).toEqual(['the description', 'the place']);
-  });
-});
-
 describe('changedSince', () => {
   const sent = page({ charges: [{ id: 'c-2' }], narrative: 'I spoke to Jane.' });
 
-  it('is empty for the page the request was made from, also once answers were added to it', () => {
+  it('is empty for the page the request was made from', () => {
     expect(changedSince(sent, { ...sent, people: [...sent.people], notTheSameReportAs: ['i-1'] })).toEqual([]);
   });
 
-  it('names each thing typed since, and the people added, changed or taken off', () => {
+  it('names each change to make on the report, and the people added, changed or taken off', () => {
     const [first, second] = sent.people as [StagedPerson, StagedPerson];
     const now: EntryPage = {
       ...sent,
-      values: { ...sent.values, description: 'Found a purse', cfsNum: '26-1', locationId: 'loc-2', occurredOn: '' },
+      values: {
+        ...sent.values,
+        description: '',
+        cfsNum: '26-1',
+        locationId: 'loc-2',
+        occurredOn: '',
+        reportedOn: '2026-12-21T09:05',
+      },
       people: [
         { ...first, roleIds: [...first.roleIds, 'r-9'] },
         { ...first, ref: 'z', label: 'Poe, Ann' },
       ],
       charges: [],
-      narrative: 'I spoke to Jane and Sam.',
+      narrative: '',
     };
     expect(changedSince(sent, now)).toEqual([
-      'the description as it is now',
-      'the place',
-      'when it happened',
-      'the report numbers you typed',
-      `${first.label}, as changed since`,
-      'Poe, Ann',
-      `${second.label}, who is on it and whom you took off`,
-      'the charges as they are now',
-      'the narrative as it is now',
+      'Description',
+      'When it happened',
+      'When it was reported',
+      'Location',
+      `${first.label}: change their roles or details`,
+      'Poe, Ann: add them',
+      `${second.label}: take them off`,
+      'Charges',
+      'Narrative',
+      'Report numbers',
     ]);
+  });
+
+  it('names the charges once the type’s was taken off', () => {
+    expect(changedSince(sent, { ...sent, keepsTypeCharge: !sent.keepsTypeCharge })).toEqual(['Charges']);
   });
 });
 

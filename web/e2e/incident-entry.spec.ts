@@ -57,9 +57,19 @@ test('an information report entered by keyboard alone is saved once when Save is
   await page.getByRole('textbox', { name: 'What you saw and did' }).focus();
   await page.keyboard.type('I took the wallet in and spoke to the person who found it.');
 
-  // Two presses, one save.
+  // Two presses, one save, and nothing goes in while it runs: what was typed then would be on no report.
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route('**/api/v1/incidents/start', async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.keyboard.press('Alt+s');
   await page.keyboard.press('Alt+s');
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await page.keyboard.type(' Too late.');
+  await expect(page.locator('textarea').last()).toHaveValue(/spoke to the person who found it\.$/);
+  letGo();
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
   await expect(page.getByRole('heading', { level: 1, name: /^Incident / })).toBeVisible();
   await expect(page.getByText(description).first()).toBeVisible();

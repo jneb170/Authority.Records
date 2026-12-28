@@ -87,6 +87,8 @@ let typesFail = false;
 /** What the save answers, one after the other; each is given the body it was sent. */
 let answers: ((body: Body) => unknown)[] = [];
 let second: () => unknown = () => ({});
+/** What reading the report by itself answers. */
+let readReport: () => unknown = () => ({ data: saved });
 const sent: Body[] = [];
 const secondSent = vi.fn();
 const answer = (data: unknown) => Promise.resolve({ data });
@@ -98,7 +100,7 @@ vi.mock('../../../api/client', async (original) => ({
       if (path === '/api/v1/entry-types/for-entry')
         return typesFail ? Promise.reject(new Error('away')) : answer({ types });
       if (path === '/api/v1/calls/{id}') return answer(call);
-      if (path === '/api/v1/incidents/{id}') return answer(saved);
+      if (path === '/api/v1/incidents/{id}') return Promise.resolve().then(readReport);
       if (path.startsWith('/api/v1/narrative-templates')) return answer(templates);
       if (path.startsWith('/api/v1/picklists')) {
         const type = init?.params?.path?.type;
@@ -179,6 +181,7 @@ beforeEach(() => {
   withheld = [];
   answers = [];
   second = () => ({});
+  readReport = () => ({ data: saved });
   sent.length = 0;
   navigate.mockClear();
   secondSent.mockClear();
@@ -233,6 +236,29 @@ describe('the entry page', () => {
     await description();
     expect(screen.getByText(/don’t let you search the names on file/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();
+  });
+
+  it('takes no person and no narrative from somebody whose roles may not put them on a report', async () => {
+    withheld = ['records.write'];
+    mount();
+    await description();
+    expect(screen.getByText(/don’t let you put people or a narrative on a report/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Who' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /What you saw and did/ })).not.toBeInTheDocument();
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect([sent[0]?.people, sent[0]?.narrative]).toEqual([[], null]);
+  });
+
+  it('keeps the keyboard’s place when a role or the type’s charge is taken off', async () => {
+    types = [{ ...information, putsChargeOn: true, charges: [{ id: 'c-1', name: 'Found property', statute: '' }] }];
+    mount();
+    await description();
+    await addPerson('Doe', 'Jane');
+    await user.click(button('Take the role Witness from Doe, Jane'));
+    await waitFor(() => expect(button(/Role of Doe, Jane/)).toHaveFocus());
+    await user.click(button(/^Take off\s*Found property/));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Charges' })).toHaveFocus());
   });
 
   it('offers the draft once, ten minutes after the first entry with nothing saved', async () => {
@@ -556,25 +582,40 @@ describe('a report that was saved and not sent on', () => {
   });
 });
 
-describe('what is typed while the save runs', () => {
-  it('is named, kept on the page and asked about, and the report is not submitted without it', async () => {
+describe('while a save runs', () => {
+  it('the fields are closed, so the report holds all that is on the page, and open again where it is refused', async () => {
     mount();
     await description();
-    let arrive: (answer: unknown) => void = () => undefined;
-    answers = [() => new Promise((resolve) => (arrive = resolve))];
+    await addPerson('Doe', 'Jane');
+    const closed = () => screen.getByRole('textbox', { name: 'Description' }).closest('[inert]') !== null;
+    let refuseIt: (why: unknown) => void = () => undefined;
+    answers = [() => new Promise((_, reject) => (refuseIt = reject))];
+    expect(closed()).toBe(false);
     await user.click(button('Save and submit'));
     await waitFor(() => expect(sent).toHaveLength(1));
-    await user.type(screen.getByRole('textbox', { name: /What you saw and did/ }), 'I took it in.');
-    await act(async () => arrive({ incident: saved, recordNumber: 10101, linked: [] }));
+    expect(closed()).toBe(true);
+    expect(screen.getByText('Saving…', { selector: '[role="status"]' })).toBeInTheDocument();
 
+    // The focus waits for the fields: a closed entry would not take it.
+    await act(async () =>
+      refuseIt(new ApiProblem(403, { status: 403, detail: 'Not her.', part: 'people[0]' } as never)),
+    );
+    await waitFor(() => expect(closed()).toBe(false));
+    await waitFor(() => expect(document.activeElement).toHaveTextContent(/Doe, Jane.*Not her\./));
+  });
+
+  it('they stay closed through the second request, and are gone where the save ends in a message', async () => {
+    let refuseIt: (why: unknown) => void = () => undefined;
+    second = () => new Promise((_, reject) => (refuseIt = reject));
+    mount();
+    await description();
+    await user.click(button('Save and submit'));
+    await waitFor(() => expect(secondSent).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('textbox', { name: 'Description' }).closest('[inert]')).not.toBeNull();
+    await act(async () => refuseIt(new Error('away')));
     expect(await screen.findByText('Saved as incident 26-004600, but not submitted for review')).toBeInTheDocument();
-    expect(screen.getByText('the narrative as it is now')).toBeInTheDocument();
-    expect(sent[0]?.narrative).toBeNull();
-    expect(secondSent).not.toHaveBeenCalled();
-    expect(navigate).not.toHaveBeenCalled();
-    expect(screen.getByRole('textbox', { name: /What you saw and did/ })).toHaveValue('I took it in.');
-    expect(screen.getByRole('link', { name: /Open the report/ })).toHaveAttribute('target', '_blank');
-    expect(asksBeforeLeaving()).toBe(true);
+    // Nothing more is saved from this page, so it takes nothing more in.
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });
 
@@ -589,18 +630,53 @@ describe('a report started from a call', () => {
 });
 
 describe('a report an earlier try saved', () => {
-  it('is named with its number and what it does not hold, and nothing more can be sent', async () => {
+  const alreadyStarted = refuse(409, { code: 'report.already-started', incidentId: 'i1', recordNumber: 10101 });
+  const lose = () => {
+    throw new Error('away');
+  };
+  /** Saved with one person, its answer lost; then the page goes on, with that person off and a narrative added. */
+  const saveAgain = async () => {
     mount();
     await description();
-    await user.type(screen.getByRole('textbox', { name: /What you saw and did/ }), 'I took it in.');
-    answers = [refuse(409, { code: 'report.already-started', incidentId: 'i1', recordNumber: 10101 })];
+    await addPerson('Doe', 'Jane');
+    answers = [lose, alreadyStarted];
     await user.click(button(/^Save as draft/));
-    expect(await screen.findByText('Saved earlier as ID 10101')).toBeInTheDocument();
-    expect(screen.getByText('the narrative as it is now')).toBeInTheDocument();
-    // What it lacks is on this page alone: the report opens beside it, and leaving asks.
-    expect(screen.getByRole('link', { name: /Open the report/ })).toHaveAttribute('target', '_blank');
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await user.click(await screen.findByRole('button', { name: /^Take off\s*Doe, Jane/ }));
+    await user.type(screen.getByRole('textbox', { name: /What you saw and did/ }), 'I took it in.');
+    await user.click(button(/^Save as draft/));
+    return (await screen.findByText('Saved earlier as ID 10101')).closest('[tabindex="-1"]') as HTMLElement;
+  };
+  const changes = (message: HTMLElement) =>
+    within(message)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+
+  it('is named with its number and each change to make on it, also who was taken off since', async () => {
+    const message = await saveAgain();
+    expect(changes(message)).toEqual(['Doe, Jane: take them off', 'Narrative']);
+    // The changes are on this page alone: the report opens beside it, and leaving asks.
+    expect(within(message).getByRole('link', { name: /Open the report/ })).toHaveAttribute('target', '_blank');
     expect(asksBeforeLeaving()).toBe(true);
+    expect(screen.getByRole('textbox', { name: /What you saw and did/ })).toHaveValue('I took it in.');
     expect(screen.queryByRole('button', { name: /^Save/ })).not.toBeInTheDocument();
+  });
+
+  it('still names the changes where it is no longer open to the officer, and does not link to it', async () => {
+    readReport = refuse(404, {});
+    const message = await saveAgain();
+    expect(message).toHaveTextContent('The report is no longer open to you.');
+    expect(message).toHaveTextContent('to somebody who can open it');
+    expect(changes(message)).toEqual(['Doe, Jane: take them off', 'Narrative']);
+    expect(within(message).queryByRole('link')).not.toBeInTheDocument();
+    expect(asksBeforeLeaving()).toBe(true);
+  });
+
+  it('is linked to where only the read was lost, which says nothing about who may open it', async () => {
+    readReport = lose;
+    const message = await saveAgain();
+    expect(message).not.toHaveTextContent('no longer open');
+    expect(within(message).getByRole('link', { name: /Open the report/ })).toBeInTheDocument();
   });
 
   it('that is no longer open to the officer is named and not linked to', async () => {
@@ -613,14 +689,24 @@ describe('a report an earlier try saved', () => {
     expect(screen.queryByRole('link', { name: /Open the report/ })).not.toBeInTheDocument();
   });
 
-  it('by somebody whose roles don’t let them open reports is named, with that as the reason', async () => {
+  it('by somebody whose roles don’t let them open reports is named, with that and who was found on file', async () => {
     withheld = ['incident.read'];
     mount();
     await description();
-    answers = [() => ({ incident: null, recordNumber: 10101, linked: [] })];
+    await addPerson('Doe', 'Jane');
+    answers = [
+      (body) => ({
+        incident: null,
+        recordNumber: 10101,
+        linked: [{ ref: body.people[0]?.ref, nameRecordNumber: 77, detailsNotKept: ['Phone'] }],
+      }),
+    ];
     await user.click(button(/^Save as draft/));
     expect(await screen.findByText(/Your roles don’t let you open reports/)).toBeInTheDocument();
     expect(screen.queryByText(/deleted or restricted/)).not.toBeInTheDocument();
+    expect(screen.getByText(/that record was used/)).toHaveTextContent(
+      /Doe, Jane is on file as name No\. 77.*Not kept from what you typed: Phone/,
+    );
   });
 });
 

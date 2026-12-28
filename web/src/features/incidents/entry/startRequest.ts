@@ -1,11 +1,11 @@
 // The one save of a new report (roadmap 4.13, entry by type, E19 to E22), apart from the page so each rule has a test:
 // the body of `POST /api/v1/incidents/start` from what the page holds, the duplicate questions of its 409 and where each
-// answer goes, the part of the page a refusal names, and what a draft that was saved by an earlier try does not hold.
+// answer goes, the part of the page a refusal names, and what the page says now that an earlier try did not.
 import { ApiProblem, type ProblemDetails } from '../../../api/problems';
 import type { components } from '../../../api/schema.gen';
 import type { AgencySettings } from '../../../api/agency';
 import type { DuplicateProblem, DuplicateReview } from '../../../components/DuplicateReview';
-import type { Charge, Incident, PossibleDuplicate } from '../api';
+import type { Charge, PossibleDuplicate } from '../api';
 import { instantIso, occurredOnIso, type IncidentFormValues } from '../incidentForm';
 import { unidentifiedNameRequest, unidentifiedRowRequest, type UnidentifiedValues } from '../unidentified';
 import type { EntryChoice } from './api';
@@ -333,54 +333,27 @@ export function withoutPersonErrors(error: ApiProblem): ApiProblem {
 }
 
 /**
- * What the page holds that a draft saved by an earlier try may not (E22): the officer added it after a try whose answer
- * was lost. In the page's words, for the officer to add on the report; a part that cannot be compared from the report
- * alone is named whenever the page holds it, so nothing is dropped in silence.
- */
-export function notOnDraft(page: EntryPage, draft: Pick<Incident, 'details' | 'locationId'> | undefined): string[] {
-  const missing: string[] = [];
-  const v = page.values;
-  if (!draft) {
-    if (v.description.trim()) missing.push('the description');
-    if (v.locationId) missing.push('the place');
-  } else {
-    if (v.description.trim() && v.description.trim() !== (draft.details.description ?? '').trim())
-      missing.push('the description as it is now');
-    if (v.locationId && v.locationId !== draft.locationId) missing.push('the place');
-  }
-  const numbers = ['incidentNum', 'cfsNum', 'localNum'] as const;
-  if (numbers.some((n) => v[n].trim() && v[n].trim() !== (draft?.details[n] ?? '').trim()))
-    missing.push('the report numbers you typed');
-  if (v.occurredOn || v.occurredTo) missing.push('when it happened, if you changed it');
-  if (page.reportedOnTouched) missing.push('when it was reported, if you changed it');
-  for (const p of page.people) missing.push(`${p.label}, if not on it yet`);
-  if (page.charges.length > 0) missing.push('the charges you added');
-  if (page.narrative.trim()) missing.push('the narrative as it is now');
-  return missing;
-}
-
-/**
- * What the page holds now that the request it was saved from did not: the fields stay open while a save runs. In the page's
- * words, for the officer to add on the report. Answers to a question are not among them: they went with the request.
+ * What the page says now that a try sent before does not: the officer changed it after a save whose answer was lost, and that
+ * save may be the one that made the report (E22). Each is a change to make on the report, one taken off the page among
+ * them, so nothing is dropped, or left on, in silence.
  */
 export function changedSince(sent: EntryPage, now: EntryPage): string[] {
-  const changed: string[] = [];
+  const changes: string[] = [];
   const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
-  if (differs('description')) changed.push('the description as it is now');
-  if (differs('locationId')) changed.push('the place');
-  if (differs('occurredOn', 'occurredOnChoice', 'occurredTo', 'occurredToChoice')) changed.push('when it happened');
-  if (differs('reportedOn', 'reportedOnChoice')) changed.push('when it was reported');
-  if (differs('incidentNum', 'cfsNum', 'localNum')) changed.push('the report numbers you typed');
+  if (differs('description')) changes.push('Description');
+  if (differs('occurredOn', 'occurredOnChoice', 'occurredTo', 'occurredToChoice')) changes.push('When it happened');
+  if (differs('reportedOn', 'reportedOnChoice')) changes.push('When it was reported');
+  if (differs('locationId')) changes.push('Location');
   const saysOf = (p: StagedPerson) => JSON.stringify([p.nameId, p.fresh, p.unidentified, p.roleIds]);
   for (const p of now.people) {
     const was = sent.people.find((s) => s.ref === p.ref);
-    if (!was) changed.push(p.label);
-    else if (saysOf(was) !== saysOf(p)) changed.push(`${p.label}, as changed since`);
+    if (!was) changes.push(`${p.label}: add them`);
+    else if (saysOf(was) !== saysOf(p)) changes.push(`${p.label}: change their roles or details`);
   }
-  for (const p of sent.people)
-    if (!now.people.some((n) => n.ref === p.ref)) changed.push(`${p.label}, who is on it and whom you took off`);
+  for (const p of sent.people) if (!now.people.some((n) => n.ref === p.ref)) changes.push(`${p.label}: take them off`);
   const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
-  if (charges(sent) !== charges(now)) changed.push('the charges as they are now');
-  if (sent.narrative !== now.narrative) changed.push('the narrative as it is now');
-  return changed;
+  if (charges(sent) !== charges(now)) changes.push('Charges');
+  if (sent.narrative !== now.narrative) changes.push('Narrative');
+  if (differs('incidentNum', 'cfsNum', 'localNum')) changes.push('Report numbers');
+  return changes;
 }
