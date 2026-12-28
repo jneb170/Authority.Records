@@ -163,6 +163,10 @@ internal static class CourtOrderInspections
         foreach (var l in await db.IncidentArrestLinks.AsNoTracking().Where(l => arrests.Contains(l.ArrestId) || incidents.Contains(l.IncidentId))
                      .Select(l => new { l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken))
             beside.AddRange([(l.ArrestId, l.IncidentId), (l.IncidentId, l.ArrestId)]);
+        // An arrest keeps its primary incident when the link to it is taken off, and its print names it.
+        foreach (var a in await db.Arrests.AsNoTracking().ReadToDecide(db.Access).Where(a => arrests.Contains(a.Id) && a.PrimaryIncidentId != null)
+                     .Select(a => new { a.Id, IncidentId = a.PrimaryIncidentId!.Value }).ToListAsync(cancellationToken))
+            beside.Add((a.Id, a.IncidentId));
         foreach (var l in await db.IncidentCitationLinks.AsNoTracking().Where(l => citations.Contains(l.CitationId) || incidents.Contains(l.IncidentId))
                      .Select(l => new { l.CitationId, l.IncidentId }).ToListAsync(cancellationToken))
             beside.AddRange([(l.CitationId, l.IncidentId), (l.IncidentId, l.CitationId)]);
@@ -385,7 +389,8 @@ public sealed class PrintSealedRecordForInspectionHandler(
         await PrintCourtOrderReturnPackageHandler.RequireLinkedAsync(
             db, currentUser, access, [(line.RecordType, line.RecordId)], leftOut, Unreadable, cancellationToken);
 
-        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage) { LeavesOut = leftOut };
+        // A place is named as recorded, as in a return package: the paper is the whole record, whichever custodian makes it.
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage) { LeavesOut = leftOut, PlacesAsRecorded = true };
         await p.LoadAsync(cancellationToken);
         // What the report shows of a protected victim is named on the audit row of the request that shows it (1.27), and the order's row may name nothing
         // of the kind: the report is built in a scope of its own, whose rows read as the record's own print (D21, D25).

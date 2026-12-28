@@ -309,9 +309,9 @@ public sealed class ReadToDecideCoverageTests
                 + "No value of them goes out."),
             ["CourtOrderRegister/CourtOrderTextReviews.cs"] = (1,
                 "Which incident a case is about: a text of the case is left out for a reader its victims' names are kept from."),
-            ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (7,
+            ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (8,
                 "An incident's case, printed only when the clerk can open it, and how many of the records are deleted: the package "
-                + "is refused, with the count alone."),
+                + "is refused, with the count alone. And an arrest's primary incident: refused when the clerk cannot open it."),
 
             // Field contacts (roadmap 1.17 PR 4a).
             ["FieldContacts/FieldContactRules.cs"] = (2,
@@ -342,10 +342,10 @@ public sealed class ReadToDecideCoverageTests
             ["Printing/NondisclosureMarking.cs"] = (3,
                 "A case's report and the orders of nondisclosure on records the reader was already shown: whether the print says so, "
                 + "and which law; nothing for a reader who may not see such records."),
-            ["CourtOrderRegister/CourtOrderInspection.cs"] = (5,
+            ["CourtOrderRegister/CourtOrderInspection.cs"] = (6,
                 "The cases of the reports a lifted sealing order unsealed, and the report of a listed case (1.20 PR 7c, B12): whether an inspection order that lists a case has "
                 + "anything sealed left and stays open, or closes with the lift. Nothing of a case is shown. And which sealed records beside a listed one are "
-                + "deleted (three reads): they are not in the number a custodian is told of."),
+                + "deleted (three reads): they are not in the number a custodian is told of. And a listed arrest's primary incident, one of those beside it."),
             ["Printing/SealedMarking.cs"] = (2,
                 "A case's report and the orders that sealed records the reader, a custodian of records, was already shown (1.20 PR 7b-1b, B9): whether "
                 + "the print says so, and which law; whether a paper read outside is refused, or a row left off a list. Nothing for anybody else."),

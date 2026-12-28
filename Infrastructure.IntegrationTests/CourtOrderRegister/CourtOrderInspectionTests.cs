@@ -4,15 +4,18 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -505,6 +508,113 @@ public sealed class CourtOrderInspectionTests : CourtOrderSealHarness
         Assert.DoesNotContain(number, Printed(await PrintAsync(alone, otherCitation)), StringComparison.Ordinal);
         Assert.Contains(number, Printed(await PrintAsync(whole, other)), StringComparison.Ordinal);
         Assert.Contains(number, Printed(await PrintAsync(whole, otherCitation)), StringComparison.Ordinal);
+    }
+
+    /// <summary>The case's own list of filings gives such a custodian no arrest, so the filing is known by the arrest it is stored with.</summary>
+    [Fact]
+    public async Task A_filing_for_a_sealed_arrest_the_custodian_may_not_open_is_left_off_a_cases_print_too()
+    {
+        var r = await ArrestAsync();
+        var otherName = await CreateNameAsync("Brackenridge", "Ottoline", new DateTime(1985, 1, 1));
+        await Send(new CreateArrestCommand(otherName, DateTime.UtcNow.Date.AddDays(-30).AddHours(11), [r.IncidentNumber], "AR-26-CO9"));
+        Guid other;
+        await using (var db = CreateDb())
+            other = await db.Arrests.Where(a => a.NameId == otherName).Select(a => a.Id).SingleAsync();
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "Two people were seen at the till."));
+        await FileAsync(caseId, r.NameId, r.ArrestId);
+        await FileAsync(caseId, otherName, other);
+        await Send(new RestrictRecordCommand(CourtOrders.ArrestRecord, other, nameof(RecordRestrictions.Internal), "Internal inquiry."));
+        await SealedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.CaseRecord, caseId));
+        await SealedAsync((CourtOrders.ArrestRecord, other));
+        var orderId = await OpenedAsync(null, (CourtOrders.CaseRecord, caseId));
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedInternal])));
+
+        Assert.Equal(1, Assert.Single((await GetAsync(orderId)).Inspection!.LeftOut).Records);
+        var printed = Printed(await PrintAsync(orderId, caseId));
+        Assert.Contains("Quillfeather", printed, StringComparison.Ordinal);
+        Assert.DoesNotContain("Brackenridge", printed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_arrests_print_says_nothing_of_a_sealed_primary_report_that_it_is_no_longer_linked_to()
+    {
+        var (r, number) = await UnlinkedFromPrimaryAsync();
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await SealedAsync((CourtOrders.IncidentRecord, r.IncidentId));
+
+        var narrow = await OpenedAsync(null, (CourtOrders.ArrestRecord, r.ArrestId));
+        Assert.Equal(1, Assert.Single((await GetAsync(narrow)).Inspection!.LeftOut).Records);
+        Assert.DoesNotContain(number, Printed(await PrintAsync(narrow, r.ArrestId)), StringComparison.Ordinal);
+
+        var whole = await OpenedAsync(null, (CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, r.IncidentId));
+        Assert.Empty((await GetAsync(whole)).Inspection!.LeftOut);
+        Assert.Contains($"Primary incident: {number}", Printed(await PrintAsync(whole, r.ArrestId)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_arrest_whose_primary_report_the_custodian_may_not_open_is_not_printed_without_it()
+    {
+        var (r, number) = await UnlinkedFromPrimaryAsync();
+        await Send(new RestrictRecordCommand(CourtOrders.IncidentRecord, r.IncidentId, nameof(RecordRestrictions.Internal), "Internal inquiry."));
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var orderId = await OpenedAsync(null, (CourtOrders.ArrestRecord, r.ArrestId));
+        var package = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedInternal])));
+        Assert.Equal("court-order.scope.unreadable", await CodeAsync(() => PrintAsync(orderId, r.ArrestId)));
+        // The return package goes by the same rule.
+        Assert.Equal("court-order.scope.unreadable", await CodeAsync(() => Send(new PrintCourtOrderReturnPackageCommand(package))));
+
+        AsCustodian();
+        Assert.Contains($"Primary incident: {number}", Printed(await PrintAsync(orderId, r.ArrestId)), StringComparison.Ordinal);
+        Assert.Contains($"Primary incident: {number}", Printed(await Send(new PrintCourtOrderReturnPackageCommand(package))), StringComparison.Ordinal);
+    }
+
+    /// <summary>An arrest made on a report, its primary incident, and then taken off it: the arrest keeps the report as its primary incident.</summary>
+    private async Task<(Record Record, string IncidentNumber)> UnlinkedFromPrimaryAsync()
+    {
+        var r = await ArrestAsync();
+        await using (var db = CreateDb())
+        {
+            await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.PrimaryIncidentId, r.IncidentId));
+            await db.ArrestReadModels.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.PrimaryIncidentId, r.IncidentId));
+        }
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
+        await using var read = CreateDb();
+        Assert.False(await read.IncidentArrestLinks.AnyAsync(l => l.ArrestId == r.ArrestId));
+        Assert.Equal(r.IncidentId, await read.Arrests.Where(a => a.Id == r.ArrestId).Select(a => a.PrimaryIncidentId).SingleAsync());
+        return (r, await read.Incidents.Where(i => i.Id == r.IncidentId).Select(i => i.IncidentNum).SingleAsync());
+    }
+
+    /// <summary>As the return package names it: the person the order names sees the whole record, whichever custodian makes the paper.</summary>
+    [Fact]
+    public async Task A_place_called_after_somebody_protected_on_another_report_is_printed_as_recorded()
+    {
+        var r = await ArrestAsync();
+        var farm = new LocationFactory().Create(JurisdictionId, new LocationContent { Kind = LocationKinds.NamedPlace, City = "Allen", PlaceNames = ["Zephyrine farm"] });
+        var victim = await CreateNameAsync("Zephyrine", "Alma", new DateTime(1985, 6, 1));
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(farm);
+            await db.SaveChangesAsync();
+            await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(s => s.SetProperty(n => n.PrimaryLocationId, farm.Id));
+            await db.Arrests.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LocationId, farm.Id));
+            await db.ArrestReadModels.Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LocationId, farm.Id));
+        }
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await SealedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var orderId = await OpenedAsync(null, (CourtOrders.ArrestRecord, r.ArrestId));
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
+
+        // Their own print of the arrest keeps the name back.
+        Assert.DoesNotContain("Zephyrine", Printed(await Send(new PrintArrestReportCommand(Id: r.ArrestId))), StringComparison.Ordinal);
+        Assert.Contains("Location: Zephyrine farm, Allen", Printed(await PrintAsync(orderId, r.ArrestId)), StringComparison.Ordinal);
     }
 
     [Fact]

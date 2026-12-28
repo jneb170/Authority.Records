@@ -247,13 +247,16 @@ public sealed class PrintCourtOrderReturnPackageHandler(
         var onCitations = await db.IncidentCitationLinks.AsNoTracking()
             .Where(l => citations.Contains(l.CitationId) || incidents.Contains(l.IncidentId))
             .Select(l => new { l.CitationId, l.IncidentId }).ToListAsync(cancellationToken);
+        // An arrest keeps its primary incident when the link to it is taken off, and its report names it.
+        var primaries = await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => arrests.Contains(a.Id) && a.PrimaryIncidentId != null)
+            .Select(a => a.PrimaryIncidentId!.Value).ToListAsync(cancellationToken);
 
         await RequireAsync(CourtOrders.ArrestRecord, Permissions.ArrestRead,
             onArrests.Where(l => incidents.Contains(l.IncidentId)).Select(l => l.ArrestId));
         await RequireAsync(CourtOrders.CitationRecord, Permissions.CitationRead,
             onCitations.Where(l => incidents.Contains(l.IncidentId)).Select(l => l.CitationId));
         await RequireAsync(CourtOrders.IncidentRecord, Permissions.IncidentRead,
-            onArrests.Where(l => arrests.Contains(l.ArrestId)).Select(l => l.IncidentId)
+            onArrests.Where(l => arrests.Contains(l.ArrestId)).Select(l => l.IncidentId).Concat(primaries)
                 .Concat(onCitations.Where(l => citations.Contains(l.CitationId)).Select(l => l.IncidentId)));
 
         async Task RequireAsync(string recordType, string read, IEnumerable<Guid> linked)

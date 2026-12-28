@@ -64,7 +64,8 @@ internal sealed class ReportPrinter(
     }
 
     /// <summary>
-    /// What was typed about a place is printed as recorded, whoever prints it: for a court order's return package, which gives the court the whole record. Any other
+    /// What was typed about a place is printed as recorded, whoever prints it: for a court order's return package, which gives the court the whole record, and for a
+    /// sealed record printed under an inspection order, which gives the inspector the whole of it (3.3, D19). Any other
     /// print gives a name there that its own report does not protect only to somebody whose screens show it (roadmap 1.12, 1.27).
     /// </summary>
     public bool PlacesAsRecorded { get; init; }

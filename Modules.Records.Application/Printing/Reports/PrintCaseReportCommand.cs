@@ -189,15 +189,16 @@ internal sealed class CaseReportBuilder(
         var juvenile = false;
         if (sections.Contains(PrintSections.Filings))
         {
-            var filings = p.Named((await sender.Send(new GetCaseFilingsQuery(s.Id) { AsRecorded = true }, cancellationToken))?.Filings ?? [], f => f.ArrestId ?? Guid.Empty);
+            // Each filing by the arrest it names, read to decide: the list gives no arrest for one the printer may not see.
+            var arrestOf = await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(db.Access).Where(f => f.CaseId == s.Id && f.ArrestId != null)
+                .ToDictionaryAsync(f => f.Id, f => f.ArrestId!.Value, cancellationToken);
+            var filings = p.Named((await sender.Send(new GetCaseFilingsQuery(s.Id) { AsRecorded = true }, cancellationToken))?.Filings ?? [],
+                f => arrestOf.GetValueOrDefault(f.Id));
             // A filing keeps no copy of its defendant: they are asked about by their record, as the case page asks (CaseFilingPseudonyms.Shown).
             var defendants = pseudonyms.IsNothing ? pseudonyms
                 : await p.PseudonymsAsync([s.IncidentId], cancellationToken, asking: filings.Select(f => (Guid?)f.DefendantNameId));
             // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening) and when
-            // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's. It is read
-            // to decide: the list leaves out one the printer may not see.
-            var arrestOf = await db.CaseFilings.AsNoTracking().WhereArrestOpenTo(db.Access).Where(f => f.CaseId == s.Id && f.ArrestId != null)
-                .ToDictionaryAsync(f => f.Id, f => f.ArrestId!.Value, cancellationToken);
+            // what the arrest the filing names is for happened, or because that arrest is restricted as a juvenile's.
             var facts = new Export.LinkedRecordFacts(db);
             await facts.LoadAsync(filings.Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken, arrestOf.Values);
             var conduct = facts.OccurredOn(s.IncidentId, p.Zone)
