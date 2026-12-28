@@ -187,8 +187,8 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     }
 
     /// <summary>
-    /// A NIBRS submission's responses the user loaded (roadmap 1.15): each stores the file, so each is a create, though not an
-    /// aggregate. Read through the tenant and agency filters, the user's own agency's rows (a removed one still counts).
+    /// The responses to NIBRS submissions, by who loaded them (roadmap 1.15): each stores the file, so each is a create, though not an
+    /// aggregate. Read through the tenant and agency filters, the active agency's rows (a removed one still counts).
     /// </summary>
     private async Task AddResponsesByLoader(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
     {
@@ -202,7 +202,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     }
 
     /// <summary>
-    /// The lines the user's scans added to evidence counts (roadmap 1.11, D19), a full batch of them as one create: they are never
+    /// The lines that scans added to evidence counts, by who recorded them (roadmap 1.11, D19), a full batch of them as one create: they are never
     /// deleted and need no item, so nothing else bounds them. Read through the tenant and agency filters, as the responses are.
     /// </summary>
     private async Task AddScansByRecorder(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
@@ -217,7 +217,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
     }
 
     /// <summary>
-    /// The holds the user placed on field contacts (roadmap 1.17, D19): each is a row with a typed reason, kept when it is released, and
+    /// The holds on field contacts, by who placed them (roadmap 1.17, D19): each is a row with a typed reason, kept when it is released, and
     /// nothing else bounds how many one contact has. Read through the tenant and agency filters, as the responses are.
     /// </summary>
     private async Task AddContactHoldsByPlacer(Guid jurisdictionId, DateTime cutoff, Dictionary<Guid, int> perCreator, CancellationToken cancellationToken)
@@ -271,6 +271,7 @@ internal static class DemoCreates
             + await ContactHoldsPlacedSince(db, userId, cutoff, cancellationToken);
     }
 
+    // The three that are no aggregates, each as the count of all visitors has it (AddResponsesByLoader, AddScansByRecorder, AddContactHoldsByPlacer).
     private static Task<int> ResponsesLoadedSince(IApplicationDbContext db, Guid userId, DateTime cutoff, CancellationToken cancellationToken) =>
         db.NibrsSubmissionResponses.CountAsync(r => r.LoadedByUserId == userId && r.LoadedAtUtc >= cutoff, cancellationToken);
 

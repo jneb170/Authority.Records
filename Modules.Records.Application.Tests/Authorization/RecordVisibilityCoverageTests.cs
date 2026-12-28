@@ -416,7 +416,7 @@ public sealed class RecordVisibilityCoverageTests
         ["Incidents/Nibrs/NibrsNameLinkKinds.cs"] = 1,
         // A request that starts a whole report and is sent again finds the report its key made, though the person who saved it can no longer
         // open it, so nothing is saved twice (roadmap 4.13, entry by type, E22): its id and number alone are told, and to that person alone.
-        // And the report the request itself just made is found for the parts that follow it, by somebody who may start one and not read one.
+        // And the report the request itself just made is found for the parts that follow it, whatever its date or its people made of it.
         ["Incidents/Commands/StartReport/StartReportHandler.cs"] = 2,
         // Whether another user already qualifies for the restrictions of a report they are to be the reporting officer of (post-MVP item 1, D21). The
         // question is theirs, not the saving user's, and only its answer is used.

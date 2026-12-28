@@ -982,6 +982,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             ? await Database.BeginTransactionAsync(cancellationToken)
             : null;
         int result;
+        var saved = false;
         try
         {
             await ReportRowLock.HoldAsync(this, evidenceReports, cancellationToken);
@@ -998,6 +999,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                 await ReportAreaStamping.ApplyAsync(this, reportsToStamp, WriteAsync, CancellationToken.None);
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
+            saved = true;
         }
         catch (DbUpdateException ex) when (RecordNumberList.RefusalOf(this, ex) is { } taken)
         {
@@ -1044,6 +1046,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         }
         finally
         {
+            if (!saved)
+                KeptDeliveries?.NoteFailedSave();
             if (ownTransaction is not null)
                 await ownTransaction.DisposeAsync();
         }

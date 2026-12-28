@@ -35,7 +35,7 @@ Under `Modules.Records.Application/Common/`:
 
 Four handlers open an `AuditScope` of their own, through `Modules.Records.Application/CourtOrderRegister/CourtOrderRecordTrail.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package (`CourtOrderReturnPackage.cs`) or whose text its review shows (`CourtOrderTextReviews.cs`), or that put the details on the indices which an order for mistaken identity decides, and for each name record those stand on (`CourtOrderLineRows.cs`), or whose people are shown with what closes when it is sealed (`CourtOrderClosesWith.cs`, 1.20 PR 7b-1a), and write through `IAuditWriter` themselves, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
 
-Two commands save inside a transaction of their own: carrying out a court order and confirming the lift of one (`Shared.Infrastructure/CourtOrderRegister/CourtOrderRemoval.cs` and, for an order of nondisclosure, `CourtOrderMarking.cs`, `CommitAsync` of each). `SaveChangesAsync` does not call `AuditScope.MarkChangeRowsWritten` inside a caller's transaction; `CommitAsync` calls it after the commit, so a carry-out that was rolled back is audited as one that changed nothing.
+Three commands save inside a transaction of their own: carrying out a court order and confirming the lift of one (`Shared.Infrastructure/CourtOrderRegister/CourtOrderRemoval.cs` and, for an order of nondisclosure, `CourtOrderMarking.cs`, `CommitAsync` of each), and starting a whole report (`StartReportCommand`, 4.13 PR 9a: `Shared.Infrastructure/Persistence/SharedSaveScope.cs`, `CommitAsync`). `SaveChangesAsync` does not call `AuditScope.MarkChangeRowsWritten` inside a caller's transaction; `CommitAsync` calls it after the commit, so a carry-out that was rolled back is audited as one that changed nothing.
 
 One background check writes integrity rows of its own: `Shared.Infrastructure/CourtOrderRegister/CourtOrderRestoreCheck.cs` (`AuditRow`, 1.20 PR 4c), in the transaction that removes, hides or shows again what a restored backup brought back, puts the marks of an order of nondisclosure on again or lifts them again (`CourtOrderRestoreCheck.Marks.cs`, 1.20 PR 6b), or empties the audit entries that name it again (1.20 PR 9); they name the order and counts, never the record. Its alert is `AuditAlertKinds.RestoredRecords`, on the jurisdiction's records chain.
 
@@ -93,7 +93,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Persistence/AppDbContext.cs` | 846-1001 | `SaveChangesAsync` (846), `Collect` (978), `ApplyAsync` (994) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1696-1747 | `ApplyGlobalFilters` (1696) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 1700-1751 | `ApplyGlobalFilters` (1700) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-69 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 171-352 | `Collect` (171), `ApplyAsync` (352) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |

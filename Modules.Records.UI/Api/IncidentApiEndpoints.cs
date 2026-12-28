@@ -96,7 +96,7 @@ public static class IncidentApiEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(StartReportBodyBytes))
             .WithSummary("Save a whole new draft report at once: the report, its place, people and organizations, charges and narrative, all or nothing")
             .WithDescription("Each part passes the permission, field rules and duplicate check of its own request, and a refusal names the part "
-                + "it came from (part: report, place, people[1], charges, narrative; a field as people[1].new.lastOrBusinessName) and saves nothing. "
+                + "it came from (part: report, place, people[1], charges, narrative; a field as People[1].New.LastOrBusinessName) and saves nothing. "
                 + "Every duplicate question comes at once, as a 409 report.possible-duplicates; send the request again with the answers. "
                 + "The same request sent again (the same startKey) is a 200 with the saved report; sent again with something added it is a 409 "
                 + "report.already-started with incidentId and recordNumber. A demo account that has too few records left for the whole "

@@ -44,7 +44,8 @@ public interface ISharedSave : IAsyncDisposable
     /// <summary>
     /// Commits, closes the shared context, then delivers the kept events once on an ordinary context, marks their outbox
     /// rows delivered and marks the request's change rows written (the audit). A failed delivery is left to the outbox
-    /// processor, as after any save.
+    /// processor, as after any save. Refused, with nothing saved, where a save on the shared context failed, though the
+    /// command that made it caught the failure and went on.
     /// </summary>
     Task CommitAsync(CancellationToken cancellationToken);
 }

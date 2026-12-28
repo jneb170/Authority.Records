@@ -18,6 +18,9 @@ public sealed class SharedSaveHost : ApiTestHost
     /// <summary>For each delivery of a new name's event: whether a shared save was open in the handler's scope, and whether the name was there to read.</summary>
     public List<(Guid NameId, bool SharedOpen, bool SawName)> Deliveries { get; } = [];
 
+    /// <summary>Set by a test: the next delivery of a new name's event fails.</summary>
+    public bool NextDeliveryFails { get; set; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
@@ -29,6 +32,11 @@ public sealed class SharedSaveHost : ApiTestHost
     {
         public async Task Handle(NameCreatedDomainEvent created, CancellationToken cancellationToken)
         {
+            if (host.NextDeliveryFails)
+            {
+                host.NextDeliveryFails = false;
+                throw new InvalidOperationException("A handler that fails.");
+            }
             var sharedOpen = services.GetRequiredService<ISharedSaveScope>().Current is not null;
             var db = services.GetRequiredService<IApplicationDbContext>();
             host.Deliveries.Add((created.NameId, sharedOpen,
@@ -132,6 +140,86 @@ public sealed class SharedSaveScopeTests(SharedSaveHost host) : IClassFixture<Sh
         // No record, no read-model row, no match key, no outbox row, no change row; and no handler ran.
         Assert.Equal(before, await RowsAsync(lastName));
         Assert.Equal(deliveries, host.Deliveries.Count);
+    }
+
+    /// <summary>
+    /// A save writes the rows and then who may see them. In the shared transaction a failure of the second would leave the first, so
+    /// what followed a failed save is never committed, though the command that made it went on (a link does, on a lost race).
+    /// </summary>
+    [Fact]
+    public async Task A_save_that_failed_on_the_shared_context_is_not_committed_with_what_followed_it()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid());
+        const string lastName = "Sharedsavefailed";
+        var before = await RowsAsync(lastName);
+
+        await host.InApiScopeAsync(officer, async services =>
+        {
+            var shared = services.GetRequiredService<ISharedSaveScope>();
+            await using (var save = await shared.OpenAsync(CancellationToken.None))
+            {
+                await services.GetRequiredService<ISender>().Send(Person(lastName));
+                save.BetweenCommands();
+
+                // A row that is there already, saved again: caught, as a command may, and the next one saves.
+                var context = (AppDbContext)save.Context;
+                context.OutboxMessages.Add(await context.OutboxMessages.AsNoTracking().OrderByDescending(m => m.OccurredOnUtc).FirstAsync());
+                await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+                save.BetweenCommands();
+                await services.GetRequiredService<ISender>().Send(new CreateNameRequest("Person", lastName, "Second").ToCommand());
+                save.BetweenCommands();
+
+                await Assert.ThrowsAsync<InvalidOperationException>(() => save.CommitAsync(CancellationToken.None));
+            }
+            Assert.Null(shared.Current);
+            return true;
+        });
+
+        Assert.Equal(before, await RowsAsync(lastName));
+    }
+
+    [Fact]
+    public async Task A_caller_who_left_before_the_commit_leaves_nothing()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid());
+        const string lastName = "Sharedsaveleft";
+        var before = await RowsAsync(lastName);
+
+        await host.InApiScopeAsync(officer, async services =>
+        {
+            using var caller = new CancellationTokenSource();
+            await using var save = await services.GetRequiredService<ISharedSaveScope>().OpenAsync(caller.Token);
+            await services.GetRequiredService<ISender>().Send(Person(lastName), caller.Token);
+            await caller.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => save.CommitAsync(caller.Token));
+            return true;
+        });
+
+        Assert.Equal(before, await RowsAsync(lastName));
+    }
+
+    /// <summary>A handler that fails after the commit takes nothing back: the save has succeeded, and the outbox processor delivers what is left.</summary>
+    [Fact]
+    public async Task A_delivery_that_fails_after_the_commit_leaves_the_save_and_its_outbox_rows()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid());
+        const string lastName = "Sharedsavedelivery";
+        var before = await RowsAsync(lastName);
+
+        await host.InApiScopeAsync(officer, async services =>
+        {
+            await using var save = await services.GetRequiredService<ISharedSaveScope>().OpenAsync(CancellationToken.None);
+            await services.GetRequiredService<ISender>().Send(Person(lastName));
+            host.NextDeliveryFails = true;
+            await save.CommitAsync(CancellationToken.None);
+            return true;
+        });
+
+        Assert.False(host.NextDeliveryFails);
+        var after = await RowsAsync(lastName);
+        Assert.Equal(before.Names + 1, after.Names);
+        Assert.True(after.Undelivered > before.Undelivered);
+        Assert.True(after.AuditRows > before.AuditRows);
     }
 
     [Fact]

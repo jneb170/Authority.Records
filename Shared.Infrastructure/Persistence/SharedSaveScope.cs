@@ -65,6 +65,11 @@ internal sealed class SharedSaveScope(IServiceProvider services) : ISharedSaveSc
         }
 
         public void NoteChangeRows() => ChangeRowsAdded = true;
+
+        /// <summary>A save on the shared context failed partway; see <see cref="ISharedSave.CommitAsync"/>.</summary>
+        public bool SaveFailed { get; private set; }
+
+        public void NoteFailedSave() => SaveFailed = true;
     }
 
     private sealed class Open(SharedSaveScope scope, AppDbContext context, IDbContextTransaction transaction, KeptDeliveries kept) : ISharedSave
@@ -83,6 +88,12 @@ internal sealed class SharedSaveScope(IServiceProvider services) : ISharedSaveSc
         {
             if (_closed)
                 throw new ObjectDisposedException(nameof(ISharedSave));
+
+            // A save writes in more than one step (the rows, then who may see them). Alone, a failure of the second takes the first
+            // with it; here the first is still in the open transaction, so a command that went on after a failed save must not be
+            // committed: a link could stand without the restriction it brings.
+            if (kept.SaveFailed)
+                throw new InvalidOperationException("Something else was saved at the same moment, so nothing of this was. Send it again.");
 
             // The last point at which a caller who left still leaves nothing: a commit cut off halfway could be saved or not.
             cancellationToken.ThrowIfCancellationRequested();

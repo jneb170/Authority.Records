@@ -64,6 +64,13 @@ public sealed class StartReportHandler(
     /// <summary>Stands for an id the request does not have yet, where a part's field rules are checked before anything is saved.</summary>
     private static readonly Guid NotYet = new("4a9d1e52-7b06-4c1f-9d3e-0f5a6b7c8d90");
 
+    /// <summary>
+    /// The refusal of two entries of the request that are one record in the name index, though their ids or what was typed differ:
+    /// the second's details would take the place of the first's on the report.
+    /// </summary>
+    public const string PersonTwice =
+        "This is the same record in the name index as another person of the report. Give the person once, with all their roles.";
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     public async Task<StartReportResult> Handle(StartReportCommand request, CancellationToken cancellationToken)
@@ -254,8 +261,14 @@ public sealed class StartReportHandler(
                 if (!db.Access.CanReadNames)
                     throw new InvalidOperationException("Name record not found.");
                 if (people[index].NameId is { } nameId)
-                    nameIds[index] = (await ActiveNames.FindAsync(db, nameId, where.JurisdictionId, cancellationToken)
-                                      ?? throw new InvalidOperationException("Name record not found.")).Id;
+                {
+                    // A record merged into another is the other one: two ids of the request can be one person.
+                    var found = (await ActiveNames.FindAsync(db, nameId, where.JurisdictionId, cancellationToken)
+                                 ?? throw new InvalidOperationException("Name record not found.")).Id;
+                    if (nameIds.ContainsValue(found))
+                        throw GivenTwice($"{nameof(StartReportCommand.People)}[{index}].{nameof(StartReportPerson.NameId)}");
+                    nameIds[index] = found;
+                }
                 foreach (var role in (people[index].Roles ?? []).Where(r => roleIds.Add(r.RoleId)))
                     await InvolvementRules.EnsureRoleAsync(db, MasterIndexTypes.Name, where.AgencyId, role.RoleId, cancellationToken);
                 return true;
@@ -343,12 +356,18 @@ public sealed class StartReportHandler(
         // Each new person against the index, by the name create's own gate. One the agency links by itself is never a question.
         var questions = new SortedDictionary<int, ReportPersonQuestion>();
         var compared = new List<(int Index, NameMatchProfile Probe)>();
+        var onFile = known.NameIds.Values.ToHashSet();
         for (var i = 0; i < people.Count; i++)
         {
             if (people[i].New is not { } entry)
                 continue;
-            if (await NameCreateGate.FindAutoLinkAsync(db, entry, where.JurisdictionId, where.AgencyId, cancellationToken) is not null)
+            if (await NameCreateGate.FindAutoLinkAsync(db, entry, where.JurisdictionId, where.AgencyId, cancellationToken) is { } link)
+            {
+                // The record it links to is on the request already, by its id or by another new entry that links to it.
+                if (!onFile.Add(link.Id))
+                    throw Refused(GivenTwice(NewPersonPath(i) + nameof(CreateNameCommand.FbiNumber)), StartReportParts.Person(i));
                 continue;
+            }
             compared.Add((i, await NameCreateGate.ProbeOfAsync(db, entry, where.JurisdictionId, cancellationToken)));
             try
             {
@@ -434,7 +453,7 @@ public sealed class StartReportHandler(
         var recordNumber = await SendAsync(save, StartReportParts.Report, string.Empty, null,
             new CreateIncidentCommand(details, request.ReportedOn, request.FromCallId, locationId, request.EntryTypeId) { StartedBy = (request.StartKey, digest) },
             cancellationToken);
-        // Past the filter on what this user may read: somebody who may start a report need not be able to open it.
+        // Past the filter on what this user may read: the report is the one this request just made, whatever its date or its people made of it.
         var incidents = context.Incidents.IgnoreQueryFilters([QueryFilterNames.Visibility]).AsNoTracking();
         var incident = await incidents
             .Where(i => i.RecordNumber == recordNumber && i.JurisdictionId == where.JurisdictionId && i.AgencyId == where.AgencyId)
@@ -444,6 +463,7 @@ public sealed class StartReportHandler(
         // The people and organizations, then each one's roles and the report's own details of them.
         var linked = new List<StartReportLinked>();
         var made = new Dictionary<int, NameDuplicateOverrideAudit.Other>();
+        var entries = new HashSet<Guid>();
         for (var i = 0; i < people.Count; i++)
         {
             var part = StartReportParts.Person(i);
@@ -479,6 +499,10 @@ public sealed class StartReportHandler(
             {
                 var involvementId = await SendAsync(save, part, RolePath(i, r), null,
                     new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident.Id, nameId, roles[r].RoleId), cancellationToken);
+                // The link answers with the entry that is there when the person already has the role: one of this request, which became the
+                // same record since step 1 (a merge, or a number that links it now). Its details are not written over.
+                if (!entries.Add(involvementId))
+                    throw Refused(GivenTwice(RolePath(i, r) + nameof(StartReportRole.RoleId)), part);
                 if (roles[r].HasDetails)
                     await SendAsync(save, part, RolePath(i, r), null, RowOf(involvementId, roles[r]), cancellationToken);
             }
@@ -504,7 +528,7 @@ public sealed class StartReportHandler(
             await SendAsync(save, StartReportParts.Narrative, NarrativePath, null, NarrativeOf(incident.Id, narrative), cancellationToken);
 
         // Step 5: the commit delivers what the sends kept, once, on ordinary contexts, and marks the audit written.
-        await save.CommitAsync(cancellationToken);
+        await PartAsync(StartReportParts.Report, string.Empty, async () => { await save.CommitAsync(cancellationToken); return true; });
         return new StartReportResult(incident.Id, recordNumber, AlreadyStarted: false, linked);
     }
 
@@ -595,6 +619,8 @@ public sealed class StartReportHandler(
         refusal.Data[StartReportParts.DataKey] ??= part;
         return refusal;
     }
+
+    private static ValidationException GivenTwice(string path) => new([new ValidationFailure(path, PersonTwice)]);
 
     private static ValidationFailure Renamed(ValidationFailure failure, string path) =>
         path.Length == 0 ? failure : new ValidationFailure(path + failure.PropertyName, failure.ErrorMessage) { ErrorCode = failure.ErrorCode };

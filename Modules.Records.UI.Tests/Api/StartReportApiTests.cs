@@ -7,9 +7,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.StartReport;
 using Modules.Records.Application.Interfaces.Messages;
@@ -533,6 +535,34 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         Assert.Contains("has 0 left", full.GetProperty("detail").GetString());
     }
 
+    /// <summary>The count that all visitors share is not in the request's own (it can fill up in between), so it refuses a part inside the transaction.</summary>
+    [Fact]
+    public async Task The_limit_all_demo_visitors_share_refuses_a_part_and_leaves_nothing()
+    {
+        var (agency, jurisdiction) = (Guid.NewGuid(), Guid.NewGuid());
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency, jurisdictionId: jurisdiction, demoVisitor: true));
+        var witness = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Witness", "Witness", jurisdictionId: jurisdiction);
+        var rows = await RowsAsync(agency);
+        var limits = host.Services.GetRequiredService<IOptions<DemoRateLimitOptions>>().Value;
+        var shared = limits.MaxCreatesPerWindowAllVisitors;
+        limits.MaxCreatesPerWindowAllVisitors = 1;
+        try
+        {
+            // The report is the one record left to them all, so its person is refused.
+            var problem = await RefusedAsync(await client.PostAsync(Route, new
+            {
+                startKey = Guid.NewGuid(),
+                description = "The demo is busy",
+                people = new[] { new { @ref = "p1", @new = NewPerson(Unique("Busy"), "Val"), roles = new[] { new { roleId = witness } } } },
+            }), "people[0]", agency, rows);
+            Assert.Equal("demo-limit", Problem.Code(problem));
+        }
+        finally
+        {
+            limits.MaxCreatesPerWindowAllVisitors = shared;
+        }
+    }
+
     [Fact]
     public async Task Two_sends_of_one_key_that_race_are_settled_by_the_index_and_the_loser_is_answered_like_any_later_send()
     {
@@ -741,6 +771,42 @@ public sealed class StartReportApiTests(StartReportHost host) : IClassFixture<St
         Assert.Equal(rows.Names + 1, (await RowsAsync(agency)).Names);
         var persons = await ReadAsync(await client.GetAsync($"/api/v1/incidents/{saved.GetProperty("incidentId").GetGuid()}/persons"), HttpStatusCode.OK);
         Assert.Contains(existing.GetProperty("id").GetGuid().ToString(), persons.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+        // The same record twice on one request, by its id and by the number that links to it, or by that number twice: the second's
+        // details would take the place of the first's, so it is refused under the second one.
+        rows = await RowsAsync(agency);
+        var roles = new[] { new { roleId = witness, statementTaken = true } };
+        object ById(string @ref) => new { @ref, nameId = existing.GetProperty("id").GetGuid(), roles };
+        object ByNumber(string @ref) => new { @ref, @new = new { nameType = "Person", lastOrBusinessName = last, firstName = "Isaac", fbiNumber = "FBI88421" }, roles };
+        foreach (var (first, later) in new[] { (ById("a"), ByNumber("b")), (ByNumber("a"), ByNumber("b")) })
+        {
+            var twice = await RefusedAsync(await client.PostAsync(Route,
+                new { startKey = Guid.NewGuid(), description = "One person twice", people = new[] { first, later } }), "people[1]", agency, rows);
+            Assert.Contains(StartReportHandler.PersonTwice, twice.GetProperty("errors").GetProperty("People[1].New.FbiNumber").GetRawText(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Two_records_merged_into_one_are_one_person_of_the_request()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var witness = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Witness", "Witness");
+        async Task<Guid> CreateAsync(string first) => (await ReadAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = Unique("Merged"), firstName = first }), HttpStatusCode.Created)).GetProperty("name").GetProperty("id").GetGuid();
+        var (kept, retired) = (await CreateAsync("Moe"), await CreateAsync("Moses"));
+        await ReadAsync(await clerk.PostAsync("/api/v1/names/merge",
+            new { survivorNameId = kept, retiredNameId = retired, fieldsFromRetired = Array.Empty<string>(), reason = "Same person" }), HttpStatusCode.OK);
+        var rows = await RowsAsync(agency);
+
+        var problem = await RefusedAsync(await client.PostAsync(Route, new
+        {
+            startKey = Guid.NewGuid(),
+            description = "One person by two numbers",
+            people = new[] { new { nameId = kept, roles = new[] { new { roleId = witness } } }, new { nameId = retired, roles = new[] { new { roleId = witness } } } },
+        }), "people[1]", agency, rows);
+        Assert.Contains(StartReportHandler.PersonTwice, problem.GetProperty("errors").GetProperty("People[1].NameId").GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]
