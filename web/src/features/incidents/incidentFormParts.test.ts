@@ -13,6 +13,7 @@ const rules = (over: Partial<FormPartRules> = {}): FormPartRules => ({
   dirty: {},
   errors: {},
   staged: { officers: false, offenses: false },
+  searching: { when: false, offenses: false },
   readiness: { missing: [] },
   ...over,
 });
@@ -39,6 +40,11 @@ it('holds the officers and the offenses open while something is staged in them',
   expect(facts.officers.unsaved).toBe(true);
   expect(facts.offenses.unsaved).toBe(true);
   expect(facts.numbers.unsaved).toBe(false);
+});
+
+it('holds the place and the offenses open while their search box holds text nobody chose from', () => {
+  const facts = incidentFormParts(report(), rules({ searching: { when: true, offenses: true } }));
+  expect(Object.entries(facts).flatMap(([part, { unsaved }]) => (unsaved ? [part] : []))).toEqual(['when', 'offenses']);
 });
 
 it('opens on a draft what it still lacks, and nothing on an open report that lacks the same', () => {

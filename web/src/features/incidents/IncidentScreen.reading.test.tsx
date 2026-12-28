@@ -3,11 +3,12 @@
 // are stood in for by inputs that keep their text only while they are not mounted anew, so the test is about the screen's
 // wiring. What a row or a folded form does with its own text is in the parts' own tests (PeopleSection,
 // IncidentPropertySection, NarrativesSection, OpeningRow), and what a part of the form does in FormPart.test.tsx.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { useReportTyping } from '../../components/useReportTyping';
 import { incidentSections } from './incidentSections';
 
 type Mode = 'view' | 'acquiring' | 'editing' | 'lapsed' | 'lost';
@@ -36,6 +37,13 @@ const state = vi.hoisted(() => {
 });
 
 const saveIncident = vi.fn();
+
+/** A picker's search box: what is typed in it is its own until something is chosen. */
+function SearchBox({ onTyping }: { onTyping: (typing: boolean) => void }) {
+  const [text, setText] = useState('');
+  useReportTyping(text, onTyping);
+  return <input aria-label="Search for a place" value={text} onChange={(e) => setText(e.currentTarget.value)} />;
+}
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -68,7 +76,7 @@ vi.mock('../../api/lookups', async (original) => ({
   }),
 }));
 vi.mock('../../components/LocationPicker', () => ({
-  LocationPicker: () => null,
+  LocationPicker: ({ onTyping }: { onTyping: (typing: boolean) => void }) => <SearchBox onTyping={onTyping} />,
   locationLine: (l: { streetAddress: string }) => l.streetAddress,
   locationSub: (l: { city: string; postalCode: string }) => `${l.city} ${l.postalCode}`,
 }));
@@ -411,6 +419,23 @@ describe('an incident laid out for reading (roadmap 4.13, D4)', () => {
       cfsNum: 'CFS-26-018834',
       expectedVersion: 1,
     });
+  });
+
+  it('offers no Close that would drop a search typed for a place, and closes with the edit all the same', async () => {
+    const user = userEvent.setup();
+    await mount();
+    await setLock('editing');
+    await press('Change When and where');
+    const search = await screen.findByRole('textbox', { name: 'Search for a place' });
+    await user.type(search, '900 Elm');
+    expect(partButton('Close When and where')).not.toBeInTheDocument();
+    await user.clear(search);
+    expect(partButton('Close When and where')).toBeInTheDocument();
+    await user.type(search, '900 Elm');
+    // A search is nothing to save: once the box is gone with the lock, the part reads as text.
+    await setLock('lapsed');
+    expect(within(screen.getByRole('region', { name: 'When and where' })).queryByText('Not saved')).toBeNull();
+    expect(screen.getByText('2300 E Wrenfield Blvd')).toBeInTheDocument();
   });
 
   it('saves with Enter in a field of any part', async () => {

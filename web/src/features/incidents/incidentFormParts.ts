@@ -22,13 +22,15 @@ export interface FormPartRules {
   errors: Partial<Record<Field, unknown>>;
   /** Whether officers or charges are staged, or typed and not staged yet. */
   staged: { officers: boolean; offenses: boolean };
+  /** Whether the search for a place, or for a charge, holds text of which nothing is chosen: closing would drop it. */
+  searching: { when: boolean; offenses: boolean };
   /** What the agency requires and the report lacks; undefined until the server has said, or when it could not. */
   readiness: Pick<IncidentReadiness, 'missing'> | undefined;
 }
 
 export function incidentFormParts(
   incident: Pick<Incident, 'status' | 'occurredOn' | 'locationId' | 'details'>,
-  { dirty, errors, staged, readiness }: FormPartRules,
+  { dirty, errors, staged, searching, readiness }: FormPartRules,
 ): Record<IncidentFormPart, PartFacts> {
   const missing = (...requirements: string[]) => requirements.some((r) => readiness?.missing.includes(r) === true);
   const isDraft = incident.status === 'Draft';
@@ -42,9 +44,10 @@ export function incidentFormParts(
     when: facts(
       'when',
       missing('OccurredOn', 'Location') || (isDraft && (!incident.occurredOn || !incident.locationId)),
+      searching.when,
     ),
     officers: facts('officers', false, staged.officers),
-    offenses: facts('offenses', missing('Charge'), staged.offenses),
+    offenses: facts('offenses', missing('Charge'), staged.offenses || searching.offenses),
     description: facts('description', missing('Description')),
   };
 }

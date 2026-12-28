@@ -249,6 +249,8 @@ function IncidentEditor({
   // An officer of another agency typed and not added yet: kept here, as their part's fields leave the page.
   const [typedOfficer, setTypedOfficer] = useState(noOtherOfficer);
   const officerDraft = isTypedOfficer(typedOfficer);
+  // Text in the search for a place or a charge that nothing was chosen from: it goes with the box, so its part stays open.
+  const [searching, setSearching] = useState({ when: false, offenses: false });
   // An Add person or Add property form holding input: it is saved by itself, so Submit waits for it.
   const [personDraft, setPersonDraft] = useState(false);
   const [propertyDraft, setPropertyDraft] = useState(false);
@@ -572,6 +574,7 @@ function IncidentEditor({
       // An error outlives the edit only with what was typed.
       errors: editing || pending ? formState.errors : {},
       staged: { officers: stagedOfficers !== null || officerDraft, offenses: hasStagedCharges(staged) },
+      searching,
       readiness,
     }),
     editing,
@@ -777,6 +780,7 @@ function IncidentEditor({
           canSearch={canReadCharges}
           occurredOnDate={occurredOnDate(watch('occurredOn'))}
           pickerId={fieldId(formId, 'charge')}
+          onTyping={(typing) => setSearching((now) => ({ ...now, offenses: typing }))}
         />
       )}
     </>
@@ -1371,6 +1375,7 @@ function IncidentEditor({
                         location.onChange(id);
                       }}
                       startWith={placeGiven}
+                      onTyping={(typing) => setSearching((now) => ({ ...now, when: typing }))}
                       canRead={hasPermission(user, Permissions.locationRead)}
                       canCreate={
                         hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)

@@ -23,6 +23,8 @@ export interface OffensesSectionProps {
   occurredOnDate: string | undefined;
   /** The picker input's id, for links to it. */
   pickerId: string;
+  /** Told whether the picker's box holds text of which no charge is chosen. */
+  onTyping?: (typing: boolean) => void;
 }
 
 export function OffensesSection({
@@ -35,6 +37,7 @@ export function OffensesSection({
   canSearch,
   occurredOnDate,
   pickerId,
+  onTyping,
 }: OffensesSectionProps) {
   const rows = offenseRows(linked ?? [], staged);
   // The warning asks the server (#329): whether each charge was in effect on the occurred-on date, by the catalogue's
@@ -97,6 +100,7 @@ export function OffensesSection({
           effectiveOn={occurredOnDate}
           isChosen={(chargeId) => isOnReport(chargeId, linked ?? [], staged)}
           onChoose={onAdd}
+          onTyping={onTyping}
         />
       )}
     </>

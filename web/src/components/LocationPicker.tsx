@@ -12,6 +12,7 @@ import type { RecentRecord } from '../features/recent/api';
 import { recentLabel } from '../features/recent/recentList';
 import { useNoteUsed, useRecordField } from '../features/recent/recordFields';
 import { useDebounced } from './useDebounced';
+import { useReportTyping } from './useReportTyping';
 import styles from './pickers.module.css';
 
 /** The address as the lists show it: the street line, then city and ZIP. */
@@ -48,6 +49,8 @@ export interface LocationPickerProps {
   saved?: string | null | undefined;
   /** Opens with this place, dropped on the closed part it stands in from the Recent panel, or put there with "Use". */
   startWith?: RecentRecord | undefined;
+  /** Told whether the box holds text of which nothing is chosen: the part it stands in stays open meanwhile. */
+  onTyping?: ((typing: boolean) => void) | undefined;
 }
 
 export function LocationPicker(props: LocationPickerProps) {
@@ -78,8 +81,10 @@ function LocationSearch({
   takesRecent = false,
   saved,
   startWith,
+  onTyping,
 }: LocationPickerProps) {
   const [text, setText] = useState(initialText);
+  useReportTyping(text, onTyping);
   const [creating, setCreating] = useState(false);
   const term = useDebounced(text.trim());
   const search = useQuery({ ...locationSearchQuery(term), enabled: term.length >= 2 });

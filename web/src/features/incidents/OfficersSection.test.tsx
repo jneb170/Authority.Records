@@ -192,6 +192,28 @@ describe('the officers section on an arrest', () => {
     expect(onChange).toHaveBeenLastCalledWith([arresting]);
   });
 
+  it('keeps an officer typed before the list was full in view, to be cleared, with nothing that adds one more', async () => {
+    const nineteen = Array.from({ length: 19 }, (_, i): StagedOfficer => ({
+      role: 'Assisting',
+      userId: `u-${i}`,
+      name: `Officer ${i}`,
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const editor = (officers: StagedOfficer[]) => (
+      <QueryClientProvider client={client}>
+        <OfficersSection officers={officers} editing me={me} onChange={vi.fn()} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(editor([reporting, ...nineteen]));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Tom Trooper');
+    rerender(editor([reporting, ...nineteen, { role: 'Assisting', userId: 'u-ann', name: 'Ann Analyst' }]));
+    expect(screen.getByText('A report lists at most 20 assisting officers.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Tom Trooper');
+    expect(screen.queryByRole('button', { name: 'Add officer of another agency' })).not.toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
+    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument();
+  });
+
   it('says so, and keeps what was typed, when the officer of another agency is already named', async () => {
     const u = userEvent.setup();
     const trooper: StagedOfficer = {

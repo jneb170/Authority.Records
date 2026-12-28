@@ -160,6 +160,8 @@ export function OfficersEditor({
       .map((c) => ({ id: c.userId, label: describeOfficer({ name: c.name, badgeNumber: c.badgeNumber }) })),
   ];
   const full = assisting.length >= maxAssisting;
+  // One typed before the list was full stays in view: it is added in another's place, or cleared.
+  const offersOther = !full || Boolean(parts.transporting) || isTypedOfficer(other);
 
   const pick = (userId: string) => {
     if (userId === me.userId)
@@ -284,7 +286,7 @@ export function OfficersEditor({
             }}
           />
         )}
-        {(!full || parts.transporting) && (
+        {offersOther && (
           <fieldset className={styles.column}>
             <legend className={styles.subTitle}>
               {parts.transporting ? 'An officer of another agency' : 'Or an officer of another agency'}
@@ -323,7 +325,7 @@ export function OfficersEditor({
                   <Button onPress={() => addOther('transporting')}>Name as transporting officer</Button>
                 </>
               ) : (
-                <Button onPress={() => addOther('assisting')}>Add officer of another agency</Button>
+                !full && <Button onPress={() => addOther('assisting')}>Add officer of another agency</Button>
               )}
             </div>
           </fieldset>

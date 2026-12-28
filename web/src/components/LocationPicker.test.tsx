@@ -34,7 +34,14 @@ function show({
   takesRecent = true,
   canRead = true,
   startWith,
-}: { start?: string | null; takesRecent?: boolean; canRead?: boolean; startWith?: RecentRecord } = {}) {
+  onTyping,
+}: {
+  start?: string | null;
+  takesRecent?: boolean;
+  canRead?: boolean;
+  startWith?: RecentRecord;
+  onTyping?: (typing: boolean) => void;
+} = {}) {
   const recent = recentForm();
   function Form() {
     const [value, setValue] = useState(start);
@@ -52,6 +59,7 @@ function show({
         agencyState="TX"
         takesRecent={takesRecent}
         startWith={startWith}
+        onTyping={onTyping}
       />
     );
   }
@@ -63,6 +71,16 @@ function show({
 beforeEach(() => {
   values.length = 0;
   noted.mockReset();
+});
+
+it('tells the form it stands in while its box holds text nothing was chosen from, and not once something was', async () => {
+  const onTyping = vi.fn();
+  show({ onTyping });
+  await userEvent.type(screen.getByRole('combobox', { name: 'Location' }), '100 M');
+  expect(onTyping.mock.calls).toEqual([[true]]);
+  await userEvent.click(await screen.findByRole('option', { name: /100 Main St/ }));
+  expect(values).toEqual(['found']);
+  expect(onTyping.mock.calls).toEqual([[true], [false]]);
 });
 
 describe('a place from the Recent panel', () => {
