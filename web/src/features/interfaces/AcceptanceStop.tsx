@@ -79,10 +79,23 @@ export function StoppedNotice({
           </p>
         )}
         {stop?.matchingChangedSince && <p>A new version of its field matching was put live since.</p>}
-        {readsIncoming && (
-          <Link className="standaloneLink" to="/incoming" search={{ view: 'Accepted' }}>
-            Read the latest accepted changes in Incoming review
-          </Link>
+        {readsIncoming && stop && stop.latest.length > 0 && (
+          <>
+            <p>The latest it accepted:</p>
+            <ul className={styles.latest}>
+              {stop.latest.map((s) => (
+                <li key={s.suggestionId}>
+                  <Link to="/incoming" search={{ view: s.undone ? 'Undone' : 'Accepted', item: s.suggestionId }}>
+                    {s.kind === 'NewReport' ? 'Draft report' : 'Correction of a report'}, {when(s.acceptedUtc)}
+                  </Link>
+                  {s.undone && ', undone since'}
+                </li>
+              ))}
+            </ul>
+            <Link className="standaloneLink" to="/incoming" search={{ view: 'Accepted' }}>
+              Read all that was accepted in Incoming review
+            </Link>
+          </>
         )}
         {stop?.agreementDue && (
           <p>Record the agreement’s review and its next date under Agreement. Then acceptance can be started again.</p>
@@ -112,8 +125,9 @@ export function StoppedNotice({
           </p>
         )}
         <p>
-          What waited while it was stopped stays in Incoming review until a person answers it. Starting again accepts
-          none of it.
+          {left > 0
+            ? 'What waited while it was stopped is not accepted by this. You are shown next how many can be accepted together, to confirm that count or to leave them to a person.'
+            : 'What waits in Incoming review now stays there until a person answers it.'}
         </p>
         <SelectField
           label="Why it is started again"
@@ -130,7 +144,8 @@ export function StoppedNotice({
   );
 }
 
-const whole = (text: string, minimum: number, maximum: number) => {
+/** What was typed as a whole number within the bounds, or nothing. */
+export const whole = (text: string, minimum: number, maximum: number) => {
   const typed = /^\d+$/.test(text.trim()) ? Number(text.trim()) : undefined;
   return typed !== undefined && typed >= minimum && typed <= maximum ? typed : undefined;
 };

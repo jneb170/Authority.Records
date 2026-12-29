@@ -100,12 +100,16 @@ public sealed class InterfaceAcceptanceBatchTests
     }
 
     [Theory]
-    // More: any size, a larger number. Less, or the same reach under another number: at once.
+    // More: any size, or a larger number, which is also that of messages processed again, also while files of any size are taken.
     [InlineData(false, 30, true, 30, true)]
+    [InlineData(false, 30, true, 10, true)]
     [InlineData(false, 30, false, 31, true)]
+    [InlineData(true, 30, true, 1000, true)]
+    [InlineData(true, 30, false, 1000, true)]
+    // Less: at once.
     [InlineData(false, 30, false, 29, false)]
-    [InlineData(true, 30, false, 1000, false)]
-    [InlineData(true, 30, true, 1000, false)]
+    [InlineData(true, 30, false, 30, false)]
+    [InlineData(true, 30, true, 10, false)]
     public void Where_a_second_person_is_required_only_what_lets_larger_files_through_waits(bool anyNow, int numberNow, bool any, int number, bool waits)
     {
         var connection = Live();

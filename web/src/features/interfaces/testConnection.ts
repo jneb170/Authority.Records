@@ -1,5 +1,6 @@
 // The interface screens' test data: three connectors of this release, a connection and a key, as the API answers them.
 import type { Acceptance, AcceptanceRule, Connection, ConnectionActivity, Connector, MappingVersion } from './api';
+import type { AcceptanceBatch } from './batches';
 import type { ConnectionKey } from './connectionKeys';
 import type { Rule, Rules, SentType } from './rules';
 import type { Sending } from './sending';
@@ -237,6 +238,18 @@ export const theLimits = (change: Partial<Acceptance['limits']> = {}): Acceptanc
   ...change,
 });
 
+/** How large a file may be unasked, as a new connection has it. */
+export const theFileRule = (change: Partial<Acceptance['files']> = {}): Acceptance['files'] => ({
+  anySize: false,
+  largestUnasked: 30,
+  minimum: 1,
+  maximum: 1000,
+  default: 30,
+  revision: 0,
+  proposal: null,
+  ...change,
+});
+
 /** A stop of a connection's acceptance: too many in an hour unless said otherwise. */
 export const aStop = (change: Partial<NonNullable<Acceptance['stop']>> = {}): NonNullable<Acceptance['stop']> => ({
   stoppedUtc: '2026-11-03T15:00:00Z',
@@ -252,6 +265,7 @@ export const aStop = (change: Partial<NonNullable<Acceptance['stop']>> = {}): No
     { key: 'MappingChecked', words: 'the new matching was checked against real messages' },
     { key: 'AgreementReviewed', words: 'the agreement was reviewed and its date changed' },
   ],
+  latest: [],
   ...change,
 });
 
@@ -264,7 +278,32 @@ export const anAcceptance = (change: Partial<Acceptance> = {}): Acceptance => ({
   stoppedUtc: null,
   retired: false,
   limits: theLimits(),
+  files: theFileRule(),
+  week: { fromUtc: '2026-12-22T15:00:00Z', accepted: 0, leftToPerson: 0, undone: 0 },
   stop: null,
+  ...change,
+});
+
+/** A file of 45 records whose count waits for a person, unless said otherwise. */
+export const aBatch = (change: Partial<AcceptanceBatch> = {}): AcceptanceBatch => ({
+  id: 'bbbbbbbb-0000-4000-8000-000000000001',
+  origin: 'File',
+  madeBy: 'Clara Clerk',
+  madeUtc: '2026-12-29T15:00:00Z',
+  size: 45,
+  state: 'WaitsForConfirmation',
+  reports: 40,
+  corrections: 1,
+  reportsMade: 0,
+  correctionsMade: 0,
+  toDo: 0,
+  forAPerson: 4,
+  letThrough: null,
+  letThroughUtc: null,
+  confirmedBy: null,
+  mayConfirm: true,
+  connectionLive: true,
+  acceptanceStopped: false,
   ...change,
 });
 

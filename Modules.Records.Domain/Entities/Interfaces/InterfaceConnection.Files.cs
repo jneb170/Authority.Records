@@ -52,9 +52,9 @@ public sealed partial class InterfaceConnection
             : null;
 
     /// <summary>
-    /// Sets how large a file may be before a person confirms its count. What lets larger files through accepts more: where the agency requires a
-    /// second person it is only proposed, and what holds stands until someone else confirms (<see cref="ConfirmFileRule"/>). What lets only smaller ones
-    /// through holds at once, and clears a proposal that waited. A request that changes nothing records nothing.
+    /// Sets how large a file may be before a person confirms its count. Any size, or a larger number, accepts more: where the agency requires a
+    /// second person the whole change is only proposed, and what holds stands until someone else confirms (<see cref="ConfirmFileRule"/>). What accepts
+    /// less holds at once, and clears a proposal that waited. A request that changes nothing records nothing.
     /// </summary>
     /// <exception cref="RecordVersionConflictException">They were changed since <paramref name="expectedRevision"/>.</exception>
     public InterfaceAcceptanceChange SetFileRule(
@@ -68,7 +68,8 @@ public sealed partial class InterfaceConnection
         if (largestUnasked is < LargestFileUnaskedMin or > LargestFileUnaskedMax)
             throw new DomainException(FileRuleCode, $"The largest file accepted without asking is a number from {LargestFileUnaskedMin} to {LargestFileUnaskedMax}.");
 
-        if (secondPersonRequired && Reaches(anySize, largestUnasked) > Reaches(AcceptsFilesOfAnySize, LargestFileUnasked))
+        // The number is also that of what is processed again or waited in a pause, which "any size" is not said of: raising it accepts more either way.
+        if (secondPersonRequired && ((anySize && !AcceptsFilesOfAnySize) || largestUnasked > LargestFileUnasked))
         {
             ProposedAnySize = anySize;
             ProposedLargestFile = largestUnasked;
@@ -145,11 +146,8 @@ public sealed partial class InterfaceConnection
         FileRuleProposedAtUtc = null;
     }
 
-    /// <summary>The largest file that goes through with nobody asked: the number says nothing while files of any size do.</summary>
-    private static int Reaches(bool anySize, int largestUnasked) => anySize ? int.MaxValue : largestUnasked;
-
     private static string FileRuleInWords(bool anySize, int largestUnasked) =>
         anySize
-            ? "files of any size are accepted without asking anyone"
+            ? $"files of any size are accepted without asking anyone, and anything else of more than {largestUnasked} records waits until a person confirms its count"
             : $"a file of more than {largestUnasked} records waits until a person confirms its count";
 }

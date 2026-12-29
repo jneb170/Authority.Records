@@ -21,6 +21,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { Tabs } from '../../components/Tabs';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { formatDate } from '../admin/dates';
+import { FollowedBatch } from './AcceptanceBatches';
 import { connectionsQuery } from './api';
 import { DayField } from './DayField';
 import { DeliveriesSection } from './DeliveriesSection';
@@ -80,6 +81,8 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
   const connections = useQuery(connectionsQuery(true));
   const [following, setFollowing] = useState<Following>();
   const [notice, setNotice] = useState<Notice>();
+  // What was sent back last, which is accepted together or waits for its count (batches.ts).
+  const [sentBack, setSentBack] = useState<{ connectionId: string; batchId: string }>();
   const [asking, setAsking] = useState<MessageGroup>();
   const [sending, setSending] = useState<string>();
   const [problem, setProblem] = useState<{ error: unknown }>();
@@ -183,7 +186,8 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
     setSending(groupKey(group));
     setProblem(undefined);
     try {
-      const { messages, left } = await processGroupAgain(group);
+      const { messages, left, acceptanceBatchId } = await processGroupAgain(group);
+      setSentBack(acceptanceBatchId ? { connectionId: group.connectionId, batchId: acceptanceBatchId } : undefined);
       if (messages === 0) {
         setNotice({ title: 'None of them was left to process again.', text: 'Someone else may have done it already.' });
         await messagesChanged(queryClient);
@@ -352,6 +356,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
             {notice.text && <p>{notice.text}</p>}
           </StatusMessage>
         )}
+        {sentBack && <FollowedBatch key={sentBack.batchId} {...sentBack} when={when} />}
       </div>
 
       <section ref={causes} tabIndex={-1} aria-labelledby="causes-title" className={styles.causes}>

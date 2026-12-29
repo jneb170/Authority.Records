@@ -5,6 +5,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 import { formatSize } from '../../components/attachmentForm';
+import { acceptancePollMs, isWorking } from './batches';
 import { sampleContentType } from './matching';
 
 export type FileConnection = components['schemas']['InterfaceFileConnectionDto'];
@@ -31,11 +32,16 @@ export const fileConnectionsQuery = queryOptions({
 export const batchPollMs = 2_000;
 export const batchPolls = 90;
 
+/** Its items are being worked through, or the engine is accepting what they brought: the work ends on its own. */
+export const isBeingWorkedOn = (batch: FileBatch) =>
+  !batch.finished || (batch.acceptance ? isWorking(batch.acceptance) : false);
+
 /**
- * One upload. It is read again while its items are being worked through, and only then: the work ends on its own, and
- * after `batchPolls` reads, or one that failed, the page offers "Check again" instead (a paused connection's items wait for as long as it is).
+ * One upload. It is read again while it is being worked on, and only then: after `batchPolls` reads, or one that failed, the page
+ * offers "Check again" instead (a paused connection's items wait for as long as it is). `from` is how many reads were made before
+ * this look: a person who confirms its count starts another.
  */
-export const fileBatchQuery = (kind: FileKind, id: string) =>
+export const fileBatchQuery = (kind: FileKind, id: string, from = 0) =>
   queryOptions({
     queryKey: fileImportKeys.batch(kind, id),
     queryFn: ({ signal }) => {
@@ -46,8 +52,10 @@ export const fileBatchQuery = (kind: FileKind, id: string) =>
     },
     // Not after a read that failed either: the last counts stay, and a read every two seconds for ever would not help.
     refetchInterval: ({ state }) =>
-      state.data?.finished === false && state.status !== 'error' && state.dataUpdateCount < batchPolls
-        ? batchPollMs
+      state.data && isBeingWorkedOn(state.data) && state.status !== 'error' && state.dataUpdateCount < from + batchPolls
+        ? state.data.finished
+          ? acceptancePollMs
+          : batchPollMs
         : false,
   });
 
