@@ -921,6 +921,40 @@ describe('who', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('warns before a save that would leave out text typed in the search boxes', async () => {
+    mount();
+    await description();
+    await user.type(screen.getByRole('combobox', { name: /^Location/ }), '100 Main');
+    await user.tab();
+    await user.type(screen.getByRole('combobox', { name: /^Find a person on file/ }), 'Roe');
+    await user.tab();
+    await user.click(button(/^Save as draft/));
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' });
+    expect(asked).toHaveTextContent('“Location” and “Find a person on file”');
+    expect((await axe(asked)).violations).toEqual([]);
+    await user.click(button('Go back'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /^Location/ })).toHaveFocus());
+    expect(sent).toHaveLength(0);
+
+    await user.click(button(/^Save as draft/));
+    await user.click(await screen.findByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it('empties the name box once a new person is added from what was typed in it', async () => {
+    mount();
+    await description();
+    await user.type(screen.getByRole('combobox', { name: /^Find a person on file/ }), 'Roe, Sam');
+    await user.tab();
+    await user.click(button('Add a person who is not on file'));
+    await user.click(button('Add to the report'));
+    await user.click(await screen.findByRole('button', { name: /Role of Roe, Sam/ }));
+    await user.click(await screen.findByRole('option', { name: 'Witness' }));
+    expect(screen.getByRole('combobox', { name: /^Find another person on file/ })).toHaveValue('');
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
   it('asks for the role of each person who has none', async () => {
     mount();
     await description();

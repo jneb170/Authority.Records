@@ -105,6 +105,7 @@ import {
   type TypedPerson,
 } from './startRequest';
 import { WhoPart, personEntryId, typingHoldId } from './WhoPart';
+import { useUnpickedText } from '../unpickedText';
 import own from './entry.module.css';
 
 const formId = 'entry';
@@ -337,6 +338,7 @@ function EntryForm({
   // While a save runs the page's fields are closed (`inert`), so the report holds all that is on the page.
   const [busy, setBusy] = useState<'draft' | 'finish'>();
   const inFlight = useRef(false);
+  const unpicked = useUnpickedText('Save without it');
   const [problem, setProblem] = useState<{ error: unknown; part?: EntryPart | undefined }>();
   const [peopleErrors, setPeopleErrors] = useState<ReadonlyMap<string, string[]>>(new Map());
   // An entry that was changed or taken off is not the one that was refused.
@@ -733,6 +735,12 @@ function EntryForm({
           focusWhenPresent(() => document.getElementById(`${searchId}-role-${noRole[0]?.ref}`));
           return;
         }
+        // Last: nothing else is left to hold the save, and the report would go without what is typed in these.
+        const boxes = [
+          { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' },
+          { id: searchId, label: people.length === 0 ? 'Find a person on file' : 'Find another person on file' },
+        ];
+        if (unpicked.hold(boxes, () => void save(then, answered))) return;
         if (answered.people) setPeople(answered.people);
         if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
         const { items } = answered;
@@ -1291,6 +1299,8 @@ function EntryForm({
       </div>
 
       {!phone && bar && <StickyActions>{bar}</StickyActions>}
+
+      {unpicked.dialog}
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

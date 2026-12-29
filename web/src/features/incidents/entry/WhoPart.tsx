@@ -89,6 +89,8 @@ export function WhoPart({
   const addButton = useRef<HTMLButtonElement>(null);
   // What was last typed in the name search, as a name term (never an identifier): the new person starts from it.
   const lastTyped = useRef('');
+  // The search box is emptied once a new person is added from what was typed in it: nothing is left there unpicked.
+  const [searchEmptied, setSearchEmptied] = useState(0);
 
   const add = (person: StagedPerson) => {
     onChange([...people, person]);
@@ -152,7 +154,13 @@ export function WhoPart({
       onChange(changePerson(people, ref, now));
       setSaid(`${now.label} changed.`);
       focusWhenPresent(() => document.getElementById(`${searchId}-change-${ref}`));
-    } else add({ ref: newRef(), ...now, roleIds: [], differentFromRefs: [] });
+    } else {
+      add({ ref: newRef(), ...now, roleIds: [], differentFromRefs: [] });
+      if (typing.kind === 'person') {
+        lastTyped.current = '';
+        setSearchEmptied((n) => n + 1);
+      }
+    }
     close();
   };
 
@@ -250,6 +258,7 @@ export function WhoPart({
       {canSearch ? (
         <NameSearch
           id={searchId}
+          given={searchEmptied}
           label={people.length === 0 ? 'Find a person on file' : 'Find another person on file'}
           onChoose={(n) => {
             lastTyped.current = '';

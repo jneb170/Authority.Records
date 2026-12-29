@@ -38,6 +38,7 @@ import { DuplicateWarning } from './DuplicateWarning';
 import type { PossibleDuplicate } from './api';
 import { LocationPicker } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
+import { useUnpickedText } from './unpickedText';
 import { noStagedCharges, occurredOnDate, stageAdd, stageRemove, type StagedCharges } from './offenses';
 import styles from './incidents.module.css';
 
@@ -198,6 +199,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
   const [askDuplicates, setAskDuplicates] = useState(false);
   const inFlight = useRef(false);
   const createRef = useRef<HTMLButtonElement>(null);
+  const unpicked = useUnpickedText('Create without it');
   const submit = handleSubmit(
     async (values) => {
       if (inFlight.current || busy || uncertain || noId !== undefined || leaving || destination) return;
@@ -205,6 +207,8 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
         setAskDuplicates(true);
         return;
       }
+      const box = { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' };
+      if (unpicked.hold([box], () => void submit())) return;
       inFlight.current = true;
       let created = false;
       setBusy(true);
@@ -460,6 +464,8 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
           </div>
         </Form>
       </div>
+
+      {unpicked.dialog}
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

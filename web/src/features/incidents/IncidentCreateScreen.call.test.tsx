@@ -28,7 +28,7 @@ vi.mock('../../api/agency', () => ({
       ambiguousLocalTime: 'Ask',
       nonexistentLocalTime: 'Reject',
       state: 'TX',
-      hotkeys: {},
+      hotkeys: { save: 'Alt+S' },
     },
   }),
 }));
@@ -106,6 +106,19 @@ it('creates a report of no call as before', async () => {
   await waitFor(() => expect(created).toHaveBeenCalled());
   expect(created.mock.lastCall?.[0]).toBe('/api/v1/incidents');
   expect(screen.queryByRole('complementary')).toBeNull();
+});
+
+it('warns before creating without what was typed in the location box', async () => {
+  mount();
+  const user = userEvent.setup();
+  await user.type(await screen.findByRole('combobox', { name: /^Location/ }), '100 Main');
+  await user.keyboard('{Escape}');
+  await user.tab();
+  await user.click(screen.getByRole('button', { name: /Create report/ }));
+  expect(await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' })).toHaveTextContent('“Location”');
+  expect(created).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Create without it' }));
+  await waitFor(() => expect(created).toHaveBeenCalled());
 });
 
 it('offers to start without a call it cannot read', async () => {
