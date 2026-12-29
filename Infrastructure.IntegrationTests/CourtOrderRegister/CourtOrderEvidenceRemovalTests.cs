@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -607,7 +608,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         await using var row = await command.ExecuteReaderAsync();
         while (await row.ReadAsync())
             if (string.Equals(row["Id"].ToString(), id.ToString(), StringComparison.OrdinalIgnoreCase))
-                return string.Join("; ", Enumerable.Range(0, row.FieldCount).Where(i => !EvidenceCourtOrderRedaction.Texts[table].Contains(row.GetName(i)))
+                return string.Join("; ", Enumerable.Range(0, row.FieldCount).Where(i => EvidenceCourtOrderRedaction.Texts.GetValueOrDefault(table)?.Contains(row.GetName(i)) != true)
                     .Select(i => $"{row.GetName(i)}={(row[i] is byte[] bytes ? Convert.ToHexString(bytes) : row[i])}"));
         throw new InvalidOperationException($"{table} has no such row.");
     }
@@ -616,6 +617,178 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
     {
         await using var db = CreateDb();
         return (await db.Database.SqlQueryRaw<string?>($"SELECT \"{column}\" AS \"Value\" FROM \"{table}\" WHERE \"Id\" = {{0}}", id).ToListAsync()).Single();
+    }
+
+    /// <summary>
+    /// The commonest order of all while its evidence is still in custody: the arrest goes, and the person is taken out of a report that is somebody else's too. The
+    /// report keeps its evidence, with the chain, the place it is in and every hold that a record that stays gives it. An item that the order itself
+    /// says to destroy, on a request that says so, is destroyed first. After a restore the same is done again, with the item in custody as before.
+    /// </summary>
+    protected async Task AnOrderOnOnePersonGoesAheadWhileEvidenceIsInCustodyAsync()
+    {
+        var r = await SharedReportAsync();
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
+        var kept = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId);
+        var said = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", kept.Item), ("Sequence", 2), ("Reason", "Of Quillfeather"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await ReadTextsAsync(orderId, "Quillfeather");
+
+        // The arrest goes, and holds the evidence for its prosecution: the way on is to say that it has ended, not to dispose of evidence that stays.
+        Assert.Contains("Line 1: A prosecution that nobody has recorded as ended holds evidence of another report", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+
+        // Nobody has said whether the order says what becomes of evidence. Once they have, a request that says it does is waited for whatever they said.
+        var unanswered = await RefusedAsync(orderId);
+        Assert.Equal(CarryOutCourtOrderHandler.EvidenceUnansweredCode, unanswered.Code);
+        Assert.EndsWith("Line 2.", unanswered.Message, StringComparison.Ordinal);
+        Assert.EndsWith("That evidence has to be dealt with first, as the order directs. Line 2.", (await RefusedAsync(orderId, true)).Message, StringComparison.Ordinal);
+        var directed = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId, orderId, orderDirects: true);
+        var refused = await RefusedAsync(orderId, false);
+        Assert.Equal((CarryOutCourtOrderHandler.CannotFinishCode, "The order was not carried out, and nothing was deleted. "
+            + "Line 2: A request to dispose of evidence says that this order directs it, and is still open. It has to be carried out first."), (refused.Code, refused.Message));
+
+        await SetStatusAsync(directed.Item, EvidenceStatus.Disposed);
+        var before = await CustodyAsync(kept);
+        Assert.Contains(nameof(EvidenceHoldReason.ProsecutionPending), before.Holds); // of the other who was arrested
+        BackUp();
+        await CarryOutAsync(orderId, false);
+
+        await IsAsItWasAsync();
+        await RestoreAsync();
+        Assert.Equal("Of Quillfeather", await TextOfAsync("EvidenceCustodyEvents", "Reason", said));
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
+        await DrainRefusalChecksAsync();
+        await IsAsItWasAsync();
+
+        async Task IsAsItWasAsync()
+        {
+            Assert.Empty(await PlacesOfPersonAsync(r));
+            Assert.Equal($"Of {CourtOrderTexts.Mark}", await TextOfAsync("EvidenceCustodyEvents", "Reason", said));
+            var after = await CustodyAsync(kept);
+            Assert.Equal((before.Item, before.Chain), (after.Item, after.Chain));
+            Assert.Equal(before.Holds, after.Holds); // the order's own among them, until the order is closed
+        }
+    }
+
+    /// <summary>What there is besides the filing that goes with the person.</summary>
+    public enum HeldBesides
+    {
+        /// <summary>Nothing: once the prosecution is recorded as ended, its hold ends by that, on the record.</summary>
+        Nothing,
+
+        /// <summary>Nothing, and the item is dealt with instead.</summary>
+        NothingAndDisposed,
+
+        /// <summary>A filing against somebody else on the same report, whose prosecution holds the same evidence.</summary>
+        AnotherFiling,
+
+        /// <summary>The same, which was concluded.</summary>
+        AnotherFilingConcluded,
+    }
+
+    /// <summary>
+    /// The person was never arrested, and the case was filed on them: the filing goes with them, and the evidence of the report is held for that prosecution through
+    /// nothing else. The hold would end with no release and no trace, so the order waits until somebody records what became of the prosecution or of the item.
+    /// </summary>
+    protected async Task AFilingThatGoesDoesNotQuietlyEndAHoldAsync(HeldBesides besides)
+    {
+        var (incidentId, person, other) = await SuspectedAsync();
+        var caseId = await OpenCaseAsync(incidentId);
+        if (besides is HeldBesides.AnotherFiling or HeldBesides.AnotherFilingConcluded)
+            await FileAsync(caseId, other, arrestId: null);
+        if (besides == HeldBesides.AnotherFilingConcluded)
+            await ConcludedAsync(InvolvementOwnerTypes.Incident, incidentId);
+        var filing = await FileAsync(caseId, person, arrestId: null);
+        // The packets that name both are not what this is about.
+        await using (var db = CreateDb())
+            await db.CaseFilingPackets.IgnoreQueryFilters().ExecuteDeleteAsync();
+        await DeliverOutboxAsync();
+        var chain = await ListedAsync(InvolvementOwnerTypes.Incident, incidentId);
+        var orderId = await OutOfReportAndCaseAsync(incidentId, caseId, person);
+        const string waits = "Line 2: A filing goes with it, and without that filing nothing holds evidence for a prosecution any more. Record on the report of its case that the prosecution has ended";
+
+        if (besides != HeldBesides.AnotherFiling)
+        {
+            var refused = await RefusedAsync(orderId, false);
+            Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, refused.Code);
+            Assert.Contains(waits, refused.Message, StringComparison.Ordinal);
+            // It is said whether or not somebody has answered for the evidence.
+            Assert.Contains(waits, (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+            if (besides == HeldBesides.NothingAndDisposed)
+                await SetStatusAsync(chain.Item, EvidenceStatus.Disposed);
+            else
+                await ConcludedAsync(InvolvementOwnerTypes.Incident, incidentId);
+        }
+        await CarryOutAsync(orderId, false);
+
+        var (_, _, holds) = await CustodyAsync(chain);
+        Assert.Equal(besides == HeldBesides.AnotherFiling, holds.Contains(nameof(EvidenceHoldReason.ProsecutionPending)));
+        await using var after = CreateDb();
+        Assert.False(await after.CaseFilings.IgnoreQueryFilters().AnyAsync(f => f.Id == filing));
+        Assert.True(await after.EvidenceItems.IgnoreQueryFilters().AnyAsync(i => i.Id == chain.Item));
+    }
+
+    /// <summary>A report with two suspects, neither of whom was arrested.</summary>
+    protected async Task<(Guid IncidentId, Guid Person, Guid Other)> SuspectedAsync()
+    {
+        var incidentId = await CreateIncidentAsync();
+        await WithoutTextAsync(incidentId);
+        await TellAsync(incidentId, "Report", "Taken from the till.");
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var other = await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+        await PutOnReportAsync(incidentId, person, "Suspect");
+        await PutOnReportAsync(incidentId, other, "Suspect");
+        return (incidentId, person, other);
+    }
+
+    /// <summary>A final order, confirmed and read, that takes the person out of the report, on line 1, and of its case, on line 2.</summary>
+    protected async Task<Guid> OutOfReportAndCaseAsync(Guid incidentId, Guid caseId, Guid person)
+    {
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, incidentId, person);
+        await TakeOutAsync(orderId, CourtOrders.CaseRecord, caseId, person);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Quillfeather");
+        return orderId;
+    }
+
+    /// <summary>An item in custody that the record lists, on a request to dispose of it.</summary>
+    /// <param name="orderId">The order that the request rests on, if it rests on one.</param>
+    protected async Task<Chain> ListedAsync(string ownerType, Guid ownerId, Guid? orderId = null, bool orderDirects = false, params (string Type, Guid Id)[] listedOn)
+    {
+        var property = await PlantAsync("PropertyItems", ("RecordNumber", ++_planted), ("Status", RecordStatus.Open));
+        foreach (var (type, id) in listedOn.Length > 0 ? listedOn : [(ownerType, ownerId)])
+            await PlantAsync("PropertyInvolvements", ("PropertyItemId", property), ("OwnerType", type), ("OwnerId", id));
+        var item = await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", ownerType), ("OwnerId", ownerId),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", $"E-{_planted}"), ("RetentionClass", EvidenceRetentionClasses.General));
+        var custody = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 1));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", ++_planted), ("TermsVersion", 1));
+        var terms = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Version", 1),
+            ("CourtOrderId", orderId), ("OrderDirectsDisposition", orderDirects));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("State", EvidenceDispositionItemState.Open));
+        return new Chain(item, custody, Guid.Empty, request, terms, property);
+    }
+
+    /// <summary>Somebody recorded that the prosecution of the record has ended.</summary>
+    protected async Task ConcludedAsync(string ownerType, Guid ownerId) =>
+        await PlantAsync("EvidenceHoldReleases", ("OwnerType", ownerType), ("OwnerId", ownerId), ("Kind", EvidenceHoldReleaseKind.ProsecutionConcluded),
+            ("ProsecutionConcludedOn", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2)), ("RecordedAtUtc", DateTime.UtcNow), ("CoversFilingsUntilUtc", DateTime.UtcNow));
+
+    /// <summary>
+    /// The item as its row has it but for its version, which changes when a word of its chain is taken out so that nobody saves over it, each entry of its chain but the typed
+    /// words, and what holds it.
+    /// </summary>
+    protected async Task<(string Item, string Chain, IReadOnlyList<string> Holds)> CustodyAsync(Chain chain)
+    {
+        List<Guid> events;
+        await using (var db = CreateDb())
+            events = await db.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.EvidenceItemId == chain.Item).OrderBy(e => e.Sequence).Select(e => e.Id).ToListAsync();
+        var entries = new List<string>();
+        foreach (var entry in events)
+            entries.Add(await RestOfAsync("EvidenceCustodyEvents", entry));
+        var holds = (await Send(new GetEvidenceHoldsQuery(chain.Item)))!.Holds;
+        var item = string.Join("; ", (await RestOfAsync("EvidenceItems", chain.Item)).Split("; ").Where(c => c.Split('=')[0] is not ("Version" or "RowVersion")));
+        return (item, string.Join('\n', entries), holds.Select(h => h.Reason.ToString()).Order(StringComparer.Ordinal).ToList());
     }
 
     /// <summary>Another agency's request that names the name record is that agency's: it stays as it is, and the name record with it.</summary>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -5,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -138,6 +140,61 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
             await using var db = CreateDb();
             return (await ChainAsync(db)).SelectMany(e => new[] { e.FromPartyPersonName, e.ToPartyPersonName }).OfType<string>().ToList();
         }
+
+        async Task ActAsync(RecordCustodyEventsCommand command)
+        {
+            await Send(command);
+            await DeliverOutboxAsync();
+        }
+    }
+
+    /// <summary>
+    /// The person is taken out of the report while an item of it is at the laboratory. The item stays checked out to whoever has it, comes back afterwards as any other does, and its
+    /// chain still reads as one and prints.
+    /// </summary>
+    [Fact]
+    public async Task An_item_at_the_laboratory_comes_back_after_the_person_was_taken_out_of_its_report()
+    {
+        var r = await SharedReportAsync();
+        await Send(new SeedEvidenceDefaultsCommand());
+        var locations = await LocationsAsync();
+        var item = await TakenInAsync(r.IncidentId, locations["MAIN-DROP"]);
+        var submitter = Acting;
+        ActAs(Supervisor, AgencyA); // whoever submitted it does not accept it
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.Accepted, ItemIds: [item]) { LocationId = locations["MAIN-GEN"], SealIntact = true });
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, ItemIds: [item])
+        {
+            Party = new EvidenceOutsidePartyInput("CrimeLaboratory", "Dana Whitlock", "L-55"), PurposeCode = "LaboratoryAnalysis", DueOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+        });
+        ActAs(submitter.UserId, submitter.AgencyId);
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await ReadTextsAsync(orderId, "Quillfeather");
+
+        await CarryOutAsync(orderId, false);
+
+        await using (var db = CreateDb())
+        {
+            var there = await db.EvidenceItems.SingleAsync(i => i.Id == item);
+            Assert.Equal((EvidenceStatus.CheckedOut, "Dana Whitlock", "[redacted]'s phone"), (there.Status, there.HolderPartyPersonName, there.IntakeCopy.Description));
+        }
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.ReturnedFromParty, ItemIds: [item]));
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedIn, ItemIds: [item]) { LocationId = locations["MAIN-GEN"], SealIntact = true });
+
+        await using (var db = CreateDb())
+        {
+            var there = await db.EvidenceItems.SingleAsync(i => i.Id == item);
+            var chain = await db.EvidenceCustodyEvents.Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence).ToListAsync();
+            var replay = EvidenceChainReplay.Replay(chain);
+            Assert.True(replay.Succeeded, $"{replay.Code} at {replay.FailedSequence}: {replay.Message}");
+            Assert.Equal((there.State, EvidenceStatus.InStorage), (replay.State, there.Status));
+            var check = await _custodyKeys.Verification().CheckAsync(db, there, chain, CancellationToken.None);
+            Assert.All(check.Events.Values, e => Assert.True(e is EvidenceEventCheck.Verified or EvidenceEventCheck.NotChecked, e.ToString()));
+            Assert.Empty(check.EntriesWithoutEvent);
+        }
+        var print = JsonSerializer.Serialize((await Send(new PrintEvidenceChainCommand(item))).Sections.SelectMany(s => s.Blocks).Select(b => (object)b));
+        Assert.Contains("Dana Whitlock", print, StringComparison.Ordinal);
+        Assert.DoesNotContain("Quillfeather", print, StringComparison.OrdinalIgnoreCase);
 
         async Task ActAsync(RecordCustodyEventsCommand command)
         {

@@ -235,14 +235,15 @@ public abstract class CourtOrderExecutorHarness : CourtOrderCarryOutHarness
     protected AuthDbContext CreateAccountsDb() => Provider.CreateScope().ServiceProvider.GetRequiredService<AuthDbContext>();
 
     /// <summary>Carries the order out at the scope it has now.</summary>
-    protected async Task CarryOutAsync(Guid orderId) =>
-        await Send(new CarryOutCourtOrderCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion)));
+    /// <param name="directsEvidence">Whether the order says what becomes of evidence still in custody on a record it takes a person out of; null where nobody said.</param>
+    protected async Task CarryOutAsync(Guid orderId, bool? directsEvidence = null) =>
+        await Send(new CarryOutCourtOrderCommand(orderId, Guid.Parse((await GetAsync(orderId)).ScopeVersion), directsEvidence));
 
     /// <summary>The refusal of an order that cannot be carried out; nothing about it, and nothing it names, has changed.</summary>
-    protected async Task<DomainException> RefusedAsync(Guid orderId)
+    protected async Task<DomainException> RefusedAsync(Guid orderId, bool? directsEvidence = null)
     {
         var before = await ContentAsync();
-        var refused = await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => CarryOutAsync(orderId, directsEvidence));
         Assert.Equal(before, await ContentAsync());
         return refused;
     }

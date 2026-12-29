@@ -156,7 +156,10 @@ internal sealed partial class CourtOrderRemoval(
         }
         _planned = true;
         var position = _lines.Select((l, i) => (l.Id, i)).ToDictionary(x => x.Id, x => x.i);
-        return new CourtOrderRemovalPlan(_obstacles.Distinct().OrderBy(o => position[o.LineId]).ToList(), _survivors, _texts);
+        return new CourtOrderRemovalPlan(_obstacles.Distinct().OrderBy(o => position[o.LineId]).ToList(), _survivors, _texts)
+        {
+            Filings = _taken.Ids("CaseFilings").Select(id => (id, _taken.LineOf("CaseFilings", id))).ToList(),
+        };
     }
 
     /// <summary>A table with no rule stops the order (D31): it was added since, and nobody has said what a removal does to it.</summary>

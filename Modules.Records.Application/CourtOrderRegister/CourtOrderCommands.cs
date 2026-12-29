@@ -594,6 +594,16 @@ internal static class CourtOrderRules
         IApplicationDbContext db, RecordAccess access, string recordType, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
         => (await RecordNumbersAsync(db, access, recordType, ids, cancellationToken)).Keys.ToHashSet();
 
+    /// <summary>The same of records of any types, each with its type.</summary>
+    public static async Task<IReadOnlySet<(string RecordType, Guid RecordId)>> ReadableAmongAsync(
+        IApplicationDbContext db, RecordAccess access, IEnumerable<(string RecordType, Guid RecordId)> records, CancellationToken cancellationToken)
+    {
+        var readable = new HashSet<(string RecordType, Guid RecordId)>();
+        foreach (var group in records.Distinct().GroupBy(r => r.RecordType, r => r.RecordId))
+            readable.UnionWith((await ReadableIdsAsync(db, access, group.Key, group.ToList(), cancellationToken)).Select(id => (group.Key, id)));
+        return readable;
+    }
+
     /// <summary>
     /// Of <paramref name="ids"/>, the records of <paramref name="recordType"/> the caller could put on an order
     /// (<see cref="ReadableIdsAsync"/>), each with its number (null for a case, which has none). One query per type.

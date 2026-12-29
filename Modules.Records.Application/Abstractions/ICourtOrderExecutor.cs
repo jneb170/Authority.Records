@@ -165,7 +165,14 @@ public sealed record CourtOrderObstacle(Guid LineId, string Reason)
 /// Null when the plan ended before the texts were looked for: an obstacle says why.
 /// </param>
 public sealed record CourtOrderRemovalPlan(
-    IReadOnlyList<CourtOrderObstacle> Obstacles, CourtOrderSurvivors Survivors, IReadOnlyList<CourtOrderText>? Texts);
+    IReadOnlyList<CourtOrderObstacle> Obstacles, CourtOrderSurvivors Survivors, IReadOnlyList<CourtOrderText>? Texts)
+{
+    /// <summary>
+    /// The filings to the prosecutor that go, each with the line it goes under: as the plan has them, so that whoever asks what one of them holds
+    /// (<c>CourtOrderEvidence.HeldByFilingsAsync</c>) never asks it of others than those that are deleted.
+    /// </summary>
+    public IReadOnlyList<(Guid FilingId, Guid LineId)> Filings { get; init; } = [];
+}
 
 /// <summary>One text of a record that stays, as it is now.</summary>
 /// <param name="Field">The column of <paramref name="Store"/> it is in.</param>
