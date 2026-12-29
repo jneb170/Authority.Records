@@ -306,7 +306,7 @@ function whatCell({ charges, property, vehicles }: IncidentSources): SummaryCell
 
 type Occurred = Pick<Incident, 'occurredOn' | 'occurredTo' | 'reportedOn'>;
 
-function whenCell(incident: Occurred, zone: string, clock: string): SummaryCell {
+export function whenCell(incident: Occurred, zone: string, clock: string): SummaryCell {
   const { occurredOn, occurredTo, reportedOn } = incident;
   return {
     label: 'When',

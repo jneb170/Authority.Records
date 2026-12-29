@@ -84,7 +84,7 @@ test('an account that must enrol a second factor is sent to set it up, with no s
   // An admin who already enrolled (a reused database) gets the code step instead; both are correct.
   await expect(setUp.or(page.getByRole('heading', { name: 'Two-step sign-in', exact: true }))).toBeVisible();
   if (await setUp.isVisible()) {
-    await expect(setUp).toHaveAttribute('href', '/account/login?returnUrl=%2Fapp%2F');
+    await expect(setUp).toHaveAttribute('href', '/account/login?returnUrl=%2Fapp%2Fstart');
     expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
   }
 });
@@ -110,6 +110,7 @@ test('another user signing in from another tab starts the first tab afresh, aski
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.getByRole('link', { name: /New incident/ }).click();
+  await page.getByRole('link', { name: 'Start with a blank report' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Typed by the first user, never saved.');
@@ -143,6 +144,7 @@ test("Sign out with a form's input unsaved asks first: Cancel keeps it signed in
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.getByRole('link', { name: /New incident/ }).click();
+  await page.getByRole('link', { name: 'Start with a blank report' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('Typed, never saved.');

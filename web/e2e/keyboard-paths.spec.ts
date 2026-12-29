@@ -81,7 +81,7 @@ test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => 
   await expect(page.getByRole('group', { name: 'Editing' })).toHaveCount(0);
 
   await page.keyboard.press('Alt+n');
-  await expect(page).toHaveURL(/\/app\/incidents\/new$/);
+  await expect(page).toHaveURL(/\/app\/incidents\/start$/);
   noErrors();
 });
 

@@ -66,7 +66,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     void navigate({ search: (prev: IncidentListSearch) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
-    new: canCreate ? () => void navigate({ to: '/incidents/new' }) : undefined,
+    new: canCreate ? () => void navigate({ to: '/incidents/start' }) : undefined,
   });
 
   // Times show in the agency's zone and clock; until its settings arrive a time shows as "…", never a guessed zone.
@@ -185,7 +185,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
               />
             )}
             {canCreate && (
-              <Link className={styles.primaryLink} to="/incidents/new">
+              <Link className={styles.primaryLink} to="/incidents/start">
                 <Plus aria-hidden="true" />
                 New incident
                 {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Net;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -40,6 +41,33 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
         var approved = await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/review/approve", new { reviewId, note = "Thorough." }));
         Assert.Equal("Approved", approved.GetProperty("reviewStatus").GetString());
         Assert.Equal("Open", (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("status").GetString());
+    }
+
+    /// <summary>
+    /// The entry page's button says which request follows the save before a report exists to ask about (roadmap 4.13, entry by
+    /// type, E23): "Save and submit" where <c>incidentReviewOn</c> says so, else "Save and open". What it says is what the two
+    /// requests then do.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("None", false)]
+    [InlineData("Supplement,Arrest", false)]
+    [InlineData("Arrest,Incident", true)]
+    public async Task The_client_settings_say_whether_a_report_is_submitted_or_opened(string? required, bool reviewed)
+    {
+        var agency = Guid.NewGuid();
+        if (required is not null) await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, required);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+
+        Assert.Equal(reviewed, (await JsonAsync(await officer.GetAsync("/api/v1/agency/settings"))).GetProperty("incidentReviewOn").GetBoolean());
+
+        var (other, code, follows) = reviewed
+            ? ("open", "incident.review.required", "review/submit")
+            : ("review/submit", "incident.review.not-required", "open");
+        var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/incidents/{id}/{other}", new { }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(code, Problem.Code(refused));
+        Assert.Equal(HttpStatusCode.OK, (await officer.PostAsync($"/api/v1/incidents/{id}/{follows}", new { })).StatusCode);
     }
 
     [Fact]
