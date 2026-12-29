@@ -4,6 +4,7 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Persistence;
 using Shared.Infrastructure.Persistence.Migrations;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -57,7 +58,8 @@ internal sealed partial class CourtOrderRemoval
 
     private static readonly string[] PartyNames = ["FromPartyPersonName", "ToPartyPersonName"];
 
-    private async Task<HashSet<(Guid Row, string Column)>> SayingWhoHoldsAsync(IReadOnlyCollection<HeldText> texts, CancellationToken cancellationToken)
+    internal static async Task<HashSet<(Guid Row, string Column)>> SayingWhoHoldsAsync(
+        AppDbContext db, IEnumerable<(string Table, Guid Row, string Column, string Text)> texts, CancellationToken cancellationToken)
     {
         var says = new HashSet<(Guid Row, string Column)>();
         var parties = texts.Where(t => t.Table == "EvidenceCustodyEvents" && PartyNames.Contains(t.Column)).ToList();
@@ -86,7 +88,7 @@ internal sealed partial class CourtOrderRemoval
         _textSeeds = neighbours.Concat(await JoinedToClearedAsync(cancellationToken)).Concat(_returnedTo).DistinctBy(n => (n.Table, n.Id)).Where(n => n.Table != "Names" && CourtOrderStoreCatalog.Find(n.Table) is
             { Class: not (CourtOrderStoreClass.Index or CourtOrderStoreClass.Register or CourtOrderStoreClass.NoPersonData) }).ToList();
         var texts = await GatherTextsAsync(hold: !order.OnlyLook, cancellationToken);
-        _saysWhoHolds = await SayingWhoHoldsAsync(texts, cancellationToken);
+        _saysWhoHolds = await SayingWhoHoldsAsync(db, texts.Select(t => (t.Table, t.Row, t.Column, t.Text)), cancellationToken);
         if (order.Again)
         {
             await RedactAgainAsync(texts, cancellationToken);

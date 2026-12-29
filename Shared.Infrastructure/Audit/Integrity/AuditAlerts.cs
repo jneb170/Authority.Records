@@ -181,7 +181,7 @@ public sealed class AuditAlertBook(
 
                 logger.LogCritical(
                     "Audit alert opened: {Kind} on {Log} ({ChainId}). {Detail} It stays open until an audit manager acknowledges it.",
-                    kind, AuditChainNames.Describe(chainId), chainId, detail);
+                    kind, AuditChainNames.Describe(chainId), chainId, AuditAlertKinds.IsToldToTheAgencyAlone(kind) ? "What it says is on the agency's audit page." : detail);
                 if (kind != AuditAlertKinds.Break)
                 {
                     var (jurisdictionId, agencyId) = AuditChainNames.Owner(chainId);

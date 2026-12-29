@@ -926,8 +926,8 @@ public sealed partial class EvidenceHoldFlowTests
     /// <summary>
     /// The register's read permission opens an order, and its page still keeps a line from some readers: here one that names a person, from whoever reads
     /// no name records (roadmap 1.20 PR 4d-2; 1.27). A disposal that names the order as its basis says that the order is about the report of its item,
-    /// so to such a reader the order is as one they may not open: no basis they can name, in the one answer for every such order, and not shown on
-    /// a request that somebody else made on it.
+    /// so to such a reader the order is as one that does not cover the item: no basis they can name, in the very words they are told of any other order the
+    /// item is not covered by, and not shown on a request that somebody else made on it.
     /// </summary>
     [Fact]
     public async Task An_order_is_no_basis_and_is_not_shown_where_its_own_page_keeps_its_line_on_the_items_report_from_the_reader()
@@ -935,17 +935,25 @@ public sealed partial class EvidenceHoldFlowTests
         var drop = await RoomAsync();
         var (covered, elsewhere) = (await OldItemAsync(drop), await OldItemAsync(drop));
         var (order, line) = await OrderAsync(CourtOrders.IncidentRecord, covered.Incident, CourtOrders.Obliterate);
+        await OrderAsync(CourtOrders.IncidentRecord, elsewhere.Incident, CourtOrders.Obliterate);
         var naming = Incinerate with { CourtOrderId = order };
         Task<EvidenceDispositionOpened> RequestAsync(EvidenceDispositionTerms terms, Held item) =>
             Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, terms, [item.Item]));
 
         AsCommander(Permissions.NameRead);
         Assert.False(Assert.Single((await Send(new GetCourtOrderQuery(order)))!.ScopeLines, l => l.Id == line).Readable);
-        var kept = await Assert.ThrowsAsync<DomainException>(() => RequestAsync(naming, covered));
-        var notThere = await Assert.ThrowsAsync<DomainException>(() => RequestAsync(naming with { CourtOrderId = Guid.NewGuid() }, covered));
-        Assert.Equal((EvidenceDispositionCodes.Order, notThere.Message), (kept.Code, kept.Message));
-        // Of an item on a report the order has no line on, the order is told as to anybody: it covers nothing of that item.
-        Assert.Equal(new Dictionary<string, string> { [elsewhere.Tag] = EvidenceDispositionCodes.Order }, await RefusedAsync(() => RequestAsync(naming, elsewhere)));
+        // What they are told of an item on a report that this order has no line on, and another has: that another order holds it is theirs to know.
+        async Task<List<(string Code, string Message)>> ToldAsync(Held item) => (await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() => RequestAsync(naming, item)))
+            .Refusals.Where(r => r.Item == item.Tag).Select(r => (r.Code, r.Message)).ToList();
+        var kept = await ToldAsync(covered);
+        Assert.Equal(EvidenceDispositionCodes.Order, kept[0].Code);
+        Assert.StartsWith("The court order named does not cover this item.", kept[0].Message, StringComparison.Ordinal);
+        Assert.Equal(await ToldAsync(elsewhere), kept);
+        AsCommander(Permissions.NameRead);
+        // Beside an item that the order does not cover in truth, which of the two it is does not show either.
+        var both = (await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, naming, [covered.Item, elsewhere.Item])))).Refusals;
+        Assert.Equal(both.Where(r => r.Item == covered.Tag).Select(r => (r.Code, r.Message)), both.Where(r => r.Item == elsewhere.Tag).Select(r => (r.Code, r.Message)));
 
         // Whoever is shown the line asks on the order's basis, and reads it on the request.
         AsCommander();
@@ -959,6 +967,25 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal([EvidenceDispositionCodes.OnHold], unseen.Items.Single().Blockers);
         Assert.DoesNotContain(order.ToString(), JsonSerializer.Serialize(unseen), StringComparison.OrdinalIgnoreCase);
         Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => ApproveAsync(asked.Id, covered)));
+    }
+
+    /// <summary>
+    /// An item that two reports list, with a line of the order on each: one that the order's page keeps from the reader, and one it shows. The line shown says
+    /// that the order is about the item, as the item's own page does of the hold, so there is nothing to keep: the order is a basis they may name, and sign off on.
+    /// </summary>
+    [Fact]
+    public async Task An_order_with_one_line_told_and_one_kept_on_the_items_reports_is_a_basis_like_any_other()
+    {
+        var held = await OldItemAsync(await RoomAsync());
+        var second = await SecondReportAsync(held);
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Obliterate, second);
+
+        AsCommander(Permissions.NameRead);
+        Assert.Equal([false, true], (await Send(new GetCourtOrderQuery(order)))!.ScopeLines.Select(l => l.Readable).Order());
+        Assert.Contains((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds, h => h.CourtOrderId == order);
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order }, [held.Item]));
+        var read = await ReadAsync(asked.Id);
+        Assert.Equal((order, 0), (read.Terms.CourtOrderId!.Value, read.Items.Single().Blockers.Count));
     }
 
     /// <summary>
@@ -1010,7 +1037,7 @@ public sealed partial class EvidenceHoldFlowTests
 
         AsCommander(without);
         Assert.False(Assert.Single((await Send(new GetCourtOrderQuery(order)))!.ScopeLines, l => l.Id == line).Readable);
-        Assert.Equal(EvidenceDispositionCodes.Order, await CodeAsync(() => Send(naming)));
+        Assert.Equal(new Dictionary<string, string> { [held.Tag] = EvidenceDispositionCodes.Order }, await RefusedAsync(() => Send(naming)));
         AsCommander();
         var asked = (await Send(naming)).Id;
 

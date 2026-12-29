@@ -304,11 +304,15 @@ internal sealed class EvidenceHoldViews(
         if (item is not null)
             visible.ExceptWith(await ScreenPseudonyms.ReportsTellingOfVehicleAsync(db, currentUser, item, reports, cancellationToken));
         var unseen = reports.Select(r => r.Item2).Where(id => !visible.Contains(id)).Distinct().ToList();
-        var sealedToThem = unseen.Count == 0 || !db.Access.SealedRecordsHidden || db.Access.SeesEverySeal
-            ? []
-            : await db.Access.RestrictedRecords!.SealsClosedTo(db.Access).Where(id => unseen.Contains(id)).ToHashSetAsync(cancellationToken);
-        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible, sealedToThem, unsaid);
+        return new(currentUser.HasPermission(Permissions.EvidenceHold), db.Access.CanReadCourtOrders, visible,
+            await SealedToReaderAsync(db, unseen, cancellationToken), unsaid);
     }
+
+    /// <summary>Of <paramref name="unseen"/>, reports out of the reader's sight, those that a court sealed to them: nothing is told of one.</summary>
+    internal static async Task<IReadOnlySet<Guid>> SealedToReaderAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> unseen, CancellationToken cancellationToken) =>
+        unseen.Count == 0 || !db.Access.SealedRecordsHidden || db.Access.SeesEverySeal
+            ? new HashSet<Guid>()
+            : await db.Access.RestrictedRecords!.SealsClosedTo(db.Access).Where(id => unseen.Contains(id)).ToHashSetAsync(cancellationToken);
 
     /// <summary>
     /// Each order of the register that holds the item, with a report it holds it through, where the order's page shows the reader no line of the order on that

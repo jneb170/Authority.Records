@@ -155,13 +155,17 @@ internal sealed class EvidenceEligibility
     /// (roadmap 1.20 PR 4d). Left out are an item whose day has come, and one that something else keeps when they are gone: a hold somebody placed, or
     /// another prosecution that is pending, whose end its days then count from. Past the reader's sight: only the records are told, never the item or the day.
     /// </summary>
-    public async Task<IReadOnlySet<Guid>> KeptLongerByAsync(IReadOnlyCollection<Guid> records, CancellationToken cancellationToken)
+    /// <param name="filingsOf">Arrests that stay and whose filings go, as those of a mistaken identity whose place nobody takes: an incident that an
+    /// arrest was taken off since reaches the end of its prosecution through the filing alone.</param>
+    public async Task<IReadOnlySet<Guid>> KeptLongerByAsync(
+        IReadOnlyCollection<Guid> records, IReadOnlyCollection<Guid> filingsOf, CancellationToken cancellationToken)
     {
         var listed = EvidenceHoldFacts.Listed(_db);
         var property = await Ended(_db, listed)
             .Where(e => records.Contains(e.RecordId) || records.Contains(e.ReportId) || records.Contains(e.ListedOnId)).Select(e => e.PropertyItemId)
             .Concat(Concluded(_db, listed)
-                .Where(c => records.Contains(c.RecordId) || records.Contains(c.ReportId) || records.Contains(c.ListedOnId)).Select(c => c.PropertyItemId))
+                .Where(c => records.Contains(c.RecordId) || records.Contains(c.ReportId) || records.Contains(c.ListedOnId)
+                    || (c.IsThroughFiling && filingsOf.Contains(c.ReportId))).Select(c => c.PropertyItemId))
             .Distinct().ToListAsync(cancellationToken);
         var keeping = new HashSet<Guid>();
         if (property.Count == 0)
@@ -179,7 +183,8 @@ internal sealed class EvidenceEligibility
             .ToListAsync(cancellationToken);
         var ended = (await Ended(_db, listed).ToListAsync(cancellationToken)).ToLookup(e => e.PropertyItemId);
         var concluded = (await Concluded(_db, listed).ToListAsync(cancellationToken)).ToLookup(c => c.PropertyItemId);
-        IEnumerable<Guid> Going(OfReport r) => new[] { r.RecordId, r.ReportId, r.ListedOnId }.Where(records.Contains);
+        IEnumerable<Guid> Going(OfReport r) => new[] { r.RecordId, r.ReportId, r.ListedOnId }.Where(records.Contains)
+            .Concat(r is ConclusionOf { IsThroughFiling: true } && filingsOf.Contains(r.ReportId) ? [r.ReportId] : []);
 
         foreach (var item in items)
         {
@@ -236,6 +241,9 @@ internal sealed class EvidenceEligibility
     private sealed class ConclusionOf : OfReport
     {
         public DateOnly On { get; init; }
+
+        /// <summary>A filing of the incident leads to it, whether or not its arrest is still linked there.</summary>
+        public bool IsThroughFiling { get; init; }
     }
 
     /// <summary>
@@ -320,17 +328,17 @@ internal sealed class EvidenceEligibility
         var (incidentsOf, arrestsOf, citationsOf) = EvidenceHoldFacts.On(db, listed);
         var (incidents, arrests, citations) = Reports(db);
         var filed = incidentsOf.Join(EvidenceHoldFacts.SentFilings(db).Where(f => f.ArrestId != null), p => p.ReportId, f => f.IncidentId,
-            (p, f) => new { p.PropertyItemId, ReportId = f.ArrestId!.Value, RecordId = f.CaseId, p.OwnerType, p.OwnerId });
+            (p, f) => new { p.PropertyItemId, ReportId = f.ArrestId!.Value, RecordId = f.CaseId, p.OwnerType, p.OwnerId, IsThroughFiling = true });
         return incidentsOf.Where(p => incidents.Any(r => r.Id == p.ReportId))
             .Concat(arrestsOf.Where(p => arrests.Any(r => r.Id == p.ReportId)))
             .Concat(citationsOf.Where(p => citations.Any(r => r.Id == p.ReportId)))
-            .Select(p => new { p.PropertyItemId, p.ReportId, RecordId = p.ReportId, p.OwnerType, p.OwnerId })
+            .Select(p => new { p.PropertyItemId, p.ReportId, RecordId = p.ReportId, p.OwnerType, p.OwnerId, IsThroughFiling = false })
             .Concat(filed)
             .Join(EvidenceHoldFacts.Conclusions(db), p => p.ReportId, r => r.OwnerId!.Value, (p, r) => new ConclusionOf
             {
                 PropertyItemId = p.PropertyItemId, ReportType = r.OwnerType!, ReportId = p.ReportId, RecordId = p.RecordId,
                 ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
-                On = r.ProsecutionConcludedOn!.Value,
+                On = r.ProsecutionConcludedOn!.Value, IsThroughFiling = p.IsThroughFiling,
             });
     }
 }

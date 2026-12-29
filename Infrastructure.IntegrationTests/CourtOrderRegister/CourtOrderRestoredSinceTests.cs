@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Cases.Commands.OpenCase;
@@ -156,22 +157,51 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
     }
 
     /// <summary>
+    /// Whoever may read the log's state reads which kinds of alert are open: neither of the two says that a court order was behind it. And the host's own log, which
+    /// its operator reads, does not repeat what an alert says of a member of the agency's staff, or of what the agency printed.
+    /// </summary>
+    [Fact]
+    public async Task Neither_the_kind_of_alert_nor_the_hosts_log_says_what_is_the_agencys_to_know()
+    {
+        string[] kinds = [AuditAlertKinds.RestoredCaseRemoved, AuditAlertKinds.RemovedRecordInPrintLog];
+        Assert.All(kinds.Select(AuditAlertKinds.Describe), d => Assert.DoesNotContain("order", d, StringComparison.OrdinalIgnoreCase));
+
+        var logged = new List<(LogLevel Level, string Message)>();
+        var alerts = ActivatorUtilities.CreateInstance<AuditAlertBook>(Provider, new CourtOrderExecutorServices.RecordingLogger<AuditAlertBook>(logged));
+        foreach (var kind in kinds.Append(AuditAlertKinds.RestoredRecords))
+            await alerts.OpenOrRaiseAsync(kind, LogOf(AgencyA), $"{kind}: opened by Imogen Thackeray.", CancellationToken.None);
+
+        var critical = logged.Where(l => l.Level == LogLevel.Critical).Select(l => l.Message).ToList();
+        Assert.Equal(3, critical.Count);
+        Assert.Equal("RestoredRecords: opened by Imogen Thackeray.", Assert.Single(critical, m => m.Contains("Thackeray", StringComparison.Ordinal)).Split(". ").Single(p => p.Contains("Thackeray", StringComparison.Ordinal)) + ".");
+        foreach (var kind in kinds)
+            Assert.Equal($"{kind}: opened by Imogen Thackeray.", Assert.Single(await AlertsOfAsync(kind)).Detail);
+    }
+
+    /// <summary>
     /// The backup has the order from before its scope was confirmed, so the register reads as if nobody carried it out, and the journal says that it
-    /// was: it is not withdrawn, by a new proposal or by confirming one that the backup brought back.
+    /// was: it is not withdrawn, by a new proposal or by confirming one that the backup brought back. Nor is it closed as one with no records, where the
+    /// backup is from before anything was in its scope: a search finds none because the order was carried out.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_order_the_journal_says_was_carried_out_is_not_withdrawn(bool proposedInTheBackup)
+    [InlineData(false, CourtOrders.Withdrawn)]
+    [InlineData(true, CourtOrders.Withdrawn)]
+    [InlineData(false, CourtOrders.NoRecords)]
+    [InlineData(true, CourtOrders.NoRecords)]
+    public async Task An_order_the_journal_says_was_carried_out_is_not_closed_for_good(bool proposedInTheBackup, string outcome)
     {
         var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
         var orderId = await LogAsync(Today.AddDays(-5));
-        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.NameRecord, name, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        Task ScopedAsync() => Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.NameRecord, name, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        if (outcome == CourtOrders.Withdrawn)
+            await ScopedAsync();
         if (proposedInTheBackup)
-            await Send(new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.Withdrawn, "Reversed on appeal."));
+            await Send(new ProposeCourtOrderCloseCommand(orderId, null, outcome, "Reversed on appeal."));
         BackUp();
         if (proposedInTheBackup)
             await Send(new CancelCourtOrderCloseCommand(orderId, null));
+        if (outcome == CourtOrders.NoRecords)
+            await ScopedAsync();
         await ConfirmAsync(orderId);
         await CarryOutAsync(orderId);
         await RestoreAsync();
@@ -184,8 +214,8 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         if (proposedInTheBackup)
             ActAs(Supervisor, clerk.AgencyId);
         var refused = await Assert.ThrowsAsync<DomainException>(() => proposedInTheBackup
-            ? Send(new ConfirmCourtOrderCloseCommand(orderId, CourtOrders.Withdrawn, Guid.Parse(before.Version)))
-            : Send(new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.Withdrawn, "Reversed on appeal.")));
+            ? Send(new ConfirmCourtOrderCloseCommand(orderId, outcome, Guid.Parse(before.Version)))
+            : Send(new ProposeCourtOrderCloseCommand(orderId, null, outcome, "Reversed on appeal.")));
         ActAs(clerk.UserId, clerk.AgencyId);
 
         Assert.Equal("court-order.status", refused.Code);
@@ -219,8 +249,11 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         var waits = await Assert.ThrowsAsync<DomainException>(() => Send(withdraw));
         Assert.Equal("court-order.status", waits.Code);
         Assert.Contains("cannot be told now", waits.Message, StringComparison.Ordinal);
-        // Another outcome rests on no journal: it is proposed while nobody can read one.
-        await Send(withdraw with { Outcome = CourtOrders.NoRecords });
+        // That nothing was found is as final, and is not said of an order whose records are gone because it was carried out.
+        waits = await Assert.ThrowsAsync<DomainException>(() => Send(withdraw with { Outcome = CourtOrders.NoRecords }));
+        Assert.Equal("court-order.status", waits.Code);
+        // One that nobody could match is not at its end: it can be taken up again, and rests on no journal.
+        await Send(withdraw with { Outcome = CourtOrders.CannotIdentify });
         await Send(new CancelCourtOrderCloseCommand(never, null));
         Executor.JournalUnreadable = null;
         await Send(withdraw);

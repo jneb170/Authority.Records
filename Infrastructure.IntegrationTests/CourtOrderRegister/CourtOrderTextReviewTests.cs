@@ -24,6 +24,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Entities.Interfaces;
+using Modules.Records.Domain.Evidence;
 using Shared.Infrastructure.CourtOrderRegister;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
@@ -695,13 +696,51 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
                 ("EvidenceDispositionRequests", request), ("EvidenceDispositionTerms", terms), ("EvidenceSignOffs", signOff), ("EvidenceDispositionDecisions", decision),
                 ("EvidenceCustodyEvents", burned), ("EvidenceCustodyEvents", moved), ("EvidenceDispositionRequests", alone), ("EvidenceDispositionTerms", ownTerms),
             ];
-            var withheld = await CourtOrderTextReading.BesideSealedEvidenceAsync(db, AgencyA,
+            var withheld = await CourtOrderTextReading.WithheldOnRequestsAsync(db, Provider.GetRequiredService<ICurrentUserContext>(),
                 all.Select(t => new CourtOrderText(Guid.Empty, t.Store, t.Row, "Reason", "", "", null, false, false, [], [], false)).ToList(), CancellationToken.None);
             Assert.Equal(all[..5].ToHashSet(), withheld);
         }
 
         ActWith(Clerk);
         Assert.Equal((6, 0), ((await TextsAsync(orderId)).Texts.Count, (await TextsAsync(orderId)).HiddenUnread));
+    }
+
+    /// <summary>
+    /// A request that gives an item back names whom it goes to, and what is typed on it may too. Its own page keeps all of it from somebody whom the screens keep the
+    /// name of that victim from (1.27), and so does the review: they learn that there is more to read, which somebody else has to.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the request goes back to somebody else by now, and its first terms were for her
+    public async Task What_was_typed_on_a_return_to_a_victim_with_a_pseudonym_is_not_read_by_whom_her_name_is_kept_from(bool earlierAlone)
+    {
+        var r = await WithoutTextArrestAsync();
+        var hers = await CreateIncidentAsync();
+        await WithoutTextAsync(hers);
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, hers, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var item = await PlantAsync("EvidenceItems", ("PropertyItemId", Guid.NewGuid()), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
+            ("Status", EvidenceStatus.Disposed), ("TagNumber", "E-26-1"));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 9002L), ("Kind", EvidenceDispositionKind.ReturnToOwner), ("Status", EvidenceDispositionStatus.Denied),
+            ("RecipientNameId", earlierAlone ? await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1)) : victim), ("TermsVersion", 1));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("State", EvidenceDispositionItemState.Removed));
+        await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Version", 1), ("RecipientNameId", victim),
+            ("RecipientName", "Pseudovictim, Alma"), ("Reason", "It is Alma's."));
+        await PlantAsync("EvidenceDispositionDecisions", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item), ("Note", "Alma can wait."));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", "Moved to the vault."), ("Sequence", 1));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        ActWith(Clerk.Where(p => p != Permissions.RecordsPseudonym).ToHashSet());
+        var review = await TextsAsync(orderId);
+        Assert.Equal(("Moved to the vault.", 3), (Assert.Single(review.Texts).Text, review.HiddenUnread));
+
+        ActWith(Clerk);
+        review = await TextsAsync(orderId);
+        Assert.Equal(
+            ["Alma can wait.", "It is Alma's.", "Moved to the vault.", "Pseudovictim, Alma"],
+            review.Texts.Select(t => t.Text).Order(StringComparer.Ordinal));
+        Assert.Equal(0, review.HiddenUnread);
     }
 
     /// <summary>Dispatch's own words are kept under a key of their own: they are opened to be read, and what is left is kept as it was.</summary>

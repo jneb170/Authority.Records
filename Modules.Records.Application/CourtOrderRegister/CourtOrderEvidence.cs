@@ -36,12 +36,14 @@ internal static class CourtOrderEvidence
             if (await HoldsAsync(db, line, personNames[line.Id].ToList(), cancellationToken))
                 obstacles.Add(new CourtOrderObstacle(line.Id, Held));
 
+        // The filings of an arrest of a mistaken identity go where nobody takes the person's place, and the arrest stays with what is linked to it.
+        var filings = lines.Where(l => l is { Disposition: CourtOrders.ReIdentify, RecordType: CourtOrders.ArrestRecord, SubstituteNameId: null }).ToList();
         var goes = lines.Where(l => l.Disposition == CourtOrders.Remove).ToList();
-        if (goes.Count > 0)
+        if (goes.Count + filings.Count > 0)
         {
             var eligibility = await EvidenceEligibility.ReadAsync(db, zones, db.Access.AgencyId, cancellationToken);
-            var keeping = await eligibility.KeptLongerByAsync(goes.Select(l => l.RecordId).ToList(), cancellationToken);
-            obstacles.AddRange(goes.Where(l => keeping.Contains(l.RecordId) && obstacles.TrueForAll(o => o.LineId != l.Id))
+            var keeping = await eligibility.KeptLongerByAsync(goes.Select(l => l.RecordId).ToList(), filings.Select(l => l.RecordId).ToList(), cancellationToken);
+            obstacles.AddRange(goes.Concat(filings).Where(l => keeping.Contains(l.RecordId) && obstacles.TrueForAll(o => o.LineId != l.Id))
                 .Select(l => new CourtOrderObstacle(l.Id, KeptLonger)).ToList());
         }
         return obstacles;

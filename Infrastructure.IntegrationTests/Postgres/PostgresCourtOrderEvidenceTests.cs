@@ -108,6 +108,9 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
     [PostgresFact]
     public Task A_day_that_counts_from_the_arrest_is_not_brought_forward_on_postgres() => ADayThatCountsFromTheArrestIsNotBroughtForwardAsync(KeptBy.Nothing);
 
+    [PostgresFact]
+    public Task A_day_that_counts_through_a_filing_that_goes_is_not_brought_forward_on_postgres() => ADayThatCountsThroughAFilingThatGoesIsNotBroughtForwardAsync();
+
     /// <summary>A refusal by the product's own triggers would come each time: it is an error to look into, not a change at the same moment to try again after.</summary>
     [PostgresFact]
     public async Task What_the_triggers_refuse_is_an_error_and_nothing_to_try_again()

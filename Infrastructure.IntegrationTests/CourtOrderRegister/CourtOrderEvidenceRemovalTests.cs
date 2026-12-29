@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
@@ -239,6 +241,44 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
     }
 
     /// <summary>
+    /// An arrest whose place nobody takes stays, and its filings go: none is without a defendant. Its incident reaches the end of its prosecution through the filing alone
+    /// where the arrest was taken off it since, so without the filing the days of the incident's evidence would count from the incident's close, long ago.
+    /// </summary>
+    protected async Task ADayThatCountsThroughAFilingThatGoesIsNotBroughtForwardAsync()
+    {
+        var r = await WithoutTextArrestAsync();
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        var filing = await DraftFilingAsync(caseId, r.NameId, r.ArrestId);
+        await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
+        await PlantAsync("EvidenceHoldReleases", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId), ("Kind", EvidenceHoldReleaseKind.ProsecutionConcluded),
+            ("ProsecutionConcludedOn", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30)), ("RecordedAtUtc", DateTime.UtcNow), ("CoversFilingsUntilUtc", DateTime.UtcNow));
+        var closed = DateTime.UtcNow.AddDays(-400);
+        await using (var db = CreateDb())
+        {
+            await db.CaseFilings.IgnoreQueryFilters().Where(f => f.Id == filing)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Status, CaseFilings.Filed).SetProperty(f => f.FiledAtUtc, closed));
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == r.IncidentId)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, RecordStatus.Closed).SetProperty(i => i.ClosedAtUtc, closed));
+            await db.Cases.IgnoreQueryFilters().Where(c => c.Id == caseId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CaseStatus.Closed).SetProperty(c => c.ClosedAtUtc, closed));
+        }
+        var chain = await EvidenceAsync(InvolvementOwnerTypes.Incident, r.IncidentId, EvidenceStatus.InStorage);
+        await PlantAsync("PropertyInvolvements", ("PropertyItemId", chain.Property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId));
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Quillfeather");
+
+        Assert.Contains("Line 1: Evidence on another report is kept for a time that counts from this record", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+
+        await PlantAsync("EvidenceHolds", ("EvidenceItemId", chain.Item));
+        await CarryOutAsync(orderId);
+        await using var after = CreateDb();
+        Assert.False(await after.CaseFilings.IgnoreQueryFilters().AnyAsync(f => f.Id == filing));
+        Assert.Null((await after.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == r.ArrestId)).NameId);
+    }
+
+    /// <summary>
     /// The item is put on another report, and that report under a hold, between the look and the commit: the report was not there to be held when the
     /// order looked. It is found before the commit, nothing goes, and the next try says why.
     /// </summary>
@@ -462,6 +502,9 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             Assert.Equal([("[redacted] [redacted]", null), (null, "Quillfeather asked about the vault.")],
                 (await after.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence)
                     .Select(e => new { e.RecipientName, e.Reason }).ToListAsync()).Select(e => (e.RecipientName, e.Reason)));
+            // The chain says that the item went back, with what is left of whom to: nobody is there any more to be out of a reader's sight.
+            var returnedTo = (await Send(new GetEvidenceChainQuery(item)))!.Events[0];
+            Assert.Equal(("[redacted] [redacted]", false, false), (returnedTo.RecipientName, returnedTo.RecipientNotShown, returnedTo.WordsWithheld));
         }
     }
 
@@ -569,7 +612,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         throw new InvalidOperationException($"{table} has no such row.");
     }
 
-    private async Task<string?> TextOfAsync(string table, string column, Guid id)
+    protected async Task<string?> TextOfAsync(string table, string column, Guid id)
     {
         await using var db = CreateDb();
         return (await db.Database.SqlQueryRaw<string?>($"SELECT \"{column}\" AS \"Value\" FROM \"{table}\" WHERE \"Id\" = {{0}}", id).ToListAsync()).Single();
@@ -671,6 +714,9 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
     [InlineData(KeptBy.ReportClosedLater)]
     [InlineData(KeptBy.DayCome)]
     public Task A_day_that_counts_from_the_arrest_is_not_brought_forward(KeptBy keptBy) => ADayThatCountsFromTheArrestIsNotBroughtForwardAsync(keptBy);
+
+    [Fact]
+    public Task A_day_that_counts_through_a_filing_that_goes_is_not_brought_forward() => ADayThatCountsThroughAFilingThatGoesIsNotBroughtForwardAsync();
 
     [Theory]
     [InlineData(false, false)]

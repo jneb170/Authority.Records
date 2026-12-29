@@ -452,7 +452,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 foreach (var row in await tables.SelectAsync(table, column, entries.Select(e => e.Key).ToList(), [column], cancellationToken))
                     back.UnionWith(entries[CourtOrderTables.ToGuid(row[^1])]);
             }
-            back.UnionWith(await TextsCameBackAsync(tables, known, cancellationToken));
+            back.UnionWith(await TextsCameBackAsync(db, tables, known, cancellationToken));
             back.UnionWith(await PeopleCameBackAsync(db, known, cancellationToken));
         }
         var rows = back.ToHashSet();
@@ -528,19 +528,24 @@ public sealed partial class CourtOrderRestoreCheck(
 
     /// <summary>
     /// The entries of which a text is again as it was before it was redacted. Only one that can be proved to be: any other text
-    /// than the one the order left is, as a rule, one that somebody has gone on writing since.
+    /// than the one the order left is, as a rule, one that somebody has gone on writing since. Nor one that says who holds an evidence item, as
+    /// the backup has it: nothing takes that out while they do, so it would be back at every check. It is back once the item is checked in.
     /// </summary>
     private async Task<HashSet<Guid>> TextsCameBackAsync(
-        CourtOrderTables tables, IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
+        AppDbContext db, CourtOrderTables tables, IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
     {
         var kept = new CourtOrderProtectedTexts(scopes);
         var back = new HashSet<Guid>();
         foreach (var entry in known.Where(e => e.Content!.Texts is not null))
-            foreach (var (text, row, spans, was) in await CourtOrderRemoval.JournaledTextsAsync(
-                         tables, entry.Content!.Texts!, (table, id, value) => kept.ReadAsync(table, id, value, closed: () => { }, cancellationToken), cancellationToken))
+        {
+            var texts = await CourtOrderRemoval.JournaledTextsAsync(
+                tables, entry.Content!.Texts!, (table, id, value) => kept.ReadAsync(table, id, value, closed: () => { }, cancellationToken), cancellationToken);
+            var sayWhoHolds = await CourtOrderRemoval.SayingWhoHoldsAsync(db, texts.Select(t => (t.Text.Table, t.Row, t.Text.Column, t.Was)), cancellationToken);
+            foreach (var (text, row, spans, was) in texts.Where(t => !sayWhoHolds.Contains((t.Row, t.Text.Column))))
                 if (await kept.DigestAsync(text.Table, row, was, cancellationToken) != text.Digest
                     && await CourtOrderRemoval.RedactedAgainAsync(kept, text, row, spans, was, cancellationToken) is not null)
                     back.Add(entry.Id);
+        }
         return back;
     }
 
@@ -713,8 +718,8 @@ public sealed partial class CourtOrderRestoreCheck(
             }));
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAgainAsync(cancellationToken);
-        // After the commit: an alert about what did not happen would send somebody looking for nothing. Each on its agency's own log, which
-        // only that agency's administrators read: who opened a case is not another agency's to know, nor is what an agency printed.
+        // After the commit: an alert about what did not happen would send somebody looking for nothing. Each on its agency's own log, of which
+        // only those who manage that agency's log read what it says: who opened a case is not another agency's to know, nor is what an agency printed.
         foreach (var theirs in removal.LeftToAgencies)
             await alerts.OpenOrRaiseAsync(
                 AuditAlertKinds.RemovedRecordInPrintLog, AuditChains.For(AuditCategories.AuditRead, of.JurisdictionId, theirs.AgencyId), LeftToAgency(theirs), cancellationToken);

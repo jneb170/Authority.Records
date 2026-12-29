@@ -44,6 +44,45 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
     public Task A_person_is_taken_out_of_what_the_chain_says_and_again_after_a_restore() => APersonIsTakenOutOfWhatTheChainSaysAsync();
 
     /// <summary>
+    /// The backup is from while the item was out, and the person had it. Who holds an item now is changed by checking it in alone, so the repeated removal leaves
+    /// that and all the rest goes. It is not found back at every check from then on, with an entry and an alert each time that say that records were removed again.
+    /// </summary>
+    [Fact]
+    public async Task What_a_backup_says_of_whoever_holds_an_item_is_left_once_and_not_reported_at_every_check()
+    {
+        var r = await SharedReportAsync();
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("Status", EvidenceStatus.Disposed));
+        var handed = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 1), ("ToPartyPersonName", "Marlowe Quillfeather"), ("Reason", "Quillfeather asked"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await ReadTextsAsync(orderId, "Quillfeather", "Marlowe");
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await DrainRefusalChecksAsync();
+        await using (var db = CreateDb())
+            await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == item)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, EvidenceStatus.CheckedOut).SetProperty(i => i.HolderPartyPersonName, "Marlowe Quillfeather"));
+
+        Assert.Equal(2, (await CheckAsync()).RemovedAgain);
+        Assert.Equal(("Marlowe Quillfeather", "[redacted] asked"), (await SaysAsync("ToPartyPersonName"), await SaysAsync("Reason")));
+        var rows = (await RowsOfTheCheckAsync()).Count;
+        var alerts = (await AlertsAsync()).Select(a => (a.Id, a.Count)).ToList();
+
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
+        Assert.Equal(rows, (await RowsOfTheCheckAsync()).Count);
+        Assert.Equal(alerts, (await AlertsAsync()).Select(a => (a.Id, a.Count)));
+
+        // Checked in: what the chain says of them is taken out as the order said.
+        await using (var db = CreateDb())
+            await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == item)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, EvidenceStatus.InStorage).SetProperty(i => i.HolderPartyPersonName, (string?)null));
+        await CheckAsync();
+        Assert.Equal("[redacted] [redacted]", await SaysAsync("ToPartyPersonName"));
+
+        Task<string?> SaysAsync(string column) => TextOfAsync("EvidenceCustodyEvents", column, handed);
+    }
+
+    /// <summary>
     /// The exemption names its columns by hand and is frozen once merged. A typed column added to one of these tables is read in the review like any other, so it
     /// needs a new exemption and a migration, or the redaction somebody marks would be refused by the database.
     /// </summary>
