@@ -63,6 +63,8 @@ export function serialProblem(typed: string): string | undefined {
 /** The line that says an item typed in is not on the report yet: the page puts the focus here when it holds its save. */
 export const itemHoldId = 'entry-item-hold';
 export const takenQuestionId = 'entry-anything-taken';
+const addItemId = 'entry-add-item';
+const usingId = 'entry-suspected-of-using';
 
 const yesNoId = (value: boolean) => (value ? 'yes' : 'no');
 
@@ -118,9 +120,9 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
     onChange({ ...answers, items: [...answers.items, item] });
     setError(undefined);
     setSaid(`${item.descriptionLabel} added.`);
-    // The next item starts at once: a second one is the same few keys.
-    onTyping(emptyItem);
-    focusWhenPresent(() => document.getElementById(kindId));
+    // Most reports have one item, so the empty fields go. The button for another has the focus: Enter opens them again.
+    onTyping(undefined);
+    focusWhenPresent(() => document.getElementById(addItemId));
   };
   // Enter in an item's field adds the item; it must not reach the page's form, whose Enter saves. Other keys go on.
   const onKey = (e: { key: string; preventDefault: () => void; continuePropagation: () => void }) => {
@@ -188,6 +190,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                     onPress={() => {
                       onChange({ ...answers, items: takeItemOff(answers.items, item.ref) });
                       setSaid(`${item.descriptionLabel} taken off.`);
+                      focusWhenPresent(() => document.getElementById(typing ? kindId : addItemId));
                     }}
                   >
                     Take off<span className="sr-only"> {item.descriptionLabel}</span>
@@ -273,6 +276,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   onPress={() => {
                     onTyping(undefined);
                     setError(undefined);
+                    focusWhenPresent(() => document.getElementById(addItemId));
                   }}
                 >
                   Don’t add this item
@@ -280,7 +284,13 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
               </div>
             </fieldset>
           ) : (
-            <Button onPress={() => onTyping(emptyItem)}>
+            <Button
+              id={addItemId}
+              onPress={() => {
+                onTyping(emptyItem);
+                focusWhenPresent(() => document.getElementById(kindId));
+              }}
+            >
               {answers.items.length === 0 ? 'Add an item' : 'Another item'}
             </Button>
           )}
@@ -468,7 +478,13 @@ export function StateBlock({
             <dt>Alcohol, drugs or a computer</dt>
             <dd>
               <strong>Not suspected of using any ({codes.notUsing})</strong> {mark('8', undefined, true)}{' '}
-              <Button variant="quiet" onPress={() => setOwn({ suspectedOfUsing: [...using] })}>
+              <Button
+                variant="quiet"
+                onPress={() => {
+                  setOwn({ suspectedOfUsing: [...using] });
+                  focusWhenPresent(() => document.getElementById(usingId));
+                }}
+              >
                 Change<span className="sr-only"> suspected of using</span>
               </Button>
             </dd>
@@ -500,7 +516,7 @@ export function StateBlock({
       </dl>
 
       {usingAsked && (
-        <fieldset className={own.described}>
+        <fieldset id={usingId} tabIndex={-1} className={own.described}>
           <legend>Had they been drinking or using drugs? Was a phone or computer used to do it?</legend>
           {(lists?.offenderSuspectedOfUsing.codes ?? []).map((c) => (
             <CheckboxField

@@ -201,7 +201,13 @@ export function WhoPart({
                 </ul>
                 {p.roleIds.length === 0 &&
                   quickRoles?.map((q) => (
-                    <Button key={q.label} onPress={() => change(p.ref, { roleIds: q.roleIds })}>
+                    <Button
+                      key={q.label}
+                      onPress={() => {
+                        change(p.ref, { roleIds: q.roleIds });
+                        focusWhenPresent(() => document.getElementById(`${searchId}-role-${p.ref}`));
+                      }}
+                    >
                       {q.label}
                       <span className="sr-only">: {p.label}</span>
                     </Button>

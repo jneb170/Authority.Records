@@ -284,6 +284,13 @@ dd.mono:not([data-stand-in]) {
   gap: var(--space-3);
 }
 
+/* As a name candidate's link (DuplicateReview.module.css): the line takes the link target's height, wrapped or not. */
+.matchHead a {
+  display: inline-block;
+  min-height: var(--link-target);
+  padding-block: max(0px, calc((var(--link-target) - 1lh) / 2));
+}
+
 .stolen {
   margin: 0;
   font-weight: 600;

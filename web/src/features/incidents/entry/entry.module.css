@@ -233,6 +233,11 @@
   min-height: var(--link-target);
   padding-block: max(0px, calc((var(--link-target) - 1lh) / 2));
 }
+/* A question that follows another part's fields in its card. */
+.asked {
+  margin-top: var(--space-4);
+}
+
 /* The block "For the state report": one answer a line, the question quiet and the answer bold. */
 .state {
   display: grid;

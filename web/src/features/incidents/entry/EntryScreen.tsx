@@ -421,6 +421,7 @@ function EntryForm({
     lastMade.current = sentences;
     if (follows) setNarrative(sentences);
   }, [sentences, narrative]);
+  /** The officer's own words, typed or from a template: from here on the box follows nothing. */
   const typeNarrative = (text: string) => {
     if (startedFrom === undefined && narrative === lastMade.current && lastMade.current !== '')
       setStartedFrom(lastMade.current);
@@ -897,7 +898,7 @@ function EntryForm({
                   , from the place.
                 </p>
               ) : (
-                <>
+                <div className={own.asked}>
                   <ChoiceField
                     id="entry-kind-of-place"
                     label="Kind of place"
@@ -916,7 +917,7 @@ function EntryForm({
                       onSelectionChange={(code) => setCrimeAnswers((a) => ({ ...a, otherLocationType: code }))}
                     />
                   )}
-                </>
+                </div>
               ))}
           </section>
 
@@ -947,20 +948,22 @@ function EntryForm({
               quickRoles={isCrime ? quickRoles : undefined}
             />
             {isCrime && (
-              <ChoiceField
-                id="entry-who-did-it"
-                label="Do we know who did it?"
-                description={
-                  crimeAnswers.whoDidIt === 'known'
-                    ? 'Add them above, with the role Suspect.'
-                    : crimeAnswers.whoDidIt === 'seen'
-                      ? 'Describe them with “Add somebody not identified” above, with the role Suspect.'
-                      : undefined
-                }
-                options={whoDidItChoices}
-                value={crimeAnswers.whoDidIt}
-                onChange={(who) => setCrimeAnswers((a) => ({ ...a, whoDidIt: who as WhoDidIt }))}
-              />
+              <div className={own.asked}>
+                <ChoiceField
+                  id="entry-who-did-it"
+                  label="Do we know who did it?"
+                  description={
+                    crimeAnswers.whoDidIt === 'known'
+                      ? 'Add them above, with the role Suspect.'
+                      : crimeAnswers.whoDidIt === 'seen'
+                        ? 'Describe them with “Add somebody not identified” above, with the role Suspect.'
+                        : undefined
+                  }
+                  options={whoDidItChoices}
+                  value={crimeAnswers.whoDidIt}
+                  onChange={(who) => setCrimeAnswers((a) => ({ ...a, whoDidIt: who as WhoDidIt }))}
+                />
+              </div>
             )}
           </section>
 
@@ -972,8 +975,8 @@ function EntryForm({
               {partProblem('property')}
               {stolenRoleHeld && takenItems.length > 0 && !stolenRoleId && (
                 <p id={stolenRoleHoldId} tabIndex={-1} className={own.entryError}>
-                  Nothing is saved yet: the agency’s list of property roles has none for a stolen item, or it could not be
-                  read. Take the items off, save, and add them on the report.
+                  Nothing is saved yet: the agency’s list of property roles has none for a stolen item, or it could not
+                  be read. Take the items off, save, and add them on the report.
                 </p>
               )}
               {(itemKinds.error ?? itemRoles.error) && (
@@ -1023,6 +1026,7 @@ function EntryForm({
               <OffensesSection
                 linked={[]}
                 staged={staged}
+                othersShown={typeCharge !== undefined}
                 onAdd={(c: Charge) => setStaged((s) => stageAdd(s, c, []))}
                 onRemove={(id) => setStaged((s) => stageRemove(s, id))}
                 onUndoRemove={() => undefined}
@@ -1046,7 +1050,7 @@ function EntryForm({
               contentRef={narrativeBox}
               content={narrative}
               onInsert={(content, caret, kind) => {
-                setNarrative(content);
+                typeNarrative(content);
                 if (kind) setTemplateKind(kind);
                 requestAnimationFrame(() => {
                   narrativeBox.current?.focus();

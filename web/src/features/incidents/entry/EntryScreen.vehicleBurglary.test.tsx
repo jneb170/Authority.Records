@@ -170,6 +170,8 @@ async function addVictim() {
 }
 async function addLaptop(serial?: string, make = 'Dell') {
   await choose('Was anything taken?', 'Yes');
+  const another = screen.queryByRole('button', { name: 'Another item' });
+  if (another) await user.click(another);
   await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
   await user.click(await screen.findByRole('option', { name: 'Computer Hardware/Software' }));
   await user.type(screen.getByRole('textbox', { name: 'Make' }), make);
@@ -285,6 +287,10 @@ describe('the vehicle burglary page', () => {
   it('files the parts offense for what was attached, and both when both kinds were taken', async () => {
     mount();
     await addLaptop();
+    // The empty fields are gone, and the button that opens them for a second item has the focus.
+    expect(screen.queryByRole('textbox', { name: 'Make' })).not.toBeInTheDocument();
+    await waitFor(() => expect(button('Another item')).toHaveFocus());
+    await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
     await user.click(await screen.findByRole('option', { name: 'Vehicle Parts/Accessories' }));
     // Answered ahead as Yes for vehicle parts; the officer can change it.
@@ -347,6 +353,17 @@ describe('the vehicle burglary page', () => {
     expect(sent[0]?.unknownOffender).toBe(false);
     expect(sent[0]?.offenses[0]?.details.offenderSuspectedOfUsing).toEqual(['A']);
     expect(listed(sent[0]).some((f) => f.startsWith('8=') || f.startsWith('36='))).toBe(false);
+  });
+});
+
+describe('the focus', () => {
+  it('stays on the page where the button pressed goes: a role given at one press, and “Change” on a usual answer', async () => {
+    mount();
+    await addVictim();
+    await waitFor(() => expect(screen.getByRole('button', { name: /role of Rivera, Ana/i })).toHaveFocus());
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    await user.click(block().getByRole('button', { name: /^Change\s*suspected of using/ }));
+    await waitFor(() => expect(block().getByRole('group', { name: /^Had they been drinking/ })).toHaveFocus());
   });
 });
 
@@ -555,6 +572,119 @@ describe('an item’s serial number', () => {
     const asked = await screen.findByRole('region', { name: 'Before this is saved: 1 question' });
     await user.click(within(asked).getByRole('button', { name: 'Back to the page' }));
     expect(within(screen.getByRole('list', { name: 'What was taken' })).getByText('7HXQ2T3')).toBeInTheDocument();
+    // Where the question was about, not at Who.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'What was taken' })).toHaveFocus());
     expect(sent).toHaveLength(1);
+  });
+
+  it('closes its question when the item is taken off while it is asked', async () => {
+    mount();
+    await addLaptop('7HXQ2T3');
+    answers = [
+      (body) =>
+        refuse(409, {
+          code: 'report.possible-duplicates',
+          people: [],
+          reports: [],
+          property: [itemQuestion(body.property[0]?.ref, { matches: [onFile] })],
+          vehicles: [],
+        })(),
+    ];
+    await user.click(button(/^Save as draft/));
+    await screen.findByRole('region', { name: 'Before this is saved: 1 question' });
+    await user.click(button(/^Take off\s*Computer Hardware/));
+    expect(screen.queryByRole('region', { name: /^Before this is saved/ })).not.toBeInTheDocument();
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.property).toEqual([]);
+  });
+
+  it('of an agency with no role for a stolen item holds the save, which is not told as one that may have been saved', async () => {
+    const roles = picklists.PropertyInvolvementRole;
+    picklists.PropertyInvolvementRole = [item('5', 'Recovered')];
+    try {
+      mount();
+      await addLaptop();
+      await user.click(button(/^Save as draft/));
+      const said = await screen.findByText(/has none for a stolen item/);
+      await waitFor(() => expect(said).toHaveFocus());
+      expect(screen.queryByText(/may have been saved/)).not.toBeInTheDocument();
+      expect(sent).toHaveLength(0);
+    } finally {
+      picklists.PropertyInvolvementRole = roles ?? [];
+    }
+  });
+});
+
+describe('a victim found on file', () => {
+  it('named twice on the page is one victim of the report, as the answers left them', async () => {
+    mount();
+    for (const last of ['Rivera', 'Riviera']) {
+      await user.click(await screen.findByRole('button', { name: 'Add a person who is not on file' }));
+      await user.type(screen.getByRole('textbox', { name: /^Last name/ }), last);
+      await user.click(button('Add to the report'));
+      await user.click(await screen.findByRole('button', { name: new RegExp(`^Victim: ${last}`) }));
+    }
+    const candidate = {
+      nameId: 'n-9',
+      recordNumber: 9,
+      nameType: 'Person',
+      lastOrBusinessName: 'Rivera',
+      firstName: 'Ana',
+      middleName: null,
+      dateOfBirth: null,
+      strength: 'Possible',
+      evidence: [],
+    };
+    answers = [
+      (body) =>
+        refuse(409, {
+          code: 'report.possible-duplicates',
+          people: body.people.map((p) => ({ ref: p.ref, matches: [{ candidate, action: 1 }] })),
+          reports: [],
+          property: [],
+          vehicles: [],
+        })(),
+    ];
+    await user.click(button(/^Save as draft/));
+    const asked = await screen.findByRole('region', { name: 'Before this is saved: 2 questions' });
+    for (const use of within(asked).getAllByRole('button', { name: /^Use this one/ })) await user.click(use);
+    await user.click(within(asked).getByRole('button', { name: 'Save as draft with these answers' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    const only = sent[0]?.people[0]?.ref;
+    expect(sent[1]?.people.map((p) => p.ref)).toEqual([only]);
+    expect(sent[1]?.victims.map((v) => v.personRef)).toEqual([only]);
+    expect(listed(sent[1]).filter((f) => f.startsWith('25='))).toHaveLength(1);
+  });
+});
+
+describe('what changed since a save whose answer was lost', () => {
+  it('is named on the report the first press saved: the item, and each answer for the state report', async () => {
+    mount();
+    await addLaptop('7HXQ2T3');
+    answers = [
+      () => {
+        throw new Error('away');
+      },
+      refuse(409, { code: 'report.already-started', incidentId: 'i1', recordNumber: 10101 }),
+    ];
+    await user.click(button(/^Save as draft/));
+    await screen.findByText('The report may have been saved');
+    await user.click(button(/^Take off\s*Computer Hardware/));
+    await choose('Was anything taken?', 'No');
+    await choose('Any sign the victim was chosen out of bias?', 'No');
+    await user.click(button(/^Save as draft/));
+    const message = (await screen.findByText('Saved earlier as ID 10101')).closest('[tabindex="-1"]') as HTMLElement;
+    expect(
+      within(message)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'Dell (Computer Hardware/Software, $900): take it off',
+      'NIBRS: attempted or completed',
+      'NIBRS: bias',
+      'NIBRS: property',
+    ]);
+    expect(message).not.toHaveTextContent('7HXQ2T3');
   });
 });
