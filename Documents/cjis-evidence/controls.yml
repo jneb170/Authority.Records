@@ -266,6 +266,8 @@ controls:
       - test: PublicOutputApiTests.A_blotter_is_prepared_read_and_issued_by_a_second_person_and_each_step_is_audited
       - test: AcceptanceRuleTests.With_a_second_person_required_what_accepts_more_waits_and_what_accepts_less_does_not
       - test: AcceptanceTrialAndStopTests.Where_a_second_person_is_required_a_higher_limit_waits_for_one_and_a_lower_holds_at_once
+      - test: AcceptanceSecondPersonTests.Where_a_second_person_is_required_more_waits_for_one_and_less_holds_at_once
+      - test: AcceptanceSecondPersonTests.One_person_cannot_switch_the_requirement_off_in_any_way
 
   - id: "AC-6"
     title: Least privilege
@@ -782,6 +784,7 @@ controls:
       - test: RequestAuditCoverageTests.Every_request_declares_how_it_is_audited
       - test: AuditSettingsTests.Every_reference_read_is_recorded_from_the_next_one_after_it_is_turned_on_until_it_is_turned_off
       - test: AcceptanceStopToldTests.The_stop_is_one_row_of_the_audit_log_by_nobody_and_starting_again_is_one_by_the_person_who_did
+      - test: AcceptanceBatchTests.Files_of_any_size_go_through_with_nobody_asked_where_the_connection_says_so_and_its_audit_row_says_why
 
   # Assessment, authorization, and monitoring (CA)
 

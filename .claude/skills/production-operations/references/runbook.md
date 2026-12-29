@@ -819,8 +819,11 @@ itself; a dead-lettered `AgencyConfigurationSetDomainEvent` for a NIBRS setting 
 `POST /api/v1/nibrs/reports/recheck` for that agency (owner ruling on #654, Q2). The `Api` project is a worker host for the same outbox
 processing and is not deployed in the Lightsail stack.
 
-The call draft worker (`CallDraftWorker`, roadmap 1G.0) answers incoming data for the connections and kinds an agency
-set to accept automatically. Before each act it counts the connection's limits (roadmap 1G.0 PR 23), and a limit reached
+The acceptance worker (`AcceptanceWorker`, roadmap 1G.0; `CallDraftWorker` before PR 23's second part, with its settings now
+under `Interfaces:AcceptanceWorker`) answers incoming data for the connections and kinds an agency
+set to accept automatically. It takes what a system sent live before anything of a file, so a file of thousands holds up
+nothing else. A file larger than its connection's number is decided and then waits, for as long as it takes, until a person
+confirms its count: that is no fault, and the connection's page and the upload's page show it. Before each act it counts the connection's limits (roadmap 1G.0 PR 23), and a limit reached
 stops that connection's acceptance: nothing is lost, the connection keeps receiving, and everything waits in Incoming
 review for a person. No log line marks a stop. It is one row of the audit log and of the connection's history (by the
 system, with what was found), a banner for whoever may switch acceptance on, and a notification on their Home; a person
