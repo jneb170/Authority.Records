@@ -131,14 +131,32 @@ internal sealed class EvidenceDispositionAccess
 
     /// <summary>
     /// Of the orders the requests' terms name, in any version, those the caller may not open: every one of them without the register, and an order
-    /// to seal that was carried out for all but a custodian of records (3.3, D21).
+    /// to seal that was carried out for all but a custodian of records (3.3, D21). And an order they may open that covers one of the request's
+    /// items by a line its own page keeps from them alone (<see cref="EvidenceDispositionOrders.KeptFromAsync"/>; roadmap 1.20 PR 4d-2): named
+    /// as the basis of that item's disposal, it would say what its page does not.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> OrdersUnseenAsync(
-        IApplicationDbContext db, IEnumerable<EvidenceDispositionRequest> requests, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<EvidenceDispositionRequest> requests, CancellationToken cancellationToken)
     {
-        var named = requests.SelectMany(r => r.TermsVersions).Select(t => t.CourtOrderId).OfType<Guid>().ToHashSet();
-        if (named.Count > 0)
-            named.ExceptWith(await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => named.Contains(o.Id)).Select(o => o.Id).ToListAsync(cancellationToken));
+        var asked = requests.ToList();
+        var named = asked.SelectMany(r => r.TermsVersions).Select(t => t.CourtOrderId).OfType<Guid>().ToHashSet();
+        if (named.Count == 0)
+            return named;
+        var opened = await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => named.Contains(o.Id)).ToListAsync(cancellationToken);
+        named.ExceptWith(opened.Select(o => o.Id));
+        if (opened.Count == 0)
+            return named;
+        // Every item that has a place on the request, ended ones too, whoever sees it: read here, since a list loads only the caller's own.
+        var naming = asked.Where(r => r.TermsVersions.Any(t => t.CourtOrderId is { } id && !named.Contains(id))).ToList();
+        var requestIds = naming.Select(r => r.Id).ToList();
+        var places = (await db.EvidenceDispositionItems.AsNoTracking().Where(i => requestIds.Contains(i.EvidenceDispositionRequestId))
+                .Select(i => new { i.EvidenceDispositionRequestId, i.EvidenceItemId }).Distinct().ToListAsync(cancellationToken))
+            .ToLookup(i => i.EvidenceDispositionRequestId, i => i.EvidenceItemId);
+        var itemsOf = naming
+            .SelectMany(r => r.TermsVersions.Select(t => t.CourtOrderId).OfType<Guid>().Where(id => !named.Contains(id)).Distinct(), (r, order) => (Order: order, Request: r.Id))
+            .GroupBy(x => x.Order)
+            .ToDictionary(g => g.Key, g => (IReadOnlyCollection<Guid>)g.SelectMany(x => places[x.Request]).ToHashSet());
+        named.UnionWith((await EvidenceDispositionOrders.KeptFromAsync(db, user, opened, itemsOf, cancellationToken)).Keys);
         return named;
     }
 
@@ -175,8 +193,9 @@ internal sealed class EvidenceDispositionAccess
                 Request = request, Seen = seen, OwnCases = own, Sealed = sealedToThem,
                 TagOnly = open.Where(i => tagOnly.Contains(i.Id)).ToDictionary(i => i.Id),
                 AwaitingWitness = open.Where(i => i.AwaitsDestructionWitness).Select(i => i.Id).ToHashSet(),
-                OrdersUnseen = await OrdersUnseenAsync(db, [request], cancellationToken),
-                WordsUnseen = sealedToThem.Count > 0 || (request.RecipientNameId is not null
+                OrdersUnseen = await OrdersUnseenAsync(db, user, [request], cancellationToken),
+                // By whom any version names: a court order that removes the recipient's name record empties the request's own (roadmap 1.20 PR 4d-2).
+                WordsUnseen = sealedToThem.Count > 0 || ((request.RecipientNameId is not null || request.TermsVersions.Any(t => t.RecipientNameId is not null))
                     && (await EvidenceRecipients.RequestsWithUnseenAsync(db, user, request.JurisdictionId, [request.Id], cancellationToken)).Count > 0),
             };
     }
@@ -229,8 +248,12 @@ internal static class EvidenceDispositionTermsCheck
     /// </summary>
     /// <param name="current">The terms they replace: a value switched off since may stay.</param>
     /// <param name="items">What the request is of (<see cref="EvidenceRecipients.RequireAsync"/>).</param>
-    /// <returns>The terms, whom a return goes back to by the record a merge left; and their name as it is now, for the terms to keep.</returns>
-    public static async Task<(EvidenceDispositionTerms Terms, string? RecipientName)> CheckedAsync(IApplicationDbContext db, ICurrentUserContext user,
+    /// <returns>
+    /// The terms, whom a return goes back to by the record a merge left; their name as it is now, for the terms to keep; and the items that the
+    /// caller may not be told the order named covers, which are to be refused as ones it does not
+    /// (<see cref="EvidenceDispositionChecks.Verdict(Guid, EvidenceDispositionKind, EvidenceDispositionTerms, IReadOnlySet{Guid})"/>).
+    /// </returns>
+    public static async Task<(EvidenceDispositionTerms Terms, string? RecipientName, IReadOnlySet<Guid> NotSaidToCover)> CheckedAsync(IApplicationDbContext db, ICurrentUserContext user,
         AgencySettings settings, Guid agencyId, Guid jurisdictionId, EvidenceDispositionKind kind,
         EvidenceDispositionTerms terms, EvidenceDispositionTerms? current, IEnumerable<EvidenceItem> items, DateOnly today, CancellationToken cancellationToken)
     {
@@ -252,14 +275,21 @@ internal static class EvidenceDispositionTermsCheck
         if (terms.DestructionMethodCode?.Trim() is { Length: > 0 } method && method != current?.DestructionMethodCode)
             await EvidenceItemRules.PicklistCodeAsync(db, agencyId, PicklistTypes.EvidenceDestructionMethod, method,
                 "evidence.disposition.method", "Choose the method of destruction from the agency's list.", cancellationToken);
-        // One answer for an order that is not there, is closed, or the caller may not know of (3.3, D21).
-        if (terms.CourtOrderId is { } orderId
-            && !await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access)
-                .AnyAsync(o => !o.IsDeleted && o.Id == orderId && CourtOrders.OpenStatuses.Contains(o.Status), cancellationToken))
-            throw new DomainException(EvidenceDispositionCodes.Order, "The court order named is not an open one of the register.");
+        IReadOnlySet<Guid> notSaidToCover = new HashSet<Guid>();
+        if (terms.CourtOrderId is { } orderId)
+        {
+            // One answer for an order that is not there, is closed, or the caller may not know of (3.3, D21).
+            if (await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access)
+                    .FirstOrDefaultAsync(o => !o.IsDeleted && o.Id == orderId && CourtOrders.OpenStatuses.Contains(o.Status), cancellationToken) is not { } order)
+                throw new DomainException(EvidenceDispositionCodes.Order, "The court order named is not an open one of the register.");
+            // One they may open that covers an item by a line its page keeps from them covers it no more than any other order does: an answer of its
+            // own would say that the line is there (roadmap 1.20 PR 4d-2).
+            notSaidToCover = (await EvidenceDispositionOrders.KeptFromAsync(db, user, [order],
+                new Dictionary<Guid, IReadOnlyCollection<Guid>> { [orderId] = items.Select(i => i.Id).ToHashSet() }, cancellationToken)).GetValueOrDefault(orderId, notSaidToCover);
+        }
         if (terms.RecipientNameId is not { } nameId)
-            return (terms, null);
+            return (terms, null, notSaidToCover);
         var recipient = await EvidenceRecipients.RequireAsync(db, user, jurisdictionId, nameId, items, cancellationToken);
-        return (terms with { RecipientNameId = recipient.NameId }, recipient.Name);
+        return (terms with { RecipientNameId = recipient.NameId }, recipient.Name, notSaidToCover);
     }
 }

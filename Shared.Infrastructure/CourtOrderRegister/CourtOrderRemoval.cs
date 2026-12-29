@@ -123,15 +123,19 @@ internal sealed partial class CourtOrderRemoval(
             {
             }
             await ForgetSendsAsync(cancellationToken);
+            await LeaveLogsOfOtherAgenciesAsync(cancellationToken);
 
             CheckOtherLines();
             CheckOnlyJournaledRecords();
+            await ReadCasesOpenedSinceAsync(cancellationToken);
             await CheckOwnersAsync(cancellationToken);
             await CheckStopsAsync(cancellationToken);
             await CheckEvidenceCustodyAsync(cancellationToken);
             await CheckEvidenceHoldsAsync(cancellationToken);
+            var returned = await ForgetRecipientsAsync(cancellationToken);
             await CheckNamesAsync(cancellationToken);
             var emptied = await EmptyPointersAsync(cancellationToken);
+            emptied.AddRange(returned);
             var neighbours = await NeighboursAsync(emptied, cancellationToken);
             await ReadTextsAsync(neighbours, cancellationToken);
             await TakeCopiesOfTextsAsync(cancellationToken);
@@ -394,10 +398,17 @@ internal sealed partial class CourtOrderRemoval(
             {
                 var table = _tables[store.Table];
                 var column = table.Column(key.Column);
-                foreach (var row in await _tables.SelectAsync(table, column, _taken.Ids(of), [column], cancellationToken))
-                    if (!_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row)))
-                        Refuse(_taken.LineOf(of, CourtOrderTables.ToGuid(row[^1])), StopReason(store.Table));
+                var stops = (await _tables.SelectAsync(table, column, _taken.Ids(of), [column], cancellationToken))
+                    .Where(row => !_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row))).ToList();
+                if (stops.Count == 0)
+                    continue;
+                var left = await LeftAmongAsync(
+                    store.Table, table.HasOwnId ? stops.Select(row => CourtOrderTables.ToGuid(row[0])).ToList() : [],
+                    _taken.LineOf(of, CourtOrderTables.ToGuid(stops[0][^1])), cancellationToken);
+                foreach (var row in stops.Where(row => !(table.HasOwnId && left.Contains(CourtOrderTables.ToGuid(row[0])))))
+                    Refuse(_taken.LineOf(of, CourtOrderTables.ToGuid(row[^1])), StopReason(store.Table));
             }
+        await ReadLeftAsync(cancellationToken);
     }
 
     private static string StopReason(string table) => table switch
@@ -419,7 +430,8 @@ internal sealed partial class CourtOrderRemoval(
             var emptied = _edits.Where(e => e.Table == store.Table && e.Set.TryGetValue(column, out var value) && (value is null || (value is Guid to && !names.Contains(to))))
                 .Select(e => e.Id).ToHashSet();
             foreach (var row in await _tables.SelectAsync(table, column, names, [column], cancellationToken))
-                if (!_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row)) && !(table.HasOwnId && emptied.Contains(CourtOrderTables.ToGuid(row[0]))))
+                if (!_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row)) && !(table.HasOwnId && emptied.Contains(CourtOrderTables.ToGuid(row[0])))
+                    && !(table.HasOwnId && _returnsOpen.Contains((store.Table, CourtOrderTables.ToGuid(row[0])))))
                     Refuse(_taken.LineOf("Names", CourtOrderTables.ToGuid(row[^1])), RefersStill);
         }
         foreach (var n in await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => names.Contains(n.Id) && n.MergedIntoNameId != null)
@@ -615,6 +627,10 @@ internal sealed partial class CourtOrderRemoval(
         _deleted = true;
         _numbers = await NumbersAsync(cancellationToken);
 
+        // The database lets a typed word of a chain of custody change only in a transaction that says it carries out an order, and only to a text
+        // with a redaction's mark (roadmap 1.11, D6; 1.20 PR 4d-2): said for the edits alone.
+        if (WritesEvidence)
+            await _tables.SayRemovalAsync(order.OrderId, cancellationToken);
         // The pointers first: some are foreign keys, which would hold the row they name.
         foreach (var edit in _edits)
             try
@@ -628,6 +644,8 @@ internal sealed partial class CourtOrderRemoval(
                     "The order was not carried out, and nothing was deleted. What was marked leaves two texts the same that have to differ, such as the ids "
                     + "of two pieces of digital evidence on one report. Read them again, and leave something of each.");
             }
+        if (WritesEvidence)
+            await _tables.SayRemovalAsync(null, cancellationToken);
         var moved = await ReadMovedAsync(cancellationToken);
         // The database lets a row of evidence go only in a transaction that says it carries out an order, and only once its report is gone
         // (roadmap 1.11, D6 and D28): said for the deletes alone, and taken back before anything else is written.
@@ -704,7 +722,9 @@ internal sealed partial class CourtOrderRemoval(
             foreach (var (store, key) in CourtOrderWalk.Naming(of, Enum.GetValues<CourtOrderKeyRule>()))
             {
                 var table = _tables[store.Table];
-                if ((await _tables.SelectAsync(table, table.Column(key.Column), ids, [], cancellationToken)).Count > 0)
+                // What was left to another agency after a restore still names it, and stays (CourtOrderRemoval.Again).
+                if ((await _tables.SelectAsync(table, table.Column(key.Column), ids, [], cancellationToken))
+                    .Exists(row => !_left.Has(store.Table, CourtOrderTables.KeyOf(table, row))))
                     throw Moved();
             }
         }

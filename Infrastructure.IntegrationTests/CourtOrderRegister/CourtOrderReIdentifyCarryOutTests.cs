@@ -22,6 +22,7 @@ using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Persistence;
 
@@ -181,6 +182,35 @@ public sealed class CourtOrderReIdentifyCarryOutTests : CourtOrderSharedReportHa
         Assert.Equal([r.PhotoId], await db.MugshotLinks.Where(l => l.OwnerId == r.ArrestId).Select(l => l.MugshotId).ToListAsync());
         Assert.Equal("AR-26-ALL", (await db.ArrestReadModels.SingleAsync(a => a.Id == r.ArrestId)).ArrestNum);
         Assert.Null((await Send(new GetArrestByIdQuery(r.ArrestId)))!.NameId);
+    }
+
+    /// <summary>
+    /// Evidence taken in on the arrest stays with it whoever is on it (roadmap 1.20 PR 4d, second part), and what its chain of custody says of the wrongly named person
+    /// in typed words is read and taken out like the rest.
+    /// </summary>
+    [Fact]
+    public async Task Evidence_of_the_arrest_stays_and_its_chain_no_longer_names_the_wrong_person()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId), ("Status", EvidenceStatus.Disposed),
+            ("IntakeCopy_Description", "Keys that Quillfeather had"));
+        var taken = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", "Taken from Quillfeather at the door"));
+        await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId), ("Note", "Asked for by the court"));
+        var orderId = await MistakenAsync();
+        await LineAsync(orderId, r.ArrestId, r.NameId, await RealAsync());
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Quillfeather");
+        await DecideFilesAsync(orderId);
+
+        await CarryOutAsync(orderId);
+
+        Assert.Equal([], await TracesAsync([r.NameId, "Quillfeather"], OwnRecord));
+        await using var db = CreateDb();
+        var kept = await db.EvidenceItems.IgnoreQueryFilters().SingleAsync(i => i.Id == item);
+        Assert.Equal((InvolvementOwnerTypes.Arrest, r.ArrestId, "Keys that [redacted] had"), (kept.OwnerType, kept.OwnerId, kept.IntakeCopy.Description));
+        Assert.Equal("Taken from [redacted] at the door", (await db.EvidenceCustodyEvents.IgnoreQueryFilters().SingleAsync(e => e.Id == taken)).Reason);
+        Assert.Equal("Asked for by the court", (await db.EvidenceHolds.IgnoreQueryFilters().SingleAsync()).Note);
     }
 
     /// <summary>The police had the wrong person: what they took down of them, and took of them, is that person's.</summary>

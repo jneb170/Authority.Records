@@ -140,8 +140,8 @@ internal static class CourtOrderTrail
     /// <summary>
     /// Everything of the records a person is taken out of that has an id of its own, with the line of each. Their narratives and photographs as well, which
     /// no key makes a part of them: a title or the name of a file can have named the person once, and a text that does not now is not one that was redacted.
-    /// Never the evidence taken in on one: it stays with the record and its chain of custody is fixed, so nobody is taken out of it (roadmap 1.20 PR 4d-2),
-    /// and the entries of a chain hold the digests it is checked by (1.11, D21).
+    /// Never the evidence taken in on one: it stays with the record, only the texts somebody marked are taken out of its chain of custody (roadmap 1.20
+    /// PR 4d-2), which empties the entries of those items alone, and the entries of a chain hold the digests it is checked by (1.11, D21).
     /// </summary>
     public static async Task<Dictionary<Guid, (string Table, Guid Line)>> RowsOfAsync(
         CourtOrderWalk walk, IEnumerable<(string Table, Guid Id, Guid Line)> records, CourtOrderRows except, CancellationToken cancellationToken)

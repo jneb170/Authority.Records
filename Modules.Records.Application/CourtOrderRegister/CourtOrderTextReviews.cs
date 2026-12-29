@@ -279,9 +279,14 @@ public sealed class RedactCourtOrderTextHandler(CourtOrderTextReading reading) :
             CourtOrderTextReading.RequireText(text);
             if (!text.CanRedact)
                 throw new DomainException(CourtOrderTexts.InvalidCode,
-                    "This text is part of a chain of custody, which the system cannot change yet. It can only be confirmed as not speaking of the person.");
+                    "This text says who holds a piece of evidence now, as its chain of custody does, so it can only be confirmed. Check the item back in first, then mark the name in its chain of custody.");
             var spans = CourtOrderTexts.Normalize(text.Text, request.Spans);
-            CourtOrderTexts.EnsureStorable(text.Text, CourtOrderTexts.Apply(text.Text, spans)!, text.MaxLength);
+            var redacted = CourtOrderTexts.Apply(text.Text, spans)!;
+            // The database takes no write of a custody row that changes nothing, so the order would wait for this text again, with nobody told why.
+            if (redacted == text.Text)
+                throw new DomainException(CourtOrderTexts.InvalidCode,
+                    "What you marked was already taken out of this text. Mark words that are still there, or confirm the text.");
+            CourtOrderTexts.EnsureStorable(text.Text, redacted, text.MaxLength);
             return Task.FromResult((text.Digest, spans));
         }, cancellationToken);
 }
@@ -632,7 +637,7 @@ public sealed class CourtOrderTextReading(
         }
 
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
-        var besideSealed = await BesideSealedEvidenceAsync(db, access.AgencyId, texts, cancellationToken);
+        var withheld = await WithheldOnRequestsAsync(db, currentUser, texts, cancellationToken);
         // No category opens a court's seal (D18): where the agency holds a sealed record, a text that belongs to no record is a custodian's of records
         // to read. One answer for everybody about the agency, asked without a reader, as CourtOrderCustody asks it.
         var sealedFlag = (int)RecordRestrictions.Sealed;
@@ -644,18 +649,20 @@ public sealed class CourtOrderTextReading(
             // A child's relatives, on an arrest that may have proved an adult's and is then open to everybody who reads arrests.
             && (t.Store != "ArrestCustodies" || !JuvenileCustody.NameColumns.Contains(t.Field) || access.QualifiesForJuvenile)
             && (!t.IsRemoved || access.CanSeeDeletedAttachments)
-            && !besideSealed.Contains((t.Store, t.RowId))
+            && !withheld.Contains((t.Store, t.RowId))
             && pseudonyms.For(t.Everywhere.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();
         return (readable, incidents.ToDictionary(i => i.Key, i => pseudonyms.For(i.Value)));
     }
 
     /// <summary>
-    /// The rows of <paramref name="texts"/> typed on a request to dispose of evidence, or as it was carried out, where the request has, or had, an
-    /// item from a report sealed to the caller: one text is typed for all its items, and its own page withholds it from them.
+    /// The rows of <paramref name="texts"/> typed on a request to dispose of evidence, or as it was carried out, that the request's own page
+    /// withholds from the caller (<see cref="EvidenceRecipients.RequestsWithUnseenAsync"/>, the one rule of it): the request has, or had, an item
+    /// from a report sealed to them, and one text is typed for all its items; or it gives, or gave, its items back to somebody out of their
+    /// sight, such as a victim whose name is kept from them.
     /// </summary>
-    internal static async Task<IReadOnlySet<(string Store, Guid Row)>> BesideSealedEvidenceAsync(
-        IApplicationDbContext db, Guid agencyId, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlySet<(string Store, Guid Row)>> WithheldOnRequestsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
     {
         var requestOf = new Dictionary<(string Store, Guid Row), Guid>();
         foreach (var store in texts.GroupBy(t => t.Store, t => t.RowId))
@@ -677,8 +684,11 @@ public sealed class CourtOrderTextReading(
                 foreach (var row in await asked.AsNoTracking().ToListAsync(cancellationToken))
                     requestOf[(store.Key, row.Row)] = row.Request;
         }
-        var withSealed = await EvidenceRecipients.WithSealedItemAsync(db, agencyId, requestOf.Values.Distinct().ToList(), cancellationToken);
-        return requestOf.Where(r => withSealed.Contains(r.Value)).Select(r => r.Key).ToHashSet();
+        var requests = requestOf.Values.Distinct().ToList();
+        var withheld = new HashSet<Guid>();
+        foreach (var jurisdiction in await db.EvidenceDispositionRequests.AsNoTracking().Where(r => requests.Contains(r.Id)).Select(r => r.JurisdictionId).Distinct().ToListAsync(cancellationToken))
+            withheld.UnionWith(await EvidenceRecipients.RequestsWithUnseenAsync(db, user, jurisdiction, requests, cancellationToken));
+        return requestOf.Where(r => withheld.Contains(r.Value)).Select(r => r.Key).ToHashSet();
     }
 
     /// <summary>The incidents whose victims a record's own screen protects, as that screen finds them.</summary>

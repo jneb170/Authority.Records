@@ -1,3 +1,7 @@
+using System.Security.Cryptography;
+using System.Text;
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Shared.Infrastructure.Audit.Integrity;
 
 /// <summary>
@@ -565,7 +569,7 @@ public static class AuditSealFlags
 /// An alert on the audit trail (table <c>AuditAlerts</c>, roadmap 1.4 PR 5e; spec, "Alerting"; CJIS AU-5): a failed audit
 /// write, the sealer behind, a break, an audit key that cannot be read, or the verifier overdue. Kept in the accounts
 /// database, so it survives a restart and does not depend on the records database that may be failing. One is open at a
-/// time for each kind, log and break (<see cref="OpenKey"/>, unique): seen again, it is refreshed (<see cref="LastSeenUtc"/>,
+/// time for each kind, log and break, and for each thing told to one agency (<see cref="OpenKey"/>, unique): seen again, it is refreshed (<see cref="LastSeenUtc"/>,
 /// <see cref="Count"/>). It stays open until acknowledged with a reason. MAC'd (its identity and acknowledgement), so it
 /// cannot be marked acknowledged here by hand: one whose MAC does not check out stays open.
 /// </summary>
@@ -596,7 +600,7 @@ public sealed class AuditAlert : IAuditIntegrityRecord
     public Guid? AcknowledgedByUserId { get; private set; }
     public string? AcknowledgedReason { get; private set; }
 
-    /// <summary>While open, its kind, log and break: unique, so a second is never opened beside it. Null once acknowledged.</summary>
+    /// <summary>While open, its kind, log and break (<see cref="KeyFor"/>): unique, so a second is never opened beside it. Null once acknowledged.</summary>
     public string? OpenKey { get; private set; }
 
     /// <summary>When the webhook (<c>Audit:AlertWebhookUrl</c>) took it; not MAC'd.</summary>
@@ -612,8 +616,16 @@ public sealed class AuditAlert : IAuditIntegrityRecord
 
     private AuditAlert() { }
 
-    public static string KeyFor(string kind, string? chainId, Guid? breakId) =>
-        $"{kind}|{chainId}|{(breakId is { } id ? id.ToString("D") : "")}";
+    /// <summary>
+    /// The key under which one alert is open at a time. A kind that says a state (the sealer is behind) has one for each log, and a break one for
+    /// each break. A kind that tells an agency of something that happened (<see cref="AuditAlertKinds.IsToldToTheAgencyAlone"/>) has one for each thing it
+    /// says: a second would otherwise only raise the first one's count, and what it is about would be lost.
+    /// </summary>
+    public static string KeyFor(string kind, string? chainId, Guid? breakId, string? detail) =>
+        $"{kind}|{chainId}|{(breakId is { } id ? id.ToString("D") : "")}"
+        + (AuditAlertKinds.IsToldToTheAgencyAlone(kind) && detail is not null
+            ? $"|{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(detail)).AsSpan(0, 16))}"
+            : string.Empty);
 
     /// <summary>
     /// A new alert. With no <paramref name="key"/> (none could be read: an alert must open all the same) it is not MAC'd, and
@@ -632,7 +644,7 @@ public sealed class AuditAlert : IAuditIntegrityRecord
             OpenedUtc = at,
             LastSeenUtc = at,
             Count = 1,
-            OpenKey = KeyFor(kind, chainId, breakId),
+            OpenKey = KeyFor(kind, chainId, breakId, detail),
         };
         alert.Sign(key);
         return alert;

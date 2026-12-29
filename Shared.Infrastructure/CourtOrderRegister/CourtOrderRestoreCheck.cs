@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -436,7 +437,7 @@ public sealed partial class CourtOrderRestoreCheck(
         await using (await db.Database.BeginTransactionAsync(cancellationToken))
         {
             var tables = new CourtOrderTables(db);
-            var journaled = known.SelectMany(e => new CourtOrderJournaledLine(e.Id, [e.Content!]).Rows.Select(r => (Entry: e.Id, r.Table, r.Column, r.Id))).ToList();
+            var journaled = known.SelectMany(e => new CourtOrderJournaledLine(e.Id, e.Entry!.WrittenAtUtc, [e.Content!]).Rows.Select(r => (Entry: e.Id, r.Table, r.Column, r.Id))).ToList();
             // A request to dispose of evidence is there for what is on it: while an item on it stays it stays, with its terms and its prints, and an item of
             // the order's that is back says so itself. So of all that is there for as long as the request is, only a request with nothing on it came back.
             var withRequests = await CourtOrderGather.WithRequestsAsync(tables, journaled.Select(r => (r.Table, r.Id)).ToList(), cancellationToken);
@@ -451,7 +452,7 @@ public sealed partial class CourtOrderRestoreCheck(
                 foreach (var row in await tables.SelectAsync(table, column, entries.Select(e => e.Key).ToList(), [column], cancellationToken))
                     back.UnionWith(entries[CourtOrderTables.ToGuid(row[^1])]);
             }
-            back.UnionWith(await TextsCameBackAsync(tables, known, cancellationToken));
+            back.UnionWith(await TextsCameBackAsync(db, tables, known, cancellationToken));
             back.UnionWith(await PeopleCameBackAsync(db, known, cancellationToken));
         }
         var rows = back.ToHashSet();
@@ -527,19 +528,24 @@ public sealed partial class CourtOrderRestoreCheck(
 
     /// <summary>
     /// The entries of which a text is again as it was before it was redacted. Only one that can be proved to be: any other text
-    /// than the one the order left is, as a rule, one that somebody has gone on writing since.
+    /// than the one the order left is, as a rule, one that somebody has gone on writing since. Nor one that says who holds an evidence item, as
+    /// the backup has it: nothing takes that out while they do, so it would be back at every check. It is back once the item is checked in.
     /// </summary>
     private async Task<HashSet<Guid>> TextsCameBackAsync(
-        CourtOrderTables tables, IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
+        AppDbContext db, CourtOrderTables tables, IReadOnlyList<CourtOrderJournaled> known, CancellationToken cancellationToken)
     {
         var kept = new CourtOrderProtectedTexts(scopes);
         var back = new HashSet<Guid>();
         foreach (var entry in known.Where(e => e.Content!.Texts is not null))
-            foreach (var (text, row, spans, was) in await CourtOrderRemoval.JournaledTextsAsync(
-                         tables, entry.Content!.Texts!, (table, id, value) => kept.ReadAsync(table, id, value, closed: () => { }, cancellationToken), cancellationToken))
+        {
+            var texts = await CourtOrderRemoval.JournaledTextsAsync(
+                tables, entry.Content!.Texts!, (table, id, value) => kept.ReadAsync(table, id, value, closed: () => { }, cancellationToken), cancellationToken);
+            var sayWhoHolds = await CourtOrderRemoval.SayingWhoHoldsAsync(db, texts.Select(t => (t.Text.Table, t.Row, t.Text.Column, t.Was)), cancellationToken);
+            foreach (var (text, row, spans, was) in texts.Where(t => !sayWhoHolds.Contains((t.Row, t.Text.Column))))
                 if (await kept.DigestAsync(text.Table, row, was, cancellationToken) != text.Digest
                     && await CourtOrderRemoval.RedactedAgainAsync(kept, text, row, spans, was, cancellationToken) is not null)
                     back.Add(entry.Id);
+        }
         return back;
     }
 
@@ -604,7 +610,7 @@ public sealed partial class CourtOrderRestoreCheck(
         // A line carried out, restored and carried out again by hand has two entries: what either says went, goes.
         var lines = entries.GroupBy(e => e.Entry!.LineId).Select(g => new CourtOrderSubjectLine(
             g.Key, g.Last().Content!.RecordType, g.Last().Content!.RecordId, g.Last().Entry!.Disposition,
-            new CourtOrderJournaledLine(g.Last().Id, g.Select(e => e.Content!).ToList()))
+            new CourtOrderJournaledLine(g.Last().Id, g.Last().Entry!.WrittenAtUtc, g.Select(e => e.Content!).ToList()))
         {
             IsBack = g.Any(e => back.Contains(e.Id)), AreRowsBack = g.Any(e => rowsBack.Contains(e.Id)),
             Identity = g.Last().Content!.Identity is { } identity
@@ -687,6 +693,7 @@ public sealed partial class CourtOrderRestoreCheck(
         var done = await removal.DeleteAsync(cancellationToken);
         await CourtOrderRepeat.ResyncAsync(db, of.JurisdictionId, of.AgencyId, plan.Survivors, cancellationToken);
         var files = await removal.FindFilesAsync(cancellationToken);
+        var cases = await CasesToldAsync(scope.ServiceProvider, of.AgencyId, removal.CasesOpenedSince, cancellationToken);
         if (order is not null)
             await order.CompleteAsync(db, done, restricted, gone, carriedOutAtUtc, cancellationToken);
         // One of which a part is still to be removed again is marked carried out with that part: nobody has to enter it.
@@ -701,10 +708,24 @@ public sealed partial class CourtOrderRestoreCheck(
                     ? "The last of the records that a court order had removed, and a restored backup had brought back, was gone already: the order is finished."
                     : "Records that a court order had removed, and a restored backup had brought back, were gone already. The order is not finished: it has others.")
             + (orderStands ? string.Empty : " The order itself is not in the register as carried out: somebody has to enter that.")
-            + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text, or a proposed update waiting, that may speak of them: somebody has to read it."),
-            new { lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead }));
+            + (removal.TextsToRead == 0 ? string.Empty : " Records that stay have text, or a proposed update waiting, that may speak of them: somebody has to read it.")
+            + (cases.Count == 0 ? string.Empty : $" {CasesWent(cases)}")
+            + (removal.LeftToAgencies.Count == 0 ? string.Empty : " Another agency's own log of a print of one of them stays, and that agency's administrator was told."),
+            new
+            {
+                lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead,
+                casesOpenedSince = cases.Count, leftToOtherAgencies = removal.LeftToAgencies.Sum(a => a.Rows.Count),
+            }));
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAgainAsync(cancellationToken);
+        // After the commit: an alert about what did not happen would send somebody looking for nothing. Each on its agency's own log, of which
+        // only those who manage that agency's log read what it says: who opened a case is not another agency's to know, nor is what an agency printed.
+        foreach (var theirs in removal.LeftToAgencies)
+            await alerts.OpenOrRaiseAsync(
+                AuditAlertKinds.RemovedRecordInPrintLog, AuditChains.For(AuditCategories.AuditRead, of.JurisdictionId, theirs.AgencyId), theirs.Told(again: true), cancellationToken);
+        if (cases.Count > 0)
+            await alerts.OpenOrRaiseAsync(
+                AuditAlertKinds.RestoredCaseRemoved, AuditChains.For(AuditCategories.AuditRead, of.JurisdictionId, of.AgencyId), CasesWent(cases), cancellationToken);
 
         if (!removed)
         {
@@ -717,10 +738,43 @@ public sealed partial class CourtOrderRestoreCheck(
             + "The order is in the register as it should be: {OrderStands}. Texts of other records to read: {Texts}.",
             of.OrderId, removal.RowsDeleted, files, orderStands, removal.TextsToRead);
         if (of.Lines.Any(l => l.AreRowsBack))
-            afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.AreRowsBack).Select(l => l.Id), DateTime.UtcNow);
+            afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.AreRowsBack).Select(l => l.Id), removal.LeftToAgencies.SelectMany(a => a.Rows), DateTime.UtcNow);
         await AlertAsync(of.JurisdictionId, "Records a court order had removed were back and were removed again. The audit entry says what is left to do.", cancellationToken);
         return ([], true);
     }
+
+    /// <summary>
+    /// Each case that went with a restored incident, as the alert names it (the owner, 28 December 2026): when it was opened, in the agency's
+    /// time, and by whom. A case has no number of its own, and its report's number is what the order removed.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> CasesToldAsync(
+        IServiceProvider services, Guid agencyId, IReadOnlyList<CourtOrderCaseOpenedSince> cases, CancellationToken cancellationToken)
+    {
+        if (cases.Count == 0)
+            return [];
+        var zone = services.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(agencyId);
+        var names = new Dictionary<Guid, string>();
+        try
+        {
+            names = (await services.GetRequiredService<IUserDirectory>().GetAgencyUsersAsync(agencyId, cancellationToken))
+                .Where(u => u.HasName).GroupBy(u => u.UserId).ToDictionary(g => g.Key, g => g.First().DisplayName);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Who opened it is a help, not a condition: the removal goes on, and the case is told of by its time alone.
+        }
+        return cases.Select(c =>
+            $"{TimeZoneInfo.ConvertTimeFromUtc(c.OpenedAtUtc, zone).ToString("MMMM d, yyyy 'at' h:mm tt", CultureInfo.InvariantCulture)} {AgencyTimeZone.Abbreviation(zone, c.OpenedAtUtc)}"
+            + (c.OpenedByUserId is { } by && names.TryGetValue(by, out var name) ? $" by {name}" : string.Empty)).ToList();
+    }
+
+    /// <summary>At most three are named, so that the alert's text stays within its length whatever a name's.</summary>
+    private static string CasesWent(IReadOnlyList<string> cases) =>
+        (cases.Count == 1
+            ? $"A case was opened on a report after a backup had brought it back, and went with the report when the court order's removal was repeated: the case opened on {cases[0]}."
+            : $"{cases.Count} cases were opened on reports after a backup had brought them back, and went with their reports when the court order's removal was repeated: "
+              + $"those opened on {string.Join("; ", cases.Take(3))}{(cases.Count > 3 ? "; and others" : string.Empty)}.")
+        + " Whoever worked on it has to be told.";
 
     /// <summary>
     /// Empties what the audit trail says again of the records of carried-out orders, by the journal, and counts it on the order where that

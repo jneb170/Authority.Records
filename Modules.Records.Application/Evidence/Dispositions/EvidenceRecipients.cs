@@ -154,8 +154,11 @@ internal static class EvidenceRecipients
             return new HashSet<Guid>();
         var agencyId = db.Access.AgencyId;
         var named = (await db.EvidenceDispositionRequests.AsNoTracking()
-                .Where(r => r.AgencyId == agencyId && requestIds.Contains(r.Id) && r.RecipientNameId != null)
+                .Where(r => r.AgencyId == agencyId && requestIds.Contains(r.Id))
                 .SelectMany(r => r.TermsVersions, (r, t) => new { r.Id, r.RecipientNameId, Named = t.RecipientNameId })
+                // Of the versions too where the request itself names nobody: a court order that removes the recipient's name record empties the
+                // request's pointer and leaves an earlier version's, to somebody else, as it is (roadmap 1.20 PR 4d-2).
+                .Where(r => r.RecipientNameId != null || r.Named != null)
                 .ToListAsync(cancellationToken))
             .SelectMany(r => new[] { (r.Id, Name: r.RecipientNameId), (r.Id, Name: r.Named) })
             .Where(r => r.Name is not null).Select(r => (r.Id, Name: r.Name!.Value)).Distinct().ToList();
@@ -197,8 +200,12 @@ internal static class EvidenceRecipients
             .Where(r => r.AgencyId == agencyId && r.Id == requestId)
             .Select(r => new { r.JurisdictionId, r.RecipientNameId })
             .FirstOrDefaultAsync(cancellationToken);
-        if (recipient?.RecipientNameId is not { } nameId)
+        if (recipient is null)
             return (null, true, true);
+        // A court order removed their name record (roadmap 1.20 PR 4d-2): nobody is left to be out of the caller's sight. What was typed was read
+        // for that order, and reads as it was left; an earlier version may still name somebody else.
+        if (recipient.RecipientNameId is not { } nameId)
+            return (null, false, (await RequestsWithUnseenAsync(db, user, recipient.JurisdictionId, [requestId], cancellationToken)).Count > 0);
         // By the record it was merged into, as for the words, should the request not have followed a merge.
         var person = (await SurvivorsAsync(db, recipient.JurisdictionId, [nameId], cancellationToken))[nameId];
         return await IsUnseenAsync(db, user, recipient.JurisdictionId, person, cancellationToken)

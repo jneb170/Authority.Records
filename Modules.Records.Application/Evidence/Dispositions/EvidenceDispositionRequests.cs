@@ -344,12 +344,12 @@ public sealed class RequestEvidenceDispositionHandler(
         // A return with nobody named goes back to the owner the report records (D17).
         if (request.Kind == EvidenceDispositionKind.ReturnToOwner && asked.RecipientNameId is null)
             asked = asked with { RecipientNameId = await EvidenceRecipients.OwnerOnReportsAsync(db, currentUser, agencyId, tenant.GetJurisdictionId(), items, cancellationToken) };
-        var (terms, recipientName) = await EvidenceDispositionTermsCheck.CheckedAsync(db, currentUser, settings, agencyId, tenant.GetJurisdictionId(), request.Kind, asked, null,
+        var (terms, recipientName, notSaidToCover) = await EvidenceDispositionTermsCheck.CheckedAsync(db, currentUser, settings, agencyId, tenant.GetJurisdictionId(), request.Kind, asked, null,
             items, today, cancellationToken);
         await refusals.RefuseRequestedAsync(db, agencyId, items, cancellationToken);
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
         foreach (var item in items)
-            refusals.Refuse(item, checks.Verdict(item.Id, request.Kind, terms).Problems);
+            refusals.Refuse(item, checks.Verdict(item.Id, request.Kind, terms, notSaidToCover).Problems);
         refusals.ThrowIfRefused(items.Concat(onLegalHold.Values));
 
         var disposition = EvidenceDispositionRequest.Open(tenant.GetJurisdictionId(), agencyId, request.Kind, items.Select(i => i.Id).ToList(),
@@ -383,12 +383,12 @@ public sealed class ChangeDispositionRequestHandler(
         var (added, refusals, onLegalHold) = await EvidenceItemRules.NamedAsync(db, agencyId, request.AddItemIds, request.AddTags, takesTagOnly: false, cancellationToken);
         var onIt = disposition.OpenItemIds.Select(id => access.Seen[id]).ToList();
         var items = onIt.Concat(added.Where(a => !onIt.Contains(a))).ToList();
-        var (terms, recipientName) = await EvidenceDispositionTermsCheck.CheckedAsync(db, currentUser, settings, agencyId, tenant.GetJurisdictionId(), disposition.Kind, request.Terms,
+        var (terms, recipientName, notSaidToCover) = await EvidenceDispositionTermsCheck.CheckedAsync(db, currentUser, settings, agencyId, tenant.GetJurisdictionId(), disposition.Kind, request.Terms,
             disposition.Terms, items, today, cancellationToken);
         await refusals.RefuseRequestedAsync(db, agencyId, added, cancellationToken);
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
         foreach (var item in items)
-            refusals.Refuse(item, checks.Verdict(item.Id, disposition.Kind, terms).Problems);
+            refusals.Refuse(item, checks.Verdict(item.Id, disposition.Kind, terms, notSaidToCover).Problems);
         refusals.ThrowIfRefused(items.Concat(onLegalHold.Values));
 
         // Items first: changed terms set the sign-offs aside, and items are not added once there were any.
@@ -752,7 +752,7 @@ internal sealed class EvidenceDestructionConfirmation
     /// <summary>Reads what the confirmation is checked with. Before the confirmation is recorded: it is judged by what was so until then.</summary>
     /// <param name="item">The item, read tracked before this (<see cref="EvidenceDispositionChecks"/>).</param>
     /// <param name="destruction">The act the item waits for the witness of.</param>
-    public static async Task<EvidenceDestructionConfirmation> ReadAsync(IApplicationDbContext db, IAgencyTimeZoneProvider timeZones, Guid agencyId,
+    public static async Task<EvidenceDestructionConfirmation> ReadAsync(IApplicationDbContext db, ICurrentUserContext user, IAgencyTimeZoneProvider timeZones, Guid agencyId,
         EvidenceItem item, EvidenceCustodyEvent destruction, CancellationToken cancellationToken)
     {
         var request = await EvidenceDispositionAccess.LoadAsync(db, agencyId, destruction.DispositionRequestId ?? Guid.Empty, cancellationToken)
@@ -761,7 +761,7 @@ internal sealed class EvidenceDestructionConfirmation
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, [item], cancellationToken);
         return new EvidenceDestructionConfirmation(request, checks.VerdictAtConfirmation(item.Id, request.Kind, request.Terms), checks.People[item.Id],
             EvidenceItemRules.AgencyDate(timeZones, agencyId, destruction.OccurredAtUtc),
-            orderUnseen: request.Terms.CourtOrderId is { } order && (await EvidenceDispositionAccess.OrdersUnseenAsync(db, [request], cancellationToken)).Contains(order),
+            orderUnseen: request.Terms.CourtOrderId is { } order && (await EvidenceDispositionAccess.OrdersUnseenAsync(db, user, [request], cancellationToken)).Contains(order),
             groundUnseen: settings.EvidenceDispositionLaws.Count > 0);
     }
 

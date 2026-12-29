@@ -56,6 +56,23 @@ async function focused(page: Page) {
   }, partsSelector);
 }
 
+/**
+ * R6 for the section just gone to: its heading has the focus and nothing covers it. Asked until true, not once: while
+ * the report above is still loading, a question between a part arriving and the next frame finds the section moved,
+ * though no frame shows it there, since the app puts it back before painting (layout/screenSections.ts).
+ */
+async function expectUncovered(page: Page, message?: string) {
+  await expect
+    .poll(
+      async () => {
+        const { key, covered } = await focused(page);
+        return key === 'body' ? 'nothing focused' : covered;
+      },
+      { message },
+    )
+    .toBe('');
+}
+
 test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
@@ -105,7 +122,7 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
   await expect(here.getByRole('option')).toHaveText(['Attachments']);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 2, name: 'Attachments' })).toBeFocused();
-  expect((await focused(page)).covered).toBe('');
+  await expectUncovered(page);
 
   // The menu: it opens on the bar's button, lists the page's sections in order, each with a heading it can focus, and
   // Escape closes it without letting go of the record.
@@ -133,7 +150,7 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
     await expect(menu).toHaveCount(0);
     const heading = page.locator(':is(h2, h3):focus');
     await expect(heading).toContainText(label);
-    expect((await focused(page)).covered, label).toBe('');
+    await expectUncovered(page, label);
   }
   // Going to a part that was folded into "Not on this report" (roadmap 4.13) opened it in its place, so the menu now
   // lists every section where it stands. The last ones, from "When and where" on, are the side column, which stands beside
@@ -252,13 +269,14 @@ test('a section gone to stays in place while the report above it is still loadin
   });
   await openFreeIncident(page, 0);
   await page.keyboard.press('Control+K');
-  await page.getByRole('combobox', { name: /Go to a screen/ }).fill('attach');
+  await page.getByRole('combobox', { name: /Go to a screen/ }).fill('people');
   await page.keyboard.press('Enter');
-  const heading = page.getByRole('heading', { level: 2, name: 'Attachments' });
+  const heading = page.getByRole('heading', { level: 2, name: 'People', exact: true });
   await expect(heading).toBeFocused();
   release();
   await page.waitForLoadState('networkidle');
-  // Where scrolling to its card puts it: the card's top at the page's scroll padding, under the header.
+  // Where scrolling to its card puts it: the card's top at the page's scroll padding, under the header. People has
+  // enough below it on any report to get there, even one with nothing filled in.
   await expect
     .poll(() =>
       heading.evaluate((h) => {

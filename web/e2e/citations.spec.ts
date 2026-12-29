@@ -515,3 +515,42 @@ test("a narrative is added to the citation in Modify, edited under the narrative
   await expect(section.getByText(/No narratives on this citation yet\./)).toBeVisible();
   noErrors();
 });
+
+test('a scanned licence checks the name index before it offers a new defendant', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/citations/new');
+  await page.getByRole('button', { name: /Scan licence/ }).click();
+  const box = page.getByRole('textbox', { name: /Scanned barcode/ });
+  await expect(box).toBeFocused();
+
+  // An invented Texas licence (no real person), with a number and a last name of the test's own.
+  const lf = '\n';
+  const number = String(Math.floor(10_000_000 + Math.random() * 89_999_999));
+  const last = `ZYL${Date.now().toString(36).toUpperCase()}`;
+  await box.fill(
+    `@${lf}\u001e\rANSI 636015100001DL00310240DLDAQ${number}${lf}DCS${last}${lf}DACJOHN${lf}DADQUINCY${lf}` +
+      `DBB01311990${lf}DBA04152030${lf}DBD04152022${lf}DBC1${lf}DAYBRO${lf}DAZBLK${lf}DAU070 IN${lf}` +
+      `DAG123 MAIN ST${lf}DAIAUSTIN${lf}DAJTX${lf}DAK787011234  ${lf}DCGUSA${lf}DDEN${lf}DDFN${lf}DDGN\r`,
+  );
+  await page.getByRole('button', { name: 'Read scan' }).click();
+  await expect(box).toHaveValue('');
+  await page.getByRole('button', { name: 'Add this person…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New name' });
+  await expect(dialog.getByRole('textbox', { name: /Last name/ })).toHaveValue(new RegExp(last, 'i'));
+  await expect(dialog).toContainText(number);
+  await dialog.getByRole('button', { name: 'Find or create the name' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: new RegExp(`^Remove ${last}`, 'i') })).toBeVisible();
+
+  // The same card again finds the person just added.
+  await page.getByRole('button', { name: /Scan licence/ }).click();
+  await page
+    .getByRole('textbox', { name: /Scanned barcode/ })
+    .fill(
+      `@${lf}\u001e\rANSI 636015100001DL00310240DLDAQ${number}${lf}DCS${last}${lf}DACJOHN${lf}DBB01311990${lf}DAJTX\r`,
+    );
+  await page.getByRole('button', { name: 'Read scan' }).click();
+  await expect(page.getByRole('button', { name: new RegExp(`^Choose ${last}`, 'i') })).toBeVisible();
+  noErrors();
+});

@@ -36,6 +36,17 @@ internal sealed class EvidenceDispositionChecks
         EvidenceDispositionRules.Check(kind, terms, _facts[itemId]);
 
     /// <summary>
+    /// The verdict as somebody is told it who names a court order as the basis: on an item of <paramref name="notSaidToCover"/>, the order holds
+    /// it as one that nobody named does, so that the answer is the one for any order that does not cover the item.
+    /// </summary>
+    public EvidenceDispositionVerdict Verdict(Guid itemId, EvidenceDispositionKind kind, EvidenceDispositionTerms terms, IReadOnlySet<Guid> notSaidToCover) =>
+        !notSaidToCover.Contains(itemId) ? Verdict(itemId, kind, terms)
+        : EvidenceDispositionRules.Check(kind, terms, _facts[itemId] with
+        {
+            Holds = _facts[itemId].Holds.Select(h => h.CourtOrderId == terms.CourtOrderId ? h with { CourtOrderId = null } : h).ToList(),
+        });
+
+    /// <summary>
     /// The verdict on a destruction its witness confirms now. The act that waits for a second person is this one: an item takes no other while
     /// it does (<see cref="EvidenceCustodyState.AwaitsDestructionWitness"/>).
     /// </summary>
