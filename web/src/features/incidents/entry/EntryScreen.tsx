@@ -75,6 +75,7 @@ import {
   toStartRequest,
   typeChargeOf,
   withoutPersonErrors,
+  writtenName,
   type EntryPage,
   type EntryPart,
   type StagedPerson,
@@ -275,8 +276,11 @@ function EntryForm({
     };
     return sentencesText(
       vehicleBurglarySentences({
-        reportedBy: of(roleValues.reportedBy).map((p) => ({ label: p.label }))[0],
-        suspects: of(roleValues.suspect).map((p) => ({ label: p.label, unidentified: p.unidentified !== undefined })),
+        reportedBy: of(roleValues.reportedBy).map((p) => ({ label: writtenName(p) }))[0],
+        suspects: of(roleValues.suspect).map((p) => ({
+          label: writtenName(p),
+          unidentified: p.unidentified !== undefined,
+        })),
         place: location.value && place.data ? { line: locationLine(place.data) } : undefined,
         from: writtenTime(values.occurredOn, settings.timeDisplayFormat),
         to: writtenTime(values.occurredTo, settings.timeDisplayFormat),

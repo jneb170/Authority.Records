@@ -394,6 +394,23 @@ describe('the sentences', () => {
   });
 });
 
+describe('a person in a sentence', () => {
+  it('is written first name first, as ruled, where they were typed on the page', async () => {
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Add a person who is not on file' }));
+    await user.type(screen.getByRole('textbox', { name: /^Last name/ }), 'Cole');
+    await user.type(screen.getByRole('textbox', { name: 'First name' }), 'Sam');
+    await user.click(button('Add to the report'));
+    // The page's list keeps the last name first: it is a list of names.
+    expect((await screen.findAllByText('Cole, Sam')).length).toBeGreaterThan(0);
+    await user.click(await screen.findByRole('button', { name: /^Suspect/ }));
+    await choose('Do we know who did it?', 'We know who');
+    expect(screen.getByRole('textbox', { name: /What you saw and did/ })).toHaveValue(
+      'Sam Cole was named as the suspect.',
+    );
+  });
+});
+
 describe('an item typed in and not added', () => {
   it('holds the save, with the reason, until it is added or put away', async () => {
     mount();

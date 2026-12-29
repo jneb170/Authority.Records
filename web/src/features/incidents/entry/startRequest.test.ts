@@ -19,6 +19,7 @@ import {
   toStartRequest,
   unidentifiedLabel,
   withoutPersonErrors,
+  writtenName,
   type EntryPage,
   type StagedPerson,
 } from './startRequest';
@@ -240,6 +241,45 @@ describe('a person typed in', () => {
     expect(unidentifiedLabel([{ label: 'Unidentified person' }])).toBe('Unidentified person 2');
     // The first one taken off again: its name is free, and the second one's is not.
     expect(unidentifiedLabel([{ label: 'Unidentified person 2' }])).toBe('Unidentified person');
+  });
+});
+
+describe('a person as a sentence names them', () => {
+  it('is first name first for a person typed on the page, with the middle name the page shows', () => {
+    expect(writtenName(typed)).toBe('Sam Roe');
+    expect(
+      writtenName({
+        ...typed,
+        label: 'Rivera, Ana Maria',
+        fresh: { ...emptyPerson, lastName: 'Rivera', firstName: 'Ana', middleName: 'Maria' },
+      }),
+    ).toBe('Ana Maria Rivera');
+  });
+
+  it('is first name first for a person chosen from the name search, by the parts it gave', () => {
+    expect(writtenName({ ...onFile, filed: { lastName: 'Doe', firstName: 'Jane', middleName: '' } })).toBe('Jane Doe');
+  });
+
+  it('is exactly what the page shows where the page does not hold the name in parts', () => {
+    // A pseudonym, or any label the page was given whole: never taken apart, never turned around.
+    expect(writtenName({ ...onFile, label: 'Jane Doe 14' })).toBe('Jane Doe 14');
+    expect(writtenName(onFile)).toBe('Doe, Jane');
+    // A last name alone has nothing to turn around.
+    expect(writtenName({ ...typed, label: 'Roe', fresh: { ...emptyPerson, lastName: 'Roe' } })).toBe('Roe');
+    expect(writtenName({ ...onFile, filed: { lastName: 'Doe', firstName: ' ', middleName: '' } })).toBe('Doe, Jane');
+  });
+
+  it('is the page’s own words for somebody not identified', () => {
+    expect(
+      // Also where a name in parts is beside it: the page's words for them are the only ones.
+      writtenName({ ...typed, label: 'Unidentified person 2', unidentified: emptyUnidentified }),
+    ).toBe('Unidentified person 2');
+  });
+
+  it('is the record’s label after "Use this one", not what was typed before it', () => {
+    const used = takeRecordOnFile([typed], 'b', { id: 'name-9', label: 'Roe, Samuel', recordNumber: 41 });
+    expect(used[0]?.fresh).toBeDefined();
+    expect(writtenName(used[0] ?? typed)).toBe('Roe, Samuel');
   });
 });
 

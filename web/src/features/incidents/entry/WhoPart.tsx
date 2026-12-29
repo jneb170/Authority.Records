@@ -241,6 +241,7 @@ export function WhoPart({
               nameId: n.id,
               recordNumber: n.recordNumber,
               label: n.label,
+              filed: { lastName: n.lastName, firstName: n.firstName ?? '', middleName: n.middleName ?? '' },
               roleIds: [],
               differentFromRefs: [],
             });

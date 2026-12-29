@@ -34,6 +34,9 @@ export interface NewPerson {
   phone: string;
 }
 
+/** A person's name in its parts: typed on the page, or chosen from the name search. */
+export type NameParts = Pick<NewPerson, 'lastName' | 'firstName' | 'middleName'>;
+
 /** A person on the page. Nothing of them is saved until the report is. */
 export interface StagedPerson {
   /** The page's own key for the entry, made once and the same in every try. */
@@ -44,6 +47,11 @@ export interface StagedPerson {
   /** As the page shows them. */
   label: string;
   fresh?: NewPerson | undefined;
+  /**
+   * The name on file in its parts, as the name search gave it. The search holds true names only, and leaves out a person
+   * this user may see only by a pseudonym, so a name in parts is never a pseudonym.
+   */
+  filed?: NameParts | undefined;
   /** Somebody not identified, as described: never matched with a name on file, so never a question. */
   unidentified?: UnidentifiedValues | undefined;
   roleIds: string[];
@@ -237,6 +245,21 @@ export const emptyPerson: NewPerson = { lastName: '', firstName: '', middleName:
 export const newPersonLabel = (p: NewPerson) =>
   [p.lastName.trim(), [p.firstName.trim(), p.middleName.trim()].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 
+/**
+ * A person as a sentence names them (ruled 28 December 2026): first name first, "Ana Rivera", where the page holds the
+ * name in its parts. Anybody else is written exactly as the page shows them: a person shown by a pseudonym or any other
+ * label the page did not make from a first and a last name, somebody not identified, and a name with no first name.
+ */
+export function writtenName(p: Pick<StagedPerson, 'label' | 'nameId' | 'fresh' | 'filed' | 'unidentified'>): string {
+  // A record on file goes by the parts the search gave; what was typed before "Use this one" is not its name.
+  const parts = p.unidentified ? undefined : p.nameId ? p.filed : p.fresh;
+  if (!parts?.firstName.trim() || !parts.lastName.trim()) return p.label;
+  return [parts.firstName, parts.middleName, parts.lastName]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** What the page calls people nobody has identified, each with a number of its own from the second one on. */
 export function unidentifiedLabel(people: readonly Pick<StagedPerson, 'label'>[]): string {
   const name = 'Unidentified person';
@@ -379,7 +402,15 @@ export function takeRecordOnFile(
       .map((p) => (p.nameId === record.id ? { ...p, roleIds: [...new Set([...p.roleIds, ...typed.roleIds])] } : p));
   return people.map((p) =>
     p.ref === ref
-      ? { ...p, nameId: record.id, label: record.label, recordNumber: record.recordNumber, review: undefined }
+      ? {
+          ...p,
+          nameId: record.id,
+          label: record.label,
+          recordNumber: record.recordNumber,
+          review: undefined,
+          // The record is shown by the label its question gave: a sentence writes that, not what was typed.
+          filed: undefined,
+        }
       : p,
   );
 }

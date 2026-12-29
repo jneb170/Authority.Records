@@ -6,7 +6,10 @@
 import type { WhoDidIt } from './fills';
 
 export interface SentencePerson {
-  /** As the page shows them to this user: a pseudonym where the page shows one. */
+  /**
+   * As the sentence names them: first name first where the page holds the name in its parts (`writtenName`), else as the
+   * page shows them to this user, a pseudonym where the page shows one.
+   */
   label: string;
   /** Withheld from this user: written by the role they hold, never by a stand-in word. */
   withheld?: boolean | undefined;

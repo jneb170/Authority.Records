@@ -4,7 +4,7 @@ import { itemWords, totalLoss, vehicleBurglarySentences, writtenTime, type Sente
 const laptop = { kind: 'Computer Hardware/Software', make: 'Dell', model: 'Latitude', color: 'black', value: '900' };
 const bag = { kind: 'Purses/Handbags/Wallets', make: '', model: '', color: '', value: '50' };
 const entries = (with_: Partial<SentenceEntries> = {}): SentenceEntries => ({
-  reportedBy: { label: 'Rivera, Ana' },
+  reportedBy: { label: 'Ana Rivera' },
   suspects: [],
   place: { line: '100 Main St, Plano' },
   from: '12/23/2026 at 22:00',
@@ -18,7 +18,7 @@ const entries = (with_: Partial<SentenceEntries> = {}): SentenceEntries => ({
 describe('the sentences of a vehicle burglary', () => {
   it('says what was taken, with its speaker', () => {
     expect(vehicleBurglarySentences(entries())).toEqual([
-      'Rivera, Ana reported that a black Dell Latitude (computer hardware/software) was taken from a vehicle parked at 100 Main St, Plano between 12/23/2026 at 22:00 and 12/24/2026 at 07:30.',
+      'Ana Rivera reported that a black Dell Latitude (computer hardware/software) was taken from a vehicle parked at 100 Main St, Plano between 12/23/2026 at 22:00 and 12/24/2026 at 07:30.',
     ]);
   });
   it('has no speaker without a person in the role Reporting Party', () => {
@@ -28,13 +28,13 @@ describe('the sentences of a vehicle burglary', () => {
   });
   it('writes "were" for two items and the loss with two valued items', () => {
     expect(vehicleBurglarySentences(entries({ items: [laptop, bag] }))).toEqual([
-      'Rivera, Ana reported that a black Dell Latitude (computer hardware/software) and purses/handbags/wallets were taken from a vehicle parked at 100 Main St, Plano between 12/23/2026 at 22:00 and 12/24/2026 at 07:30.',
+      'Ana Rivera reported that a black Dell Latitude (computer hardware/software) and purses/handbags/wallets were taken from a vehicle parked at 100 Main St, Plano between 12/23/2026 at 22:00 and 12/24/2026 at 07:30.',
       'The loss was estimated at $950.',
     ]);
   });
   it('says nothing was found taken when attempted, and leaves how far they got to the officer', () => {
     expect(vehicleBurglarySentences(entries({ anythingTaken: 'no', items: [laptop] }))).toEqual([
-      'Rivera, Ana reported that nothing was found taken from a vehicle parked at 100 Main St, Plano between 12/23/2026 at 22:00 and 12/24/2026 at 07:30.',
+      'Ana Rivera reported that nothing was found taken from a vehicle parked at 100 Main St, Plano between 12/23/2026 at 22:00 and 12/24/2026 at 07:30.',
     ]);
     expect(vehicleBurglarySentences(entries({ anythingTaken: 'no', reportedBy: undefined }))[0]).toMatch(
       /^Nothing was reported taken from a vehicle parked at /,
@@ -69,14 +69,14 @@ describe('the sentences of a vehicle burglary', () => {
     );
   });
   it('names the suspect by name, never by a pronoun', () => {
-    expect(vehicleBurglarySentences(entries({ whoDidIt: 'known', suspects: [{ label: 'Cole, Sam' }] })).at(-1)).toBe(
-      'Cole, Sam was named as the suspect.',
+    expect(vehicleBurglarySentences(entries({ whoDidIt: 'known', suspects: [{ label: 'Sam Cole' }] })).at(-1)).toBe(
+      'Sam Cole was named as the suspect.',
     );
     expect(
       vehicleBurglarySentences(
-        entries({ whoDidIt: 'known', suspects: [{ label: 'Cole, Sam' }, { label: 'Hart, Lee' }] }),
+        entries({ whoDidIt: 'known', suspects: [{ label: 'Sam Cole' }, { label: 'Lee Hart' }] }),
       ).at(-1),
-    ).toBe('Cole, Sam and Hart, Lee were named as suspects.');
+    ).toBe('Sam Cole and Lee Hart were named as suspects.');
   });
   it('writes no suspect sentence until one is on the page, and names no withheld suspect', () => {
     expect(vehicleBurglarySentences(entries({ whoDidIt: 'known' }))).toHaveLength(1);
@@ -88,7 +88,7 @@ describe('the sentences of a vehicle burglary', () => {
   });
   it('holds no pronoun', () => {
     const text = vehicleBurglarySentences(
-      entries({ items: [laptop, bag], whoDidIt: 'known', suspects: [{ label: 'Cole, Sam' }] }),
+      entries({ items: [laptop, bag], whoDidIt: 'known', suspects: [{ label: 'Sam Cole' }] }),
     ).join(' ');
     expect(text).not.toMatch(/\b(he|she|they|his|her|their|him|them|I)\b/);
   });
