@@ -275,7 +275,7 @@
   font-weight: 400;
 }
 
-.stateList dd strong {
+.stateList dd:not([data-stand-in]) strong {
   font-weight: var(--value-weight);
 }
 

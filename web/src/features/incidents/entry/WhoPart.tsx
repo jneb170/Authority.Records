@@ -89,6 +89,11 @@ export function WhoPart({
   const addButton = useRef<HTMLButtonElement>(null);
   // What was last typed in the name search, as a name term (never an identifier): the new person starts from it.
   const lastTyped = useRef('');
+  // The search box is emptied once a new person is added from what was typed in it, so nothing is left there unpicked.
+  // Text typed there since, for somebody else, stays.
+  const startedFrom = useRef('');
+  const [searchEmptied, setSearchEmptied] = useState(0);
+  const searchText = () => (document.getElementById(searchId) as HTMLInputElement | null)?.value.trim() ?? '';
 
   const add = (person: StagedPerson) => {
     onChange([...people, person]);
@@ -99,6 +104,8 @@ export function WhoPart({
     onChange(people.map((p) => (p.ref === ref ? { ...p, ...with_ } : p)));
 
   const open = (next: TypedPerson) => {
+    // Not an identifier typed in the box: the new person is not started from one (`lastTyped` holds name terms only).
+    if (next.ref === undefined) startedFrom.current = next.kind === 'person' && lastTyped.current ? searchText() : '';
     onTyping(next);
     setTypingError(undefined);
     setIssues({});
@@ -152,7 +159,17 @@ export function WhoPart({
       onChange(changePerson(people, ref, now));
       setSaid(`${now.label} changed.`);
       focusWhenPresent(() => document.getElementById(`${searchId}-change-${ref}`));
-    } else add({ ref: newRef(), ...now, roleIds: [], differentFromRefs: [] });
+    } else {
+      add({ ref: newRef(), ...now, roleIds: [], differentFromRefs: [] });
+      // Emptied only for the person searched for: the box as it was, and the last name still beginning as it did.
+      const { lastName } = splitTyped(startedFrom.current);
+      const searchedFor =
+        typing.kind === 'person' && typing.values.lastName.trim().toLowerCase().startsWith(lastName.toLowerCase());
+      if (searchedFor && startedFrom.current && searchText() === startedFrom.current) {
+        lastTyped.current = '';
+        setSearchEmptied((n) => n + 1);
+      }
+    }
     close();
   };
 
@@ -250,6 +267,7 @@ export function WhoPart({
       {canSearch ? (
         <NameSearch
           id={searchId}
+          given={searchEmptied}
           label={people.length === 0 ? 'Find a person on file' : 'Find another person on file'}
           onChoose={(n) => {
             lastTyped.current = '';

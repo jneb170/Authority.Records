@@ -921,6 +921,84 @@ describe('who', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('warns before a save that would leave out text typed in the search boxes', async () => {
+    mount();
+    await description();
+    await user.type(screen.getByRole('combobox', { name: /^Location/ }), '100 Main');
+    await user.tab();
+    await user.type(screen.getByRole('combobox', { name: /^Find a person on file/ }), 'Roe');
+    await user.tab();
+    await user.click(button(/^Save as draft/));
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave out what you typed?' });
+    expect(asked).toHaveTextContent('“Location” and “Find a person on file”');
+    expect((await axe(asked)).violations).toEqual([]);
+    await user.click(button('Go back'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /^Location/ })).toHaveFocus());
+    expect(sent).toHaveLength(0);
+
+    await user.click(button(/^Save as draft/));
+    await user.click(await screen.findByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it('empties the name box once a new person is added from what was typed in it', async () => {
+    mount();
+    await description();
+    await user.type(screen.getByRole('combobox', { name: /^Find a person on file/ }), 'Roe, Sam');
+    await user.tab();
+    await user.click(button('Add a person who is not on file'));
+    await user.click(button('Add to the report'));
+    await user.click(await screen.findByRole('button', { name: /Role of Roe, Sam/ }));
+    await user.click(await screen.findByRole('option', { name: 'Witness' }));
+    expect(screen.getByRole('combobox', { name: /^Find another person on file/ })).toHaveValue('');
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it('goes on with what was pressed, and asks again only after typing', async () => {
+    mount();
+    await description();
+    const box = () => screen.getByRole('combobox', { name: /^Location/ });
+    await user.type(box(), '100 Main');
+    await user.tab();
+    answers = [refuse(400, { errors: { description: ['Too short.'] } })];
+    await user.click(button(/^Save and submit/));
+    await user.click(await screen.findByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // Refused: the same press again is not warned about twice, and it still submits.
+    await user.click(await screen.findByRole('button', { name: /^Save and submit/ }));
+    await waitFor(() => expect(secondSent).toHaveBeenCalled());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('asks again once the box is typed in', async () => {
+    mount();
+    await description();
+    const box = () => screen.getByRole('combobox', { name: /^Location/ });
+    await user.type(box(), '100 Main');
+    await user.tab();
+    answers = [refuse(400, { errors: { description: ['Too short.'] } })];
+    await user.click(button(/^Save as draft/));
+    await user.click(await screen.findByRole('button', { name: 'Save without it' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await user.type(box(), 's{Backspace}');
+    await user.tab();
+    await user.click(await screen.findByRole('button', { name: /^Save as draft/ }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('“Location”');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('keeps what was typed for somebody else while a new person was being added', async () => {
+    mount();
+    await description();
+    await user.click(button('Add a person who is not on file'));
+    await user.type(screen.getByRole('textbox', { name: /^Last name/ }), 'Roe');
+    await user.type(screen.getByRole('combobox', { name: /^Find a person on file/ }), 'Poe');
+    await user.tab();
+    await user.click(button('Add to the report'));
+    expect(screen.getByRole('combobox', { name: /^Find another person on file/ })).toHaveValue('Poe');
+  });
+
   it('asks for the role of each person who has none', async () => {
     mount();
     await description();
