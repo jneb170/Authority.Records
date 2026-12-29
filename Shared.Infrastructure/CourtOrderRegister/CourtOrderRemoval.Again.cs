@@ -49,7 +49,10 @@ internal sealed partial class CourtOrderRemoval
 {
     private readonly List<CourtOrderPendingFile> _filesBack = [];
 
-    private readonly List<Guid> _casesSince = [];
+    private const string AnotherRecord = "Another record would go with it that did not when the order was carried out.";
+
+    // The cases of a journaled incident that the journal does not name, each with the line of the incident.
+    private readonly Dictionary<Guid, Guid> _casesNotNamed = [];
     private readonly CourtOrderRows _left = new();
     private readonly HashSet<(Guid Id, Guid AgencyId, Guid OutputId)> _leftTo = [];
 
@@ -94,8 +97,8 @@ internal sealed partial class CourtOrderRemoval
     /// <summary>
     /// A whole record that goes with a removed one and is not in the journal went to nobody's order: a name merged into the
     /// removed one in the backup and not any more when the order was carried out. Somebody has to say what becomes of it.
-    /// A case on an incident the journal names is the one exception (the owner, 28 December 2026): every case the incident had went with it
-    /// when the order was carried out, so this one was opened on the restored incident since, and goes with it. The alert tells of it.
+    /// A case opened since on an incident the journal names is the one exception (the owner, 28 December 2026): it was opened on the restored incident,
+    /// and goes with it. The alert tells of it. <see cref="ReadCasesOpenedSinceAsync"/> asks when each was opened.
     /// </summary>
     private void CheckOnlyJournaledRecords()
     {
@@ -107,23 +110,30 @@ internal sealed partial class CourtOrderRemoval
         foreach (var table in SubjectTables)
             foreach (var row in _taken.In(table).Values.Where(r => !journaled.Contains((table, r.Id!.Value))))
                 if (table == "Cases" && row.Column == incident && journaled.Contains(("Incidents", row.Of)))
-                    _casesSince.Add(row.Id!.Value);
+                    _casesNotNamed[row.Id!.Value] = row.Line;
                 else
-                    Refuse(row.Line, "Another record would go with it that did not when the order was carried out.");
+                    Refuse(row.Line, AnotherRecord);
     }
 
-    /// <summary>When each case of <see cref="_casesSince"/> was opened, and by whom: asked now, since nothing is left to ask once it is gone.</summary>
+    /// <summary>
+    /// When each case of <see cref="_casesNotNamed"/> was opened, and by whom: asked now, since nothing is left to ask once it is gone. One opened
+    /// before the incident went is no case of the restored incident: another order took it before this one was carried out, and that order's own
+    /// removal takes it again. Until then it refuses as any other record does.
+    /// </summary>
     private async Task ReadCasesOpenedSinceAsync(CancellationToken cancellationToken)
     {
-        if (_casesSince.Count == 0)
+        if (_casesNotNamed.Count == 0)
             return;
+        var went = _lines.ToDictionary(l => l.Id, l => l.Journaled!.WrittenAtUtc);
+        var ids = _casesNotNamed.Keys.ToList();
+        var cases = await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.Id)).Select(c => new { c.Id, c.OpenedAtUtc }).ToListAsync(cancellationToken);
+        foreach (var before in cases.Where(c => c.OpenedAtUtc <= went[_casesNotNamed[c.Id]]))
+            Refuse(_casesNotNamed[before.Id], AnotherRecord);
         var changes = _tables["CaseStatusChanges"];
         var openers = (await _tables.SelectAsync(
-                changes, changes.Column("CaseId"), _casesSince, [changes.Column("FromStatus"), changes.Column("ByUserId"), changes.Column("CaseId")], cancellationToken))
+                changes, changes.Column("CaseId"), ids, [changes.Column("FromStatus"), changes.Column("ByUserId"), changes.Column("CaseId")], cancellationToken))
             .Where(r => r[^3] is null).GroupBy(r => CourtOrderTables.ToGuid(r[^1])).ToDictionary(g => g.Key, g => CourtOrderTables.ToGuid(g.First()[^2]));
-        CasesOpenedSince = (await db.Cases.IgnoreQueryFilters().AsNoTracking().Where(c => _casesSince.Contains(c.Id))
-                .Select(c => new { c.Id, c.OpenedAtUtc }).ToListAsync(cancellationToken))
-            .OrderBy(c => c.OpenedAtUtc).ThenBy(c => c.Id)
+        CasesOpenedSince = cases.Where(c => c.OpenedAtUtc > went[_casesNotNamed[c.Id]]).OrderBy(c => c.OpenedAtUtc).ThenBy(c => c.Id)
             .Select(c => new CourtOrderCaseOpenedSince(c.Id, c.OpenedAtUtc, openers.TryGetValue(c.Id, out var by) ? by : null)).ToList();
     }
 

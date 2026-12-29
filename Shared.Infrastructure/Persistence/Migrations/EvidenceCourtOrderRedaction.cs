@@ -11,9 +11,9 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// </summary>
 /// <remarks>
 /// <para>
-/// So under the marker no id, time, kind, person of the agency or place of a row can be written over, no word can be added to a text or put where
-/// there was none, and a row cannot be pointed at somebody else. What stands between two marks has to be in the text that was there, in the same
-/// order: whether a part was rightly taken out is not the database's to say. As with the delete, the condition reads no court
+/// So under the marker no id, time, kind, person of the agency or place of a row can be written over, no word can be added to a text, no mark
+/// can be put where nothing was taken out (each stands for one character at least), and a row cannot be pointed at somebody else. What stands
+/// between two marks has to be in the text that was there, in the same order: whether a part was rightly taken out is not the database's to say. As with the delete, the condition reads no court
 /// order: a redaction repeated after a restored backup can be of an order the backup does not have (3.3, D29).
 /// </para>
 /// <para>
@@ -99,7 +99,7 @@ internal static class EvidenceCourtOrderRedaction
                 IF (was -> col) IS DISTINCT FROM (becomes -> col)
                     AND (jsonb_typeof(was -> col) IS DISTINCT FROM 'string' OR jsonb_typeof(becomes -> col) IS DISTINCT FROM 'string'
                         OR position('{{Mark}}' in (becomes ->> col)) = 0
-                        OR (was ->> col) NOT LIKE replace(replace(replace(replace(becomes ->> col, '!', '!!'), '%', '!%'), '_', '!_'), '{{Mark}}', '%') ESCAPE '!') THEN
+                        OR (was ->> col) NOT LIKE replace(replace(replace(replace(becomes ->> col, '!', '!!'), '%', '!%'), '_', '!_'), '{{Mark}}', '_%') ESCAPE '!') THEN
                     RETURN false;
                 END IF;
             END LOOP;

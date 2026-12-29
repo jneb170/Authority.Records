@@ -1527,7 +1527,8 @@ public sealed class ProposeCourtOrderCloseHandler(
     /// (<see cref="CourtOrders.FinalOutcomes"/>). The register cannot say alone that nothing was: after a restored backup it can have the order from
     /// before its scope was confirmed, while the journal says that it was carried out (D29). Closed so, it would contradict the journal, and what
     /// another restored backup brings back would be hidden and never removed again. Such an order is carried out again where its records are there,
-    /// and else stays open with what is known of it (roadmap 1.20 PR 4d-2). Where the journal cannot be read, nobody can tell, and the close waits.
+    /// and else stays open with what is known of it (roadmap 1.20 PR 4d-2). Where the journal, or an entry that may be the order's, cannot be read, nobody
+    /// can tell, and the close waits.
     /// </summary>
     internal static async Task RequireNeverCarriedOutAsync(ICourtOrderExecutor executor, CourtOrder order, string? outcome, CancellationToken cancellationToken)
     {
@@ -1543,7 +1544,7 @@ public sealed class ProposeCourtOrderCloseHandler(
                     + "system has removed them again: put the order on hold, and say in the note that it was carried out.");
             case null:
                 throw new DomainException("court-order.status",
-                    "Whether this order was carried out cannot be told now, because the journal of carried-out orders cannot be read. It can be closed this way once it can.");
+                    "Whether this order was carried out cannot be told now, because the journal of carried-out orders cannot be read in full. It can be closed this way once it can.");
         }
     }
 

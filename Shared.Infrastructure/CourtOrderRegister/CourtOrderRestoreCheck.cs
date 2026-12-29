@@ -437,7 +437,7 @@ public sealed partial class CourtOrderRestoreCheck(
         await using (await db.Database.BeginTransactionAsync(cancellationToken))
         {
             var tables = new CourtOrderTables(db);
-            var journaled = known.SelectMany(e => new CourtOrderJournaledLine(e.Id, [e.Content!]).Rows.Select(r => (Entry: e.Id, r.Table, r.Column, r.Id))).ToList();
+            var journaled = known.SelectMany(e => new CourtOrderJournaledLine(e.Id, e.Entry!.WrittenAtUtc, [e.Content!]).Rows.Select(r => (Entry: e.Id, r.Table, r.Column, r.Id))).ToList();
             // A request to dispose of evidence is there for what is on it: while an item on it stays it stays, with its terms and its prints, and an item of
             // the order's that is back says so itself. So of all that is there for as long as the request is, only a request with nothing on it came back.
             var withRequests = await CourtOrderGather.WithRequestsAsync(tables, journaled.Select(r => (r.Table, r.Id)).ToList(), cancellationToken);
@@ -610,7 +610,7 @@ public sealed partial class CourtOrderRestoreCheck(
         // A line carried out, restored and carried out again by hand has two entries: what either says went, goes.
         var lines = entries.GroupBy(e => e.Entry!.LineId).Select(g => new CourtOrderSubjectLine(
             g.Key, g.Last().Content!.RecordType, g.Last().Content!.RecordId, g.Last().Entry!.Disposition,
-            new CourtOrderJournaledLine(g.Last().Id, g.Select(e => e.Content!).ToList()))
+            new CourtOrderJournaledLine(g.Last().Id, g.Last().Entry!.WrittenAtUtc, g.Select(e => e.Content!).ToList()))
         {
             IsBack = g.Any(e => back.Contains(e.Id)), AreRowsBack = g.Any(e => rowsBack.Contains(e.Id)),
             Identity = g.Last().Content!.Identity is { } identity

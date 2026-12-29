@@ -130,6 +130,11 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         await AssertLeftAsync();
         Assert.Single(await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog));
 
+        // A process that started since has forgotten whom it told, and finds the rows as those of an order carried out for the first time.
+        await SweepAfterARestartAsync();
+        await AssertLeftAsync();
+        Assert.Equal((alert.Id, 1), Assert.Single((await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog)).Select(a => (a.Id, a.Count))));
+
         async Task AssertLeftAsync()
         {
             await using var db = CreateDb();
@@ -204,6 +209,30 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         Assert.Contains("while the order was being carried out", alert.Detail, StringComparison.Ordinal);
         Assert.Contains($"({RecordOutputs.FormatNumber(2026, 41)}, {RecordOutputs.FormatNumber(2026, 42)})", alert.Detail, StringComparison.Ordinal);
         Assert.DoesNotContain("backup", alert.Detail, StringComparison.Ordinal);
+
+        // Somebody has dealt with it, and the process has started again: the rows are there for good, and are not told of a second time.
+        await using (var accounts = CreateAccountsDb())
+        {
+            var found = await accounts.AuditAlerts.SingleAsync(a => a.Id == alert.Id);
+            found.ReleaseOpenKey();
+            await accounts.SaveChangesAsync();
+        }
+        await SweepAfterARestartAsync();
+        Assert.Equal((alert.Id, 1), Assert.Single((await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog)).Select(a => (a.Id, a.Count))));
+
+        // A print found since is news, whatever was told before.
+        await PlantAsync("RecordOutputs", ("AgencyId", AgencyB), ("SubjectId", name), ("Year", 2026), ("Number", 43L));
+        await SweepAfterARestartAsync();
+        Assert.Equal(2, (await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog)).Count);
+    }
+
+    /// <summary>The look after a removal, by a process that has just started, of an order that was carried out long enough ago for it.</summary>
+    private async Task SweepAfterARestartAsync()
+    {
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc,
+                DateTime.UtcNow - CourtOrderAfterCommit.SweepAgainAfter - TimeSpan.FromMinutes(1)));
+        await ActivatorUtilities.CreateInstance<CourtOrderAfterCommit>(Provider).RunAsync(null, CancellationToken.None);
     }
 
     /// <summary>The ruling is of what was written after a restore. An order being carried out for the first time is refused as it was.</summary>
@@ -323,5 +352,77 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         Executor.JournalUnreadable = null;
         await Send(withdraw);
         Assert.Equal(CourtOrders.Withdrawn, (await GetAsync(never)).ProposedOutcome);
+    }
+
+    /// <summary>
+    /// A file of the journal that cannot be read, or has lost its other half, is no empty journal: it can be of any order the accounts do not tie it to.
+    /// One they tie to another order holds nobody up, and one they tie to this order says that it was carried out.
+    /// </summary>
+    [Theory]
+    [InlineData(false)] // the intent cannot be read
+    [InlineData(true)]  // only the completion is left
+    public async Task A_withdrawal_waits_while_a_file_of_the_journal_may_be_of_the_order(bool intentIsGone)
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        var never = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.NameRecord, name, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        BackUp();
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        CourtOrderJournalEntry entry;
+        await using (var accounts = CreateAccountsDb())
+            entry = await accounts.CourtOrderJournalEntries.AsNoTracking().SingleAsync();
+        var intent = IntentPath(entry.Id);
+        if (intentIsGone)
+            File.Delete(intent);
+        else
+            await File.WriteAllTextAsync(intent, "{ cut");
+        var withdraw = new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.Withdrawn, "Reversed on appeal.");
+
+        // The accounts have the entry without its completion, as a backup made while the order was carried out does: the files say the rest.
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc, (DateTime?)null));
+        Assert.Contains("says that it was carried out", (await Assert.ThrowsAsync<DomainException>(() => Send(withdraw))).Message, StringComparison.Ordinal);
+        await Send(withdraw with { Id = never });
+        await Send(new CancelCourtOrderCloseCommand(never, null));
+
+        await using (var accounts = CreateAccountsDb())
+            Assert.Equal(1, await accounts.CourtOrderJournalEntries.ExecuteDeleteAsync());
+        foreach (var id in new[] { orderId, never })
+            Assert.Contains("cannot be told now", (await Assert.ThrowsAsync<DomainException>(() => Send(withdraw with { Id = id }))).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A case that another order took on a line of its own, before this one took its report, is not one opened on the restored report: the journal of this
+    /// order does not name it, and nobody is told that it was opened since. It stops the removal, as any record does that did not go with the order.
+    /// </summary>
+    [Fact]
+    public async Task A_case_that_another_order_had_taken_is_not_said_to_be_opened_since()
+    {
+        var incidentId = await CreateIncidentAsync();
+        await WithoutTextAsync(incidentId);
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        BackUp();
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.CaseRecord, caseId)));
+        Guid first;
+        await using (var accounts = CreateAccountsDb())
+            first = (await accounts.CourtOrderJournalEntries.SingleAsync()).Id;
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.IncidentRecord, incidentId)));
+        await RestoreAsync();
+        await DrainRefusalChecksAsync();
+        // The first order cannot be repeated: nothing says any more what it took.
+        await using (var accounts = CreateAccountsDb())
+            Assert.Equal(1, await accounts.CourtOrderJournalEntries.Where(e => e.Id == first).ExecuteDeleteAsync());
+        foreach (var path in Directory.EnumerateFiles(Path.GetDirectoryName(IntentPath(first))!, $"{first:D}*"))
+            File.Delete(path);
+
+        Assert.Equal(0, (await CheckAsync()).RemovedAgain);
+
+        await using var db = CreateDb();
+        Assert.Single(await db.Cases.IgnoreQueryFilters().Where(c => c.Id == caseId).ToListAsync());
+        Assert.Single(await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).ToListAsync());
+        Assert.Empty(await AlertsOfAsync(AuditAlertKinds.RestoredCaseRemoved));
     }
 }

@@ -77,6 +77,26 @@ public sealed class AuditAlertBook(
         }
     }
 
+    /// <summary>
+    /// Whether an alert of this kind that says one of these things was opened on the log since then, acknowledged or not: for whoever finds the same
+    /// thing again and would tell of it a second time. Where that cannot be read the answer is no, so that a thing is told twice sooner than never.
+    /// </summary>
+    public async Task<bool> WasOpenedSinceAsync(
+        string kind, string? chainId, IReadOnlyCollection<string> details, DateTime sinceUtc, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AuthDbContext>().AuditAlerts.AsNoTracking()
+                .AnyAsync(a => a.Kind == kind && a.ChainId == chainId && a.OpenedUtc >= sinceUtc && details.Contains(a.Detail), cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "Whether audit alert {Kind} was opened before could not be read; it is opened again.", kind);
+            return false;
+        }
+    }
+
     /// <summary>The raised alerts not yet written.</summary>
     internal int PendingCount => _pending.Count;
 

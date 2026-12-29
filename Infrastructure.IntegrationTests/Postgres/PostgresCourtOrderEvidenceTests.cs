@@ -421,11 +421,16 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
                     Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"{column}\" = '{EvidenceCourtOrderRedaction.Mark}'", order) == EvidenceAppendOnlyTriggers.RefusedSqlState,
                         $"{table}.{column}: a text where there was none");
                 }
+                Assert.Null(await SetPastTheTriggersAsync(table, column, "''"));
+                Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"{column}\" = '{EvidenceCourtOrderRedaction.Mark}'", order) == EvidenceAppendOnlyTriggers.RefusedSqlState,
+                    $"{table}.{column}: an empty text marked");
                 Assert.Null(await SetPastTheTriggersAsync(table, column, "'Taken_from Ana Rivera, 100% of it!'"));
                 var marked = $"UPDATE \"{table}\" SET \"{column}\" = 'Taken_from {EvidenceCourtOrderRedaction.Mark}, 100% of it!'";
                 // Words that were never there, beside the mark; the words that were, in another order; and a wildcard where a letter was.
                 foreach (var other in new[] { $"Nothing to say of {EvidenceCourtOrderRedaction.Mark}", $"Taken_from {EvidenceCourtOrderRedaction.Mark}, all of it!",
-                             $"100% of it! {EvidenceCourtOrderRedaction.Mark} Taken_from", $"Taken_from {EvidenceCourtOrderRedaction.Mark}, 100% _f it!", $"%{EvidenceCourtOrderRedaction.Mark}" })
+                             $"100% of it! {EvidenceCourtOrderRedaction.Mark} Taken_from", $"Taken_from {EvidenceCourtOrderRedaction.Mark}, 100% _f it!", $"%{EvidenceCourtOrderRedaction.Mark}",
+                             // A mark where nothing was taken out: at the end, and between two words that are both still there.
+                             $"Taken_from Ana Rivera, 100% of it!{EvidenceCourtOrderRedaction.Mark}", $"Taken_from {EvidenceCourtOrderRedaction.Mark}Ana Rivera, 100% of it!" })
                     Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"{column}\" = '{other}'", order) == EvidenceAppendOnlyTriggers.RefusedSqlState,
                         $"{table}.{column}: rewritten as {other}");
                 Assert.True(await RunAsync(marked, marker: null) == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{table}.{column}: written with nothing said");

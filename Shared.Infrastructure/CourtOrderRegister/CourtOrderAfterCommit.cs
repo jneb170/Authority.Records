@@ -63,7 +63,7 @@ public sealed class CourtOrderAfterCommit(
     // and the records database may not say that they were carried out.
     private readonly ConcurrentDictionary<Guid, (DateTime At, IReadOnlySet<Guid> Lines)> _removedAgain = new();
 
-    // The rows of another agency's own log that its administrator was told of. A restart forgets them, and an alert still open is then only seen again.
+    // The rows of another agency's own log that its administrator was told of. A restart forgets them, and the alerts are asked then.
     private readonly ConcurrentDictionary<Guid, bool> _told = new();
 
     // The numbers of the records that went, for an entry written meanwhile that names one by number alone. The journal holds none, so a restart
@@ -401,8 +401,11 @@ public sealed class CourtOrderAfterCommit(
 
         foreach (var agency in untold)
         {
-            await alerts.OpenOrRaiseAsync(AuditAlertKinds.RemovedRecordInPrintLog,
-                AuditChains.For(AuditCategories.AuditRead, entries[0].JurisdictionId, agency.AgencyId), agency.Told(again.Lines is not null), cancellationToken);
+            var log = AuditChains.For(AuditCategories.AuditRead, entries[0].JurisdictionId, agency.AgencyId);
+            // The row stays for good, so a process that started since finds it again: told in either wording since the order was carried out, it is not told twice.
+            if (!await alerts.WasOpenedSinceAsync(
+                    AuditAlertKinds.RemovedRecordInPrintLog, log, [agency.Told(again: true), agency.Told(again: false)], entries.Min(e => e.WrittenAtUtc), cancellationToken))
+                await alerts.OpenOrRaiseAsync(AuditAlertKinds.RemovedRecordInPrintLog, log, agency.Told(again.Lines is not null), cancellationToken);
             foreach (var row in agency.Rows)
                 _told.TryAdd(row, true);
         }

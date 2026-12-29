@@ -421,6 +421,21 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await CarryOutAsync(orderId);
     }
 
+    /// <summary>Marking what an earlier order took out changes nothing. The clerk is told so at once, where the order would else wait for the text again.</summary>
+    [Fact]
+    public async Task A_mark_that_was_already_there_is_not_marked_again()
+    {
+        var r = await WithoutTextArrestAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", $"The door was open. {CourtOrderTexts.Mark} ran."));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        var content = Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content");
+
+        await RefusedAsync(CourtOrderTexts.InvalidCode, () => RedactAsync(orderId, content, CourtOrderTexts.Mark));
+        // With a word beside it the text does change.
+        await RedactAsync(orderId, content, $"{CourtOrderTexts.Mark} ran");
+        Assert.Equal(CourtOrderTexts.Redact, Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content").Decision);
+    }
+
     [Fact]
     public async Task A_decision_names_a_text_of_this_order_and_nothing_else()
     {
