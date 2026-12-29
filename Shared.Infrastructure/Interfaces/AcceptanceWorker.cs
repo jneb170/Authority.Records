@@ -92,8 +92,9 @@ public sealed class AcceptanceWorker(
             var agencies = await ServedAsync(
                 scope.ServiceProvider, await waiting.Select(s => s.AgencyId).Distinct().ToListAsync(cancellationToken), cancellationToken);
             due = await waiting.Where(s => agencies.Contains(s.AgencyId))
-                // What a system sends now goes before a batch: a file of thousands does not hold up tonight's calls (PR 23, A28).
-                .OrderBy(s => s.AcceptanceBatchId != null).ThenBy(s => s.DraftDueUtc).ThenBy(s => s.Id)
+                // What a system sends now goes before a batch: a file of thousands does not hold up tonight's calls (PR 23, A28). A confirmed batch is
+                // due at one moment: its reports are started, and so numbered, in the order its records were processed.
+                .OrderBy(s => s.AcceptanceBatchId != null).ThenBy(s => s.DraftDueUtc).ThenBy(s => s.MadeUtc).ThenBy(s => s.Id)
                 .Take(Math.Max(1, _options.BatchSize))
                 .Select(s => new Due(s.Id, s.Kind, s.JurisdictionId, s.AgencyId))
                 .ToListAsync(cancellationToken);

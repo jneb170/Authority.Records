@@ -54,13 +54,14 @@ public sealed class PostgresAcceptanceBatchTests : AcceptanceBatchHarness
                 await Send(new ConfirmInterfaceFileCountCommand(file, 4, 0));
                 return "confirmed";
             }
-            catch (DomainException refused)
-            {
-                return refused.Code;
-            }
+            // First: one that reads the count as the first confirmation is saved finds another, and that conflict is a refusal with a code too.
             catch (Exception conflict) when (conflict is DbUpdateConcurrencyException or RecordVersionConflictException)
             {
                 return "conflict";
+            }
+            catch (DomainException refused)
+            {
+                return refused.Code;
             }
         })).WaitAsync(TimeSpan.FromMinutes(2));
 

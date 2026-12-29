@@ -83,7 +83,7 @@ public abstract class AcceptanceStopHarness : SuggestionHarness
     }
 
     /// <summary>
-    /// Whether the agency requires a second person. Switching that off takes two people itself (<c>AcceptanceSecondPersonEndTests</c>), so here it is stored
+    /// Whether the agency requires a second person. Switching that off takes two people itself (<c>AcceptanceSecondPersonTests</c>), so here it is stored
     /// as they would have left it.
     /// </summary>
     protected async Task SecondPersonAsync(bool required)

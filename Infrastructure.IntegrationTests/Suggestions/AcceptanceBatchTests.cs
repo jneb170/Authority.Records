@@ -235,7 +235,7 @@ public sealed class AcceptanceBatchTests : AcceptanceBatchHarness
         Assert.All((await StoredSuggestionsAsync()).Where(s => s.DraftDueUtc != null), s => Assert.Equal(1, s.DraftTries));
     }
 
-    /// <summary>Has the engine take the first <paramref name="failing"/> calls before the others of the same moment, whose order is otherwise that of their ids.</summary>
+    /// <summary>Has the engine take the first <paramref name="failing"/> calls before the others: all are made at one moment here, so their order is otherwise that of their ids.</summary>
     private async Task FailingFirstAsync(int failing)
     {
         var numbers = Calls(failing).Select(c => c.Number).ToList();

@@ -99,7 +99,7 @@ public sealed class AcceptanceBatchReviewTests : AcceptanceBatchHarness
         await using (var db = CreateDb())
         {
             var stored = await db.InterfaceConnections.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == connection.Id);
-            db.InterfaceAcceptanceBatches.AddRange(Enumerable.Range(1, GetInterfaceAcceptanceBatchesHandler.MostWaiting + 1)
+            db.InterfaceAcceptanceBatches.AddRange(Enumerable.Range(1, GetInterfaceAcceptanceBatchesHandler.MostUnfinished + 1)
                 .Select(n => InterfaceAcceptanceBatch.Of(stored, InterfaceAcceptanceBatchOrigins.File, 40, UserA, Now.AddMinutes(n))));
             await db.SaveChangesAsync();
         }
@@ -110,6 +110,57 @@ public sealed class AcceptanceBatchReviewTests : AcceptanceBatchHarness
         Assert.Equal((waits, InterfaceAcceptanceBatchState.WaitsForConfirmation), (shown[0].Id, shown[0].State));
         Assert.Equal(GetInterfaceAcceptanceBatchesHandler.Latest, shown.Count(b => b.State == InterfaceAcceptanceBatchState.NothingToAccept));
         Assert.Equal(1 + GetInterfaceAcceptanceBatchesHandler.Latest, shown.Count);
+    }
+
+    [Fact]
+    public async Task A_file_that_is_being_accepted_stays_on_the_page_whatever_came_after_it()
+    {
+        var connection = await DraftsOnAskingAboveAsync(2, anySize: true);
+        AsAdmin();
+        var file = (await ImportAsync(connection, Calls(3))).BatchId;
+        await using (var db = CreateDb())
+        {
+            var stored = await db.InterfaceConnections.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == connection.Id);
+            db.InterfaceAcceptanceBatches.AddRange(Enumerable.Range(1, GetInterfaceAcceptanceBatchesHandler.Latest + 1)
+                .Select(n => InterfaceAcceptanceBatch.Of(stored, InterfaceAcceptanceBatchOrigins.ProcessedAgain, 1, UserA, Now.AddMinutes(n))));
+            await db.SaveChangesAsync();
+        }
+
+        var shown = await Send(new GetInterfaceAcceptanceBatchesQuery(connection.Id));
+        Assert.Equal((file, InterfaceAcceptanceBatchState.Accepting, 3), (shown[0].Id, shown[0].State, shown[0].ToDo));
+        Assert.Equal(1 + GetInterfaceAcceptanceBatchesHandler.Latest, shown.Count);
+
+        // Done, it is one of the others, and older than those shown.
+        await WorkAsync();
+        AsAdmin();
+        Assert.DoesNotContain(await Send(new GetInterfaceAcceptanceBatchesQuery(connection.Id)), b => b.Id == file);
+    }
+
+    [Fact]
+    public async Task A_confirmed_file_is_accepted_in_the_order_it_came()
+    {
+        var connection = await DraftsOnAskingAboveAsync(2);
+        var file = await UploadAsync(connection, Calls(6));
+        // Made one after another as the file was processed. Here against the order of the ids, which says nothing of the file.
+        await using (var db = CreateDb())
+        {
+            var made = await db.InterfaceSuggestions.IgnoreQueryFilters().OrderByDescending(s => s.Id).ToListAsync();
+            for (var place = 0; place < made.Count; place++)
+            {
+                var (id, at) = (made[place].Id, Now.AddSeconds(place - made.Count));
+                await db.InterfaceSuggestions.IgnoreQueryFilters().Where(s => s.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.MadeUtc, at));
+            }
+        }
+
+        AsAdmin();
+        await Send(new ConfirmInterfaceFileCountCommand(file, 6, 0));
+        await WorkAsync();
+
+        await using var read = CreateDb();
+        var numbers = await read.Incidents.IgnoreQueryFilters().ToDictionaryAsync(i => i.Id, i => i.RecordNumber);
+        var reports = (await StoredSuggestionsAsync()).Select(s => numbers[s.RecordId!.Value]).ToList();
+        Assert.Equal(6, reports.Count);
+        Assert.Equal(reports.Order(), reports);
     }
 
     [Fact]

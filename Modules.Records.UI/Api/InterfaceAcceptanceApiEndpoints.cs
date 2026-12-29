@@ -121,8 +121,8 @@ public static class InterfaceAcceptanceApiEndpoints
             .Produces<IReadOnlyList<InterfaceAcceptanceBatchDto>>()
             .WithSummary("What came to a connection together and is accepted together")
             .WithDescription("Needs interface.read. A batch is a file (origin File), messages processed again (ProcessedAgain), what the connection held while "
-                + "it was paused (PutLive) or what a stop left (StartedAgain). Those that wait for a person to confirm their count, then the latest of the "
-                + "others. state is Counting (still being processed), WaitsForConfirmation (reports and corrections are the count), NothingToAccept, Accepting or "
+                + "it was paused (PutLive) or what a stop left (StartedAgain). Those that wait for a person to confirm their count, those being "
+                + "accepted, then the latest of the others. state is Counting (still being processed), WaitsForConfirmation (reports and corrections are the count), NothingToAccept, Accepting or "
                 + "Done. letThrough is Small, NoPersonNeeded (the connection takes files of any size), Confirmed, or null while it waits. Counts only: which "
                 + "records is in the review queue.");
 

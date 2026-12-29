@@ -58,7 +58,7 @@ public sealed record InterfaceAcceptanceBatchDto(
     int? Reports, int? Corrections, int ReportsMade, int CorrectionsMade, int ToDo, int ForAPerson,
     string? LetThrough, DateTime? LetThroughUtc, string? ConfirmedBy, bool MayConfirm, bool ConnectionLive, bool AcceptanceStopped);
 
-/// <summary>A connection's batches: every one that waits for a person to confirm its count, and the latest of the others.</summary>
+/// <summary>A connection's batches: every one that waits for a person to confirm its count or is being worked through, and the latest of the others.</summary>
 [RequiresPermission(Permissions.InterfaceRead)]
 [Audited(AuditKind.Reference)]
 public sealed record GetInterfaceAcceptanceBatchesQuery(Guid ConnectionId) : IRequest<IReadOnlyList<InterfaceAcceptanceBatchDto>>;
@@ -257,16 +257,19 @@ internal static class AcceptanceBatches
             .WhereFoundClean(db, on);
     }
 
-    /// <summary>Those of the connection's <paramref name="batches"/> that wait for a person to confirm a count, or are still being counted.</summary>
-    public static async Task<IQueryable<InterfaceAcceptanceBatch>> WhereAsksAsync(
+    /// <summary>
+    /// Those of the connection's <paramref name="batches"/> that are not finished: they wait for a person to confirm a count, are still being counted, or were
+    /// let through and are still being accepted.
+    /// </summary>
+    public static async Task<IQueryable<InterfaceAcceptanceBatch>> WhereUnfinishedAsync(
         IQueryable<InterfaceAcceptanceBatch> batches, IApplicationDbContext db, InterfaceConnection connection, CancellationToken cancellationToken)
     {
         var clean = await CleanAsync(db, connection, cancellationToken);
-        return batches.Where(b => b.LetThrough == null
-            && (db.InterfaceMessages.Any(m => m.AgencyId == b.AgencyId && m.AcceptanceBatchId == b.Id && m.Outcome == InterfaceMessageOutcome.Waiting)
-                || db.InterfaceSuggestions.Any(s => s.AgencyId == b.AgencyId && s.AcceptanceBatchId == b.Id && s.DraftDueUtc != null
-                                                    && (s.Status == InterfaceSuggestionStatus.Waiting || s.Status == InterfaceSuggestionStatus.BeingAccepted))
-                || clean.Any(s => s.AcceptanceBatchId == b.Id)));
+        return batches.Where(b =>
+            db.InterfaceMessages.Any(m => m.AgencyId == b.AgencyId && m.AcceptanceBatchId == b.Id && m.Outcome == InterfaceMessageOutcome.Waiting)
+            || db.InterfaceSuggestions.Any(s => s.AgencyId == b.AgencyId && s.AcceptanceBatchId == b.Id && s.DraftDueUtc != null
+                                                && (s.Status == InterfaceSuggestionStatus.Waiting || s.Status == InterfaceSuggestionStatus.BeingAccepted))
+            || (b.LetThrough == null && clean.Any(s => s.AcceptanceBatchId == b.Id)));
     }
 
     /// <summary>
@@ -409,21 +412,22 @@ public sealed class GetInterfaceAcceptanceBatchesHandler(
     /// <summary>How many the page shows of those that wait for nobody, the latest.</summary>
     internal const int Latest = 5;
 
-    /// <summary>The most that wait and are read at once, the latest: a year of files nobody confirmed is not a page.</summary>
-    internal const int MostWaiting = 50;
+    /// <summary>The most unfinished ones that are read at once, the latest: a year of files nobody confirmed is not a page.</summary>
+    internal const int MostUnfinished = 50;
 
     public async Task<IReadOnlyList<InterfaceAcceptanceBatchDto>> Handle(GetInterfaceAcceptanceBatchesQuery request, CancellationToken cancellationToken)
     {
         var connection = await ConnectionAsync(request.ConnectionId, cancellationToken);
         var batches = db.InterfaceAcceptanceBatches.AsNoTracking().Where(b => b.ConnectionId == connection.Id && b.AgencyId == connection.AgencyId);
-        // One with nothing to accept waits for nobody: it is one of the latest, or not shown, and takes no place of one that waits.
-        var waiting = await (await AcceptanceBatches.WhereAsksAsync(batches, db, connection, cancellationToken))
-            .OrderByDescending(b => b.MadeUtc).ThenBy(b => b.Id).Take(MostWaiting).ToListAsync(cancellationToken);
-        var shown = waiting.Select(b => b.Id).ToList();
+        // One with nothing to accept waits for nobody: it is one of the latest, or not shown, and takes no place of one that is not finished.
+        var unfinished = await (await AcceptanceBatches.WhereUnfinishedAsync(batches, db, connection, cancellationToken))
+            .OrderByDescending(b => b.MadeUtc).ThenBy(b => b.Id).Take(MostUnfinished).ToListAsync(cancellationToken);
+        var shown = unfinished.Select(b => b.Id).ToList();
         var others = await batches.Where(b => !shown.Contains(b.Id)).OrderByDescending(b => b.MadeUtc).ThenBy(b => b.Id).Take(Latest).ToListAsync(cancellationToken);
-        var read = await AcceptanceBatches.ReadAsync(db, connection, [.. waiting, .. others], users, currentUser, cancellationToken);
+        var read = await AcceptanceBatches.ReadAsync(db, connection, [.. unfinished, .. others], users, currentUser, cancellationToken);
         var asks = read.Where(b => b.State is InterfaceAcceptanceBatchState.WaitsForConfirmation or InterfaceAcceptanceBatchState.Counting).ToList();
-        return [.. asks, .. read.Except(asks).OrderByDescending(b => b.MadeUtc).Take(Latest)];
+        var accepting = read.Where(b => b.State == InterfaceAcceptanceBatchState.Accepting).ToList();
+        return [.. asks, .. accepting, .. read.Except(asks).Except(accepting).OrderByDescending(b => b.MadeUtc).Take(Latest)];
     }
 
     public async Task<InterfaceAcceptanceBatchDto?> Handle(GetInterfaceAcceptanceBatchQuery request, CancellationToken cancellationToken)
