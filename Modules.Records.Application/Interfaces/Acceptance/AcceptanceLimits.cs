@@ -74,14 +74,16 @@ internal static class AcceptanceLimits
             .ToListAsync(cancellationToken);
         if (latest.Count > 0)
         {
-            var drafts = latest.Where(s => s.Kind == InterfaceSuggestionKind.NewReport && s.RecordId != null).Select(s => s.RecordId!.Value).ToList();
+            // A draft that went with the undoing of its acceptance is judged by when that was, not as one deleted.
+            var drafts = latest.Where(s => s is { Kind: InterfaceSuggestionKind.NewReport, Status: InterfaceSuggestionStatus.Accepted, RecordId: not null })
+                .Select(s => s.RecordId!.Value).ToList();
             var deleted = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete]).AsNoTracking()
                 .Where(i => drafts.Contains(i.Id) && i.AgencyId == agencyId && i.IsDeleted)
                 .Select(i => i.Id).ToListAsync(cancellationToken);
             var typedOver = await TypedOverAsync(db, latest, agencyId, cancellationToken);
             var overruled = latest.Count(s =>
                 (s.Status == InterfaceSuggestionStatus.Undone && Within(s.UndoneUtc, s.AnsweredUtc!.Value))
-                || (s.Kind == InterfaceSuggestionKind.NewReport && s.RecordId is { } draft && deleted.Contains(draft))
+                || (s is { Kind: InterfaceSuggestionKind.NewReport, Status: InterfaceSuggestionStatus.Accepted, RecordId: { } draft } && deleted.Contains(draft))
                 || typedOver.Contains(s.Id));
             if (overruled >= connection.AcceptanceOverruledLimit)
                 return new(InterfaceAcceptanceStopReasons.OftenOverruled,

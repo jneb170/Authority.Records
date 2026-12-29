@@ -110,6 +110,25 @@ public sealed class AcceptanceTrialAndStopTests : AcceptanceStopHarness
     }
 
     [Fact]
+    public async Task Live_acceptances_of_more_than_an_hour_ago_do_not_count_toward_the_limit()
+    {
+        var connection = await DraftsOnWithLimitAsync(hourly: 5);
+        for (var call = 1; call <= 5; call++)
+            await SystemSendsAsync(connection, Call(call));
+        Time.Advance(TimeSpan.FromMinutes(60));
+
+        // Another five in an hour of their own, and only the one after them stops it.
+        for (var call = 6; call <= 10; call++)
+            await SystemSendsAsync(connection, Call(call));
+        Assert.Equal(10, (await ReportsAsync()).Count);
+        Assert.False((await StoredAsync(connection)).AcceptanceIsStopped);
+
+        await SystemSendsAsync(connection, Call(11));
+        Assert.Equal(10, (await ReportsAsync()).Count);
+        Assert.Equal(InterfaceAcceptanceStopReasons.TooMany, (await StoredAsync(connection)).AcceptanceStopReason);
+    }
+
+    [Fact]
     public async Task A_file_a_person_uploaded_does_not_count_toward_the_limit_in_an_hour()
     {
         var connection = await DraftsOnWithLimitAsync(hourly: 5);

@@ -135,13 +135,15 @@ internal static class InterfaceAcceptanceStopReading
         if (!connection.AcceptanceIsStopped)
             return null;
         // What the engine found clean since the stop and left, and that waits as it was decided: the decision is of the suggestion's
-        // revision, and nobody has answered it or started the call's report another way (as Incoming review counts). A suggestion left with nothing said has no decision, so it is never counted (the
-        // specification, "Counts never tell of a court order").
+        // revision, and nobody has answered it or started the call's report another way (as Incoming review counts). Only of a kind that
+        // is on: what one on trial decides waits with or without the stop. A suggestion left with nothing said has no decision, so it is
+        // never counted (the specification, "Counts never tell of a court order").
         var since = connection.AcceptanceStoppedUtc ?? DateTime.MinValue;
         var left = await (
                 from decision in db.InterfaceAcceptanceDecisions.AsNoTracking()
                 join suggestion in db.InterfaceSuggestions.AsNoTracking().WhereOpen(db.Access, db) on decision.SuggestionId equals suggestion.Id
                 where decision.ConnectionId == connection.Id && decision.AgencyId == connection.AgencyId
+                      && decision.Position == nameof(InterfaceAcceptancePosition.On)
                       && decision.Outcome == InterfaceAcceptanceOutcomes.WouldAccept && decision.DecidedUtc >= since && decision.PersonDid == null
                       && suggestion.Revision == decision.SuggestionRevision
                 select decision.SuggestionId)

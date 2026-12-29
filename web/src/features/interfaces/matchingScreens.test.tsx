@@ -577,7 +577,9 @@ describe('matching fields', () => {
     accepting = unread;
     await press();
     question = await screen.findByRole('alertdialog');
-    expect(question).toHaveTextContent('We could not check whether this connection accepts incoming data automatically.');
+    expect(question).toHaveTextContent(
+      'We could not check whether this connection accepts incoming data automatically.',
+    );
     expect(within(question).queryByRole('checkbox')).toBeNull();
     await userEvent.click(within(question).getByRole('button', { name: 'Put it live' }));
     await waitFor(() => expect(calls.putLive).toHaveBeenCalledWith(id, mappingId, 4, false));

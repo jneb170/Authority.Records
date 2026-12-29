@@ -135,6 +135,7 @@ export function AcceptingSection({
           stop={data.stop}
           stoppedUtc={data.stoppedUtc}
           canChange={canChange}
+          readsIncoming={canReview}
           isBusy={isBusy}
           when={when}
           onResume={(reason) =>

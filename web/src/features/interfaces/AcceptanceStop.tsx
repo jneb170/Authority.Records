@@ -2,6 +2,7 @@
 // the stopped line with what stopped it and "Start again", and the two limits a connection stops itself at. The connection keeps
 // running while acceptance is stopped: what it brings waits for a person in Incoming review.
 import { useState, type FormEvent } from 'react';
+import { Link } from '@tanstack/react-router';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SelectField, TextField } from '../../components/fields';
@@ -22,21 +23,13 @@ const stoppedBy: Record<string, string> = {
   AgreementDue: 'The review date of the agreement this connection runs under has passed.',
 };
 
-/** The reason a person most likely gives for starting again after each stop. */
-const likelyReason: Record<string, string> = {
-  TooMany: 'VolumeWasRight',
-  OftenOverruled: 'DecisionsChecked',
-  OurErrors: 'CauseFixed',
-  MappingChanged: 'MappingChecked',
-  AgreementDue: 'AgreementReviewed',
-};
-
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 export function StoppedNotice({
   stop,
   stoppedUtc,
   canChange,
+  readsIncoming,
   isBusy,
   when,
   onResume,
@@ -45,15 +38,23 @@ export function StoppedNotice({
   stop: Stop | null;
   stoppedUtc: string | null;
   canChange: boolean;
+  /** Whether this person may open Incoming review, where the latest automatic changes are read. */
+  readsIncoming: boolean;
   isBusy: boolean;
   when: (utc: string) => string;
   onResume: (reason: string) => void;
 }) {
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState<string>();
+  const [asked, setAsked] = useState(false);
   const reasons = stop?.resumeReasons ?? [];
-  const chosen = reason ?? (stop?.reason ? likelyReason[stop.reason] : undefined) ?? reasons[0]?.key;
   const left = stop?.leftWaiting ?? 0;
+  // Each reason is a statement the person makes under their own name, so none is chosen for them.
+  const ask = () => {
+    setReason(undefined);
+    setAsked(false);
+    setAsking(true);
+  };
   return (
     <>
       <StatusMessage
@@ -61,7 +62,7 @@ export function StoppedNotice({
         title="Automatic acceptance is stopped"
         actions={
           canChange && stop && !stop.agreementDue ? (
-            <Button variant="primary" isDisabled={isBusy} onPress={() => setAsking(true)}>
+            <Button variant="primary" isDisabled={isBusy} onPress={ask}>
               Start again
             </Button>
           ) : undefined
@@ -78,6 +79,11 @@ export function StoppedNotice({
           </p>
         )}
         {stop?.matchingChangedSince && <p>A new version of its field matching was put live since.</p>}
+        {readsIncoming && (
+          <Link className="standaloneLink" to="/incoming" search={{ view: 'Accepted' }}>
+            Read the latest accepted changes in Incoming review
+          </Link>
+        )}
         {stop?.agreementDue && (
           <p>Record the agreement’s review and its next date under Agreement. Then acceptance can be started again.</p>
         )}
@@ -90,8 +96,10 @@ export function StoppedNotice({
         confirmVariant="primary"
         onCancel={() => setAsking(false)}
         onConfirm={() => {
+          setAsked(true);
+          if (!reason) return;
           setAsking(false);
-          if (chosen) onResume(chosen);
+          onResume(reason);
         }}
       >
         <p>
@@ -99,8 +107,8 @@ export function StoppedNotice({
         </p>
         {stop?.matchingChangedSince && (
           <p>
-            <strong>A new version of its field matching was put live since it stopped.</strong> A new version can shift a
-            field: check it against real messages first.
+            <strong>A new version of its field matching was put live since it stopped.</strong> A new version can shift
+            a field: check it against real messages first.
           </p>
         )}
         <p>
@@ -109,9 +117,12 @@ export function StoppedNotice({
         </p>
         <SelectField
           label="Why it is started again"
-          description="It is kept in the connection’s history."
+          description="It is kept in the connection’s history, with your name."
+          isRequired
+          placeholder="Choose a reason"
+          error={asked && !reason ? 'Choose why it is started again.' : undefined}
           options={reasons.map((r) => ({ id: r.key, label: sentence(r.words) }))}
-          selectedKey={chosen ?? null}
+          selectedKey={reason ?? null}
           onSelectionChange={setReason}
         />
       </ConfirmDialog>

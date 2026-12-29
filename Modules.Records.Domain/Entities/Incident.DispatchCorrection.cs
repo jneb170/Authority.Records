@@ -28,19 +28,28 @@ public sealed partial class Incident
     }
 
     /// <summary>
-    /// Writes dispatch's correction: <paramref name="callNumber"/> and <paramref name="reportedOnUtc"/>, each as it is to stand. Nobody made it,
-    /// so the change names no user. The report's other fields stay as they are, and the rules its own page keeps are kept: the number's length
-    /// and the order of the times.
+    /// Whether the report would take this correction as it stands, asked without writing any of it: <see cref="EnsureDispatchMayCorrect"/>,
+    /// and the rules its own page keeps, the number's length and the order of the times. What acts by itself asks this before it counts
+    /// its limits, and a trial, which writes nothing, asks it in place of the act, so both decide by what the act asks.
     /// </summary>
-    public void CorrectFromDispatch(string callNumber, DateTime? reportedOnUtc, TimeZoneInfo agencyTimeZone, TimeSpan lockTimeout)
+    public void EnsureDispatchCorrectionFits(string callNumber, DateTime? reportedOnUtc, TimeSpan lockTimeout)
     {
         EnsureDispatchMayCorrect(lockTimeout);
         (Details with { CFSNum = callNumber }).Validate();
-        var reportedOn = AsUtc(reportedOnUtc);
-        EnsureTimesInOrder(OccurredOn, OccurredToUtc, reportedOn);
+        EnsureTimesInOrder(OccurredOn, OccurredToUtc, AsUtc(reportedOnUtc));
+    }
+
+    /// <summary>
+    /// Writes dispatch's correction: <paramref name="callNumber"/> and <paramref name="reportedOnUtc"/>, each as it is to stand. Nobody made it,
+    /// so the change names no user. The report's other fields stay as they are, and everything is asked before the first is written
+    /// (<see cref="EnsureDispatchCorrectionFits"/>).
+    /// </summary>
+    public void CorrectFromDispatch(string callNumber, DateTime? reportedOnUtc, TimeZoneInfo agencyTimeZone, TimeSpan lockTimeout)
+    {
+        EnsureDispatchCorrectionFits(callNumber, reportedOnUtc, lockTimeout);
 
         CFSNum = callNumber;
-        ReportedOnUtc = reportedOn;
+        ReportedOnUtc = AsUtc(reportedOnUtc);
         RecordTimeOffsets(agencyTimeZone, occurredOnEntered: false);
 
         AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(

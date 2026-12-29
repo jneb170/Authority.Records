@@ -133,26 +133,35 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
 
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var lockTimeout = LockTimeout.FromConfigValue(settings.Effective(ConfigurationKeys.LockTimeoutSeconds));
-        // On trial, and while acceptance is stopped, the report is only asked whether it would take the change (PR 23, A10, A16): the
-        // decision is kept and nothing else is written. Somebody editing it is noted and not waited for.
-        if (rule.WritesNothing)
+        // What the report itself refuses is said before anything is counted: a change that would not be made uses up no limit and stops
+        // nothing, and a trial says of it what the act would. The marks of a court order are read again first, since a refusal has a word.
+        if (await IsMarkedAsync(db, report, ClosedByOrder, cancellationToken))
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, null, Now, cancellationToken);
+        try
         {
-            if (await IsMarkedAsync(db, report, ClosedByOrder, cancellationToken))
-                return await EngineAnswer.LeaveAsync(db, suggestion, rule, null, Now, cancellationToken);
-            try
-            {
-                report.EnsureDispatchMayCorrect(lockTimeout);
-            }
-            catch (DomainException refusal)
-            {
-                return await EngineAnswer.LeaveAsync(db, suggestion, rule, ReasonOf(refusal), Now, cancellationToken);
-            }
-            return await EngineAnswer.WouldAcceptAsync(db, suggestion, rule, Now, cancellationToken);
+            report.EnsureDispatchCorrectionFits(after.CallNumber, after.ReportedOnUtc, lockTimeout);
         }
+        catch (DomainException refusal) when (refusal.Code == LockedCode && !rule.WritesNothing)
+        {
+            // Somebody is editing it: the report is as it was, and the engine looks again in a minute for as long as the agency
+            // says. Once that has passed it is a person's, which is the decision (PR 23, A9).
+            var looksAgain = suggestion.TryAgainAfterLock(Now, TimeSpan.FromMinutes(InterfaceSettings.From(settings).AcceptLockWaitMinutes));
+            if (!looksAgain)
+                return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.ReportLocked, Now, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            return EngineAnswerResult.WaitsForLock;
+        }
+        catch (DomainException refusal)
+        {
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, ReasonOf(refusal), Now, cancellationToken);
+        }
+        // On trial, and while acceptance is stopped, that is all (PR 23, A10, A16): the decision is kept and nothing else is written.
+        // Somebody editing the report was noted and is not waited for.
+        if (rule.WritesNothing)
+            return await EngineAnswer.WouldAcceptAsync(db, suggestion, rule, Now, cancellationToken);
         // The limits are counted before the act: one that is reached stops the connection's acceptance, and this change waits too.
         if (await AcceptanceLimits.ReachedAsync(db, suggestion, settings, Now, cancellationToken) is { } reached)
             return await AcceptanceLimits.StopAsync(db, suggestion, rule, reached, Now, cancellationToken);
-        var lockWait = TimeSpan.FromMinutes(InterfaceSettings.From(settings).AcceptLockWaitMinutes);
         // The save guard lets this report's correction through for as long as the transaction and what follows its commit take: the
         // read models' copies of the report are written then, by the handlers of what the save raised. Nothing else of the report can
         // be saved under it meanwhile: the correction checks everything before it writes a field, so a path below that leaves the
@@ -166,27 +175,9 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
                     return await EngineAnswer.LeaveAsync(db, suggestion, rule, null, Now, inTransaction);
                 if (await IsMarkedAsync(db, report, ~ClosedByOrder, inTransaction))
                     return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.ReportRestricted, Now, inTransaction);
-                try
-                {
-                    report.CorrectFromDispatch(
-                        after.CallNumber, after.ReportedOnUtc, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
-                        lockTimeout);
-                }
-                catch (DomainException refusal) when (refusal.Code == LockedCode)
-                {
-                    // Somebody is editing it: the report is as it was, and the engine looks again in a minute for as long as the agency
-                    // says. Once that has passed it is a person's, which is the decision (PR 23, A9).
-                    var looksAgain = suggestion.TryAgainAfterLock(Now, lockWait);
-                    if (!looksAgain)
-                        db.InterfaceAcceptanceDecisions.Add(
-                            rule.Decides(suggestion, InterfaceAcceptanceOutcomes.Left, InterfaceNoDraftReason.ReportLocked, Now));
-                    await db.SaveChangesAsync(inTransaction);
-                    return looksAgain ? EngineAnswerResult.WaitsForLock : EngineAnswerResult.LeftToPerson;
-                }
-                catch (DomainException refusal)
-                {
-                    return await EngineAnswer.LeaveAsync(db, suggestion, rule, ReasonOf(refusal), Now, inTransaction);
-                }
+                // The report as it was read takes it, which was asked above. Changed or locked by somebody since, the save fails by its row version.
+                report.CorrectFromDispatch(
+                    after.CallNumber, after.ReportedOnUtc, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)), lockTimeout);
 
                 suggestion.AcceptAsChange(Now);
                 db.InterfaceRecordSources.Add(InterfaceRecordSource.Of(suggestion, before.ChangesTo(SuggestedFieldsOfReport.Of(report))));

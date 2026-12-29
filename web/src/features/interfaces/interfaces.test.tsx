@@ -499,6 +499,7 @@ describe('a connection', () => {
   });
 
   it('says what stopped acceptance and how many wait, and starts it again with a reason', async () => {
+    permissions = [...everything, 'interface.review'];
     acceptance = anAcceptance({
       stopped: true,
       stoppedUtc: '2026-12-20T15:00:00Z',
@@ -511,14 +512,23 @@ describe('a connection', () => {
       'More changes arrived within an hour than this connection may accept automatically.',
     );
     expect(section).toHaveTextContent('4 that would have been accepted wait there now.');
+    expect(
+      within(section).getByRole('link', { name: 'Read the latest accepted changes in Incoming review' }),
+    ).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
 
     await userEvent.click(within(section).getByRole('button', { name: 'Start again' }));
     const question = await screen.findByRole('alertdialog', { name: 'Start automatic acceptance again?' });
     expect(question).toHaveTextContent('Starting again accepts none of it.');
-    // The reason that most often follows this stop is chosen already.
-    expect(question).toHaveTextContent('That much data was expected, and what was accepted is right');
+    // The reason is the person's own statement: none is chosen for them, and without one nothing starts.
+    await userEvent.click(within(question).getByRole('button', { name: 'Start again' }));
+    expect(question).toHaveTextContent('Choose why it is started again.');
     expect(resumeAcceptance).not.toHaveBeenCalled();
+    await userEvent.click(within(question).getByRole('button', { name: /Why it is started again/ }));
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'That much data was expected, and what was accepted is right' }),
+    );
+    expect(question).not.toHaveTextContent('Choose why it is started again.');
     resumeAcceptance.mockResolvedValue(anAcceptance({ kinds: [draftRule({ position: 'On', revision: 1 })] }));
     await userEvent.click(within(question).getByRole('button', { name: 'Start again' }));
     expect(resumeAcceptance).toHaveBeenCalledExactlyOnceWith(connection.id, 'VolumeWasRight');
@@ -561,6 +571,8 @@ describe('a connection', () => {
     view = await open(aCadConnection({ status: 'Live' }));
     section = await incoming();
     expect(within(section).queryByRole('button', { name: 'Start again' })).toBeNull();
+    // Nor to go to a queue they may not open.
+    expect(within(section).queryByRole('link', { name: /Incoming review/ })).toBeNull();
     // The limits are read, not set.
     expect(section).toHaveTextContent('More than 30 automatic changes in an hour, or 3 of the latest 20');
     expect(within(section).queryByRole('button', { name: 'Save the limits' })).toBeNull();

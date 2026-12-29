@@ -1,3 +1,4 @@
+using System.Globalization;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -102,6 +103,28 @@ public sealed class AcceptanceStopCountsTests : AcceptanceStopHarness
         // The sixth was clean, and waits as what the stop left.
         Assert.Equal("On", Assert.Single(await DecisionsAsync(), d => d.Outcome == InterfaceAcceptanceOutcomes.WouldAccept).Position);
         Assert.Equal(1, await NoticesAsync());
+    }
+
+    [Fact]
+    public async Task An_acceptance_a_person_undid_after_more_than_seven_days_does_not_count()
+    {
+        var connection = await DispatchAsync();
+        await DraftsOnAsync(connection);
+        for (var call = 1; call <= 3; call++)
+            await SystemSendsAsync(connection, Call(call));
+        var made = await StoredSuggestionsAsync();
+        Assert.All(made, s => Assert.Equal(InterfaceSuggestionStatus.Accepted, s.Status));
+
+        Time.Advance(InterfaceConnection.OverruledWithin + TimeSpan.FromMinutes(1));
+        AsAdmin();
+        foreach (var suggestion in made)
+            await Send(new UndoSuggestionCommand(suggestion.Id));
+        Assert.All(await StoredSuggestionsAsync(), s => Assert.Equal(InterfaceSuggestionStatus.Undone, s.Status));
+        // A call of the day the clock now says.
+        await SystemSendsAsync(connection, Call(4) with { Received = Time.GetUtcNow().ToString("MM/dd/yyyy", CultureInfo.InvariantCulture) + " 00:05" });
+
+        Assert.Equal(4, await AcceptedAsync());
+        Assert.False((await StoredAsync(connection)).AcceptanceIsStopped);
     }
 
     [Theory]
