@@ -445,8 +445,8 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         var version = Assert.Single(kept.TermsVersions);
         Assert.Equal((terms, null, "[redacted], [redacted]", "The case is closed."), (version.Id, version.RecipientNameId, version.RecipientName, version.Reason));
         Assert.Equal([("[redacted] [redacted]", null), (null, "Quillfeather asked about the vault.")],
-            await after.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence)
-                .Select(e => ValueTuple.Create(e.RecipientName, e.Reason)).ToListAsync());
+            (await after.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence)
+                .Select(e => new { e.RecipientName, e.Reason }).ToListAsync()).Select(e => (e.RecipientName, e.Reason)));
         // The journal says which pointers were emptied, so that a restored backup's copy is emptied again (D29).
         var journal = string.Concat(Directory.GetFiles(Executor.JournalFolder).Select(File.ReadAllText));
         Assert.All(new[] { request, terms }, id => Assert.Contains(id.ToString("D"), journal, StringComparison.Ordinal));
