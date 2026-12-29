@@ -628,17 +628,20 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
     {
         var r = await SharedReportAsync();
         await TellAsync(r.IncidentId, "Report", "Taken from the till.");
-        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
         var kept = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId);
         var said = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", kept.Item), ("Sequence", 2), ("Reason", "Of Quillfeather"));
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
         await ReadTextsAsync(orderId, "Quillfeather");
 
+        // The arrest goes, and holds the evidence for its prosecution: the way on is to say that it has ended, not to dispose of evidence that stays.
+        Assert.Contains("Line 1: A prosecution that nobody has recorded as ended holds evidence of another report", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+
         // Nobody has said whether the order says what becomes of evidence. Once they have, a request that says it does is waited for whatever they said.
         var unanswered = await RefusedAsync(orderId);
         Assert.Equal(CarryOutCourtOrderHandler.EvidenceUnansweredCode, unanswered.Code);
         Assert.EndsWith("Line 2.", unanswered.Message, StringComparison.Ordinal);
-        Assert.Contains("Line 2: The order says what becomes of evidence on it that is still in custody.", (await RefusedAsync(orderId, true)).Message, StringComparison.Ordinal);
+        Assert.EndsWith("That evidence has to be dealt with first, as the order directs. Line 2.", (await RefusedAsync(orderId, true)).Message, StringComparison.Ordinal);
         var directed = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId, orderId, orderDirects: true);
         var refused = await RefusedAsync(orderId, false);
         Assert.Equal((CarryOutCourtOrderHandler.CannotFinishCode, "The order was not carried out, and nothing was deleted. "

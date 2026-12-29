@@ -21,9 +21,10 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// </summary>
 /// <param name="ScopeVersion">The scope the caller was shown: a scope changed since is not what they mean to carry out.</param>
 /// <param name="DirectsEvidence">
-/// Whether the order says what becomes of evidence that is still in custody on a record it takes a person out of: to return an item, destroy it or hand it
-/// over (1.11, D28). True waits for that evidence; false goes ahead, and the evidence stays as it is with its record. Null is no answer, and is refused with
-/// <see cref="CarryOutCourtOrderHandler.EvidenceUnansweredCode"/> where there is such an item.
+/// Whether the order says what becomes of evidence that is still in custody: to return an item, destroy it or hand it over (1.11, D28). True waits for that
+/// evidence; false goes ahead, and the evidence stays as it is with its record. Null is no answer, and is refused with
+/// <see cref="CarryOutCourtOrderHandler.EvidenceUnansweredCode"/> where an item is in custody on a record that the order takes a person out of. An answer is about the items the caller may
+/// know of: any other stands in the way, whatever they say (<see cref="CourtOrderEvidence.DirectedAsync"/>).
 /// </param>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
@@ -105,7 +106,6 @@ public sealed class CarryOutCourtOrderHandler(
         using (SystemAccess.Begin())
             personNames = await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken);
         var held = await CourtOrderEvidence.HeldAsync(db, zones, lines, personNames, cancellationToken);
-        var (directed, unanswered) = await CourtOrderEvidence.DirectedAsync(db, order.Id, lines, request.DirectsEvidence, cancellationToken);
 
         IReadOnlyList<CourtOrderCopy> copies;
         CourtOrderRemovalPlan plan;
@@ -124,14 +124,15 @@ public sealed class CarryOutCourtOrderHandler(
         if (removal.Closed is { } toClose)
             using (SystemAccess.Begin())
                 closedObstacles = await toClose.HoldRecordsAsync(cancellationToken);
-        // Outside system mode: what the caller is told is what they may open.
+        // Outside system mode: what the caller is told is what they may open. And after the plan, which holds the records: evidence taken in at the same moment is there by now.
+        var (directed, asked) = await CourtOrderEvidence.DirectedAsync(db, order.Id, lines, readable, cancellationToken);
         var heldByFilings = await CourtOrderEvidence.HeldByFilingsAsync(db, lines, plan.Filings, cancellationToken);
         var closedLines = lines.Where(l => l.IsRetainedClosed).Select(l => l.Id).ToHashSet();
         await RefuseAsync(db, access, lines, readable,
             notBuilt.Concat(held).Concat(directed).Concat(heldByFilings).Concat(plan.Obstacles).Concat(closedObstacles)
                 .Concat((besideClosed?.Obstacles ?? []).Where(o => closedLines.Contains(o.LineId))),
             NothingDeleted, cancellationToken);
-        await RefuseUnansweredAsync(db, access, lines, readable, unanswered, cancellationToken);
+        RequireEvidenceAnswered(lines, asked, request.DirectsEvidence);
         RefuseUnread(lines, readable, plan.Texts ?? []);
         // Beside a closed record a text is answered, never changed: one the removal lists as well is the removal's (D23).
         var own = (plan.Texts ?? []).Select(t => (t.Store, t.RowId, t.Field)).ToHashSet();
@@ -284,24 +285,23 @@ public sealed class CarryOutCourtOrderHandler(
     }
 
     /// <summary>
-    /// Asks whether the order says what becomes of the evidence that is in custody on a record it takes a person out of, at each line whose record and whose
-    /// evidence the caller may know of. Where they may know of none, they are told what they are told of anything they cannot open: the question would say
-    /// that an item is there.
+    /// Whether the order says what becomes of evidence that is still in custody is asked at each line that takes a person out of a record with such evidence, as far as
+    /// the caller may know of it (<see cref="CourtOrderEvidence.DirectedAsync"/>). "Yes" always waits, also where none was found on the order's records: they know of some.
     /// </summary>
-    private static async Task RefuseUnansweredAsync(
-        IApplicationDbContext db, RecordAccess access, List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable,
-        IReadOnlyList<CourtOrderObstacle> unanswered, CancellationToken cancellationToken)
+    private static void RequireEvidenceAnswered(List<CourtOrderScopeLine> lines, IReadOnlyList<Guid> asked, bool? directsEvidence)
     {
-        var open = await CourtOrderRules.ReadableAmongAsync(db, access, unanswered.SelectMany(o => o.About), cancellationToken);
-        var asked = unanswered.Where(o => IsTold(o, readable, open)).Select(o => lines.FindIndex(l => l.Id == o.LineId) + 1).Order().ToList();
-        if (asked.Count > 0)
+        var at = asked.Select(id => lines.FindIndex(l => l.Id == id) + 1).Order().ToList();
+        var where = at.Count == 0 ? string.Empty : $" {(at.Count == 1 ? "Line" : "Lines")} {string.Join(", ", at)}.";
+        if (directsEvidence is true)
+            throw new DomainException(CannotFinishCode,
+                $"{NothingDeleted} You answered that the order says what becomes of evidence that is still in custody. That evidence has to be dealt with first, as the order directs.{where}");
+        if (directsEvidence is null && at.Count > 0)
             throw new DomainException(EvidenceUnansweredCode,
                 $"{NothingDeleted} Evidence is still in custody on records that the order takes a person out of. Say whether the order says what becomes of that evidence: "
-                + $"to return it, destroy it or hand it over. {(asked.Count == 1 ? "Line" : "Lines")} {string.Join(", ", asked)}.");
-        await RefuseAsync(db, access, lines, readable, unanswered, NothingDeleted, cancellationToken);
+                + $"to return it, destroy it or hand it over.{where}");
     }
 
-    private const string HiddenReason = "Something stands in its way. Somebody who can open every record it concerns can see what it is.";
+    internal const string HiddenReason = "Something stands in its way. Somebody who can open every record it concerns can see what it is.";
 
     /// <summary>
     /// Refuses the order when anything stands in the way of any line: never part of it (D31). A line is named by its place on the
