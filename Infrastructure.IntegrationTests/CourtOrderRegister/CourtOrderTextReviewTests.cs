@@ -604,7 +604,9 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
 
     /// <summary>
     /// What happened to a piece of evidence is written once, and what it says of the person in typed words is taken out all the same (PR 4d, second
-    /// part). Who holds the item now is the exception: the item and its chain have to say the same, so it is confirmed and not changed.
+    /// part). Who holds the item now is the exception: the item and its chain have to say the same, so it is confirmed and not changed. The agency's own
+    /// people are named in a chain as who handled the evidence, and stay in it by name (the owner, 9 December 2026): the review does not list them, and
+    /// nothing is written over them, also where one of them has the name of the person the order is about.
     /// </summary>
     [Fact]
     public async Task A_custody_entry_is_redacted_and_who_holds_the_item_now_is_only_confirmed()
@@ -613,8 +615,9 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var property = await PlantAsync("PropertyItems", ("RecordNumber", 9001L), ("Status", RecordStatus.Open));
         var item = await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
             ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-26-1"), ("Notes", Coat), ("IntakeCopy_Description", "Quillfeather's coat"),
-            ("HolderPartyPersonName", "Marlowe Quillfeather"));
-        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", Coat));
+            ("HolderPartyPersonName", "Marlowe Quillfeather"), ("SubmittedByName", "Ofc. Quillfeather"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Reason", Coat), ("RecordedByName", "Ofc. Quillfeather"),
+            ("FromUserName", "Ofc. Quillfeather"), ("ToUserName", "Tech Quillfeather"), ("WitnessName", "Sgt. Quillfeather"));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
         // Whoever has no evidence permission is not shown either.
@@ -642,8 +645,10 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         await using var db = CreateDb();
         Assert.Equal("In the lining of [redacted]'s coat.", await db.EvidenceItems.Select(i => i.Notes).SingleAsync());
         Assert.Equal("In the lining of [redacted]'s coat.", await db.EvidenceCustodyEvents.Select(e => e.Reason).SingleAsync());
-        Assert.Equal(("[redacted]'s coat", "Marlowe Quillfeather"),
-            await db.EvidenceItems.Select(i => ValueTuple.Create(i.IntakeCopy.Description, i.HolderPartyPersonName)).SingleAsync());
+        Assert.Equal(("[redacted]'s coat", "Marlowe Quillfeather", "Ofc. Quillfeather"),
+            await db.EvidenceItems.Select(i => ValueTuple.Create(i.IntakeCopy.Description, i.HolderPartyPersonName, i.SubmittedByName)).SingleAsync());
+        Assert.Equal(("Ofc. Quillfeather", "Ofc. Quillfeather", "Tech Quillfeather", "Sgt. Quillfeather"),
+            await db.EvidenceCustodyEvents.Select(e => ValueTuple.Create(e.RecordedByName, e.FromUserName, e.ToUserName, e.WitnessName)).SingleAsync());
     }
 
     /// <summary>One text is typed for every item of a request to dispose of evidence, so with a sealed report's item on it the text may be about that one.</summary>
