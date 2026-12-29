@@ -251,6 +251,7 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
     {
         var id = await OldLocationAsync("33.02, -96.699");
         await OldLocationAsync("past the 2nd gate");
+        await SetTextAsync((await CreateAsync(new CreateLocationCommand("K", "Plano", Latitude: 33.0198, Longitude: -96.6989))).Id, "32.7767, -96.797");
         var before = await RecordAsync(id);
         await using var db = CreateDb();
         var (outbox, audit) = (await db.OutboxMessages.CountAsync(), await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync());
@@ -262,6 +263,7 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         Assert.Equal((AuditCategories.Integrity, nameof(LocationCoordinatesBackfill), (Guid?)null), (row.Category, row.EventType, row.JurisdictionId));
         Assert.Contains("\"filled\":1", row.Payload);
         Assert.Contains("\"unreadable\":1", row.Payload);
+        Assert.Contains("old text of 1 location with nothing left to read was taken off", row.Message);
         Assert.Equal(outbox, await db.OutboxMessages.CountAsync());
         Assert.Equal(audit + 1, await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync());
         var after = await RecordAsync(id);

@@ -543,6 +543,28 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         Assert.Null(await CoordinatesAsync());
     }
 
+    /// <summary>The unread text is looked at for her name by itself: this home has no name, comments, description or one-line address that would have it looked at.</summary>
+    [Fact]
+    public async Task Her_name_is_replaced_in_unread_coordinates_that_are_all_her_home_says()
+    {
+        await ProtectedHomeAsync();
+        ActWith(Holder);
+        await Send(Back(await OpenAsync()) with { PlaceNames = [], Comments = null, PlaceDescription = null, Address = null });
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.LegacyCoordinatesText, "Quellinger driveway").SetProperty(l => l.CoordinatesUnreadable, true));
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.LegacyCoordinatesText, "Quellinger driveway").SetProperty(l => l.CoordinatesUnreadable, true));
+        }
+        Assert.Equal("Quellinger driveway", (await OpenAsync()).LegacyCoordinatesText);
+        Assert.Equal(("", null, null, null), await RecordedAsync());
+
+        ActWith(NonHolder);
+        Assert.Equal("[Withheld] driveway", (await OpenAsync()).LegacyCoordinatesText);
+        await Assert.ThrowsAsync<ValidationException>(async () => await Send(Back(await OpenAsync()) with { DismissUnreadCoordinates = true }));
+    }
+
     private async Task<Guid> PseudonymVersionAsync()
     {
         await using var db = CreateDb();

@@ -64,7 +64,8 @@ public static class LocationCoordinatesBackfill
         {
             await Audit.Integrity.AuditIntegrityRows.WriteMaintenanceAsync(services, logger, nameof(LocationCoordinatesBackfill),
                     $"Maintenance: the latitude and longitude of {Locations(result.Filled)} were filled from their coordinate text (roadmap 1.12), " +
-                    $"and {Locations(result.Unreadable)} whose text is not a point were marked for a person to look at, with set-based updates that write no change rows.",
+                    $"{Locations(result.Unreadable)} whose text is not a point were marked for a person to look at, and the mark or the old text of " +
+                    $"{Locations(result.Unmarked)} with nothing left to read was taken off, with set-based updates that write no change rows.",
                     new
                     {
                         job = nameof(LocationCoordinatesBackfill),
