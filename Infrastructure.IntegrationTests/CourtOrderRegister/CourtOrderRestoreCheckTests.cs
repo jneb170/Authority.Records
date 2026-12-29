@@ -318,7 +318,7 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
     [InlineData("no file")]
     [InlineData("a file outside the store")]
     [InlineData("a text named twice")]
-    [InlineData("a text of what was recorded at intake, redacted")]
+    [InlineData("a text of who holds an item now, redacted")]
     public async Task An_entry_this_version_would_not_write_hides_its_record_and_deletes_nothing(string unknown)
     {
         var (r, orderId, ids) = await RemovedAsync();
@@ -359,8 +359,8 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
                     case "a text named twice":
                         json["texts"] = new JsonArray(Text("Narratives", "Content", "0:5"), Text("Narratives", "Content", ""));
                         break;
-                    case "a text of what was recorded at intake, redacted":
-                        json["texts"] = new JsonArray(Text("EvidenceItems", "IntakeCopy_Description", "0:5"));
+                    case "a text of who holds an item now, redacted":
+                        json["texts"] = new JsonArray(Text("EvidenceItems", "HolderPartyPersonName", "0:5"));
                         break;
                 }
             },

@@ -279,7 +279,7 @@ public sealed class RedactCourtOrderTextHandler(CourtOrderTextReading reading) :
             CourtOrderTextReading.RequireText(text);
             if (!text.CanRedact)
                 throw new DomainException(CourtOrderTexts.InvalidCode,
-                    "This text is part of a chain of custody, which the system cannot change yet. It can only be confirmed as not speaking of the person.");
+                    "This text says who holds a piece of evidence now, as its chain of custody does, so it can only be confirmed. Check the item back in first, then mark the name in its chain of custody.");
             var spans = CourtOrderTexts.Normalize(text.Text, request.Spans);
             CourtOrderTexts.EnsureStorable(text.Text, CourtOrderTexts.Apply(text.Text, spans)!, text.MaxLength);
             return Task.FromResult((text.Digest, spans));
