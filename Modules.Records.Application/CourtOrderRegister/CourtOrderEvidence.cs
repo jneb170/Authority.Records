@@ -96,10 +96,10 @@ internal static class CourtOrderEvidence
         var filings = await db.CaseFilings.AsNoTracking().Where(f => ids.Contains(f.Id)).Select(f => new { f.Id, f.CaseId, f.ArrestId }).ToListAsync(cancellationToken);
         return filings.Select(filing =>
         {
-            var items = ends.Where(e => e.FilingId == filing.Id).ToList();
-            var told = items.Exists(e => known.Contains(e.ItemId) && open.Contains((e.ListedOnType, e.ListedOnId)));
+            // Told of the items they may know of alone: which record to go to says nothing of any other.
+            var told = ends.Where(e => e.FilingId == filing.Id && known.Contains(e.ItemId) && open.Contains((e.ListedOnType, e.ListedOnId))).ToList();
             return new CourtOrderObstacle(lineOf[filing.Id],
-                !told ? CarryOutCourtOrderHandler.HiddenReason : items.Exists(e => e.OfArrest) ? HeldByFilingOfArrest : HeldByFiling)
+                told.Count == 0 ? CarryOutCourtOrderHandler.HiddenReason : told.Exists(e => e.OfArrest) ? HeldByFilingOfArrest : HeldByFiling)
             {
                 // The case that has the filing, and the arrest it is for (a court may have sealed it since: 3.3 B15 g).
                 About = [(CourtOrders.CaseRecord, filing.CaseId), .. filing.ArrestId is { } arrest ? [(CourtOrders.ArrestRecord, arrest)] : Array.Empty<(string, Guid)>()],
