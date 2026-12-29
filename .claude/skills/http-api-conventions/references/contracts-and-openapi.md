@@ -20,7 +20,7 @@ apply to all of them. The section names are unchanged.
   picker or a `maxlength`, so a rule the page enforces with its inputs belongs in the
   request's validator or handler: the name type is Person or Business, a business holds
   no person-only detail, values fit their columns, and a newly chosen address is a
-  location in the jurisdiction (`NameDetailsRules`, `UpdateLocationDetailsCommandValidator`,
+  location in the jurisdiction (`NameDetailsRules`, `SaveLocationCommandValidator`,
   `UpdateNameDetailsHandler`; an arrest's type and location in `SaveArrestPageHandler`).
   A newly chosen picklist value is an active item of its type in the agency
   (`NameProfileRules.EnsurePicklistItemAsync`), where a slice has added the check; a
