@@ -68,6 +68,31 @@ export const officerGuide: Guide = {
       ],
     },
     {
+      id: 'use-a-barcode-scanner',
+      title: 'Use a barcode scanner',
+      topic: 'basics',
+      needs: [Permissions.nameWrite, Permissions.evidenceIntake, Permissions.evidenceCustody],
+      words:
+        'scan gun wedge USB Bluetooth QR 2D set up buy not working nothing happens licence license ID evidence tag',
+      intro:
+        'You can use a scanner that types like a keyboard. A two-dimensional (2D) scanner reads everything the app scans. A one-dimensional (1D) scanner reads Code 128 labels, but not QR codes or licences. The app does not scan with a phone or tablet camera.',
+      steps: [
+        'Plug the scanner into the computer, or pair it, as its maker says.',
+        'Set it to send Enter after each scan, and to the same keyboard language as the computer. Its manual says how.',
+        'To try it, open any text editor and scan a label or a package. The text should appear and the cursor should move to a new line.',
+        'In the app, click in the box that takes the scan first. The scanner types wherever the cursor is.',
+        'For a licence or ID card, choose **Names**, then **New name**, and scan the large barcode on the back into **Scanned barcode**. It is read when the scanner stops, or choose **Read scan**. Check the fields it fills.',
+      ],
+      notes: [
+        'Nothing appears: click in the box and scan again. If it still does not, try the text editor to see whether the scanner works at all.',
+        'The text appears but nothing happens in an evidence tag box: the scanner is not sending Enter. Press Enter yourself, then change its setting.',
+        'Wrong or swapped characters: set the scanner to the keyboard language of the computer.',
+        'A warning that the scanner dropped the breaks between fields: set it to send control characters, and check each field.',
+        'A licence will not read: scan the large barcode, not the thin lines, with a 2D scanner. Or type the details in.',
+        'Licences are read on **New name** only.',
+      ],
+    },
+    {
       id: 'find-a-record',
       title: 'Find a person, vehicle or report',
       topic: 'basics',

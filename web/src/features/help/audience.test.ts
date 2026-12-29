@@ -48,9 +48,14 @@ describe('whose work a Help task is', () => {
       'supervisor-screen-new-cases',
     );
     expect(yoursWith([Permissions.incidentRead, Permissions.evidenceIntake])).toEqual([
+      'officer-use-a-barcode-scanner',
       'evidence-take-an-item-into-evidence',
     ]);
-    expect(yoursWith([Permissions.evidenceRead, Permissions.evidenceCustody])).toEqual(['evidence-keep-custody']);
+    expect(yoursWith([Permissions.evidenceRead, Permissions.evidenceCustody])).toEqual([
+      'officer-use-a-barcode-scanner',
+      'evidence-keep-custody',
+      'evidence-scan-tags-and-shelf-labels',
+    ]);
   });
 
   // The menu shows these entries to people who only read there: the task must ask for what its steps do.
