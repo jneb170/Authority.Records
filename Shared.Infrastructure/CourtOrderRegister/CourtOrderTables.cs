@@ -111,7 +111,9 @@ internal sealed class CourtOrderTables
                     if (property.GetColumnName(here) is { } column)
                     {
                         table.AddColumn(property.Name, column);
-                        if (EvidenceAppendOnlyGuard.IsFixed(type, property.Name))
+                        // What the chain of custody fixes, but the typed words a court order's redaction may write (roadmap 1.20 PR 4d-2).
+                        if (EvidenceAppendOnlyGuard.IsFixed(type, property.Name) && !EvidenceCourtOrderRedaction.Admits(table.Name, column)
+                            && !EvidenceCourtOrderRedaction.AdmitsEmptying(table.Name, column))
                             table.Fixed.Add(column);
                         if (property.Name == nameof(AggregateRoot.Version) && typeof(AggregateRoot).IsAssignableFrom(type.ClrType))
                             table.VersionColumn = column;

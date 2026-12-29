@@ -4,6 +4,8 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Persistence;
+using Shared.Infrastructure.Persistence.Migrations;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -48,15 +50,45 @@ internal sealed partial class CourtOrderRemoval
     public int TextsRedactedAgain { get; private set; }
 
     /// <summary>
+    /// The names in a chain of custody that say who holds the item now (roadmap 1.11, D25): the item says the same in a column of its own, which
+    /// moves only with an event, and a chain that read otherwise than its item would count as failed. So such a name is confirmed and not
+    /// redacted until the item is checked back in.
+    /// </summary>
+    private HashSet<(Guid Row, string Column)> _saysWhoHolds = [];
+
+    private static readonly string[] PartyNames = ["FromPartyPersonName", "ToPartyPersonName"];
+
+    internal static async Task<HashSet<(Guid Row, string Column)>> SayingWhoHoldsAsync(
+        AppDbContext db, IEnumerable<(string Table, Guid Row, string Column, string Text)> texts, CancellationToken cancellationToken)
+    {
+        var says = new HashSet<(Guid Row, string Column)>();
+        var parties = texts.Where(t => t.Table == "EvidenceCustodyEvents" && PartyNames.Contains(t.Column)).ToList();
+        foreach (var chunk in parties.Select(t => t.Row).Distinct().Chunk(500))
+        {
+            var holders = await (from e in db.EvidenceCustodyEvents.IgnoreQueryFilters().AsNoTracking()
+                join i in db.EvidenceItems.IgnoreQueryFilters().AsNoTracking() on e.EvidenceItemId equals i.Id
+                where chunk.Contains(e.Id) && i.HolderPartyPersonName != null
+                select new { e.Id, i.HolderPartyPersonName }).ToDictionaryAsync(x => x.Id, x => x.HolderPartyPersonName!, cancellationToken);
+            foreach (var text in parties.Where(t => holders.TryGetValue(t.Row, out var holder) && string.Equals(holder, t.Text, StringComparison.Ordinal)))
+                says.Add((text.Row, text.Column));
+        }
+        return says;
+    }
+
+    /// <summary>Whether a text can only be confirmed: it is fixed, or it says who holds an item now.</summary>
+    private bool CannotRedact(string table, Guid row, string column) => _tables[table].Fixed.Contains(column) || _saysWhoHolds.Contains((row, column));
+
+    /// <summary>
     /// The texts: of the rows that stay and were joined to a removed one, through their children, a report's narratives, the requests
     /// about it and its dispatch calls. A name record and an index entry did not point at the record, and what each learned from it is deleted; the state's
     /// reports are cut by their own rule.
     /// </summary>
     private async Task ReadTextsAsync(List<(string Table, Guid Id, Guid Line)> neighbours, CancellationToken cancellationToken)
     {
-        _textSeeds = neighbours.Concat(await JoinedToClearedAsync(cancellationToken)).DistinctBy(n => (n.Table, n.Id)).Where(n => n.Table != "Names" && CourtOrderStoreCatalog.Find(n.Table) is
+        _textSeeds = neighbours.Concat(await JoinedToClearedAsync(cancellationToken)).Concat(_returnedTo).DistinctBy(n => (n.Table, n.Id)).Where(n => n.Table != "Names" && CourtOrderStoreCatalog.Find(n.Table) is
             { Class: not (CourtOrderStoreClass.Index or CourtOrderStoreClass.Register or CourtOrderStoreClass.NoPersonData) }).ToList();
         var texts = await GatherTextsAsync(hold: !order.OnlyLook, cancellationToken);
+        _saysWhoHolds = await SayingWhoHoldsAsync(db, texts.Select(t => (t.Table, t.Row, t.Column, t.Text)), cancellationToken);
         if (order.Again)
         {
             await RedactAgainAsync(texts, cancellationToken);
@@ -75,7 +107,7 @@ internal sealed partial class CourtOrderRemoval
             _texts.Add(new CourtOrderText(
                 text.Line, text.Table, text.Row, text.Column, text.Text, text.Digest,
                 table.MaxLengths.TryGetValue(text.Column, out var length) ? length : null,
-                CanRedact: !order.BesideSeal && !table.Fixed.Contains(text.Column),
+                CanRedact: !order.BesideSeal && !CannotRedact(text.Table, text.Row, text.Column),
                 CanDeleteRequest: !order.BesideSeal && text is { Table: "ReleaseRequests", Column: nameof(ReleaseRequest.Description) } && await IsOnlyAboutRemovedAsync(text.Row, cancellationToken),
                 above[(text.Table, text.Row)].Stay.Where(r => Belonging.Contains(r.Table)).ToList(),
                 above[(text.Table, text.Row)].Go.Where(r => Belonging.Contains(r.Table)).ToList(),
@@ -114,8 +146,10 @@ internal sealed partial class CourtOrderRemoval
         var left = text.Digest;
         if (review.Decision == CourtOrderTexts.Redact)
         {
-            if (_tables[text.Table].Fixed.Contains(text.Column) || CourtOrderTexts.Read(review.Spans) is not { Count: > 0 } spans
-                || CourtOrderTexts.Apply(text.Text, spans) is not { } redacted)
+            if (CannotRedact(text.Table, text.Row, text.Column) || CourtOrderTexts.Read(review.Spans) is not { Count: > 0 } spans
+                || CourtOrderTexts.Apply(text.Text, spans) is not { } redacted
+                // Marking a mark again leaves the text as it is, and the database takes no write of a custody row that changes nothing.
+                || (redacted == text.Text && EvidenceCourtOrderRedaction.IsWatched(text.Table)))
                 return false;
             CourtOrderTexts.EnsureStorable(text.Text, redacted, _tables[text.Table].MaxLengths.TryGetValue(text.Column, out var length) ? length : null);
             await RedactAsync(text, redacted, above, cancellationToken);
@@ -144,10 +178,14 @@ internal sealed partial class CourtOrderRemoval
         }
     }
 
-    /// <summary>Makes a row that stays another version of itself, once: whoever has it open has to open it again before they save.</summary>
+    /// <summary>
+    /// Makes a row that stays another version of itself, once: whoever has it open has to open it again before they save. A row of a chain of
+    /// custody that is written once has no form that could save it, and the database lets nothing of it change but the words taken out: a hold
+    /// and a release have the columns of a version, which stay as they are (<see cref="EvidenceCourtOrderRedaction"/>).
+    /// </summary>
     private void MoveVersions((string Table, Guid Id) record, Guid line)
     {
-        if (!_changedByText.TryAdd(record, line))
+        if (!_changedByText.TryAdd(record, line) || EvidenceCourtOrderRedaction.IsWatched(record.Table))
             return;
         var set = new Dictionary<string, object?>(StringComparer.Ordinal);
         if (_tables[record.Table].Columns("ContentVersion").Count > 0)
@@ -177,6 +215,12 @@ internal sealed partial class CourtOrderRemoval
                 (await _walk.NamedByAsync(link, held.In(link).Values.ToList(), cancellationToken))
                     .Where(n => n.Table is "Narratives" or "ReleaseRequests" or "CallsForService" && !_taken.Has(n.Table, n.Id)).ToList(),
                 _taken, Holds, cancellationToken);
+        // A request to dispose of evidence names no report (roadmap 1.11, D14): its words are read with those of every item that has a place on
+        // it, and so are the acts recorded for it. What it says of whom the items went back to is among them.
+        await _walk.FollowAsync(held,
+            (await _walk.NamedByAsync(CourtOrderGather.EvidenceRequestItems, held.In(CourtOrderGather.EvidenceRequestItems).Values.ToList(), cancellationToken))
+                .Where(n => n.Table == CourtOrderGather.EvidenceRequests && !_taken.Has(n.Table, n.Id)).ToList(),
+            _taken, Holds, cancellationToken);
 
         foreach (var name in held.Tables.Order(StringComparer.Ordinal).ToList())
         {
@@ -298,6 +342,8 @@ internal sealed partial class CourtOrderRemoval
     private async Task RedactAgainAsync(List<HeldText> texts, CancellationToken cancellationToken)
     {
         var known = new HashSet<(string Table, Guid Row, string Column)>();
+        // Each text the journal names is left as its own entry says.
+        var named = _lines.SelectMany(l => l.Journaled?.Texts ?? []).Select(t => (t.Table, Row: Guid.Parse(t.Id), t.Column)).ToHashSet();
         foreach (var line in _lines)
             foreach (var (text, row, spans, was) in await JournaledTextsAsync(
                          _tables, line.Journaled?.Texts ?? [], (table, id, value) => PlainAsync(table, id, line.Id, value, cancellationToken), cancellationToken))
@@ -308,15 +354,38 @@ internal sealed partial class CourtOrderRemoval
                 var digest = await _kept.DigestAsync(at.Table, at.Row, was, cancellationToken);
                 if (digest == text.Digest)
                     known.Add(at);
-                else if (await RedactedAgainAsync(_kept, text, row, spans, was, cancellationToken) is { } after)
+                else if (!_saysWhoHolds.Contains((at.Row, at.Column)) && await RedactedAgainAsync(_kept, text, row, spans, was, cancellationToken) is { } after)
                 {
-                    known.Add(at);
-                    TextsRedactedAgain++;
-                    await RedactAsync(new HeldText(line.Id, at.Table, at.Row, at.Column, was, digest), after,
-                        (await AboveAsync([(at.Table, at.Row)], cancellationToken))[(at.Table, at.Row)].Stay, cancellationToken);
+                    var copies = (await SameNameInChainAsync(at, was, cancellationToken))
+                        .Where(c => !named.Contains((at.Table, c.Row, c.Column)) && !_saysWhoHolds.Contains(c));
+                    foreach (var (id, column) in copies.Prepend((at.Row, at.Column)))
+                    {
+                        if (!known.Add((at.Table, id, column)))
+                            continue;
+                        TextsRedactedAgain++;
+                        await RedactAsync(new HeldText(line.Id, at.Table, id, column, was, await _kept.DigestAsync(at.Table, id, was, cancellationToken)), after,
+                            (await AboveAsync([(at.Table, id)], cancellationToken))[(at.Table, id)].Stay, cancellationToken);
+                    }
                 }
             }
         TextsToRead += texts.Where(t => !known.Contains((t.Table, t.Row, t.Column))).DistinctBy(t => (t.Table, t.Row)).Count();
+    }
+
+    /// <summary>
+    /// Where else a chain of custody says the name of whoever an act gave the item to, or took it from: an act recorded after the restore, while
+    /// the item was still out, copied it from the one before, and the journal names none of it.
+    /// </summary>
+    private async Task<List<(Guid Row, string Column)>> SameNameInChainAsync(
+        (string Table, Guid Row, string Column) at, string name, CancellationToken cancellationToken)
+    {
+        if (at.Table != "EvidenceCustodyEvents" || !PartyNames.Contains(at.Column))
+            return [];
+        var acts = await db.EvidenceCustodyEvents.IgnoreQueryFilters().AsNoTracking()
+            .Where(e => db.EvidenceCustodyEvents.IgnoreQueryFilters().Any(o => o.Id == at.Row && o.EvidenceItemId == e.EvidenceItemId)
+                        && (e.FromPartyPersonName == name || e.ToPartyPersonName == name))
+            .Select(e => new { e.Id, e.FromPartyPersonName, e.ToPartyPersonName }).ToListAsync(cancellationToken);
+        return acts.SelectMany(e => new[] { (e.Id, Column: PartyNames[0], Name: e.FromPartyPersonName), (e.Id, Column: PartyNames[1], Name: e.ToPartyPersonName) })
+            .Where(e => string.Equals(e.Name, name, StringComparison.Ordinal)).Select(e => (e.Id, e.Column)).ToList();
     }
 
     /// <summary>The text without the same parts, when that is what the journal says was left: then it is the text that was read. Null otherwise.</summary>

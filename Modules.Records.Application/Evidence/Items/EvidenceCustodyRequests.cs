@@ -527,6 +527,7 @@ public sealed class RecordCustodyEventsHandler(
 public sealed class ConfirmEvidenceActHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
+    ICurrentUserContext currentUser,
     IUserLookupService userNames,
     IAgencyTimeZoneProvider timeZones) : IRequestHandler<ConfirmEvidenceActCommand, EvidenceActRecorded>
 {
@@ -539,7 +540,7 @@ public sealed class ConfirmEvidenceActHandler(
         var before = item.LocationId;
         var waiting = await EvidenceItemRules.EventAsync(db, item, request.EventId, cancellationToken);
         var destruction = waiting.Id == item.PendingWitnessEventId && item.AwaitsDestructionWitness
-            ? await EvidenceDestructionConfirmation.ReadAsync(db, timeZones, agencyId, item, waiting, cancellationToken)
+            ? await EvidenceDestructionConfirmation.ReadAsync(db, currentUser, timeZones, agencyId, item, waiting, cancellationToken)
             : null;
         // A submission handed to a custodian is both the item's pending hand-off and, with a witness, its witnessed act: the
         // witness confirms it here, and the custodian answers it by accepting or rejecting it, not by receiving it.

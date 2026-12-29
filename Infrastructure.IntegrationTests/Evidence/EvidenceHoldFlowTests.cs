@@ -210,7 +210,7 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
     }
 
     /// <summary>An order of the register with one record in its scope; returns the order and the line.</summary>
-    private async Task<(Guid Order, Guid Line)> OrderAsync(string recordType, Guid recordId, string disposition)
+    private async Task<(Guid Order, Guid Line)> OrderAsync(string recordType, Guid recordId, string disposition, Guid? alsoRemoves = null)
     {
         var order = CourtOrder.Log(JurisdictionId, AgencyA, 2026, ++_orders, CourtOrderKinds.For(StateProfile.Texas)[0],
             new CourtOrderDetails("County Court", $"CR-{_orders}", "Example", null, null, "Marlowe Quill", null, null, false),
@@ -219,6 +219,8 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
         var line = order.AddScopeLine(recordType, recordId, null, disposition, disposition == CourtOrders.Obliterate ? Guid.NewGuid() : null,
             "As the order says.", disposition == CourtOrders.Retain ? true : null, Commander, Now,
             involvementIds: disposition == CourtOrders.Obliterate && recordType == CourtOrders.IncidentRecord ? [Guid.NewGuid()] : null);
+        if (alsoRemoves is { } incident)
+            order.AddScopeLine(CourtOrders.IncidentRecord, incident, null, CourtOrders.Remove, null, "As the order says.", null, Commander, Now);
         await using var db = CreateDb();
         db.CourtOrders.Add(order);
         await db.SaveChangesAsync();

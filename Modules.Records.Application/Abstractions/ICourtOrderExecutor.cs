@@ -30,6 +30,14 @@ public interface ICourtOrderExecutor
     /// order is lifted (D20). Disposed without <see cref="ICourtOrderMarking.CommitAsync"/>, everything is undone.
     /// </summary>
     Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether the journal of carried-out orders says that a line of the order was carried out (D29), in either of its homes. The register can say
+    /// otherwise after a restored backup: an order it has from before its scope was confirmed reads as one nobody carried out, and withdrawing it would
+    /// end it with its records back and nothing left to remove them (roadmap 1.20 PR 4d-2). Null when the journal cannot be read, or an entry of it that may be the
+    /// order's cannot: nobody can tell.
+    /// </summary>
+    Task<bool?> WasCarriedOutAsync(Guid orderId, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -28,7 +28,23 @@ public static class AuditAlertKinds
     /// </summary>
     public const string RestoredRecords = "RestoredRecords";
 
-    public static readonly IReadOnlyList<string> All = [WriteFailed, SealerBehind, Break, KeyUnavailable, VerifierOverdue, RestoredRecords];
+    /// <summary>
+    /// A case that somebody opened on a report a restored backup had brought back went with that report when the order's removal was repeated
+    /// (roadmap 1.20 PR 4d-2; the owner, 28 December 2026). A kind of its own, so that what it says of the case is read while another
+    /// <see cref="RestoredRecords"/> alert is open, and one alert for each thing told. Opened on the agency's own log. Its description says nothing of a court order: whoever may read
+    /// the log's state reads that, and what the alert says is for those who manage the log.
+    /// </summary>
+    public const string RestoredCaseRemoved = "RestoredCaseRemoved";
+
+    /// <summary>
+    /// Another agency's court order removed a name record, or removed it again after a restore, and this agency's own log of a print of it stays (the same
+    /// ruling): a print made while a backup had the record back, or while the order was being carried out. Opened on
+    /// this agency's own log, and described as <see cref="RestoredCaseRemoved"/> is.
+    /// </summary>
+    public const string RemovedRecordInPrintLog = "RemovedRecordInPrintLog";
+
+    public static readonly IReadOnlyList<string> All =
+        [WriteFailed, SealerBehind, Break, KeyUnavailable, VerifierOverdue, RestoredRecords, RestoredCaseRemoved, RemovedRecordInPrintLog];
 
     /// <summary>The kind as a reader sees it.</summary>
     public static string Describe(string kind) => kind switch
@@ -39,8 +55,16 @@ public static class AuditAlertKinds
         KeyUnavailable => "An audit key cannot be read",
         VerifierOverdue => "The audit verification is overdue",
         RestoredRecords => "Records were not as a court order left them",
+        RestoredCaseRemoved => "A case went with its report after a backup was restored",
+        RemovedRecordInPrintLog => "A record your agency printed is no longer there",
         _ => kind,
     };
+
+    /// <summary>
+    /// Whether what the alert says is for the agency's administrators alone, so that the host's log, which its operator reads, does not repeat it: it
+    /// names somebody of the agency, or what the agency printed. Each such alert tells of something that happened, so each thing told has an alert of its own.
+    /// </summary>
+    public static bool IsToldToTheAgencyAlone(string kind) => kind is RestoredCaseRemoved or RemovedRecordInPrintLog;
 }
 
 /// <summary>When a lag becomes an alert (spec, "Alerting").</summary>

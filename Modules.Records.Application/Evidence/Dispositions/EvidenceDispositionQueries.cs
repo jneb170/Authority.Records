@@ -441,7 +441,8 @@ public sealed class GetEvidenceDispositionHandler(
     }
 }
 
-public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider timeZones)
+public sealed class GetEvidenceDispositionsPageHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyTimeZoneProvider timeZones)
     : IRequestHandler<GetEvidenceDispositionsPageQuery, PagedResult<EvidenceDispositionListItemDto>>
 {
     public async Task<PagedResult<EvidenceDispositionListItemDto>> Handle(GetEvidenceDispositionsPageQuery request, CancellationToken cancellationToken)
@@ -504,7 +505,7 @@ public sealed class GetEvidenceDispositionsPageHandler(IApplicationDbContext db,
         var items = await db.EvidenceItems.AsNoTracking().Where(i => i.AgencyId == agencyId && itemIds.Contains(i.Id)).ToListAsync(cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, items, cancellationToken);
-        var ordersUnseen = await EvidenceDispositionAccess.OrdersUnseenAsync(db, requests, cancellationToken);
+        var ordersUnseen = await EvidenceDispositionAccess.OrdersUnseenAsync(db, currentUser, requests, cancellationToken);
         return requests
             .Where(r => ownCases[r.Id].Any(itemId => !r.HasApproved(itemId, userId)
                 && r.MissingSignOffs(itemId, checks.Verdict(itemId, r.Kind, EvidenceDispositionAccess.TermsAsShown(r, ordersUnseen))).Contains(EvidenceSignOffKind.CaseOfficer)))

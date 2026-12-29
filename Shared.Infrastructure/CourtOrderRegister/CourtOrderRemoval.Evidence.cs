@@ -3,6 +3,7 @@ using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Evidence;
 using Shared.Infrastructure.Persistence;
+using Shared.Infrastructure.Persistence.Migrations;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -11,7 +12,9 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// custody, the holds and releases that name the report or one of those items, their lines on a count, and their place on requests to
 /// dispose of evidence. The catalog's keys say so and the walk follows them; here is what the keys cannot say. The physical item comes first:
 /// one still in custody refuses the order. Nothing here writes: the rows go with the others the plan lists, and the database lets them go
-/// only in a transaction that says it carries out an order, once their report is gone (<c>EvidenceCourtOrderExemption</c>).
+/// only in a transaction that says it carries out an order, once their report is gone (<c>EvidenceCourtOrderExemption</c>). A person taken
+/// out of a record that stays leaves its evidence where it is: what its rows say of them in typed words is read as any text of a record that
+/// stays, and taken out under the same word to the database (<c>EvidenceCourtOrderRedaction</c>).
 /// </summary>
 internal sealed partial class CourtOrderRemoval
 {
@@ -32,12 +35,6 @@ internal sealed partial class CourtOrderRemoval
 
     private const string HoldOnAnotherReport =
         "A hold is in force on another report that lists its evidence. Lift it first, as the order directs.";
-
-    private const string EvidenceStays =
-        "Evidence was taken on it. The system cannot take a person out of a chain of custody yet.";
-
-    private const string HoldStays =
-        "A hold on its evidence is on file. The system cannot take a person out of one yet.";
 
     /// <summary>
     /// A request to dispose of evidence names no report: it goes whole, with its terms and everything recorded on it, when every item on it
@@ -154,18 +151,112 @@ internal sealed partial class CourtOrderRemoval
     private IQueryable<EvidenceHold> InForce(IQueryable<EvidenceHold> holds) =>
         holds.IgnoreQueryFilters().AsNoTracking().Where(h => !db.EvidenceHoldReleases.Any(release => release.EvidenceHoldId == h.Id));
 
+    private const string ReturnStillOpen =
+        "A request to return evidence to them is still open. Finish it or cancel it first.";
+
+    private const string RecipientTerms = "EvidenceDispositionTerms";
+
+    private const string RecipientPointer = "RecipientNameId";
+
+    /// <summary>What was recorded when a request that stops naming a removed name record was carried out: read with the request's words.</summary>
+    private readonly List<(string Table, Guid Id, Guid Line)> _returnedTo = [];
+
+    /// <summary>The rows of open requests that name a name record that would go, which were refused in their own words.</summary>
+    private readonly HashSet<(string Table, Guid Id)> _returnsOpen = [];
+
     /// <summary>
-    /// A person is taken out of a record that stays, or off one that named them by mistake: its evidence stays with it, and what a chain of
-    /// custody says of somebody is fixed (<c>EvidenceAppendOnlyGuard.IsFixed</c>). Until a later part can change that, such a line is refused
-    /// while evidence was taken on the record, or a hold or a release names it.
+    /// A request to return evidence names whom the items go back to by their name record (roadmap 1.11, D17), on its own row and on each
+    /// version of its terms. One that stays, because an item on it is of a report that stays, would keep that name record from ever going: a
+    /// closed request (denied, cancelled or completed) takes no change, so nobody could point it at anybody else. So a closed request of this
+    /// agency stops naming a name record that goes (roadmap 1.20 PR 4d-2): the pointer is emptied on the request and on its terms, which the
+    /// database admits of the terms only for a court order (<c>EvidenceCourtOrderRedaction</c>). What it says of the person in typed words
+    /// stays until somebody has read it: the request, and the entries in the chains of custody that were recorded when it was carried out,
+    /// are among the texts of the review. An open request refuses the order, as an item in custody does: it is finished or cancelled first.
+    /// Another agency's request is left alone, and stops the order as anything of another agency does (<see cref="CheckNamesAsync"/>).
     /// </summary>
-    private async Task RefuseEvidenceOnAsync(Guid line, string table, Guid record, CancellationToken cancellationToken)
+    /// <returns>The requests that were changed, as rows that stay and lost a pointer.</returns>
+    private async Task<List<(string Table, CourtOrderRow Row)>> ForgetRecipientsAsync(CancellationToken cancellationToken)
     {
-        foreach (var (store, key) in CourtOrderWalk.Naming(table, CourtOrderKeyRule.GoesWith)
-                     .Where(x => CourtOrderStoreCatalog.GoesOnceItsReportIsGone.Contains(x.Store.Table)))
-            if ((await _tables.SelectAsync(_tables[store.Table], _tables[store.Table].Column(key.Column), [record], [], cancellationToken)).Count > 0)
-                Refuse(line, store.Table == "EvidenceItems" ? EvidenceStays : HoldStays);
+        var changed = new List<(string, CourtOrderRow)>();
+        var names = _taken.Ids("Names");
+        if (names.Count == 0)
+            return changed;
+        var requests = _tables[CourtOrderGather.EvidenceRequests];
+        var terms = _tables[RecipientTerms];
+        var onRequest = (await _tables.SelectAsync(requests, requests.Column(RecipientPointer), names, [requests.Column(RecipientPointer)], cancellationToken))
+            .Select(row => (Id: CourtOrderTables.ToGuid(row[0]), Name: CourtOrderTables.ToGuid(row[^1])))
+            .Where(r => !_taken.Has(requests.Name, r.Id)).ToDictionary(r => r.Id, r => r.Name);
+        var onTerms = (await _tables.SelectAsync(terms, terms.Column(RecipientPointer), names,
+                [terms.Column("EvidenceDispositionRequestId"), terms.Column(RecipientPointer)], cancellationToken))
+            .Select(row => (Id: CourtOrderTables.ToGuid(row[0]), Request: CourtOrderTables.ToGuid(row[^2]), Name: CourtOrderTables.ToGuid(row[^1])))
+            .Where(t => !_taken.Has(terms.Name, t.Id)).ToList();
+        var asked = onRequest.Keys.Concat(onTerms.Select(t => t.Request)).Distinct().ToList();
+        if (asked.Count == 0)
+            return changed;
+
+        // Held until the end: a request that is closed stays closed, and one that is open is not closed under the order's feet.
+        var closed = new HashSet<Guid>();
+        var open = new HashSet<Guid>();
+        foreach (var row in await _tables.SelectAsync(requests, requests.KeyColumns[0], asked,
+                     [requests.Column(nameof(EvidenceDispositionRequest.AgencyId)), requests.Column(nameof(EvidenceDispositionRequest.Status))],
+                     cancellationToken, forUpdate: !order.OnlyLook))
+            if (CourtOrderTables.ToGuid(row[^2]) == order.AgencyId)
+                (ClosedStatuses.Contains(Convert.ToString(row[^1], System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty) ? closed : open)
+                    .Add(CourtOrderTables.ToGuid(row[0]));
+
+        foreach (var (id, name) in onRequest.Where(r => open.Contains(r.Key)))
+        {
+            Refuse(_taken.LineOf("Names", name), ReturnStillOpen);
+            _returnsOpen.Add((requests.Name, id));
+        }
+        foreach (var version in onTerms.Where(t => open.Contains(t.Request)))
+        {
+            Refuse(_taken.LineOf("Names", version.Name), ReturnStillOpen);
+            _returnsOpen.Add((terms.Name, version.Id));
+        }
+
+        var lineOf = new Dictionary<Guid, Guid>();
+        foreach (var (id, name) in onRequest.Where(r => closed.Contains(r.Key)))
+        {
+            var line = _taken.LineOf("Names", name);
+            var set = new Dictionary<string, object?>(StringComparer.Ordinal) { [requests.Column(RecipientPointer)] = null };
+            // Whoever has the request open reads it again before anything else is done from that page.
+            if (requests.Columns("RowVersion").Count > 0)
+                set[requests.Column("RowVersion")] = Guid.NewGuid().ToByteArray();
+            _edits.Add(new CourtOrderEdit(requests.Name, id, line, [requests.Column(RecipientPointer)], set));
+            lineOf.TryAdd(id, line);
+        }
+        foreach (var version in onTerms.Where(t => closed.Contains(t.Request)))
+        {
+            var line = _taken.LineOf("Names", version.Name);
+            _edits.Add(new CourtOrderEdit(terms.Name, version.Id, line, [terms.Column(RecipientPointer)],
+                new Dictionary<string, object?>(StringComparer.Ordinal) { [terms.Column(RecipientPointer)] = null }));
+            lineOf.TryAdd(version.Request, line);
+        }
+        if (lineOf.Count == 0)
+            return changed;
+
+        changed.AddRange(lineOf.Select(r => (requests.Name, new CourtOrderRow(r.Value, r.Key, requests.KeyColumns[0], r.Key))));
+        // The entry of a chain of custody that says an item went back names whom it went to, in typed words.
+        var outcomes = _tables["EvidenceDispositionOutcomes"];
+        var ofRequest = outcomes.Column("EvidenceDispositionRequestId");
+        foreach (var row in await _tables.SelectAsync(outcomes, ofRequest, lineOf.Keys, [ofRequest, outcomes.Column("EvidenceCustodyEventId")], cancellationToken))
+            if (row[^1] is not null && CourtOrderTables.ToGuid(row[^1]) is var entry && !_taken.Has("EvidenceCustodyEvents", entry))
+                _returnedTo.Add(("EvidenceCustodyEvents", entry, lineOf[CourtOrderTables.ToGuid(row[^2])]));
+        return changed;
     }
+
+    private static readonly HashSet<string> ClosedStatuses =
+    [
+        nameof(EvidenceDispositionStatus.Denied), nameof(EvidenceDispositionStatus.Cancelled), nameof(EvidenceDispositionStatus.Completed),
+    ];
+
+    /// <summary>
+    /// Whether an edit writes a row whose changes the database refuses but for a court order: a typed word of a chain of custody, a hold, a
+    /// release or a request's terms redacted, or a request's terms no longer pointing at a name record that goes (roadmap 1.20 PR 4d-2;
+    /// <c>EvidenceCourtOrderRedaction</c>).
+    /// </summary>
+    private bool WritesEvidence => _edits.Exists(e => EvidenceCourtOrderRedaction.IsWatched(e.Table));
 
     /// <summary>Whether the plan takes a row the database lets go only for a court order.</summary>
     private bool TakesEvidence => _taken.Tables.Any(CourtOrderStoreCatalog.GoesOnceItsReportIsGone.Contains);

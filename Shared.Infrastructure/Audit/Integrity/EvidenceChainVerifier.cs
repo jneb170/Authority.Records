@@ -25,8 +25,8 @@ namespace Shared.Infrastructure.Audit.Integrity;
 /// <para>
 /// An entry the application emptied (<see cref="AuditTombstoner"/>) does not say any more which event it was about. As many events with no
 /// other entry as the item has such entries could not be checked; where there are more of either, one is missing. A court order that
-/// removes an item whole (roadmap 1.20 PR 4d-1) leaves nothing of it here to compare. One that takes a person out of an item's notes, on a report
-/// that stays, empties what was said of the item before; nothing else an order does empties an entry of an item that stays.
+/// removes an item whole (roadmap 1.20 PR 4d-1) leaves nothing of it here to compare. One that takes a person out of what was typed of an item on a report
+/// that stays, in its notes, its chain, what was recorded of it at intake, or a hold or a disposal of it (PR 4d-2), empties what was said of the item before.
 /// </para>
 /// <para>
 /// The chain is read first and the entries after, and an event and its entry are saved together. So every event read has its entry, and an entry

@@ -51,25 +51,24 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
     }
 
     /// <summary>
-    /// The report stays, and so does the evidence taken on it: what a chain of custody says of somebody cannot be changed yet (roadmap 1.20 PR 4d,
-    /// second part), so the line waits.
+    /// The item says who holds it now in a column of its own, which moves only with an act (roadmap 1.11, D25), and its chain has to read the same.
+    /// So the name of whoever holds it is confirmed and not marked, in the chain as on the item, until the item is checked back in.
     /// </summary>
-    [Theory]
-    [InlineData("EvidenceItems", "Evidence was taken on it. The system cannot take a person out of a chain of custody yet.")]
-    [InlineData("EvidenceHolds", "A hold on its evidence is on file. The system cannot take a person out of one yet.")]
-    [InlineData("EvidenceHoldReleases", "A hold on its evidence is on file. The system cannot take a person out of one yet.")]
-    public async Task A_person_is_not_taken_out_of_a_report_that_evidence_was_taken_on(string table, string says)
+    [Fact]
+    public async Task The_name_of_whoever_holds_an_item_now_is_not_marked_in_its_chain()
     {
         var r = await SharedReportAsync();
-        await PlantAsync(table, ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
-            ("Status", Modules.Records.Domain.Entities.Evidence.EvidenceStatus.Disposed));
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
+            ("Status", Modules.Records.Domain.Entities.Evidence.EvidenceStatus.CheckedOut), ("HolderPartyPersonName", "Clerk Quillfeather"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 2), ("ToPartyPersonName", "Clerk Quillfeather"), ("Reason", "To the court"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 3), ("ToPartyPersonName", "Somebody at the laboratory"));
         var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
 
-        Assert.Contains(says, await RefusedForAsync(orderId), StringComparison.Ordinal);
-
-        await using var db = CreateDb();
-        Assert.Equal(1, await db.Database.SqlQueryRaw<int>($"SELECT CAST(COUNT(*) AS integer) AS \"Value\" FROM \"{table}\"").SingleAsync());
-        Assert.Single(await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == r.ArrestId).ToListAsync());
+        var review = await TextsAsync(orderId);
+        Assert.False(Assert.Single(review.Texts, t => t.Store == "EvidenceItems" && t.Field == "HolderPartyPersonName").CanRedact);
+        Assert.False(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "Clerk Quillfeather").CanRedact);
+        Assert.True(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "Somebody at the laboratory").CanRedact);
+        Assert.True(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "To the court").CanRedact);
     }
 
     [Fact]

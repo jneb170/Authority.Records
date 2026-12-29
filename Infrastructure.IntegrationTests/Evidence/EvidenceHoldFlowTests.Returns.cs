@@ -668,9 +668,14 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.DoesNotContain((await Send(print)).Sections.SelectMany(b => b.Blocks).OfType<ReportNote>(), n => n.Text.StartsWith(ConfigurationKeys.PseudonymPrintLine, StringComparison.Ordinal));
     }
 
-    /// <summary>Why an earlier request was denied may name whom it was to go back to.</summary>
-    [Fact]
-    public async Task A_denial_of_an_earlier_return_says_why_only_to_who_may_see_whom_it_was_to_go_back_to()
+    /// <summary>
+    /// Why an earlier request was denied may name whom it was to go back to. Whom its first terms named counts too, once it went back to somebody else, and
+    /// a court order that removed that other person's name record has emptied the request's own pointer (roadmap 1.20 PR 4d-2).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_denial_of_an_earlier_return_says_why_only_to_who_may_see_whom_it_was_to_go_back_to(bool toSomebodyRemovedSince)
     {
         var drop = await RoomAsync();
         await SetAsync(ConfigurationKeys.AgencyState, "TX");
@@ -680,8 +685,25 @@ public sealed partial class EvidenceHoldFlowTests
         var mother = await CreateNameAsync("Vance", "Ruth");
         As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
         var denied = await Send(new RequestEvidenceDispositionCommand(Return, GiveBack with { RecipientNameId = victim }, [coat.Item]));
-        AsApprover();
-        await DenyAsync(denied.Id, coat);
+        if (toSomebodyRemovedSince)
+        {
+            AsCommander();
+            var father = await CreateNameAsync("Vance", "Orson");
+            As(Custodian, RoleNames.EvidenceTechnician, Permissions.RecordsPseudonym);
+            await Send(new ChangeDispositionRequestCommand(denied.Id, 1, GiveBack with { RecipientNameId = father }));
+            AsApprover();
+            await Send(new DecideEvidenceDispositionCommand(denied.Id, 2, Approve: false, [coat.Item], "Xylophone: not yet."));
+            await using var db = CreateDb();
+            await db.EvidenceDispositionRequests.Where(r => r.Id == denied.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.RecipientNameId, (Guid?)null));
+            await db.Set<EvidenceDispositionTermsVersion>().Where(t => t.RecipientNameId == father).ExecuteUpdateAsync(s => s.SetProperty(t => t.RecipientNameId, (Guid?)null));
+        }
+        else
+        {
+            AsApprover();
+            await DenyAsync(denied.Id, coat);
+        }
+        AsCustodian();
+        Assert.True((await ReadAsync(denied.Id)).WordsWithheld);
         var asked = await AskAsync(Return, GiveBack with { RecipientNameId = mother }, coat.Item);
 
         var item = Assert.Single((await ReadAsync(asked.Id)).Items);

@@ -1416,6 +1416,51 @@ public sealed class EvidenceItemTests
         Assert.Equal(recipient, Tampered(EvidenceDispositionKind.Sale, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.ReleasedToOwner));
     }
 
+    /// <summary>
+    /// A court order takes a person's name out of a chain where somebody marked it (roadmap 1.20 PR 4d): in every act that has it, or in some, whole or
+    /// in part. The chain goes on reading as one, and further acts and corrections are recorded on it.
+    /// </summary>
+    [Theory]
+    [InlineData("[redacted]", "[redacted]", "[redacted]")]
+    [InlineData("[redacted]", "[redacted]", "Analyst Kym")]
+    [InlineData("Analyst Kim", "[redacted]", "Analyst Kym")]
+    [InlineData("Analyst Kim", "Analyst Kym", "Analyst [redacted]")]
+    public void A_chain_with_a_name_marked_out_of_it_still_replays_and_is_still_corrected(string given, string corrected, string takenBack)
+    {
+        var h = new Harness().AtLab();
+        var checkOut = h.Last;
+        var spelling = h.Do(i => i.Correct(h.Chain, checkOut.Id, null, EvidenceEndpoint.With(Lab with { PersonName = "Analyst Kym" }), h.By(Custodian, "Misspelled")));
+        var back = h.Do(i => i.ReturnFromParty(h.By(Custodian)));
+        var checkIn = h.Do(i => i.CheckIn(ShelfA, true, h.By(Custodian)));
+
+        Name(checkOut, nameof(EvidenceCustodyEvent.ToPartyPersonName), given);
+        Name(spelling, nameof(EvidenceCustodyEvent.ToPartyPersonName), corrected);
+        Name(back, nameof(EvidenceCustodyEvent.FromPartyPersonName), takenBack);
+
+        h.AssertReplayMatches();
+        h.Do(i => i.Correct(h.Chain, checkIn.Id, null, EvidenceEndpoint.At(ShelfB), h.By(Custodian, "The other shelf")));
+    }
+
+    /// <summary>Only the name is not compared: another party, or another person's number, is another place, and so is another name with no mark in it.</summary>
+    [Theory]
+    [InlineData(nameof(EvidenceCustodyEvent.FromPartyCode), "COUNTY-LAB", "[redacted]")]
+    [InlineData(nameof(EvidenceCustodyEvent.FromPartyPersonNumber), "L-56", "[redacted]")]
+    [InlineData(nameof(EvidenceCustodyEvent.FromPartyPersonName), "Analyst Ruiz", "Analyst Kim")]
+    public void A_name_marked_out_of_a_chain_hides_no_other_break_in_it(string property, string value, string given)
+    {
+        var h = new Harness().AtLab();
+        var checkOut = h.Last;
+        var back = h.Do(i => i.ReturnFromParty(h.By(Custodian)));
+        Name(checkOut, nameof(EvidenceCustodyEvent.ToPartyPersonName), given);
+        Name(back, property, value);
+
+        var replay = EvidenceChainReplay.Replay(h.Chain);
+
+        Assert.Equal((false, "evidence.chain.from", (int?)back.Sequence), (replay.Succeeded, replay.Code, replay.FailedSequence));
+    }
+
+    private static void Name(EvidenceCustodyEvent e, string property, string value) => typeof(EvidenceCustodyEvent).GetProperty(property)!.SetValue(e, value);
+
     [Fact]
     public void A_return_records_whom_the_item_went_back_to_what_they_showed_and_who_took_it_for_them()
     {

@@ -148,6 +148,8 @@ public sealed class CourtOrderExecutorServices : IDisposable
 
         public Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, CourtOrder order, CancellationToken cancellationToken) =>
             inner.BeginMarkingAsync(db, order, cancellationToken);
+
+        public Task<bool?> WasCarriedOutAsync(Guid orderId, CancellationToken cancellationToken) => inner.WasCarriedOutAsync(orderId, cancellationToken);
     }
 
     private sealed class WatchedRemoval(ICourtOrderRemoval inner, AppDbContext db, CourtOrderExecutorServices test) : ICourtOrderRemoval
