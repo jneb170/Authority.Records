@@ -106,6 +106,12 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
     public Task A_person_is_taken_out_of_what_the_chain_says_on_postgres() => APersonIsTakenOutOfWhatTheChainSaysAsync();
 
     [PostgresFact]
+    public Task An_order_on_one_person_goes_ahead_while_evidence_is_in_custody_on_postgres() => AnOrderOnOnePersonGoesAheadWhileEvidenceIsInCustodyAsync();
+
+    [PostgresFact]
+    public Task A_filing_that_goes_with_the_person_does_not_quietly_end_a_hold_on_postgres() => AFilingThatGoesDoesNotQuietlyEndAHoldAsync(HeldBesides.Nothing);
+
+    [PostgresFact]
     public Task A_day_that_counts_from_the_arrest_is_not_brought_forward_on_postgres() => ADayThatCountsFromTheArrestIsNotBroughtForwardAsync(KeptBy.Nothing);
 
     [PostgresFact]

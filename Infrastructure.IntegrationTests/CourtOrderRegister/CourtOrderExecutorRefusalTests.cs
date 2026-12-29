@@ -725,12 +725,13 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
 
     /// <summary>
     /// The filing says of no arrest that it is for it, and goes with the wrongly named person, whose place nobody takes: the report the arrest was made on is one of the
-    /// arrest's also when the two were unlinked since.
+    /// arrest's also when the two were unlinked since. With somebody else in their place the filing is that person's, and goes on holding the evidence.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_filing_that_goes_with_a_wrongly_named_person_still_holds_its_reports_evidence(bool isLinked)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task A_filing_that_goes_with_a_wrongly_named_person_still_holds_its_reports_evidence(bool isLinked, bool isSomebodyElses)
     {
         var r = await WithoutTextArrestAsync();
         await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, r.IncidentId, "Report", "The door was open."));
@@ -743,10 +744,15 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         }
         await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
         var orderId = await LogAsync(Today.AddDays(-5), CourtOrderKinds.TexasExpunctionIdentity);
-        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.ReIdentify, r.NameId, IdentityBasis: CourtOrders.GivenFalsely));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.ReIdentify, r.NameId, IdentityBasis: CourtOrders.GivenFalsely,
+            SubstituteNameId: isSomebodyElses ? await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1)) : null));
         await ConfirmAsync(orderId);
+        const string waits = "Line 1: A filing against the person goes with them, and it is what holds evidence for the prosecution.";
 
-        Assert.Contains("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+        if (isSomebodyElses)
+            Assert.DoesNotContain(waits, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+        else
+            Assert.Contains(waits, await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -20,9 +20,14 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// changes. The audit row names the order alone (D21).
 /// </summary>
 /// <param name="ScopeVersion">The scope the caller was shown: a scope changed since is not what they mean to carry out.</param>
+/// <param name="DirectsEvidence">
+/// Whether the order says what becomes of evidence that is still in custody on a record it takes a person out of: to return an item, destroy it or hand it
+/// over (1.11, D28). True waits for that evidence; false goes ahead, and the evidence stays as it is with its record. Null is no answer, and is refused with
+/// <see cref="CarryOutCourtOrderHandler.EvidenceUnansweredCode"/> where there is such an item.
+/// </param>
 [RequiresPermission(Permissions.CourtOrderCarryOut)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
-public sealed record CarryOutCourtOrderCommand(Guid Id, Guid ScopeVersion) : IRequest;
+public sealed record CarryOutCourtOrderCommand(Guid Id, Guid ScopeVersion, bool? DirectsEvidence = null) : IRequest;
 
 public sealed class CarryOutCourtOrderValidator : AbstractValidator<CarryOutCourtOrderCommand>
 {
@@ -40,6 +45,11 @@ public sealed class CarryOutCourtOrderHandler(
 {
     /// <summary>The code of the refusal of an order that cannot be carried out completely (D31).</summary>
     public const string CannotFinishCode = "court-order.cannot-finish";
+
+    /// <summary>The code of the refusal that asks for <see cref="CarryOutCourtOrderCommand.DirectsEvidence"/>.</summary>
+    public const string EvidenceUnansweredCode = "court-order.evidence-unanswered";
+
+    private const string NothingDeleted = "The order was not carried out, and nothing was deleted.";
 
     public async Task Handle(CarryOutCourtOrderCommand request, CancellationToken cancellationToken)
     {
@@ -95,6 +105,7 @@ public sealed class CarryOutCourtOrderHandler(
         using (SystemAccess.Begin())
             personNames = await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken);
         var held = await CourtOrderEvidence.HeldAsync(db, zones, lines, personNames, cancellationToken);
+        var (directed, unanswered) = await CourtOrderEvidence.DirectedAsync(db, order.Id, lines, request.DirectsEvidence, cancellationToken);
 
         IReadOnlyList<CourtOrderCopy> copies;
         CourtOrderRemovalPlan plan;
@@ -114,10 +125,13 @@ public sealed class CarryOutCourtOrderHandler(
             using (SystemAccess.Begin())
                 closedObstacles = await toClose.HoldRecordsAsync(cancellationToken);
         // Outside system mode: what the caller is told is what they may open.
+        var heldByFilings = await CourtOrderEvidence.HeldByFilingsAsync(db, lines, plan.Filings, cancellationToken);
         var closedLines = lines.Where(l => l.IsRetainedClosed).Select(l => l.Id).ToHashSet();
         await RefuseAsync(db, access, lines, readable,
-            notBuilt.Concat(held).Concat(plan.Obstacles).Concat(closedObstacles).Concat((besideClosed?.Obstacles ?? []).Where(o => closedLines.Contains(o.LineId))),
-            "The order was not carried out, and nothing was deleted.", cancellationToken);
+            notBuilt.Concat(held).Concat(directed).Concat(heldByFilings).Concat(plan.Obstacles).Concat(closedObstacles)
+                .Concat((besideClosed?.Obstacles ?? []).Where(o => closedLines.Contains(o.LineId))),
+            NothingDeleted, cancellationToken);
+        await RefuseUnansweredAsync(db, access, lines, readable, unanswered, cancellationToken);
         RefuseUnread(lines, readable, plan.Texts ?? []);
         // Beside a closed record a text is answered, never changed: one the removal lists as well is the removal's (D23).
         var own = (plan.Texts ?? []).Select(t => (t.Store, t.RowId, t.Field)).ToHashSet();
@@ -269,6 +283,24 @@ public sealed class CarryOutCourtOrderHandler(
                 + $"read them, or they changed since. Texts to read: {string.Join(' ', unread)}");
     }
 
+    /// <summary>
+    /// Asks whether the order says what becomes of the evidence that is in custody on a record it takes a person out of, at each line whose record and whose
+    /// evidence the caller may know of. Where they may know of none, they are told what they are told of anything they cannot open: the question would say
+    /// that an item is there.
+    /// </summary>
+    private static async Task RefuseUnansweredAsync(
+        IApplicationDbContext db, RecordAccess access, List<CourtOrderScopeLine> lines, IReadOnlySet<Guid> readable,
+        IReadOnlyList<CourtOrderObstacle> unanswered, CancellationToken cancellationToken)
+    {
+        var open = await CourtOrderRules.ReadableAmongAsync(db, access, unanswered.SelectMany(o => o.About), cancellationToken);
+        var asked = unanswered.Where(o => IsTold(o, readable, open)).Select(o => lines.FindIndex(l => l.Id == o.LineId) + 1).Order().ToList();
+        if (asked.Count > 0)
+            throw new DomainException(EvidenceUnansweredCode,
+                $"{NothingDeleted} Evidence is still in custody on records that the order takes a person out of. Say whether the order says what becomes of that evidence: "
+                + $"to return it, destroy it or hand it over. {(asked.Count == 1 ? "Line" : "Lines")} {string.Join(", ", asked)}.");
+        await RefuseAsync(db, access, lines, readable, unanswered, NothingDeleted, cancellationToken);
+    }
+
     private const string HiddenReason = "Something stands in its way. Somebody who can open every record it concerns can see what it is.";
 
     /// <summary>
@@ -281,13 +313,14 @@ public sealed class CarryOutCourtOrderHandler(
         IEnumerable<CourtOrderObstacle> obstacles, string said, CancellationToken cancellationToken)
     {
         var found = obstacles.ToList();
-        var open = new HashSet<(string RecordType, Guid RecordId)>();
-        foreach (var group in found.SelectMany(o => o.About).Distinct().GroupBy(r => r.RecordType, r => r.RecordId))
-            open.UnionWith((await CourtOrderRules.ReadableIdsAsync(db, access, group.Key, group.ToList(), cancellationToken)).Select(id => (group.Key, id)));
+        var open = await CourtOrderRules.ReadableAmongAsync(db, access, found.SelectMany(o => o.About), cancellationToken);
         var reasons = found
-            .Select(o => (Line: lines.FindIndex(l => l.Id == o.LineId) + 1, Reason: readable.Contains(o.LineId) && o.About.All(open.Contains) ? o.Reason : HiddenReason))
+            .Select(o => (Line: lines.FindIndex(l => l.Id == o.LineId) + 1, Reason: IsTold(o, readable, open) ? o.Reason : HiddenReason))
             .Distinct().OrderBy(o => o.Line).Select(o => $"Line {o.Line}: {o.Reason}").ToList();
         if (reasons.Count > 0)
             throw new DomainException(CannotFinishCode, $"{said} {string.Join(' ', reasons)}");
     }
+
+    private static bool IsTold(CourtOrderObstacle obstacle, IReadOnlySet<Guid> readable, IReadOnlySet<(string, Guid)> open) =>
+        readable.Contains(obstacle.LineId) && obstacle.About.All(open.Contains);
 }

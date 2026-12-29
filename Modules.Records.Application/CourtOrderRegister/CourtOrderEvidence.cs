@@ -11,17 +11,37 @@ using Modules.Records.Domain.Evidence;
 namespace Modules.Records.Application.CourtOrderRegister;
 
 /// <summary>
-/// The evidence a removed record holds in custody (roadmap 1.11, D11, D26 and D28): an item it lists, wherever the item was taken
-/// in, and one held only because it is linked to another report, or because its case is open or filed. Such a hold would end with
-/// the record, with no release and no trace, on evidence that may be on a report that stays, so the order is refused: the item is dealt
-/// with first. So is an order that takes a person out of such a report (the specification, A2), or a wrongly named one off an arrest or a citation that lists
-/// it. Evidence taken in on the record itself, and a hold on it, are the removal's own to ask of (CourtOrderRemoval.Evidence).
+/// What evidence in custody asks of an order before it is carried out (roadmap 1.11, D11, D26 and D28).
+/// <para>
+/// <b>A record that goes</b> holds an item it lists, wherever the item was taken in, and one held only because the record is linked to another
+/// report, or because its case is open or filed. Such a hold would end with the record, with no release and no trace, on evidence that may be on a
+/// report that stays, so the order is refused: the item is dealt with first (<see cref="HeldAsync"/>). Evidence taken in on the record itself, and a hold on it,
+/// are the removal's own to ask of (CourtOrderRemoval.Evidence).
+/// </para>
+/// <para>
+/// <b>A record that a person is taken out of</b> stays, with its items, their chains of custody and their holds, so evidence in custody there does not stop the order (the
+/// owner, 29 December 2026). Two things do: a filing that goes with the person and is all that holds an item (<see cref="HeldByFilingsAsync"/>), and
+/// an item the order itself says to return or destroy, which has not been done (<see cref="DirectedAsync"/>).
+/// </para>
+/// <para>
 /// Nor does an order quietly bring forward the day on which evidence of a report that stays may be disposed of (1.11, D12): where that day counts from the
 /// end of a record that goes, or of its prosecution, somebody places a hold on the evidence first (roadmap 1.20 PR 4d).
+/// </para>
 /// </summary>
 internal static class CourtOrderEvidence
 {
     private const string Held = "It holds evidence that is still in custody. The evidence has to be dealt with first.";
+
+    private const string HeldByFiling =
+        "A filing against the person goes with them, and it is what holds evidence for the prosecution. Record that the prosecution has ended, or deal with the evidence, first.";
+
+    private const string RequestOpen =
+        "A request to dispose of evidence says that this order directs it, and is still open. It has to be carried out first.";
+
+    private const string Directed =
+        "The order says what becomes of evidence on it that is still in custody. The evidence has to be dealt with first, as the order directs.";
+
+    private const string Unsaid = "Evidence on it is still in custody, and nobody has said whether the order says what becomes of it.";
 
     private const string KeptLonger =
         "Evidence on another report is kept for a time that counts from this record, and could be disposed of sooner without it. Place a hold on that evidence first.";
@@ -32,7 +52,7 @@ internal static class CourtOrderEvidence
         CancellationToken cancellationToken)
     {
         var obstacles = new List<CourtOrderObstacle>();
-        foreach (var line in lines.Where(l => CourtOrders.TakesAway(l.Disposition)))
+        foreach (var line in lines.Where(l => l.Disposition == CourtOrders.Remove))
             if (await HoldsAsync(db, line, personNames[line.Id].ToList(), cancellationToken))
                 obstacles.Add(new CourtOrderObstacle(line.Id, Held));
 
@@ -49,16 +69,97 @@ internal static class CourtOrderEvidence
         return obstacles;
     }
 
+    /// <summary>
+    /// The lines that take a person out of a record that stays, and with them a filing without which evidence in custody would no longer be held for the
+    /// prosecution (1.11, D11): the hold would end with no release and no trace, as that of a record that goes would. Asked of the filings the plan takes, so of
+    /// none that somebody else is given (D17). Where another filing that is pending gives the same hold, it does not end.
+    /// </summary>
+    /// <param name="going">Every filing that goes, under any line (<see cref="CourtOrderRemovalPlan.Filings"/>).</param>
+    public static async Task<IReadOnlyList<CourtOrderObstacle>> HeldByFilingsAsync(
+        IApplicationDbContext db, IReadOnlyList<CourtOrderScopeLine> lines, IReadOnlyList<(Guid FilingId, Guid LineId)> going, CancellationToken cancellationToken)
+    {
+        // Of a record that goes HeldAsync has asked it.
+        var staying = lines.Where(l => CourtOrders.TakesPersonOut(l.Disposition)).Select(l => l.Id).ToHashSet();
+        var withPerson = going.Where(f => staying.Contains(f.LineId)).ToDictionary(f => f.FilingId, f => f.LineId);
+        if (withPerson.Count == 0)
+            return [];
+        var ends = await EvidenceHoldFacts.ByFilingsAloneAsync(db, going.Select(f => f.FilingId).ToList(), cancellationToken);
+        if (ends.Count == 0)
+            return [];
+        var open = await CourtOrderRules.ReadableAmongAsync(db, db.Access, ends.Select(e => (e.OwnerType, e.OwnerId)), cancellationToken);
+        var ids = withPerson.Keys.ToList();
+        var filings = await db.CaseFilings.AsNoTracking().Where(f => ids.Contains(f.Id))
+            .Select(f => new { f.Id, f.CaseId, f.IncidentId, f.ArrestId }).ToListAsync(cancellationToken);
+        return (from filing in filings
+                let items = ends.Where(e => e.SourceId == filing.IncidentId || e.SourceId == filing.ArrestId).Select(e => (e.OwnerType, e.OwnerId)).ToList()
+                where items.Count > 0
+                select new CourtOrderObstacle(withPerson[filing.Id], HeldByFiling)
+                {
+                    // The case that has the filing, the arrest it is for (a court may have sealed it since: 3.3 B15 g), and where the item is from.
+                    About = [(CourtOrders.CaseRecord, filing.CaseId), .. filing.ArrestId is { } arrest ? [(CourtOrders.ArrestRecord, arrest)] : Array.Empty<(string, Guid)>(), ToldOf(items, open)],
+                }).ToList();
+    }
+
+    /// <summary>
+    /// What the order itself says becomes of evidence on a record it takes a person out of: to return an item, say, or destroy it. That is done before the order is
+    /// called carried out. Nothing on the order's page says it, so it is read from an open request to dispose of evidence that names this order as directing it (1.11, D28), and asked of
+    /// whoever carries the order out: an item that nobody put on a request is known to nobody else.
+    /// </summary>
+    /// <param name="directsEvidence"><see cref="CarryOutCourtOrderCommand.DirectsEvidence"/>.</param>
+    /// <returns>What stands in the way, and the lines on whose record an item is in custody while nobody has answered.</returns>
+    public static async Task<(IReadOnlyList<CourtOrderObstacle> Obstacles, IReadOnlyList<CourtOrderObstacle> Unanswered)> DirectedAsync(
+        IApplicationDbContext db, Guid orderId, IReadOnlyList<CourtOrderScopeLine> lines, bool? directsEvidence, CancellationToken cancellationToken)
+    {
+        var staying = lines.Where(l => CourtOrders.TakesPersonOut(l.Disposition)).ToList();
+        if (staying.Count == 0)
+            return ([], []);
+
+        // A case has the evidence of its incident.
+        var cases = staying.Where(l => l.RecordType == CourtOrders.CaseRecord).Select(l => l.RecordId).ToList();
+        var incidentOf = cases.Count == 0 ? []
+            : await db.Cases.ReadToDecide(db.Access).Where(c => cases.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+        var recordOf = staying.ToDictionary(l => l.Id, l => incidentOf.GetValueOrDefault(l.RecordId, l.RecordId));
+        var records = recordOf.Values.Distinct().ToList();
+        var there = await EvidenceHoldFacts.Listed(db).Where(p => records.Contains(p.OwnerId))
+            .Join(InCustody(db), p => p.PropertyItemId, i => i.PropertyItemId, (p, i) => new { On = p.OwnerId, i.Id, i.OwnerType, i.OwnerId })
+            .Concat(InCustody(db).Where(i => records.Contains(i.OwnerId)).Select(i => new { On = i.OwnerId, i.Id, i.OwnerType, i.OwnerId }))
+            .Distinct().ToListAsync(cancellationToken);
+
+        var agencyId = db.Access.AgencyId;
+        var naming = db.EvidenceDispositionRequests.AsNoTracking().Where(r => r.AgencyId == agencyId
+            && r.TermsVersions.Any(t => t.Version == r.TermsVersion && t.CourtOrderId == orderId && t.OrderDirectsDisposition));
+        var asked = await InCustody(db)
+            .Where(i => naming.Any(r => r.Items.Any(x => x.EvidenceItemId == i.Id && x.State == EvidenceDispositionItemState.Open)))
+            .Select(i => new { i.Id, i.OwnerType, i.OwnerId }).ToListAsync(cancellationToken);
+
+        var open = await CourtOrderRules.ReadableAmongAsync(
+            db, db.Access, [.. there.Select(i => (i.OwnerType, i.OwnerId)), .. asked.Select(i => (i.OwnerType, i.OwnerId))], cancellationToken);
+        CourtOrderObstacle Of(Guid line, string reason, IEnumerable<(string, Guid)> items) => new(line, reason) { About = [ToldOf(items, open)] };
+        // An item the order directs that is on none of its records any more is the order's all the same: it is said of the first of them.
+        var obstacles = asked.GroupBy(i => staying.FirstOrDefault(l => there.Exists(t => t.Id == i.Id && t.On == recordOf[l.Id]), staying[0]).Id)
+            .Select(g => Of(g.Key, RequestOpen, g.Select(i => (i.OwnerType, i.OwnerId)))).ToList();
+        if (directsEvidence is false)
+            return (obstacles, []);
+        var inCustody = staying.Select(l => (Line: l.Id, Items: there.Where(t => t.On == recordOf[l.Id]).Select(t => (t.OwnerType, t.OwnerId)).ToList()))
+            .Where(l => l.Items.Count > 0).ToList();
+        return directsEvidence is true
+            ? ([.. obstacles, .. inCustody.Select(l => Of(l.Line, Directed, l.Items))], [])
+            : (obstacles, inCustody.Select(l => Of(l.Line, Unsaid, l.Items)).ToList());
+    }
+
+    /// <summary>
+    /// The report of the item that a refusal tells of: one the caller may open where there is one. An item taken in on a report that is closed to them, a sealed one
+    /// above all (3.3, B9), is one they are not told of, so where every item is, the refusal says only that something stands in the way (<see cref="CourtOrderObstacle.About"/>).
+    /// </summary>
+    private static (string RecordType, Guid RecordId) ToldOf(IEnumerable<(string, Guid)> items, IReadOnlySet<(string, Guid)> open) =>
+        items.OrderByDescending(open.Contains).First();
+
     private static async Task<bool> HoldsAsync(
         IApplicationDbContext db, CourtOrderScopeLine line, IReadOnlyCollection<Guid> people, CancellationToken cancellationToken)
     {
         var id = line.RecordId;
         switch (line.RecordType)
         {
-            // The record stays with its links, and what is held through them stays held (D17). A filing goes only where nobody takes the person's place.
-            case CourtOrders.ArrestRecord or CourtOrders.CitationRecord when line.Disposition == CourtOrders.ReIdentify:
-                return await ListsAsync(db, line.RecordType == CourtOrders.ArrestRecord ? InvolvementOwnerTypes.Arrest : InvolvementOwnerTypes.Citation, id, cancellationToken)
-                       || (line.SubstituteNameId is null && await FiledAsync(db, await FiledForAsync(db, id, people, cancellationToken), cancellationToken));
             case CourtOrders.ArrestRecord:
                 return await ListsAsync(db, InvolvementOwnerTypes.Arrest, id, cancellationToken)
                        || (await EvidenceHoldFacts.ThroughLinksAsync(db, [id],
@@ -103,8 +204,8 @@ internal static class CourtOrderEvidence
     }
 
     /// <summary>
-    /// The filings that go with the arrest or the citation: those for the arrest, and those against its person, or whoever was wrongly
-    /// named on it, on a report it is on, that say no arrest. Where one may be for another of theirs the removal refuses it.
+    /// The filings that go with the arrest or the citation: those for the arrest, and those against its person on a report it is on, that say
+    /// no arrest. Where one may be for another of theirs the removal refuses it.
     /// </summary>
     private static async Task<IQueryable<CaseFiling>> FiledForAsync(
         IApplicationDbContext db, Guid id, IReadOnlyCollection<Guid> people, CancellationToken cancellationToken)

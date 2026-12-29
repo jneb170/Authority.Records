@@ -128,7 +128,9 @@ internal static class EvidenceHoldFacts
     /// The derived holds over the property items of <paramref name="listed"/>, the agency's entries of property on reports
     /// (<see cref="Listed"/>), one row per hold, report that gives it and report that lists the item.
     /// </summary>
-    internal static IQueryable<DerivedHold> Derived(IApplicationDbContext db, IQueryable<PropertyInvolvement> listed)
+    /// <param name="withoutFilings">Filings read as if they were not there: what would still hold once they are gone (<see cref="ByFilingsAloneAsync"/>).</param>
+    internal static IQueryable<DerivedHold> Derived(
+        IApplicationDbContext db, IQueryable<PropertyInvolvement> listed, IReadOnlyCollection<Guid>? withoutFilings = null)
     {
         var access = db.Access;
         var incidents = db.Incidents.ReadToDecide(access).Where(i => !i.IsDeleted);
@@ -186,7 +188,7 @@ internal static class EvidenceHoldFacts
                 });
 
         var arrestPending = arrestsOf
-            .Join(PendingArrests(db), p => p.ReportId, a => a.Id,
+            .Join(PendingArrests(db, withoutFilings), p => p.ReportId, a => a.Id,
                 (p, a) => new DerivedHold
                 {
                     PropertyItemId = p.PropertyItemId, Reason = EvidenceHoldReason.ProsecutionPending,
@@ -204,7 +206,7 @@ internal static class EvidenceHoldFacts
         // A filing whose arrest a court sealed goes with it: the hold stands, the incident's, and its cause is that arrest (DerivedHold.ToldOf).
         var sealedRecords = SealedRecords.Ids(db);
         var filed = incidentsOf
-            .Join(PendingFilings(db).Select(f => new { f.IncidentId, SealedArrestId = f.ArrestId != null && sealedRecords.Contains(f.ArrestId.Value) ? f.ArrestId : null }),
+            .Join(PendingFilings(db, withoutFilings).Select(f => new { f.IncidentId, SealedArrestId = f.ArrestId != null && sealedRecords.Contains(f.ArrestId.Value) ? f.ArrestId : null }),
                 p => p.ReportId, f => f.IncidentId,
                 (p, f) => new DerivedHold
                 {
@@ -289,21 +291,22 @@ internal static class EvidenceHoldFacts
     }
 
     /// <summary>What went to the prosecutor on a case of the agency: a draft never did.</summary>
-    internal static IQueryable<CaseFiling> SentFilings(IApplicationDbContext db)
+    internal static IQueryable<CaseFiling> SentFilings(IApplicationDbContext db, IReadOnlyCollection<Guid>? without = null)
     {
         var cases = db.Cases.ReadToDecide(db.Access).Where(c => !c.IsDeleted);
-        return db.CaseFilings.Where(f => !f.IsDeleted && f.AgencyId == db.Access.AgencyId && f.Status != CaseFilings.Draft && f.Status != CaseFilings.Discarded
-                                         && cases.Any(c => c.Id == f.CaseId));
+        var sent = db.CaseFilings.Where(f => !f.IsDeleted && f.AgencyId == db.Access.AgencyId && f.Status != CaseFilings.Draft && f.Status != CaseFilings.Discarded
+                                             && cases.Any(c => c.Id == f.CaseId));
+        return without is null ? sent : sent.Where(f => !without.Contains(f.Id));
     }
 
     /// <summary>
     /// Arrests whose prosecution nobody recorded as concluded: every arrest is one until then, a voided one included, since voiding a
     /// report does not end a prosecution (D11). A filing sent for the arrest after the day it concluded starts it again.
     /// </summary>
-    private static IQueryable<Arrest> PendingArrests(IApplicationDbContext db)
+    private static IQueryable<Arrest> PendingArrests(IApplicationDbContext db, IReadOnlyCollection<Guid>? withoutFilings = null)
     {
         var concluded = Conclusions(db);
-        var filings = SentFilings(db);
+        var filings = SentFilings(db, withoutFilings);
         return db.Arrests.ReadToDecide(db.Access).Where(a => !a.IsDeleted
             && !concluded.Any(r => r.OwnerId == a.Id && !filings.Any(f => f.ArrestId == a.Id && (f.FiledAtUtc ?? f.DraftedAtUtc) > r.CoversFilingsUntilUtc)));
     }
@@ -318,10 +321,10 @@ internal static class EvidenceHoldFacts
     /// Filings whose prosecution nobody recorded as concluded, on the day they were sent or later, for the incident or for the arrest
     /// they name.
     /// </summary>
-    private static IQueryable<CaseFiling> PendingFilings(IApplicationDbContext db)
+    private static IQueryable<CaseFiling> PendingFilings(IApplicationDbContext db, IReadOnlyCollection<Guid>? without = null)
     {
         var concluded = Conclusions(db);
-        return SentFilings(db).Where(f => !concluded.Any(r =>
+        return SentFilings(db, without).Where(f => !concluded.Any(r =>
             (r.OwnerId == f.IncidentId || r.OwnerId == f.ArrestId) && r.CoversFilingsUntilUtc >= (f.FiledAtUtc ?? f.DraftedAtUtc)));
     }
 
@@ -466,6 +469,31 @@ internal static class EvidenceHoldFacts
             holds = holds.Concat(await EvidenceEligibility.CountedAsync(db, listed, ends, cancellationToken)).Distinct();
         return holds.Where(h => !entries.Contains(new { h.PropertyItemId, OwnerId = h.SourceId }))
             .Select(h => (items[h.PropertyItemId], h.SourceType, h.SourceId)).ToList();
+    }
+
+    /// <summary>
+    /// The prosecutions that hold an active item through <paramref name="filings"/> and through nothing else that says they are pending: once those
+    /// filings are gone the hold is too, with no release and no trace (roadmap 1.20). Each by the report that gives the hold and the report the item was taken in on:
+    /// the incident of a filing, or an arrest whose prosecution was concluded before a filing of its own was sent. Another filing of the incident
+    /// that is pending gives the same hold, which does not end.
+    /// </summary>
+    internal static async Task<IReadOnlyCollection<(Guid SourceId, string OwnerType, Guid OwnerId)>> ByFilingsAloneAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> filings, CancellationToken cancellationToken)
+    {
+        var of = await db.CaseFilings.AsNoTracking().Where(f => filings.Contains(f.Id)).Select(f => new { f.IncidentId, f.ArrestId }).ToListAsync(cancellationToken);
+        var sources = of.Select(f => f.IncidentId).Concat(of.Select(f => f.ArrestId).OfType<Guid>()).Distinct().ToList();
+        if (sources.Count == 0)
+            return [];
+        var agencyId = db.Access.AgencyId;
+        var active = db.EvidenceItems.AsNoTracking().Where(i => i.AgencyId == agencyId && i.Status != EvidenceStatus.Disposed);
+        async Task<HashSet<(Guid, string, Guid)>> PendingAsync(IReadOnlyCollection<Guid>? without) =>
+            (await Derived(db, Listed(db), without).Where(h => h.Reason == EvidenceHoldReason.ProsecutionPending && sources.Contains(h.SourceId))
+                .Join(active, h => h.PropertyItemId, i => i.PropertyItemId, (h, i) => new { h.SourceId, i.OwnerType, i.OwnerId })
+                .Distinct().ToListAsync(cancellationToken)).Select(h => (h.SourceId, h.OwnerType, h.OwnerId)).ToHashSet();
+        var held = await PendingAsync(without: null);
+        if (held.Count > 0)
+            held.ExceptWith(await PendingAsync(filings));
+        return held;
     }
 
     /// <summary>
