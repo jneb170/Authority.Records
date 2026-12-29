@@ -83,6 +83,90 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
     }
 
     /// <summary>
+    /// The backup is from while the item was out, and the item comes back only after the restore: the act that takes it back copies the person's name from the
+    /// one that gave it, and no journal knows of that act. Both are marked once nobody holds the item, and the chain goes on reading as one.
+    /// </summary>
+    [Fact]
+    public async Task A_name_copied_into_the_chain_after_a_restore_goes_with_the_one_it_was_copied_from()
+    {
+        var r = await SharedReportAsync();
+        await Send(new SeedEvidenceDefaultsCommand());
+        var locations = await LocationsAsync();
+        var item = await TakenInAsync(r.IncidentId, locations["MAIN-DROP"]);
+        // Whoever submitted it does not accept it.
+        var submitter = Acting;
+        ActAs(Supervisor, AgencyA);
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.Accepted, ItemIds: [item]) { LocationId = locations["MAIN-GEN"], SealIntact = true });
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, ItemIds: [item])
+        {
+            Party = new EvidenceOutsidePartyInput("CrimeLaboratory", "Marlowe Quillfeather", "L-55"), PurposeCode = "LaboratoryAnalysis", DueOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+        });
+        ActAs(submitter.UserId, submitter.AgencyId);
+        BackUp();
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.ReturnedFromParty, ItemIds: [item]));
+        await SetStatusAsync(item, EvidenceStatus.Disposed);
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        await ReadTextsAsync(orderId, "Quillfeather", "Marlowe");
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await DrainRefusalChecksAsync();
+
+        await CheckAsync();
+        Assert.Equal(["Marlowe Quillfeather"], await NamesAsync());
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.ReturnedFromParty, ItemIds: [item]));
+        Assert.Equal(["Marlowe Quillfeather", "Marlowe Quillfeather"], await NamesAsync());
+
+        await CheckAsync();
+
+        Assert.Equal(["[redacted] [redacted]", "[redacted] [redacted]"], await NamesAsync());
+        await ActAsync(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedIn, ItemIds: [item]) { LocationId = locations["MAIN-GEN"], SealIntact = true });
+        await using (var db = CreateDb())
+        {
+            var replay = EvidenceChainReplay.Replay(await ChainAsync(db));
+            Assert.True(replay.Succeeded, $"{replay.Code} at {replay.FailedSequence}: {replay.Message}");
+            Assert.Equal((await db.EvidenceItems.SingleAsync(i => i.Id == item)).State, replay.State);
+        }
+        var rows = (await RowsOfTheCheckAsync()).Count;
+        await CheckAsync();
+        Assert.Equal(rows, (await RowsOfTheCheckAsync()).Count);
+
+        Task<List<EvidenceCustodyEvent>> ChainAsync(Shared.Infrastructure.Persistence.AppDbContext db) =>
+            db.EvidenceCustodyEvents.Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence).ToListAsync();
+
+        async Task<List<string>> NamesAsync()
+        {
+            await using var db = CreateDb();
+            return (await ChainAsync(db)).SelectMany(e => new[] { e.FromPartyPersonName, e.ToPartyPersonName }).OfType<string>().ToList();
+        }
+
+        async Task ActAsync(RecordCustodyEventsCommand command)
+        {
+            await Send(command);
+            await DeliverOutboxAsync();
+        }
+    }
+
+    private async Task<Dictionary<string, Guid>> LocationsAsync()
+    {
+        await using var db = CreateDb();
+        return await db.EvidenceStorageLocations.Where(l => l.AgencyId == AgencyA).ToDictionaryAsync(l => l.Code, l => l.Id);
+    }
+
+    private async Task<Guid> TakenInAsync(Guid incidentId, Guid drop)
+    {
+        var property = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+        {
+            PropertyDescriptionCode = "07", IsIdentifiable = true, SerialNumberState = PropertySerialStates.Known, SerialNumber = "HLD000001", Description = "Quillfeather's phone",
+        }))).Id;
+        var entry = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, property,
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossSeized), null));
+        var item = (await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, incidentId, entry, EvidenceCustodyReason.Evidence,
+            EvidenceCategories.GeneralEvidence, new EvidenceValuesInput(1, "PaperBag", "S-1"), DropOffLocationId: drop))).Id;
+        await DeliverOutboxAsync();
+        return item;
+    }
+
+    /// <summary>
     /// The exemption names its columns by hand and is frozen once merged. A typed column added to one of these tables is read in the review like any other, so it
     /// needs a new exemption and a migration, or the redaction somebody marks would be refused by the database.
     /// </summary>
@@ -109,18 +193,7 @@ public sealed class CourtOrderEvidenceRedactionTests : CourtOrderEvidenceHarness
     {
         var r = await WithoutTextArrestAsync();
         await Send(new SeedEvidenceDefaultsCommand());
-        Guid drop;
-        await using (var db = CreateDb())
-            drop = await db.EvidenceStorageLocations.Where(l => l.AgencyId == AgencyA && l.Code == "MAIN-DROP").Select(l => l.Id).SingleAsync();
-        var property = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
-        {
-            PropertyDescriptionCode = "07", IsIdentifiable = true, SerialNumberState = PropertySerialStates.Known, SerialNumber = "HLD000001", Description = "Quillfeather's phone",
-        }))).Id;
-        var entry = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, r.IncidentId, property,
-            await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossSeized), null));
-        var item = (await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, r.IncidentId, entry, EvidenceCustodyReason.Evidence,
-            EvidenceCategories.GeneralEvidence, new EvidenceValuesInput(1, "PaperBag", "S-1"), DropOffLocationId: drop))).Id;
-        await DeliverOutboxAsync();
+        var item = await TakenInAsync(r.IncidentId, (await LocationsAsync())["MAIN-DROP"]);
         Assert.All((await CheckChainAsync()).Events.Values, e => Assert.Equal(EvidenceEventCheck.Verified, e));
 
         // The item was dealt with, and the person's arrest goes. The report stays, with an item that says whose it was.

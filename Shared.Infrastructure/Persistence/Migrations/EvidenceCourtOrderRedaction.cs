@@ -5,14 +5,15 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// PR 4d, second part): the triggers of the insert-only evidence tables that hold typed words go on refusing every <c>UPDATE</c>, but one that
 /// holds all three. (1) The transaction says that it carries out a court order, as <see cref="EvidenceCourtOrderExemption"/> has it
 /// (<see cref="EvidenceCourtOrderExemption.Marker"/>). (2) Nothing of the row changes but its typed words (<see cref="Texts"/>) and, where it
-/// has one, its pointer at a name record (<see cref="Pointers"/>). (3) A text that changes becomes one that carries a redaction's mark
-/// (<see cref="Mark"/>), and a pointer that changes becomes empty; an <c>UPDATE</c> that changes nothing is refused as any other. A
-/// <c>DELETE</c> is admitted as before, and a <c>TRUNCATE</c> never.
+/// has one, its pointer at a name record (<see cref="Pointers"/>). (3) A text that changes becomes the text that was there with a redaction's mark
+/// (<see cref="Mark"/>) in the place of one or more parts of it, and a pointer that changes becomes empty; an <c>UPDATE</c> that changes nothing is
+/// refused as any other. A <c>DELETE</c> is admitted as before, and a <c>TRUNCATE</c> never.
 /// </summary>
 /// <remarks>
 /// <para>
-/// So under the marker no id, time, kind, person of the agency or place of a row can be written over, no text can be replaced by another
-/// that reads as if it had always stood there, and a row cannot be pointed at somebody else. As with the delete, the condition reads no court
+/// So under the marker no id, time, kind, person of the agency or place of a row can be written over, no word can be added to a text or put where
+/// there was none, and a row cannot be pointed at somebody else. What stands between two marks has to be in the text that was there, in the same
+/// order: whether a part was rightly taken out is not the database's to say. As with the delete, the condition reads no court
 /// order: a redaction repeated after a restored backup can be of an order the backup does not have (3.3, D29).
 /// </para>
 /// <para>
@@ -96,7 +97,9 @@ internal static class EvidenceCourtOrderRedaction
             END IF;
             FOREACH col IN ARRAY texts LOOP
                 IF (was -> col) IS DISTINCT FROM (becomes -> col)
-                    AND (jsonb_typeof(becomes -> col) IS DISTINCT FROM 'string' OR position('{{Mark}}' in (becomes ->> col)) = 0) THEN
+                    AND (jsonb_typeof(was -> col) IS DISTINCT FROM 'string' OR jsonb_typeof(becomes -> col) IS DISTINCT FROM 'string'
+                        OR position('{{Mark}}' in (becomes ->> col)) = 0
+                        OR (was ->> col) NOT LIKE replace(replace(replace(replace(becomes ->> col, '!', '!!'), '%', '!%'), '_', '!_'), '{{Mark}}', '%') ESCAPE '!') THEN
                     RETURN false;
                 END IF;
             END LOOP;

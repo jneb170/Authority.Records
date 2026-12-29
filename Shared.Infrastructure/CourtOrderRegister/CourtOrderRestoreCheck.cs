@@ -714,7 +714,7 @@ public sealed partial class CourtOrderRestoreCheck(
             new
             {
                 lines = of.Lines.Count, rows = removal.RowsDeleted, files, orderStands, textsRedacted = removal.TextsRedactedAgain, textsToRead = removal.TextsToRead,
-                casesOpenedSince = cases.Count, leftToOtherAgencies = removal.LeftToAgencies.Sum(a => a.Rows),
+                casesOpenedSince = cases.Count, leftToOtherAgencies = removal.LeftToAgencies.Sum(a => a.Rows.Count),
             }));
         await db.SaveChangesAsync(cancellationToken);
         await removal.CommitAgainAsync(cancellationToken);
@@ -722,7 +722,7 @@ public sealed partial class CourtOrderRestoreCheck(
         // only those who manage that agency's log read what it says: who opened a case is not another agency's to know, nor is what an agency printed.
         foreach (var theirs in removal.LeftToAgencies)
             await alerts.OpenOrRaiseAsync(
-                AuditAlertKinds.RemovedRecordInPrintLog, AuditChains.For(AuditCategories.AuditRead, of.JurisdictionId, theirs.AgencyId), LeftToAgency(theirs), cancellationToken);
+                AuditAlertKinds.RemovedRecordInPrintLog, AuditChains.For(AuditCategories.AuditRead, of.JurisdictionId, theirs.AgencyId), theirs.Told(again: true), cancellationToken);
         if (cases.Count > 0)
             await alerts.OpenOrRaiseAsync(
                 AuditAlertKinds.RestoredCaseRemoved, AuditChains.For(AuditCategories.AuditRead, of.JurisdictionId, of.AgencyId), CasesWent(cases), cancellationToken);
@@ -738,7 +738,7 @@ public sealed partial class CourtOrderRestoreCheck(
             + "The order is in the register as it should be: {OrderStands}. Texts of other records to read: {Texts}.",
             of.OrderId, removal.RowsDeleted, files, orderStands, removal.TextsToRead);
         if (of.Lines.Any(l => l.AreRowsBack))
-            afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.AreRowsBack).Select(l => l.Id), DateTime.UtcNow);
+            afterCommit.RemovedAgain(of.OrderId, of.Lines.Where(l => l.AreRowsBack).Select(l => l.Id), removal.LeftToAgencies.SelectMany(a => a.Rows), DateTime.UtcNow);
         await AlertAsync(of.JurisdictionId, "Records a court order had removed were back and were removed again. The audit entry says what is left to do.", cancellationToken);
         return ([], true);
     }
@@ -775,13 +775,6 @@ public sealed partial class CourtOrderRestoreCheck(
             : $"{cases.Count} cases were opened on reports after a backup had brought them back, and went with their reports when the court order's removal was repeated: "
               + $"those opened on {string.Join("; ", cases.Take(3))}{(cases.Count > 3 ? "; and others" : string.Empty)}.")
         + " Whoever worked on it has to be told.";
-
-    private static string LeftToAgency(CourtOrderLeftToAgency theirs) =>
-        "A court order of another agency removed a name record again after a backup had brought it back. Your agency printed that record meanwhile, and "
-        + "your print log's entry of it stays"
-        + (theirs.PrintNumbers.Count == 0 ? string.Empty
-            : $" ({string.Join(", ", theirs.PrintNumbers.Take(5))}{(theirs.PrintNumbers.Count > 5 ? " and others" : string.Empty)})")
-        + ". Somebody has to say what becomes of the printed copy.";
 
     /// <summary>
     /// Empties what the audit trail says again of the records of carried-out orders, by the journal, and counts it on the order where that

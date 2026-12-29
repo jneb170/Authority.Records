@@ -141,6 +141,71 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         }
     }
 
+    /// <summary>
+    /// Two orders of one check, each with a name the other agency printed: both prints' numbers are on that agency's log, though the first alert is still
+    /// open when the second is told.
+    /// </summary>
+    [Fact]
+    public async Task Each_print_that_stays_is_told_while_an_earlier_alert_is_still_open()
+    {
+        var names = new[] { await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12)), await CreateNameAsync("Thackeray", "Imogen", new DateTime(1988, 2, 3)) };
+        var orders = new[] { await ConfirmedAsync((CourtOrders.NameRecord, names[0])), await ConfirmedAsync((CourtOrders.NameRecord, names[1])) };
+        BackUp();
+        foreach (var order in orders)
+            await CarryOutAsync(order);
+        await RestoreAsync();
+        await DrainRefusalChecksAsync();
+        for (var i = 0; i < names.Length; i++)
+            await PlantAsync("RecordOutputs", ("AgencyId", AgencyB), ("SubjectId", names[i]), ("Year", 2026), ("Number", 41L + i));
+
+        Assert.Equal(2, (await CheckAsync()).RemovedAgain);
+
+        await AssertToldAsync();
+        // Neither the look after the removals nor the next check tells either again.
+        foreach (var order in orders)
+            await AfterCommit.RunAsync(order, CancellationToken.None);
+        await CheckAsync();
+        await AssertToldAsync();
+
+        async Task AssertToldAsync()
+        {
+            var alerts = await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog);
+            Assert.All(alerts, a => Assert.Equal((LogOf(AgencyB), 1), (a.ChainId, a.Count)));
+            Assert.Equal(["41", "42"], alerts.Select(a => new[] { 41, 42 }.Single(n => a.Detail!.Contains(RecordOutputs.FormatNumber(2026, n), StringComparison.Ordinal)).ToString(System.Globalization.CultureInfo.InvariantCulture)).Order());
+        }
+    }
+
+    /// <summary>
+    /// A print the other agency was making while the order was carried out: the order did not see it, so it was not refused, and the entry of it stays in
+    /// that agency's log as after a restore. Its administrator is told once, however often the look that finds it runs.
+    /// </summary>
+    [Fact]
+    public async Task Another_agencys_print_written_while_the_order_was_carried_out_stays_and_its_administrator_is_told_once()
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+        await CarryOutAsync(orderId);
+        Assert.Empty(await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog));
+        var theirs = await PlantAsync("RecordOutputs", ("AgencyId", AgencyB), ("SubjectId", name), ("Year", 2026), ("Number", 41L));
+        var several = await PlantAsync("RecordOutputs", ("AgencyId", AgencyB), ("Year", 2026), ("Number", 42L));
+        var listed = await PlantAsync("RecordOutputSubjects", ("AgencyId", AgencyB), ("RecordOutputId", several), ("RecordId", name));
+
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc,
+                DateTime.UtcNow - CourtOrderAfterCommit.SweepAgainAfter - TimeSpan.FromMinutes(1)));
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+
+        await using var db = CreateDb();
+        Assert.Equal(2, await db.RecordOutputs.IgnoreQueryFilters().CountAsync(o => o.Id == theirs || o.Id == several));
+        Assert.Single(await db.RecordOutputSubjects.IgnoreQueryFilters().Where(s => s.Id == listed).ToListAsync());
+        var alert = Assert.Single(await AlertsOfAsync(AuditAlertKinds.RemovedRecordInPrintLog));
+        Assert.Equal((LogOf(AgencyB), 1), (alert.ChainId, alert.Count));
+        Assert.Contains("while the order was being carried out", alert.Detail, StringComparison.Ordinal);
+        Assert.Contains($"({RecordOutputs.FormatNumber(2026, 41)}, {RecordOutputs.FormatNumber(2026, 42)})", alert.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("backup", alert.Detail, StringComparison.Ordinal);
+    }
+
     /// <summary>The ruling is of what was written after a restore. An order being carried out for the first time is refused as it was.</summary>
     [Fact]
     public async Task Another_agencys_print_still_refuses_an_order_carried_out_for_the_first_time()

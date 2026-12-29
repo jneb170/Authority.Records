@@ -31,13 +31,14 @@ public static class AuditAlertKinds
     /// <summary>
     /// A case that somebody opened on a report a restored backup had brought back went with that report when the order's removal was repeated
     /// (roadmap 1.20 PR 4d-2; the owner, 28 December 2026). A kind of its own, so that what it says of the case is read while another
-    /// <see cref="RestoredRecords"/> alert is open. Opened on the agency's own log. Its description says nothing of a court order: whoever may read
+    /// <see cref="RestoredRecords"/> alert is open, and one alert for each thing told. Opened on the agency's own log. Its description says nothing of a court order: whoever may read
     /// the log's state reads that, and what the alert says is for those who manage the log.
     /// </summary>
     public const string RestoredCaseRemoved = "RestoredCaseRemoved";
 
     /// <summary>
-    /// Another agency's court order removed a name record again, and this agency's own log of a print of it stays (the same ruling). Opened on
+    /// Another agency's court order removed a name record, or removed it again after a restore, and this agency's own log of a print of it stays (the same
+    /// ruling): a print made while a backup had the record back, or while the order was being carried out. Opened on
     /// this agency's own log, and described as <see cref="RestoredCaseRemoved"/> is.
     /// </summary>
     public const string RemovedRecordInPrintLog = "RemovedRecordInPrintLog";
@@ -61,7 +62,7 @@ public static class AuditAlertKinds
 
     /// <summary>
     /// Whether what the alert says is for the agency's administrators alone, so that the host's log, which its operator reads, does not repeat it: it
-    /// names somebody of the agency, or what the agency printed.
+    /// names somebody of the agency, or what the agency printed. Each such alert tells of something that happened, so each thing told has an alert of its own.
     /// </summary>
     public static bool IsToldToTheAgencyAlone(string kind) => kind is RestoredCaseRemoved or RemovedRecordInPrintLog;
 }

@@ -11,6 +11,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Attachments;
+using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -23,7 +24,7 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// logged and stops no other.
 /// </summary>
 public sealed class CourtOrderAfterCommit(
-    IServiceScopeFactory scopes, ICourtOrderJournalStore journal, IAuditTombstones tombstones, ILogger<CourtOrderAfterCommit> logger)
+    IServiceScopeFactory scopes, ICourtOrderJournalStore journal, IAuditTombstones tombstones, AuditAlertBook alerts, ILogger<CourtOrderAfterCommit> logger)
 {
     /// <summary>How old an intent must be before it is reported: a younger one may belong to an order being carried out now.</summary>
     internal static readonly TimeSpan IntentGrace = TimeSpan.FromMinutes(30);
@@ -62,6 +63,9 @@ public sealed class CourtOrderAfterCommit(
     // and the records database may not say that they were carried out.
     private readonly ConcurrentDictionary<Guid, (DateTime At, IReadOnlySet<Guid> Lines)> _removedAgain = new();
 
+    // The rows of another agency's own log that its administrator was told of. A restart forgets them, and an alert still open is then only seen again.
+    private readonly ConcurrentDictionary<Guid, bool> _told = new();
+
     // The numbers of the records that went, for an entry written meanwhile that names one by number alone. The journal holds none, so a restart
     // forgets them.
     private readonly ConcurrentDictionary<Guid, IReadOnlyDictionary<(string RecordType, long Number), Guid>> _numbers = new();
@@ -84,10 +88,15 @@ public sealed class CourtOrderAfterCommit(
 
     /// <summary>
     /// The records of <paramref name="lines"/> were removed again after a restore, at <paramref name="at"/>. A request may have been
-    /// running then too, so what it wrote about them is looked for once none can be.
+    /// running then too, so what it wrote about them is looked for once none can be. <paramref name="told"/> are the rows of other agencies' own
+    /// logs that they were told of already.
     /// </summary>
-    internal void RemovedAgain(Guid orderId, IEnumerable<Guid> lines, DateTime at) =>
+    internal void RemovedAgain(Guid orderId, IEnumerable<Guid> lines, IEnumerable<Guid> told, DateTime at)
+    {
+        foreach (var row in told)
+            _told.TryAdd(row, true);
         _removedAgain.AddOrUpdate(orderId, _ => (at, lines.ToHashSet()), (_, before) => (at, before.Lines.Union(lines).ToHashSet()));
+    }
 
     /// <summary>The numbers of the records that an order's removal took, kept until its second look is done.</summary>
     internal void Knows(Guid orderId, IReadOnlyDictionary<(string RecordType, long Number), Guid> numbers) => _numbers[orderId] = numbers;
@@ -324,14 +333,18 @@ public sealed class CourtOrderAfterCommit(
         {
         }
         // Another agency's own log of a record the agencies share is not this order's to clear (the owner, 28 December 2026): the removal
-        // repeated after a restore leaves it and tells that agency's administrator, and nothing here takes it after all.
+        // repeated after a restore leaves it and tells that agency's administrator, and so does this of a row written meanwhile.
         var theirs = new CourtOrderRows();
+        var leftTo = new HashSet<(Guid Id, Guid AgencyId, Guid OutputId)>();
         var journaledRows = gone.Select(g => (g.Table, g.Id)).ToHashSet();
         foreach (var log in CourtOrderGather.LogsOfTheirAgency)
             foreach (var row in await CourtOrderGather.OfOtherAgenciesAsync(
                          tables, log, rows.Ids(log).Where(id => !journaledRows.Contains((log, id))).ToList(), entries[0].AgencyId, cancellationToken))
                 if (rows.Remove(log, row.Id.ToString("D")))
+                {
                     theirs.Add(log, row.Id, Guid.Empty);
+                    leftTo.Add(row);
+                }
         await CourtOrderGather.TakeMessagesAsync(tables, rows, new Dictionary<Guid, Guid>(), cancellationToken);
         foreach (var (_, store, key) in await CourtOrderGather.FilesAsync(tables, rows, cancellationToken))
             db.CourtOrderPendingFiles.Add(new CourtOrderPendingFile(orderId, store, key, DateTime.UtcNow));
@@ -346,9 +359,11 @@ public sealed class CourtOrderAfterCommit(
                     .Where(r => !rows.Has(store.Table, CourtOrderTables.KeyOf(table, r)) && !theirs.Has(store.Table, CourtOrderTables.KeyOf(table, r))).ToList();
                 if (found.Count > 0 && table.HasOwnId && CourtOrderGather.LogsOfTheirAgency.Contains(store.Table))
                 {
-                    var others = (await CourtOrderGather.OfOtherAgenciesAsync(
-                        tables, store.Table, found.Select(r => CourtOrderTables.ToGuid(r[0])).ToList(), entries[0].AgencyId, cancellationToken)).Select(r => r.Id).ToHashSet();
-                    found.RemoveAll(r => others.Contains(CourtOrderTables.ToGuid(r[0])));
+                    var others = await CourtOrderGather.OfOtherAgenciesAsync(
+                        tables, store.Table, found.Select(r => CourtOrderTables.ToGuid(r[0])).ToList(), entries[0].AgencyId, cancellationToken);
+                    leftTo.UnionWith(others);
+                    var ids = others.Select(r => r.Id).ToHashSet();
+                    found.RemoveAll(r => ids.Contains(CourtOrderTables.ToGuid(r[0])));
                 }
                 foreach (var row in found)
                 {
@@ -381,8 +396,16 @@ public sealed class CourtOrderAfterCommit(
         // first: one that ends in between is then found below, or asked for again.
         var preparing = await CourtOrderGather.PreparingAsync(db, entries[0].AgencyId, cancellationToken);
         var named = await CourtOrderGather.NamedInContentAsync(db, tables, rows, entries[0].AgencyId, cancellationToken);
+        var untold = await CourtOrderLeftToAgency.OfAsync(db, leftTo.Where(r => !_told.ContainsKey(r.Id)).ToList(), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+        foreach (var agency in untold)
+        {
+            await alerts.OpenOrRaiseAsync(AuditAlertKinds.RemovedRecordInPrintLog,
+                AuditChains.For(AuditCategories.AuditRead, entries[0].JurisdictionId, agency.AgencyId), agency.Told(again.Lines is not null), cancellationToken);
+            foreach (var row in agency.Rows)
+                _told.TryAdd(row, true);
+        }
         if (emptied.Sum(e => e.Entries + e.Subjects) is > 0 and var entriesEmptied)
             logger.LogWarning("Emptied {Count} audit entries written about a removed record while court order {OrderId} was carried out.", entriesEmptied, orderId);
         if (swept > 0)

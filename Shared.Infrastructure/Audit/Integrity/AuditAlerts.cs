@@ -13,7 +13,7 @@ namespace Shared.Infrastructure.Audit.Integrity;
 
 /// <summary>
 /// Opens and refreshes the audit alerts (roadmap 1.4 PR 5e; spec, "Alerting"; CJIS AU-5) in the accounts database. An
-/// alert opens, or is refreshed when one of the same kind is open for the same log (and break), as a critical log line, an
+/// alert opens, or is refreshed when one of the same kind is open for the same log (and break, or thing told: <see cref="AuditAlert.KeyFor"/>), as a critical log line, an
 /// <see cref="IntegrityActions.AlertOpened"/> row (a break's own <see cref="IntegrityActions.BreakDetected"/> row stands for
 /// its alert), and a post to the webhook within a minute (<see cref="AuditAlertWebhook"/>).
 /// </summary>
@@ -44,7 +44,7 @@ public sealed class AuditAlertBook(
     {
         try
         {
-            var key = AuditAlert.KeyFor(kind, chainId, null);
+            var key = AuditAlert.KeyFor(kind, chainId, null, detail);
             var now = time.GetUtcNow().UtcDateTime;
             if (_pending.Count >= MaxPending && !_pending.ContainsKey(key))
             {
@@ -109,7 +109,7 @@ public sealed class AuditAlertBook(
     }
 
     /// <summary>
-    /// Opens the alert, or refreshes the one of its kind open for the same log and break (<paramref name="seen"/> more times).
+    /// Opens the alert, or refreshes the one that is open under the same key (<see cref="AuditAlert.KeyFor"/>; <paramref name="seen"/> more times).
     /// Returns the alert and whether it was opened now. Throws when the accounts database cannot be written. One raised
     /// earlier and written only now opens at <paramref name="firstSeenUtc"/>, when it was first seen.
     /// </summary>
@@ -125,7 +125,7 @@ public sealed class AuditAlertBook(
                 var now = time.GetUtcNow().UtcDateTime;
                 await using var scope = scopes.CreateAsyncScope();
                 var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-                var openKey = AuditAlert.KeyFor(kind, chainId, breakId);
+                var openKey = AuditAlert.KeyFor(kind, chainId, breakId, detail);
                 var open = await auth.AuditAlerts.FirstOrDefaultAsync(a => a.OpenKey == openKey, cancellationToken);
                 if (open is { AcknowledgedUtc: not null })
                 {

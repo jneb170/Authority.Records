@@ -173,6 +173,10 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
         }
     }
 
+    /// <summary>Gives every row of a table another text with its triggers off, as no application can: what stood there before a redaction.</summary>
+    private Task<string?> SetPastTheTriggersAsync(string table, string column, string value) =>
+        RunAsync($"ALTER TABLE \"{table}\" DISABLE TRIGGER USER; UPDATE \"{table}\" SET \"{column}\" = {value}; ALTER TABLE \"{table}\" ENABLE TRIGGER USER", marker: null);
+
     /// <summary>The deletes of one item's chain, in the order the foreign keys allow, each by the item or the request it belongs to.</summary>
     private static IEnumerable<(string Table, string Sql)> DeletesOf(Chain chain)
     {
@@ -406,10 +410,24 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
         Assert.Equal(EvidenceCourtOrderExemption.InsertOnlyTables.Except(["EvidenceInventoryLines", "EvidenceDispositionOutcomes"]).Order(),
             EvidenceCourtOrderRedaction.Texts.Keys.Order());
 
+        var empty = 0;
         foreach (var (table, texts) in EvidenceCourtOrderRedaction.Texts)
             foreach (var column in texts)
             {
-                var marked = $"UPDATE \"{table}\" SET \"{column}\" = 'Taken from {EvidenceCourtOrderRedaction.Mark}'";
+                // A column that has to have a text has none to be put where there was none.
+                if (await SetPastTheTriggersAsync(table, column, "NULL") is null)
+                {
+                    empty++;
+                    Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"{column}\" = '{EvidenceCourtOrderRedaction.Mark}'", order) == EvidenceAppendOnlyTriggers.RefusedSqlState,
+                        $"{table}.{column}: a text where there was none");
+                }
+                Assert.Null(await SetPastTheTriggersAsync(table, column, "'Taken_from Ana Rivera, 100% of it!'"));
+                var marked = $"UPDATE \"{table}\" SET \"{column}\" = 'Taken_from {EvidenceCourtOrderRedaction.Mark}, 100% of it!'";
+                // Words that were never there, beside the mark; the words that were, in another order; and a wildcard where a letter was.
+                foreach (var other in new[] { $"Nothing to say of {EvidenceCourtOrderRedaction.Mark}", $"Taken_from {EvidenceCourtOrderRedaction.Mark}, all of it!",
+                             $"100% of it! {EvidenceCourtOrderRedaction.Mark} Taken_from", $"Taken_from {EvidenceCourtOrderRedaction.Mark}, 100% _f it!", $"%{EvidenceCourtOrderRedaction.Mark}" })
+                    Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"{column}\" = '{other}'", order) == EvidenceAppendOnlyTriggers.RefusedSqlState,
+                        $"{table}.{column}: rewritten as {other}");
                 Assert.True(await RunAsync(marked, marker: null) == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{table}.{column}: written with nothing said");
                 Assert.True(await RunAsync(marked, marker: "yes") == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{table}.{column}: written for no order");
                 // Another text, with nothing to show that something was taken out; no text at all; and a redaction that also moves the row.
@@ -421,7 +439,11 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
                 Assert.True(await RunAsync(marked, order) is null, $"{table}.{column}: a redaction refused");
                 // Written again as it is, it changes nothing, and that is refused as any change.
                 Assert.True(await RunAsync(marked, order) == EvidenceAppendOnlyTriggers.RefusedSqlState, $"{table}.{column}: written as it was");
+                // Another order's, of what the first one left.
+                Assert.True(await RunAsync($"UPDATE \"{table}\" SET \"{column}\" = '{EvidenceCourtOrderRedaction.Mark} {EvidenceCourtOrderRedaction.Mark}, 100% of it!'", order) is null,
+                    $"{table}.{column}: a second redaction refused");
             }
+        Assert.True(empty > 0);
         // A request's terms stop pointing at a name record, and are never pointed at another.
         Assert.Equal(EvidenceAppendOnlyTriggers.RefusedSqlState,
             await RunAsync("UPDATE \"EvidenceDispositionTerms\" SET \"RecipientNameId\" = gen_random_uuid()", order));
@@ -439,6 +461,7 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
         var gone = await EvidenceAsync(InvolvementOwnerTypes.Arrest, Guid.NewGuid());
         var item = $"DELETE FROM \"EvidenceInventoryLines\" WHERE \"EvidenceItemId\" = '{gone.Item:D}'";
         var word = $"UPDATE \"EvidenceCustodyEvents\" SET \"Reason\" = '{EvidenceCourtOrderRedaction.Mark}' WHERE \"EvidenceItemId\" = '{gone.Item:D}'";
+        Assert.Null(await SetPastTheTriggersAsync("EvidenceCustodyEvents", "Reason", "'Quillfeather asked'"));
         // The second exemption first, as the migrations are taken back: it leaves the first as it was, to the letter.
         Assert.All(EvidenceCourtOrderRedaction.FunctionsBefore, function => Assert.Contains(function, EvidenceCourtOrderExemption.Create(), StringComparison.Ordinal));
         await RunMigrationSqlAsync(EvidenceCourtOrderRedaction.Drop());

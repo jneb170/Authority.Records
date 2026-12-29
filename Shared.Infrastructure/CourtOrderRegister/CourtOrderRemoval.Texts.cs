@@ -342,6 +342,8 @@ internal sealed partial class CourtOrderRemoval
     private async Task RedactAgainAsync(List<HeldText> texts, CancellationToken cancellationToken)
     {
         var known = new HashSet<(string Table, Guid Row, string Column)>();
+        // Each text the journal names is left as its own entry says.
+        var named = _lines.SelectMany(l => l.Journaled?.Texts ?? []).Select(t => (t.Table, Row: Guid.Parse(t.Id), t.Column)).ToHashSet();
         foreach (var line in _lines)
             foreach (var (text, row, spans, was) in await JournaledTextsAsync(
                          _tables, line.Journaled?.Texts ?? [], (table, id, value) => PlainAsync(table, id, line.Id, value, cancellationToken), cancellationToken))
@@ -354,13 +356,36 @@ internal sealed partial class CourtOrderRemoval
                     known.Add(at);
                 else if (!_saysWhoHolds.Contains((at.Row, at.Column)) && await RedactedAgainAsync(_kept, text, row, spans, was, cancellationToken) is { } after)
                 {
-                    known.Add(at);
-                    TextsRedactedAgain++;
-                    await RedactAsync(new HeldText(line.Id, at.Table, at.Row, at.Column, was, digest), after,
-                        (await AboveAsync([(at.Table, at.Row)], cancellationToken))[(at.Table, at.Row)].Stay, cancellationToken);
+                    var copies = (await SameNameInChainAsync(at, was, cancellationToken))
+                        .Where(c => !named.Contains((at.Table, c.Row, c.Column)) && !_saysWhoHolds.Contains(c));
+                    foreach (var (id, column) in copies.Prepend((at.Row, at.Column)))
+                    {
+                        if (!known.Add((at.Table, id, column)))
+                            continue;
+                        TextsRedactedAgain++;
+                        await RedactAsync(new HeldText(line.Id, at.Table, id, column, was, await _kept.DigestAsync(at.Table, id, was, cancellationToken)), after,
+                            (await AboveAsync([(at.Table, id)], cancellationToken))[(at.Table, id)].Stay, cancellationToken);
+                    }
                 }
             }
         TextsToRead += texts.Where(t => !known.Contains((t.Table, t.Row, t.Column))).DistinctBy(t => (t.Table, t.Row)).Count();
+    }
+
+    /// <summary>
+    /// Where else a chain of custody says the name of whoever an act gave the item to, or took it from: an act recorded after the restore, while
+    /// the item was still out, copied it from the one before, and the journal names none of it.
+    /// </summary>
+    private async Task<List<(Guid Row, string Column)>> SameNameInChainAsync(
+        (string Table, Guid Row, string Column) at, string name, CancellationToken cancellationToken)
+    {
+        if (at.Table != "EvidenceCustodyEvents" || !PartyNames.Contains(at.Column))
+            return [];
+        var acts = await db.EvidenceCustodyEvents.IgnoreQueryFilters().AsNoTracking()
+            .Where(e => db.EvidenceCustodyEvents.IgnoreQueryFilters().Any(o => o.Id == at.Row && o.EvidenceItemId == e.EvidenceItemId)
+                        && (e.FromPartyPersonName == name || e.ToPartyPersonName == name))
+            .Select(e => new { e.Id, e.FromPartyPersonName, e.ToPartyPersonName }).ToListAsync(cancellationToken);
+        return acts.SelectMany(e => new[] { (e.Id, Column: PartyNames[0], Name: e.FromPartyPersonName), (e.Id, Column: PartyNames[1], Name: e.ToPartyPersonName) })
+            .Where(e => string.Equals(e.Name, name, StringComparison.Ordinal)).Select(e => (e.Id, e.Column)).ToList();
     }
 
     /// <summary>The text without the same parts, when that is what the journal says was left: then it is the text that was read. Null otherwise.</summary>

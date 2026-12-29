@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -12,8 +13,33 @@ namespace Shared.Infrastructure.CourtOrderRegister;
 /// </summary>
 internal sealed record CourtOrderCaseOpenedSince(Guid CaseId, DateTime OpenedAtUtc, Guid? OpenedByUserId);
 
-/// <summary>What stays of another agency's own log when a removal was repeated: how many rows, and the numbers of the prints they are of.</summary>
-internal sealed record CourtOrderLeftToAgency(Guid AgencyId, int Rows, IReadOnlyList<string> PrintNumbers);
+/// <summary>What stays of another agency's own log of a name record that went: which rows, and the numbers of the prints they are of.</summary>
+internal sealed record CourtOrderLeftToAgency(Guid AgencyId, IReadOnlyList<Guid> Rows, IReadOnlyList<string> PrintNumbers)
+{
+    /// <summary>The rows by agency, each a row of <see cref="CourtOrderGather.LogsOfTheirAgency"/>, with their prints' numbers.</summary>
+    public static async Task<IReadOnlyList<CourtOrderLeftToAgency>> OfAsync(
+        AppDbContext db, IReadOnlyCollection<(Guid Id, Guid AgencyId, Guid OutputId)> rows, CancellationToken cancellationToken)
+    {
+        var prints = rows.Select(r => r.OutputId).Distinct().ToList();
+        if (prints.Count == 0)
+            return [];
+        var numbers = (await db.RecordOutputs.IgnoreQueryFilters().AsNoTracking().Where(o => prints.Contains(o.Id))
+            .Select(o => new { o.Id, o.Year, o.Number }).ToListAsync(cancellationToken)).ToDictionary(o => o.Id, o => RecordOutputs.FormatNumber(o.Year, o.Number));
+        return rows.GroupBy(r => r.AgencyId).OrderBy(a => a.Key).Select(a => new CourtOrderLeftToAgency(a.Key, a.Select(r => r.Id).Distinct().ToList(),
+            a.Select(r => r.OutputId).Distinct().Where(numbers.ContainsKey).Select(id => numbers[id]).Order(StringComparer.Ordinal).ToList())).ToList();
+    }
+
+    /// <summary>What the agency's administrator is told, in words that say nothing of whose record it was.</summary>
+    /// <param name="again">Whether the removal was repeated after a restore; if not, the print was made while the order was being carried out.</param>
+    public string Told(bool again) =>
+        (again
+            ? "A court order of another agency removed a name record again after a backup had brought it back. Your agency printed that record meanwhile, and "
+            : "A court order of another agency removed a name record. Your agency printed that record while the order was being carried out, and ")
+        + "your print log's entry of it stays"
+        + (PrintNumbers.Count == 0 ? string.Empty
+            : $" ({string.Join(", ", PrintNumbers.Take(5))}{(PrintNumbers.Count > 5 ? " and others" : string.Empty)})")
+        + ". Somebody has to say what becomes of the printed copy.";
+}
 
 /// <summary>
 /// The part of a removal that only one repeated after a restore has (roadmap 1.20 PR 4c, D29): it starts from every row and file
@@ -25,7 +51,7 @@ internal sealed partial class CourtOrderRemoval
 
     private readonly List<Guid> _casesSince = [];
     private readonly CourtOrderRows _left = new();
-    private readonly Dictionary<Guid, (HashSet<Guid> Prints, HashSet<Guid> Rows)> _leftTo = [];
+    private readonly HashSet<(Guid Id, Guid AgencyId, Guid OutputId)> _leftTo = [];
 
     /// <summary>The cases that go with a restored incident though the journal does not name them. Read by the plan, before anything is deleted.</summary>
     public IReadOnlyList<CourtOrderCaseOpenedSince> CasesOpenedSince { get; private set; } = [];
@@ -124,10 +150,7 @@ internal sealed partial class CourtOrderRemoval
     {
         _taken.Remove(table, id.ToString("D"));
         _left.Add(table, id, line);
-        if (!_leftTo.TryGetValue(agencyId, out var theirs))
-            _leftTo[agencyId] = theirs = ([], []);
-        theirs.Prints.Add(outputId);
-        theirs.Rows.Add(id);
+        _leftTo.Add((id, agencyId, outputId));
     }
 
     /// <summary>
@@ -146,13 +169,7 @@ internal sealed partial class CourtOrderRemoval
 
     private async Task ReadLeftAsync(CancellationToken cancellationToken)
     {
-        var prints = _leftTo.Values.SelectMany(a => a.Prints).Distinct().ToList();
-        if (prints.Count == 0)
-            return;
-        var numbers = (await db.RecordOutputs.IgnoreQueryFilters().AsNoTracking().Where(o => prints.Contains(o.Id))
-            .Select(o => new { o.Id, o.Year, o.Number }).ToListAsync(cancellationToken)).ToDictionary(o => o.Id, o => RecordOutputs.FormatNumber(o.Year, o.Number));
-        LeftToAgencies = _leftTo.OrderBy(a => a.Key).Select(a => new CourtOrderLeftToAgency(
-            a.Key, a.Value.Rows.Count, a.Value.Prints.Where(numbers.ContainsKey).Select(id => numbers[id]).Order(StringComparer.Ordinal).ToList())).ToList();
+        LeftToAgencies = await CourtOrderLeftToAgency.OfAsync(db, _leftTo, cancellationToken);
     }
 
     /// <summary>Those of <paramref name="lines"/> whose whole record is not there.</summary>

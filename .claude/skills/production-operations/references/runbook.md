@@ -771,7 +771,7 @@ break (`Break`, one per break record), an audit key that cannot be read (`KeyUna
 an identifier, user-name or evidence custody key), records a court ordered removed that a restored backup brought back and
 that somebody has to deal with (`RestoredRecords`, roadmap 1.20 PR 4c: on the jurisdiction's integrity log), a case that somebody opened on such a report
 after the restore and that went with it (`RestoredCaseRemoved`), another agency's print of a name record that was removed
-again (`RemovedRecordInPrintLog`; both 1.20 PR 4d-2, each on the log of the agency it is for: only those who manage that log read what it says, and the host's log line leaves it out), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
+again, or that was made while an order removed it (`RemovedRecordInPrintLog`; both 1.20 PR 4d-2, each on the log of the agency it is for, one for each thing told: only those who manage that log read what it says, and the host's log line leaves it out), and no scheduled verification completed in 48 hours (`VerifierOverdue`, counted from
 `auth.AuditVerifierRuns`, or from the epoch's start). Each opening logs `Audit alert opened: …` as critical and, but for a
 break (whose `BreakDetected` row stands for it), writes an `AlertOpened` `Integrity` row. A failed write's alert is written
 by the alert monitor within seconds, not on the request's path. `Audit__AlertWebhookUrl` in `app.env` (an absolute http or
