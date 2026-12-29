@@ -57,12 +57,20 @@ async function focused(page: Page) {
 }
 
 /**
- * R6 for the section just gone to, once the page has settled. While the report above it is still loading, a question
- * asked between a part arriving and the next frame finds the section moved, though no frame shows it there: the app puts
- * it back before painting (layout/screenSections.ts).
+ * R6 for the section just gone to: its heading has the focus and nothing covers it. Asked until true, not once: while
+ * the report above is still loading, a question between a part arriving and the next frame finds the section moved,
+ * though no frame shows it there, since the app puts it back before painting (layout/screenSections.ts).
  */
 async function expectUncovered(page: Page, message?: string) {
-  await expect.poll(async () => (await focused(page)).covered, { message }).toBe('');
+  await expect
+    .poll(
+      async () => {
+        const { key, covered } = await focused(page);
+        return key === 'body' ? 'nothing focused' : covered;
+      },
+      { message },
+    )
+    .toBe('');
 }
 
 test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => {
@@ -261,23 +269,20 @@ test('a section gone to stays in place while the report above it is still loadin
   });
   await openFreeIncident(page, 0);
   await page.keyboard.press('Control+K');
-  await page.getByRole('combobox', { name: /Go to a screen/ }).fill('attach');
+  await page.getByRole('combobox', { name: /Go to a screen/ }).fill('people');
   await page.keyboard.press('Enter');
-  const heading = page.getByRole('heading', { level: 2, name: 'Attachments' });
+  const heading = page.getByRole('heading', { level: 2, name: 'People', exact: true });
   await expect(heading).toBeFocused();
   release();
   await page.waitForLoadState('networkidle');
-  // Where scrolling to its card puts it: the card's top at the page's scroll padding, under the header. A report with
-  // little below the section (the list's first free one is whichever was made last) ends before the card gets there, and
-  // the page then stands at its end.
+  // Where scrolling to its card puts it: the card's top at the page's scroll padding, under the header. People has
+  // enough below it on any report to get there, even one with nothing filled in.
   await expect
     .poll(() =>
       heading.evaluate((h) => {
         const card = h.closest(`[aria-labelledby~="${h.id}"]`) ?? h;
-        const page = document.documentElement;
-        const padding = parseFloat(getComputedStyle(page).scrollPaddingTop);
-        const there = window.scrollY + card.getBoundingClientRect().top - padding;
-        return Math.abs(Math.min(there, page.scrollHeight - page.clientHeight) - window.scrollY);
+        const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+        return Math.abs(card.getBoundingClientRect().top - padding);
       }),
     )
     .toBeLessThan(2);
