@@ -65,7 +65,7 @@ const headings = {
   ]),
 };
 
-const pages: [keyof typeof headings, readonly FormSection[]][] = [
+const pages: [keyof typeof headings, readonly FormSection<string>[]][] = [
   ['vehicle', vehicleScreenSections],
   ['property', propertyScreenSections],
   ['location', locationScreenSections('Address')],
@@ -101,7 +101,7 @@ it.each([
   ...(Object.keys(leadFields) as LocationKind[]).map(
     (kind) => [`a location: ${kind}`, locationScreenSections(kind), locationLabels] as const,
   ),
-] as [string, readonly FormSection[], Record<string, string>][])(
+] as [string, readonly FormSection<string>[], Record<string, string>][])(
   'holds every field of the form in one section: %s',
   (_, sections, labels) => {
     const fields = sections.flatMap((s) => s.fields ?? []);

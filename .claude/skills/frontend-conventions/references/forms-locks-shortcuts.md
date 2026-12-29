@@ -9,8 +9,10 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
 - **A field tells the on-screen keyboard what it holds** (roadmap 1.23, D11). `TextField` sets `autoComplete="off"`
   unless given a token (a browser must not offer the officer's own address for a suspect's; give one only for the
   signed-in user's own value, such as `current-password` or `one-time-code`), and passes `inputMode`,
-  `enterKeyHint`, `autoCapitalize` and `spellCheck` to the input or text area. The kinds (the feature PRs 7 to 9 set
-  their fields; a Vitest test per form asserts them):
+  `enterKeyHint`, `autoCapitalize` and `spellCheck` to the input or text area, with `autocorrect="off"` for Safari where
+  spelling is off. The kinds, the first, third and fourth of them ready to spread from
+  `web/src/components/keyboardKinds.ts` (`typedInDigits`, `typedInCapitals`, `typedAsName`); a Vitest test per form
+  asserts them. What may hold a letter or a minus sign (a street number, a coordinate) is not a number:
 
   | The field holds | Props |
   |---|---|
@@ -113,11 +115,13 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
   the reason beside it, and the screen also holds its Save hotkey and its form's submit (`IncidentScreen.tsx`).
 - **Other actions in the bar.** `StickyActions` puts anything in the slot, and renders in place outside the frame
   and inside a dialog. A modal imports `ModalOverlay` from `web/src/layout/actionSlot.tsx`, never React Aria's (a
-  static test fails otherwise), so a form inside it keeps its buttons in the dialog. A create form's Create and
-  Cancel come in later 1.23 PRs; a subform saved by itself keeps its own buttons beside it.
+  static test fails otherwise), so a form inside it keeps its buttons in the dialog. A create form's Create and Cancel go
+  in `CreateActions` (`web/src/components/CreateActions.tsx`), after the form, the submit button naming the form by its
+  `form` attribute (`features/vehicles/VehicleCreateScreen.tsx`); a subform saved by itself keeps its own buttons beside it.
 - **The Sections menu** (roadmap 1.23 D18, PR 6b): a record with four or more sections renders `SectionNav`
   (`web/src/components/SectionNav.tsx`) once, with every section it can show: `{ id, label, fields }`, the id being the
-  heading's, kept in a list beside the screen (`features/incidents/incidentSections.ts`) and passed through `withErrors`
+  heading's, kept in a list beside the screen (`features/incidents/incidentSections.ts`, or the area's `screenSections.ts`) with a test
+  that reads the screen's source (`features/indexSections.test.ts`), and passed through `withErrors`
   with the form's errors. A section not on the page is not offered and the page decides the order, so a role or a state
   needs no condition there. Give each heading `tabIndex={-1}`. The command palette offers the same sections under
   "On this screen" with nothing more to do. A new card on such a screen adds its line to the list.
