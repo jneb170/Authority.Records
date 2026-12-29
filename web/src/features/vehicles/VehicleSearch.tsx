@@ -10,6 +10,7 @@ import { DataTable } from '../../components/DataTable';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { SelectField, TextField } from '../../components/fields';
+import { typedInCapitals } from '../../components/keyboardKinds';
 import { VehiclePicklists, searchByPlate, searchByVin, type VehiclePage } from './api';
 import { useCodeList } from './VehicleFields';
 import { searchColumns } from './vehicleColumns';
@@ -132,6 +133,7 @@ export function VehicleSearch() {
         />
         <TextField
           label={by === 'plate' ? 'Plate' : 'VIN'}
+          {...typedInCapitals}
           type="search"
           inputRef={input}
           value={text}
@@ -151,6 +153,7 @@ export function VehicleSearch() {
           (states.typed ? (
             <TextField
               label="Plate state (optional)"
+              {...typedInCapitals}
               value={state}
               onChange={(v) => setState(v.toUpperCase())}
               maxLength={10}

@@ -26,8 +26,10 @@ import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { reportLabel, withheldReportsText } from '../../components/reportWords';
+import { SectionNav } from '../../components/SectionNav';
 import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
+import { withErrors } from '../../layout/screenSections';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
@@ -67,13 +69,13 @@ import {
   type DuplicateReview,
   type VehicleFormValues,
 } from './vehicleForm';
+import { formId, vehicleScreenSections } from './screenSections';
 import { vehicleSummary } from './vehicleSummary';
 import { normalizeVin } from './vin';
 import styles from './vehicles.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { Dd } from '../../components/Value';
 
-const formId = 'vehicle';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function VehicleScreen({ id }: { id: string }) {
@@ -634,7 +636,7 @@ function VehicleEditor({
 
         <aside className={styles.side} aria-label="About this record">
           <section className={styles.card} aria-labelledby="vehicle-record">
-            <h2 id="vehicle-record" className={styles.cardTitle}>
+            <h2 id="vehicle-record" tabIndex={-1} className={styles.cardTitle}>
               Record
             </h2>
             <dl className={styles.facts}>
@@ -673,6 +675,8 @@ function VehicleEditor({
           </section>
         </aside>
       </div>
+
+      <SectionNav sections={withErrors(vehicleScreenSections, formState.errors)} />
 
       <ConfirmDialog
         isOpen={confirmDelete}
@@ -726,7 +730,7 @@ function CrossReferences({ id }: { id: string }) {
   const { data, error } = useQuery(crossReferencesQuery(id));
   return (
     <section className={styles.card} aria-labelledby="vehicle-cross-references">
-      <h2 id="vehicle-cross-references" className={styles.cardTitle}>
+      <h2 id="vehicle-cross-references" tabIndex={-1} className={styles.cardTitle}>
         Cross-references
       </h2>
       {error ? (
@@ -807,7 +811,7 @@ function Reports({ id, when }: { id: string; when: (utc: string) => string }) {
     : undefined;
   return (
     <section className={styles.card} aria-labelledby="vehicle-reports">
-      <h2 id="vehicle-reports" className={styles.cardTitle}>
+      <h2 id="vehicle-reports" tabIndex={-1} className={styles.cardTitle}>
         Your agency’s reports
       </h2>
       {error ? (

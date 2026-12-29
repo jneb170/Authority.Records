@@ -9,12 +9,21 @@ const places = [
   { id: '2', name: '1300 Main St' },
 ];
 
-function Picker({ onChoose, onAction }: { onChoose: (id: string) => void; onAction?: () => void }) {
+function Picker({
+  onChoose,
+  onAction,
+  autoCapitalize,
+}: {
+  onChoose: (id: string) => void;
+  onAction?: () => void;
+  autoCapitalize?: 'words';
+}) {
   const [text, setText] = useState('');
   return (
     <SearchComboBox
       label="Location"
       description="Type part of the address."
+      autoCapitalize={autoCapitalize}
       inputValue={text}
       onInputChange={setText}
       items={text.length >= 2 ? places : []}
@@ -36,6 +45,14 @@ describe('SearchComboBox', () => {
     const input = screen.getByRole('combobox', { name: 'Location' });
     expect(input).toHaveAccessibleDescription('Type part of the address.');
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('tells the on-screen keyboard which capitals the text takes, and never to correct it', () => {
+    render(<Picker onChoose={() => undefined} autoCapitalize="words" />);
+    const input = screen.getByRole('combobox', { name: 'Location' });
+    expect(input).toHaveAttribute('autocapitalize', 'words');
+    expect(input).toHaveAttribute('autocorrect', 'off');
+    expect(input).toHaveAttribute('spellcheck', 'false');
   });
 
   it('chooses with the arrow keys and Enter', async () => {

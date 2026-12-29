@@ -76,7 +76,7 @@ export function nameFormSchema(today: string) {
         .trim()
         .refine(
           (v) => v === '' || /^\d{3}-?\d{2}-?\d{4}$/.test(v),
-          'SSN must be a valid Social Security Number (XXX-XX-XXXX), or left blank if unknown.',
+          'SSN must be nine digits, with or without the dashes (XXX-XX-XXXX), or left blank if unknown.',
         ),
       fbiNumber: text(20, 'FBI number'),
       localNumber: text(20, 'Local number'),

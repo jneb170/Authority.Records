@@ -2,7 +2,7 @@
 // what other agencies of the jurisdiction share. They belong to the agency and not to the shared location, so none of this takes the
 // record's lock; a review, a change and a removal send the version the note was shown with, so nobody confirms what they have not read.
 // The server decides what each reader is shown: a report they may not open, or on which a victim's name is hidden from them, reads "a report".
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Check, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
@@ -40,7 +40,7 @@ export interface HazardNotesProps {
 export function HazardNotes({ locationId, settings, canWrite, startsWithPast = false }: HazardNotesProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
-  const headingId = useId();
+  const headingId = 'location-hazard-notes';
   const heading = useRef<HTMLHeadingElement>(null);
   const [showsPast, setShowsPast] = useState(startsWithPast && canWrite);
   const { data, error, isPlaceholderData } = useQuery({

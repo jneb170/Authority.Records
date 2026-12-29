@@ -22,6 +22,7 @@ import { usePicklistOptions } from './picklists';
 import { IdentifiersCard, OrganizationTypeField, PremisesCard } from './organizations/OrganizationCreateFields';
 import styles from './names.module.css';
 import { Dd } from '../../components/Value';
+import { typedInCapitals } from '../../components/keyboardKinds';
 
 export type LabelOf = (type: string, id: string | null | undefined) => string | undefined;
 
@@ -200,8 +201,24 @@ export function NameFields({
           <Card id="name-identification" title="Identification">
             <div className={styles.fieldGrid}>
               <SsnField control={control} isReadOnly={isReadOnly} masked={name?.socialSecurityNumber} />
-              <FormText {...b} name="fbiNumber" label="FBI number" maxLength={20} mono autoComplete="off" />
-              <FormText {...b} name="localNumber" label="Local number" maxLength={20} mono autoComplete="off" />
+              <FormText
+                {...b}
+                {...typedInCapitals}
+                name="fbiNumber"
+                label="FBI number"
+                maxLength={20}
+                mono
+                autoComplete="off"
+              />
+              <FormText
+                {...b}
+                {...typedInCapitals}
+                name="localNumber"
+                label="Local number"
+                maxLength={20}
+                mono
+                autoComplete="off"
+              />
               <FormText
                 {...b}
                 name="fingerprintClassification"

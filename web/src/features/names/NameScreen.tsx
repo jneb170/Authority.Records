@@ -30,9 +30,11 @@ import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { SectionNav } from '../../components/SectionNav';
 import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
 import { claimFocus } from '../../layout/focusHeading';
+import { withErrors } from '../../layout/screenSections';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
@@ -74,6 +76,7 @@ import {
   type DuplicateReview,
   type NameFormValues,
 } from './nameForm';
+import { nameScreenSections } from './screenSections';
 import { nameSummary } from './nameSummary';
 import { lastNameSearch, typedNameList } from './listSearch';
 import { typedSearchState } from '../../components/typedSearch';
@@ -854,7 +857,7 @@ function NameProfile({
             />
           )}
           <section className={styles.card} aria-labelledby="name-record">
-            <h2 id="name-record" className={styles.cardTitle}>
+            <h2 id="name-record" tabIndex={-1} className={styles.cardTitle}>
               Record
             </h2>
             <dl className={styles.facts}>
@@ -878,54 +881,58 @@ function NameProfile({
         </aside>
       </div>
 
-      <NameIndexDetail
-        name={name}
-        editing={editing}
-        canWrite={canEdit && !stale}
-        settings={settings}
-        today={today}
-        onActivity={() => lock.noteActivity()}
-        onDescriptionRecorded={descriptionRecorded}
-      />
-
-      {/* Roadmap 1.13 PR 5b: the organization's contacts with their review, and its employees (D11 to D15). */}
-      {name.nameType === 'Business' && (
-        <OrganizationPeople
+      <div className={`${styles.column} ${styles.below}`}>
+        <NameIndexDetail
           name={name}
-          editing={editing && !stale && !lock.takenOver}
-          canWrite={canEdit}
+          editing={editing}
+          canWrite={canEdit && !stale}
           settings={settings}
           today={today}
           onActivity={() => lock.noteActivity()}
+          onDescriptionRecorded={descriptionRecorded}
         />
-      )}
 
-      {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. A merged-away
-          name holds none: they moved to the name it was merged into. */}
-      {!merged && canReadNames && (
-        <section className={styles.card} aria-labelledby="name-attachments">
-          <h2 id="name-attachments" tabIndex={-1} className={styles.cardTitle}>
-            Attachments
-          </h2>
-          <AttachmentsSection
-            owner={indexAttachmentOwner('names', name.id, user, {
-              heldByOther,
-              onActivity: () => lock.noteActivity(),
-              enabled: unlessDeleted(queryClient, name.id),
-            })}
-            user={user}
+        {/* Roadmap 1.13 PR 5b: the organization's contacts with their review, and its employees (D11 to D15). */}
+        {name.nameType === 'Business' && (
+          <OrganizationPeople
+            name={name}
+            editing={editing && !stale && !lock.takenOver}
+            canWrite={canEdit}
             settings={settings}
-            headingId="name-attachments"
+            today={today}
+            onActivity={() => lock.noteActivity()}
           />
-        </section>
-      )}
+        )}
 
-      <NameMergeHistory nameId={name.id} editing={editing || unsaved} when={when} />
+        {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. A merged-away
+          name holds none: they moved to the name it was merged into. */}
+        {!merged && canReadNames && (
+          <section className={styles.card} aria-labelledby="name-attachments">
+            <h2 id="name-attachments" tabIndex={-1} className={styles.cardTitle}>
+              Attachments
+            </h2>
+            <AttachmentsSection
+              owner={indexAttachmentOwner('names', name.id, user, {
+                heldByOther,
+                onActivity: () => lock.noteActivity(),
+                enabled: unlessDeleted(queryClient, name.id),
+              })}
+              user={user}
+              settings={settings}
+              headingId="name-attachments"
+            />
+          </section>
+        )}
 
-      {/* As the Blazor page: for reviewers, and not on a name merged away (its records moved to the survivor). */}
-      {hasPermission(user, Permissions.nameMerge) && !merged && (
-        <NameLinks nameId={name.id} isOrganization={name.nameType === 'Business'} />
-      )}
+        <NameMergeHistory nameId={name.id} editing={editing || unsaved} when={when} />
+
+        {/* As the Blazor page: for reviewers, and not on a name merged away (its records moved to the survivor). */}
+        {hasPermission(user, Permissions.nameMerge) && !merged && (
+          <NameLinks nameId={name.id} isOrganization={name.nameType === 'Business'} />
+        )}
+      </div>
+
+      <SectionNav sections={withErrors(nameScreenSections(isPerson), formState.errors)} />
 
       {askingPrior && editing && !stale && !lock.takenOver && (
         <PriorNameDialog
@@ -1095,7 +1102,7 @@ function ReadView({
 function MergeLink({ recordNumber }: { recordNumber: number }) {
   return (
     <section className={styles.card} aria-labelledby="name-merge">
-      <h2 id="name-merge" className={styles.cardTitle}>
+      <h2 id="name-merge" tabIndex={-1} className={styles.cardTitle}>
         Merge
       </h2>
       <p className={styles.muted}>Another record of the same person or business can be merged into this one.</p>

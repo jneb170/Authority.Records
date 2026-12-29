@@ -115,6 +115,7 @@ export function NamePicker({
           held ? 'Search by name. A number is never searched here.' : tooMany ? tooManyNameWordsText : undefined
         }
         placeholder="Doe, Doe, J or a business name"
+        autoCapitalize="words"
         error={error}
         inputValue={text}
         onInputChange={setText}

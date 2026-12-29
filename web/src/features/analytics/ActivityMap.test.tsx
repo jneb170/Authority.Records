@@ -15,9 +15,13 @@ interface Drawn {
 let zoom = 11;
 let drawn: Drawn[] = [];
 const fits: unknown[] = [];
+const maps: unknown[] = [];
 let idle: (() => void) | undefined;
 const stub = {
   Map: class {
+    constructor(_el: unknown, options: unknown) {
+      maps.push(options);
+    }
     addListener(name: string, fn: () => void) {
       if (name === 'idle') idle = fn;
     }
@@ -104,6 +108,7 @@ beforeEach(() => {
   drawn = [];
   squaresDrawn = [];
   fits.length = 0;
+  maps.length = 0;
   outlines.length = 0;
   idle = undefined;
   loadResult = () => Promise.resolve(stub);
@@ -137,6 +142,8 @@ async function open(
 it('loads by itself, once, fits the points and clusters those close together', async () => {
   await open([...near, far]);
   expect(load).toHaveBeenCalledTimes(1);
+  // One finger scrolls the page past the map; two move it (roadmap 1.23 D19).
+  expect(maps).toEqual([expect.objectContaining({ gestureHandling: 'cooperative' })]);
   expect(fits).toEqual([{ north: 33.2, south: 33.0199, east: -96.4, west: -96.702 }]);
   expect(shown().map((d) => [d.options.label, d.options.title])).toEqual([
     ['2', '2 records'],

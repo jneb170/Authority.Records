@@ -17,6 +17,7 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
+import { typedAsName } from '../../components/keyboardKinds';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { useRecordList } from '../../lists/listSettings';
 import {
@@ -351,6 +352,7 @@ function Filters({ params, onApply }: { params: PropertyListParams; onApply: (f:
           ]}
           selectedKey={values.code ?? ''}
           onSelectionChange={(code) => set({ code: code || undefined })}
+          className={styles.filterWidePhone}
         />
       )}
       {canReadPicklists && ((articles?.length ?? 0) > 0 || values.article) ? (
@@ -367,8 +369,20 @@ function Filters({ params, onApply }: { params: PropertyListParams; onApply: (f:
           onSelectionChange={(article) => set({ article: article || undefined })}
         />
       ) : null}
-      <TextField label="Make" value={values.make ?? ''} onChange={(make) => set({ make })} maxLength={50} />
-      <TextField label="Model" value={values.model ?? ''} onChange={(model) => set({ model })} maxLength={50} />
+      <TextField
+        {...typedAsName}
+        label="Make"
+        value={values.make ?? ''}
+        onChange={(make) => set({ make })}
+        maxLength={50}
+      />
+      <TextField
+        {...typedAsName}
+        label="Model"
+        value={values.model ?? ''}
+        onChange={(model) => set({ model })}
+        maxLength={50}
+      />
       <CheckboxField
         label="Include your agency's items that cannot be told apart"
         isSelected={Boolean(values.all)}

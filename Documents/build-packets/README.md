@@ -187,8 +187,7 @@ No unbuilt dependency at `b3c335b`:
   rolls back. A0 meets no other packet.
 - **Classic A1 and A2 against 1.23**: they delete the classic rows of `a11y.js` (1.23 PR 2 edits around that list) and
   change `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b), `web/src/features/incidents/` and
-  `web/src/features/arrests/` (1.23 PR 7) and
-  `web/src/features/locations/` (1.23 PR 8): one at a time on each, either order. Classic A2 (#679) deleted `LocationCreate.razor`, and 1.12 PR 10's packet no longer edits it.
+  `web/src/features/arrests/` (1.23 PR 7): one at a time on each, either order. Classic A2 (#679) deleted `LocationCreate.razor`, and 1.12 PR 10's packet no longer edits it.
 - **Packets that edit a classic page** (`NavMenu.razor`, `MainLayout.razor`, `Users.razor` and the others in the plan's
   "Packets to rewrite") are rewritten before they start: the classic pages are frozen (`Documents/rulings/process.md`,
   9 December, about 17:30 UTC).
@@ -499,12 +498,11 @@ PRs are built, the server and the screens).
 
 ### 1.23 Field-usable layout on tablets and phones
 
-Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PRs 2 to 6 are built; PR 7 follows 4.13, and PRs 8 and 9 go when their folders are quiet.
+Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../area-maps/web-layout.md). No server code, no contract, no migration. PRs 2 to 6 and 8 are built; PR 7 follows 4.13, and PR 9 goes when its folders are quiet.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.23-pr7](1.23-pr7.md) | the reports written in the field, on a tablet and a phone (rewritten 24 December) | M and M | Opus `high` | 7a, 7b | 7a: —. 7b: 4.13 PR 13 |
-| [1.23-pr8](1.23-pr8.md) | the indexes | M to L | Opus `high` |  | 1.23 PR 2 to 6 |
 | [1.23-pr9](1.23-pr9.md) | lookups, desk screens and closing | L | Opus `high` (9c, the account pages: Opus `xhigh`) | proposed | 1.23 PR 2 to 8 |
 
 ### 4.13 Record screens built around common entries

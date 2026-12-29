@@ -12,6 +12,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { CreateActions } from '../../components/CreateActions';
 import { ErrorSummary, Form, applyServerErrors } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -290,21 +291,6 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
               else form.setValue('nameType', t === 'Business' ? 'Business' : 'Person', { shouldDirty: true });
             }}
           />
-          <div className={styles.formActions}>
-            <Button
-              variant="primary"
-              type="submit"
-              isDisabled={formState.isSubmitting || addressFailed !== undefined || scanPending}
-            >
-              <Save aria-hidden="true" />
-              {formState.isSubmitting ? 'Creating…' : 'Create name'}
-              {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
-            </Button>
-            <Button variant="quiet" onPress={backToSearch}>
-              Cancel
-              {bindings?.release && <kbd aria-hidden="true">{showBinding(bindings.release)}</kbd>}
-            </Button>
-          </div>
         </Form>
         <aside className={`${styles.side} ${styles.sticky}`} aria-label="Search before create">
           {canSearch ? (
@@ -314,6 +300,23 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
           )}
         </aside>
       </div>
+
+      <CreateActions label="Create the name">
+        <Button
+          variant="primary"
+          type="submit"
+          form={formId}
+          isDisabled={formState.isSubmitting || addressFailed !== undefined || scanPending}
+        >
+          <Save aria-hidden="true" />
+          {formState.isSubmitting ? 'Creating…' : 'Create name'}
+          {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
+        </Button>
+        <Button variant="quiet" onPress={backToSearch}>
+          Cancel
+          {bindings?.release && <kbd aria-hidden="true">{showBinding(bindings.release)}</kbd>}
+        </Button>
+      </CreateActions>
 
       <ConfirmDialog
         isOpen={confirmBusiness}

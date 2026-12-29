@@ -13,6 +13,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { fieldId, FormTextField } from '../../components/form';
 import { StatusMessage } from '../../components/StatusMessage';
+import { typedAsName, typedInCapitals, typedInDigits } from '../../components/keyboardKinds';
 import { VehiclePicklists, VinStates, type PicklistItem } from './api';
 import { vehicleTypeLabel, vehicleTypes } from './display';
 import { acceptedWarningsText, describeVinWarning, plateLimits, vinLimits } from './vin';
@@ -108,6 +109,7 @@ function CodeField({
         mono
         autoComplete="off"
         maxLength={vehicleLimits.code}
+        {...typedInCapitals}
         value={value}
         onChange={(v) => field.onChange(v.toUpperCase())}
         onBlur={field.onBlur}
@@ -218,7 +220,7 @@ export function VehicleFields({
   return (
     <>
       <section className={styles.card} aria-labelledby={`${formId}-identity`}>
-        <h2 id={`${formId}-identity`} className={styles.cardTitle}>
+        <h2 id={`${formId}-identity`} tabIndex={-1} className={styles.cardTitle}>
           Identification
         </h2>
         <div className={styles.fieldGrid}>
@@ -248,6 +250,7 @@ export function VehicleFields({
               formId={formId}
               control={control}
               name="vin"
+              {...typedInCapitals}
               label={vehicleLabels.vin}
               isRequired={!isReadOnly}
               isReadOnly={isReadOnly}
@@ -271,6 +274,7 @@ export function VehicleFields({
             formId={formId}
             control={control}
             name="ownerAppliedNumber"
+            {...typedInCapitals}
             label={vehicleLabels.ownerAppliedNumber}
             isReadOnly={isReadOnly}
             mono
@@ -301,7 +305,7 @@ export function VehicleFields({
       </section>
 
       <section className={styles.card} aria-labelledby={`${formId}-description`}>
-        <h2 id={`${formId}-description`} className={styles.cardTitle}>
+        <h2 id={`${formId}-description`} tabIndex={-1} className={styles.cardTitle}>
           Description
         </h2>
         <div className={styles.fieldGrid}>
@@ -309,6 +313,7 @@ export function VehicleFields({
             formId={formId}
             control={control}
             name="modelYear"
+            {...typedInDigits}
             label={vehicleLabels.modelYear}
             isReadOnly={isReadOnly}
             maxLength={4}
@@ -328,6 +333,7 @@ export function VehicleFields({
             formId={formId}
             control={control}
             name="model"
+            {...typedAsName}
             label={vehicleLabels.model}
             isReadOnly={isReadOnly}
             maxLength={vehicleLimits.model}
@@ -336,6 +342,7 @@ export function VehicleFields({
             formId={formId}
             control={control}
             name="modelCode"
+            {...typedInCapitals}
             label={vehicleLabels.modelCode}
             isReadOnly={isReadOnly}
             mono
@@ -411,6 +418,7 @@ export function FirstPlateFields({ formId, control }: { formId: string; control:
           formId={formId}
           control={control}
           name="plateNumber"
+          {...typedInCapitals}
           label={vehicleLabels.plateNumber}
           mono
           autoComplete="off"
@@ -436,6 +444,7 @@ export function FirstPlateFields({ formId, control }: { formId: string; control:
           formId={formId}
           control={control}
           name="plateExpiryYear"
+          {...typedInDigits}
           label={vehicleLabels.plateExpiryYear}
           maxLength={4}
           autoComplete="off"

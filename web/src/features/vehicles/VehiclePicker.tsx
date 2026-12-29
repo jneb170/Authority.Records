@@ -13,6 +13,7 @@ import { SearchComboBox } from '../../components/SearchComboBox';
 import { Button } from '../../components/Button';
 import { SelectField, TextField } from '../../components/fields';
 import { useDebounced } from '../../components/useDebounced';
+import { typedInDigits } from '../../components/keyboardKinds';
 import { searchByPlate, searchByVin, vehicleByNumber, vehicleKeys } from './api';
 import { colourText, plateText, vehicleTitle } from './display';
 import { searchIssue } from './VehicleSearch';
@@ -152,6 +153,7 @@ export function VehiclePicker({
             <TextField
               id={id}
               label="Record number"
+              {...typedInDigits}
               isRequired={isRequired}
               autoComplete="off"
               maxLength={15}
@@ -182,6 +184,7 @@ export function VehiclePicker({
           <SearchComboBox<ChosenVehicle>
             id={id}
             label="Vehicle in the index"
+            autoCapitalize="characters"
             isRequired={isRequired}
             description={
               by === 'plate'

@@ -120,6 +120,8 @@ function LoadedMap({
           mapTypeControl: false,
           streetViewControl: false,
           clickableIcons: false,
+          // One finger scrolls the page over the map, two move it (roadmap 1.23, D19).
+          gestureHandling: 'cooperative',
         });
         map.current.addListener('idle', () => setReady((n) => n + 1));
       })

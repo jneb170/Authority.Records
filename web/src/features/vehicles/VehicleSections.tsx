@@ -54,6 +54,7 @@ import { plateIssues, toPlateRequest, vehicleLimits, type PlateFields } from './
 import { normalizeNumber, plateLimits } from './vin';
 import styles from './vehicles.module.css';
 import { Dd } from '../../components/Value';
+import { typedInCapitals, typedInDigits } from '../../components/keyboardKinds';
 
 /** The limits of a status entry (VehicleStatusEntry). */
 const statusLimits = { remarks: 2000, removedReason: 500 } as const;
@@ -74,13 +75,13 @@ function SourceReport({ type, id }: { type?: string | null; id?: string | null }
   if (!type || !id) return null;
   if (type === 'Incident')
     return (
-      <Link to="/incidents/$incidentId" params={{ incidentId: id }}>
+      <Link className="standaloneLink" to="/incidents/$incidentId" params={{ incidentId: id }}>
         An incident
       </Link>
     );
   if (type === 'Arrest')
     return (
-      <Link to="/arrests/$arrestId" params={{ arrestId: id }}>
+      <Link className="standaloneLink" to="/arrests/$arrestId" params={{ arrestId: id }}>
         An arrest
       </Link>
     );
@@ -150,7 +151,7 @@ export function PlatesSection({ vehicle, editing, canWrite, today, zone, clock }
 
   return (
     <section className={styles.card} aria-labelledby="vehicle-plates">
-      <h2 id="vehicle-plates" className={styles.cardTitle}>
+      <h2 id="vehicle-plates" tabIndex={-1} className={styles.cardTitle}>
         Plates
       </h2>
       {done && (
@@ -333,6 +334,7 @@ function PlateDialog({
         {problem !== undefined && <ProblemMessage error={problem} action="Could not record the plate" />}
         <TextField
           label="Plate number"
+          {...typedInCapitals}
           isRequired
           // The dialog opens to ask for the plate (the dialog pattern), so the field takes the focus.
           // eslint-disable-next-line jsx-a11y/no-autofocus
@@ -353,6 +355,7 @@ function PlateDialog({
             maxLength={10}
             autoComplete="off"
             description="The US postal code (TX)."
+            {...typedInCapitals}
             error={errors.stateCode}
           />
         ) : (
@@ -375,6 +378,7 @@ function PlateDialog({
         />
         <TextField
           label="Expiry year"
+          {...typedInDigits}
           maxLength={4}
           autoComplete="off"
           value={values.expiryYear}
@@ -389,6 +393,7 @@ function PlateDialog({
         {types.typed ? (
           <TextField
             label="Plate type"
+            {...typedInCapitals}
             mono
             value={values.plateTypeCode}
             onChange={(plateTypeCode) => set({ plateTypeCode: plateTypeCode.toUpperCase() })}
@@ -569,7 +574,7 @@ export function OwnersSection({
 
   return (
     <section className={styles.card} aria-labelledby="vehicle-people">
-      <h2 id="vehicle-people" className={styles.cardTitle}>
+      <h2 id="vehicle-people" tabIndex={-1} className={styles.cardTitle}>
         Owners and people
       </h2>
       {done && (
@@ -814,7 +819,7 @@ export function StatusSection({ vehicle, canWrite, today, zone, clock }: Omit<Se
 
   return (
     <section className={styles.card} aria-labelledby="vehicle-status">
-      <h2 id="vehicle-status" className={styles.cardTitle}>
+      <h2 id="vehicle-status" tabIndex={-1} className={styles.cardTitle}>
         Status
       </h2>
       {done && (

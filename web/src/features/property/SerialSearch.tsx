@@ -10,6 +10,7 @@ import { DataTable, type DataColumn } from '../../components/DataTable';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { TextField } from '../../components/fields';
+import { typedInCapitals } from '../../components/keyboardKinds';
 import { searchBySerial, type PropertyListItem, type PropertyPage } from './api';
 import { itemTitle, serialText } from './display';
 import { isMatchable, minimumMatchLength, propertyLimits } from './propertyForm';
@@ -105,6 +106,7 @@ export function SerialSearch() {
       >
         <TextField
           label="Serial or owner-applied number contains"
+          {...typedInCapitals}
           type="search"
           inputRef={input}
           value={text}

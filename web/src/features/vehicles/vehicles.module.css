@@ -385,6 +385,16 @@ dd.mono:not([data-stand-in]) {
   margin: 0;
 }
 
+/* An entry's buttons name the plate, person or status they act on: a long one takes two lines, never the page's edge. */
+.entry .formActions button {
+  max-width: 100%;
+  padding-block: var(--space-2);
+  line-height: 1.25;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .entryHead {
   display: flex;
   flex-wrap: wrap;
@@ -463,6 +473,16 @@ dd.mono:not([data-stand-in]) {
   .card,
   .filters {
     padding: var(--space-4);
+  }
+
+  /* Two short filters beside each other, the wide ones and the buttons over the whole width. */
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filterWide,
+  .filterActions {
+    grid-column: 1 / -1;
   }
 
   .drugLine {

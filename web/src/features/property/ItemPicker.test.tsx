@@ -79,6 +79,19 @@ describe('the item picker on an incident', () => {
     expect(gets().filter((url) => url.toUpperCase().includes(serial))).toEqual([]);
   });
 
+  it('asks the on-screen keyboard for capitals for a number, one on each word of a make, and none for a description', async () => {
+    const user = userEvent.setup();
+    show();
+    const box = () => screen.getByRole('combobox', { name: /Item in the property index/ });
+    expect(box()).toHaveAttribute('autocapitalize', 'characters');
+    await user.click(screen.getByRole('button', { name: /Find the item by/ }));
+    await user.click(screen.getByRole('option', { name: 'Make or brand' }));
+    expect(box()).toHaveAttribute('autocapitalize', 'words');
+    await user.click(screen.getByRole('button', { name: /Find the item by/ }));
+    await user.click(screen.getByRole('option', { name: 'Description' }));
+    expect(box()).not.toHaveAttribute('autocapitalize');
+  });
+
   it('recovers from a failed number search: the error goes with the next search, and the wait ends', async () => {
     failNumberSearch = 1;
     const user = userEvent.setup();

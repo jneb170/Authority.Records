@@ -44,6 +44,14 @@ describe('VehiclePicker', () => {
     asked.length = 0;
   });
 
+  it('asks the on-screen keyboard for capitals for a plate', () => {
+    show();
+    expect(screen.getByRole('combobox', { name: /Vehicle in the index/ })).toHaveAttribute(
+      'autocapitalize',
+      'characters',
+    );
+  });
+
   it('opens a record number only on Find, never while the number is typed', async () => {
     const u = userEvent.setup();
     answer = () =>

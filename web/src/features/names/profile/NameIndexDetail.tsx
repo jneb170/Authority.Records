@@ -173,7 +173,7 @@ export function NameIndexDetail({
 
   return (
     <section className={styles.card} aria-labelledby="name-index-detail">
-      <h2 id="name-index-detail" className={styles.cardTitle}>
+      <h2 id="name-index-detail" tabIndex={-1} className={styles.cardTitle}>
         Name index detail
       </h2>
       {mayChange ? (
@@ -198,9 +198,7 @@ export function NameIndexDetail({
           {section({
             kind: 'aliases',
             title: isPerson ? 'Aliases and other names' : 'Names over time',
-            note: isPerson
-              ? undefined
-              : 'Legal, trade (DBA) and former names.',
+            note: isPerson ? undefined : 'Legal, trade (DBA) and former names.',
             items: profile.aliases,
             describe: (a) => {
               const text = aliasText(a);

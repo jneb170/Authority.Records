@@ -161,7 +161,9 @@ describe('NewDispositionScreen', () => {
     await u.click(screen.getByRole('button', { name: 'Send the request' }));
     expect(screen.getAllByText('Say who the items go back to.').length).toBeGreaterThan(0);
     expect(made()).toEqual([]);
-    await u.type(screen.getByRole('combobox', { name: /Who it goes back to/ }), 'Doe');
+    const recipient = screen.getByRole('combobox', { name: /Who it goes back to/ });
+    expect(recipient).toHaveAttribute('autocapitalize', 'words');
+    await u.type(recipient, 'Doe');
     await u.click(await screen.findByRole('option', { name: /Doe, Jane/ }));
     expect(screen.getByText('Doe, Jane (#12)')).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Send the request' }));

@@ -407,7 +407,7 @@ Nothing was run: a finding that needs the running app says so.
 11. **Order against 1.23 and the queued packets.** A0 meets nothing of 1.23. A1 and A2 delete rows of
     `scripts/demo-browser/a11y.js` `DEFAULT_PAGES` (1.23 PR 2 edits around the list, 9c reads its account rows) and
     change `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b), `web/src/features/incidents/` and
-    `web/src/features/arrests/` (1.23 PR 7), `web/src/features/locations/` (1.23 PR 8, 1.12 PR 8 and 10, 1.13 PR 5).
+    `web/src/features/arrests/` (1.23 PR 7), `web/src/features/locations/` (1.12 PR 8 and 10, 1.13 PR 5).
     One at a time on each. 1.12 PR 10 edits `LocationCreate.razor`, which A2 deletes: A2 first, and 1.12 PR 10 drops
     those lines. The removals shrink the classic half of the crawl, which 1.23's D2 leaves alone. 1.23 PR 9c (the
     classic account pages) follows C1, which replaces `ChangePassword.razor`.

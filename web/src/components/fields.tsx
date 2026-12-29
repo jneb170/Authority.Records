@@ -170,7 +170,9 @@ export function TextField({
   ...props
 }: TextFieldProps) {
   // On the input or text area itself, so each reaches the element the on-screen keyboard reads.
-  const keyboard = { inputMode, enterKeyHint, autoCapitalize, spellCheck, autoComplete };
+  // iOS corrects a word by `autocorrect` alone: not marking it is not enough.
+  const autoCorrect = spellCheck === false ? 'off' : undefined;
+  const keyboard = { inputMode, enterKeyHint, autoCapitalize, autoCorrect, spellCheck, autoComplete };
   // Not an entry (fields.module.css): what a read-only field says where it holds nothing ("Not answered", "—"), and
   // the browser's own "mm/dd/yyyy" in an empty date.
   const quiet = {

@@ -83,6 +83,20 @@ describe('VehicleCreateScreen', () => {
     navigate.mockClear();
   });
 
+  it('asks the on-screen keyboard for capitals on the VIN and plate and for digits on the years', async () => {
+    show();
+    const vin = await screen.findByRole('textbox', { name: /^VIN as read/ });
+    for (const field of [vin, screen.getByRole('textbox', { name: /^Plate number/ })]) {
+      expect(field).toHaveAttribute('autocapitalize', 'characters');
+      expect(field).toHaveAttribute('spellcheck', 'false');
+      expect(field).toHaveAttribute('autocorrect', 'off');
+    }
+    expect(screen.getByRole('textbox', { name: 'Model year' })).toHaveAttribute('inputmode', 'numeric');
+    const add = screen.getByRole('button', { name: /^Add vehicle/ }) as HTMLButtonElement;
+    expect(screen.getByRole('group', { name: 'Add the vehicle' })).toContainElement(add);
+    expect(add.form).toBe((vin as HTMLInputElement).form);
+  });
+
   it('adds past a possible duplicate only once the user confirms the candidates, and sends them with the reason', async () => {
     const u = userEvent.setup();
     show();

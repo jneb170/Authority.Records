@@ -17,6 +17,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { typedSearchState } from '../../components/typedSearch';
+import { typedAsName, typedInCapitals, typedInDigits } from '../../components/keyboardKinds';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { useRecordList } from '../../lists/listSettings';
 import { VehiclePicklists, restoreVehicle, vehicleKeys, vehicleListQuery, type VehicleListParams } from './api';
@@ -278,6 +279,7 @@ function CodeFilter({
         label={label}
         value={value ?? ''}
         onChange={(v) => onChange(v.toUpperCase() || undefined)}
+        {...typedInCapitals}
         maxLength={10}
         mono
         autoComplete="off"
@@ -350,6 +352,7 @@ function Filters({ params, onApply }: { params: VehicleListParams; onApply: (f: 
     <form role="search" aria-label="Filter vehicles" className={styles.filters} onSubmit={submit}>
       <TextField
         label="Model contains"
+        {...typedAsName}
         type="search"
         inputRef={first}
         value={values.model ?? ''}
@@ -394,6 +397,7 @@ function Filters({ params, onApply }: { params: VehicleListParams; onApply: (f: 
       />
       <TextField
         label="Model year from"
+        {...typedInDigits}
         value={years.from}
         onChange={(from) => setYears((y) => ({ ...y, from }))}
         maxLength={4}
@@ -402,6 +406,7 @@ function Filters({ params, onApply }: { params: VehicleListParams; onApply: (f: 
       />
       <TextField
         label="Model year to"
+        {...typedInDigits}
         value={years.to}
         onChange={(to) => setYears((y) => ({ ...y, to }))}
         maxLength={4}

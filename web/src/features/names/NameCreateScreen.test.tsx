@@ -123,6 +123,23 @@ describe('the new-name form', () => {
     for (const name of ['Height', 'Weight (lb)']) {
       expect(screen.getByLabelText(name)).toHaveAttribute('inputmode', 'numeric');
     }
+    expect(lastName()).toHaveAttribute('autocapitalize', 'words');
+    expect(lastName()).toHaveAttribute('spellcheck', 'false');
+    expect(screen.getByRole('textbox', { name: 'FBI number' })).toHaveAttribute('autocapitalize', 'characters');
+  });
+
+  it('keeps Create and Cancel in the bar at the bottom, Create still sending the form it stands outside of', () => {
+    show({});
+    const bar = screen.getByRole('group', { name: 'Create the name' });
+    expect(
+      within(bar)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toHaveLength(2);
+    const create = within(bar).getByRole('button', { name: /^Create name/ });
+    expect(create).toHaveAttribute('type', 'submit');
+    expect((create as HTMLButtonElement).form).toBe(lastName().closest('form'));
+    expect(lastName().closest('form')).not.toContainElement(bar);
   });
 
   it('puts the unidentified-person box before the name fields', () => {

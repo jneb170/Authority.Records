@@ -13,6 +13,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { CreateActions } from '../../components/CreateActions';
 import { ErrorSummary, Form, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -249,25 +250,26 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
               }}
             />
           </div>
-          <div className={styles.formActions}>
-            <Button type="submit" variant="primary" isDisabled={formState.isSubmitting}>
-              <Save aria-hidden="true" />
-              Save
-              {bindings && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
-            </Button>
-            <Button variant="secondary" isDisabled={formState.isSubmitting} onPress={() => void save('new')}>
-              <FilePlus2 aria-hidden="true" />
-              Save and new
-              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </Button>
-            <Button variant="quiet" onPress={cancel}>
-              <X aria-hidden="true" />
-              Cancel
-              {bindings && <kbd aria-hidden="true">{showBinding(bindings.release)}</kbd>}
-            </Button>
-          </div>
         </Form>
       </div>
+
+      <CreateActions label="Save the location">
+        <Button type="submit" form={formId} variant="primary" isDisabled={formState.isSubmitting}>
+          <Save aria-hidden="true" />
+          Save
+          {bindings && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
+        </Button>
+        <Button variant="secondary" isDisabled={formState.isSubmitting} onPress={() => void save('new')}>
+          <FilePlus2 aria-hidden="true" />
+          Save and new
+          {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+        </Button>
+        <Button variant="quiet" onPress={cancel}>
+          <X aria-hidden="true" />
+          Cancel
+          {bindings && <kbd aria-hidden="true">{showBinding(bindings.release)}</kbd>}
+        </Button>
+      </CreateActions>
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

@@ -40,7 +40,7 @@ export function LocationMapSection(props: LocationMapProps) {
   const titleId = `${props.formId}-sec-map`;
   return (
     <section className={styles.card} aria-labelledby={titleId}>
-      <h2 id={titleId} className={styles.cardTitle}>
+      <h2 id={titleId} tabIndex={-1} className={styles.cardTitle}>
         Map
       </h2>
       {/* Keyed on the mode, so switching between reading and editing starts with the map closed. */}
@@ -163,6 +163,8 @@ function LocationMap({
           mapTypeControl: false,
           streetViewControl: false,
           clickableIcons: false,
+          // One finger scrolls the page over the map, two move it (roadmap 1.23, D19).
+          gestureHandling: 'cooperative',
         });
         marker.current = new g.Marker({
           map: map.current,

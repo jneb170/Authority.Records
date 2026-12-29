@@ -105,7 +105,7 @@ export function ProposedUpdates({
 
   return (
     <section className={styles.card} aria-labelledby="name-proposals">
-      <h2 id="name-proposals" className={styles.cardTitle}>
+      <h2 id="name-proposals" tabIndex={-1} className={styles.cardTitle}>
         Proposed updates
       </h2>
       <div ref={noticeRef} tabIndex={-1}>

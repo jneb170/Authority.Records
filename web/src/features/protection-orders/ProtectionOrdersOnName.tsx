@@ -24,7 +24,7 @@ export function ProtectionOrdersOnName({ nameId }: { nameId: string }) {
 
   return (
     <section className={styles.card} aria-labelledby="name-protection-orders">
-      <h2 id="name-protection-orders" className={styles.cardTitle}>
+      <h2 id="name-protection-orders" tabIndex={-1} className={styles.cardTitle}>
         Protection orders
       </h2>
       {error ? (

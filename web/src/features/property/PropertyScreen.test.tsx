@@ -240,6 +240,16 @@ describe('PropertyScreen', () => {
     }
   });
 
+  it('asks the on-screen keyboard for a capital on each word of the make, and capitals on the owner-applied number', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: /^Modify/ }));
+    expect(await screen.findByRole('textbox', { name: /^Make or brand/ })).toHaveAttribute('autocapitalize', 'words');
+    const number = screen.getByRole('textbox', { name: /^Owner-applied number/ });
+    expect(number).toHaveAttribute('autocapitalize', 'characters');
+    expect(number).toHaveAttribute('autocorrect', 'off');
+  });
+
   it('offers no second Save, and no Release, while the save is under way, even when a newer read lands', async () => {
     const u = userEvent.setup();
     const client = show();

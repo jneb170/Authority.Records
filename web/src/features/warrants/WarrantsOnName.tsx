@@ -73,7 +73,7 @@ export function WarrantsOnName({
   if (merged)
     return (
       <section className={styles.card} aria-labelledby="name-warrants">
-        <h2 id="name-warrants" className={styles.cardTitle}>
+        <h2 id="name-warrants" tabIndex={-1} className={styles.cardTitle}>
           Warrants
         </h2>
         <p className={styles.empty}>
@@ -93,7 +93,7 @@ export function WarrantsOnName({
 
   return (
     <section className={styles.card} aria-labelledby="name-warrants">
-      <h2 id="name-warrants" className={styles.cardTitle}>
+      <h2 id="name-warrants" tabIndex={-1} className={styles.cardTitle}>
         Warrants
       </h2>
       {error ? (

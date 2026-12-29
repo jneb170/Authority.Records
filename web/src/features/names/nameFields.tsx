@@ -4,6 +4,7 @@ import { useController, type Control } from 'react-hook-form';
 import { Button } from '../../components/Button';
 import { CheckboxField, SelectField, TextField, type TextFieldProps } from '../../components/fields';
 import { fieldId } from '../../components/form';
+import { typedAsName, typedInCapitals, typedInDigits } from '../../components/keyboardKinds';
 import type { NameFormValues } from './nameForm';
 import { toNameCase } from './nameForm';
 import type { Option } from './picklists';
@@ -91,7 +92,7 @@ export function FormText({
   const value = (field.value as string) ?? '';
   return (
     <TextField
-      {...(upperCase ? { autoCapitalize: 'characters' as const, spellCheck: false } : {})}
+      {...(upperCase ? typedInCapitals : nameCase ? typedAsName : {})}
       {...props}
       id={fieldId(formId, name)}
       name={name}
@@ -200,7 +201,8 @@ export function SsnField({
         label="SSN"
         id={fieldId(formId, 'ssn')}
         mono
-        placeholder="XXX-XX-XXXX"
+        placeholder="Nine digits"
+        {...typedInDigits}
         maxLength={11}
         autoComplete="off"
         value={ssn.field.value as string}
@@ -230,7 +232,7 @@ export function SsnField({
 export function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section className={styles.card} aria-labelledby={id}>
-      <h2 id={id} className={styles.cardTitle}>
+      <h2 id={id} tabIndex={-1} className={styles.cardTitle}>
         {title}
       </h2>
       {children}

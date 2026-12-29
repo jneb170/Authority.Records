@@ -83,6 +83,11 @@ it('tells the form it stands in while its box holds text nothing was chosen from
   expect(onTyping.mock.calls).toEqual([[true], [false]]);
 });
 
+it('asks the on-screen keyboard for a capital on each word of a place', () => {
+  show();
+  expect(screen.getByRole('combobox', { name: 'Location' })).toHaveAttribute('autocapitalize', 'words');
+});
+
 describe('a place from the Recent panel', () => {
   const main = recentRecord('Location', 'main', '100 Main St');
 

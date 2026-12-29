@@ -12,6 +12,7 @@ import { Button } from '../../../components/Button';
 import { LocationPicker } from '../../../components/LocationPicker';
 import { SelectField, TextField } from '../../../components/fields';
 import { fieldId } from '../../../components/form';
+import { typedAsName } from '../../../components/keyboardKinds';
 import { picklistQuery } from '../api';
 import { Card, formId } from '../nameFields';
 import {
@@ -96,9 +97,7 @@ export function PremisesCard({ control, isRequired }: { control: Control<NameFor
           error={fieldState.error?.message}
         />
       </div>
-      <p className={styles.suggestion}>
-        Where it operates. This becomes its primary address.
-      </p>
+      <p className={styles.suggestion}>Where it operates. This becomes its primary address.</p>
     </Card>
   );
 }
@@ -194,6 +193,7 @@ function IdentifierRow({
       />
       <TextField
         label={`Identifier ${n} issued by`}
+        {...typedAsName}
         value={issuer.field.value}
         onChange={issuer.field.onChange}
         onBlur={issuer.field.onBlur}

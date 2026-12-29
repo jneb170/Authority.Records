@@ -442,6 +442,17 @@ dd.mono:not([data-stand-in]) {
     padding: var(--space-4);
   }
 
+  /* Two short filters beside each other, the wide ones and the buttons over the whole width. */
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filterWide,
+  .filterWidePhone,
+  .filterActions {
+    grid-column: 1 / -1;
+  }
+
   .drugLine {
     grid-template-columns: minmax(0, 1fr);
   }

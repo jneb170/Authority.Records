@@ -8,6 +8,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { fieldId, FormTextField } from '../../components/form';
 import { SelectField, TextField } from '../../components/fields';
+import { typedAsName, typedInCapitals, typedInDigits } from '../../components/keyboardKinds';
 import { PropertyPicklists, SerialStates, picklistQuery, type PicklistItem } from './api';
 import { useIdentifiableFromNumber } from './useIdentifiableFromNumber';
 import { isFirearm, propertyLabels, propertyLimits, type PropertyFormValues } from './propertyForm';
@@ -195,7 +196,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
   return (
     <>
       <section className={styles.card} aria-labelledby={`${formId}-what`}>
-        <h2 id={`${formId}-what`} className={styles.cardTitle}>
+        <h2 id={`${formId}-what`} tabIndex={-1} className={styles.cardTitle}>
           What it is
         </h2>
         <div className={styles.fieldGrid}>
@@ -235,6 +236,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
             formId={formId}
             control={control}
             name="make"
+            {...typedAsName}
             label={propertyLabels.make}
             isReadOnly={isReadOnly}
             maxLength={propertyLimits.make}
@@ -243,6 +245,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
             formId={formId}
             control={control}
             name="model"
+            {...typedAsName}
             label={propertyLabels.model}
             isReadOnly={isReadOnly}
             maxLength={propertyLimits.model}
@@ -278,7 +281,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
       </section>
 
       <section className={styles.card} aria-labelledby={`${formId}-numbers`}>
-        <h2 id={`${formId}-numbers`} className={styles.cardTitle}>
+        <h2 id={`${formId}-numbers`} tabIndex={-1} className={styles.cardTitle}>
           Numbers
         </h2>
         <div className={styles.fieldGrid}>
@@ -295,6 +298,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
               formId={formId}
               control={control}
               name="serialNumber"
+              {...typedInCapitals}
               label={propertyLabels.serialNumber}
               help="As it is marked on the item. The index compares letters and digits only."
               mono
@@ -307,6 +311,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
             formId={formId}
             control={control}
             name="ownerAppliedNumber"
+            {...typedInCapitals}
             label={propertyLabels.ownerAppliedNumber}
             help="A number the owner engraved or marked on it, if any."
             mono
@@ -319,7 +324,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
 
       {firearm && (
         <section className={styles.card} aria-labelledby={`${formId}-firearm`}>
-          <h2 id={`${formId}-firearm`} className={styles.cardTitle}>
+          <h2 id={`${formId}-firearm`} tabIndex={-1} className={styles.cardTitle}>
             Firearm
           </h2>
           <div className={styles.fieldGrid}>
@@ -349,6 +354,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
               formId={formId}
               control={control}
               name="caliber"
+              {...typedInDigits}
               label={propertyLabels.caliber}
               help="Digits only, as NCIC writes it: 9 for 9 mm, 12 for 12 gauge."
               mono
@@ -359,6 +365,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
               formId={formId}
               control={control}
               name="barrelLength"
+              inputMode="decimal"
               label={propertyLabels.barrelLength}
               isReadOnly={isReadOnly}
               maxLength={5}
@@ -375,6 +382,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
               formId={formId}
               control={control}
               name="importer"
+              {...typedAsName}
               label={propertyLabels.importer}
               isReadOnly={isReadOnly}
               maxLength={propertyLimits.importer}

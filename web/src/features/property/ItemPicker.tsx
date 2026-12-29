@@ -122,6 +122,7 @@ export function ItemPicker({
         <SearchComboBox<PropertyListItem>
           id={id}
           label="Item in the property index"
+          autoCapitalize={byNumber ? 'characters' : by === 'make' ? 'words' : undefined}
           isRequired
           description={
             heldBack
