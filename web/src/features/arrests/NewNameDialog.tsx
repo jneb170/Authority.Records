@@ -16,6 +16,8 @@ import { SelectField, TextField } from '../../components/fields';
 import { serverFieldKey } from '../../components/form';
 import dialogStyles from '../../components/dialog.module.css';
 import { createName, findMatches, type CreateNameRequest } from '../../api/names';
+import { addLicenceAddress, type LicenceScan } from '../names/api';
+import { calendarDate } from '../names/nameDisplay';
 import {
   DuplicateReviewPanel,
   MatchCard,
@@ -30,6 +32,9 @@ import styles from './arrests.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 type Field = 'lastOrBusinessName' | 'firstName' | 'middleName' | 'dateOfBirth' | 'sexId' | 'raceId';
+
+/** The card's fields that have a box of their own here (the server's labels). */
+const inDialog = ['Last name', 'First name', 'Middle name', 'Date of birth', 'Sex', 'Race'];
 
 /** How long a list or panel that has just appeared keeps its buttons from taking a press. */
 export const settleMs = 400;
@@ -47,14 +52,24 @@ export interface ChosenName {
   id: string;
   label: string;
   dateOfBirth?: string | null | undefined;
+  /** The name was made but the scanned card's address could not be added to it. */
+  addressNotAdded?: boolean;
 }
 
 export interface NewNameDialogProps {
   /** What was typed in the arrestee search, as the last name to start from (never an identifier: searchTerm.ts). */
   typed: string;
   onCancel: () => void;
+  /** A scanned licence to start from instead of the typed text (roadmap 2.1). */
+  card?: ScannedCard | undefined;
   /** The person chosen: a match from the index, or the name just created, with their date of birth where it is known. */
   onChosen: (name: ChosenName) => void;
+}
+
+export interface ScannedCard {
+  scan: LicenceScan;
+  /** The user kept "add the card's address to the name". */
+  addAddress: boolean;
 }
 
 /**
@@ -73,19 +88,32 @@ export function namePartsFromTyped(typed: string): { last: string; first: string
   return { last: words[words.length - 1] ?? '', first: words[0] ?? '', middle: words.slice(1, -1).join(' ') };
 }
 
-export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps) {
+export function NewNameDialog({ typed, card, onCancel, onChosen }: NewNameDialogProps) {
   // Open only while shown: its fields count as unsaved input (classic B0, D17), with no prompt on leaving.
   useReportUnsaved(true);
   const queryClient = useQueryClient();
   const start = namePartsFromTyped(typed);
+  const scan = card?.scan;
   const [values, setValues] = useState<Record<Field, string>>({
-    lastOrBusinessName: start.last,
-    firstName: start.first,
-    middleName: start.middle,
-    dateOfBirth: '',
-    sexId: '',
-    raceId: '',
+    lastOrBusinessName: scan ? (scan.lastName ?? '') : start.last,
+    firstName: scan ? (scan.firstName ?? '') : start.first,
+    middleName: scan ? (scan.middleName ?? '') : start.middle,
+    dateOfBirth: calendarDate(scan?.dateOfBirth) ?? '',
+    sexId: scan?.sexId ?? '',
+    raceId: scan?.raceId ?? '',
   });
+  // What the card gives that this dialog has no box for: saved with the name, and listed so it can be checked.
+  const fromCard = scan && {
+    suffixId: scan.suffixId ?? null,
+    ethnicityId: scan.ethnicityId ?? null,
+    heightInches: scan.heightInches ?? null,
+    weightLbs: scan.weightLbs ?? null,
+    eyeColorId: scan.eyeColorId ?? null,
+    hairColorId: scan.hairColorId ?? null,
+    driversLicenseNumber: scan.driversLicenseNumber ?? null,
+    driversLicenseStateId: scan.driversLicenseStateId ?? null,
+  };
+  const listed = scan?.fields?.filter((f) => f.filled && !inDialog.includes(f.label)) ?? [];
   // Once the dialog is closed or a person chosen, an answer still on its way changes nothing.
   const done = useRef(false);
   // A search or create is out: no other person can be chosen and nothing closes until it answers.
@@ -147,10 +175,15 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
     firstName: values.firstName.trim() || null,
     dateOfBirth: values.dateOfBirth || null,
     sexId: values.sexId || null,
+    ...(fromCard && {
+      driversLicenseNumber: fromCard.driversLicenseNumber,
+      driversLicenseStateId: fromCard.driversLicenseStateId,
+    }),
   });
 
   const create = async (review: DuplicateReview | undefined) => {
     const body: CreateNameRequest = {
+      ...fromCard,
       ...person(),
       middleName: values.middleName.trim() || null,
       raceId: values.raceId || null,
@@ -162,11 +195,30 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
     const created = await createName(body);
     void queryClient.invalidateQueries({ queryKey: ['names'] });
     // 201 or 200 (the agency's automatic linking chose an existing record): either way, the name the server returned.
-    const name = (
-      created as { name?: { id?: string; dateOfBirth?: string | null } & Parameters<typeof nameLabel>[0] } | undefined
-    )?.name;
-    if (name?.id) finish({ id: name.id, label: nameLabel(name), dateOfBirth: name.dateOfBirth });
-    else setUnreadable((created as { recordNumber?: number } | undefined)?.recordNumber ?? 0);
+    const answer = created as
+      | {
+          name?: { id?: string; dateOfBirth?: string | null } & Parameters<typeof nameLabel>[0];
+          linkedToExisting?: boolean;
+        }
+      | undefined;
+    const name = answer?.name;
+    // The card's address, if kept. Only on a new record: an existing person is not changed from a scan.
+    let addressNotAdded = false;
+    if (name?.id && card?.addAddress && scan?.address && !answer?.linkedToExisting) {
+      try {
+        await addLicenceAddress(name.id, scan.address, scan.issueDate);
+      } catch {
+        addressNotAdded = true;
+      }
+    }
+    if (name?.id) {
+      finish({
+        id: name.id,
+        label: nameLabel(name),
+        dateOfBirth: name.dateOfBirth,
+        ...(addressNotAdded && { addressNotAdded }),
+      });
+    } else setUnreadable((created as { recordNumber?: number } | undefined)?.recordNumber ?? 0);
   };
 
   const run = async (step: () => Promise<void>) => {
@@ -273,6 +325,12 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
               {select('sexId', sexes.data)}
               {select('raceId', races.data)}
             </div>
+            {listed.length > 0 && (
+              <p className={styles.muted}>
+                Also saved from the card: {listed.map((f) => `${f.label} ${f.value}`).join(', ')}. Change these on the
+                name&rsquo;s own page.
+              </p>
+            )}
             <p className={styles.muted}>
               The name index is searched first. The rest of the name record is completed on the Names screens.
             </p>

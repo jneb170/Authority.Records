@@ -8,7 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { Trash2, UserPlus } from 'lucide-react';
+import { ScanLine, Trash2, UserPlus } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -55,6 +55,7 @@ import {
   toCreateCitationRequest,
   type NewCitationValues,
 } from './citationForm';
+import { DefendantScan } from './DefendantScan';
 import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './citations.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -125,6 +126,11 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const [defendant, setDefendant] = useState<{ id: string; label: string }>();
   const [nameTyped, setNameTyped] = useState('');
   const [creatingName, setCreatingName] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  // A scan being read: the citation is not created meanwhile, so it cannot go without the person being scanned.
+  const [scanPending, setScanPending] = useState(false);
+  const [addressNotAdded, setAddressNotAdded] = useState(false);
+  const scanButton = `${formId}-scan-licence`;
   const [incidents, setIncidents] = useState<IncidentRef[]>([]);
   const [charges, setCharges] = useState<StagedCharge[]>([]);
   const [announcement, say] = useAnnouncement();
@@ -212,7 +218,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
 
   const onValid = async (values: NewCitationValues) => {
     // Not before the incident it came from is read: Enter in a field or the Save key would create it unlinked.
-    if (inFlight.current || uncertain || noId !== undefined || leaving || incidentPending) return;
+    if (inFlight.current || uncertain || noId !== undefined || leaving || incidentPending || scanPending) return;
     inFlight.current = true;
     let created = false;
     setBusy(true);
@@ -244,6 +250,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
           issueDate: values.issueDate,
         });
         setDefendant(undefined);
+        setScanning(false);
+        setAddressNotAdded(false);
         setCharges([]);
         // The incident the screen was opened from stays, as on the arrest create: several citations from one stop are
         // the usual case. Any other incident chosen for this one goes.
@@ -294,7 +302,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
     else back();
   };
   const bindings = useShortcuts({
-    save: busy || leaving || incidentPending ? undefined : () => void submit(),
+    save: busy || leaving || incidentPending || scanPending ? undefined : () => void submit(),
     release: cancel,
   });
   // Reported while the outcome of a create is unknown too: the typed values stay on screen to recover from.
@@ -494,6 +502,37 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
             </p>
           )}
           {recentDefendant.taken}
+          {addressNotAdded && (
+            <StatusMessage kind="warning">
+              The name was created, but the address from the card could not be added. Add it on the name&rsquo;s page,
+              or on the citation after it is created.
+            </StatusMessage>
+          )}
+          {/* The read needs name.write and the check name.read (the server's own rules). */}
+          {mustChooseDefendant &&
+            (scanning ? (
+              <DefendantScan
+                locked={busy || leaving}
+                onPending={setScanPending}
+                onClose={() => {
+                  setScanning(false);
+                  focusWhenPresent(() => document.getElementById(scanButton));
+                }}
+                onChosen={(n) => {
+                  setScanning(false);
+                  setAddressNotAdded(Boolean(n.addressNotAdded));
+                  chooseDefendant(n);
+                  focusWhenPresent(() => document.getElementById(scanButton));
+                }}
+              />
+            ) : (
+              <div className={styles.linkRow}>
+                <Button id={scanButton} variant="secondary" onPress={() => setScanning(true)}>
+                  <ScanLine aria-hidden="true" />
+                  Scan licence…
+                </Button>
+              </div>
+            ))}
           {can.names ? (
             <NameSearch
               id={fieldId(formId, 'defendantNameId')}
@@ -665,13 +704,13 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
         )}
 
         <div className={styles.linkRow}>
-          <Button type="submit" isDisabled={busy || leaving || uncertain || incidentPending}>
+          <Button type="submit" isDisabled={busy || leaving || uncertain || incidentPending || scanPending}>
             {busy ? 'Creating…' : 'Create the citation'}
             {bindings?.save && <span className="sr-only"> ({showBinding(bindings.save)})</span>}
           </Button>
           <Button
             variant="secondary"
-            isDisabled={busy || leaving || uncertain || incidentPending}
+            isDisabled={busy || leaving || uncertain || incidentPending || scanPending}
             onPress={() => void submit(undefined, true)}
           >
             Create and start another
