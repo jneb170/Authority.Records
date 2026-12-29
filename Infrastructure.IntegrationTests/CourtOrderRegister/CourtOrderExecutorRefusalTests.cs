@@ -502,7 +502,11 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
 
     private const string HoldsForItsProsecution =
         "A prosecution that nobody has recorded as ended holds evidence of another report, and that hold would go with this record. "
-        + "Record the end of the prosecution, on this record and on the report of any filing for it, or deal with the evidence, first.";
+        + "Record on this record that the prosecution has ended, or deal with the evidence, first.";
+
+    private const string AFilingHolds =
+        "A filing goes with it, and without that filing nothing holds evidence for a prosecution any more. "
+        + "Record on the report of its case that the prosecution has ended, or deal with the evidence, first.";
 
     private long _planted = 9000;
 
@@ -633,10 +637,10 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await Send(new UnlinkArrestFromIncidentCommand(r.ArrestId, r.IncidentId));
         var item = await EvidenceAsync(r.IncidentId, (InvolvementOwnerTypes.Incident, r.IncidentId));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        Assert.Contains("Line 1: " + HoldsForItsProsecution, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains("Line 1: " + AFilingHolds, await LineRefusedAsync(orderId), StringComparison.Ordinal);
 
         await DisposedAsync(item);
-        Assert.DoesNotContain(HoldsForItsProsecution, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain(AFilingHolds, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -679,7 +683,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
             _ => r.IncidentId,
         }));
 
-        var holds = removed == CourtOrders.ArrestRecord ? HoldsForItsProsecution : HoldsEvidence;
+        var holds = removed == CourtOrders.ArrestRecord ? AFilingHolds : HoldsEvidence;
         Assert.Contains("Line 1: " + holds, await LineRefusedAsync(orderId), StringComparison.Ordinal);
 
         await DisposedAsync(item);
@@ -706,10 +710,10 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
                 EvidenceHoldReleaseKind.ProsecutionConcluded, InvolvementOwnerTypes.Citation, recordId, null, "Municipal Court", "C-26-1", Today.AddDays(-1)));
         var orderId = await ConfirmedAsync((recordType, recordId));
 
-        Assert.Contains("Line 1: " + HoldsForItsProsecution, await LineRefusedAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains("Line 1: " + AFilingHolds, await LineRefusedAsync(orderId), StringComparison.Ordinal);
 
         await DisposedAsync(item);
-        Assert.DoesNotContain(HoldsForItsProsecution, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain(AFilingHolds, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
     }
 
     /// <summary>A filing that names another arrest of the person stays with that arrest, and what it holds is no reason to refuse the citation.</summary>
@@ -725,12 +729,15 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
             EvidenceHoldReleaseKind.ProsecutionConcluded, InvolvementOwnerTypes.Citation, citation, null, "Municipal Court", "C-26-2", Today.AddDays(-1)));
         var orderId = await ConfirmedAsync((CourtOrders.CitationRecord, citation));
 
-        Assert.DoesNotContain(HoldsForItsProsecution, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+        var refused = (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty;
+        Assert.DoesNotContain(HoldsForItsProsecution, refused, StringComparison.Ordinal);
+        Assert.DoesNotContain(AFilingHolds, refused, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// The filing says of no arrest that it is for it, and goes with the wrongly named person, whose place nobody takes: the report the arrest was made on is one of the
-    /// arrest's also when the two were unlinked since. (With somebody else in their place: <see cref="CourtOrderEvidenceInCustodyTests"/>.)
+    /// arrest's also when the two were unlinked since. While they are linked the arrest, which stays, holds the evidence itself. (With somebody else in their
+    /// place: <see cref="CourtOrderEvidenceInCustodyTests"/>.)
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -751,7 +758,10 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.ReIdentify, r.NameId, IdentityBasis: CourtOrders.GivenFalsely));
         await ConfirmAsync(orderId);
 
-        Assert.Contains("Line 1: A filing against the person goes with them, and it is what holds evidence for the prosecution.", await LineRefusedAsync(orderId), StringComparison.Ordinal);
+        if (isLinked)
+            Assert.DoesNotContain(AFilingHolds, (await Xunit.Record.ExceptionAsync(() => CarryOutAsync(orderId)))?.Message ?? string.Empty, StringComparison.Ordinal);
+        else
+            Assert.Contains("Line 1: " + AFilingHolds, await LineRefusedAsync(orderId), StringComparison.Ordinal);
     }
 
     [Fact]

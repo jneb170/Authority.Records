@@ -472,29 +472,49 @@ internal static class EvidenceHoldFacts
     }
 
     /// <summary>
-    /// The prosecutions that hold an active item through <paramref name="filings"/> and through nothing else that says they are pending: once those
-    /// filings are gone the hold is too, with no release and no trace (roadmap 1.20). Each by the report that gives the hold and the report the item was taken in on:
-    /// the incident of a filing, or an arrest whose prosecution was concluded before a filing of its own was sent. Another filing of the incident
-    /// that is pending gives the same hold, which does not end.
+    /// The active items that are held for a prosecution through <paramref name="filings"/> and through nothing else: once those filings are gone, no
+    /// prosecution holds the item, with no release and no trace (roadmap 1.20). One that anything else holds for a prosecution, such as somebody else's
+    /// filing or an arrest, is held as before and is none of them.
     /// </summary>
-    internal static async Task<IReadOnlyCollection<(Guid SourceId, string OwnerType, Guid OwnerId)>> ByFilingsAloneAsync(
+    internal static async Task<IReadOnlyList<HeldByFiling>> ByFilingsAloneAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> filings, CancellationToken cancellationToken)
     {
-        var of = await db.CaseFilings.AsNoTracking().Where(f => filings.Contains(f.Id)).Select(f => new { f.IncidentId, f.ArrestId }).ToListAsync(cancellationToken);
-        var sources = of.Select(f => f.IncidentId).Concat(of.Select(f => f.ArrestId).OfType<Guid>()).Distinct().ToList();
-        if (sources.Count == 0)
+        if (filings.Count == 0)
             return [];
+        // What each gives a hold through: its incident while it is pending, and the arrest it names where the prosecution of that had ended before it was sent.
+        var concluded = Conclusions(db);
+        var gives = (await PendingFilings(db).Where(f => filings.Contains(f.Id)).Select(f => new { f.Id, Source = f.IncidentId }).ToListAsync(cancellationToken))
+            .Select(f => (FilingId: f.Id, f.Source, OfArrest: false)).ToList();
+        gives.AddRange((await SentFilings(db)
+                .Where(f => filings.Contains(f.Id) && f.ArrestId != null && concluded.Any(r => r.OwnerId == f.ArrestId && (f.FiledAtUtc ?? f.DraftedAtUtc) > r.CoversFilingsUntilUtc))
+                .Select(f => new { f.Id, Source = f.ArrestId!.Value }).ToListAsync(cancellationToken))
+            .Select(f => (FilingId: f.Id, f.Source, OfArrest: true)));
+        if (gives.Count == 0)
+            return [];
+
         var agencyId = db.Access.AgencyId;
         var active = db.EvidenceItems.AsNoTracking().Where(i => i.AgencyId == agencyId && i.Status != EvidenceStatus.Disposed);
-        async Task<HashSet<(Guid, string, Guid)>> PendingAsync(IReadOnlyCollection<Guid>? without) =>
-            (await Derived(db, Listed(db), without).Where(h => h.Reason == EvidenceHoldReason.ProsecutionPending && sources.Contains(h.SourceId))
-                .Join(active, h => h.PropertyItemId, i => i.PropertyItemId, (h, i) => new { h.SourceId, i.OwnerType, i.OwnerId })
-                .Distinct().ToListAsync(cancellationToken)).Select(h => (h.SourceId, h.OwnerType, h.OwnerId)).ToHashSet();
-        var held = await PendingAsync(without: null);
-        if (held.Count > 0)
-            held.ExceptWith(await PendingAsync(filings));
-        return held;
+        var sources = gives.Select(g => g.Source).Distinct().ToList();
+        var held = await Derived(db, Listed(db)).Where(h => h.Reason == EvidenceHoldReason.ProsecutionPending && sources.Contains(h.SourceId))
+            .Join(active, h => h.PropertyItemId, i => i.PropertyItemId,
+                (h, i) => new { h.SourceId, h.PropertyItemId, h.ListedOnType, h.ListedOnId, i.Id, i.OwnerType, i.OwnerId })
+            .Distinct().ToListAsync(cancellationToken);
+        if (held.Count == 0)
+            return [];
+        var property = held.Select(h => h.PropertyItemId).Distinct().ToList();
+        var still = (await Derived(db, Listed(db).Where(p => property.Contains(p.PropertyItemId)), filings).Where(h => h.Reason == EvidenceHoldReason.ProsecutionPending)
+            .Select(h => h.PropertyItemId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
+        return (from h in held
+                where !still.Contains(h.PropertyItemId)
+                join g in gives on h.SourceId equals g.Source
+                select new HeldByFiling(g.FilingId, g.OfArrest, h.Id, h.OwnerType, h.OwnerId, h.ListedOnType, h.ListedOnId)).ToList();
     }
+
+    /// <summary>An active item that a filing holds for a prosecution, once for each report that lists it and gives it that hold.</summary>
+    /// <param name="OfArrest">The hold is that of the arrest it names, whose prosecution it took up again; otherwise that of its incident.</param>
+    /// <param name="OwnerId">The report the item was taken in on, of type <paramref name="OwnerType"/>.</param>
+    internal sealed record HeldByFiling(
+        Guid FilingId, bool OfArrest, Guid ItemId, string OwnerType, Guid OwnerId, string ListedOnType, Guid ListedOnId);
 
     /// <summary>
     /// When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude. By the filings the caller may know of,

@@ -715,6 +715,18 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public void A_refusal_that_asks_about_evidence_is_kept_as_that_of_an_order_that_cannot_be_finished()
+    {
+        // The row names the order, and the trail does not say that evidence is in custody on one of its records.
+        static string Kept(string code) => JsonSerializer.Serialize(RequestExceptionClassifier.Describe(new DomainException(code, "Refused.")));
+
+        Assert.Equal("{\"Error\":\"DomainException\",\"Code\":\"court-order.cannot-finish\"}",
+            Kept(Modules.Records.Application.CourtOrderRegister.CarryOutCourtOrderHandler.CannotFinishCode));
+        Assert.Equal(Kept(Modules.Records.Application.CourtOrderRegister.CarryOutCourtOrderHandler.CannotFinishCode),
+            Kept(Modules.Records.Application.CourtOrderRegister.CarryOutCourtOrderHandler.EvidenceUnansweredCode));
+    }
+
+    [Fact]
     public void A_refused_custody_record_does_not_tell_that_the_person_is_a_foreign_national()
     {
         // Only a foreign national has a country or a consulate to tell (post-MVP item 5, D16).

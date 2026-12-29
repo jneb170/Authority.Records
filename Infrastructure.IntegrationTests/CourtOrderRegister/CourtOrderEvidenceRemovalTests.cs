@@ -705,7 +705,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         await DeliverOutboxAsync();
         var chain = await ListedAsync(InvolvementOwnerTypes.Incident, incidentId);
         var orderId = await OutOfReportAndCaseAsync(incidentId, caseId, person);
-        const string waits = "Line 2: A filing against the person goes with them, and it is what holds evidence for the prosecution.";
+        const string waits = "Line 2: A filing goes with it, and without that filing nothing holds evidence for a prosecution any more. Record on the report of its case that the prosecution has ended";
 
         if (besides != HeldBesides.AnotherFiling)
         {

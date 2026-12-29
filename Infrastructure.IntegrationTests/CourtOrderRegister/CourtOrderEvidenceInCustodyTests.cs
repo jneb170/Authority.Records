@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
 
@@ -12,7 +14,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
 /// <summary>
 /// An order that takes one person out of a record does not wait for the evidence that is in custody on it (the owner, 29 December 2026): the record stays, with
-/// its evidence, the chain and the holds. It waits for an item that the order itself says what becomes of, and for a filing that goes with the person and is all that holds an item. A
+/// its evidence, the chain and the holds. It waits for an item that the order itself says what becomes of, and for a filing that goes and is all that holds an item for a prosecution. A
 /// record that goes whole waits as before (<see cref="CourtOrderEvidenceRemovalTests"/>, <see cref="CourtOrderExecutorRefusalTests"/>).
 /// </summary>
 public sealed class CourtOrderEvidenceInCustodyTests : CourtOrderEvidenceHarness
@@ -259,24 +261,77 @@ public sealed class CourtOrderEvidenceInCustodyTests : CourtOrderEvidenceHarness
         }
     }
 
-    /// <summary>The same of an item that a filing holds: that the filing goes is known to who can open the case, and that evidence hangs on it is not.</summary>
+    /// <summary>
+    /// The caller may open the report and not the property room's pages: they hold no <c>evidence.read</c>, or only for what they submitted. They are told of no item, whatever
+    /// they answer. Where the agency has the module off nobody holds it, and then whoever may open the report is asked, or the order would wait for ever.
+    /// </summary>
     [Fact]
-    public async Task A_filing_that_holds_evidence_of_a_report_closed_to_the_caller_does_not_say_so()
+    public async Task Whoever_does_not_see_the_property_rooms_items_is_not_told_that_there_is_one()
+    {
+        var (incidentId, person, _) = await SuspectedAsync();
+        await ListedAsync(InvolvementOwnerTypes.Incident, incidentId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, incidentId, person);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Quillfeather");
+        var without = Clerk.Except([Permissions.EvidenceRead]).ToHashSet();
+
+        foreach (var answer in new bool?[] { null, true, false })
+        {
+            ActWith(without);
+            IsHidden(1, await RefusedAsync(orderId, answer));
+            ActWith(Clerk, new Dictionary<string, PermissionScope> { [Permissions.EvidenceRead] = PermissionScope.Own });
+            IsHidden(1, await RefusedAsync(orderId, answer));
+        }
+
+        ActWith(Clerk);
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Evidence, Enabled: false, ExpectedVersion: 0));
+        ActWith(without);
+        Assert.Equal(CarryOutCourtOrderHandler.EvidenceUnansweredCode, (await RefusedAsync(orderId)).Code);
+        await CarryOutAsync(orderId, false);
+    }
+
+    /// <summary>
+    /// The same of an item that a filing holds: that the filing goes is known to who can open the case, and that evidence hangs on it is not. The report that is closed to them is the one the item
+    /// was taken in on, or an arrest, on the same report, that lists it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_filing_that_holds_evidence_of_a_report_closed_to_the_caller_does_not_say_so(bool isListedThere)
     {
         var (incidentId, person, _) = await SuspectedAsync();
         var caseId = await OpenCaseAsync(incidentId);
         await FileAsync(caseId, person, arrestId: null);
         await DeliverOutboxAsync();
-        var closed = await CreateIncidentAsync();
-        var hidden = await ListedAsync(InvolvementOwnerTypes.Incident, closed, null, false, (InvolvementOwnerTypes.Incident, incidentId));
+        Chain hidden;
+        var closed = (Type: RestrictableRecordTypes.Incident, Id: await CreateIncidentAsync());
+        if (isListedThere)
+        {
+            var other = await ArrestAsync("AR-26-CO2", "Penhallow", "Dorian");
+            await LinkAsync(incidentId, other.ArrestId);
+            await ConcludedAsync(InvolvementOwnerTypes.Arrest, other.ArrestId); // only the filing holds it
+            hidden = await ListedAsync(InvolvementOwnerTypes.Incident, closed.Id, null, false, (InvolvementOwnerTypes.Arrest, other.ArrestId));
+            closed = (RestrictableRecordTypes.Arrest, other.ArrestId);
+        }
+        else
+            hidden = await ListedAsync(InvolvementOwnerTypes.Incident, closed.Id, null, false, (InvolvementOwnerTypes.Incident, incidentId));
         var orderId = await OutOfReportAndCaseAsync(incidentId, caseId, person);
-        await ClosedToTheCallerAsync(closed);
+        Assert.Contains("Line 2: " + FilingHolds, (await RefusedAsync(orderId, false)).Message, StringComparison.Ordinal);
+        await ClosedToTheCallerAsync(closed.Id, closed.Type);
 
         var refused = await RefusedAsync(orderId, false);
 
         Assert.Contains("Line 2: Something stands in its way.", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("evidence", refused.Message, StringComparison.OrdinalIgnoreCase);
         await SetStatusAsync(hidden.Item, EvidenceStatus.Disposed);
+        if (isListedThere)
+        {
+            // Why the arrest was restricted is a text beside the report, which somebody reads who may open the arrest.
+            ActAs(UserA, AgencyA);
+            ActWith(Clerk);
+            await ReadTextsAsync(orderId, "Quillfeather");
+        }
         await CarryOutAsync(orderId);
     }
 
@@ -287,11 +342,12 @@ public sealed class CourtOrderEvidenceInCustodyTests : CourtOrderEvidenceHarness
         var r = await WithoutTextArrestAsync();
         await TellAsync(r.IncidentId, "Report", "The door was open.");
         await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, arrestId: null);
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId); // the filing alone holds it for a prosecution
         await ListedAsync(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), null, false, (InvolvementOwnerTypes.Incident, r.IncidentId));
         var orderId = await MistakenAsync();
         await LineAsync(orderId, r.ArrestId, r.NameId);
         await ConfirmAsync(orderId);
-        Assert.Contains("Line 1: A filing against the person goes with them", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+        Assert.Contains("Line 1: " + FilingHolds + " Record on the report of its case that the prosecution has ended", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
 
         await ClosedToTheCallerAsync(r.IncidentId);
 
@@ -299,23 +355,57 @@ public sealed class CourtOrderEvidenceInCustodyTests : CourtOrderEvidenceHarness
     }
 
     /// <summary>
-    /// The prosecution of the arrest was over when a filing for it was sent, which took it up again (1.11, D11). Somebody else's filing goes on holding the report's evidence, and yet
-    /// the arrest's own hold would end with the filing.
+    /// The person's own prosecution is over but for a filing that goes, and somebody else's, by a filing or by an arrest that stays, holds the same evidence. Nothing ends, so nobody is told to record
+    /// that a prosecution has ended which has not: the arrest goes, the person goes out of the report and its case, and the evidence is held as before.
     /// </summary>
-    [Fact]
-    public async Task A_filing_that_took_a_prosecution_up_again_does_not_quietly_end_it()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Somebody_elses_prosecution_holds_the_evidence_when_an_arrest_goes(bool isArrested)
     {
         var r = await WithoutTextArrestAsync();
-        await TellAsync(r.IncidentId, "Report", "The door was open.");
-        var other = await RealAsync();
-        await PutOnReportAsync(r.IncidentId, other, "Suspect");
-        var caseId = await OpenCaseAsync(r.IncidentId);
-        await FileAsync(caseId, other, arrestId: null);
+        await TellAsync(r.IncidentId, "Report", "Taken from the till.");
         await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
-        await FileAsync(caseId, r.NameId, r.ArrestId);
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.NameId, arrestId: null);
+        if (isArrested)
+            await LinkAsync(r.IncidentId, (await ArrestAsync("AR-26-CO2", "Penhallow", "Dorian")).ArrestId);
+        else
+        {
+            var other = await RealAsync();
+            await PutOnReportAsync(r.IncidentId, other, "Suspect");
+            await FileAsync(caseId, other, arrestId: null);
+        }
         // The packets that name both are not what this is about.
         await using (var db = CreateDb())
             await db.CaseFilingPackets.IgnoreQueryFilters().ExecuteDeleteAsync();
+        await DeliverOutboxAsync();
+        var chain = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId);
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.ArrestRecord, r.ArrestId, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        await TakeOutAsync(orderId, CourtOrders.IncidentRecord, r.IncidentId, r.NameId);
+        await TakeOutAsync(orderId, CourtOrders.CaseRecord, caseId, r.NameId);
+        await ConfirmAsync(orderId);
+        await ReadTextsAsync(orderId, "Quillfeather");
+
+        await CarryOutAsync(orderId, false);
+
+        Assert.Contains(nameof(EvidenceHoldReason.ProsecutionPending), (await CustodyAsync(chain)).Holds);
+        await using var after = CreateDb();
+        Assert.False(await after.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == r.ArrestId));
+        Assert.Equal(isArrested ? 0 : 1, await after.CaseFilings.IgnoreQueryFilters().CountAsync());
+    }
+
+    /// <summary>
+    /// The filing names the arrest of the wrongly named person, which stays and is a prosecution nobody recorded as ended: it holds the evidence without the filing. Nobody is told to
+    /// record that it has ended, which would end the very hold.
+    /// </summary>
+    [Fact]
+    public async Task An_arrest_that_stays_holds_the_evidence_when_the_filing_that_names_it_goes()
+    {
+        var r = await WithoutTextArrestAsync();
+        await TellAsync(r.IncidentId, "Report", "The door was open.");
+        var filing = await FileAsync(await OpenCaseAsync(r.IncidentId), r.NameId, r.ArrestId);
         await DeliverOutboxAsync();
         var chain = await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId);
         var orderId = await MistakenAsync();
@@ -323,9 +413,46 @@ public sealed class CourtOrderEvidenceInCustodyTests : CourtOrderEvidenceHarness
         await ConfirmAsync(orderId);
         await ReadTextsAsync(orderId, "Quillfeather");
 
-        Assert.Contains("Line 1: A filing against the person goes with them", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+        await CarryOutAsync(orderId);
 
-        await SetStatusAsync(chain.Item, EvidenceStatus.Disposed);
+        Assert.Contains(nameof(EvidenceHoldReason.ProsecutionPending), (await CustodyAsync(chain)).Holds);
+        await using var db = CreateDb();
+        Assert.False(await db.CaseFilings.IgnoreQueryFilters().AnyAsync(f => f.Id == filing));
+    }
+
+    /// <summary>
+    /// The prosecution of the arrest was over when a filing for it was sent, which took it up again (1.11, D11) and with it the hold on evidence of another report that the arrest is on. The filing
+    /// goes with the person, or with a case that an order removes: neither ends that hold quietly. The case's own report has the same evidence of nobody, so it is not in the way.
+    /// </summary>
+    [Theory]
+    [InlineData(CourtOrders.ArrestRecord)]
+    [InlineData(CourtOrders.CaseRecord)]
+    public async Task A_filing_that_took_a_prosecution_up_again_does_not_quietly_end_it(string onTheOrder)
+    {
+        var r = await WithoutTextArrestAsync();
+        await TellAsync(r.IncidentId, "Report", "The door was open.");
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var caseId = await OpenCaseAsync(r.IncidentId);
+        await FileAsync(caseId, r.NameId, r.ArrestId);
+        await DeliverOutboxAsync();
+        var elsewhere = await CreateIncidentAsync();
+        await LinkAsync(elsewhere, r.ArrestId);
+        await ListedAsync(InvolvementOwnerTypes.Incident, elsewhere);
+        Guid orderId;
+        if (onTheOrder == CourtOrders.CaseRecord)
+            orderId = await ConfirmedAsync((CourtOrders.CaseRecord, caseId));
+        else
+        {
+            orderId = await MistakenAsync();
+            await LineAsync(orderId, r.ArrestId, r.NameId);
+            await ConfirmAsync(orderId);
+        }
+        await ReadTextsAsync(orderId, "Quillfeather");
+
+        Assert.EndsWith("Line 1: " + FilingHolds + " Record on the arrest it names that the prosecution has ended, or deal with the evidence, first.",
+            (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+
+        await ConcludedAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
         await CarryOutAsync(orderId);
     }
 
@@ -352,19 +479,33 @@ public sealed class CourtOrderEvidenceInCustodyTests : CourtOrderEvidenceHarness
         Assert.Equal(real, (await db.CaseFilings.IgnoreQueryFilters().SingleAsync(f => f.Id == filing)).DefendantNameId);
     }
 
-    /// <summary>An arrest that goes holds the evidence of its report for its prosecution. That there is any is told only to somebody who may open the report.</summary>
-    [Fact]
-    public async Task Evidence_that_a_removed_arrest_holds_on_a_report_closed_to_the_caller_is_not_told_of()
+    /// <summary>
+    /// An arrest that goes holds the evidence of its report for its prosecution. That there is any is told only to somebody who may open the report, also where the item was taken in on
+    /// another, which they may open.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Evidence_that_a_removed_arrest_holds_on_a_report_closed_to_the_caller_is_not_told_of(bool isFromElsewhere)
     {
         var r = await WithoutTextArrestAsync();
-        await ListedAsync(InvolvementOwnerTypes.Incident, r.IncidentId);
+        await ListedAsync(InvolvementOwnerTypes.Incident, isFromElsewhere ? await CreateIncidentAsync() : r.IncidentId, null, false, (InvolvementOwnerTypes.Incident, r.IncidentId));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
-        Assert.EndsWith("Line 1: A prosecution that nobody has recorded as ended holds evidence of another report, and that hold would go with this record. Record the end of the prosecution, on "
-            + "this record and on the report of any filing for it, or deal with the evidence, first.", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+        Assert.EndsWith("Line 1: A prosecution that nobody has recorded as ended holds evidence of another report, and that hold would go with this record. Record on this record that the "
+            + "prosecution has ended, or deal with the evidence, first.", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
 
         await ClosedToTheCallerAsync(r.IncidentId);
 
         IsHidden(1, await RefusedAsync(orderId));
+    }
+
+    private const string FilingHolds = "A filing goes with it, and without that filing nothing holds evidence for a prosecution any more.";
+
+    private async Task LinkAsync(Guid incidentId, Guid arrestId)
+    {
+        await using var db = CreateDb();
+        db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incidentId, arrestId, UserA));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>The refusal says only that something is in the way at the line, in the words for whatever the caller cannot open.</summary>
@@ -374,10 +515,10 @@ public sealed class CourtOrderEvidenceInCustodyTests : CourtOrderEvidenceHarness
             + $"Line {line}: Something stands in its way. Somebody who can open every record it concerns can see what it is."), (refused.Code, refused.Message));
     }
 
-    /// <summary>The report is restricted, and from here on the caller is somebody who may not open it.</summary>
-    private async Task ClosedToTheCallerAsync(Guid incidentId)
+    /// <summary>The record is restricted, and from here on the caller is somebody who may not open it.</summary>
+    private async Task ClosedToTheCallerAsync(Guid recordId, string type = RestrictableRecordTypes.Incident)
     {
-        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Officer involved."));
+        await Send(new RestrictRecordCommand(type, recordId, RestrictionCategories.Sensitive, "Officer involved."));
         ActAs(UserB, AgencyA);
         ActWith(Clerk.Except([Permissions.RestrictedSensitive]).ToHashSet());
     }

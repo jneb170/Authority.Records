@@ -244,7 +244,7 @@ public sealed class RecordVisibilityCoverageTests
         // told of the incident it is on only when they see that incident (EvidenceHoldViews, D24). And whether a link between two reports holds
         // an active item, whoever may see the item: yes or no, for D26's guard. And which holds would end with the filings that a court order takes (1.20):
         // the filings' incidents and arrests, and the reports of the items held, by which the order is refused in words the caller may have.
-        ["Evidence/Holds/EvidenceHoldFacts.cs"] = 4,
+        ["Evidence/Holds/EvidenceHoldFacts.cs"] = 3,
         // The active items whose days count from a record that a court order is to take away, whoever may see them (1.20 PR 4d-1): what goes out is which of
         // the order's own records it is, never the item or the day, and the order is refused.
         ["Evidence/Holds/EvidenceEligibility.cs"] = 1,
@@ -291,10 +291,9 @@ public sealed class RecordVisibilityCoverageTests
         // record's line, to who can open that record, with whom it was for, the day and the print's own number, and nothing of the item.
         ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 3,
         // Whether a record an order would remove holds evidence in custody, whoever may see the item (1.20 PR 4b, 1.11 D26): yes or no, and the
-        // order is refused. The refusal names the line, and says why only to who can open the record. One read is of an arrest's sent
-        // filings, for the incidents whose evidence they hold (1.20 PR 4c), and one of those that go with a wrongly named person (1.20 PR 8b). And one
-        // is of the filings that go with a person who is taken out, for the case and the arrest that the refusal's reader has to be able to open.
-        ["CourtOrderRegister/CourtOrderEvidence.cs"] = 3,
+        // order is refused. The refusal names the line, and says why only to who can open the record. The other read is of
+        // the filings that go and are all that holds an item, for the case and the arrest that the refusal's reader has to be able to open.
+        ["CourtOrderRegister/CourtOrderEvidence.cs"] = 2,
         // Whether a person has a filing in a case that was found within the caller's reach first, whose page lists its filings to them
         // (1.20 PR 5b): a line on it that names somebody else is refused.
         ["CourtOrderRegister/CourtOrderInvolvements.cs"] = 1,

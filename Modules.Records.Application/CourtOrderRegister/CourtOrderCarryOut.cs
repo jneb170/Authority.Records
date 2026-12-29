@@ -41,7 +41,7 @@ public sealed class CarryOutCourtOrderValidator : AbstractValidator<CarryOutCour
 
 public sealed class CarryOutCourtOrderHandler(
     IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser, ICourtOrderExecutor executor,
-    IRecordsCustodians custodians)
+    IRecordsCustodians custodians, IAgencyModules modules)
     : IRequestHandler<CarryOutCourtOrderCommand>
 {
     /// <summary>The code of the refusal of an order that cannot be carried out completely (D31).</summary>
@@ -83,6 +83,7 @@ public sealed class CarryOutCourtOrderHandler(
             ?? throw new DomainException("court-order.busy", "The read models are being rebuilt. Nothing was deleted. Try again when that is done.");
         // Who the custodians are is asked of the accounts before the records are held: their locks on a record that is kept closed stand (B15 d).
         var keepLocksOf = order.HasClosedRetainedLine ? await custodians.IdsAsync(order.JurisdictionId, agencyId, cancellationToken) : [];
+        var evidenceInUse = modules.IsEnabled(agencyId, ModuleCatalog.Evidence);
         // The texts beside the records the order keeps closed (B8), by a look of its own that ends before any record is held: its plan reads the records
         // that go as gone. Which of them the removal does not list itself is asked below, once the removal's plan is made.
         CourtOrderRemovalPlan? besideClosed = null;
@@ -105,7 +106,7 @@ public sealed class CarryOutCourtOrderHandler(
         ILookup<Guid, Guid> personNames;
         using (SystemAccess.Begin())
             personNames = await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken);
-        var held = await CourtOrderEvidence.HeldAsync(db, zones, lines, personNames, cancellationToken);
+        var held = await CourtOrderEvidence.HeldAsync(db, zones, evidenceInUse, lines, cancellationToken);
 
         IReadOnlyList<CourtOrderCopy> copies;
         CourtOrderRemovalPlan plan;
@@ -125,8 +126,8 @@ public sealed class CarryOutCourtOrderHandler(
             using (SystemAccess.Begin())
                 closedObstacles = await toClose.HoldRecordsAsync(cancellationToken);
         // Outside system mode: what the caller is told is what they may open. And after the plan, which holds the records: evidence taken in at the same moment is there by now.
-        var (directed, asked) = await CourtOrderEvidence.DirectedAsync(db, order.Id, lines, readable, cancellationToken);
-        var heldByFilings = await CourtOrderEvidence.HeldByFilingsAsync(db, lines, plan.Filings, cancellationToken);
+        var (directed, asked) = await CourtOrderEvidence.DirectedAsync(db, evidenceInUse, order.Id, lines, readable, cancellationToken);
+        var heldByFilings = await CourtOrderEvidence.HeldByFilingsAsync(db, evidenceInUse, plan.Filings, held.Select(o => o.LineId).ToHashSet(), cancellationToken);
         var closedLines = lines.Where(l => l.IsRetainedClosed).Select(l => l.Id).ToHashSet();
         await RefuseAsync(db, access, lines, readable,
             notBuilt.Concat(held).Concat(directed).Concat(heldByFilings).Concat(plan.Obstacles).Concat(closedObstacles)
