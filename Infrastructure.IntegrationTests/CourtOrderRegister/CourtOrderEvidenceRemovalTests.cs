@@ -772,7 +772,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             ("ProsecutionConcludedOn", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2)), ("RecordedAtUtc", DateTime.UtcNow), ("CoversFilingsUntilUtc", DateTime.UtcNow));
 
     /// <summary>
-    /// The item as its row has it but for its version, which goes up when a word of its chain is taken out so that nobody saves over it, each entry of its chain but the typed
+    /// The item as its row has it but for its version, which changes when a word of its chain is taken out so that nobody saves over it, each entry of its chain but the typed
     /// words, and what holds it.
     /// </summary>
     protected async Task<(string Item, string Chain, IReadOnlyList<string> Holds)> CustodyAsync(Chain chain)
@@ -784,7 +784,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         foreach (var entry in events)
             entries.Add(await RestOfAsync("EvidenceCustodyEvents", entry));
         var holds = (await Send(new GetEvidenceHoldsQuery(chain.Item)))!.Holds;
-        var item = string.Join("; ", (await RestOfAsync("EvidenceItems", chain.Item)).Split("; ").Where(c => !c.StartsWith("Version=", StringComparison.Ordinal)));
+        var item = string.Join("; ", (await RestOfAsync("EvidenceItems", chain.Item)).Split("; ").Where(c => c.Split('=')[0] is not ("Version" or "RowVersion")));
         return (item, string.Join('\n', entries), holds.Select(h => h.Reason.ToString()).Order(StringComparer.Ordinal).ToList());
     }
 
