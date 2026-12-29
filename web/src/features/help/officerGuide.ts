@@ -118,6 +118,7 @@ export const officerGuide: Guide = {
       words: 'new offense case number CFS call create draft address',
       steps: [
         'Choose **Incidents** in the menu, then **New incident**.',
+        'At **What happened?**, press the number of the kind of report, or choose it. If none fits, choose **Start with a blank report**.',
         'Leave **Incident number** blank to get the next number. Enter the **CFS number** from the call if you have it.',
         'Enter **Occurred from**: type the time as 1430, 14:30 or 2:30p, or press **Now**. Use **Occurred to** when you only know a window, as with a car broken into overnight.',
         'Check **Reported on**. It starts as the time you began, so change it if the call came in earlier.',
@@ -126,6 +127,7 @@ export const officerGuide: Guide = {
         'Choose **Create report**. It opens as a draft for you to keep working, then **Save**.',
       ],
       notes: [
+        '**Other information report** has a page of its own: people, time, place and narrative on one page. Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**). Nothing is saved before that.',
         'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',

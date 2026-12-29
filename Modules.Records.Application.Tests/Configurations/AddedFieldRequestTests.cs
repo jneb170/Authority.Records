@@ -135,6 +135,8 @@ public sealed partial class AddedFieldRequestTests
         "A supplement was added", "A supplement was approved", "A supplement\u2019s text was changed", "Approved", "Changed after approval",
         "Narrow the list", "Officer", "Pages of reports for Records to check", "Records check actions", "Records check lists", "To check", "Unit",
         "With the officer",
+        // Starting a report by type (roadmap 4.13): the list's filter, what a duplicate question asks, and the narrative's own box.
+        "Find a kind of report", "How you know they are somebody else", "What you saw and did",
         // What the submission check says is missing.
         "a description", "a location", "a narrative", "an offense", "the family violence section", "the occurred date and time",
         // The family violence section's headings and what it lists; the assessment is asked only where the agency switched it on.

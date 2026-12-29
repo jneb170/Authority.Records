@@ -72,7 +72,7 @@ function CallPage({ call, settings }: { call: Call; settings: AgencyTimes }) {
         meta={`${typeOf(call)}, received ${when(call.callReceivedUtc)}`}
         actions={
           canWrite && (
-            <Link className={styles.primaryLink} to="/incidents/new" search={{ call: call.id }}>
+            <Link className={styles.primaryLink} to="/incidents/start" search={{ call: call.id }}>
               <FilePlus2 aria-hidden="true" />
               {call.reports.length > 0 ? 'Start another report' : 'Start a report'}
             </Link>

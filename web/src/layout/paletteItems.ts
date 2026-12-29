@@ -4,7 +4,8 @@
 // is open (roadmap 1.23, D18); and, before anything is typed, the records the user opened lately (5.1), which the server
 // listed. Pure, so it is tested without a screen. Nothing here
 // decides access: it only offers entries the navigation already offers (`visibleNavigation`) and sections already on
-// the page, so the palette never shows a screen the sidebar hides, and the server still refuses what it must.
+// the page, so the palette never shows a screen the sidebar hides, and the server still refuses what it must. The one entry
+// the navigation does not hold, a new report, is for somebody the list of incidents gives its New button.
 import type { NavSection } from './navigation';
 import type { ScreenSection } from './screenSections';
 
@@ -62,15 +63,20 @@ export const byNumberTypes = [
 /** The number's longest form: more digits would not survive as a JavaScript number (as the by-number screens check). */
 export const recordNumberPattern = /^\d{1,15}$/;
 
+/** Where a new report starts (roadmap 4.13, entry by type, E7): "What happened?". */
+export const newReport = { to: '/incidents/start', label: 'New incident report' } as const;
+
 /**
- * The choices for what is typed; before anything is typed, the user's recent records first. Then: screens, or the records with a typed number; then the open screen's sections (after
- * them, so that Enter opens the screen it always did where one has the section's name); then the search.
+ * The choices for what is typed; before anything is typed, the user's recent records first. Then: screens, with a new
+ * report last among them for somebody who may write one, or the records with a typed number; then the open screen's
+ * sections (after them, so that Enter opens the screen it always did where one has the section's name); then the search.
  */
 export function paletteItems(
   sections: readonly NavSection[],
   text: string,
   onThisScreen: readonly ScreenSection[] = [],
   recent: readonly PaletteRecent[] = [],
+  startsReports = false,
 ): PaletteItem[] {
   const query = text.trim();
   const entries = sections.flatMap((s) => s.entries).filter((e) => e.to);
@@ -91,6 +97,8 @@ export function paletteItems(
   for (const entry of entries)
     if (entry.to && (!needle || entry.label.toLowerCase().includes(needle)))
       items.push({ key: `screen:${entry.to}`, label: entry.label, to: entry.to, kind: 'screen' });
+  if (startsReports && newReport.label.toLowerCase().includes(needle))
+    items.push({ key: `screen:${newReport.to}`, label: newReport.label, to: newReport.to, kind: 'screen' });
   for (const { id, label } of onThisScreen)
     if (!needle || label.toLowerCase().includes(needle))
       items.push({ key: `section:${id}`, label, kind: 'section', sectionId: id });

@@ -579,7 +579,7 @@ Asked of the conductor:
 - Everything in the conventions skill applies. The pickers are React Aria `ComboBox`, wrapped once in
   `web/src/components/SearchComboBox.tsx`: bound label, the option count announced, Escape closes the list (and
   is not the Release hotkey there), Enter chooses, the "New location…" option reachable by arrow keys.
-- The agency's hotkeys: New opens `/app/incidents/new` from the list and the editor (asking first with unsaved
+- The agency's hotkeys: New opens "What happened?" (`/app/incidents/start`, since 4.13 PR 10a) from the list and the editor (asking first with unsaved
   changes), Save creates on the create screen, Modify, Save and Release on the editor as in the shell.
 - Confirm and reason dialogs are `ConfirmDialog` (the reason a bound, required `TextField` with its error tied to
   it); focus goes to the safe choice.

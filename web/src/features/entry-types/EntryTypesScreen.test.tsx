@@ -239,7 +239,7 @@ describe('the Entry types page', () => {
     expect(row('Other information report')).toHaveTextContent('Puts no charge on the report.');
 
     expect(screen.getByText(/3 of 4 on; at most 40 can be on at once/)).toBeInTheDocument();
-    expect(screen.getByText('Officers don’t start reports from this list yet')).toBeInTheDocument();
+    expect(screen.getByText('Officers start new reports from this list')).toBeInTheDocument();
     // Nothing is deleted: off is the end state.
     expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);

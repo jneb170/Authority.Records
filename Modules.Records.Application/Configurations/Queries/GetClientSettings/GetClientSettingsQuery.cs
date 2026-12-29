@@ -73,6 +73,9 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// "Magistrate due" only then: an agency may set a release limit alone.</param>
 /// <param name="JuvenileCustodyUnderAge">The age under which a person is a juvenile for what they did, where custody is asked about (the law's of the
 /// agency's state, else the agency's own; post-MVP item 6, D2), so the new-arrest form offers a juvenile's answers. The arrest itself decides.</param>
+/// <param name="IncidentReviewOn">Whether the agency reviews incident reports (<c>ReportApprovalRequired</c> includes Incident), which
+/// a page that starts a report needs before the report exists: its button is "Save and submit" where they are reviewed and "Save and
+/// open" where they are not (roadmap 4.13, entry by type, E23). A report's own review read says the same of a report on file.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -100,7 +103,8 @@ public sealed record ClientSettingsDto(
     bool ArrestLimitsSet,
     bool ArrestMagistrateLimitSet,
     int JuvenileCustodyUnderAge,
-    bool RecordsReviewOn);
+    bool RecordsReviewOn,
+    bool IncidentReviewOn);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -155,6 +159,8 @@ public sealed class GetClientSettingsHandler(
             ArrestLimitsSet: ArrestsHeld.Limits(settings).HasAny || JuvenileCustody.Limits(settings).ProcessingHours is not null,
             ArrestMagistrateLimitSet: settings.Effective(ConfigurationKeys.ArrestMagistrateHours) is not null,
             JuvenileCustodyUnderAge: JuvenileCustody.UnderAge(settings),
-            RecordsReviewOn: Incidents.RecordsChecks.RecordsReviewSetting.From(settings) is not null);
+            RecordsReviewOn: Incidents.RecordsChecks.RecordsReviewSetting.From(settings) is not null,
+            IncidentReviewOn: ReportApprovalTypes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalRequired))
+                .Contains(ReportApprovalTypes.Incident));
     }
 }

@@ -1,88 +1,19 @@
 // What the Entry types screen calls things, and what its form holds and sends (roadmap 4.13, entry by type, E1 to E3). Which
 // patterns, kinds and parts there are, and which code each files, is read from `patterns` of GET /entry-types and never listed
-// here: this file only gives the server's names their words, and a name it does not know is shown spelt out ("FromBuilding" as
-// "From building"), so a pattern added on the server shows before its words are written. The server is the authority on every rule.
+// here. The words for the server's names are in components/entryWords.ts, which the "What happened?" list uses too: a name it does
+// not know is shown spelt out ("FromBuilding" as "From building"), so a pattern added on the server shows before its words are
+// written. The server is the authority on every rule.
+import { kindWords, partLabel, patternLabel } from '../../components/entryWords';
 import type { EntryPattern, EntryType, EntryTypeCharge, EntryTypeChargeStatus, SaveEntryTypeRequest } from './api';
 
 /** The longest name and hint the server takes (ReportEntryTypes), and the most charges one type names. */
 export const entryTypeLimits = { name: 60, hint: 120, charges: 20 } as const;
 
-/** The two groups of the list, in the order an officer sees them. */
-export const groups = [
-  { id: 'Crime', label: 'What happened?' },
-  { id: 'NoCrime', label: 'No crime, but worth a report' },
-] as const;
-
-/** A name spelt out: "SuspectVehicle" as "Suspect vehicle". */
-export function spelt(name: string) {
-  const words = name
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-const patternWords: Record<string, string> = {
-  Theft: 'Theft',
-  VehicleBurglary: 'Vehicle burglary',
-  Assault: 'Assault or family violence',
-  Vandalism: 'Vandalism',
-  Burglary: 'Burglary',
-  StolenVehicle: 'Stolen vehicle',
-  DrugsOrWeapon: 'Drugs or weapon found',
-  Fraud: 'Fraud or identity theft',
-  MissingPerson: 'Missing person or runaway',
-  FoundProperty: 'Found property',
-  WelfareCheck: 'Welfare check',
-  Information: 'Other information report',
-};
-
-/** The kinds in the entry page's words (the specification's "What each pattern asks"), by pattern and the kind's code. */
-const kindWords: Record<string, Record<string, string>> = {
-  Theft: {
-    Shoplifting: 'From a shop’s shelves',
-    FromBuilding: 'From inside a building',
-    FromVehicle: 'From a car',
-    VehiclePart: 'A part of a car',
-    FromPocket: 'From a pocket',
-    PurseSnatched: 'A purse or bag snatched',
-    CoinMachine: 'From a coin machine',
-    Other: 'Anything else, a yard or a porch among them',
-  },
-  Assault: {
-    Threat: 'Threatened, with no weapon shown and no attack',
-    HitPushedOrGrabbed: 'Hit, pushed or grabbed',
-    ChokedOrSeriousRisk: 'Choked, or a risk of serious injury',
-    WeaponOrSeriousInjury: 'A weapon, or a serious injury',
-  },
-  Fraud: {
-    FalseStory: 'A trick or false story',
-    CardOrCashMachine: 'A card or a cash machine',
-    Impersonation: 'Pretending to be someone',
-    BenefitClaim: 'A benefit claim',
-    WireOrPhone: 'By wire or phone',
-    IdentityUsed: 'Somebody’s identity used',
-    AccountBrokenInto: 'A computer or account broken into',
-  },
-};
-
-const partWords: Record<string, string> = {
-  VictimVehicle: 'The vehicle it was taken from',
-  SuspectVehicle: 'Suspect vehicle',
-  Witness: 'Witness',
-  Files: 'Photographs and files',
-  Evidence: 'Evidence',
-  Arrest: 'Arrest',
-  Pseudonym: 'The victim’s choice of a pseudonym',
-};
-
-export const patternLabel = (pattern: string) => patternWords[pattern] ?? spelt(pattern);
-export const partLabel = (part: string) => partWords[part] ?? spelt(part);
-export const groupLabel = (group: string) => groups.find((g) => g.id === group)?.label ?? spelt(group);
+export { groups, groupLabel, partLabel, patternLabel, spelt } from '../../components/entryWords';
 
 /** A kind in words with the offense code it files, as the server says it: "From a shop’s shelves (23C)". */
 export function kindLabel(pattern: EntryPattern | undefined, code: string) {
-  const words = kindWords[pattern?.name ?? '']?.[code] ?? spelt(code);
+  const words = kindWords(pattern?.name, code);
   const files = pattern?.kinds.find((k) => k.code === code)?.offenseCode;
   return files ? `${words} (${files})` : words;
 }
