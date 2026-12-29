@@ -15,7 +15,6 @@ import {
   cargoAsked,
   codes,
   noBiasAnswer,
-  vehicleBurglaryOffenses,
   type BiasAnswer,
   type FillContext,
   type OwnAnswers,
@@ -178,7 +177,7 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
               {answers.items.map((item) => (
                 <li key={item.ref} className={own.person}>
                   <span className={own.personName}>
-                    <strong>{itemLabel(item)}</strong>
+                    <strong>{names.get(item.ref) ?? itemLabel(item)}</strong>
                     <span className={own.quiet}>
                       {' '}
                       {item.descriptionLabel}
@@ -230,6 +229,7 @@ export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onT
                 <SelectField
                   id={kindId}
                   label="Kind of item"
+                  description="A stolen vehicle, a motorcycle say, is added after the first save."
                   options={descriptions.map((d) => ({ id: d.value, label: d.label }))}
                   selectedKey={typing.descriptionCode || null}
                   placeholder="Choose"
@@ -338,6 +338,8 @@ export interface StateBlockProps {
   state: StateAnswers;
   ctx: FillContext;
   lists: NibrsCodeLists | undefined;
+  /** What the pattern is called in a sentence, for a charge that is not of it (E3). */
+  patternName: string | undefined;
   /** The people in a victim's role, as the page names them, by key. */
   victimLabels: ReadonlyMap<string, string>;
   /** The offenses whose bias question holds "Save and submit", once it was pressed. */
@@ -355,22 +357,23 @@ export function StateBlock({
   state,
   ctx,
   lists,
+  patternName,
   victimLabels,
   biasHeld,
   checkedBy,
   addsPeople,
 }: StateBlockProps) {
   const [open, setOpen] = useState<keyof OwnAnswers>();
-  const offenseCodes = vehicleBurglaryOffenses(answers);
+  const offenseCodes = state.offenses.map((o) => o.offenseCode);
   const first = state.offenses[0];
   const isFilled = (answer: string) => state.filled.some((f) => f.answer === answer);
-  const chose = (key: keyof OwnAnswers) => key in answers.own;
   const setOwn = (changed: OwnAnswers) => onChange({ ...answers, own: { ...answers.own, ...changed } });
+  /** As the request lists it: filled in, or the officer's own, for a line they can change. */
   const mark = (answer: string, key?: keyof OwnAnswers, usual = false) =>
-    key && chose(key) ? (
-      <span className={own.quiet}>your answer</span>
-    ) : isFilled(answer) ? (
+    isFilled(answer) ? (
       <span className={own.filled}>{usual ? 'usual answer, check it' : 'filled in, check it'}</span>
+    ) : key ? (
+      <span className={own.quiet}>your answer</span>
     ) : null;
   const change = (key: keyof OwnAnswers, what: string) => (
     <Button variant="quiet" onPress={() => setOpen(open === key ? undefined : key)} aria-expanded={open === key}>
@@ -381,7 +384,7 @@ export function StateBlock({
   const using = first?.details?.offenderSuspectedOfUsing ?? [];
   // Filled in only where nobody was seen, and there the boxes open with "Change". Opening them answers nothing: the
   // answer is the officer's own from the first box they tick or untick.
-  const usingFilled = answers.whoDidIt === 'nobody' && !chose('suspectedOfUsing');
+  const usingFilled = isFilled('8');
   const setUsing = (code: string, on: boolean) => {
     // From the boxes as they are shown, whichever answer that is.
     const now = using;
@@ -391,8 +394,11 @@ export function StateBlock({
         ? [code]
         : [...now.filter((c) => c !== codes.notUsing), code]
       : now.filter((c) => c !== code);
-    if (answers.whoDidIt === 'nobody') setOwn({ suspectedOfUsing: next });
-    else onChange({ ...answers, suspectedOfUsing: next });
+    if (next.length > 0 || answers.whoDidIt === 'nobody') return setOwn({ suspectedOfUsing: next });
+    // Every box taken off again where the question is asked: not answered, so nothing of it stands in a later fill's way.
+    const others = { ...answers.own };
+    delete others.suspectedOfUsing;
+    onChange({ ...answers, own: others });
   };
   const setBias = (code: string, bias: BiasAnswer) => onChange({ ...answers, bias: { ...answers.bias, [code]: bias } });
 
@@ -414,74 +420,87 @@ export function StateBlock({
             </dd>
           </div>
         ))}
-        <div>
-          <dt>Attempted or completed</dt>
-          <dd>
-            {first?.details?.attemptedCompleted ? (
-              <>
-                <strong>{words(lists?.attemptedCompleted, first.details.attemptedCompleted)}</strong>{' '}
-                {mark('7', 'attempted')} {change('attempted', 'attempted or completed')}
-              </>
-            ) : (
-              <span className={own.quiet}>Answer “Was anything taken?” above.</span>
-            )}
-            {open === 'attempted' && (
-              <SelectField
-                label="Attempted or completed"
-                options={options(lists?.attemptedCompleted)}
-                selectedKey={first?.details?.attemptedCompleted ?? null}
-                onSelectionChange={(code) => setOwn({ attempted: code })}
-              />
-            )}
-          </dd>
-        </div>
-        {answers.anythingTaken === 'no' && (
+        {!first && (
           <div>
-            <dt>Property</dt>
+            <dt>Offense</dt>
             <dd>
-              <strong>Nothing taken: None ({codes.lossNone})</strong> {mark('14')}
-              <span className={own.quiet}> Follows “Was anything taken?”.</span>
+              <strong>None filled in.</strong> The charge on this report is not a {patternName} for the state report.
+              Choose the offense in the report’s NIBRS part once it is saved.
             </dd>
           </div>
         )}
-        <div>
-          <dt>Kind of place</dt>
-          <dd>
-            {first?.details?.locationType ? (
-              <>
-                <strong>{words(lists?.locationType, first.details.locationType)}</strong> {mark('9', 'locationType')}{' '}
-                {change('locationType', 'the kind of place')}
-              </>
-            ) : (
-              <span className={own.quiet}>Answer “Kind of place” above.</span>
+        {first && (
+          <>
+            <div>
+              <dt>Attempted or completed</dt>
+              <dd>
+                {first?.details?.attemptedCompleted ? (
+                  <>
+                    <strong>{words(lists?.attemptedCompleted, first.details.attemptedCompleted)}</strong>{' '}
+                    {mark('7', 'attempted')} {change('attempted', 'attempted or completed')}
+                  </>
+                ) : (
+                  <span className={own.quiet}>Answer “Was anything taken?” above.</span>
+                )}
+                {open === 'attempted' && (
+                  <SelectField
+                    label="Attempted or completed"
+                    options={options(lists?.attemptedCompleted)}
+                    selectedKey={first?.details?.attemptedCompleted ?? null}
+                    onSelectionChange={(code) => setOwn({ attempted: code })}
+                  />
+                )}
+              </dd>
+            </div>
+            {answers.anythingTaken === 'no' && (
+              <div>
+                <dt>Property</dt>
+                <dd>
+                  <strong>Nothing taken: None ({codes.lossNone})</strong> {mark('14')}
+                  <span className={own.quiet}> Follows “Was anything taken?”.</span>
+                </dd>
+              </div>
             )}
-            {open === 'locationType' && (
-              <SelectField
-                label="Location type"
-                options={options(lists?.locationType, [lists?.rules.cyberspaceLocationType ?? ''])}
-                selectedKey={first?.details?.locationType ?? null}
-                onSelectionChange={(code) => setOwn({ locationType: code })}
-              />
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Victim</dt>
-          <dd>
-            {state.victims.length === 0 ? (
-              <span className={own.quiet}>
-                {addsPeople ? 'Nobody yet: give the victim the role Victim under Who.' : nobodyWithoutRole}
-              </span>
-            ) : (
-              state.victims.map((v) => (
-                <span key={v.ref} className={own.stateLine}>
-                  <strong>{victimLabels.get(v.personRef ?? '') ?? 'A person'}</strong>: an individual (
-                  {codes.individual}), victim of {offenseCodes.join(' and ')} {mark('25')}
-                </span>
-              ))
-            )}
-          </dd>
-        </div>
+            <div>
+              <dt>Kind of place</dt>
+              <dd>
+                {first?.details?.locationType ? (
+                  <>
+                    <strong>{words(lists?.locationType, first.details.locationType)}</strong>{' '}
+                    {mark('9', 'locationType')} {change('locationType', 'the kind of place')}
+                  </>
+                ) : (
+                  <span className={own.quiet}>Answer “Kind of place” above.</span>
+                )}
+                {open === 'locationType' && (
+                  <SelectField
+                    label="Location type"
+                    options={options(lists?.locationType, [lists?.rules.cyberspaceLocationType ?? ''])}
+                    selectedKey={first?.details?.locationType ?? null}
+                    onSelectionChange={(code) => setOwn({ locationType: code })}
+                  />
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Victim</dt>
+              <dd>
+                {state.victims.length === 0 ? (
+                  <span className={own.quiet}>
+                    {addsPeople ? 'Nobody yet: give the victim the role Victim under Who.' : nobodyWithoutRole}
+                  </span>
+                ) : (
+                  state.victims.map((v) => (
+                    <span key={v.ref} className={own.stateLine}>
+                      <strong>{victimLabels.get(v.personRef ?? '') ?? 'A person'}</strong>: an individual (
+                      {codes.individual}), victim of {offenseCodes.join(' and ')} {mark('25')}
+                    </span>
+                  ))
+                )}
+              </dd>
+            </div>
+          </>
+        )}
         <div>
           <dt>Offender</dt>
           <dd>
@@ -557,7 +576,7 @@ export function StateBlock({
         )}
       </dl>
 
-      {(!usingFilled || open === 'suspectedOfUsing') && (
+      {first && (!usingFilled || open === 'suspectedOfUsing') && (
         <fieldset id={usingId} tabIndex={-1} className={own.described}>
           <legend>Had they been drinking or using drugs? Was a phone or computer used to do it?</legend>
           {(lists?.offenderSuspectedOfUsing.codes ?? []).map((c) => (

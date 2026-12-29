@@ -17,7 +17,7 @@ import type { StagedItem } from './fills';
 import {
   answerItemNotTheSame,
   answerNotTheSame,
-  itemLabel,
+  itemNames,
   takeItemOnFile,
   takeRecordOnFile,
   type StagedPerson,
@@ -78,11 +78,24 @@ export function Questions({
     return q.problem.blocked || mustBeOne(q) || (q.problem.reasonRequired && !(reasons[q.ref] ?? '').trim());
   };
   const itemOf = (ref: string) => items.find((i) => i.ref === ref);
-  const itemName = (ref: string) => {
-    const item = itemOf(ref);
-    return item ? itemLabel(item) : 'An item';
-  };
+  const namesOfItems = itemNames(items);
+  const itemName = (ref: string) => namesOfItems.get(ref) ?? 'An item';
   const askedItems = questions.items.filter((q) => itemOf(q.ref) !== undefined);
+  /** The item before this one that the record chosen for it stands for already: the two are then saved as one. */
+  const joinedTo = (ref: string) => {
+    const answer = itemAnswers[ref];
+    if (!answer || !('use' in answer)) return undefined;
+    const id = answer.use.propertyItemId;
+    const before = askedItems.slice(
+      0,
+      askedItems.findIndex((q) => q.ref === ref),
+    );
+    const asked = before.find((q) => {
+      const a = itemAnswers[q.ref];
+      return a && 'use' in a && a.use.propertyItemId === id;
+    });
+    return items.find((i) => i.ref !== ref && i.propertyItemId === id)?.ref ?? asked?.ref;
+  };
   /** Two new items that have to be one entry: only the page can settle it. */
   const itemsMustBeOne = (q: (typeof askedItems)[number]) => q.sameAs.some((s) => s.action === 3);
   const itemUnanswered = (q: (typeof askedItems)[number]) => {
@@ -241,6 +254,7 @@ export function Questions({
       {askedItems.map((q) => {
         const a = itemAnswers[q.ref];
         const name = itemName(q.ref);
+        const joined = joinedTo(q.ref);
         return (
           <fieldset key={q.ref} className={own.question}>
             <legend>
@@ -279,6 +293,12 @@ export function Questions({
                   })}
                 </MatchList>
               </>
+            )}
+            {joined && (
+              <p>
+                <strong>{itemName(joined)}</strong> is that record too, so the two are saved as one item: with the value
+                and “Was it attached to the car?” as given for <strong>{itemName(joined)}</strong>.
+              </p>
             )}
             {q.sameAs.map((s) => (
               <p key={s.ref}>

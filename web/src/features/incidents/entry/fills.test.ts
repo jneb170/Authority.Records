@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   attachedAhead,
   biasUnanswered,
+  canBeTakenFromACar,
   cargoAsked,
+  chargeIsOutside,
   fillTable,
   filledLocationType,
   kindsOfPlace,
@@ -108,11 +110,17 @@ describe('the location type (9)', () => {
   it('is the place’s own premise type before the page’s question', () => {
     expect(filledLocationType(page({ kindOfPlace: 'street' }), { placePremiseType: '05' })).toBe('05');
   });
-  it('is never Other/Unknown by itself: "Other" waits for a choice from the full list', () => {
-    expect(filledLocationType(page({ kindOfPlace: 'other' }), ctx)).toBeUndefined();
-    expect(filledLocationType(page({ kindOfPlace: 'other', otherLocationType: '14' }), ctx)).toBe('14');
-    expect(filledOf(page({ kindOfPlace: 'other' })).some((f) => f.startsWith('place'))).toBe(false);
-  });
+  it.each(['', '14', '25'])(
+    'is the officer’s own with "Other" and "%s" from the full list: never filled in',
+    (code) => {
+      const a = page({ kindOfPlace: 'other', otherLocationType: code });
+      expect(filledLocationType(a, ctx)).toBeUndefined();
+      expect(vehicleBurglaryState(a, ctx).offenses[0]?.details.locationType).toBe(code || null);
+      expect(vehicleBurglaryState(a, ctx).filled.map((f) => f.answer)).not.toContain('9');
+      // The place's own kind still goes first, and that is filled in.
+      expect(filledOf(a, { ...ctx, placePremiseType: '05' })).toContain('place 9@offense-23F=05 FromEntries');
+    },
+  );
 });
 
 describe('the victim (24, 25)', () => {
@@ -130,10 +138,9 @@ describe('the victim (24, 25)', () => {
       ]),
     );
   });
-  it('never lists age, sex or race', () => {
-    expect(vehicleBurglaryState(page(), ctx).filled.map((f) => f.answer)).not.toEqual(
-      expect.arrayContaining(['26', '27', '28']),
-    );
+  it.each(['26', '27', '28'])('never lists age, sex or race (%s)', (answer) => {
+    expect(vehicleBurglaryState(page(), ctx).victims).toHaveLength(1);
+    expect(vehicleBurglaryState(page(), ctx).filled.map((f) => f.answer)).not.toContain(answer);
   });
 });
 
@@ -149,7 +156,7 @@ describe('the offender (36) and "suspected of using" (8)', () => {
     );
   });
   it.each(['known', 'seen', ''] as const)('asks, and fills in nothing, on "%s"', (whoDidIt) => {
-    const a = page({ whoDidIt, suspectedOfUsing: ['A'] });
+    const a = page({ whoDidIt, own: { suspectedOfUsing: ['A'] } });
     const state = vehicleBurglaryState(a, { ...ctx, suspectRefs: ['p9'] });
     expect(state.unknownOffender).toBe(false);
     expect(state.offenders).toEqual([{ ref: 'offender-p9', personRef: 'p9', details: {} }]);
@@ -157,6 +164,14 @@ describe('the offender (36) and "suspected of using" (8)', () => {
     expect(state.filled.map((f) => f.answer)).not.toEqual(expect.arrayContaining(['8']));
     expect(state.filled.map((f) => f.answer)).not.toEqual(expect.arrayContaining(['36']));
   });
+  it.each(['known', 'seen', 'nobody', ''] as const)(
+    'keeps the officer’s answer to it on "%s", whichever it was given on',
+    (whoDidIt) => {
+      const state = vehicleBurglaryState(page({ whoDidIt, own: { suspectedOfUsing: ['A'] } }), ctx);
+      expect(state.offenses[0]?.details.offenderSuspectedOfUsing).toEqual(['A']);
+      expect(state.filled.map((f) => f.answer)).not.toContain('8');
+    },
+  );
   it('never sends a suspect beside the unknown offender', () => {
     expect(vehicleBurglaryState(page({ whoDidIt: 'nobody' }), { ...ctx, suspectRefs: ['p9'] }).offenders).toEqual([]);
   });
@@ -209,6 +224,37 @@ describe('an answer the officer chose', () => {
     const answers = vehicleBurglaryState(a, ctx).filled.map((f) => f.answer);
     expect(answers).not.toContain('7');
     expect(answers).not.toContain('9');
+  });
+});
+
+describe('a charge of another offense (E3)', () => {
+  it('is one whose known codes hold none of this page’s, as the server says it', () => {
+    expect(chargeIsOutside({ ucrCode: '290' })).toBe(true);
+    expect(chargeIsOutside({ ucrCode: '290', nibrsCandidateCodes: '220,240' })).toBe(true);
+    expect(chargeIsOutside({ ucrCode: '', nibrsCandidateCodes: '23F,23H' })).toBe(false);
+    expect(chargeIsOutside({ ucrCode: ' 23g ', nibrsCandidateCodes: null })).toBe(false);
+    // Codes nobody knows warn of nothing.
+    expect(chargeIsOutside({ ucrCode: '', nibrsCandidateCodes: null })).toBe(false);
+  });
+  it('alone on the page fills in no offense, nor what hangs on one; who did it stays answered', () => {
+    const a = page({ anythingTaken: 'yes', items: [laptop], kindOfPlace: 'street', whoDidIt: 'nobody' });
+    const state = vehicleBurglaryState(a, { ...ctx, noOffense: true });
+    expect(state).toEqual({
+      offenses: [],
+      victims: [],
+      offenders: [],
+      unknownOffender: true,
+      cargoTheft: null,
+      filled: [{ rule: 'nobody-seen', answer: '36', value: '00', kind: 'FromEntries' }],
+    });
+    expect(biasUnanswered(a, { noOffense: true })).toEqual([]);
+  });
+});
+
+describe('the kinds of item', () => {
+  it('leave out motor vehicles and structures, which these offenses cannot have stolen (error 390)', () => {
+    for (const code of ['03', '05', '24', '28', '37', '29', '35']) expect(canBeTakenFromACar(code)).toBe(false);
+    for (const code of ['07', '13', '20', '38', '77']) expect(canBeTakenFromACar(code)).toBe(true);
   });
 });
 

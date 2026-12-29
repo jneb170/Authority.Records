@@ -632,6 +632,22 @@ describe('a crime pattern’s part of the save', () => {
     };
     const first = takeItemOnFile([laptop, { ...laptop, ref: 'item-2' }], 'item-1', record);
     expect(takeItemOnFile(first, 'item-2', record).map((i) => i.ref)).toEqual(['item-1']);
+    // The value only the other entry has stays; one the first entry has is the first entry's.
+    const valued = (one: string, two: string) =>
+      takeItemOnFile(
+        takeItemOnFile(
+          [
+            { ...laptop, value: one },
+            { ...laptop, ref: 'item-2', value: two },
+          ],
+          'item-1',
+          record,
+        ),
+        'item-2',
+        record,
+      ).map((i) => i.value);
+    expect(valued('', '900')).toEqual(['900']);
+    expect(valued('700', '900')).toEqual(['700']);
   });
 
   it('drops an answer about an item that was taken off since', () => {
@@ -726,7 +742,7 @@ describe('a crime pattern’s part of the save', () => {
       expect(says({}, { placePremiseType: '13' })).toEqual(['NIBRS: location type']);
       expect(says({ bias: { '23F': { answer: 'no', kinds: [] } } })).toEqual(['NIBRS: bias']);
       expect(says({ own: { cargoTheft: true } })).toEqual(['NIBRS: cargo theft']);
-      expect(says({ whoDidIt: 'seen', suspectedOfUsing: ['A'] })).toEqual([
+      expect(says({ whoDidIt: 'seen', own: { suspectedOfUsing: ['A'] } })).toEqual([
         'NIBRS: suspected of using',
         'NIBRS: offenders',
       ]);
@@ -736,6 +752,13 @@ describe('a crime pattern’s part of the save', () => {
         'NIBRS: attempted or completed',
         'NIBRS: property',
       ]);
+    });
+
+    it('names an answer that only became the officer’s own: the saved report lists it as nobody’s choice', () => {
+      const attempted = crime.state.offenses[0]?.details.attemptedCompleted ?? '';
+      expect(attempted).toBe('C');
+      expect(says({ own: { attempted } })).toEqual(['NIBRS: attempted or completed']);
+      expect(says({ own: { cargoTheft: false } })).toEqual(['NIBRS: cargo theft']);
     });
 
     it('names an offense that came since, and not the answers it brings', () => {

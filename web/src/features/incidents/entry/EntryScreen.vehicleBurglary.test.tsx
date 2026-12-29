@@ -122,6 +122,9 @@ const sent: Body[] = [];
 /** What the save answers next, in order; with none left, the report is saved. */
 let answers: ((body: Body) => unknown)[] = [];
 const secondSent = vi.fn();
+const parkingGarage = { id: 'loc-1', recordNumber: 4, streetLine: '1400 Kestrel Ave', premiseTypeCode: '18' };
+/** The chosen place's own record, which a test can hold back. */
+let placeRead: Promise<unknown> = Promise.resolve(parkingGarage);
 const answer = (data: unknown) => Promise.resolve({ data });
 vi.mock('../../../api/client', async (original) => ({
   ...(await original<typeof import('../../../api/client')>()),
@@ -130,6 +133,7 @@ vi.mock('../../../api/client', async (original) => ({
     GET: (path: string, init?: { params?: { path?: { type?: string } } }) => {
       if (path === '/api/v1/entry-types/for-entry') return answer({ types: [burglary] });
       if (path === '/api/v1/incidents/{id}') return answer(saved);
+      if (path === '/api/v1/locations/{id}') return placeRead.then((data) => ({ data }));
       if (path === '/api/v1/nibrs/code-lists') return answer(codeLists);
       if (path.startsWith('/api/v1/picklists')) return answer(picklists[init?.params?.path?.type ?? ''] ?? []);
       return answer([]);
@@ -141,6 +145,7 @@ vi.mock('../../../api/client', async (original) => ({
         return { data: await Promise.resolve(next(init.body)) };
       }
       if (path === '/api/v1/names/search') return answer({ items: [] });
+      if (path === '/api/v1/locations/search') return answer({ items: [parkingGarage] });
       secondSent(path, init.body);
       return answer({});
     },
@@ -381,8 +386,54 @@ describe('alcohol, drugs or a computer', () => {
     expect(screen.getByRole('checkbox', { name: 'Alcohol (A)' })).toBeChecked();
     await user.click(button(/^Save as draft/));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.offenses[0]?.details.offenderSuspectedOfUsing).toEqual(['A', 'D']);
+    expect(sent[0]?.offenses[0]?.details.offenderSuspectedOfUsing).toEqual(['C', 'A', 'D']);
     expect(listed(sent[0]).filter((f) => f.startsWith('8='))).toEqual([]);
+  });
+});
+
+describe('alcohol, drugs or a computer, answered where someone was seen', () => {
+  it('stays the officer’s when nobody saw anyone after all, and is filled in only once every box is off', async () => {
+    mount();
+    await choose('Do we know who did it?', 'Someone was seen, but we don’t know who');
+    await user.click(await screen.findByRole('checkbox', { name: 'Alcohol (A)' }));
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    expect(screen.getByRole('checkbox', { name: 'Alcohol (A)' })).toBeChecked();
+    expect(block().queryByText('Not suspected of using any (N)')).not.toBeInTheDocument();
+    await choose('Do we know who did it?', 'We know who');
+    await user.click(screen.getByRole('checkbox', { name: 'Alcohol (A)' }));
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    expect(block().getByText('Not suspected of using any (N)')).toBeInTheDocument();
+  });
+});
+
+describe('a charge the type puts on that is of another offense', () => {
+  it('fills in no offense, says so, and leaves nothing to answer about one', async () => {
+    burglary.putsChargeOn = true;
+    burglary.charges = [
+      { id: 'c-1', name: 'Criminal mischief', statute: 'PC 28.03', level: 'MB', outsidePattern: true },
+    ];
+    try {
+      mount();
+      await addVictim();
+      await addLaptop();
+      expect(
+        await screen.findByText(/is not a vehicle burglary for the state report\. No offense/),
+      ).toBeInTheDocument();
+      expect(block().getByText('None filled in.')).toBeInTheDocument();
+      expect(screen.queryByRole('radiogroup', { name: /chosen out of bias/ })).not.toBeInTheDocument();
+      await user.click(button(/^Save as draft/));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.offenses).toEqual([]);
+      expect(sent[0]?.victims).toEqual([]);
+      expect(sent[0]?.property).toHaveLength(1);
+      expect(listed(sent[0]).filter((f) => f.startsWith('offense'))).toEqual([]);
+      // Taken off, the page is a vehicle burglary again.
+      await user.click(button(/^Take off\s*Criminal mischief/));
+      expect(block().getByText('Theft From Motor Vehicle (23F)')).toBeInTheDocument();
+    } finally {
+      burglary.putsChargeOn = false;
+      burglary.charges = [];
+    }
   });
 });
 
@@ -436,6 +487,28 @@ describe('somebody who may not write every part', () => {
       expect(listed(sent[0])).toContain('7=C FromEntries');
     },
   );
+});
+
+describe('the chosen place', () => {
+  it('is waited for by the save, which files its own kind and not the answer given while it was read', async () => {
+    let arrive: (data: unknown) => void = () => undefined;
+    placeRead = new Promise((resolve) => (arrive = resolve));
+    try {
+      mount();
+      await choose('Kind of place', 'Street');
+      await user.type(screen.getByRole('combobox', { name: 'Location' }), '1400');
+      await user.click(await screen.findByRole('option', { name: /1400 Kestrel/ }));
+      await user.click(button(/^Save as draft/));
+      expect(button('Saving…')).toBeDisabled();
+      expect(sent).toHaveLength(0);
+      arrive(parkingGarage);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.offenses[0]?.details.locationType).toBe('18');
+      expect(listed(sent[0])).toContain('9=18 FromEntries');
+    } finally {
+      placeRead = Promise.resolve(parkingGarage);
+    }
+  });
 });
 
 describe('the focus', () => {
@@ -504,14 +577,22 @@ describe('the sentences', () => {
     expect(sent[0]?.narrative).toBeNull();
   });
 
-  it('are followed again where a keystroke was undone, and no change is told that the officer’s words follow', async () => {
+  it('never come back into a box the officer emptied, and say nothing where the officer’s words came first', async () => {
     mount();
     const narrative = await screen.findByRole('textbox', { name: /What you saw and did/ });
-    await choose('Do we know who did it?', 'Someone was seen, but we don’t know who');
-    await user.type(narrative, '!{Backspace}');
     await choose('Do we know who did it?', 'Nobody saw anyone');
-    expect(narrative).toHaveValue('No suspect was seen.');
-    await user.type(narrative, ' I photographed the window.');
+    await user.clear(narrative);
+    await choose('Do we know who did it?', 'We know who');
+    await choose('Do we know who did it?', 'Someone was seen, but we don’t know who');
+    expect(narrative).toHaveValue('');
+  });
+
+  it('are not made over words typed first, which no note doubts', async () => {
+    mount();
+    const narrative = await screen.findByRole('textbox', { name: /What you saw and did/ });
+    await user.type(narrative, 'I photographed the window.');
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    expect(narrative).toHaveValue('I photographed the window.');
     expect(screen.queryByText(/What you entered changed after/)).not.toBeInTheDocument();
   });
 });
@@ -588,6 +669,20 @@ describe('an item', () => {
     for (const name of ['Dell, item 1', 'Dell, item 2']) {
       expect(screen.getByRole('radiogroup', { name: `Was it attached to the car? (${name})` })).toBeInTheDocument();
       expect(button(new RegExp(`^Take off\\s*${name}$`))).toBeInTheDocument();
+    }
+  });
+
+  it('is not offered as a motor vehicle, which goes on the report as a vehicle', async () => {
+    const kinds = picklists.PropertyDescription;
+    picklists.PropertyDescription = [...(kinds ?? []), item('24', 'Other Motor Vehicles')];
+    try {
+      mount();
+      await choose('Was anything taken?', 'Yes');
+      await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
+      expect(await screen.findByRole('option', { name: 'Computer Hardware/Software' })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Other Motor Vehicles' })).not.toBeInTheDocument();
+    } finally {
+      picklists.PropertyDescription = kinds ?? [];
     }
   });
 
@@ -673,6 +768,34 @@ describe('an item’s serial number', () => {
     expect(JSON.stringify(sent[1])).not.toContain('7HXQ2T3');
     // The offense still follows the item, and is still listed as nobody's choice.
     expect(listed(sent[1])).toContain('offense=23F FromEntries');
+  });
+
+  it('of two items that read alike asks about each by its place, and says when both are one record', async () => {
+    mount();
+    await addLaptop('7HXQ2T3');
+    await addLaptop('8JYR3U4');
+    answers = [
+      (body) =>
+        refuse(409, {
+          code: 'report.possible-duplicates',
+          people: [],
+          reports: [],
+          property: body.property.map((p) => itemQuestion(p.ref, { matches: [onFile] })),
+          vehicles: [],
+        })(),
+    ];
+    await user.click(button(/^Save as draft/));
+    const asked = await screen.findByRole('region', { name: 'Before this is saved: 2 questions' });
+    const first = within(asked).getByRole('group', { name: 'Is Dell, item 1 on file already?' });
+    const second = within(asked).getByRole('group', { name: 'Is Dell, item 2 on file already?' });
+    await user.click(within(first).getByRole('button', { name: /^Use this one/ }));
+    expect(within(asked).queryByText(/are saved as one item/)).not.toBeInTheDocument();
+    await user.click(within(second).getByRole('button', { name: /^Use this one/ }));
+    expect(within(second).getByText(/are saved as one item/)).toBeInTheDocument();
+    expect(within(first).queryByText(/are saved as one item/)).not.toBeInTheDocument();
+    await user.click(within(asked).getByRole('button', { name: 'Save as draft with these answers' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.property.map((p) => p.propertyItemId)).toEqual(['prop-9']);
   });
 
   it('asks about two new items that may be one, and "Not the same" is answered on the later one with the reason', async () => {

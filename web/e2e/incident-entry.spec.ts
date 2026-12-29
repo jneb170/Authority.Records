@@ -225,6 +225,7 @@ test('a vehicle burglary entered by keyboard alone fills in the state report, an
   const last = `Ownertest${[...String(Date.now())].map((d) => 'abcdefghij'[Number(d)]).join('')}`;
   await page.getByRole('button', { name: 'Add a person who is not on file' }).focus();
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: /^Last name/ })).toBeFocused();
   await page.keyboard.type(last);
   await page.keyboard.press('Tab');
   await page.keyboard.type('Ana');

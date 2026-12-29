@@ -14,6 +14,7 @@ export const fillTable = [
   { id: 'offense-type', answer: 'offense', kind: 'FromType', values: ['23F'] },
   { id: 'offense-items', answer: 'offense', kind: 'FromEntries', values: ['23F', '23G'] },
   { id: 'attempted', answer: '7', kind: 'FromEntries', values: ['A', 'C'] },
+  // These from "Kind of place"; or the chosen place's own premise type, which is any code of the same list.
   { id: 'place', answer: '9', kind: 'FromEntries', values: ['13', '18', '20'] },
   { id: 'nothing-taken', answer: '14', kind: 'FromEntries', values: ['1'] },
   { id: 'victim-offenses', answer: '24', kind: 'FromEntries', values: ['23F', '23G'] },
@@ -43,6 +44,30 @@ export const codes = {
 
 /** The offenses of this page that ask about cargo theft (data element 2A): a theft from a vehicle, not of its parts. */
 export const asksCargoTheft = (offenseCode: string) => offenseCode === codes.theftFromVehicle;
+
+/** The offenses this page files, and so the ones a charge of this pattern stands for (E3). */
+const patternOffenses: readonly string[] = [codes.theftFromVehicle, codes.theftOfVehicleParts];
+
+/**
+ * Whether a charge is of another offense for the state report: its NIBRS codes are known and hold none of this page's, as
+ * the server says it of a type's own charges (`EntryTypeCharges.IsOutside`).
+ */
+export const chargeIsOutside = (charge: { nibrsCandidateCodes?: string | null; ucrCode: string }) => {
+  const known = [...(charge.nibrsCandidateCodes ?? '').split(','), charge.ucrCode]
+    .map((c) => c.trim().toUpperCase())
+    .filter(Boolean);
+  return known.length > 0 && !known.some((c) => patternOffenses.includes(c));
+};
+
+/**
+ * Kinds of item (data element 15) that cannot be taken in this page's offenses (error 390): motor vehicles and structures.
+ * A stolen vehicle is a vehicle on the report, with its VIN on its own record, so the page does not offer it as an item.
+ */
+const notTakenFromACar: ReadonlySet<string> = new Set([
+  ...['03', '05', '24', '28', '37'],
+  ...['29', '30', '31', '32', '33', '34', '35'],
+]);
+export const canBeTakenFromACar = (descriptionCode: string) => !notTakenFromACar.has(descriptionCode);
 
 /** "Kind of place": each choice is one location type code (data element 9). "Other" opens the full list. */
 export const kindsOfPlace = [
@@ -104,6 +129,7 @@ export interface OwnAnswers {
   attempted?: string;
   locationType?: string;
   cargoTheft?: boolean;
+  /** Alcohol, drugs, a computer, or none (data element 8): asked where someone was seen or is known. */
   suspectedOfUsing?: string[];
 }
 
@@ -117,8 +143,6 @@ export interface VehicleBurglaryAnswers {
   items: readonly StagedItem[];
   /** By offense code. */
   bias: Readonly<Record<string, BiasAnswer>>;
-  /** Asked where someone was seen or is known: alcohol, drugs, a computer, or none (data element 8). */
-  suspectedOfUsing: readonly string[];
   own: OwnAnswers;
 }
 
@@ -129,7 +153,6 @@ export const noVehicleBurglaryAnswers: VehicleBurglaryAnswers = {
   anythingTaken: '',
   items: [],
   bias: {},
-  suspectedOfUsing: [],
   own: {},
 };
 
@@ -143,6 +166,8 @@ export interface FillContext {
   victimRefs: readonly string[];
   /** The people in a suspect's role, by the page's key: named, or described and not identified. */
   suspectRefs: readonly string[];
+  /** Every charge on the page is of another offense (`chargeIsOutside`): no offense is filled in, nor what hangs on one (E3). */
+  noOffense?: boolean | undefined;
 }
 
 /** One answer the page filled in, as the block shows it and the request lists it. */
@@ -191,13 +216,15 @@ export function vehicleBurglaryOffenses(a: Pick<VehicleBurglaryAnswers, 'anythin
   return offenses.length > 0 ? offenses : [codes.theftFromVehicle];
 }
 
-/** The location type the page fills in: the place's own, else the choice of "Kind of place"; never 25 by itself. */
+/**
+ * The location type the page fills in: the place's own, else the choice of "Kind of place". With "Other" the officer
+ * chooses the code itself from the full list, so it is their answer and nothing is filled in (never 25 by itself).
+ */
 export function filledLocationType(
-  a: Pick<VehicleBurglaryAnswers, 'kindOfPlace' | 'otherLocationType'>,
+  a: Pick<VehicleBurglaryAnswers, 'kindOfPlace'>,
   ctx: Pick<FillContext, 'placePremiseType'>,
 ): string | undefined {
   if (ctx.placePremiseType) return ctx.placePremiseType;
-  if (a.kindOfPlace === 'other') return a.otherLocationType || undefined;
   return kindsOfPlace.find((k) => k.id === a.kindOfPlace)?.locationType;
 }
 
@@ -215,7 +242,7 @@ const biasCodes = (bias: BiasAnswer | undefined): string[] =>
  * not on the list, also when it holds what the page would have filled in: the list never compares values.
  */
 export function vehicleBurglaryState(a: VehicleBurglaryAnswers, ctx: FillContext): StateAnswers {
-  const offenseCodes = vehicleBurglaryOffenses(a);
+  const offenseCodes = ctx.noOffense ? [] : vehicleBurglaryOffenses(a);
   const byItems = a.anythingTaken === 'yes' && a.items.length > 0;
   const filled: Filled[] = [];
 
@@ -223,10 +250,11 @@ export function vehicleBurglaryState(a: VehicleBurglaryAnswers, ctx: FillContext
     a.anythingTaken === 'yes' ? codes.completed : a.anythingTaken === 'no' ? codes.attempted : undefined;
   const attempted = 'attempted' in a.own ? a.own.attempted : attemptedFilled;
   const placeFilled = filledLocationType(a, ctx);
-  const locationType = 'locationType' in a.own ? a.own.locationType : placeFilled;
+  const placeChosen = a.kindOfPlace === 'other' ? a.otherLocationType : undefined;
+  const locationType = 'locationType' in a.own ? a.own.locationType : (placeFilled ?? placeChosen);
   const nobody = a.whoDidIt === 'nobody';
   const usingFilled = nobody && !('suspectedOfUsing' in a.own);
-  const using = usingFilled ? [codes.notUsing] : nobody ? (a.own.suspectedOfUsing ?? []) : [...a.suspectedOfUsing];
+  const using = usingFilled ? [codes.notUsing] : [...(a.own.suspectedOfUsing ?? [])];
 
   const offenses = offenseCodes.map((code) => {
     const ref = offenseRef(code);
@@ -259,7 +287,8 @@ export function vehicleBurglaryState(a: VehicleBurglaryAnswers, ctx: FillContext
     };
   });
 
-  const victims = ctx.victimRefs.map((personRef) => {
+  // A victim is the victim of an offense, so with none there is no victim to file either: both wait for the NIBRS part.
+  const victims = (ctx.noOffense ? [] : ctx.victimRefs).map((personRef) => {
     const ref = victimRef(personRef);
     filled.push({ rule: 'victim-offenses', answer: '24', ref, value: offenseCodes.join(','), kind: 'FromEntries' });
     filled.push({ rule: 'victim-type', answer: '25', ref, value: codes.individual, kind: 'FromEntries' });
@@ -286,8 +315,11 @@ export function vehicleBurglaryState(a: VehicleBurglaryAnswers, ctx: FillContext
 }
 
 /** The offenses whose bias question is not answered: they hold "Save and submit", never "Save as draft" (E15). */
-export const biasUnanswered = (a: Pick<VehicleBurglaryAnswers, 'anythingTaken' | 'items' | 'bias'>): string[] =>
-  vehicleBurglaryOffenses(a).filter((code) => {
+export const biasUnanswered = (
+  a: Pick<VehicleBurglaryAnswers, 'anythingTaken' | 'items' | 'bias'>,
+  ctx: Pick<FillContext, 'noOffense'> = {},
+): string[] =>
+  (ctx.noOffense ? [] : vehicleBurglaryOffenses(a)).filter((code) => {
     const bias = a.bias[code];
     return !bias || bias.answer === '' || (bias.answer === 'yes' && bias.kinds.length === 0);
   });

@@ -471,7 +471,13 @@ export function takeItemOnFile(
     'propertyItemId' | 'recordNumber' | 'propertyDescriptionCode' | 'propertyDescriptionLabel' | 'make' | 'model'
   >,
 ): StagedItem[] {
-  if (items.some((i) => i.ref !== ref && i.propertyItemId === record.propertyItemId)) return takeItemOff(items, ref);
+  const taken = items.find((i) => i.ref !== ref && i.propertyItemId === record.propertyItemId);
+  if (taken) {
+    // One item entered twice: the entry that stays takes what only the other one says, so neither's value is dropped.
+    const other = items.find((i) => i.ref === ref);
+    const joined = { value: taken.value || (other?.value ?? ''), color: taken.color || (other?.color ?? '') };
+    return takeItemOff(items, ref).map((i) => (i.ref === taken.ref ? { ...i, ...joined } : i));
+  }
   return items.map((i) =>
     i.ref === ref
       ? {
@@ -607,18 +613,23 @@ function stateSays(page: EntryPage, both: readonly string[]): [string, string][]
   if (!state) return [];
   // Somebody on file is the same one under another key of the page.
   const who = (ref: string | null | undefined) => page.people.find((p) => p.ref === ref)?.nameId ?? ref;
-  const ofOffenses = (answer: (o: StateAnswers['offenses'][number]) => unknown) =>
-    JSON.stringify(state.offenses.filter((o) => both.includes(o.offenseCode)).map(answer));
+  // With whether the page filled it in: an answer the officer made their own is another request, also with the same value.
+  const ofOffenses = (answer: (o: StateAnswers['offenses'][number]) => unknown, element?: string) =>
+    JSON.stringify(
+      state.offenses
+        .filter((o) => both.includes(o.offenseCode))
+        .map((o) => [answer(o), state.filled.some((f) => f.answer === element && f.ref === o.ref)]),
+    );
   return [
     ['offenses', JSON.stringify(state.offenses.map((o) => o.offenseCode))],
-    ['attempted or completed', ofOffenses((o) => o.details.attemptedCompleted)],
-    ['location type', ofOffenses((o) => o.details.locationType)],
-    ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing)],
+    ['attempted or completed', ofOffenses((o) => o.details.attemptedCompleted, '7')],
+    ['location type', ofOffenses((o) => o.details.locationType, '9')],
+    ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing, '8')],
     ['bias', ofOffenses((o) => o.details.biasMotivations)],
     ['property', ofOffenses((o) => o.propertyLoss)],
     ['victims', JSON.stringify(state.victims.map((v) => [who(v.personRef), v.details?.offenseCodes]))],
     ['offenders', JSON.stringify([state.unknownOffender, state.offenders.map((o) => who(o.personRef))])],
-    ['cargo theft', JSON.stringify(state.cargoTheft)],
+    ['cargo theft', JSON.stringify([state.cargoTheft, state.filled.some((f) => f.answer === '2A')])],
   ];
 }
 

@@ -5,6 +5,8 @@ export interface EntryPattern {
   narrativeHint: string;
   /** A crime pattern: its own questions, the block "For the state report" and the sentences. */
   crime?: 'VehicleBurglary';
+  /** What that crime is called in a sentence: "is not a vehicle burglary for the state report" (E3). A type has its own name. */
+  crimeName?: string;
   /** The page's own words for the two occurred times. */
   whenLabels?: { occurredOn: string; occurredTo: string };
 }
@@ -16,6 +18,7 @@ const pages: Record<string, EntryPattern> = {
   VehicleBurglary: {
     narrativeHint: 'How they got in, any cameras, who you spoke to, and what you did.',
     crime: 'VehicleBurglary',
+    crimeName: 'vehicle burglary',
     whenLabels: { occurredOn: 'Last seen fine', occurredTo: 'Found' },
   },
 };

@@ -62,6 +62,8 @@ import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice }
 import { StateBlock, TakenPart, biasQuestionId, holdsTypedItem, itemHoldId, type TypedItem } from './CrimeParts';
 import {
   biasUnanswered,
+  canBeTakenFromACar,
+  chargeIsOutside,
   kindsOfPlace,
   noVehicleBurglaryAnswers,
   vehicleBurglaryState,
@@ -374,8 +376,21 @@ function EntryForm({
   }, [leaving, destination, navigate]);
 
   const place = useQuery({ ...locationQuery(location.value ?? ''), enabled: Boolean(location.value) });
-  const contextOf = (all: readonly StagedPerson[]): FillContext => ({
-    placePremiseType: (location.value && place.data?.premiseTypeCode) || undefined,
+  // The charges on the page that are of another offense for the state report (E3). With no other charge, none is filled in.
+  const outsideCharges = !isCrime
+    ? []
+    : [
+        ...(typeCharge?.outsidePattern ? [typeCharge.name] : []),
+        ...staged.add.filter(chargeIsOutside).map((c) => c.readableName ?? c.offenseName),
+      ];
+  const noOffense =
+    outsideCharges.length > 0 && outsideCharges.length === staged.add.length + (typeCharge === undefined ? 0 : 1);
+  const contextOf = (
+    all: readonly StagedPerson[],
+    premiseType = location.value ? place.data?.premiseTypeCode : undefined,
+  ): FillContext => ({
+    placePremiseType: premiseType || undefined,
+    noOffense,
     reportsCargoTheft: settings.nibrsReportsCargoTheft === true,
     victimRefs: inRole(roleValues.victim, all).map((p) => p.ref),
     suspectRefs: inRole(roleValues.suspect, all).map((p) => p.ref),
@@ -429,17 +444,17 @@ function EntryForm({
     crimeAnswers,
   ]);
   const lastMade = useRef('');
-  // The sentences the officer's own text started from, to say when an entry they used has changed since.
+  // The sentences the box held at the officer's first keystroke. From then on it is theirs, also emptied: no later entry
+  // changes it (E18, rule 6), and the page says when an entry those sentences used has changed since.
   const [startedFrom, setStartedFrom] = useState<string>();
   useEffect(() => {
     if (sentences === lastMade.current) return;
-    const follows = narrative === lastMade.current;
     lastMade.current = sentences;
-    if (follows) setNarrative(sentences);
-  }, [sentences, narrative]);
+    if (startedFrom === undefined) setNarrative(sentences);
+  }, [sentences, startedFrom]);
   /** The officer's own words, typed or from a template: from here on the box follows nothing. */
   const typeNarrative = (text: string) => {
-    if (narrative === lastMade.current && lastMade.current !== '') setStartedFrom(lastMade.current);
+    if (startedFrom === undefined) setStartedFrom(lastMade.current);
     setNarrative(text);
     setNarrativeError(undefined);
   };
@@ -482,7 +497,7 @@ function EntryForm({
     return () => clearTimeout(timer);
   }, [entered, done]);
 
-  const page = (with_: Answered = {}): EntryPage => ({
+  const page = (with_: Answered, premiseType: string | undefined): EntryPage => ({
     startKey,
     type,
     withoutType: with_.withoutType ?? withoutType,
@@ -506,7 +521,7 @@ function EntryForm({
           stolenRoleId,
           state: vehicleBurglaryState(
             { ...crimeAnswers, items: with_.items ?? crimeAnswers.items },
-            contextOf(with_.people ?? people),
+            contextOf(with_.people ?? people, premiseType),
           ),
         }
       : undefined,
@@ -581,7 +596,17 @@ function EntryForm({
     });
   };
 
-  const send = async (then: 'draft' | 'finish', sent: EntryPage) => {
+  /**
+   * The chosen place's own kind, waited for where it is still being read: it is one of the answers filled in, so a save
+   * that went without it would differ from the next one with nothing on the page touched (E22).
+   */
+  const premiseTypeOfPlace = async () => {
+    if (!isCrime || !location.value) return undefined;
+    const read = place.data ?? (await queryClient.fetchQuery(locationQuery(location.value)).catch(() => undefined));
+    return read?.premiseTypeCode ?? undefined;
+  };
+
+  const send = async (then: 'draft' | 'finish', answered: Answered) => {
     if (inFlight.current || done) return;
     inFlight.current = true;
     setBusy(then);
@@ -589,6 +614,7 @@ function EntryForm({
     setUnplaced([]);
     setPeopleErrors(new Map());
     let left = false;
+    const sent = page(answered, await premiseTypeOfPlace());
     try {
       const answer = await sendStartReport(toStartRequest(sent, zone, settings));
       left = true;
@@ -668,7 +694,7 @@ function EntryForm({
     }
     if (then === 'draft') return false;
     // Asked and never filled in (E15): the submit waits for the answer, a draft does not.
-    const unanswered = biasUnanswered(crimeAnswers);
+    const unanswered = biasUnanswered(crimeAnswers, fillContext);
     setBiasHeld(unanswered);
     if (unanswered.length > 0) {
       focusWhenPresent(() => document.getElementById(biasQuestionId(unanswered[0] ?? '')));
@@ -701,7 +727,7 @@ function EntryForm({
         const { items } = answered;
         if (items) setCrimeAnswers((a) => ({ ...a, items }));
         if (answered.withoutType) setWithoutType(true);
-        await send(then, page(answered));
+        await send(then, answered);
       },
       () => setFailedSaves((n) => n + 1),
     )();
@@ -1011,7 +1037,7 @@ function EntryForm({
                 canAdd={writesItems}
                 answers={crimeAnswers}
                 onChange={changeCrime}
-                descriptions={(itemKinds.data ?? []).filter((d) => d.isActive)}
+                descriptions={(itemKinds.data ?? []).filter((d) => d.isActive && canBeTakenFromACar(d.value))}
                 typing={typingItem}
                 onTyping={(next) => {
                   setTypingItem(next);
@@ -1058,6 +1084,14 @@ function EntryForm({
                 occurredOnDate={occurredOnDate(values.occurredOn)}
                 pickerId={fieldId(formId, 'charge')}
               />
+              {outsideCharges.map((name) => (
+                <p key={name} className={own.quiet}>
+                  <strong>{name}</strong> is not a {pattern.crimeName} for the state report.{' '}
+                  {noOffense
+                    ? 'No offense is filled in: choose it in the report’s NIBRS part once it is saved.'
+                    : 'Add its offense in the report’s NIBRS part once it is saved.'}
+                </p>
+              ))}
             </section>
           )}
 
@@ -1066,7 +1100,7 @@ function EntryForm({
               Narrative
             </h2>
             {partProblem('narrative')}
-            {/* No offense is on this page yet, so the templates offered are those for every report. */}
+            {/* The templates of the offenses this page files, and those for every report. */}
             <NarrativeTemplatePicker
               user={user}
               offenseCodes={crimeState ? crimeState.offenses.map((o) => o.offenseCode) : noOffenseCodes}
@@ -1102,15 +1136,12 @@ function EntryForm({
               rows={narrative ? 8 : 2}
               maxLength={narrativeLimits.content}
             />
-            {startedFrom !== undefined &&
-              narrative.trim() !== '' &&
-              madeInBox !== sentences &&
-              startedFrom !== sentences && (
-                <p className={own.quiet}>
-                  What you entered changed after these sentences were written. Check that the narrative still says what
-                  happened.
-                </p>
-              )}
+            {startedFrom && narrative.trim() !== '' && madeInBox !== sentences && startedFrom !== sentences && (
+              <p className={own.quiet}>
+                What you entered changed after these sentences were written. Check that the narrative still says what
+                happened.
+              </p>
+            )}
           </section>
 
           {numbersOpen && (
@@ -1197,6 +1228,7 @@ function EntryForm({
                 state={crimeState}
                 ctx={fillContext}
                 lists={codeLists.data}
+                patternName={pattern.crimeName}
                 victimLabels={new Map(people.map((p) => [p.ref, p.label]))}
                 biasHeld={biasHeld}
                 checkedBy={finishLabel}
