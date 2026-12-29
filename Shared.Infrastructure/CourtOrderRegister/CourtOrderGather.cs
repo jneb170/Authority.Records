@@ -22,6 +22,26 @@ internal static class CourtOrderGather
         "Incidents", "Arrests", "Citations", "Cases", "Warrants", "ProtectionOrders", "FieldContacts", "ReleaseRequests", "CallsForService",
     };
 
+    /// <summary>
+    /// The log each agency keeps of what it printed: a row of it is its agency's own record of a name record that the agencies share. After a
+    /// restore, one that another agency wrote before the check hid the record stays, and that agency's administrator is told (the owner,
+    /// 28 December 2026; 1.20 PR 4d-2). The print's row first: the rows that say what a print of several covered follow it.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> LogsOfTheirAgency = ["RecordOutputs", "RecordOutputSubjects"];
+
+    /// <summary>Those of <paramref name="ids"/>, rows of one of <see cref="LogsOfTheirAgency"/>, that are another agency's, each with its agency and its print.</summary>
+    public static async Task<List<(Guid Id, Guid AgencyId, Guid OutputId)>> OfOtherAgenciesAsync(
+        CourtOrderTables tables, string table, IReadOnlyCollection<Guid> ids, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+            return [];
+        var at = tables[table];
+        var output = table == "RecordOutputs" ? at.KeyColumns[0] : at.Column("RecordOutputId");
+        return (await tables.SelectAsync(at, at.KeyColumns[0], ids, [at.Column("AgencyId"), output], cancellationToken))
+            .Select(r => (Id: CourtOrderTables.ToGuid(r[0]), AgencyId: CourtOrderTables.ToGuid(r[^2]), OutputId: CourtOrderTables.ToGuid(r[^1])))
+            .Where(r => r.AgencyId != agencyId).ToList();
+    }
+
     /// <summary>What each of <paramref name="rows"/> belongs to, and what that does, up to the records a reader opens as one.</summary>
     public static async Task<Dictionary<(string Table, Guid Id), List<(string Table, Guid Id)>>> OwnersAsync(
         AppDbContext db, CourtOrderWalk walk, IReadOnlyCollection<(string Table, Guid Id)> rows, CancellationToken cancellationToken)
@@ -179,6 +199,47 @@ internal static class CourtOrderGather
     public static Task<bool> PreparingAsync(AppDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
         db.NibrsSubmissions.IgnoreQueryFilters().AsNoTracking()
             .AnyAsync(s => s.AgencyId == agencyId && s.Status == NibrsSubmissionStatus.Preparing, cancellationToken);
+
+    /// <summary>A request to dispose of evidence and its terms: the rows of one that belong to no single item on it.</summary>
+    public static readonly IReadOnlyList<string> EvidenceRequestTables = [EvidenceRequests, "EvidenceDispositionTerms"];
+
+    public const string EvidenceRequests = "EvidenceDispositionRequests";
+    public const string EvidenceRequestItems = "EvidenceDispositionItems";
+
+    /// <summary>
+    /// Those of the rows the journal names that are there for as long as a request to dispose of evidence is: the request itself, its terms, and what the
+    /// print log has of it. None goes on the journal's word: they go with the request, once nothing on it stays.
+    /// </summary>
+    public static async Task<HashSet<(string Table, Guid Id)>> WithRequestsAsync(
+        CourtOrderTables tables, IReadOnlyCollection<(string Table, Guid Id)> journaled, CancellationToken cancellationToken)
+    {
+        var with = journaled.Where(r => EvidenceRequestTables.Contains(r.Table)).ToHashSet();
+        var requests = with.Where(r => r.Table == EvidenceRequests).Select(r => r.Id).ToHashSet();
+        if (requests.Count == 0)
+            return with;
+        var prints = tables[Prints];
+        var named = journaled.Where(r => r.Table == Prints).Select(r => r.Id).Distinct().ToList();
+        with.UnionWith((await tables.SelectAsync(prints, prints.KeyColumns[0], named, [prints.Column("SubjectId")], cancellationToken))
+            .Where(row => row[^1] is not null && requests.Contains(CourtOrderTables.ToGuid(row[^1]))).Select(row => (Prints, CourtOrderTables.ToGuid(row[0]))));
+        return with;
+    }
+
+    private const string Prints = "RecordOutputs";
+
+    /// <summary>
+    /// Those of <paramref name="requests"/> that hold an item that is not <paramref name="going"/>: such a request stays, with its terms and what it holds of
+    /// that item (roadmap 1.20 PR 4d). The journal can name one: a restored backup brought it back, and an item was put on it since, or another line of the
+    /// order, which cannot be removed again yet, has an item on it.
+    /// </summary>
+    public static async Task<HashSet<Guid>> RequestsKeptAsync(
+        CourtOrderTables tables, CourtOrderRows going, IReadOnlyCollection<Guid> requests, CancellationToken cancellationToken)
+    {
+        var items = tables[EvidenceRequestItems];
+        var request = items.Column("EvidenceDispositionRequestId");
+        return (await tables.SelectAsync(items, request, requests, [request], cancellationToken))
+            .Where(row => !going.Has(items.Name, CourtOrderTables.ToGuid(row[0])))
+            .Select(row => CourtOrderTables.ToGuid(row[^1])).ToHashSet();
+    }
 
     /// <summary>
     /// Columns that hold a key made of a record's id, "arrest.{id}.charge.{id}", "citation.{id}.name.{name id}" or

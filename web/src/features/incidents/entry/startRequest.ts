@@ -1,12 +1,13 @@
 // The one save of a new report (roadmap 4.13, entry by type, E19 to E22), apart from the page so each rule has a test:
 // the body of `POST /api/v1/incidents/start` from what the page holds, the duplicate questions of its 409 and where each
-// answer goes, the part of the page a refusal names, and what a draft that was saved by an earlier try does not hold.
+// answer goes, the part of the page a refusal names, and what the page says now that an earlier try did not.
 import { ApiProblem, type ProblemDetails } from '../../../api/problems';
 import type { components } from '../../../api/schema.gen';
 import type { AgencySettings } from '../../../api/agency';
 import type { DuplicateProblem, DuplicateReview } from '../../../components/DuplicateReview';
-import type { Charge, Incident, PossibleDuplicate } from '../api';
+import type { Charge, PossibleDuplicate } from '../api';
 import { instantIso, occurredOnIso, type IncidentFormValues } from '../incidentForm';
+import { formatCalendarDate } from '../people';
 import { unidentifiedNameRequest, unidentifiedRowRequest, type UnidentifiedValues } from '../unidentified';
 import { SerialStates, type PropertyMatchCandidate } from '../../property/api';
 import { emptyValues, toCreateRequest } from '../../property/propertyForm';
@@ -80,6 +81,8 @@ export const holdsTyped = (typed: TypedPerson | undefined) =>
 export interface EntryPage {
   startKey: string;
   type: Pick<EntryChoice, 'id' | 'putsChargeOn' | 'charges'>;
+  /** The type was switched off while the page was open, and the officer saves the report without one, as a blank report. */
+  withoutType?: boolean | undefined;
   /** False once the officer took the type's charge off. */
   keepsTypeCharge: boolean;
   callId: string | undefined;
@@ -191,7 +194,7 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
   const stolenRoleId = crime?.stolenRoleId;
   return {
     startKey: page.startKey,
-    entryTypeId: page.type.id,
+    entryTypeId: page.withoutType ? null : page.type.id,
     fromCallId: page.callId ?? null,
     incidentNum: v.incidentNum.trim() || null,
     cfsNum: v.cfsNum,
@@ -216,7 +219,9 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
     })),
     chargeIds: [...(typeCharge ? [typeCharge.id] : []), ...added],
     filledAnswers: [
-      ...(typeCharge ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' as const }] : []),
+      ...(typeCharge && !page.withoutType
+        ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' as const }]
+        : []),
       // Only what the rules filled in, each with the value sent beside it in this request.
       ...(crime?.state.filled ?? []).map((f) => ({
         answer: f.answer,
@@ -490,8 +495,18 @@ export const answerItemNotTheSame = (
       : i,
   );
 
+/** The most reports one request may answer for (`FindPossibleDuplicateIncidentsQuery.MaxResults`): as many as one question shows. */
+const maxReportsAnswered = 10;
+
+/**
+ * The reports said to be of another event, those of the last question among them. A question shows every report it is about,
+ * answered before or not, so what is left off the front was asked of a place or a time the page no longer has.
+ */
+export const answeredReports = (before: readonly string[], now: readonly string[]) =>
+  [...before.filter((id) => !now.includes(id)), ...now].slice(-maxReportsAnswered);
+
 /** The parts of the page a refusal can name. */
-export type EntryPart = 'report' | 'when' | 'place' | 'people' | 'charges' | 'narrative' | 'property' | 'state';
+export type EntryPart = 'report' | 'place' | 'people' | 'charges' | 'narrative' | 'property' | 'state';
 
 /** The request's parts that belong to the state report block. */
 const stateParts = ['offenses', 'victims', 'offenders', 'filledAnswers', 'familyViolence'];
@@ -536,7 +551,7 @@ export function personErrors(
   return byRef;
 }
 
-/** The refusal without its people's errors, which are shown on their entries. */
+/** The refusal without its people's errors, which are shown on their entries: it is of other fields, or of none. */
 export function withoutPersonErrors(error: ApiProblem): ApiProblem {
   const errors = Object.fromEntries(
     Object.entries(error.problem.errors ?? {}).filter(([key]) => !/^People\[/i.test(key)),
@@ -544,33 +559,107 @@ export function withoutPersonErrors(error: ApiProblem): ApiProblem {
   return new ApiProblem(error.status, { ...error.problem, errors });
 }
 
+/** A change to make on the report an earlier try saved. */
+export interface Change {
+  /** What it is about: two changes may read alike, of two new people with one name. */
+  key: string;
+  says: string;
+}
+
+/** A person as a change names them. Two of the page may share a name, so with what tells them apart on its list. */
+const whoIs = (p: StagedPerson) => {
+  if (p.unidentified) return p.label;
+  if (p.nameId) return p.recordNumber === undefined ? p.label : `${p.label} (#${p.recordNumber})`;
+  const born = formatCalendarDate(p.fresh?.dateOfBirth);
+  return `${p.label} (new${born ? `, born ${born}` : ''})`;
+};
+
 /**
- * What the page holds that a draft saved by an earlier try may not (E22): the officer added it after a try whose answer
- * was lost. In the page's words, for the officer to add on the report; a part that cannot be compared from the report
- * alone is named whenever the page holds it, so nothing is dropped in silence.
+ * An item as a change names it, with what tells two of one label apart on the page's list. Its serial number is not said:
+ * it is on that list and nowhere else, as with a sentence and a duplicate question.
  */
-export function notOnDraft(page: EntryPage, draft: Pick<Incident, 'details' | 'locationId'> | undefined): string[] {
-  const missing: string[] = [];
-  const v = page.values;
-  if (!draft) {
-    if (v.description.trim()) missing.push('the description');
-    if (v.locationId) missing.push('the place');
-  } else {
-    if (v.description.trim() && v.description.trim() !== (draft.details.description ?? '').trim())
-      missing.push('the description as it is now');
-    if (v.locationId && v.locationId !== draft.locationId) missing.push('the place');
+const whichItem = (i: StagedItem) => {
+  const label = itemLabel(i);
+  if (i.propertyItemId) return i.recordNumber === undefined ? label : `${label} (#${i.recordNumber})`;
+  const value = wholeDollars(i.value);
+  const apart = [value === null ? 'value not known' : `$${value.toLocaleString('en-US')}`];
+  if (label !== i.descriptionLabel) apart.unshift(i.descriptionLabel);
+  return `${label} (${apart.join(', ')})`;
+};
+
+/**
+ * A page's answers for the state report, each under the words a change says, as text to compare. An offense's own answers
+ * are those of the offenses in `both`: any other offense is a change by itself, and brings its answers with it.
+ */
+function stateSays(page: EntryPage, both: readonly string[]): [string, string][] {
+  const state = page.crime?.state;
+  if (!state) return [];
+  // Somebody on file is the same one under another key of the page.
+  const who = (ref: string | null | undefined) => page.people.find((p) => p.ref === ref)?.nameId ?? ref;
+  const ofOffenses = (answer: (o: StateAnswers['offenses'][number]) => unknown) =>
+    JSON.stringify(state.offenses.filter((o) => both.includes(o.offenseCode)).map(answer));
+  return [
+    ['offenses', JSON.stringify(state.offenses.map((o) => o.offenseCode))],
+    ['attempted or completed', ofOffenses((o) => o.details.attemptedCompleted)],
+    ['location type', ofOffenses((o) => o.details.locationType)],
+    ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing)],
+    ['bias', ofOffenses((o) => o.details.biasMotivations)],
+    ['property', ofOffenses((o) => o.propertyLoss)],
+    ['victims', JSON.stringify(state.victims.map((v) => [who(v.personRef), v.details?.offenseCodes]))],
+    ['offenders', JSON.stringify([state.unknownOffender, state.offenders.map((o) => who(o.personRef))])],
+    ['cargo theft', JSON.stringify(state.cargoTheft)],
+  ];
+}
+
+/**
+ * What the page says now that the tries sent before do not: the officer changed it after a save whose answer was lost, and
+ * any of those may be the one that made the report (E22). Each is a change to make on the report, one taken off the page
+ * among them, so nothing is dropped, or left on, in silence. A person on file is the same one when they are taken off and
+ * chosen again.
+ */
+export function changedSince(tries: readonly EntryPage[], now: EntryPage): Change[] {
+  const changes = new Map<string, string>();
+  const add = (says: string, key = says) => changes.set(key, says);
+  const same = (a: StagedPerson, b: StagedPerson) =>
+    a.ref === b.ref || (a.nameId !== undefined && a.nameId === b.nameId);
+  // As the request sends them, so a space at the end of a name or roles given in another order are no change.
+  const saysOf = (p: StagedPerson) =>
+    JSON.stringify([p.nameId ?? p.unidentified ?? newName(p.fresh ?? emptyPerson, undefined), [...p.roleIds].sort()]);
+  const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
+  const narrative = (page: EntryPage) => narrativeToSave(page) ?? '';
+  const sameItem = (a: StagedItem, b: StagedItem) =>
+    a.ref === b.ref || (a.propertyItemId !== undefined && a.propertyItemId === b.propertyItemId);
+  const saysOfItem = (i: StagedItem) =>
+    JSON.stringify(itemRequest({ ...i, ref: '', review: undefined, differentFromRefs: [] }, ''));
+  const itemsOf = (page: EntryPage) => page.crime?.items ?? [];
+  const offensesOf = (page: EntryPage) => page.crime?.state.offenses.map((o) => o.offenseCode) ?? [];
+  for (const sent of tries) {
+    const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
+    if (differs('description')) add('Description');
+    if (differs('occurredOn', 'occurredOnChoice', 'occurredTo', 'occurredToChoice')) add('When it happened');
+    if (differs('reportedOn', 'reportedOnChoice')) add('When it was reported');
+    if (differs('locationId')) add('Location');
+    for (const p of now.people) {
+      const was = sent.people.find((s) => same(s, p));
+      const key = p.nameId ?? p.ref;
+      if (!was) add(`${whoIs(p)}: add them`, `add ${key}`);
+      else if (saysOf(was) !== saysOf(p)) add(`${whoIs(p)}: change their roles or details`, `change ${key}`);
+    }
+    for (const p of sent.people)
+      if (!now.people.some((n) => same(n, p))) add(`${whoIs(p)}: take them off`, `off ${p.nameId ?? p.ref}`);
+    for (const i of itemsOf(now)) {
+      const was = itemsOf(sent).find((s) => sameItem(s, i));
+      if (!was) add(`${whichItem(i)}: add it`, `add item ${i.ref}`);
+      else if (saysOfItem(was) !== saysOfItem(i)) add(`${whichItem(i)}: change its details`, `change item ${i.ref}`);
+    }
+    for (const i of itemsOf(sent))
+      if (!itemsOf(now).some((n) => sameItem(n, i))) add(`${whichItem(i)}: take it off`, `off item ${i.ref}`);
+    if (charges(sent) !== charges(now)) add('Charges');
+    if (narrative(sent) !== narrative(now)) add('Narrative');
+    if (differs('incidentNum', 'cfsNum', 'localNum')) add('Report numbers');
+    const both = offensesOf(sent).filter((code) => offensesOf(now).includes(code));
+    const was = new Map(stateSays(sent, both));
+    for (const [answer, says] of stateSays(now, both)) if (was.get(answer) !== says) add(`NIBRS: ${answer}`);
   }
-  const numbers = ['incidentNum', 'cfsNum', 'localNum'] as const;
-  if (numbers.some((n) => v[n].trim() && v[n].trim() !== (draft?.details[n] ?? '').trim()))
-    missing.push('the report numbers you typed');
-  if (v.occurredOn || v.occurredTo) missing.push('when it happened, if you changed it');
-  if (page.reportedOnTouched) missing.push('when it was reported, if you changed it');
-  for (const p of page.people) missing.push(`${p.label}, if not on it yet`);
-  if (page.charges.length > 0) missing.push('the charges you added');
-  if (narrativeToSave(page)) missing.push('the narrative as it is now');
-  if (page.crime) {
-    if (page.crime.items.length > 0) missing.push('what was taken, if not on it yet');
-    missing.push('the state report’s answers, in its NIBRS part');
-  }
-  return missing;
+  return [...changes].map(([key, says]) => ({ key, says }));
 }

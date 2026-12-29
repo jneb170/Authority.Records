@@ -66,8 +66,11 @@ export function Questions({
 
   const labelOf = (ref: string) => people.find((p) => p.ref === ref)?.label ?? 'A person';
   const asked = questions.people.filter((q) => people.some((p) => p.ref === q.ref));
-  /** Two new entries the agency's setting says have to be one: only the page can settle it. */
+  /** Two new entries the agency's setting says have to be one: only the page can settle it, or a record on file for one. */
   const mustBeOne = (q: (typeof asked)[number]) => q.sameAs.some((s) => s.action === 3);
+  /** A record on file the agency's setting says is this person. The server calls a question blocked for either reason. */
+  const mustUse = (q: (typeof asked)[number]) =>
+    q.problem.blocked && (!mustBeOne(q) || q.problem.matches.some((m) => m.action === 3));
   const unanswered = (q: (typeof asked)[number]) => {
     const a = answers[q.ref];
     if (!a) return true;
@@ -127,7 +130,10 @@ export function Questions({
       <h2 id="entry-questions-title" ref={heading} tabIndex={-1}>
         Before this is saved: {count} {count === 1 ? 'question' : 'questions'}
       </h2>
-      <p className={own.quiet}>Nothing is saved yet. Some of this report may be on file already.</p>
+      <p className={own.quiet}>
+        Nothing is saved yet. Some of this report may be on file already. With your answers it is saved as a draft, to
+        look over before you send it on.
+      </p>
       {questions.other && (
         <p className={own.entryError}>
           A question came back that this page cannot ask. Go back to the page, and start with a blank report if it comes
@@ -195,9 +201,10 @@ export function Questions({
                 )}
               </p>
             ))}
-            {q.problem.blocked ? (
+            {mustUse(q) ? (
               <p className={own.quiet}>Your agency files a match this strong as the record on file: use it.</p>
             ) : (
+              !q.problem.blocked &&
               !mustBeOne(q) && (
                 <>
                   <CheckboxField
@@ -219,7 +226,13 @@ export function Questions({
               )
             )}
             {missing && unanswered(q) && !(a && 'different' in a) && (
-              <p className={own.entryError}>Answer this one: use a record on file, or say it is somebody else.</p>
+              <p className={own.entryError}>
+                {mustBeOne(q)
+                  ? 'Nothing here answers this one: go back to the page and take one of the two off.'
+                  : mustUse(q)
+                    ? 'Answer this one: use the record on file.'
+                    : 'Answer this one: use a record on file, or say it is somebody else.'}
+              </p>
             )}
           </fieldset>
         );
@@ -347,7 +360,7 @@ export function Questions({
 
       <div className={own.questionActions}>
         <Button variant="primary" isDisabled={isSending} onPress={send}>
-          {isSending ? 'Saving…' : 'Save with these answers'}
+          {isSending ? 'Saving…' : 'Save as draft with these answers'}
         </Button>
         <Button isDisabled={isSending} onPress={onBack}>
           Back to the page

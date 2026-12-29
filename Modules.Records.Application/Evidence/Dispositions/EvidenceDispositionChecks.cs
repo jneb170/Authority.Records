@@ -36,6 +36,17 @@ internal sealed class EvidenceDispositionChecks
         EvidenceDispositionRules.Check(kind, terms, _facts[itemId]);
 
     /// <summary>
+    /// The verdict as somebody is told it who names a court order as the basis: on an item of <paramref name="notSaidToCover"/>, the order holds
+    /// it as one that nobody named does, so that the answer is the one for any order that does not cover the item.
+    /// </summary>
+    public EvidenceDispositionVerdict Verdict(Guid itemId, EvidenceDispositionKind kind, EvidenceDispositionTerms terms, IReadOnlySet<Guid> notSaidToCover) =>
+        !notSaidToCover.Contains(itemId) ? Verdict(itemId, kind, terms)
+        : EvidenceDispositionRules.Check(kind, terms, _facts[itemId] with
+        {
+            Holds = _facts[itemId].Holds.Select(h => h.CourtOrderId == terms.CourtOrderId ? h with { CourtOrderId = null } : h).ToList(),
+        });
+
+    /// <summary>
     /// The verdict on a destruction its witness confirms now. The act that waits for a second person is this one: an item takes no other while
     /// it does (<see cref="EvidenceCustodyState.AwaitsDestructionWitness"/>).
     /// </summary>
@@ -88,7 +99,7 @@ internal sealed class EvidenceDispositionChecks
     /// and so does one that was linked once: the link itself is gone, but ending it left a release that names the report
     /// (<see cref="EvidenceReportGuard.EndLinksAsync"/>). A prosecution counts too where only a case filing brings its arrest to the item: the
     /// filing holds what is on its incident until that arrest's prosecution ends, whether or not the two are linked. Taking a report away
-    /// afterwards frees nobody to approve.
+    /// afterwards frees nobody to approve, but for a court order that removes it: what was recorded on it of a hold goes with it (roadmap 1.20 PR 4d-1).
     /// </summary>
     private static async Task<ILookup<Guid, Guid>> ReleasedByAsync(
         IApplicationDbContext db, Guid agencyId, IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)

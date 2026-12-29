@@ -8,10 +8,10 @@ import { Link, Navigate, useNavigate } from '@tanstack/react-router';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { TextField, type TextFieldProps } from '../../../components/fields';
-import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { PageHeader } from '../../../components/PageHeader';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
+import { claimFocus } from '../../../layout/focusHeading';
 import { callQuery } from '../../calls/api';
 import styles from '../incidents.module.css';
 import { entryChoicesQuery, type EntryChoice } from './api';
@@ -32,10 +32,11 @@ export function WhatHappenedScreen({ callId }: { callId?: string | undefined }) 
   useEffect(() => {
     document.title = 'What happened? — Authority Records';
   }, []);
-  // The box takes the focus once the list is there, so a number or a word can be typed at once.
+  // The box takes the focus once the list is there, so a number or a word can be typed at once: claimed, or the heading
+  // takes it back when the page is reached from inside the app.
   const loaded = choices.data !== undefined;
   useEffect(() => {
-    if (loaded) focusWhenPresent(() => document.getElementById(narrowId));
+    if (loaded) claimFocus(document.getElementById(narrowId));
   }, [loaded]);
 
   const search = callId ? { call: callId } : {};
@@ -57,7 +58,7 @@ export function WhatHappenedScreen({ callId }: { callId?: string | undefined }) 
         </StatusMessage>
       </>
     );
-  if (choices.error)
+  if (choices.error && !choices.data)
     return (
       <>
         <PageHeader eyebrow="New incident" title="What happened?" />

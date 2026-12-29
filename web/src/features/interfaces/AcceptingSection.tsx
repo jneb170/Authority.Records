@@ -2,6 +2,8 @@
 // brings, whether a person answers it in Incoming review (Off) or the clean ones go in by themselves (On). Someone who may
 // turn connections on sets it. Turning a kind on asks first, since nobody then looks before a report changes; turning it off
 // does not. Where the agency requires a second person, a change that accepts more waits until someone else confirms it.
+// Since PR 23 a kind can also be on trial (the engine decides, keeps its decision and changes nothing), and the section shows
+// what stopped the connection's acceptance, "Start again" and the limits it stops itself at (AcceptanceStop.tsx).
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -13,11 +15,16 @@ import { TextField } from '../../components/fields';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { LimitsPart, StoppedNotice } from './AcceptanceStop';
 import {
   acceptanceQuery,
   confirmAcceptance,
+  confirmAcceptanceLimits,
   putAwayAcceptanceNote,
+  resumeAcceptance,
   setAcceptance,
+  setAcceptanceLimits,
+  takeBackAcceptanceLimits,
   takeBackAcceptanceProposal,
   type Acceptance,
   type AcceptanceRule,
@@ -41,7 +48,7 @@ function readTyped(option: Option, text: string): { changed: boolean; value: num
 
 const positionWords: Record<AcceptanceRule['position'], string> = {
   Off: 'Off: a person decides each one',
-  Trial: 'On trial: nothing is accepted automatically',
+  Trial: 'On trial: decided, and left for a person',
   On: 'On: clean ones are accepted automatically',
 };
 
@@ -97,6 +104,7 @@ export function AcceptingSection({
   const canChange = hasPermission(user, Permissions.interfaceActivate) && !data.retired;
   const canReview = hasPermission(user, Permissions.interfaceReview);
   const anyOn = data.kinds.some((k) => k.position === 'On');
+  const anyAsked = data.kinds.some((k) => k.position !== 'Off');
   const carried = data.kinds.some((k) => k.carriedOverFrom !== null);
   // The agency setting only started drafts: what is stricter for corrections is news to the checkbox's connections alone.
   const carriedCorrections = data.kinds.some((k) => k.carriedOverFrom === 'Checkbox');
@@ -106,8 +114,8 @@ export function AcceptingSection({
     onChange(
       async () => {
         const answer = await setAcceptance(id, rule.kind, position, rule.revision, options);
-        const what =
-          position === rule.position ? `${rule.name}: saved.` : `${rule.name} is ${position === 'On' ? 'on' : 'off'}.`;
+        const now = { On: 'on', Off: 'off', Trial: 'on trial' }[position];
+        const what = position === rule.position ? `${rule.name}: saved.` : `${rule.name} is ${now}.`;
         return {
           acceptance: answer.acceptance,
           notice:
@@ -123,12 +131,23 @@ export function AcceptingSection({
     <section aria-labelledby="accepting-title" className={styles.section}>
       <h2 id="accepting-title">Incoming data</h2>
       {data.stopped && (
-        <StatusMessage kind="warning" title="Automatic acceptance is stopped">
-          <p>
-            {data.stoppedUtc ? `Since ${when(data.stoppedUtc)} nothing` : 'Nothing'} this connection brings is accepted
-            automatically, whatever is set below. Each one waits for a person in Incoming review.
-          </p>
-        </StatusMessage>
+        <StoppedNotice
+          stop={data.stop}
+          stoppedUtc={data.stoppedUtc}
+          canChange={canChange}
+          readsIncoming={canReview}
+          isBusy={isBusy}
+          when={when}
+          onResume={(reason) =>
+            onChange(
+              async () => ({
+                acceptance: await resumeAcceptance(id, reason),
+                notice: 'Automatic acceptance is started again. What waited stays in Incoming review for a person.',
+              }),
+              'Could not start automatic acceptance again',
+            )
+          }
+        />
       )}
       {carried && (
         <StatusMessage
@@ -201,6 +220,7 @@ export function AcceptingSection({
             when={when}
             onTurnOn={(typed) => setAsking({ rule, typed })}
             onTurnOff={() => set(rule, 'Off')}
+            onTrial={() => set(rule, 'Trial')}
             onOption={(key, value) => set(rule, rule.position, { [key]: value })}
             onConfirm={() =>
               onChange(
@@ -223,6 +243,48 @@ export function AcceptingSection({
           />
         ))}
       </ul>
+      {/* The limits matter once something is accepted or tried; before that they take no room. */}
+      {(anyAsked || data.stopped || data.limits.proposal) && (
+        <LimitsPart
+          // Limits stored or proposed start the boxes again from what is stored.
+          key={[data.limits.revision, data.limits.hourlyLimit, data.limits.overruledLimit].join(':')}
+          limits={data.limits}
+          secondPersonRequired={data.secondPersonRequired}
+          canChange={canChange}
+          isBusy={isBusy}
+          when={when}
+          onSave={(hourly, overruled) =>
+            onChange(async () => {
+              const answer = await setAcceptanceLimits(id, hourly, overruled, data.limits.revision);
+              return {
+                acceptance: answer.acceptance,
+                notice:
+                  answer.outcome === 'Proposed'
+                    ? 'The limits are proposed. A higher limit takes effect when a second person confirms it.'
+                    : 'The limits are saved.',
+              };
+            }, 'Could not save the limits')
+          }
+          onConfirm={() =>
+            onChange(
+              async () => ({
+                acceptance: await confirmAcceptanceLimits(id, data.limits.revision),
+                notice: 'The limits are confirmed. They are in effect now.',
+              }),
+              'Could not confirm the limits',
+            )
+          }
+          onTakeBack={() =>
+            onChange(
+              async () => ({
+                acceptance: await takeBackAcceptanceLimits(id, data.limits.revision),
+                notice: 'The limits that were proposed are taken back.',
+              }),
+              'Could not take back the limits that were proposed',
+            )
+          }
+        />
+      )}
       {anyOn && (
         <>
           <p className={styles.note}>
@@ -277,6 +339,7 @@ function Rule({
   when,
   onTurnOn,
   onTurnOff,
+  onTrial,
   onOption,
   onConfirm,
   onTakeBack,
@@ -288,6 +351,8 @@ function Rule({
   /** With what is typed in its boxes and not saved, or nothing where they stand as stored. */
   onTurnOn: (typed?: Record<string, number>) => void;
   onTurnOff: () => void;
+  /** The engine decides and keeps its decision; nothing is accepted. It takes effect at once and needs no second person. */
+  onTrial: () => void;
   onOption: (key: string, value: number) => void;
   onConfirm: () => void;
   onTakeBack: () => void;
@@ -308,6 +373,12 @@ function Rule({
         <span className={rule.position === 'On' ? styles.ruleOn : styles.ruleOff}>{positionWords[rule.position]}</span>
       </div>
       <p className={styles.note}>{rule.sentence}</p>
+      {rule.position === 'Trial' && (
+        <p className={styles.note}>
+          On trial, each one is decided as it would be when on, and the decision is kept. Nothing is accepted, and
+          Incoming review does not show what was decided, so the people answering there are a fair check on it.
+        </p>
+      )}
       {rule.changedBy && rule.changedAtUtc && (
         <p className={styles.note}>
           Set by <strong>{rule.changedBy}</strong> on {when(rule.changedAtUtc)}.
@@ -319,8 +390,7 @@ function Rule({
           option={option}
           text={textOf(option)}
           onText={(text) => setTexts((held) => ({ ...held, [option.key]: text }))}
-          // A position this release cannot set (a trial, after a rollback) is not changed by the way: its option is shown only.
-          canChange={canChange && rule.position !== 'Trial'}
+          canChange={canChange}
           isBusy={isBusy}
           onSave={(value) => onOption(option.key, value)}
         />
@@ -331,6 +401,16 @@ function Rule({
           {rule.position !== 'On' && waiting?.position !== 'On' && (
             <Button isDisabled={isBusy || doesNotFit} onPress={turnOn} aria-label={`Turn on ${rule.name}`}>
               Turn on
+            </Button>
+          )}
+          {rule.position !== 'Trial' && (
+            <Button
+              isDisabled={isBusy || doesNotFit}
+              onPress={onTrial}
+              // The name a screen reader says holds the words on the button, so that speech control finds it by them.
+              aria-label={rule.position === 'On' ? `Back to a trial of ${rule.name}` : `Try it first: ${rule.name}`}
+            >
+              {rule.position === 'On' ? 'Back to a trial' : 'Try it first'}
             </Button>
           )}
           {rule.position !== 'Off' && (

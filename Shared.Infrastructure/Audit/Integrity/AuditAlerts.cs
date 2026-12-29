@@ -13,7 +13,7 @@ namespace Shared.Infrastructure.Audit.Integrity;
 
 /// <summary>
 /// Opens and refreshes the audit alerts (roadmap 1.4 PR 5e; spec, "Alerting"; CJIS AU-5) in the accounts database. An
-/// alert opens, or is refreshed when one of the same kind is open for the same log (and break), as a critical log line, an
+/// alert opens, or is refreshed when one of the same kind is open for the same log (and break, or thing told: <see cref="AuditAlert.KeyFor"/>), as a critical log line, an
 /// <see cref="IntegrityActions.AlertOpened"/> row (a break's own <see cref="IntegrityActions.BreakDetected"/> row stands for
 /// its alert), and a post to the webhook within a minute (<see cref="AuditAlertWebhook"/>).
 /// </summary>
@@ -44,7 +44,7 @@ public sealed class AuditAlertBook(
     {
         try
         {
-            var key = AuditAlert.KeyFor(kind, chainId, null);
+            var key = AuditAlert.KeyFor(kind, chainId, null, detail);
             var now = time.GetUtcNow().UtcDateTime;
             if (_pending.Count >= MaxPending && !_pending.ContainsKey(key))
             {
@@ -74,6 +74,26 @@ public sealed class AuditAlertBook(
         {
             logger.LogError(exception, "Audit alert {Kind} could not be recorded now; it is tried again shortly.", kind);
             Raise(kind, chainId, detail);
+        }
+    }
+
+    /// <summary>
+    /// Whether an alert of this kind that says one of these things was opened on the log since then, acknowledged or not: for whoever finds the same
+    /// thing again and would tell of it a second time. Where that cannot be read the answer is no, so that a thing is told twice sooner than never.
+    /// </summary>
+    public async Task<bool> WasOpenedSinceAsync(
+        string kind, string? chainId, IReadOnlyCollection<string> details, DateTime sinceUtc, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AuthDbContext>().AuditAlerts.AsNoTracking()
+                .AnyAsync(a => a.Kind == kind && a.ChainId == chainId && a.OpenedUtc >= sinceUtc && details.Contains(a.Detail), cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "Whether audit alert {Kind} was opened before could not be read; it is opened again.", kind);
+            return false;
         }
     }
 
@@ -109,7 +129,7 @@ public sealed class AuditAlertBook(
     }
 
     /// <summary>
-    /// Opens the alert, or refreshes the one of its kind open for the same log and break (<paramref name="seen"/> more times).
+    /// Opens the alert, or refreshes the one that is open under the same key (<see cref="AuditAlert.KeyFor"/>; <paramref name="seen"/> more times).
     /// Returns the alert and whether it was opened now. Throws when the accounts database cannot be written. One raised
     /// earlier and written only now opens at <paramref name="firstSeenUtc"/>, when it was first seen.
     /// </summary>
@@ -125,7 +145,7 @@ public sealed class AuditAlertBook(
                 var now = time.GetUtcNow().UtcDateTime;
                 await using var scope = scopes.CreateAsyncScope();
                 var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-                var openKey = AuditAlert.KeyFor(kind, chainId, breakId);
+                var openKey = AuditAlert.KeyFor(kind, chainId, breakId, detail);
                 var open = await auth.AuditAlerts.FirstOrDefaultAsync(a => a.OpenKey == openKey, cancellationToken);
                 if (open is { AcknowledgedUtc: not null })
                 {
@@ -181,7 +201,7 @@ public sealed class AuditAlertBook(
 
                 logger.LogCritical(
                     "Audit alert opened: {Kind} on {Log} ({ChainId}). {Detail} It stays open until an audit manager acknowledges it.",
-                    kind, AuditChainNames.Describe(chainId), chainId, detail);
+                    kind, AuditChainNames.Describe(chainId), chainId, AuditAlertKinds.IsToldToTheAgencyAlone(kind) ? "What it says is on the agency's audit page." : detail);
                 if (kind != AuditAlertKinds.Break)
                 {
                     var (jurisdictionId, agencyId) = AuditChainNames.Owner(chainId);

@@ -47,5 +47,32 @@ export const evidenceGuide: Guide = {
         '**Inventories and audits** counts a storage location against what the records say is there.',
       ],
     },
+    {
+      id: 'scan-tags-and-shelf-labels',
+      title: 'Scan evidence tags and shelf labels',
+      topic: 'investigations',
+      menu: 'Evidence',
+      needs: [Permissions.evidenceCustody],
+      words: 'barcode scanner property room storage location label count inventory audit QR will not scan',
+      intro:
+        'A tag is on a bag. A shelf label says LOC: and the location’s code. Set the scanner up first (see Use a barcode scanner).',
+      steps: [
+        'To label shelves, open **Evidence**, then **Locations**, and choose **Print its label** on a location, or print them all. This needs permission to manage storage locations and to print.',
+        'To record one act on several items, choose **Scan station** and scan each tag. Each one is added to the list.',
+        'Scan a shelf label to choose the location for the act. Then choose the act and record it.',
+        'To count a room, open **Inventories and audits**, choose **Open a count**, choose the **Location to count**, then **Open the inventory**.',
+        'On the count, scan the label of the shelf you are at, then each tag on it. **Where you are** shows the shelf, and each tag is recorded at once.',
+        'When every shelf is scanned, choose the button to complete the inventory, and confirm.',
+      ],
+      notes: [
+        'An audit needs permission to audit. In **Open a count**, choose it under **Kind**, then **Open the audit**.',
+        'At the scan station, a wrong barcode shows “is not a tag” or “No item you can open has this tag”. Scan the tag’s barcode, or type the tag.',
+        'In a count, another barcode on a package can be recorded at once as an **Unknown tag**, and the count keeps it. Aim at the tag’s barcode.',
+        'The scan station refuses the label of a drop locker, of a location no longer in use and of an unknown code. Choose a storage location yourself.',
+        'In a count, a label from outside the count stops recording. Scan or choose a shelf that is in it, then scan again any tags it says were not recorded.',
+        'A label will not scan: print it again at actual size. A QR label needs a 2D scanner. Long tags in Code 128 on a small label can be too fine to read, so use a larger label.',
+        'The agency settings Evidence label barcode and Evidence label size choose how labels print.',
+      ],
+    },
   ],
 };

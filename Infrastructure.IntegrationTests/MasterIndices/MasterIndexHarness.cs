@@ -95,7 +95,9 @@ public abstract class MasterIndexHarness : IDisposable
         // class registers it: it needs an accounts database for its key.
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>((sp, o) => o
             .UseSqlite(_connection, sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
-            .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>()]));
+            // And a class's own, where it registers one: what happens between a read and its save (a write that meets another's).
+            .AddInterceptors([new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), .. sp.GetServices<AuditRowMacInterceptor>(),
+                .. sp.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor>()]));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
@@ -112,6 +114,8 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames, UserAgencies));
         services.AddSingleton<IRecordsCustodians>(Custodians);
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
+        // A withdrawal asks the journal of carried-out orders (1.20 PR 4d-2). Nothing was carried out here; the harness that carries orders out puts the real one in its place.
+        services.AddSingleton<ICourtOrderExecutor>(new NoOrderCarriedOut());
         // Everybody here belongs to an agency as their home one (UserAgencies): nobody is a member of a second.
         services.AddSingleton<IUserDirectory>(new Infrastructure.IntegrationTests.TestInfrastructure.EmptyUserDirectory());
         services.AddScoped<IUserRecordAccess>(sp => new RoleMapRecordAccess(UserRoles, sp.GetService<IUserOrganization>()));
@@ -826,4 +830,17 @@ public abstract class MasterIndexHarness : IDisposable
         public Guid GetUserId() => actor.IsNobody ? throw NobodySignedIn.Asked() : actor.UserId;
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
+}
+
+/// <summary>The executor where no test carries an order out: its journal is empty.</summary>
+internal sealed class NoOrderCarriedOut : ICourtOrderExecutor
+{
+    public Task<ICourtOrderRemoval> BeginAsync(
+        IApplicationDbContext db, Modules.Records.Domain.Entities.CourtOrder order, bool onlyLook, CancellationToken cancellationToken, bool besideClosed = false) =>
+        throw new InvalidOperationException("This harness carries no order out.");
+
+    public Task<ICourtOrderMarking> BeginMarkingAsync(IApplicationDbContext db, Modules.Records.Domain.Entities.CourtOrder order, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("This harness carries no order out.");
+
+    public Task<bool?> WasCarriedOutAsync(Guid orderId, CancellationToken cancellationToken) => Task.FromResult<bool?>(false);
 }

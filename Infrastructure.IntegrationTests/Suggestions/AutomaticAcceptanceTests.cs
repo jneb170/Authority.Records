@@ -595,11 +595,16 @@ public sealed class AutomaticAcceptanceTests : SuggestionHarness
         await MakeDraftsAsync();
 
         Assert.Empty(await ReportsAsync());
-        // Left to a person, and what comes while it is stopped is not even asked for.
+        // Left to a person with nothing said. Since PR 23 the engine still decides what comes while it is stopped, as in a trial, and
+        // keeps only its decision: that is what the person who starts acceptance again is shown.
         var left = await StoredSuggestionAsync();
         Assert.Equal((InterfaceSuggestionStatus.Waiting, null, null), (left.Status, left.Reason, left.DraftDueUtc));
         await ImportAsync(connection, Needed("26-0002") with { Badge = "412", Address = "12 Elm St" });
-        Assert.All(await StoredSuggestionsAsync(), s => Assert.Null(s.DraftDueUtc));
+        await MakeDraftsAsync();
+        Assert.Empty(await ReportsAsync());
+        Assert.All(await StoredSuggestionsAsync(), s => Assert.Equal((InterfaceSuggestionStatus.Waiting, null, null), (s.Status, s.Reason, s.DraftDueUtc)));
+        await using (var db = CreateDb())
+            Assert.Equal(2, await db.InterfaceAcceptanceDecisions.IgnoreQueryFilters().CountAsync(d => d.Outcome == InterfaceAcceptanceOutcomes.WouldAccept));
     }
 
     [Fact]

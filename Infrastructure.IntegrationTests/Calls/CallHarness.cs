@@ -172,7 +172,8 @@ public abstract class CallHarness : InterfaceMessageHarness
         var draft = await Send(new GetInterfaceMappingQuery(connectionId, id));
         await Send(new SaveInterfaceMappingDraftCommand(connectionId, id, lines, draft.Version.Revision));
         draft = await Send(new GetInterfaceMappingQuery(connectionId, id));
-        await Send(new PutInterfaceMappingLiveCommand(connectionId, id, draft.Version.Revision));
+        // Whoever puts it live here says that acceptance goes on (PR 23): a test of the stop a new matching makes sends the command itself.
+        await Send(new PutInterfaceMappingLiveCommand(connectionId, id, draft.Version.Revision, AcceptanceGoesOn: true));
     }
 
     /// <summary>Answers a value: one of our codes for <paramref name="ours"/>, or <paramref name="disposition"/> when that is null.</summary>

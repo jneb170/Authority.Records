@@ -126,7 +126,9 @@ public static class MyWorkApiEndpoints
             .Produces<MyNoticesDto>()
             .WithSummary("Your notifications")
             .WithDescription("Needs records.read. What others did to your work in this agency, the latest first: a report returned or approved, one you "
-                + "returned that is back for review, an answer to a request of yours, a case or a task given to you, a task you gave that is done. take asks "
+                + "returned that is back for review, an answer to a request of yours, a case or a task given to you, a task you gave that is done; "
+                + "and, for who holds interface.read and interface.activate, an interface connection whose automatic acceptance stopped (its identifier is the "
+                + "connection's name, its recordNumber 0), while the stop stands. take asks "
                 + $"for the first so many of totalCount. At most {WorkNotice.MaxPerUser}, for the agency's number of days (keptDays). Only about records you may see "
                 + "now, and nothing says what was left out. Nobody else can read them. kind is one of " + string.Join(", ", WorkNoticeKinds.All)
                 + "; recordType one of " + string.Join(", ", WorkNoticeRecordTypes.All) + ".");

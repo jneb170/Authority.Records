@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Data.Common;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -6,9 +7,12 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
@@ -918,6 +922,152 @@ public sealed partial class EvidenceHoldFlowTests
     }
 
     // ---- An order of the register ----
+
+    /// <summary>
+    /// The register's read permission opens an order, and its page still keeps a line from some readers: here one that names a person, from whoever reads
+    /// no name records (roadmap 1.20 PR 4d-2; 1.27). A disposal that names the order as its basis says that the order is about the report of its item,
+    /// so to such a reader the order is as one that does not cover the item: no basis they can name, in the very words they are told of any other order the
+    /// item is not covered by, and not shown on a request that somebody else made on it.
+    /// </summary>
+    [Fact]
+    public async Task An_order_is_no_basis_and_is_not_shown_where_its_own_page_keeps_its_line_on_the_items_report_from_the_reader()
+    {
+        var drop = await RoomAsync();
+        var (covered, elsewhere) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        var (order, line) = await OrderAsync(CourtOrders.IncidentRecord, covered.Incident, CourtOrders.Obliterate);
+        await OrderAsync(CourtOrders.IncidentRecord, elsewhere.Incident, CourtOrders.Obliterate);
+        var naming = Incinerate with { CourtOrderId = order };
+        Task<EvidenceDispositionOpened> RequestAsync(EvidenceDispositionTerms terms, Held item) =>
+            Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, terms, [item.Item]));
+
+        AsCommander(Permissions.NameRead);
+        Assert.False(Assert.Single((await Send(new GetCourtOrderQuery(order)))!.ScopeLines, l => l.Id == line).Readable);
+        // What they are told of an item on a report that this order has no line on, and another has: that another order holds it is theirs to know.
+        async Task<List<(string Code, string Message)>> ToldAsync(Held item) => (await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() => RequestAsync(naming, item)))
+            .Refusals.Where(r => r.Item == item.Tag).Select(r => (r.Code, r.Message)).ToList();
+        var kept = await ToldAsync(covered);
+        Assert.Equal(EvidenceDispositionCodes.Order, kept[0].Code);
+        Assert.StartsWith("The court order named does not cover this item.", kept[0].Message, StringComparison.Ordinal);
+        Assert.Equal(await ToldAsync(elsewhere), kept);
+        AsCommander(Permissions.NameRead);
+        // Beside an item that the order does not cover in truth, which of the two it is does not show either.
+        var both = (await Assert.ThrowsAsync<EvidenceBatchRefusedException>(() =>
+            Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, naming, [covered.Item, elsewhere.Item])))).Refusals;
+        Assert.Equal(both.Where(r => r.Item == covered.Tag).Select(r => (r.Code, r.Message)), both.Where(r => r.Item == elsewhere.Tag).Select(r => (r.Code, r.Message)));
+
+        // Whoever is shown the line asks on the order's basis, and reads it on the request.
+        AsCommander();
+        var asked = await RequestAsync(naming, covered);
+        var read = await ReadAsync(asked.Id);
+        Assert.Equal((order, 0), (read.Terms.CourtOrderId!.Value, read.Items.Single().Blockers.Count));
+
+        AsCommander(Permissions.NameRead);
+        var unseen = await ReadAsync(asked.Id);
+        Assert.Equal(((Guid?)null, false), (unseen.Terms.CourtOrderId, unseen.Terms.OrderDirectsDisposition));
+        Assert.Equal([EvidenceDispositionCodes.OnHold], unseen.Items.Single().Blockers);
+        Assert.DoesNotContain(order.ToString(), JsonSerializer.Serialize(unseen), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => ApproveAsync(asked.Id, covered)));
+    }
+
+    /// <summary>
+    /// An item that two reports list, with a line of the order on each: one that the order's page keeps from the reader, and one it shows. The line shown says
+    /// that the order is about the item, as the item's own page does of the hold, so there is nothing to keep: the order is a basis they may name, and sign off on.
+    /// </summary>
+    [Fact]
+    public async Task An_order_with_one_line_told_and_one_kept_on_the_items_reports_is_a_basis_like_any_other()
+    {
+        var held = await OldItemAsync(await RoomAsync());
+        var second = await SecondReportAsync(held);
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Obliterate, second);
+
+        AsCommander(Permissions.NameRead);
+        Assert.Equal([false, true], (await Send(new GetCourtOrderQuery(order)))!.ScopeLines.Select(l => l.Readable).Order());
+        Assert.Contains((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds, h => h.CourtOrderId == order);
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order }, [held.Item]));
+        var read = await ReadAsync(asked.Id);
+        Assert.Equal((order, 0), (read.Terms.CourtOrderId!.Value, read.Items.Single().Blockers.Count));
+    }
+
+    /// <summary>
+    /// Every kind of line that the order's page keeps from a reader keeps the order from them: one on a report that hides a victim's name, one on an arrest that
+    /// lists her and the item, and one on the case of the item's report. An order that is closed since is asked the same way, by its lines.
+    /// </summary>
+    [Theory]
+    [InlineData(CourtOrders.IncidentRecord, Permissions.RecordsPseudonym)]
+    [InlineData(CourtOrders.ArrestRecord, Permissions.RecordsPseudonym)]
+    [InlineData(CourtOrders.CaseRecord, Permissions.CaseRead)]
+    public async Task An_order_is_not_shown_as_a_basis_for_a_line_on_a_victims_report_on_an_arrest_that_lists_them_or_on_a_case(string type, string without)
+    {
+        var drop = await RoomAsync();
+        var (held, hers) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        AsCommander();
+        var record = held.Incident;
+        if (type == CourtOrders.CaseRecord)
+            record = await CaseAsync(held.Incident, CaseStatus.Closed);
+        else
+        {
+            var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+            var role = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+            var entry = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, type == CourtOrders.ArrestRecord ? hers.Incident : held.Incident, victim, role));
+            // The room is in a state with no evidence rules of its own, and none for a pseudonym either: hers is Texas's.
+            await SetAsync(ConfigurationKeys.AgencyState, "TX");
+            await Send(new RecordVictimPseudonymCommand(entry, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+            await SetAsync(ConfigurationKeys.AgencyState, "OK");
+            await SetAsync(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On);
+            if (type == CourtOrders.ArrestRecord)
+            {
+                // Long over, so that nothing but the order holds the item.
+                record = await ArrestAsync(hers.Incident);
+                await BackdateArrestAsync(record);
+                await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, record, victim, role));
+                await EntryAsync(InvolvementOwnerTypes.Arrest, record, held.Property);
+                await ConcludeAsync(InvolvementOwnerTypes.Arrest, record, Today().AddDays(-790));
+                var closed = DaysAgo(780);
+                await using var db = CreateDb();
+                await db.Arrests.Where(a => a.Id == record).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, RecordStatus.Closed).SetProperty(a => a.ClosedAtUtc, closed));
+            }
+        }
+        var (order, line) = await OrderAsync(type, record, CourtOrders.Remove);
+        var naming = new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order }, [held.Item]);
+        async Task<Guid?> ShownAsync(Guid request, params string[] less)
+        {
+            AsCommander(less);
+            return (await ReadAsync(request)).Terms.CourtOrderId;
+        }
+
+        AsCommander(without);
+        Assert.False(Assert.Single((await Send(new GetCourtOrderQuery(order)))!.ScopeLines, l => l.Id == line).Readable);
+        Assert.Equal(new Dictionary<string, string> { [held.Tag] = EvidenceDispositionCodes.Order }, await RefusedAsync(() => Send(naming)));
+        AsCommander();
+        var asked = (await Send(naming)).Id;
+
+        Assert.Equal(order, await ShownAsync(asked));
+        Assert.Null(await ShownAsync(asked, without));
+        await EndOrderAsync(order);
+        Assert.Equal(order, await ShownAsync(asked));
+        Assert.Null(await ShownAsync(asked, without));
+    }
+
+    /// <summary>
+    /// The list of requests that wait for the caller reads the same answer: without the order the item is on hold, which takes no sign-off away, so the case
+    /// officer still finds the request there and signs, and learns of no order.
+    /// </summary>
+    [Fact]
+    public async Task A_request_on_an_order_kept_from_the_case_officer_still_waits_for_their_sign_off()
+    {
+        var held = await OldItemAsync(await RoomAsync());
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Obliterate);
+        AsCommander();
+        await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order }, [held.Item]));
+
+        foreach (var without in new string[][] { [], [Permissions.NameRead] })
+        {
+            AsCommander(without);
+            var waiting = await Send(new GetEvidenceDispositionsPageQuery(AwaitingMySignOff: true));
+            Assert.Equal(1, waiting.TotalCount);
+            Assert.DoesNotContain(order.ToString(), JsonSerializer.Serialize(waiting), StringComparison.OrdinalIgnoreCase);
+        }
+    }
 
     [Fact]
     public async Task An_order_is_the_basis_only_of_what_it_covers_and_only_for_who_may_open_the_register()

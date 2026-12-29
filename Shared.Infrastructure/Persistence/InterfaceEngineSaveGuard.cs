@@ -39,6 +39,9 @@ namespace Shared.Infrastructure.Persistence;
 /// finished, waiting for review or approved, and say where that came from, by nobody (<see cref="IsPartOfTheChange"/>). With each go the
 /// read models' copies of that report. Any other row of a record is refused as ever.
 /// </para>
+/// <para>
+/// One more row passes, which is no part of a record: the notification that a connection's acceptance stopped (<see cref="TellsOfAConnection"/>).
+/// </para>
 /// </remarks>
 internal static class InterfaceEngineSaveGuard
 {
@@ -74,6 +77,9 @@ internal static class InterfaceEngineSaveGuard
         // Says what a jail's system says of an arrest it was sent (D24, PR 13b). It is shown on the arrest's page beside its source, and is no field of the
         // arrest: the report, its review and its prints say nothing of it.
         typeof(InterfaceOutsideReference),
+        // Says what the engine decided about a suggestion (A9, 1G.0 PR 23): a kind, a position, an outcome and a reason. It names the
+        // suggestion and no record, holds no value of either, and no reader of a record reads it. The engine itself inserts it.
+        typeof(InterfaceAcceptanceDecision),
     };
 
     /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation, field contact or case.</summary>
@@ -92,7 +98,8 @@ internal static class InterfaceEngineSaveGuard
 
         var refused = tracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
-            .Where(e => IsRecordContent(e.Metadata) && !IsPartOfTheDraft(e, InterfaceEngineWork.DraftId) && !IsPartOfTheChange(e, InterfaceEngineWork.ChangedId))
+            .Where(e => IsRecordContent(e.Metadata) && !IsPartOfTheDraft(e, InterfaceEngineWork.DraftId) && !IsPartOfTheChange(e, InterfaceEngineWork.ChangedId)
+                        && !TellsOfAConnection(e))
             .Select(e => e.Metadata.ClrType.Name)
             .Distinct()
             .ToList();
@@ -101,6 +108,14 @@ internal static class InterfaceEngineSaveGuard
                 "An interface engine worker may not save an incident, arrest, citation, field contact or case, or a part of one (roadmap 1G.0, D24): "
                 + string.Join(", ", refused) + ". What an outside system sends reaches a record only as a suggestion a person accepts, or as a draft or a correction the agency has chosen to have made (D17).");
     }
+
+    /// <summary>
+    /// Whether <paramref name="entry"/> is the notification that a connection's automatic acceptance stopped (A18, PR 23), which the engine's own stop
+    /// has told to who may start it again. A notice names a record by <c>RecordId</c>, so it is record content by its columns; this one names
+    /// a connection, and the row's own constructor lets no notice about a report be of that type. Added only: the engine clears and changes none.
+    /// </summary>
+    private static bool TellsOfAConnection(EntityEntry entry) =>
+        entry is { State: EntityState.Added, Entity: WorkNotice { RecordType: WorkNoticeRecordTypes.InterfaceConnection, Kind: WorkNoticeKinds.AcceptanceStopped } };
 
     /// <summary>Whether <paramref name="entry"/> is what making the draft <paramref name="draftId"/> adds, and nothing more (D17).</summary>
     private static bool IsPartOfTheDraft(EntityEntry entry, Guid? draftId)

@@ -65,32 +65,33 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
     public async Task<EngineAnswerResult> ApplyAsync(
         IApplicationDbContext db, Guid suggestionId, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
-        var (suggestion, ended) = await EngineAnswer.BeginAsync(db, suggestionId, jurisdictionId, agencyId, Now, cancellationToken);
+        var (suggestion, ended) = await EngineAnswer.BeginAsync(
+            db, suggestionId, jurisdictionId, agencyId, InterfaceAcceptanceRegistry.ReportCorrection, Now, cancellationToken);
         if (suggestion is null)
             return ended;
 
         // Switched off or stopped since it was asked for: nothing to say, the queue is where such a change waits.
         if (await EngineAnswer.RuleAsync(db, suggestion, InterfaceAcceptanceRegistry.ReportCorrection, cancellationToken) is not { } rule)
-            return await EngineAnswer.LeaveAsync(db, suggestion, null, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, null, null, Now, cancellationToken);
         var proposed = suggestion.Proposed;
         if (proposed.Any(v => CallSuggestionWriter.PlaceFields.Contains(v.Field)))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.PlaceToChoose, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.PlaceToChoose, Now, cancellationToken);
         // A value this kind does not write (a later release may propose more): the whole change is a person's.
         if (!rule.Kind.AnswersAll(suggestion.Kind, proposed.Select(v => v.Field)))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.NotMade, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.NotMade, Now, cancellationToken);
 
         // A deleted report opens nothing, a voided one is kept as it was, and one a court order closed is its custodian's: nothing is said of any.
         var report = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency])
             .SingleOrDefaultAsync(i => i.Id == suggestion.RecordId && i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId, cancellationToken);
         if (report is null || report.Status == RecordStatus.Voided || await IsMarkedAsync(db, report, ClosedByOrder, cancellationToken))
-            return await EngineAnswer.LeaveAsync(db, suggestion, null, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, null, Now, cancellationToken);
         // Any other restriction (juvenile, sensitive, internal): a person who may see the report decides, whoever sent the message.
         if (await IsMarkedAsync(db, report, ~ClosedByOrder, cancellationToken))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportRestricted, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.ReportRestricted, Now, cancellationToken);
         // The engine sees every call, so the crosswalk is asked here, of each call the report is linked to and not only of the one corrected.
         if (await CallsAboutAChild.Of(db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]), db, agencyId, suggestion.CallId, report.Id)
                 .AnyAsync(cancellationToken))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.CallAboutChild, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.CallAboutChild, Now, cancellationToken);
         var call = await db.CallsForService.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .SingleAsync(c => c.Id == suggestion.CallId && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId, cancellationToken);
 
@@ -104,19 +105,19 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
             return EngineAnswerResult.LeftToPerson;
         }
         if (toWrite.Any(v => !before.Says(v.Field, v.Earlier)))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportDiffers, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.ReportDiffers, Now, cancellationToken);
         if (await OverruledAsync(db, report, before, toWrite, cancellationToken))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.DecidedBefore, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.DecidedBefore, Now, cancellationToken);
         if (!await SenderMayChangeAsync(db, suggestion, cancellationToken))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.UploaderCannotChange, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.UploaderCannotChange, Now, cancellationToken);
 
         var after = toWrite.Aggregate(before, (held, v) => held.With(v));
         if (after.ReportedOnUtc is { } reported && IncidentTimeRules.InFuture(reported, _time))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ValueNotValid, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.ValueNotValid, Now, cancellationToken);
         // Further than the rule allows: more often a wrong date than a correction.
         if (before.ReportedOnUtc is { } was && after.ReportedOnUtc is { } willBe
             && (willBe - was).Duration() > TimeSpan.FromHours(rule.Options[InterfaceAcceptanceRegistry.LargestTimeChangeHours]))
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.LargeChange, cancellationToken);
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.LargeChange, Now, cancellationToken);
         if (toWrite.Exists(v => v.Field == CallForServiceMessage.CallNumber)
             && await CallNumberHolders.OfAsync(db, call, report.Id, after.CallNumber, cancellationToken) is { Count: > 0 } holders)
         {
@@ -125,13 +126,42 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
                 .Where(i => holders.Contains(i.Id) && i.AgencyId == agencyId)
                 .AnyAsync(i => !db.RestrictedRecords.Any(r => r.RecordId == i.Id && r.AgencyId == agencyId && (r.Restrictions & ClosedByOrder) != 0), cancellationToken);
             return await EngineAnswer.LeaveAsync(
-                db, suggestion, open ? InterfaceNoDraftReason.NumberInUse : InterfaceNoDraftReason.NotMade, cancellationToken);
+                db, suggestion, rule, open ? InterfaceNoDraftReason.NumberInUse : InterfaceNoDraftReason.NotMade, Now, cancellationToken);
         }
-        if (await CorrectionsTakenAsync(db, suggestion, report, cancellationToken) >= CorrectionsBeforeOften)
-            return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.CorrectedOften, cancellationToken);
+        if (await CorrectionsTakenAsync(db, suggestion, report, rule.WritesNothing, cancellationToken) >= CorrectionsBeforeOften)
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.CorrectedOften, Now, cancellationToken);
 
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        var lockWait = TimeSpan.FromMinutes(InterfaceSettings.From(settings).AcceptLockWaitMinutes);
+        var lockTimeout = LockTimeout.FromConfigValue(settings.Effective(ConfigurationKeys.LockTimeoutSeconds));
+        // What the report itself refuses is said before anything is counted: a change that would not be made uses up no limit and stops
+        // nothing, and a trial says of it what the act would. The marks of a court order are read again first, since a refusal has a word.
+        if (await IsMarkedAsync(db, report, ClosedByOrder, cancellationToken))
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, null, Now, cancellationToken);
+        try
+        {
+            report.EnsureDispatchCorrectionFits(after.CallNumber, after.ReportedOnUtc, lockTimeout);
+        }
+        catch (DomainException refusal) when (refusal.Code == LockedCode && !rule.WritesNothing)
+        {
+            // Somebody is editing it: the report is as it was, and the engine looks again in a minute for as long as the agency
+            // says. Once that has passed it is a person's, which is the decision (PR 23, A9).
+            var looksAgain = suggestion.TryAgainAfterLock(Now, TimeSpan.FromMinutes(InterfaceSettings.From(settings).AcceptLockWaitMinutes));
+            if (!looksAgain)
+                return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.ReportLocked, Now, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            return EngineAnswerResult.WaitsForLock;
+        }
+        catch (DomainException refusal)
+        {
+            return await EngineAnswer.LeaveAsync(db, suggestion, rule, ReasonOf(refusal), Now, cancellationToken);
+        }
+        // On trial, and while acceptance is stopped, that is all (PR 23, A10, A16): the decision is kept and nothing else is written.
+        // Somebody editing the report was noted and is not waited for.
+        if (rule.WritesNothing)
+            return await EngineAnswer.WouldAcceptAsync(db, suggestion, rule, Now, cancellationToken);
+        // The limits are counted before the act: one that is reached stops the connection's acceptance, and this change waits too.
+        if (await AcceptanceLimits.ReachedAsync(db, suggestion, settings, Now, cancellationToken) is { } reached)
+            return await AcceptanceLimits.StopAsync(db, suggestion, rule, reached, Now, cancellationToken);
         // The save guard lets this report's correction through for as long as the transaction and what follows its commit take: the
         // read models' copies of the report are written then, by the handlers of what the save raised. Nothing else of the report can
         // be saved under it meanwhile: the correction checks everything before it writes a field, so a path below that leaves the
@@ -142,29 +172,16 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
             {
                 // The second look (see the remarks): a mark set since the checks above stops the write, with the same word or none.
                 if (await IsMarkedAsync(db, report, ClosedByOrder, inTransaction))
-                    return await EngineAnswer.LeaveAsync(db, suggestion, null, inTransaction);
+                    return await EngineAnswer.LeaveAsync(db, suggestion, rule, null, Now, inTransaction);
                 if (await IsMarkedAsync(db, report, ~ClosedByOrder, inTransaction))
-                    return await EngineAnswer.LeaveAsync(db, suggestion, InterfaceNoDraftReason.ReportRestricted, inTransaction);
-                try
-                {
-                    report.CorrectFromDispatch(
-                        after.CallNumber, after.ReportedOnUtc, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
-                        LockTimeout.FromConfigValue(settings.Effective(ConfigurationKeys.LockTimeoutSeconds)));
-                }
-                catch (DomainException refusal) when (refusal.Code == LockedCode)
-                {
-                    // Somebody is editing it: the report is as it was, and the engine looks again in a minute for as long as the agency says.
-                    var looksAgain = suggestion.TryAgainAfterLock(Now, lockWait);
-                    await db.SaveChangesAsync(inTransaction);
-                    return looksAgain ? EngineAnswerResult.WaitsForLock : EngineAnswerResult.LeftToPerson;
-                }
-                catch (DomainException refusal)
-                {
-                    return await EngineAnswer.LeaveAsync(db, suggestion, ReasonOf(refusal), inTransaction);
-                }
+                    return await EngineAnswer.LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.ReportRestricted, Now, inTransaction);
+                // The report as it was read takes it, which was asked above. Changed or locked by somebody since, the save fails by its row version.
+                report.CorrectFromDispatch(
+                    after.CallNumber, after.ReportedOnUtc, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)), lockTimeout);
 
                 suggestion.AcceptAsChange(Now);
                 db.InterfaceRecordSources.Add(InterfaceRecordSource.Of(suggestion, before.ChangesTo(SuggestedFieldsOfReport.Of(report))));
+                db.InterfaceAcceptanceDecisions.Add(rule.Decides(suggestion, InterfaceAcceptanceOutcomes.Accepted, null, Now));
                 await db.SaveChangesAsync(inTransaction);
                 return EngineAnswerResult.Made;
             },
@@ -186,12 +203,19 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
     /// <summary>
     /// How many corrections the report has taken from this call by itself within <see cref="OftenWithin"/>, those undone aside: a value
     /// that keeps changing is not settled, and the next one waits for a person. One a later release answered counts whatever kind or status
-    /// it gave it (automatic acceptance, A26): only the call is read of it here.
+    /// it gave it (automatic acceptance, A26): only the call is read of it here. Where the rule writes nothing
+    /// (<paramref name="writesNothing"/>), those the engine would have written are counted with them, each word of dispatch once and this
+    /// one aside: with the kind on the report would have taken them (PR 23, A10).
     /// </summary>
-    private async Task<int> CorrectionsTakenAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, Incident report, CancellationToken cancellationToken)
+    private async Task<int> CorrectionsTakenAsync(
+        IApplicationDbContext db, InterfaceSuggestion suggestion, Incident report, bool writesNothing, CancellationToken cancellationToken)
     {
         var since = Now - OftenWithin;
-        return await (
+        var wouldHave = !writesNothing ? 0 : await EngineAnswer
+            .WouldHaveAccepted(db, report.JurisdictionId, report.AgencyId, InterfaceAcceptanceRegistry.ReportCorrection, since)
+            .CountAsync(w => w.RecordId == report.Id && w.CallId == suggestion.CallId
+                             && !(w.SuggestionId == suggestion.Id && w.Revision == suggestion.Revision), cancellationToken);
+        return wouldHave + await (
                 from source in db.InterfaceRecordSources.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
                 join answered in db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.KnownNames]).AsNoTracking()
                     on source.SuggestionId equals answered.Id

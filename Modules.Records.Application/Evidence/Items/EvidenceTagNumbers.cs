@@ -10,7 +10,8 @@ namespace Modules.Records.Application.Evidence.Items;
 
 /// <summary>
 /// Evidence tag numbers (roadmap 1.11, D3). A tag names one item of the agency for ever, whichever source it came from: unique in
-/// the agency (the database's unique index on agency and tag is the last word), a disposed item's never reused, never changed.
+/// the agency (the database's unique index on agency and tag is the last word), a disposed item's never reused, never changed. (Of an item
+/// that a court order removed with its report nothing is left, its tag included: roadmap 1.20 PR 4d-1.)
 /// Under <c>Generated</c> the next number of the agency's year from <c>EvidenceTagFormat</c>, through the agency's sequence
 /// counter as incident numbers are, skipping any tag already used (a pre-printed bag may hold it); under <c>PrePrinted</c> the
 /// number on the bag, typed or scanned, normalized and refused when used.

@@ -62,6 +62,10 @@ public sealed class WorkNotice : IMultiTenant, IAgencyOwned
         Topic          = WorkNoticeKinds.TopicOf(kind);
         if (!WorkNoticeRecordTypes.All.Contains(recordType))
             throw new ArgumentException($"No notice leads to a record of type {recordType}.", nameof(recordType));
+        // A notice about a connection says one thing, and nothing about a report is ever told as a connection's: the interface engine,
+        // which may write no part of a record, may write these (InterfaceEngineSaveGuard).
+        if ((recordType == WorkNoticeRecordTypes.InterfaceConnection) != (kind == WorkNoticeKinds.AcceptanceStopped))
+            throw new ArgumentException($"A notice of kind {kind} does not lead to a record of type {recordType}.", nameof(recordType));
         Id             = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
         AgencyId       = agencyId;
@@ -109,6 +113,12 @@ public static class WorkNoticeKinds
     /// <summary>A task the user gave somebody was done.</summary>
     public const string TaskDone = "TaskDone";
 
+    /// <summary>
+    /// A connection's automatic acceptance stopped itself (roadmap 1G.0 PR 23, A18), told to who may start it again. The record is the
+    /// connection; why it stopped is read from it each time.
+    /// </summary>
+    public const string AcceptanceStopped = "AcceptanceStopped";
+
     private static readonly IReadOnlyDictionary<string, string> Topics = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [Returned]                = WorkNoticeTopics.Review,
@@ -124,6 +134,7 @@ public static class WorkNoticeKinds
         [CaseRequestReturned]     = WorkNoticeTopics.CaseRequest,
         [TaskAssigned]            = WorkNoticeTopics.Task,
         [TaskDone]                = WorkNoticeTopics.Task,
+        [AcceptanceStopped]       = WorkNoticeTopics.AcceptanceStop,
     };
 
     public static IReadOnlyCollection<string> All { get; } = [.. Topics.Keys];
@@ -141,13 +152,17 @@ public static class WorkNoticeTopics
     public const string Assignment = "Assignment";
     public const string CaseRequest = "CaseRequest";
     public const string Task = "Task";
+    public const string AcceptanceStop = "AcceptanceStop";
 }
 
 /// <summary>The records a notice leads to.</summary>
 public static class WorkNoticeRecordTypes
 {
+    /// <summary>An interface connection, as the audit log names one: no record of a person, and nobody's work but its administrators'.</summary>
+    public const string InterfaceConnection = "InterfaceConnection";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        PinnedRecordTypes.Incident, PinnedRecordTypes.Arrest, PinnedRecordTypes.Case, RestrictableRecordTypes.FieldContact,
+        PinnedRecordTypes.Incident, PinnedRecordTypes.Arrest, PinnedRecordTypes.Case, RestrictableRecordTypes.FieldContact, InterfaceConnection,
     };
 }

@@ -233,22 +233,6 @@
   min-height: var(--link-target);
   padding-block: max(0px, calc((var(--link-target) - 1lh) / 2));
 }
-
-.bar {
-  position: sticky;
-  bottom: 0;
-  padding: var(--space-3) 0;
-  border-top: var(--border-width) solid var(--color-border);
-  background: var(--color-canvas);
-}
-
-/* On a phone the bar wraps to two rows: it ends the page there and takes no room from the fields. */
-@media (max-width: 40rem) {
-  .bar {
-    position: static;
-  }
-}
-
 /* The block "For the state report": one answer a line, the question quiet and the answer bold. */
 .state {
   display: grid;

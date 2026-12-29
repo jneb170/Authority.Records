@@ -7,9 +7,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import type { Connection, MappingVersion } from './api';
+import type { Acceptance, Connection, MappingVersion } from './api';
 import type { Crosswalk, Mapping, OnRecent, Preview } from './mappingApi';
-import { aCadConnection, aConnection } from './testConnection';
+import { aCadConnection, aConnection, anAcceptance, draftRule } from './testConnection';
 import { aList, aMapping, anEntry, aPreview, aSample, mappingId } from './testMapping';
 
 const navigate = vi.fn<(to: unknown) => Promise<void>>(() => Promise.resolve());
@@ -55,6 +55,8 @@ const calls = {
   uploadSample: vi.fn(),
   answerCode: vi.fn(),
 };
+// What the connection accepts without a person: nothing, unless a test says otherwise.
+let accepting: Acceptance | Promise<Acceptance> = anAcceptance();
 vi.mock('./api', async (original) => {
   const real = await original<typeof import('./api')>();
   return {
@@ -66,6 +68,10 @@ vi.mock('./api', async (original) => {
     mappingsQuery: (id: string) => ({
       queryKey: real.interfaceKeys.mappings(id),
       queryFn: () => Promise.resolve(versions),
+    }),
+    acceptanceQuery: (id: string) => ({
+      queryKey: real.interfaceKeys.acceptance(id),
+      queryFn: () => Promise.resolve(accepting),
     }),
   };
 });
@@ -518,7 +524,66 @@ describe('matching fields', () => {
     );
     await userEvent.click(within(question).getByRole('button', { name: /live/i }));
     expect(await screen.findByText(/Version 1 is live/)).toBeInTheDocument();
-    expect(calls.putLive).toHaveBeenCalledWith(id, mappingId, 4);
+    expect(calls.putLive).toHaveBeenCalledWith(id, mappingId, 4, false);
+  });
+
+  it('asks whether automatic acceptance goes on under the new version, and stops it unless that is ticked', async () => {
+    accepting = anAcceptance({ kinds: [draftRule({ position: 'On', revision: 1 })] });
+    mapping = aMapping({
+      version: { revision: 4 },
+      beforeLive: [],
+      lines: [{ to: 'reference', change: 'Copy', from: ['Ref'] }],
+    });
+    versions = [mapping.version];
+    await fieldsPage();
+    calls.putLive.mockResolvedValue(
+      aMapping({ version: { status: 'Live', revision: 5 }, sample: null, beforeLive: [] }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Put version 1 live' }));
+    const question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent('automatic acceptance stops when this one goes live');
+    const goesOn = await within(question).findByRole('checkbox', {
+      name: /Keep accepting automatically under this version/,
+    });
+    expect(goesOn).not.toBeChecked();
+    await userEvent.click(goesOn);
+    await userEvent.click(within(question).getByRole('button', { name: 'Put it live' }));
+    await waitFor(() => expect(calls.putLive).toHaveBeenCalledWith(id, mappingId, 4, true));
+    accepting = anAcceptance();
+  });
+
+  it('asks on what stands when the button is pressed, and says so when that could not be read', async () => {
+    mapping = aMapping({
+      version: { revision: 4 },
+      beforeLive: [],
+      lines: [{ to: 'reference', change: 'Copy', from: ['Ref'] }],
+    });
+    versions = [mapping.version];
+    await fieldsPage();
+    calls.putLive.mockResolvedValue(
+      aMapping({ version: { status: 'Live', revision: 5 }, sample: null, beforeLive: [] }),
+    );
+    const press = () => userEvent.click(screen.getByRole('button', { name: 'Put version 1 live' }));
+    // Somebody turned a kind on since the page was opened.
+    accepting = anAcceptance({ kinds: [draftRule({ position: 'On', revision: 1 })] });
+    await press();
+    let question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent('automatic acceptance stops when this one goes live');
+    await userEvent.click(within(question).getByRole('button', { name: 'Not yet' }));
+
+    // Not read: the question says what the server will do, and offers no box for what it cannot know.
+    const unread = Promise.reject<Acceptance>(new Error('offline'));
+    unread.catch(() => undefined);
+    accepting = unread;
+    await press();
+    question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent(
+      'We could not check whether this connection accepts incoming data automatically.',
+    );
+    expect(within(question).queryByRole('checkbox')).toBeNull();
+    await userEvent.click(within(question).getByRole('button', { name: 'Put it live' }));
+    await waitFor(() => expect(calls.putLive).toHaveBeenCalledWith(id, mappingId, 4, false));
+    accepting = anAcceptance();
   });
 
   it('reads the draft again when it could not be put live, so the next try is about what stands now', async () => {
@@ -537,7 +602,7 @@ describe('matching fields', () => {
     await ask();
     await told(/Could not put it live/);
     await ask();
-    await waitFor(() => expect(calls.putLive).toHaveBeenLastCalledWith(id, mappingId, 5));
+    await waitFor(() => expect(calls.putLive).toHaveBeenLastCalledWith(id, mappingId, 5, false));
   });
 
   it('uploads a sample as the type its name says, and refuses another file here', async () => {

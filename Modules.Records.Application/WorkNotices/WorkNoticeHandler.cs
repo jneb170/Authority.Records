@@ -1,9 +1,11 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.WorkNotices;
@@ -21,8 +23,12 @@ namespace Modules.Records.Application.WorkNotices;
 /// nothing and brings no cleared notice back; and one that asks for something is written only while the record still asks for it.</item>
 /// </list>
 /// Every read is past the agency filter and in system mode, so the work is the same in a user's save as in the outbox's delivery.
+/// <para>
+/// One notice is nobody's own work: a connection's automatic acceptance stopped itself (roadmap 1G.0 PR 23, A18), told to everyone who
+/// may start it again (<see cref="PermissionHolders"/>). Without that service (a test that builds the handler by hand) it tells nobody.
+/// </para>
 /// </summary>
-public sealed class WorkNoticeHandler(IApplicationDbContext db) :
+public sealed class WorkNoticeHandler(IApplicationDbContext db, PermissionHolders? holders = null) :
     INotificationHandler<IncidentReviewSubmittedDomainEvent>,
     INotificationHandler<IncidentReviewWithdrawnDomainEvent>,
     INotificationHandler<IncidentReviewReturnedDomainEvent>,
@@ -47,7 +53,8 @@ public sealed class WorkNoticeHandler(IApplicationDbContext db) :
     INotificationHandler<CaseTaskAssignedDomainEvent>,
     INotificationHandler<CaseTaskChangedDomainEvent>,
     INotificationHandler<CaseTaskCompletedDomainEvent>,
-    INotificationHandler<CaseTaskCancelledDomainEvent>
+    INotificationHandler<CaseTaskCancelledDomainEvent>,
+    INotificationHandler<InterfaceConnectionChangedDomainEvent>
 {
     // ---- Incident reports ----
 
@@ -231,6 +238,36 @@ public sealed class WorkNoticeHandler(IApplicationDbContext db) :
 
     public Task Handle(CaseTaskCancelledDomainEvent e, CancellationToken cancellationToken) =>
         SettleAsync(e.TaskId, WorkNoticeTopics.Task, e.OccurredOnUtc, cancellationToken);
+
+    // ---- Interface connections: automatic acceptance stopped itself (roadmap 1G.0 PR 23, A18) ----
+
+    public async Task Handle(InterfaceConnectionChangedDomainEvent e, CancellationToken cancellationToken)
+    {
+        switch (e.Acceptance)
+        {
+            case InterfaceAcceptanceTurn.StartedAgain:
+                // Somebody answered it: nobody else has to.
+                await SettleAsync(e.ConnectionId, WorkNoticeTopics.AcceptanceStop, e.OccurredOnUtc, cancellationToken);
+                return;
+            case InterfaceAcceptanceTurn.Stopped when holders is not null:
+                var connection = await db.InterfaceConnections.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+                    .Where(c => c.Id == e.ConnectionId && c.AgencyId == e.AgencyId)
+                    .Select(c => new { c.Id, c.JurisdictionId, c.AgencyId, c.Status, c.AcceptanceStoppedUtc, c.AcceptanceStopReason })
+                    .FirstOrDefaultAsync(cancellationToken);
+                // Only while the stop stands: an event delivered late tells nobody of one that was answered since.
+                if (connection is null || connection.Status == InterfaceConnectionStatus.Retired
+                    || (connection.AcceptanceStoppedUtc is null && connection.AcceptanceStopReason is null))
+                    return;
+                await TellAsync(
+                    await holders.InAgencyAsync(connection.AgencyId, Permissions.InterfaceActivate, cancellationToken),
+                    WorkNoticeKinds.AcceptanceStopped,
+                    new Record(WorkNoticeRecordTypes.InterfaceConnection, connection.Id, connection.JurisdictionId, connection.AgencyId),
+                    connection.Id,
+                    // Whoever put the new matching live that stopped it was told so then; the engine's stop is nobody's.
+                    e.AcceptanceStoppedFor ?? Guid.Empty, e.OccurredOnUtc, cancellationToken);
+                return;
+        }
+    }
 
     // ---- What the events are about, past the agency filter ----
 

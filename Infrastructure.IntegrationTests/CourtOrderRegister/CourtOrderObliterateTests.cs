@@ -50,6 +50,27 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         return refused.Message;
     }
 
+    /// <summary>
+    /// The item says who holds it now in a column of its own, which moves only with an act (roadmap 1.11, D25), and its chain has to read the same.
+    /// So the name of whoever holds it is confirmed and not marked, in the chain as on the item, until the item is checked back in.
+    /// </summary>
+    [Fact]
+    public async Task The_name_of_whoever_holds_an_item_now_is_not_marked_in_its_chain()
+    {
+        var r = await SharedReportAsync();
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
+            ("Status", Modules.Records.Domain.Entities.Evidence.EvidenceStatus.CheckedOut), ("HolderPartyPersonName", "Clerk Quillfeather"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 2), ("ToPartyPersonName", "Clerk Quillfeather"), ("Reason", "To the court"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 3), ("ToPartyPersonName", "Somebody at the laboratory"));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        var review = await TextsAsync(orderId);
+        Assert.False(Assert.Single(review.Texts, t => t.Store == "EvidenceItems" && t.Field == "HolderPartyPersonName").CanRedact);
+        Assert.False(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "Clerk Quillfeather").CanRedact);
+        Assert.True(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "Somebody at the laboratory").CanRedact);
+        Assert.True(Assert.Single(review.Texts, t => t.Store == "EvidenceCustodyEvents" && t.Text == "To the court").CanRedact);
+    }
+
     [Fact]
     public async Task The_person_is_out_of_the_report_and_everybody_else_is_on_it_as_they_were()
     {

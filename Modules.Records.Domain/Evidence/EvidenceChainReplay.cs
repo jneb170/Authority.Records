@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
 
@@ -850,7 +851,9 @@ public static class EvidenceChainReplay
         // The right from and to are for an act that moved the item, and must differ from what it recorded.
         if (!MovementKinds.Contains(target.Kind))
             throw new DomainException("evidence.correct.no-movement", "That act moved nothing: it is set aside, with no from or to.");
-        if ((correction.From is null || SamePlace(correction.From, target.From)) && (correction.To is null || SamePlace(correction.To, target.To)))
+        // One whose person a court order took out can have been another name: it is not certain that nothing was corrected.
+        if ((correction.From is null || (SamePlace(correction.From, target.From) && !IsRedacted(correction.From) && !IsRedacted(target.From)))
+            && (correction.To is null || (SamePlace(correction.To, target.To) && !IsRedacted(correction.To) && !IsRedacted(target.To))))
             throw new DomainException("evidence.correct.same", "That is what the act already recorded.");
     }
 
@@ -934,6 +937,17 @@ public static class EvidenceChainReplay
         }
     }
 
-    private static bool SamePlace(EvidenceEndpoint? a, EvidenceEndpoint? b) =>
-        a is null ? b is null : a.SamePlaceAs(b);
+    /// <summary>
+    /// Whether both are the same place, as far as the chain still says. A court order can take a person's name out of one act of a chain, or out of
+    /// two (roadmap 1.20 PR 4d): between a name with a redaction's mark in it and any other, the party and its person's number decide.
+    /// </summary>
+    private static bool SamePlace(EvidenceEndpoint? a, EvidenceEndpoint? b)
+    {
+        if (a?.Party is { } one && b?.Party is { } other && (IsRedacted(a) || IsRedacted(b)))
+            return one.PartyCode == other.PartyCode && one.PersonNumber == other.PersonNumber;
+        return a is null ? b is null : a.SamePlaceAs(b);
+    }
+
+    private static bool IsRedacted(EvidenceEndpoint? at) =>
+        at?.Party is { PersonName: { } name } && name.Contains(CourtOrderTexts.Mark, StringComparison.Ordinal);
 }

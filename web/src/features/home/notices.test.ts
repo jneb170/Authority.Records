@@ -1,3 +1,4 @@
+import { recordRoute } from '../pins/api';
 import { noticeText } from './notices';
 import { withoutNotice, type Notice } from './noticesApi';
 
@@ -33,6 +34,11 @@ it.each([
   ['CaseRequestApproved', { recordType: 'Case' }, 'Your request on case 26-004512 was approved by Sam Sergeant'],
   ['CaseRequestReturned', { recordType: 'Case' }, 'Your request on case 26-004512 was returned by Sam Sergeant'],
   ['TaskDone', { recordType: 'Case' }, 'The task you gave on case 26-004512 was done by Sam Sergeant'],
+  [
+    'AcceptanceStopped',
+    { recordType: 'InterfaceConnection', identifier: 'County dispatch', byName: null },
+    'Automatic acceptance of incoming data stopped on County dispatch and waits for someone to start it again',
+  ],
 ])('says what happened: %s %j', (kind, more, text) => expect(say(kind, more)).toBe(text));
 
 it('says when a task is due, with the year only when it is another', () => {
@@ -51,4 +57,9 @@ it('takes a cleared one off the list and its count, once', () => {
   const cleared = withoutNotice(list, notice('Returned'));
   expect([cleared.items.map((n) => n.id), cleared.totalCount]).toEqual([['n2'], 6]);
   expect(withoutNotice(cleared, notice('Returned')).totalCount).toBe(6);
+});
+
+it('leads to the connection whose automatic acceptance stopped, which is no record', () => {
+  expect(recordRoute({ recordType: 'InterfaceConnection', recordId: 'c1' })).toBe('/admin/interfaces/connections/c1');
+  expect(recordRoute({ recordType: 'Incident', recordId: 'i1' })).toBe('/incidents/i1');
 });

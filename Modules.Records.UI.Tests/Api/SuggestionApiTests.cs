@@ -215,7 +215,6 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
         foreach (var (kind, body, code) in new (string, object, string)[]
                  {
                      ("report-place", new { position = "On", expectedRevision = 0 }, "interface.acceptance.kind"),
-                     ("report-correction", new { position = "Trial", expectedRevision = 0 }, "interface.acceptance.trial-not-yet"),
                      ("report-correction", new { position = "On", options = new Dictionary<string, int> { ["largest-time-change-hours"] = 73 }, expectedRevision = 0 }, "interface.acceptance.options"),
                      ("report-correction", new { position = "On", options = new Dictionary<string, int> { ["anything"] = 1 }, expectedRevision = 0 }, "interface.acceptance.options"),
                  })
@@ -327,6 +326,100 @@ public sealed class SuggestionApiTests(ApiTestHost host) : IClassFixture<ApiTest
                 "Draft reports from calls: set to accept clean ones automatically, confirmed as it was proposed.",
                 "Draft reports from calls: accept clean ones automatically proposed; it waits for a second person.",
             ], history);
+    }
+
+    [Fact]
+    public async Task The_limits_are_set_and_proposed_over_http_and_a_stop_is_shown_and_started_again()
+    {
+        var (agency, admin, connection) = await DispatchAsync();
+        using var _ = admin;
+        var path = $"{Connections}/{connection}/acceptance";
+
+        // As a new connection has them, with their bounds; nothing is stopped.
+        var shown = await JsonAsync(await admin.GetAsync(path));
+        var limits = shown.GetProperty("limits");
+        Assert.Equal((30, 5, 1000, 3, 1, 10, 20, 5, 0, JsonValueKind.Null, JsonValueKind.Null),
+            (limits.GetProperty("hourlyLimit").GetInt32(), limits.GetProperty("hourlyMinimum").GetInt32(), limits.GetProperty("hourlyMaximum").GetInt32(),
+                limits.GetProperty("overruledLimit").GetInt32(), limits.GetProperty("overruledMinimum").GetInt32(), limits.GetProperty("overruledMaximum").GetInt32(),
+                limits.GetProperty("overruledOfLatest").GetInt32(), limits.GetProperty("errorsInARow").GetInt32(), limits.GetProperty("revision").GetInt32(),
+                limits.GetProperty("proposal").ValueKind, shown.GetProperty("stop").ValueKind));
+
+        // No second person required: a higher limit holds at once. A number out of its bounds or left out is refused on its field.
+        var set = await JsonAsync(await admin.PutAsync($"{path}/limits", new { hourlyLimit = 400, overruledLimit = 2, expectedRevision = 0 }));
+        Assert.Equal(("Set", 400, 2, 1),
+            (set.GetProperty("outcome").GetString(), set.GetProperty("acceptance").GetProperty("limits").GetProperty("hourlyLimit").GetInt32(),
+                set.GetProperty("acceptance").GetProperty("limits").GetProperty("overruledLimit").GetInt32(),
+                set.GetProperty("acceptance").GetProperty("limits").GetProperty("revision").GetInt32()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync($"{path}/limits", new { hourlyLimit = 1001, overruledLimit = 2, expectedRevision = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync($"{path}/limits", new { overruledLimit = 2, expectedRevision = 1 })).StatusCode);
+        Assert.Equal("concurrency",
+            (await JsonAsync(await admin.PutAsync($"{path}/limits", new { hourlyLimit = 40, overruledLimit = 2, expectedRevision = 0 }), HttpStatusCode.Conflict)).GetProperty("code").GetString());
+
+        // With a second person required, the same person's higher limit waits for somebody else.
+        Assert.True((await admin.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.InterfaceSecondPersonActivates}", new { value = "On" })).IsSuccessStatusCode);
+        var proposed = await JsonAsync(await admin.PutAsync($"{path}/limits", new { hourlyLimit = 500, overruledLimit = 2, expectedRevision = 1 }));
+        var waiting = proposed.GetProperty("acceptance").GetProperty("limits");
+        Assert.Equal(("Proposed", 400, 500, true),
+            (proposed.GetProperty("outcome").GetString(), waiting.GetProperty("hourlyLimit").GetInt32(),
+                waiting.GetProperty("proposal").GetProperty("hourlyLimit").GetInt32(), waiting.GetProperty("proposal").GetProperty("proposedByMe").GetBoolean()));
+        Assert.Equal("interface.second-person",
+            (await JsonAsync(await admin.PostAsync($"{path}/limits/confirm", new { expectedRevision = 2 }), HttpStatusCode.UnprocessableEntity)).GetProperty("code").GetString());
+        using var second = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var confirmed = (await JsonAsync(await second.PostAsync($"{path}/limits/confirm", new { expectedRevision = 2 }))).GetProperty("limits");
+        Assert.Equal((500, 3, JsonValueKind.Null),
+            (confirmed.GetProperty("hourlyLimit").GetInt32(), confirmed.GetProperty("revision").GetInt32(), confirmed.GetProperty("proposal").ValueKind));
+        await JsonAsync(await admin.PutAsync($"{path}/limits", new { hourlyLimit = 600, overruledLimit = 2, expectedRevision = 3 }));
+        var back = (await JsonAsync(await second.DeleteAsync($"{path}/limits/proposal?expectedRevision=4"))).GetProperty("limits");
+        Assert.Equal((500, JsonValueKind.Null), (back.GetProperty("hourlyLimit").GetInt32(), back.GetProperty("proposal").ValueKind));
+        Assert.Equal("interface.acceptance.no-proposal",
+            (await JsonAsync(await second.DeleteAsync($"{path}/limits/proposal?expectedRevision=5"), HttpStatusCode.UnprocessableEntity)).GetProperty("code").GetString());
+
+        // Nothing is stopped, so there is nothing to start again.
+        Assert.Equal("interface.acceptance.not-stopped",
+            (await JsonAsync(await admin.PostAsync($"{path}/resume", new { reason = "CauseFixed" }), HttpStatusCode.UnprocessableEntity)).GetProperty("code").GetString());
+
+        // Drafts on (proposed and confirmed), then a new matching put live with nothing said: acceptance stops, and the page is told why.
+        await JsonAsync(await admin.PutAsync($"{path}/report-draft", new { position = "On", expectedRevision = 0 }));
+        await JsonAsync(await second.PostAsync($"{path}/report-draft/confirm", new { expectedRevision = 1 }));
+        var draft = await JsonAsync(await admin.PostAsync($"{Connections}/{connection}/mappings", new { messageTypeKey = "call-for-service", messageTypeVersion = 1 }),
+            HttpStatusCode.Created);
+        var mapping = $"{Connections}/{connection}/mappings/{draft.GetProperty("version").GetProperty("id").GetGuid()}";
+        static long Revision(JsonElement m) => m.GetProperty("version").GetProperty("revision").GetInt64();
+        var saved = await JsonAsync(await admin.PutAsync($"{mapping}/lines", new { lines = Lines, expectedRevision = Revision(draft) }));
+        await JsonAsync(await second.PostAsync($"{mapping}/put-live", new { expectedRevision = Revision(saved) }));
+        shown = await JsonAsync(await admin.GetAsync(path));
+        var stop = shown.GetProperty("stop");
+        Assert.Equal((true, "MappingChanged", false, 0, 5),
+            (shown.GetProperty("stopped").GetBoolean(), stop.GetProperty("reason").GetString(), stop.GetProperty("agreementDue").GetBoolean(),
+                stop.GetProperty("leftWaiting").GetInt32(), stop.GetProperty("resumeReasons").GetArrayLength()));
+
+        // Started again by one person, with a reason of the list and no other.
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"{path}/resume", new { reason = "BecauseISaySo" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"{path}/resume", new { })).StatusCode);
+        var started = await JsonAsync(await admin.PostAsync($"{path}/resume", new { reason = "MappingChecked" }));
+        Assert.Equal((false, JsonValueKind.Null), (started.GetProperty("stopped").GetBoolean(), started.GetProperty("stop").ValueKind));
+        var history = (await JsonAsync(await admin.GetAsync($"{Connections}/{connection}/history"))).EnumerateArray().Take(2).Select(h => h.GetProperty("summary").GetString()).ToList();
+        Assert.Equal("Automatic acceptance started again: the new matching was checked against real messages.", history[0]);
+        Assert.StartsWith("Automatic acceptance stopped: a new matching of", history[1]);
+
+        // And with "acceptance goes on" said, the next version stops nothing.
+        draft = await JsonAsync(await admin.PostAsync($"{Connections}/{connection}/mappings", new { messageTypeKey = "call-for-service", messageTypeVersion = 1 }),
+            HttpStatusCode.Created);
+        mapping = $"{Connections}/{connection}/mappings/{draft.GetProperty("version").GetProperty("id").GetGuid()}";
+        saved = await JsonAsync(await admin.PutAsync($"{mapping}/lines", new { lines = Lines, expectedRevision = Revision(draft) }));
+        await JsonAsync(await second.PostAsync($"{mapping}/put-live", new { expectedRevision = Revision(saved), acceptanceGoesOn = true }));
+        Assert.False((await JsonAsync(await admin.GetAsync(path))).GetProperty("stopped").GetBoolean());
+
+        // Someone who may set the matching but not turn a connection on reads the limits and changes nothing.
+        using var reader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        foreach (var refused in new[]
+                 {
+                     await reader.PutAsync($"{path}/limits", new { hourlyLimit = 40, overruledLimit = 2, expectedRevision = 5 }),
+                     await reader.PostAsync($"{path}/limits/confirm", new { expectedRevision = 5 }),
+                     await reader.DeleteAsync($"{path}/limits/proposal?expectedRevision=5"),
+                     await reader.PostAsync($"{path}/resume", new { reason = "CauseFixed" }),
+                 })
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
     }
 
     [Theory]

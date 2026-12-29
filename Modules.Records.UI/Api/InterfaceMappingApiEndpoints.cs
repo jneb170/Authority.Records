@@ -62,13 +62,16 @@ public static class InterfaceMappingApiEndpoints
                 + "draft may be incomplete; a line that names no field of the type, or a change that cannot make its field, is refused "
                 + "(interface.mapping.lines). Refused for a version that is not a draft (interface.mapping.not-draft).");
 
-        connection.MapPost("/mappings/{mappingId:guid}/put-live", (Guid id, Guid mappingId, MappingRevisionRequest body, ISender sender, CancellationToken ct) =>
-                ChangeAsync(id, mappingId, new PutInterfaceMappingLiveCommand(id, mappingId, body.ExpectedRevision), sender, ct))
+        connection.MapPost("/mappings/{mappingId:guid}/put-live", (Guid id, Guid mappingId, PutMappingLiveRequest body, ISender sender, CancellationToken ct) =>
+                ChangeAsync(id, mappingId, new PutInterfaceMappingLiveCommand(id, mappingId, body.ExpectedRevision, body.AcceptanceGoesOn ?? false), sender, ct))
             .Produces<InterfaceMappingDto>()
             .WithSummary("Put a draft live")
             .WithDescription("Needs interface.activate. The live version before it becomes an earlier one, and the sample of its message "
                 + "type is deleted. Refused while incomplete (interface.mapping.incomplete), and to the person who last edited it when "
-                + "the agency requires a second person (interface.second-person).");
+                + "the agency requires a second person (interface.second-person). acceptanceGoesOn says that the connection's automatic "
+                + "acceptance goes on under the new matching; left out or false, a connection that accepts a kind of this message type "
+                + "automatically stops accepting (stop reason MappingChanged) until someone starts it again, and its incoming data waits "
+                + "for a person meanwhile.");
 
         connection.MapPost("/mappings/{mappingId:guid}/discard", (Guid id, Guid mappingId, MappingRevisionRequest body, ISender sender, CancellationToken ct) =>
                 ChangeAsync(id, mappingId, new DiscardInterfaceMappingDraftCommand(id, mappingId, body.ExpectedRevision), sender, ct))
@@ -193,6 +196,10 @@ public static class InterfaceMappingApiEndpoints
 
     /// <summary>The body of putting a draft live or discarding it: the revision the client loaded.</summary>
     public sealed record MappingRevisionRequest([property: JsonRequired] long ExpectedRevision);
+
+    /// <summary>The body of putting a draft live.</summary>
+    /// <param name="AcceptanceGoesOn">True when the connection's automatic acceptance goes on under the new matching.</param>
+    public sealed record PutMappingLiveRequest([property: JsonRequired] long ExpectedRevision, bool? AcceptanceGoesOn);
 
     /// <summary>
     /// The body of <c>PUT .../crosswalks/{listKey}/entries</c>. The answer is required: one left out would otherwise put the value

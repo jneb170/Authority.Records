@@ -4,15 +4,25 @@ namespace Modules.Records.Domain.DomainEvents;
 
 // The interface engine's connections (roadmap 1G.0, D2; CJIS AC-2(4), CA-3). Each change is an event, which AppDbContext
 // writes as the change's audit row: the message names the connection, never a record, since a connection holds none. The
-// name is typed text, so it is ConnectionName, which the audit row scrubs as it scrubs a reason. None has a handler.
+// name is typed text, so it is ConnectionName, which the audit row scrubs as it scrubs a reason. None has a handler but the
+// change that stops or starts automatic acceptance, which the home page's notifications hear (WorkNoticeHandler, PR 23).
 
 /// <summary>A connection was made, in set-up.</summary>
 public sealed record InterfaceConnectionCreatedDomainEvent(
     Guid ConnectionId, Guid AgencyId, string ConnectorKey, string ConnectionName) : DomainEvent;
 
 /// <summary>What a connection is changed: its name or its agreement. <paramref name="What"/> names the parts, never their values.</summary>
+/// <param name="Acceptance">
+/// Set when the change stopped the connection's automatic acceptance or started it again (PR 23, A16 to A18): whoever may start it is
+/// told of a stop on their home page. The same event, so a stop stays one audit row, and the release before reads it as any change.
+/// </param>
+/// <param name="AcceptanceStoppedFor">
+/// Whose request the stop followed (a new matching put live), who is not told of it; null when the engine found a limit reached.
+/// Not the row's actor: the stop is the system's.
+/// </param>
 public sealed record InterfaceConnectionChangedDomainEvent(
-    Guid ConnectionId, Guid AgencyId, string ConnectionName, string What) : DomainEvent;
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, string What,
+    InterfaceAcceptanceTurn? Acceptance = null, Guid? AcceptanceStoppedFor = null) : DomainEvent;
 
 /// <summary>A connection moved from one status to another: to test, live, paused or retired.</summary>
 public sealed record InterfaceConnectionStatusChangedDomainEvent(

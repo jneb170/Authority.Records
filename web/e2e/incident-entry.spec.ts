@@ -22,7 +22,10 @@ test('an information report entered by keyboard alone is saved once when Save is
   const noErrors = watchForErrors(page);
   const saves = watchSaves(page);
   await signInAsVisitor(page, 'Patrol officer');
-  await page.goto('/app/incidents/start');
+  // Reached from inside the app, as an officer does: the heading must not take the focus back from the box.
+  await page.goto('/app/incidents');
+  await page.getByRole('link', { name: 'New incident' }).click();
+  await expect(page).toHaveURL(/\/app\/incidents\/start$/);
 
   // The box has the focus: typing narrows the list and Enter starts the first type left.
   await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
@@ -54,9 +57,19 @@ test('an information report entered by keyboard alone is saved once when Save is
   await page.getByRole('textbox', { name: 'What you saw and did' }).focus();
   await page.keyboard.type('I took the wallet in and spoke to the person who found it.');
 
-  // Two presses, one save.
+  // Two presses, one save, and nothing goes in while it runs: what was typed then would be on no report.
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route('**/api/v1/incidents/start', async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.keyboard.press('Alt+s');
   await page.keyboard.press('Alt+s');
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await page.keyboard.type(' Too late.');
+  await expect(page.locator('textarea').last()).toHaveValue(/spoke to the person who found it\.$/);
+  letGo();
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
   await expect(page.getByRole('heading', { level: 1, name: /^Incident / })).toBeVisible();
   await expect(page.getByText(description).first()).toBeVisible();
@@ -96,7 +109,7 @@ test('a new person who is on file already is asked about, and the record on file
   await asked
     .getByRole('button', { name: new RegExp(`^Use this one for ${last}, Dana: No\\. ${name.recordNumber}$`) })
     .click();
-  await asked.getByRole('button', { name: 'Save with these answers' }).click();
+  await asked.getByRole('button', { name: 'Save as draft with these answers' }).click();
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
   await expect(page.getByText(`${last}, Dana`).first()).toBeVisible();
   // Asked once, saved once, and the record on file is the one on the report.
@@ -123,6 +136,50 @@ test('a report sent on without what the agency requires is saved, and its draft 
   // Opened for editing, as a draft is after Create.
   await expect(page.getByText('You are editing')).toBeVisible();
   expect(saves).toEqual([201]);
+  noErrors();
+});
+
+test('a save whose answer is lost is never told as not saved, and the same press again finds the one report', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page, [], { cutsConnection: true });
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await page.getByRole('link', { name: /Other information report/ }).click();
+  await page.getByRole('textbox', { name: 'Description' }).fill(`The connection went, ${Date.now()}`);
+
+  // The server saves it, and its answer never arrives. The officer asked to leave meanwhile.
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  let first: { recordNumber: number } | undefined;
+  await page.route('**/api/v1/incidents/start', async (route) => {
+    const answer = await route.fetch();
+    first = (await answer.json()) as { recordNumber: number };
+    await held;
+    await route.abort('internetdisconnected');
+  });
+  await page.getByRole('button', { name: /^Save as draft/ }).click();
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Incidents' }).click();
+  const leave = page.getByRole('alertdialog', { name: 'Leave this page?' });
+  await expect(leave).toContainText('The report is being saved now.');
+  letGo();
+  // How it ended takes the place of that question, and has the focus.
+  await expect(leave).toBeHidden();
+  const said = page.getByText('The report may have been saved');
+  await expect(page.locator(':focus').filter({ has: said })).toBeVisible();
+  await page.unroute('**/api/v1/incidents/start');
+
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Incidents' }).click();
+  await expect(leave).toContainText('look for it among the incidents before you start it again');
+  await leave.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: /^Save as draft/ }).click();
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  // 200, not 201: the report the first press saved.
+  expect(saves).toEqual([200]);
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+  const report = (await (await page.request.get(`/api/v1/incidents/${id}`)).json()) as { recordNumber: number };
+  expect(report.recordNumber).toBe(first?.recordNumber);
   noErrors();
 });
 

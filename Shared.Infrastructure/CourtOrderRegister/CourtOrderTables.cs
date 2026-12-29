@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common.Primitives;
 using Shared.Infrastructure.Persistence;
+using Shared.Infrastructure.Persistence.Migrations;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
 
@@ -110,7 +111,9 @@ internal sealed class CourtOrderTables
                     if (property.GetColumnName(here) is { } column)
                     {
                         table.AddColumn(property.Name, column);
-                        if (EvidenceAppendOnlyGuard.IsFixed(type, property.Name))
+                        // What the chain of custody fixes, but the typed words a court order's redaction may write (roadmap 1.20 PR 4d-2).
+                        if (EvidenceAppendOnlyGuard.IsFixed(type, property.Name) && !EvidenceCourtOrderRedaction.Admits(table.Name, column)
+                            && !EvidenceCourtOrderRedaction.AdmitsEmptying(table.Name, column))
                             table.Fixed.Add(column);
                         if (property.Name == nameof(AggregateRoot.Version) && typeof(AggregateRoot).IsAssignableFrom(type.ClrType))
                             table.VersionColumn = column;
@@ -144,7 +147,12 @@ internal sealed class CourtOrderTables
     public IReadOnlyList<CourtOrderTable> InDeleteOrder(IEnumerable<string> tables)
     {
         var wanted = tables.ToHashSet(StringComparer.Ordinal);
-        var before = _tables.Values.SelectMany(t => t.PointsAt.Select(p => (Table: p, From: t.Name))).ToLookup(x => x.Table, x => x.From);
+        // A row of evidence names its report by an id that is no foreign key, and the database lets it go only once that report is gone
+        // (roadmap 1.11, D6; EvidenceCourtOrderExemption): the reports are deleted before it.
+        var before = _tables.Values.SelectMany(t => t.PointsAt.Select(p => (Table: p, From: t.Name)))
+            .Concat(CourtOrderStoreCatalog.GoesOnceItsReportIsGone.Where(_tables.ContainsKey)
+                .SelectMany(evidence => CourtOrderStoreCatalog.ReportTables.Select(report => (Table: evidence, From: report))))
+            .ToLookup(x => x.Table, x => x.From);
         var done = new HashSet<string>(StringComparer.Ordinal);
         var ordered = new List<CourtOrderTable>();
         // Depth first over every table of the model, wanted or not, so that an order that runs through one with no rows here holds.
@@ -233,6 +241,19 @@ internal sealed class CourtOrderTables
             deleted += await command.ExecuteNonQueryAsync(cancellationToken);
         }
         return deleted;
+    }
+
+    /// <summary>
+    /// Says to the database that this transaction carries out a court order, or with no order that it has done so: until then its triggers
+    /// refuse the delete of a row of evidence, and with it admit one only of a row whose report is gone (roadmap 1.11, D6 and D28;
+    /// <see cref="EvidenceCourtOrderExemption"/>). SQLite, the tests' database, has no such triggers and is told nothing.
+    /// </summary>
+    public async Task SayRemovalAsync(Guid? orderId, CancellationToken cancellationToken)
+    {
+        if (!IsNpgsql)
+            return;
+        await using var command = Command(EvidenceCourtOrderExemption.SetMarker.Replace("@order", "@p0", StringComparison.Ordinal), [orderId?.ToString("D") ?? string.Empty]);
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <summary>Writes the columns of one row, directly: no event, no audit row, no review freeze (D31).</summary>

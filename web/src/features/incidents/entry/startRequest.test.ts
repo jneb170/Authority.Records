@@ -5,11 +5,12 @@ import { emptyUnidentified } from '../unidentified';
 import {
   answerItemNotTheSame,
   answerNotTheSame,
+  answeredReports,
+  changedSince,
   changePerson,
   emptyPerson,
   holdsTyped,
   narrativeToSave,
-  notOnDraft,
   personErrors,
   refusedPart,
   startQuestions,
@@ -23,7 +24,13 @@ import {
   type EntryPage,
   type StagedPerson,
 } from './startRequest';
-import { noVehicleBurglaryAnswers, vehicleBurglaryState, type StagedItem } from './fills';
+import {
+  noVehicleBurglaryAnswers,
+  vehicleBurglaryState,
+  type FillContext,
+  type StagedItem,
+  type VehicleBurglaryAnswers,
+} from './fills';
 
 const zone = 'America/Chicago';
 const modes = { ambiguousLocalTime: 'Reject', nonexistentLocalTime: 'Reject' };
@@ -49,10 +56,11 @@ const onFile: StagedPerson = {
   roleIds: ['role-w'],
   differentFromRefs: [],
 };
+const roe = { lastName: ' Roe ', firstName: 'Sam', middleName: '', dateOfBirth: '1990-04-02', phone: '' };
 const typed: StagedPerson = {
   ref: 'b',
   label: 'Roe, Sam',
-  fresh: { lastName: ' Roe ', firstName: 'Sam', middleName: '', dateOfBirth: '1990-04-02', phone: '' },
+  fresh: roe,
   roleIds: ['role-r', 'role-w'],
   differentFromRefs: [],
 };
@@ -138,6 +146,13 @@ describe('toStartRequest', () => {
     expect(
       toStartRequest(page({ type: putsOn, keepsTypeCharge: false, charges: [{ id: 'c-1' }] }), zone, modes),
     ).toMatchObject({ chargeIds: ['c-1'], filledAnswers: [] });
+  });
+
+  it('without the type sends a blank report, with the charge still on and nothing listed as filled in', () => {
+    const withCharge = page({ type: { ...page().type, putsChargeOn: true, charges: [{ id: 'c-1' }] as never } });
+    const body = toStartRequest({ ...withCharge, withoutType: true }, zone, modes);
+    expect(toStartRequest(withCharge, zone, modes).filledAnswers).toHaveLength(1);
+    expect([body.entryTypeId, body.chargeIds, body.filledAnswers]).toEqual([null, ['c-1'], []]);
   });
 
   it('sends a narrative only when something is typed', () => {
@@ -408,42 +423,93 @@ describe('a refusal', () => {
   });
 });
 
-describe('notOnDraft', () => {
-  const full = page({ charges: [{ id: 'c-2' }], narrative: 'I spoke to Jane.' });
+describe('changedSince', () => {
+  const sent = page({ charges: [{ id: 'c-2' }], narrative: 'I spoke to Jane.' });
+  const says = (tries: EntryPage[], now: EntryPage) => changedSince(tries, now).map((c) => c.says);
 
-  it('lists what the page holds that the earlier draft may not, and never lists nothing in silence', () => {
-    const draft = { details: { description: 'Found a wallet' }, locationId: 'loc-1' } as never;
-    expect(notOnDraft(full, draft)).toEqual([
-      'when it happened, if you changed it',
-      'Doe, Jane, if not on it yet',
-      'Roe, Sam, if not on it yet',
-      'the charges you added',
-      'the narrative as it is now',
+  it('is empty for the page the request was made from', () => {
+    expect(says([sent], { ...sent, people: [...sent.people], notTheSameReportAs: ['i-1'] })).toEqual([]);
+  });
+
+  it('names each change to make on the report, and the people added, changed or taken off', () => {
+    const now: EntryPage = {
+      ...sent,
+      values: {
+        ...sent.values,
+        description: '',
+        cfsNum: '26-1',
+        locationId: 'loc-2',
+        occurredOn: '',
+        reportedOn: '2026-12-21T09:05',
+      },
+      people: [
+        { ...onFile, roleIds: [...onFile.roleIds, 'r-9'] },
+        { ...onFile, ref: 'z', nameId: 'name-9', recordNumber: 77, label: 'Poe, Ann' },
+      ],
+      charges: [],
+      narrative: '',
+    };
+    expect(says([sent], now)).toEqual([
+      'Description',
+      'When it happened',
+      'When it was reported',
+      'Location',
+      'Doe, Jane: change their roles or details',
+      'Poe, Ann (#77): add them',
+      'Roe, Sam (new, born Apr 2, 1990): take them off',
+      'Charges',
+      'Narrative',
+      'Report numbers',
     ]);
   });
 
-  it('names the description and the place where the draft holds others', () => {
-    const draft = { details: { description: 'Found a purse' }, locationId: 'loc-2' } as never;
-    expect(notOnDraft(full, draft).slice(0, 2)).toEqual(['the description as it is now', 'the place']);
+  it('names the charges once the type’s was taken off', () => {
+    expect(says([sent], { ...sent, keepsTypeCharge: !sent.keepsTypeCharge })).toEqual(['Charges']);
   });
 
-  it('names the numbers the draft does not hold, and when it was reported once that was changed', () => {
-    const numbered = page({
-      people: [],
-      values: { ...values, cfsNum: '26-1', occurredOn: '' },
-      reportedOnTouched: true,
-    });
-    const draft = (cfsNum: string) =>
-      ({ details: { description: 'Found a wallet', cfsNum }, locationId: 'loc-1' }) as never;
-    expect(notOnDraft(numbered, draft(''))).toEqual([
-      'the report numbers you typed',
-      'when it was reported, if you changed it',
+  it('takes somebody on file, taken off and chosen again, for the same person', () => {
+    const again = { ...onFile, ref: 'z' };
+    expect(says([sent], { ...sent, people: [again, typed] })).toEqual([]);
+    expect(says([sent], { ...sent, people: [{ ...again, roleIds: ['r-9'] }, typed] })).toEqual([
+      'Doe, Jane: change their roles or details',
     ]);
-    expect(notOnDraft(numbered, draft('26-1'))).toEqual(['when it was reported, if you changed it']);
   });
 
-  it('names them too where the draft cannot be read', () => {
-    expect(notOnDraft(full, undefined).slice(0, 2)).toEqual(['the description', 'the place']);
+  it('tells two people of one name apart, and names each of them', () => {
+    const [wrong, right] = [41, 58].map((n) => ({ ...onFile, ref: `n${n}`, nameId: `name-${n}`, recordNumber: n }));
+    expect(says([page({ people: [wrong as StagedPerson] })], page({ people: [right as StagedPerson] }))).toEqual([
+      'Doe, Jane (#58): add them',
+      'Doe, Jane (#41): take them off',
+    ]);
+    const twins = ['x', 'y'].map((ref) => ({ ...typed, ref, fresh: { ...roe, dateOfBirth: '' } }));
+    const added = changedSince([page({ people: [] })], page({ people: twins }));
+    expect(added.map((c) => c.says)).toEqual(['Roe, Sam (new): add them', 'Roe, Sam (new): add them']);
+    expect(new Set(added.map((c) => c.key)).size).toBe(2);
+  });
+
+  it('takes roles in another order, and a space the request drops, for no change', () => {
+    const roles = { ...typed, roleIds: [...typed.roleIds].reverse() };
+    const spaced = { ...roles, fresh: { ...roe, firstName: 'Sam ' } };
+    expect(says([sent], { ...sent, people: [onFile, spaced] })).toEqual([]);
+    expect(says([page()], page({ narrative: ' ' }))).toEqual([]);
+  });
+
+  it('says a change since any of the tries, and says it once', () => {
+    const second = { ...sent, people: [onFile], narrative: 'Second.' };
+    expect(says([sent, second], { ...sent, narrative: 'Third.' })).toEqual([
+      'Narrative',
+      'Roe, Sam (new, born Apr 2, 1990): add them',
+    ]);
+  });
+});
+
+describe('answeredReports', () => {
+  it('holds each report once and stays within what the server takes, the last question’s kept', () => {
+    expect(answeredReports(['a', 'b'], ['b', 'c'])).toEqual(['a', 'b', 'c']);
+    const before = Array.from({ length: 9 }, (_, i) => `old-${i}`);
+    const all = answeredReports(before, ['x', 'y', 'z']);
+    expect(all).toHaveLength(10);
+    expect(all.slice(-3)).toEqual(['x', 'y', 'z']);
   });
 });
 
@@ -608,10 +674,89 @@ describe('a crime pattern’s part of the save', () => {
     expect(toStartRequest(page({ crime }), zone, modes)).toEqual(toStartRequest(page({ crime }), zone, modes));
   });
 
-  it('names what a draft of an earlier try may lack', () => {
-    expect(notOnDraft(page({ crime }), undefined)).toEqual(
-      expect.arrayContaining(['what was taken, if not on it yet', 'the state report’s answers, in its NIBRS part']),
-    );
+  it('keeps its answers listed as filled in where the type was switched off, and drops the type’s charge from them', () => {
+    const type = { id: 'type-1', putsChargeOn: true, charges: [{ id: 'charge-1' }] } as EntryPage['type'];
+    const body = toStartRequest(page({ type, crime, withoutType: true }), zone, modes);
+    expect(body.filledAnswers).toHaveLength(state.filled.length);
+    expect(body.filledAnswers?.some((f) => f?.answer === 'charge')).toBe(false);
+  });
+
+  describe('after a save whose answer was lost', () => {
+    const context = { placePremiseType: '18', reportsCargoTheft: true, victimRefs: ['a'], suspectRefs: [] };
+    const crimeOf = (with_: Partial<VehicleBurglaryAnswers>, ctx: Partial<FillContext> = {}) => {
+      const all = { ...answers, ...with_ };
+      return {
+        items: all.anythingTaken === 'yes' ? all.items : [],
+        stolenRoleId: 'role-stolen',
+        state: vehicleBurglaryState(all, { ...context, ...ctx }),
+      };
+    };
+    const changes = (with_: Partial<VehicleBurglaryAnswers>, ctx?: Partial<FillContext>) =>
+      changedSince([page({ crime })], page({ crime: crimeOf(with_, ctx) }));
+    const says = (...now: Parameters<typeof changes>) => changes(...now).map((c) => c.says);
+    const asListed = 'Black Dell Latitude (Computer Hardware/Software, $1,200)';
+
+    it('says nothing while the page is the one that was sent, or only a question was answered since', () => {
+      expect(says({})).toEqual([]);
+      const review = { reviewedMatchItemIds: ['prop-9'], notDuplicateReason: null };
+      expect(says({ items: [{ ...laptop, review, differentFromRefs: ['item-7'] }] })).toEqual([]);
+    });
+
+    it('names an item added, changed or taken off, and never by its serial number', () => {
+      const added = changes({ items: [laptop, { ...laptop, ref: 'item-2', serialNumber: '7HXQ2T3' }] });
+      expect(added.map((c) => c.says)).toEqual([`${asListed}: add it`]);
+      expect(JSON.stringify(added)).not.toContain('7HXQ2T3');
+      const record = { ...laptop, propertyItemId: 'prop-9', recordNumber: 88, color: '' };
+      expect(says({ items: [record] })).toEqual(['Dell Latitude (#88): change its details']);
+      const bare = { ...laptop, ref: 'item-4', make: '', model: '', color: '', value: '' };
+      expect(says({ items: [bare] })).toEqual([
+        'Computer Hardware/Software (value not known): add it',
+        `${asListed}: take it off`,
+      ]);
+    });
+
+    it('names each of two items that read alike', () => {
+      const twins = changes({ items: [laptop, { ...laptop, ref: 'item-2' }, { ...laptop, ref: 'item-3' }] });
+      expect(twins).toHaveLength(2);
+      expect(new Set(twins.map((c) => c.key)).size).toBe(2);
+    });
+
+    it('names each answer for the state report that differs, and no other', () => {
+      expect(says({ own: { attempted: 'A' } })).toEqual(['NIBRS: attempted or completed']);
+      expect(says({}, { placePremiseType: '13' })).toEqual(['NIBRS: location type']);
+      expect(says({ bias: { '23F': { answer: 'no', kinds: [] } } })).toEqual(['NIBRS: bias']);
+      expect(says({ own: { cargoTheft: true } })).toEqual(['NIBRS: cargo theft']);
+      expect(says({ whoDidIt: 'seen', suspectedOfUsing: ['A'] })).toEqual([
+        'NIBRS: suspected of using',
+        'NIBRS: offenders',
+      ]);
+      expect(says({}, { victimRefs: [] })).toEqual(['NIBRS: victims']);
+      expect(says({ anythingTaken: 'no' })).toEqual([
+        `${asListed}: take it off`,
+        'NIBRS: attempted or completed',
+        'NIBRS: property',
+      ]);
+    });
+
+    it('names an offense that came since, and not the answers it brings', () => {
+      expect(says({ items: [laptop, { ...laptop, ref: 'item-2', attached: true }] })).toEqual([
+        `${asListed}: add it`,
+        'NIBRS: offenses',
+        'NIBRS: victims',
+      ]);
+    });
+
+    it('takes a victim on file, taken off and chosen again, for the same person', () => {
+      const now = page({ people: [{ ...onFile, ref: 'z' }, typed], crime: crimeOf({}, { victimRefs: ['z'] }) });
+      expect(changedSince([page({ crime })], now)).toEqual([]);
+    });
+
+    it('takes sentences alone for no narrative, as the request does', () => {
+      const sentences = 'No suspect was seen.';
+      const now = (narrative: string) => changedSince([page({ crime })], page({ crime, sentences, narrative }));
+      expect(now(sentences)).toEqual([]);
+      expect(now(`${sentences} I looked.`).map((c) => c.says)).toEqual(['Narrative']);
+    });
   });
 });
 

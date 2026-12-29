@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
@@ -14,20 +15,37 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// in, and one held only because it is linked to another report, or because its case is open or filed. Such a hold would end with
 /// the record, with no release and no trace, on evidence that may be on a report that stays, so the order is refused: the item is dealt
 /// with first. So is an order that takes a person out of such a report (the specification, A2), or a wrongly named one off an arrest or a citation that lists
-/// it. Evidence taken in on the record itself, and a hold or a release that names it, refuse it by the store catalog.
+/// it. Evidence taken in on the record itself, and a hold on it, are the removal's own to ask of (CourtOrderRemoval.Evidence).
+/// Nor does an order quietly bring forward the day on which evidence of a report that stays may be disposed of (1.11, D12): where that day counts from the
+/// end of a record that goes, or of its prosecution, somebody places a hold on the evidence first (roadmap 1.20 PR 4d).
 /// </summary>
 internal static class CourtOrderEvidence
 {
     private const string Held = "It holds evidence that is still in custody. The evidence has to be dealt with first.";
 
+    private const string KeptLonger =
+        "Evidence on another report is kept for a time that counts from this record, and could be disposed of sooner without it. Place a hold on that evidence first.";
+
     /// <param name="personNames">For each line, the name records of its person (<see cref="CourtOrderRepeat.PersonNamesAsync"/>), as the removal has them.</param>
     public static async Task<IReadOnlyList<CourtOrderObstacle>> HeldAsync(
-        IApplicationDbContext db, IReadOnlyList<CourtOrderScopeLine> lines, ILookup<Guid, Guid> personNames, CancellationToken cancellationToken)
+        IApplicationDbContext db, IAgencyTimeZoneProvider zones, IReadOnlyList<CourtOrderScopeLine> lines, ILookup<Guid, Guid> personNames,
+        CancellationToken cancellationToken)
     {
         var obstacles = new List<CourtOrderObstacle>();
         foreach (var line in lines.Where(l => CourtOrders.TakesAway(l.Disposition)))
             if (await HoldsAsync(db, line, personNames[line.Id].ToList(), cancellationToken))
                 obstacles.Add(new CourtOrderObstacle(line.Id, Held));
+
+        // The filings of an arrest of a mistaken identity go where nobody takes the person's place, and the arrest stays with what is linked to it.
+        var filings = lines.Where(l => l is { Disposition: CourtOrders.ReIdentify, RecordType: CourtOrders.ArrestRecord, SubstituteNameId: null }).ToList();
+        var goes = lines.Where(l => l.Disposition == CourtOrders.Remove).ToList();
+        if (goes.Count + filings.Count > 0)
+        {
+            var eligibility = await EvidenceEligibility.ReadAsync(db, zones, db.Access.AgencyId, cancellationToken);
+            var keeping = await eligibility.KeptLongerByAsync(goes.Select(l => l.RecordId).ToList(), filings.Select(l => l.RecordId).ToList(), cancellationToken);
+            obstacles.AddRange(goes.Concat(filings).Where(l => keeping.Contains(l.RecordId) && obstacles.TrueForAll(o => o.LineId != l.Id))
+                .Select(l => new CourtOrderObstacle(l.Id, KeptLonger)).ToList());
+        }
         return obstacles;
     }
 

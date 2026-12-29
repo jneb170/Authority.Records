@@ -22,6 +22,9 @@ internal sealed class CourtOrderRows
 
     public bool Add(string table, Guid id, Guid line) => Add(table, id.ToString("D"), new CourtOrderRow(line, id, "Id", id));
 
+    /// <summary>Takes the row out again: it stays where it is. What was followed from it is the caller's to take out too.</summary>
+    public bool Remove(string table, string key) => _tables.TryGetValue(table, out var rows) && rows.Remove(key);
+
     public IReadOnlyDictionary<string, CourtOrderRow> In(string table) =>
         _tables.TryGetValue(table, out var rows) ? rows : new Dictionary<string, CourtOrderRow>();
 

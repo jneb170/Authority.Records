@@ -9,7 +9,8 @@ namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
 /// Roadmap 1.11, D6: the chain of custody is append-only, and an evidence item is never deleted. Run first in every save of
-/// <see cref="AppDbContext"/>, before anything is written, with no exemption (D28 adds a checked one with 3.3's executor): a
+/// <see cref="AppDbContext"/>, before anything is written, with no exemption (3.3's executor deletes, and takes a person out of a typed word, by SQL and never through a save; the
+/// triggers have a checked exemption for each, <c>EvidenceCourtOrderExemption</c> and <c>EvidenceCourtOrderRedaction</c>): a
 /// tracked change that would update or delete an append-only row, or delete, soft delete or rewrite what an evidence item is,
 /// fails the whole save. Bulk SQL (<c>ExecuteUpdate</c>, <c>ExecuteDelete</c>, raw SQL) bypasses the tracker: the source scan and
 /// the PostgreSQL triggers of PR 3a's second part catch it.

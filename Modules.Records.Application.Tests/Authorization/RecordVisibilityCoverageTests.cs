@@ -244,11 +244,18 @@ public sealed class RecordVisibilityCoverageTests
         // told of the incident it is on only when they see that incident (EvidenceHoldViews, D24). And whether a link between two reports holds
         // an active item, whoever may see the item: yes or no, for D26's guard.
         ["Evidence/Holds/EvidenceHoldFacts.cs"] = 2,
+        // The active items whose days count from a record that a court order is to take away, whoever may see them (1.20 PR 4d-1): what goes out is which of
+        // the order's own records it is, never the item or the day, and the order is refused.
+        ["Evidence/Holds/EvidenceEligibility.cs"] = 1,
         // The items on a disposition request (1.11 PR 5a, D14), whoever may see them: which of them the caller sees decides what they are told
         // and may do (EvidenceDispositionAccess), and an item they do not see is counted, never named. And the open requests a case officer
         // may sign, by the ids of the request and the item.
         ["Evidence/Dispositions/EvidenceDispositionAccess.cs"] = 1,
         ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = 1,
+        // Whether a court order's own page keeps a line from the caller on a report of the items a request asks for (roadmap 1.20 PR 4d-2). It
+        // reads every item of the request to find those reports, seen or not: one the caller may not see is what hides the order from them.
+        // It answers with order ids alone, the ones to leave out.
+        ["Evidence/Dispositions/EvidenceDispositionOrders.cs"] = 1,
         // The caller's own cases' items on open requests, whether or not they see them otherwise: only which requests wait for their sign-off.
         ["Evidence/Dispositions/EvidenceDispositionQueries.cs"] = 1,
         // Whether the agency holds any active item, whoever may see it (1.11 PR 4b, D18): changing its state then needs evidence.manage as
@@ -279,7 +286,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
         // The copies that left the agency (1.20 PR 4, D30): the filings of an arrest's report, and those that disclosed a narrative or a file of the
         // arrest, for the clerk who can open the arrest. What goes out is the office, the day and the filing's own number: nothing of the case or the report.
-        ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 2,
+        // One read is of the evidence taken in on a record of the order, for the prints of its chain of custody (PR 4d-1): a print is listed under the
+        // record's line, to who can open that record, with whom it was for, the day and the print's own number, and nothing of the item.
+        ["CourtOrderRegister/CourtOrderCopiesThatLeft.cs"] = 3,
         // Whether a record an order would remove holds evidence in custody, whoever may see the item (1.20 PR 4b, 1.11 D26): yes or no, and the
         // order is refused. The refusal names the line, and says why only to who can open the record. One read is of an arrest's sent
         // filings, for the incidents whose evidence they hold (1.20 PR 4c), and one of those that go with a wrongly named person (1.20 PR 8b).

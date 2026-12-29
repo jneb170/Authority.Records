@@ -125,6 +125,44 @@ export const takeBackAcceptanceProposal = (id: string, kind: string, expectedRev
     }),
   );
 
+/** Sets the two limits a connection's acceptance stops itself at. A higher one is answered `Proposed` where a second person is required. */
+export const setAcceptanceLimits = (
+  id: string,
+  hourlyLimit: number,
+  overruledLimit: number,
+  expectedRevision: number,
+) =>
+  unwrap(() =>
+    api.PUT('/api/v1/interfaces/connections/{id}/acceptance/limits', {
+      params: { path: { id } },
+      body: { hourlyLimit, overruledLimit, expectedRevision },
+    }),
+  );
+
+export const confirmAcceptanceLimits = (id: string, expectedRevision: number) =>
+  unwrap(() =>
+    api.POST('/api/v1/interfaces/connections/{id}/acceptance/limits/confirm', {
+      params: { path: { id } },
+      body: { expectedRevision },
+    }),
+  );
+
+export const takeBackAcceptanceLimits = (id: string, expectedRevision: number) =>
+  unwrap(() =>
+    api.DELETE('/api/v1/interfaces/connections/{id}/acceptance/limits/proposal', {
+      params: { path: { id }, query: { expectedRevision } },
+    }),
+  );
+
+/** Starts a connection's acceptance again after a stop, with one of the stop's reasons. */
+export const resumeAcceptance = (id: string, reason: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/interfaces/connections/{id}/acceptance/resume', {
+      params: { path: { id } },
+      body: { reason },
+    }),
+  );
+
 /** Puts away the note on what an upgrade changed for the rules it carried over. */
 export const putAwayAcceptanceNote = (id: string) =>
   unwrap(() =>

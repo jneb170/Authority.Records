@@ -44,7 +44,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
-| `Audit/AuditLogEntryFactory.cs` | 51-315 | `CreateFromDomainEvent` (51), `ScrubTypedTextPayload` (173) | Change rows from domain events; typed reasons scrubbed. |
+| `Audit/AuditLogEntryFactory.cs` | 51-319 | `CreateFromDomainEvent` (51), `ScrubTypedTextPayload` (177) | Change rows from domain events; typed reasons scrubbed. |
 | `Audit/AuditLogEntryFactory.Payload.cs` | 17-129 | `MaskProperties` (94) | What a row's payload keeps of its event: identifiers masked by name, the few kept on purpose, and what is said to have been given alone (`Withheld`). |
 | `Audit/AuditRecordStamp.cs` | 27-165 | `ApplyAsync` (40), `MarkSealedAsync` (143) | Stamps `RestrictedRecordId`, and marks a list's or an export's row with the sealed records it held; the viewer withholds by both. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
@@ -53,7 +53,7 @@ Under `Shared.Infrastructure/`:
 | `Audit/Integrity/AuditRetention.cs` | 81-110 | `ApplyAsync` (100), `Decide` (110) | The only code that removes audit rows. |
 | `Audit/Integrity/AuditRowContents.cs` | 82-231 | `ReadAsync` (86), `BackingAsync` (181), `StandingAsync` (198) | Whether a row's content is what it was written with, or was emptied by the application (1.20 PR 9): the verifier, the sealer, retention and a break's fingerprint all ask it. `StandingAsync` says whether one row by itself is as the application wrote it (a replacement's record, and an evidence item's change rows for the chain print, 1.11 PR 7b-1). |
 | `Audit/Integrity/AuditTombstoner.cs` | 31-323 | `ReplaceAsync` (44), `FindAsync` (98), `Judge` (229) | Empties the entries that name what is gone, of integrity rows only a file that failed its check (`ThatNameRecords`), each backed by a `Redaction` row (`IAuditTombstones`), through the PostgreSQL function of `Persistence/Migrations/AuditTombstoneFunction.cs`. |
-| `Audit/Integrity/AuditAlerts.cs` | 26-252 | `AuditAlertBook` (26), `AlertingAuditWriter` (209), `AuditAlertMonitor` (234) | Alerts. |
+| `Audit/Integrity/AuditAlerts.cs` | 26-272 | `AuditAlertBook` (26), `AlertingAuditWriter` (229), `AuditAlertMonitor` (254) | Alerts. |
 | `Audit/Integrity/AuditIdentifierTokenizer.cs` | 97-139 | `Tokenize` (106), `AuditIdentifierTokenLookup` (126) | Keyed tokens; the lookup. |
 | `Audit/Integrity/AuditKeyTrail.cs` | 17-141 | `RecordAsync` (60) | At each start, the trail names each non-integrity key in use (identifier, user name, custody) and says when a lost one was replaced. |
 | `Audit/Integrity/AuditKeyRing.cs`, `Audit/Integrity/AuditCanonical.cs`, `Audit/Integrity/AuditChains.cs` | Keys; canonical forms; chain ids and break reports. |

@@ -13,9 +13,19 @@ public sealed class WorkNoticeTests
     [Fact]
     public void A_notice_is_of_a_known_kind_about_a_record_it_can_lead_to()
     {
-        Assert.All(WorkNoticeRecordTypes.All, type => Assert.Equal(type, Notice(WorkNoticeKinds.Returned, type).RecordType));
+        Assert.All(WorkNoticeRecordTypes.All.Where(type => type != WorkNoticeRecordTypes.InterfaceConnection),
+            type => Assert.Equal(type, Notice(WorkNoticeKinds.Returned, type).RecordType));
         Assert.Throws<ArgumentException>(() => Notice(WorkNoticeKinds.Returned, PinnedRecordTypes.Name));
         Assert.Throws<ArgumentException>(() => Notice("Deleted", PinnedRecordTypes.Incident));
+    }
+
+    [Fact]
+    public void A_connection_is_named_only_by_the_notice_that_its_acceptance_stopped()
+    {
+        // The interface engine may write this notice and no other (InterfaceEngineSaveGuard): the pair cannot be mixed.
+        Assert.Equal(WorkNoticeTopics.AcceptanceStop, Notice(WorkNoticeKinds.AcceptanceStopped, WorkNoticeRecordTypes.InterfaceConnection).Topic);
+        Assert.Throws<ArgumentException>(() => Notice(WorkNoticeKinds.Returned, WorkNoticeRecordTypes.InterfaceConnection));
+        Assert.Throws<ArgumentException>(() => Notice(WorkNoticeKinds.AcceptanceStopped, PinnedRecordTypes.Incident));
     }
 
     [Fact]

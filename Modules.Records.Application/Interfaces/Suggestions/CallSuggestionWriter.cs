@@ -97,11 +97,11 @@ internal static class CallSuggestionWriter
 
         // Asked again by each message, whatever it changed: the officer dispatch names is no part of what is proposed, and a message
         // that comes while a draft is being made ends that try, so no draft is of what dispatch no longer says.
-        // Each kind by its own rule (A2). A change is asked for under the corrections' rule whatever it proposes: one with an address in it
+        // Each kind by its own rule (A2), on trial as well (PR 23, A10): the engine then keeps what it would have done. A change is asked for under the corrections' rule whatever it proposes: one with an address in it
         // is then left with the reason, as built (A4).
         if (unanswered is not null
             && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportDraft, cancellationToken) is not null)
-            unanswered.AskEngine(nowUtc);
+            unanswered.AskEngine(nowUtc, message);
         if (changes.Count > 0
             && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportCorrection, cancellationToken) is not null)
             changes.ForEach(c => c.AskEngine(nowUtc, message));

@@ -435,6 +435,14 @@ citations have no primary incident), charges (citation-eligible, searched as in 
   not preselected from `?incident=`, and the Incidents section says why.
 - "Create and start another" keeps the issue date, court and location, and the incident the screen was opened from. The New hotkey opens the screen.
 
+**As built: scan a licence for the defendant (roadmap 2.1).** Under Defendant, **Scan licence…** (for a role that
+holds `name.read` and `name.write`) opens the new-name page's scan panel (`POST /names/licence-scan`; the text is
+cleared at once and never kept). What the card says is checked with the search before create (`POST /names/matches`:
+name, date of birth, sex, licence number and state). Nobody is chosen without a press: a person on file is chosen as
+the defendant and is not changed by the scan; otherwise **Add this person…** opens the new-name dialog filled from the
+card, listing what else will be saved, and adds the card's address to the new record (not to one the agency's automatic
+linking used). The citation is not created while a scan is being read.
+
 ### Issue and delete (PR 7)
 
 - **Issue** is offered for `citation.write` on a pending citation, in Modify (the server needs the caller's lock).

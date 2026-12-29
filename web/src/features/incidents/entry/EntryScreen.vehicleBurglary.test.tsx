@@ -474,12 +474,12 @@ describe('an item’s serial number', () => {
     // Nothing here is "a question this page cannot ask" any more.
     expect(within(asked).queryByText(/this page cannot ask/)).not.toBeInTheDocument();
 
-    await user.click(within(asked).getByRole('button', { name: 'Save with these answers' }));
+    await user.click(within(asked).getByRole('button', { name: 'Save as draft with these answers' }));
     expect(within(asked).getByText('1 still to answer.')).toBeInTheDocument();
     expect(sent).toHaveLength(1);
 
     await user.click(within(asked).getByRole('button', { name: /^Use this one ?for Dell: No\. 88/ }));
-    await user.click(within(asked).getByRole('button', { name: 'Save with these answers' }));
+    await user.click(within(asked).getByRole('button', { name: 'Save as draft with these answers' }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(sent).toHaveLength(2);
     // The record on file, under the same key, with the value the officer gave: nothing new, and no number sent again.
@@ -521,12 +521,12 @@ describe('an item’s serial number', () => {
     expect(within(asked).getByText(/both new on this page, may be one\s+item/)).toBeInTheDocument();
 
     await user.click(within(asked).getByRole('checkbox', { name: 'Not the same: Lenovo is another item' }));
-    await user.click(within(asked).getByRole('button', { name: 'Save with these answers' }));
+    await user.click(within(asked).getByRole('button', { name: 'Save as draft with these answers' }));
     expect(within(asked).getByText('Your agency asks for the reason.')).toBeInTheDocument();
     expect(sent).toHaveLength(1);
 
     await user.type(within(asked).getByRole('textbox', { name: /How you know it is another item/ }), 'Two laptops');
-    await user.click(within(asked).getByRole('button', { name: 'Save with these answers' }));
+    await user.click(within(asked).getByRole('button', { name: 'Save as draft with these answers' }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(sent[1]?.property[1]?.new).toMatchObject({
       reviewedMatchItemIds: ['prop-9'],
