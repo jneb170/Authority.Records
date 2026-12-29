@@ -402,6 +402,69 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         await NoEvidenceIsLeftAsync();
     }
 
+    /// <summary>
+    /// A request that gave evidence back names whom it went to by their name record, on its own row and on its terms (1.11, D17). It stays, for its
+    /// item is of a report that stays. While it is open the name record waits, in words that say what to do. Once it is closed nobody can point it at
+    /// anybody else, so the order empties the pointer on both rows, and what the request and the entry of the return say of the person in typed
+    /// words is read first. The rest of the item's chain is none of the order's.
+    /// </summary>
+    protected async Task AClosedReturnStopsNamingARemovedNameRecordAsync()
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var property = await PlantAsync("PropertyItems", ("RecordNumber", ++_planted), ("Status", RecordStatus.Open));
+        var item = await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", await CreateIncidentAsync()),
+            ("Status", EvidenceStatus.Disposed), ("TagNumber", $"E-{_planted}"), ("RetentionClass", EvidenceRetentionClasses.General));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", ++_planted), ("Kind", EvidenceDispositionKind.ReturnToOwner),
+            ("Status", EvidenceDispositionStatus.Approved), ("RecipientNameId", name));
+        var terms = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Version", 1), ("RecipientNameId", name),
+            ("RecipientName", "Quillfeather, Marlowe"), ("Reason", "The case is closed."));
+        var returned = await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 1), ("DispositionRequestId", request),
+            ("RecipientName", "Marlowe Quillfeather"));
+        await PlantAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 2), ("Reason", "Quillfeather asked about the vault."));
+        await PlaceAsync(request, item, returned);
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+
+        var refused = await RefusedAsync(orderId);
+        Assert.Contains("Line 1: A request to return evidence to them is still open. Finish it or cancel it first.", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("still refers to it", refused.Message, StringComparison.Ordinal);
+
+        await using (var db = CreateDb())
+            await db.EvidenceDispositionRequests.IgnoreQueryFilters().Where(r => r.Id == request)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, EvidenceDispositionStatus.Completed));
+        // The request's words and the entry that says the item went back; not the entry of another day.
+        Assert.Equal(
+            [("EvidenceCustodyEvents", "RecipientName"), ("EvidenceDispositionTerms", "Reason"), ("EvidenceDispositionTerms", "RecipientName")],
+            (await TextsAsync(orderId)).Texts.Select(t => (t.Store, t.Field)).Order());
+        await ReadTextsAsync(orderId, "Quillfeather", "Marlowe");
+        await CarryOutAsync(orderId);
+
+        Assert.Empty(await TracesAsync([name], [.. MayNameIt, "CourtOrderSetAsides"]));
+        await using var after = CreateDb();
+        var kept = await after.EvidenceDispositionRequests.IgnoreQueryFilters().Include(r => r.TermsVersions).SingleAsync(r => r.Id == request);
+        Assert.Null(kept.RecipientNameId);
+        var version = Assert.Single(kept.TermsVersions);
+        Assert.Equal((terms, null, "[redacted], [redacted]", "The case is closed."), (version.Id, version.RecipientNameId, version.RecipientName, version.Reason));
+        Assert.Equal([("[redacted] [redacted]", null), (null, "Quillfeather asked about the vault.")],
+            await after.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence)
+                .Select(e => ValueTuple.Create(e.RecipientName, e.Reason)).ToListAsync());
+        // The journal says which pointers were emptied, so that a restored backup's copy is emptied again (D29).
+        var journal = string.Concat(Directory.GetFiles(Executor.JournalFolder).Select(File.ReadAllText));
+        Assert.All(new[] { request, terms }, id => Assert.Contains(id.ToString("D"), journal, StringComparison.Ordinal));
+    }
+
+    /// <summary>Another agency's request that names the name record is that agency's: it stays as it is, and the name record with it.</summary>
+    protected async Task AnotherAgencysReturnKeepsTheNameRecordAsync()
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("JurisdictionId", JurisdictionId), ("AgencyId", AgencyB), ("RecordNumber", ++_planted),
+            ("Kind", EvidenceDispositionKind.ReturnToOwner), ("Status", EvidenceDispositionStatus.Completed), ("RecipientNameId", name));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+
+        Assert.Contains("Line 1: Something that stays still refers to it.", (await RefusedAsync(orderId)).Message, StringComparison.Ordinal);
+        await using var db = CreateDb();
+        Assert.Equal(name, await db.EvidenceDispositionRequests.IgnoreQueryFilters().Where(r => r.Id == request).Select(r => r.RecipientNameId).SingleAsync());
+    }
+
     protected async Task NoEvidenceIsLeftAsync()
     {
         var rows = await RowsAsync();
@@ -441,6 +504,12 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
 
     [Fact]
     public Task An_incident_takes_its_evidence_with_it() => AnIncidentTakesItsEvidenceWithItAsync();
+
+    [Fact]
+    public Task A_closed_return_stops_naming_a_removed_name_record_and_an_open_one_refuses() => AClosedReturnStopsNamingARemovedNameRecordAsync();
+
+    [Fact]
+    public Task Another_agencys_return_keeps_the_name_record() => AnotherAgencysReturnKeepsTheNameRecordAsync();
 
     /// <summary>A case closed after its report counts as an arrest's prosecution does, and it can be the only line of an order.</summary>
     [Fact]

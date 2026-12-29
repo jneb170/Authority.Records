@@ -83,7 +83,7 @@ internal sealed partial class CourtOrderRemoval
     /// </summary>
     private async Task ReadTextsAsync(List<(string Table, Guid Id, Guid Line)> neighbours, CancellationToken cancellationToken)
     {
-        _textSeeds = neighbours.Concat(await JoinedToClearedAsync(cancellationToken)).DistinctBy(n => (n.Table, n.Id)).Where(n => n.Table != "Names" && CourtOrderStoreCatalog.Find(n.Table) is
+        _textSeeds = neighbours.Concat(await JoinedToClearedAsync(cancellationToken)).Concat(_returnedTo).DistinctBy(n => (n.Table, n.Id)).Where(n => n.Table != "Names" && CourtOrderStoreCatalog.Find(n.Table) is
             { Class: not (CourtOrderStoreClass.Index or CourtOrderStoreClass.Register or CourtOrderStoreClass.NoPersonData) }).ToList();
         var texts = await GatherTextsAsync(hold: !order.OnlyLook, cancellationToken);
         _saysWhoHolds = await SayingWhoHoldsAsync(texts, cancellationToken);

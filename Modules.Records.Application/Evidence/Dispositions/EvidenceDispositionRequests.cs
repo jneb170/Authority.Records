@@ -752,7 +752,7 @@ internal sealed class EvidenceDestructionConfirmation
     /// <summary>Reads what the confirmation is checked with. Before the confirmation is recorded: it is judged by what was so until then.</summary>
     /// <param name="item">The item, read tracked before this (<see cref="EvidenceDispositionChecks"/>).</param>
     /// <param name="destruction">The act the item waits for the witness of.</param>
-    public static async Task<EvidenceDestructionConfirmation> ReadAsync(IApplicationDbContext db, IAgencyTimeZoneProvider timeZones, Guid agencyId,
+    public static async Task<EvidenceDestructionConfirmation> ReadAsync(IApplicationDbContext db, ICurrentUserContext user, IAgencyTimeZoneProvider timeZones, Guid agencyId,
         EvidenceItem item, EvidenceCustodyEvent destruction, CancellationToken cancellationToken)
     {
         var request = await EvidenceDispositionAccess.LoadAsync(db, agencyId, destruction.DispositionRequestId ?? Guid.Empty, cancellationToken)
@@ -761,7 +761,7 @@ internal sealed class EvidenceDestructionConfirmation
         var checks = await EvidenceDispositionChecks.ReadAsync(db, timeZones, settings, agencyId, [item], cancellationToken);
         return new EvidenceDestructionConfirmation(request, checks.VerdictAtConfirmation(item.Id, request.Kind, request.Terms), checks.People[item.Id],
             EvidenceItemRules.AgencyDate(timeZones, agencyId, destruction.OccurredAtUtc),
-            orderUnseen: request.Terms.CourtOrderId is { } order && (await EvidenceDispositionAccess.OrdersUnseenAsync(db, [request], cancellationToken)).Contains(order),
+            orderUnseen: request.Terms.CourtOrderId is { } order && (await EvidenceDispositionAccess.OrdersUnseenAsync(db, user, [request], cancellationToken)).Contains(order),
             groundUnseen: settings.EvidenceDispositionLaws.Count > 0);
     }
 

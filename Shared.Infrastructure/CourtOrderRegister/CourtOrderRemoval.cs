@@ -132,8 +132,10 @@ internal sealed partial class CourtOrderRemoval(
             await CheckStopsAsync(cancellationToken);
             await CheckEvidenceCustodyAsync(cancellationToken);
             await CheckEvidenceHoldsAsync(cancellationToken);
+            var returned = await ForgetRecipientsAsync(cancellationToken);
             await CheckNamesAsync(cancellationToken);
             var emptied = await EmptyPointersAsync(cancellationToken);
+            emptied.AddRange(returned);
             var neighbours = await NeighboursAsync(emptied, cancellationToken);
             await ReadTextsAsync(neighbours, cancellationToken);
             await TakeCopiesOfTextsAsync(cancellationToken);
@@ -428,7 +430,8 @@ internal sealed partial class CourtOrderRemoval(
             var emptied = _edits.Where(e => e.Table == store.Table && e.Set.TryGetValue(column, out var value) && (value is null || (value is Guid to && !names.Contains(to))))
                 .Select(e => e.Id).ToHashSet();
             foreach (var row in await _tables.SelectAsync(table, column, names, [column], cancellationToken))
-                if (!_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row)) && !(table.HasOwnId && emptied.Contains(CourtOrderTables.ToGuid(row[0]))))
+                if (!_taken.Has(store.Table, CourtOrderTables.KeyOf(table, row)) && !(table.HasOwnId && emptied.Contains(CourtOrderTables.ToGuid(row[0])))
+                    && !(table.HasOwnId && _returnsOpen.Contains((store.Table, CourtOrderTables.ToGuid(row[0])))))
                     Refuse(_taken.LineOf("Names", CourtOrderTables.ToGuid(row[^1])), RefersStill);
         }
         foreach (var n in await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => names.Contains(n.Id) && n.MergedIntoNameId != null)

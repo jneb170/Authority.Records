@@ -117,7 +117,7 @@ public sealed partial class PostgresEvidenceHoldTests
     {
         await using var db = ActingAs(Witness, beforeSaving);
         var waiting = await db.EvidenceItems.Where(i => i.Id == itemId).Select(i => i.PendingWitnessEventId!.Value).SingleAsync();
-        await new ConfirmEvidenceActHandler(db, As(Witness), Names, new Utc()).Handle(new ConfirmEvidenceActCommand(itemId, waiting), CancellationToken.None);
+        await new ConfirmEvidenceActHandler(db, As(Witness), new TestCurrentUser(), Names, new Utc()).Handle(new ConfirmEvidenceActCommand(itemId, waiting), CancellationToken.None);
     }
 
     [PostgresFact]

@@ -94,6 +94,10 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
     [PostgresFact]
     public Task An_incident_takes_its_evidence_with_it_on_postgres() => AnIncidentTakesItsEvidenceWithItAsync();
 
+    /// <summary>The terms' pointer at the name record is emptied past their trigger, which admits it for a court order alone, and the texts with it.</summary>
+    [PostgresFact]
+    public Task A_closed_return_stops_naming_a_removed_name_record_on_postgres() => AClosedReturnStopsNamingARemovedNameRecordAsync();
+
     [PostgresFact]
     public Task A_day_that_counts_from_the_arrest_is_not_brought_forward_on_postgres() => ADayThatCountsFromTheArrestIsNotBroughtForwardAsync(KeptBy.Nothing);
 

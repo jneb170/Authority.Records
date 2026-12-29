@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Data.Common;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
@@ -918,6 +920,44 @@ public sealed partial class EvidenceHoldFlowTests
     }
 
     // ---- An order of the register ----
+
+    /// <summary>
+    /// The register's read permission opens an order, and its page still keeps a line from some readers: here one that names a person, from whoever reads
+    /// no name records (roadmap 1.20 PR 4d-2; 1.27). A disposal that names the order as its basis says that the order is about the report of its item,
+    /// so to such a reader the order is as one they may not open: no basis they can name, in the one answer for every such order, and not shown on
+    /// a request that somebody else made on it.
+    /// </summary>
+    [Fact]
+    public async Task An_order_is_no_basis_and_is_not_shown_where_its_own_page_keeps_its_line_on_the_items_report_from_the_reader()
+    {
+        var drop = await RoomAsync();
+        var (covered, elsewhere) = (await OldItemAsync(drop), await OldItemAsync(drop));
+        var (order, line) = await OrderAsync(CourtOrders.IncidentRecord, covered.Incident, CourtOrders.Obliterate);
+        var naming = Incinerate with { CourtOrderId = order };
+        Task<EvidenceDispositionOpened> RequestAsync(EvidenceDispositionTerms terms, Held item) =>
+            Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, terms, [item.Item]));
+
+        AsCommander(Permissions.NameRead);
+        Assert.False(Assert.Single((await Send(new GetCourtOrderQuery(order)))!.ScopeLines, l => l.Id == line).Readable);
+        var kept = await Assert.ThrowsAsync<DomainException>(() => RequestAsync(naming, covered));
+        var notThere = await Assert.ThrowsAsync<DomainException>(() => RequestAsync(naming with { CourtOrderId = Guid.NewGuid() }, covered));
+        Assert.Equal((EvidenceDispositionCodes.Order, notThere.Message), (kept.Code, kept.Message));
+        // Of an item on a report the order has no line on, the order is told as to anybody: it covers nothing of that item.
+        Assert.Equal(new Dictionary<string, string> { [elsewhere.Tag] = EvidenceDispositionCodes.Order }, await RefusedAsync(() => RequestAsync(naming, elsewhere)));
+
+        // Whoever is shown the line asks on the order's basis, and reads it on the request.
+        AsCommander();
+        var asked = await RequestAsync(naming, covered);
+        var read = await ReadAsync(asked.Id);
+        Assert.Equal((order, 0), (read.Terms.CourtOrderId!.Value, read.Items.Single().Blockers.Count));
+
+        AsCommander(Permissions.NameRead);
+        var unseen = await ReadAsync(asked.Id);
+        Assert.Equal(((Guid?)null, false), (unseen.Terms.CourtOrderId, unseen.Terms.OrderDirectsDisposition));
+        Assert.Equal([EvidenceDispositionCodes.OnHold], unseen.Items.Single().Blockers);
+        Assert.DoesNotContain(order.ToString(), JsonSerializer.Serialize(unseen), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => ApproveAsync(asked.Id, covered)));
+    }
 
     [Fact]
     public async Task An_order_is_the_basis_only_of_what_it_covers_and_only_for_who_may_open_the_register()

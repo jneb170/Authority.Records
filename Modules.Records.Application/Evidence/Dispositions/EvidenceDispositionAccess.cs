@@ -131,14 +131,32 @@ internal sealed class EvidenceDispositionAccess
 
     /// <summary>
     /// Of the orders the requests' terms name, in any version, those the caller may not open: every one of them without the register, and an order
-    /// to seal that was carried out for all but a custodian of records (3.3, D21).
+    /// to seal that was carried out for all but a custodian of records (3.3, D21). And an order they may open whose own page keeps from them its
+    /// line on a report of one of the request's items (<see cref="EvidenceDispositionOrders.KeptFromAsync"/>; roadmap 1.20 PR 4d-2): named as
+    /// the basis of that item's disposal, it would say what its page does not.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> OrdersUnseenAsync(
-        IApplicationDbContext db, IEnumerable<EvidenceDispositionRequest> requests, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<EvidenceDispositionRequest> requests, CancellationToken cancellationToken)
     {
-        var named = requests.SelectMany(r => r.TermsVersions).Select(t => t.CourtOrderId).OfType<Guid>().ToHashSet();
-        if (named.Count > 0)
-            named.ExceptWith(await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => named.Contains(o.Id)).Select(o => o.Id).ToListAsync(cancellationToken));
+        var asked = requests.ToList();
+        var named = asked.SelectMany(r => r.TermsVersions).Select(t => t.CourtOrderId).OfType<Guid>().ToHashSet();
+        if (named.Count == 0)
+            return named;
+        var opened = await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => named.Contains(o.Id)).ToListAsync(cancellationToken);
+        named.ExceptWith(opened.Select(o => o.Id));
+        if (opened.Count == 0)
+            return named;
+        // Every item that has a place on the request, ended ones too, whoever sees it: read here, since a list loads only the caller's own.
+        var naming = asked.Where(r => r.TermsVersions.Any(t => t.CourtOrderId is { } id && !named.Contains(id))).ToList();
+        var requestIds = naming.Select(r => r.Id).ToList();
+        var places = (await db.EvidenceDispositionItems.AsNoTracking().Where(i => requestIds.Contains(i.EvidenceDispositionRequestId))
+                .Select(i => new { i.EvidenceDispositionRequestId, i.EvidenceItemId }).Distinct().ToListAsync(cancellationToken))
+            .ToLookup(i => i.EvidenceDispositionRequestId, i => i.EvidenceItemId);
+        var itemsOf = naming
+            .SelectMany(r => r.TermsVersions.Select(t => t.CourtOrderId).OfType<Guid>().Where(id => !named.Contains(id)).Distinct(), (r, order) => (Order: order, Request: r.Id))
+            .GroupBy(x => x.Order)
+            .ToDictionary(g => g.Key, g => (IReadOnlyCollection<Guid>)g.SelectMany(x => places[x.Request]).ToHashSet());
+        named.UnionWith(await EvidenceDispositionOrders.KeptFromAsync(db, user, opened, itemsOf, cancellationToken));
         return named;
     }
 
@@ -175,7 +193,7 @@ internal sealed class EvidenceDispositionAccess
                 Request = request, Seen = seen, OwnCases = own, Sealed = sealedToThem,
                 TagOnly = open.Where(i => tagOnly.Contains(i.Id)).ToDictionary(i => i.Id),
                 AwaitingWitness = open.Where(i => i.AwaitsDestructionWitness).Select(i => i.Id).ToHashSet(),
-                OrdersUnseen = await OrdersUnseenAsync(db, [request], cancellationToken),
+                OrdersUnseen = await OrdersUnseenAsync(db, user, [request], cancellationToken),
                 WordsUnseen = sealedToThem.Count > 0 || (request.RecipientNameId is not null
                     && (await EvidenceRecipients.RequestsWithUnseenAsync(db, user, request.JurisdictionId, [request.Id], cancellationToken)).Count > 0),
             };
@@ -252,10 +270,13 @@ internal static class EvidenceDispositionTermsCheck
         if (terms.DestructionMethodCode?.Trim() is { Length: > 0 } method && method != current?.DestructionMethodCode)
             await EvidenceItemRules.PicklistCodeAsync(db, agencyId, PicklistTypes.EvidenceDestructionMethod, method,
                 "evidence.disposition.method", "Choose the method of destruction from the agency's list.", cancellationToken);
-        // One answer for an order that is not there, is closed, or the caller may not know of (3.3, D21).
+        // One answer for an order that is not there, is closed, or the caller may not know of (3.3, D21), and for one whose own page keeps
+        // from them its line on a report of one of these items (roadmap 1.20 PR 4d-2): which of them it is, is not theirs to learn.
         if (terms.CourtOrderId is { } orderId
-            && !await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access)
-                .AnyAsync(o => !o.IsDeleted && o.Id == orderId && CourtOrders.OpenStatuses.Contains(o.Status), cancellationToken))
+            && (await db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access)
+                    .FirstOrDefaultAsync(o => !o.IsDeleted && o.Id == orderId && CourtOrders.OpenStatuses.Contains(o.Status), cancellationToken) is not { } order
+                || (await EvidenceDispositionOrders.KeptFromAsync(db, user, [order],
+                    new Dictionary<Guid, IReadOnlyCollection<Guid>> { [orderId] = items.Select(i => i.Id).ToHashSet() }, cancellationToken)).Count > 0))
             throw new DomainException(EvidenceDispositionCodes.Order, "The court order named is not an open one of the register.");
         if (terms.RecipientNameId is not { } nameId)
             return (terms, null);
