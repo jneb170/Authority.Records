@@ -90,6 +90,23 @@ const codeLists = {
   ],
   rules: { cyberspaceLocationType: '58' },
 };
+/** The agency's charges, as the picker's search returns them: one of this page's offenses and one of another. */
+const catalog = [
+  {
+    id: 'c-theft',
+    offenseName: 'THEFT PROP >=$100<$750',
+    readableName: 'Theft $100 to $750',
+    nibrsCandidateCodes: '23F,23H',
+    ucrCode: '23H',
+  },
+  {
+    id: 'c-mischief',
+    offenseName: 'CRIMINAL MISCHIEF >=$100<$750',
+    readableName: 'Criminal mischief $100 to $750',
+    nibrsCandidateCodes: '290',
+    ucrCode: '290',
+  },
+].map((c) => ({ ...c, isActive: true, statuteCitation: null, levelLabel: 'Misdemeanor B', effectiveTo: null }));
 const saved = { id: 'i1', recordNumber: 10101, details: { incidentNum: '26-004600', description: '' } };
 interface Listed {
   answer: string;
@@ -135,6 +152,7 @@ vi.mock('../../../api/client', async (original) => ({
       if (path === '/api/v1/incidents/{id}') return answer(saved);
       if (path === '/api/v1/locations/{id}') return placeRead.then((data) => ({ data }));
       if (path === '/api/v1/nibrs/code-lists') return answer(codeLists);
+      if (path === '/api/v1/charges') return answer(catalog);
       if (path.startsWith('/api/v1/picklists')) return answer(picklists[init?.params?.path?.type ?? ''] ?? []);
       return answer([]);
     },
@@ -364,6 +382,16 @@ describe('the vehicle burglary page', () => {
 });
 
 describe('alcohol, drugs or a computer', () => {
+  it('is asked only once the officer has said that somebody was seen or is known', async () => {
+    mount();
+    await screen.findByText('Theft From Motor Vehicle (23F)');
+    expect(screen.queryByRole('checkbox', { name: 'Alcohol (A)' })).not.toBeInTheDocument();
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    expect(screen.queryByRole('checkbox', { name: 'Alcohol (A)' })).not.toBeInTheDocument();
+    await choose('Do we know who did it?', 'We know who');
+    expect(screen.getByRole('checkbox', { name: 'Alcohol (A)' })).toBeInTheDocument();
+  });
+
   it('stays an answer nobody chose where “Change” only opened it, and is the officer’s from the first box', async () => {
     mount();
     await choose('Do we know who did it?', 'Nobody saw anyone');
@@ -434,6 +462,49 @@ describe('a charge the type puts on that is of another offense', () => {
       burglary.putsChargeOn = false;
       burglary.charges = [];
     }
+  });
+});
+
+describe('a charge the officer picks', () => {
+  const pick = async (name: RegExp) => {
+    const charges = screen.queryByRole('button', { name: /Charges$/ });
+    if (charges) await user.click(charges);
+    await user.type(await screen.findByRole('combobox', { name: 'Add an offense' }), 'mis');
+    await user.click(await screen.findByRole('option', { name }));
+  };
+
+  it('alone and of another offense fills in none, and says that the answers given about it are not saved', async () => {
+    mount();
+    await addVictim();
+    await pick(/^Criminal mischief/);
+    expect(block().getByText('None filled in.')).toBeInTheDocument();
+    expect(block().queryByText(/is not saved while it is so/)).not.toBeInTheDocument();
+    await user.click(button(/^Remove\s*CRIMINAL MISCHIEF/));
+
+    await choose('Any sign the victim was chosen out of bias?', 'No');
+    await pick(/^Criminal mischief/);
+    expect(await screen.findByText(/is not a vehicle burglary for the state report\. No offense/)).toBeInTheDocument();
+    expect(block().getByText(/is not saved while it is so/)).toBeInTheDocument();
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.offenses).toEqual([]);
+    expect(sent[0]?.victims).toEqual([]);
+  });
+
+  it('of another offense beside one of this page’s keeps the offense, the victim and the bias answer', async () => {
+    mount();
+    await addVictim();
+    await choose('Any sign the victim was chosen out of bias?', 'No');
+    await pick(/^Theft \$100/);
+    await pick(/^Criminal mischief/);
+    expect(
+      await screen.findByText(/is not a vehicle burglary for the state report\. Add its offense/),
+    ).toBeInTheDocument();
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.offenses.map((o) => o.offenseCode)).toEqual(['23F']);
+    expect(sent[0]?.offenses[0]?.details.biasMotivations).toEqual(['88']);
+    expect(sent[0]?.victims).toHaveLength(1);
   });
 });
 
@@ -533,6 +604,14 @@ describe('“Save and submit” on the vehicle burglary page', () => {
 
     await user.click(button('Save and submit'));
     expect(await screen.findByText('Answer this before the report is submitted.')).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+
+    // A "Yes" with no kind is not whole either: the focus goes to the kind, which has the reason.
+    await choose('Any sign the victim was chosen out of bias?', 'Yes');
+    await user.click(button('Save and submit'));
+    const kind = await screen.findByRole('button', { name: /What kind of bias\?/ });
+    await waitFor(() => expect(kind).toHaveFocus());
+    expect(kind).toHaveAccessibleDescription(/Choose the kind of bias\./);
     expect(sent).toHaveLength(0);
 
     await choose('Any sign the victim was chosen out of bias?', 'No');

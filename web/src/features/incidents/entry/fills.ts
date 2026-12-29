@@ -314,6 +314,13 @@ export function vehicleBurglaryState(a: VehicleBurglaryAnswers, ctx: FillContext
   return { offenses, victims, offenders, unknownOffender: nobody, cargoTheft, filled };
 }
 
+/**
+ * Whether the officer has answered anything that is saved on an offense. With no offense on the page (E3) none of it is
+ * saved, and the page says so.
+ */
+export const answersAboutOffense = (a: Pick<VehicleBurglaryAnswers, 'kindOfPlace' | 'bias' | 'own'>): boolean =>
+  a.kindOfPlace !== '' || Object.keys(a.own).length > 0 || Object.values(a.bias).some((b) => b.answer !== '');
+
 /** The offenses whose bias question is not answered: they hold "Save and submit", never "Save as draft" (E15). */
 export const biasUnanswered = (
   a: Pick<VehicleBurglaryAnswers, 'anythingTaken' | 'items' | 'bias'>,

@@ -269,6 +269,16 @@
   margin: 0;
 }
 
+/* Beside an answer, what the page says itself is as quiet as elsewhere: only the answer has a value's weight. */
+.stateList dd .quiet,
+.stateList dd .filled {
+  font-weight: 400;
+}
+
+.stateList dd strong {
+  font-weight: var(--value-weight);
+}
+
 .stateLine {
   display: block;
 }

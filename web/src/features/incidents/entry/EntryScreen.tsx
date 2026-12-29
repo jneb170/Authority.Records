@@ -59,7 +59,15 @@ import { personRolePicklist } from '../people';
 import { WhenFields, whenLabels, whenServerFields } from '../WhenFields';
 import styles from '../incidents.module.css';
 import { entryChoicesQuery, sendStartReport, submitForReview, type EntryChoice } from './api';
-import { StateBlock, TakenPart, biasQuestionId, holdsTypedItem, itemHoldId, type TypedItem } from './CrimeParts';
+import {
+  StateBlock,
+  TakenPart,
+  biasKindId,
+  biasQuestionId,
+  holdsTypedItem,
+  itemHoldId,
+  type TypedItem,
+} from './CrimeParts';
 import {
   biasUnanswered,
   canBeTakenFromACar,
@@ -696,8 +704,11 @@ function EntryForm({
     // Asked and never filled in (E15): the submit waits for the answer, a draft does not.
     const unanswered = biasUnanswered(crimeAnswers, fillContext);
     setBiasHeld(unanswered);
-    if (unanswered.length > 0) {
-      focusWhenPresent(() => document.getElementById(biasQuestionId(unanswered[0] ?? '')));
+    const [code] = unanswered;
+    if (code !== undefined) {
+      // To the field with the reason: after "Yes" that is the kind of bias, not the question already answered.
+      const id = crimeAnswers.bias[code]?.answer === 'yes' ? biasKindId(code) : biasQuestionId(code);
+      focusWhenPresent(() => document.getElementById(id));
       return true;
     }
     // Sentences alone are not a narrative (ruled, E18 rule 7).
