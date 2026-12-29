@@ -26150,6 +26150,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "matchingChangedSince": {
+            "type": "boolean"
+          },
           "reason": {
             "type": [
               "null",
@@ -26176,6 +26179,7 @@
           "agreementDue",
           "agreementReviewDue",
           "leftWaiting",
+          "matchingChangedSince",
           "resumeReasons"
         ],
         "type": "object"

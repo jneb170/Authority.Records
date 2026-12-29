@@ -851,7 +851,7 @@ async function showAcceptanceStopped(page, what) {
       json: {
         ...shown, stopped: true, stoppedUtc,
         stop: {
-          stoppedUtc, reason: 'TooMany', agreementDue: false, agreementReviewDue: null, leftWaiting: 4,
+          stoppedUtc, reason: 'TooMany', agreementDue: false, agreementReviewDue: null, leftWaiting: 4, matchingChangedSince: true,
           resumeReasons: [
             { key: 'CauseFixed', words: 'what caused it was found and fixed' },
             { key: 'VolumeWasRight', words: 'that much data was expected, and what was accepted is right' },

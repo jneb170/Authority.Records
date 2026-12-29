@@ -77,6 +77,7 @@ export function StoppedNotice({
             <strong>{left}</strong> that would have been accepted {left === 1 ? 'waits' : 'wait'} there now.
           </p>
         )}
+        {stop?.matchingChangedSince && <p>A new version of its field matching was put live since.</p>}
         {stop?.agreementDue && (
           <p>Record the agreement’s review and its next date under Agreement. Then acceptance can be started again.</p>
         )}
@@ -96,6 +97,12 @@ export function StoppedNotice({
         <p>
           From now, clean ones are accepted automatically again, by the kinds that are on. The limits count from now.
         </p>
+        {stop?.matchingChangedSince && (
+          <p>
+            <strong>A new version of its field matching was put live since it stopped.</strong> A new version can shift a
+            field: check it against real messages first.
+          </p>
+        )}
         <p>
           What waited while it was stopped stays in Incoming review until a person answers it. Starting again accepts
           none of it.

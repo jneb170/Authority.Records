@@ -244,6 +244,7 @@ export const aStop = (change: Partial<NonNullable<Acceptance['stop']>> = {}): No
   agreementDue: false,
   agreementReviewDue: null,
   leftWaiting: 0,
+  matchingChangedSince: false,
   resumeReasons: [
     { key: 'CauseFixed', words: 'what caused it was found and fixed' },
     { key: 'VolumeWasRight', words: 'that much data was expected, and what was accepted is right' },

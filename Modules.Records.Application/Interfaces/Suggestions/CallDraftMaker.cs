@@ -57,7 +57,8 @@ public sealed class CallDraftMaker(
     public async Task<EngineAnswerResult> MakeAsync(
         IApplicationDbContext db, Guid suggestionId, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
-        var (suggestion, ended) = await EngineAnswer.BeginAsync(db, suggestionId, jurisdictionId, agencyId, Now, cancellationToken);
+        var (suggestion, ended) = await EngineAnswer.BeginAsync(
+            db, suggestionId, jurisdictionId, agencyId, InterfaceAcceptanceRegistry.ReportDraft, Now, cancellationToken);
         if (suggestion is null)
             return ended;
 

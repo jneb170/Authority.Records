@@ -39,6 +39,9 @@ export function PutLiveButton({
   // live says that acceptance goes on (roadmap 1G.0 PR 23): a version is where a field shifts.
   const acceptance = useQuery(acceptanceQuery(connection.id));
   const accepts = acceptance.data?.stopped === false && acceptance.data.kinds.some((k) => k.position === 'On');
+  // What the question says of acceptance is read again before it is asked: the server stops acceptance whatever was said here.
+  const unread = acceptance.isError;
+  const [checking, setChecking] = useState(false);
   const [goesOn, setGoesOn] = useState(false);
 
   const confirm = async (version: Mapping['version']) => {
@@ -46,7 +49,7 @@ export function PutLiveButton({
     if (busy) return;
     setBusy(true);
     try {
-      const live = await putLive(connection.id, version.id, version.revision, accepts && goesOn);
+      const live = await putLive(connection.id, version.id, version.revision, accepts && !unread && goesOn);
       await mappingChanged(queryClient, connection.id, live);
       void queryClient.invalidateQueries({ queryKey: interfaceKeys.acceptance(connection.id) });
       void queryClient.invalidateQueries({ queryKey: interfaceKeys.history(connection.id) });
@@ -65,12 +68,16 @@ export function PutLiveButton({
     <>
       <Button
         variant={variant}
-        isPending={busy}
+        isPending={busy || checking}
         isDisabled={isDisabled}
         onPress={() => {
           onStart();
           setGoesOn(false);
-          setAsking(mapping.version);
+          setChecking(true);
+          void acceptance.refetch().finally(() => {
+            setChecking(false);
+            setAsking(mapping.version);
+          });
         }}
       >
         <CircleCheck aria-hidden="true" />
@@ -92,7 +99,13 @@ export function PutLiveButton({
           {inTestMode(connection.status) && ' The connection stays in test mode until it is turned on.'}
         </p>
         <p>The sample file is deleted. Upload one again to test a later version.</p>
-        {accepts && (
+        {unread && (
+          <p>
+            We could not check whether this connection accepts incoming data automatically. If it does, that stops when
+            this version goes live, until someone starts it again on the connection’s page.
+          </p>
+        )}
+        {accepts && !unread && (
           <>
             <p>
               This connection accepts incoming data automatically. A new version can shift a field, so automatic

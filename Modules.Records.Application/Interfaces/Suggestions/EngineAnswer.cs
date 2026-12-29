@@ -27,10 +27,12 @@ internal static class EngineAnswer
 {
     /// <summary>
     /// The suggestion, tracked, once a try to answer it was counted and saved; or none, with what became of it. The row version of that
-    /// save is what the answer's save is checked against, so of a person, dispatch and the engine one wins.
+    /// save is what the answer's save is checked against, so of a person, dispatch and the engine one wins. Once every try has failed
+    /// there is no other: it is left to a person, with that as the decision under the rule of <paramref name="kind"/> (PR 23, A9).
     /// </summary>
     public static async Task<(InterfaceSuggestion? Suggestion, EngineAnswerResult Ended)> BeginAsync(
-        IApplicationDbContext db, Guid suggestionId, Guid jurisdictionId, Guid agencyId, DateTime nowUtc, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid suggestionId, Guid jurisdictionId, Guid agencyId, InterfaceAcceptanceKind kind, DateTime nowUtc,
+        CancellationToken cancellationToken)
     {
         // The filter that leaves out a suggestion of a kind or status a later release stored stays on (A26): such a one is not answered.
         var suggestion = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency])
@@ -41,9 +43,13 @@ internal static class EngineAnswer
         if (!await db.InterfaceConnections.IgnoreQueryFilters([QueryFilterNames.Agency])
                 .AnyAsync(c => c.Id == suggestion.ConnectionId && c.AgencyId == agencyId && c.Status == InterfaceConnectionStatus.Live, cancellationToken))
             return (null, EngineAnswerResult.NotDue);
-        var trying = suggestion.BeginDraftTry(nowUtc);
+        if (!suggestion.BeginDraftTry(nowUtc))
+        {
+            var rule = await RuleAsync(db, suggestion, kind, cancellationToken);
+            return (null, await LeaveAsync(db, suggestion, rule, InterfaceNoDraftReason.NotMade, nowUtc, cancellationToken));
+        }
         await db.SaveChangesAsync(cancellationToken);
-        return trying ? (suggestion, EngineAnswerResult.NotDue) : (null, EngineAnswerResult.LeftToPerson);
+        return (suggestion, EngineAnswerResult.NotDue);
     }
 
     /// <summary>
@@ -133,11 +139,12 @@ internal static class EngineAnswer
     }
 
     /// <summary>
-    /// Whether what the suggestion proposes is live traffic: a connected system sent it with its key. What a person uploaded in a file is
-    /// not, and does not count toward the limit on acceptances in an hour (A16; the owner, 28 December 2026).
+    /// Whether what asked for the suggestion's answer is live traffic: a connected system sent it with its key. What a person uploaded in a
+    /// file is not, and does not count toward the limit on acceptances in an hour (A16; the owner, 28 December 2026). By the message that
+    /// asked last (<see cref="InterfaceSuggestion.AskedLive"/>), whichever proposed it first.
     /// </summary>
     public static async Task<bool> IsLiveAsync(IApplicationDbContext db, InterfaceSuggestion suggestion, CancellationToken cancellationToken) =>
-        await db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+        suggestion.AskedLive ?? await db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .AnyAsync(m => m.Id == suggestion.MessageId && m.AgencyId == suggestion.AgencyId && m.ReceivedByUserId == null, cancellationToken);
 }
 

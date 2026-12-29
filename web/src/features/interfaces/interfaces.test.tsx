@@ -526,6 +526,22 @@ describe('a connection', () => {
     expect(within(section).queryByText('Automatic acceptance is stopped')).toBeNull();
   });
 
+  it('says before starting again that a new version of the matching was put live since the stop', async () => {
+    acceptance = anAcceptance({
+      stopped: true,
+      stoppedUtc: '2026-12-20T15:00:00Z',
+      stop: aStop({ matchingChangedSince: true }),
+      kinds: [draftRule({ position: 'On', revision: 1 })],
+    });
+    await open(aCadConnection({ status: 'Live' }));
+    const section = await incoming();
+    expect(section).toHaveTextContent('A new version of its field matching was put live since.');
+    await userEvent.click(within(section).getByRole('button', { name: 'Start again' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Start automatic acceptance again?' })).toHaveTextContent(
+      'A new version of its field matching was put live since it stopped. A new version can shift a field',
+    );
+  });
+
   it('does not offer to start again while the agreement is due for review, or to one who may not', async () => {
     acceptance = anAcceptance({
       stopped: true,

@@ -16,6 +16,7 @@ import countStyles from './IncomingCount.module.css';
 import styles from './InterfaceAlert.module.css';
 
 const messagesPage = '/admin/interfaces/messages';
+const connectionsPath = '/admin/interfaces/connections/';
 
 export function InterfaceAlertCount() {
   const problems = useReadOnPage(interfaceAlertQuery)?.problems.length ?? 0;
@@ -60,17 +61,20 @@ function Banner({ canReplay, canStartAgain }: { canReplay: boolean; canStartAgai
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [, shownAgain] = useState(0);
   // Each reader is shown what they can do something about: a stop to who may start acceptance again, the rest to who may
-  // have messages processed again.
+  // have messages processed again. And what the page they are on does not say itself: a stop is on its connection's page,
+  // the rest on the messages.
   const problems = (alert?.problems ?? [])
-    .map((p) => ({ ...p, stopped: !!p.acceptanceStopped && canStartAgain, traffic: hasTraffic(p) && canReplay }))
+    .map((p) => ({
+      ...p,
+      stopped: !!p.acceptanceStopped && canStartAgain && !path.endsWith(`${connectionsPath}${p.connectionId}`),
+      traffic: hasTraffic(p) && canReplay && !path.endsWith(messagesPage),
+    }))
     .filter((p) => p.stopped || p.traffic)
     .filter((p) => (dismissed.get(p.connectionId) ?? '') < p.latestUtc);
   const only = problems.length === 1 ? problems[0] : undefined;
   // A stop alone is answered on the connection's own page, under "Incoming data"; anything else in the messages.
   const stopAlone = only && !only.traffic ? only : undefined;
-  // The page the banner leads to says it all itself.
-  const leadsTo = stopAlone ? `/admin/interfaces/connections/${stopAlone.connectionId}` : messagesPage;
-  if (path.endsWith(leadsTo) || problems.length === 0) return null;
+  if (problems.length === 0) return null;
   return (
     <div className={styles.banner} role="status" data-testid="interface-alert">
       <AlertTriangle aria-hidden="true" className={styles.icon} />
@@ -83,7 +87,19 @@ function Banner({ canReplay, canStartAgain }: { canReplay: boolean; canStartAgai
         ) : (
           <>
             <strong>{problems.length} interface connections need attention:</strong>{' '}
-            {problems.map((p) => p.connectionName).join(', ')}.
+            {problems.map((p, i) => (
+              <span key={p.connectionId}>
+                {i > 0 && ', '}
+                {p.stopped ? (
+                  <Link to="/admin/interfaces/connections/$connectionId" params={{ connectionId: p.connectionId }}>
+                    {p.connectionName}
+                  </Link>
+                ) : (
+                  p.connectionName
+                )}
+              </span>
+            ))}
+            .
           </>
         )}{' '}
         {stopAlone ? (
@@ -91,9 +107,11 @@ function Banner({ canReplay, canStartAgain }: { canReplay: boolean; canStartAgai
             Open the connection
           </Link>
         ) : (
-          <Link to={messagesPage} search={only ? { connection: only.connectionId } : {}}>
-            See the messages
-          </Link>
+          problems.some((p) => p.traffic) && (
+            <Link to={messagesPage} search={only ? { connection: only.connectionId } : {}}>
+              See the messages
+            </Link>
+          )
         )}
       </p>
       <Button

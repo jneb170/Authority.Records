@@ -182,6 +182,42 @@ describe('a connection whose automatic acceptance stopped (roadmap 1G.0 PR 23)',
     expect(screen.getByRole('link', { name: 'Open the connection' })).toBeInTheDocument();
   });
 
+  it('stays on the messages page, which says nothing of a stop, and leaves out what that page says itself', async () => {
+    const both = holding('interface.read', 'interface.activate', 'interface.replay');
+    read.mockReturnValue([stopped({ held: 2 })]);
+    pathname = '/admin/interfaces/messages';
+    const { again } = await mount(both);
+    const banner = await screen.findByTestId('interface-alert');
+    expect(banner).toHaveTextContent('Automatic acceptance stopped');
+    expect(banner).not.toHaveTextContent('held');
+    expect(screen.getByRole('link', { name: 'Open the connection' })).toBeInTheDocument();
+    // And the other way round on the connection's page.
+    pathname = '/admin/interfaces/connections/c1';
+    again();
+    expect(screen.getByTestId('interface-alert')).toHaveTextContent('County dispatch needs attention. 2 messages are held.');
+    expect(screen.getByRole('link', { name: 'See the messages' })).toBeInTheDocument();
+  });
+
+  it('leads to each stopped connection where there are several, and to the messages only for what is there', async () => {
+    const both = holding('interface.read', 'interface.activate', 'interface.replay');
+    read.mockReturnValue([stopped(), stopped({ connectionId: 'c2', connectionName: 'Jail' })]);
+    const { client } = await mount(both);
+    expect(await screen.findByTestId('interface-alert')).toHaveTextContent(
+      '2 interface connections need attention: County dispatch, Jail.',
+    );
+    expect(screen.getByRole('link', { name: 'Jail' })).toHaveAttribute('href', '/app/admin/interfaces/connections/c2');
+    expect(screen.queryByRole('link', { name: 'See the messages' })).toBeNull();
+    await act(async () => {
+      client.setQueryData(interfaceAlertQuery.queryKey, {
+        problems: [stopped(), problem({ connectionId: 'c2', connectionName: 'Jail' })],
+      });
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole('link', { name: 'See the messages' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'County dispatch' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Jail' })).toBeNull();
+  });
+
   it('is not on the connection it leads to, and says less for a reason it does not know', async () => {
     read.mockReturnValue([stopped()]);
     pathname = '/admin/interfaces/connections/c1';

@@ -101,10 +101,13 @@ internal static partial class AuditLogEntryFactory
 
     /// <summary>
     /// The actor for an event: the user the event names, else the user executing the save,
-    /// else null (a genuine system action, shown as "System").
+    /// else null (a genuine system action, shown as "System"). The stop of a connection's automatic acceptance is always the
+    /// system's (roadmap 1G.0 PR 23, A18), also in the save of a person who put a new matching live: that is their own row.
     /// </summary>
     public static Guid? ResolveActor(IDomainEvent domainEvent, Guid? actorUserId)
     {
+        if (domainEvent is InterfaceConnectionChangedDomainEvent { Acceptance: InterfaceAcceptanceTurn.Stopped })
+            return null;
         foreach (var propertyName in ActorPropertyNames)
         {
             var explicitActor = ReadGuidProperty(domainEvent, propertyName);

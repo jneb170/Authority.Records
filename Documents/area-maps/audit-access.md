@@ -44,7 +44,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
-| `Audit/AuditLogEntryFactory.cs` | 51-315 | `CreateFromDomainEvent` (51), `ScrubTypedTextPayload` (173) | Change rows from domain events; typed reasons scrubbed. |
+| `Audit/AuditLogEntryFactory.cs` | 51-319 | `CreateFromDomainEvent` (51), `ScrubTypedTextPayload` (177) | Change rows from domain events; typed reasons scrubbed. |
 | `Audit/AuditLogEntryFactory.Payload.cs` | 17-129 | `MaskProperties` (94) | What a row's payload keeps of its event: identifiers masked by name, the few kept on purpose, and what is said to have been given alone (`Withheld`). |
 | `Audit/AuditRecordStamp.cs` | 27-165 | `ApplyAsync` (40), `MarkSealedAsync` (143) | Stamps `RestrictedRecordId`, and marks a list's or an export's row with the sealed records it held; the viewer withholds by both. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |

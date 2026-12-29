@@ -66,6 +66,10 @@ public sealed class AcceptanceDecisionsMigrationTests
         var addedByTheReleaseBefore = await AddConnectionAsync(database, accepts: false);
         Assert.Equal(defaults, Limits(addedByTheReleaseBefore));
 
+        // Who asked the engine last is unknown of a suggestion that release writes, and it need not name the column.
+        Assert.Equal(["YES"], database.Query(
+            "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'InterfaceSuggestions' AND column_name = 'AskedLive'").Select(r => r!));
+
         // This release reads what the upgrade left, and stops a connection on it in one save, with its line of history by the system.
         await using (var db = database.CreateAppContext())
         {

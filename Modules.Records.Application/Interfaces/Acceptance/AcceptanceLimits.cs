@@ -21,14 +21,16 @@ internal sealed record AcceptanceLimitReached(string Reason, string Found);
 /// <item><b>What counts</b>: the suggestions the engine itself accepted on the connection since acceptance was last started
 /// (<see cref="InterfaceConnection.AcceptanceCountedFromUtc"/>): accepted, or accepted and undone since, with no person as who answered.
 /// Those made before decision rows existed are among them, since the suggestion says all of it.</item>
-/// <item><b>In an hour</b>: only live traffic, what a connected system sent with its key. A file a person uploaded is not counted, and
-/// its own acceptances do not ask this limit (the owner, 28 December 2026).</item>
-/// <item><b>Undone or overruled</b>, of the latest <see cref="InterfaceConnection.OverruledOfLatest"/>, within
-/// <see cref="InterfaceConnection.OverruledWithin"/> of the acceptance: a person undid it, or the engine later found that a person had decided against dispatch on that report (<see cref="InterfaceNoDraftReason.DecidedBefore"/>). A draft it started that was deleted counts too, whenever that
-/// was: a deleted report does not say when.</item>
+/// <item><b>In an hour</b>: only live traffic, what a connected system sent with its key, by the message that asked last. A file a person
+/// uploaded is not counted, and its own acceptances do not ask this limit (the owner, 28 December 2026).</item>
+/// <item><b>Undone or overruled</b>, of the latest <see cref="InterfaceConnection.OverruledOfLatest"/>: a person undid it within
+/// <see cref="InterfaceConnection.OverruledWithin"/> of the acceptance, typed another value over the one it wrote
+/// (<see cref="TypedOverAsync"/>), or deleted the draft it started. The last two count whenever that was: a report does not say when. Only the
+/// acceptance a person went against counts, once: not the others of the same report, and not a change the engine never made and a person
+/// rejected.</item>
 /// <item><b>Errors of ours in a row</b>: suggestions of the connection whose try failed and is to be made again, or failed for the last
-/// time, since the latest acceptance. By the suggestion's own count of tries, never by the word <c>NotMade</c>, which also stands for
-/// reasons a reader may not know.</item>
+/// time, since the latest acceptance. By the suggestion's own count of tries, never by the word <c>NotMade</c> alone, which also stands
+/// for reasons a reader may not know.</item>
 /// <item><b>The agreement</b>: its review date is past on the agency's day (D3).</item>
 /// </list>
 /// The engine works in system mode and in no agency, so every read names the agency and the connection.
@@ -61,7 +63,7 @@ internal static class AcceptanceLimits
         {
             var since = nowUtc - Hour;
             var live = db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(m => m.AgencyId == agencyId && m.ReceivedByUserId == null);
-            var inTheHour = await accepted.CountAsync(s => s.AnsweredUtc >= since && live.Any(m => m.Id == s.MessageId), cancellationToken);
+            var inTheHour = await accepted.CountAsync(s => s.AnsweredUtc >= since && (s.AskedLive == true || (s.AskedLive == null && live.Any(m => m.Id == s.MessageId))), cancellationToken);
             // "More than the limit": the act that would be one more than it is not made.
             if (inTheHour >= connection.AcceptanceHourlyLimit)
                 return new(InterfaceAcceptanceStopReasons.TooMany,
@@ -69,47 +71,80 @@ internal static class AcceptanceLimits
         }
 
         var latest = await accepted.OrderByDescending(s => s.AnsweredUtc).ThenBy(s => s.Id).Take(InterfaceConnection.OverruledOfLatest)
-            .Select(s => new { s.Id, s.Kind, s.RecordId, s.Status, AnsweredUtc = s.AnsweredUtc!.Value, s.UndoneUtc })
             .ToListAsync(cancellationToken);
         if (latest.Count > 0)
         {
-            var records = latest.Where(s => s.RecordId != null).Select(s => s.RecordId!.Value).Distinct().ToList();
+            var drafts = latest.Where(s => s.Kind == InterfaceSuggestionKind.NewReport && s.RecordId != null).Select(s => s.RecordId!.Value).ToList();
             var deleted = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete]).AsNoTracking()
-                .Where(i => records.Contains(i.Id) && i.AgencyId == agencyId && i.IsDeleted)
+                .Where(i => drafts.Contains(i.Id) && i.AgencyId == agencyId && i.IsDeleted)
                 .Select(i => i.Id).ToListAsync(cancellationToken);
-            var decidedAgainst = await (
-                    from decision in db.InterfaceAcceptanceDecisions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
-                    join later in db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.KnownNames]).AsNoTracking()
-                        on decision.SuggestionId equals later.Id
-                    where decision.ConnectionId == connectionId && decision.AgencyId == agencyId
-                          && decision.Reason == nameof(InterfaceNoDraftReason.DecidedBefore)
-                          && later.RecordId != null && records.Contains(later.RecordId.Value)
-                    select new { RecordId = later.RecordId!.Value, decision.DecidedUtc })
-                .ToListAsync(cancellationToken);
+            var typedOver = await TypedOverAsync(db, latest, agencyId, cancellationToken);
             var overruled = latest.Count(s =>
-                (s.Status == InterfaceSuggestionStatus.Undone && Within(s.UndoneUtc, s.AnsweredUtc))
+                (s.Status == InterfaceSuggestionStatus.Undone && Within(s.UndoneUtc, s.AnsweredUtc!.Value))
                 || (s.Kind == InterfaceSuggestionKind.NewReport && s.RecordId is { } draft && deleted.Contains(draft))
-                || decidedAgainst.Exists(d => d.RecordId == s.RecordId && Within(d.DecidedUtc, s.AnsweredUtc)));
+                || typedOver.Contains(s.Id));
             if (overruled >= connection.AcceptanceOverruledLimit)
                 return new(InterfaceAcceptanceStopReasons.OftenOverruled,
                     $"{overruled} of the latest {latest.Count} automatic changes were undone or overruled by a person");
         }
 
-        var lastAccepted = latest.Count > 0 ? latest[0].AnsweredUtc : from;
+        var lastAccepted = latest.Count > 0 ? latest[0].AnsweredUtc!.Value : from;
         var failedSince = lastAccepted > from ? lastAccepted : from;
         var triedAfter = failedSince + InterfaceSuggestion.DraftTryWait;
+        // One whose tries are used up says when in its decision, the last of them a wait before that. Used up on a kind that was switched
+        // off meanwhile, or by the release before this one, it has none and is not counted.
+        var usedUp = db.InterfaceAcceptanceDecisions.IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(d => d.ConnectionId == connectionId && d.AgencyId == agencyId && d.DecidedUtc > triedAfter
+                        && d.Outcome == InterfaceAcceptanceOutcomes.Left && d.Reason == nameof(InterfaceNoDraftReason.NotMade));
         // This suggestion's own try has begun and has not failed: it is not counted. Nor is one that was asked for and not tried yet.
         var failing = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .CountAsync(s => s.ConnectionId == connectionId && s.AgencyId == agencyId && s.Id != suggestion.Id
                              && s.Status == InterfaceSuggestionStatus.Waiting
                              && ((s.DraftDueUtc != null && s.DraftDueUtc > triedAfter && (s.DraftTries >= 2 || (s.DraftTries >= 1 && s.DraftDueUtc <= nowUtc)))
                                  || (s.DraftDueUtc == null && s.DraftTries >= InterfaceSuggestion.MaxDraftTries
-                                     && s.NoDraftReason == InterfaceNoDraftReason.NotMade && s.LeftReason == null
-                                     && (s.RefreshedUtc ?? s.MadeUtc) >= failedSince)),
+                                     && usedUp.Any(d => d.SuggestionId == s.Id && d.SuggestionRevision == s.Revision))),
                 cancellationToken);
         return failing >= InterfaceConnection.ErrorsInARowLimit
             ? new(InterfaceAcceptanceStopReasons.OurErrors, $"{failing} tries to accept a change failed on our side, one after another")
             : null;
+    }
+
+    /// <summary>
+    /// Which of the <paramref name="latest"/> acceptances are corrections a person typed another value over (A16): the report no longer says
+    /// what the correction wrote, and nobody accepted another value of the field since. The report itself is asked, because dispatch's next
+    /// message of the call mostly shows nothing: where a report holds a person's own value nothing is suggested for it any more.
+    /// </summary>
+    private static async Task<HashSet<Guid>> TypedOverAsync(
+        IApplicationDbContext db, IReadOnlyCollection<InterfaceSuggestion> latest, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var corrections = latest.Where(s => s is { Kind: InterfaceSuggestionKind.ReportChange, Status: InterfaceSuggestionStatus.Accepted, RecordId: not null }).ToList();
+        if (corrections.Count == 0)
+            return [];
+        var records = corrections.Select(s => s.RecordId!.Value).Distinct().ToList();
+        var reports = (await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+                .Where(i => records.Contains(i.Id) && i.AgencyId == agencyId)
+                .Select(i => new { i.Id, i.CFSNum, i.ReportedOnUtc, i.LocationId }).ToListAsync(cancellationToken))
+            .ToDictionary(i => i.Id, i => new SuggestedFieldsOfReport(i.CFSNum, i.ReportedOnUtc, i.LocationId));
+        var otherwise = corrections
+            .Select(s => (Correction: s, Fields: reports.TryGetValue(s.RecordId!.Value, out var report)
+                ? s.Proposed.Where(v => InterfaceAcceptanceRegistry.ReportCorrection.Fields.Contains(v.Field) && !report.Says(v.Field, v.Value))
+                    .Select(v => v.Field).ToList()
+                : []))
+            .Where(x => x.Fields.Count > 0).ToList();
+        if (otherwise.Count == 0)
+            return [];
+
+        // Whoever accepted it: a value accepted since, dispatch's or the reviewer's own, is a newer word and no overruling of this one.
+        records = otherwise.Select(x => x.Correction.RecordId!.Value).Distinct().ToList();
+        var since = otherwise.Min(x => x.Correction.AnsweredUtc!.Value);
+        var accepted = await db.InterfaceSuggestions.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
+            .Where(s => s.AgencyId == agencyId && s.RecordId != null && records.Contains(s.RecordId.Value)
+                        && s.Kind == InterfaceSuggestionKind.ReportChange && s.Status == InterfaceSuggestionStatus.Accepted && s.AnsweredUtc >= since)
+            .ToListAsync(cancellationToken);
+        return otherwise
+            .Where(x => x.Fields.Exists(field => !accepted.Exists(a => a.RecordId == x.Correction.RecordId && a.Id != x.Correction.Id
+                                                                       && a.AnsweredUtc >= x.Correction.AnsweredUtc && a.Proposed.Any(p => p.Field == field))))
+            .Select(x => x.Correction.Id).ToHashSet();
     }
 
     private static bool Within(DateTime? happenedUtc, DateTime acceptedUtc) =>

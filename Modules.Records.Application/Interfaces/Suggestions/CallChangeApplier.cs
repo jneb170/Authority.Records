@@ -65,7 +65,8 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
     public async Task<EngineAnswerResult> ApplyAsync(
         IApplicationDbContext db, Guid suggestionId, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
     {
-        var (suggestion, ended) = await EngineAnswer.BeginAsync(db, suggestionId, jurisdictionId, agencyId, Now, cancellationToken);
+        var (suggestion, ended) = await EngineAnswer.BeginAsync(
+            db, suggestionId, jurisdictionId, agencyId, InterfaceAcceptanceRegistry.ReportCorrection, Now, cancellationToken);
         if (suggestion is null)
             return ended;
 
@@ -173,8 +174,12 @@ public sealed class CallChangeApplier(IUserDirectory directory, IUserRecordAcces
                 }
                 catch (DomainException refusal) when (refusal.Code == LockedCode)
                 {
-                    // Somebody is editing it: the report is as it was, and the engine looks again in a minute for as long as the agency says.
+                    // Somebody is editing it: the report is as it was, and the engine looks again in a minute for as long as the agency
+                    // says. Once that has passed it is a person's, which is the decision (PR 23, A9).
                     var looksAgain = suggestion.TryAgainAfterLock(Now, lockWait);
+                    if (!looksAgain)
+                        db.InterfaceAcceptanceDecisions.Add(
+                            rule.Decides(suggestion, InterfaceAcceptanceOutcomes.Left, InterfaceNoDraftReason.ReportLocked, Now));
                     await db.SaveChangesAsync(inTransaction);
                     return looksAgain ? EngineAnswerResult.WaitsForLock : EngineAnswerResult.LeftToPerson;
                 }

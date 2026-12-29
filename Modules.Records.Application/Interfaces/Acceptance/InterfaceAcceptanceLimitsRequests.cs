@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Interfaces.Connections;
+using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -43,9 +44,13 @@ public sealed record InterfaceAcceptanceResumeReasonDto(string Key, string Words
 /// How many changes the engine found clean since the stop and left for a person, that still wait. A count and no record; a change left
 /// with nothing said is in it never.
 /// </param>
+/// <param name="MatchingChangedSince">
+/// A new version of the matching of incoming data was put live since the stop. Nothing asked then whether acceptance goes on under it, so
+/// whoever starts it again is told.
+/// </param>
 /// <param name="ResumeReasons">The reasons a person may give for starting again.</param>
 public sealed record InterfaceAcceptanceStopDto(
-    DateTime? StoppedUtc, string? Reason, bool AgreementDue, DateOnly? AgreementReviewDue, int LeftWaiting,
+    DateTime? StoppedUtc, string? Reason, bool AgreementDue, DateOnly? AgreementReviewDue, int LeftWaiting, bool MatchingChangedSince,
     IReadOnlyList<InterfaceAcceptanceResumeReasonDto> ResumeReasons);
 
 /// <summary>
@@ -130,20 +135,24 @@ internal static class InterfaceAcceptanceStopReading
         if (!connection.AcceptanceIsStopped)
             return null;
         // What the engine found clean since the stop and left, and that waits as it was decided: the decision is of the suggestion's
-        // revision, and nobody has answered it. A suggestion left with nothing said has no decision, so it is never counted (the
+        // revision, and nobody has answered it or started the call's report another way (as Incoming review counts). A suggestion left with nothing said has no decision, so it is never counted (the
         // specification, "Counts never tell of a court order").
         var since = connection.AcceptanceStoppedUtc ?? DateTime.MinValue;
         var left = await (
                 from decision in db.InterfaceAcceptanceDecisions.AsNoTracking()
-                join suggestion in db.InterfaceSuggestions.AsNoTracking() on decision.SuggestionId equals suggestion.Id
+                join suggestion in db.InterfaceSuggestions.AsNoTracking().WhereOpen(db.Access, db) on decision.SuggestionId equals suggestion.Id
                 where decision.ConnectionId == connection.Id && decision.AgencyId == connection.AgencyId
                       && decision.Outcome == InterfaceAcceptanceOutcomes.WouldAccept && decision.DecidedUtc >= since && decision.PersonDid == null
-                      && suggestion.Status == InterfaceSuggestionStatus.Waiting && suggestion.Revision == decision.SuggestionRevision
+                      && suggestion.Revision == decision.SuggestionRevision
                 select decision.SuggestionId)
             .Distinct().CountAsync(cancellationToken);
+        var read = InterfaceAcceptanceRegistry.All.Select(k => k.MessageTypeKey).Distinct().ToList();
+        var matchingChanged = await db.InterfaceMappings.AsNoTracking()
+            .AnyAsync(m => m.ConnectionId == connection.Id && m.AgencyId == connection.AgencyId && m.Status == InterfaceMappingStatus.Live
+                           && m.WentLiveUtc > since && read.Contains(m.MessageTypeKey), cancellationToken);
         return new InterfaceAcceptanceStopDto(
             connection.AcceptanceStoppedUtc, connection.AcceptanceStopReason, connection.AgreementIsDue(AgencyToday(settings, nowUtc)),
-            connection.AgreementReviewDue, left,
+            connection.AgreementReviewDue, left, matchingChanged,
             [.. InterfaceAcceptanceResumeReasons.InWords.Select(r => new InterfaceAcceptanceResumeReasonDto(r.Key, r.Value))]);
     }
 

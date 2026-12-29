@@ -310,6 +310,14 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     /// <summary>When the engine is to make the draft or the change of it, or try again (D17); null when it is not to.</summary>
     public DateTime? DraftDueUtc { get; private set; }
 
+    /// <summary>
+    /// Whether the message that last asked the engine was live traffic, which the connected system sent with its key, or a file a person
+    /// uploaded (roadmap 1G.0 PR 23, A16): only live traffic is held to the limit within an hour. It can differ from who sent
+    /// <see cref="MessageId"/>, where a file repeats what the system sent before it, or the other way round. Null where it was last asked
+    /// by a release before PR 23: <see cref="MessageId"/> then says it.
+    /// </summary>
+    public bool? AskedLive { get; private set; }
+
     /// <summary>How many times the engine has begun to, since it was last asked.</summary>
     public int DraftTries { get; private set; }
 
@@ -440,16 +448,18 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     /// same has the engine look once more, and is no reason to wait longer.
     /// </summary>
     /// <param name="saidBy">
-    /// The message that asks. One the connected system sent itself stands behind what is proposed from then on, also where a file proposed the same
-    /// first (<see cref="MessageId"/>): whose word a correction is decides whether the engine may write it.
+    /// The message that asks. Whether the connected system sent it or a person did in a file is kept (<see cref="AskedLive"/>). A change the
+    /// system sent itself stands behind what is proposed from then on, also where a file proposed the same first (<see cref="MessageId"/>):
+    /// whose word a correction is decides whether the engine may write it.
     /// </param>
     public void AskEngine(DateTime nowUtc, InterfaceMessage? saidBy = null)
     {
         EnsureOpen();
         if (Status == InterfaceSuggestionStatus.BeingAccepted && !ClaimIsOver(nowUtc))
             return;
-        if (saidBy is { ReceivedByUserId: null })
-            MessageId = saidBy.Id;
+        AskedLive = saidBy is null ? null : saidBy.ReceivedByUserId is null;
+        if (AskedLive == true && Kind == InterfaceSuggestionKind.ReportChange)
+            MessageId = saidBy!.Id;
         DraftDueUtc = nowUtc;
         DraftTries = 0;
         NoDraftReason = null;

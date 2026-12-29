@@ -316,7 +316,13 @@ public sealed class AcceptanceTrialAndStopTests : AcceptanceStopHarness
         Assert.Empty(await ReportsAsync());
         Assert.Equal(InterfaceAcceptanceOutcomes.WouldAccept, Assert.Single(await DecisionsAsync()).Outcome);
         AsAdmin();
-        Assert.Equal((InterfaceAcceptanceStopReasons.MappingChanged, 1), ((await ShownAsync(connection)).Stop!.Reason, (await ShownAsync(connection)).Stop!.LeftWaiting));
+        var stop = (await ShownAsync(connection)).Stop!;
+        Assert.Equal((InterfaceAcceptanceStopReasons.MappingChanged, 1, false), (stop.Reason, stop.LeftWaiting, stop.MatchingChangedSince));
+
+        // Another one while it is stopped stops nothing, so whoever starts acceptance again is told of it.
+        await PutANewMatchingLiveAsync(connection, acceptanceGoesOn: false);
+        stop = (await ShownAsync(connection)).Stop!;
+        Assert.Equal((InterfaceAcceptanceStopReasons.MappingChanged, stopped.AcceptanceStoppedUtc, true), (stop.Reason, stop.StoppedUtc, stop.MatchingChangedSince));
     }
 
     [Fact]

@@ -11263,6 +11263,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateTime?>("AnsweredUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool?>("AskedLive")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("CallId")
                         .HasColumnType("uuid");
 
@@ -11380,10 +11383,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("CallId");
 
-                    b.HasIndex("ConnectionId");
-
                     b.HasIndex("DraftDueUtc")
                         .HasFilter("\"DraftDueUtc\" IS NOT NULL");
+
+                    b.HasIndex("ConnectionId", "AnsweredUtc");
 
                     b.HasIndex("AgencyId", "Status", "MadeUtc");
 

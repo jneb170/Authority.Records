@@ -11,6 +11,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropIndex(
+                name: "IX_InterfaceSuggestions_ConnectionId",
+                table: "InterfaceSuggestions");
+
+            migrationBuilder.AddColumn<bool>(
+                name: "AskedLive",
+                table: "InterfaceSuggestions",
+                type: "boolean",
+                nullable: true);
+
             migrationBuilder.AddColumn<DateTime>(
                 name: "AcceptanceCountedFromUtc",
                 table: "InterfaceConnections",
@@ -100,6 +110,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_InterfaceSuggestions_ConnectionId_AnsweredUtc",
+                table: "InterfaceSuggestions",
+                columns: new[] { "ConnectionId", "AnsweredUtc" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_InterfaceAcceptanceDecisions_ConnectionId_DecidedUtc",
                 table: "InterfaceAcceptanceDecisions",
                 columns: new[] { "ConnectionId", "DecidedUtc" });
@@ -115,6 +130,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         {
             migrationBuilder.DropTable(
                 name: "InterfaceAcceptanceDecisions");
+
+            migrationBuilder.DropIndex(
+                name: "IX_InterfaceSuggestions_ConnectionId_AnsweredUtc",
+                table: "InterfaceSuggestions");
+
+            migrationBuilder.DropColumn(
+                name: "AskedLive",
+                table: "InterfaceSuggestions");
 
             migrationBuilder.DropColumn(
                 name: "AcceptanceCountedFromUtc",
@@ -147,6 +170,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             migrationBuilder.DropColumn(
                 name: "ProposedOverruledLimit",
                 table: "InterfaceConnections");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_InterfaceSuggestions_ConnectionId",
+                table: "InterfaceSuggestions",
+                column: "ConnectionId");
         }
     }
 }

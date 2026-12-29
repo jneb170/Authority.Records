@@ -101,7 +101,7 @@ internal static class CallSuggestionWriter
         // is then left with the reason, as built (A4).
         if (unanswered is not null
             && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportDraft, cancellationToken) is not null)
-            unanswered.AskEngine(nowUtc);
+            unanswered.AskEngine(nowUtc, message);
         if (changes.Count > 0
             && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportCorrection, cancellationToken) is not null)
             changes.ForEach(c => c.AskEngine(nowUtc, message));

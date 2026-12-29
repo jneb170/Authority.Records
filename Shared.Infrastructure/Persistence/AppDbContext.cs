@@ -1897,6 +1897,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionAcceptance>()
             .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
+        // What the engine decided about each suggestion (PR 23, A9), the same.
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceDecision>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, x => x.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceAcceptanceDecision>()
+            .HasQueryFilter(QueryFilterNames.Agency, x => !IsAgencyScoped || x.AgencyId == CurrentAgencyId);
         // A suggestion whose kind or status a later release stored is left alone by this one (automatic acceptance, A26): no query that
         // keeps this filter meets it. Each name is compared as stored, because the unknown one does not read as a member to compare with.
         modelBuilder.Entity<Modules.Records.Domain.Entities.Interfaces.InterfaceSuggestion>()

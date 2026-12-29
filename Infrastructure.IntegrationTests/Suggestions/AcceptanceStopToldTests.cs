@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Interfaces.Acceptance;
+using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Application.WorkNotices;
 using Modules.Records.Domain.DomainEvents;
@@ -134,6 +135,21 @@ public sealed class AcceptanceStopToldTests : AcceptanceStopHarness
         Assert.Equal(2, rows.Count);
         Assert.Equal(UserA, rows[1].User);
         Assert.Contains("automatic acceptance started again", rows[1].Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task The_stop_a_new_matching_had_follow_is_the_systems_in_the_audit_log_and_putting_it_live_is_the_persons()
+    {
+        var connection = await DispatchAsync();
+        await DraftsOnAsync(connection);
+
+        await PutANewMatchingLiveAsync(connection, acceptanceGoesOn: false);
+
+        await using var db = CreateDb();
+        var stop = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.AggregateId == connection.Id && a.Message.Contains("automatic acceptance stopped")).ToListAsync());
+        Assert.Null(stop.UserId);
+        Assert.Contains(Audit.Entries, e => e.EventType == nameof(PutInterfaceMappingLiveCommand) && e.UserId == UserA);
     }
 
     [Fact]
