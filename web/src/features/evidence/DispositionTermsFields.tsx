@@ -266,6 +266,7 @@ function RecipientField({ form, error, id }: { form: FormValues; error: string |
         help="A person or an organization of the name index. Add them there first if they are not in it."
         description={blocked ? identifierNotSearched : tooMany ? tooManyNameWordsText : undefined}
         placeholder="Doe or Doe, J"
+        autoCapitalize="words"
         inputValue={text}
         onInputChange={setText}
         items={text.trim() && !blocked && !tooMany ? (data?.items ?? []) : []}
