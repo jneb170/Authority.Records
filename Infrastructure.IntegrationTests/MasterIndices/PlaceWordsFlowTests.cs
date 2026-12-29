@@ -563,6 +563,16 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         ActWith(NonHolder);
         Assert.Equal("[Withheld] driveway", (await OpenAsync()).LegacyCoordinatesText);
         await Assert.ThrowsAsync<ValidationException>(async () => await Send(Back(await OpenAsync()) with { DismissUnreadCoordinates = true }));
+
+        // As a rollback and back leaves it until the next fill: a point given by the previous image, which does not know of the text.
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Latitude, 33.0198).SetProperty(l => l.Longitude, -96.6989).SetProperty(l => l.CoordinatesUnreadable, false));
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Latitude, 33.0198).SetProperty(l => l.Longitude, -96.6989).SetProperty(l => l.CoordinatesUnreadable, false));
+        }
+        Assert.Equal("[Withheld] driveway", (await OpenAsync()).LegacyCoordinatesText);
     }
 
     private async Task<Guid> PseudonymVersionAsync()
