@@ -164,7 +164,7 @@ export function NameSearch({
   fieldError?: string | undefined;
   /** What is typed, when it is a name term (never an identifier): the new-name dialog starts from it. */
   onTyped?: ((term: string) => void) | undefined;
-  /** How many people the field was given from the Recent panel: with each, what was typed goes, as after a choice here. */
+  /** How many people the field was given beside the search (the Recent panel, a new person): with each, what was typed goes. */
   given?: number;
 }) {
   const [text, setText] = useState('');

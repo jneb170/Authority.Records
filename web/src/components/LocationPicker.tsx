@@ -51,6 +51,8 @@ export interface LocationPickerProps {
   startWith?: RecentRecord | undefined;
   /** Told whether the box holds text of which nothing is chosen: the part it stands in stays open meanwhile. */
   onTyping?: ((typing: boolean) => void) | undefined;
+  /** How many places were chosen for this field beside the picker: with each, what was typed goes, as after a choice here. */
+  given?: number | undefined;
 }
 
 export function LocationPicker(props: LocationPickerProps) {
@@ -82,8 +84,14 @@ function LocationSearch({
   saved,
   startWith,
   onTyping,
+  given = 0,
 }: LocationPickerProps) {
   const [text, setText] = useState(initialText);
+  const [givenBefore, setGivenBefore] = useState(given);
+  if (given !== givenBefore) {
+    setGivenBefore(given);
+    setText('');
+  }
   useReportTyping(text, onTyping);
   const [creating, setCreating] = useState(false);
   const term = useDebounced(text.trim());
