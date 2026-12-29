@@ -78,6 +78,39 @@ public sealed class CourtOrderCopiesThatLeftTests : CourtOrderCarryOutHarness
         Assert.All(["Quillfeather", "AR-26-", "Bystander", other.ArrestId.ToString()], t => Assert.DoesNotContain(t, json));
     }
 
+    /// <summary>The chain of custody of an item, and the record of a disposal, are printed for a court or counsel (1.11, D17): they are copies of the report's.</summary>
+    [Fact]
+    public async Task Prints_of_the_evidence_taken_on_a_report_are_listed_and_labels_and_receipts_are_not()
+    {
+        var r = await ArrestAsync();
+        async Task<Guid> ItemOfAsync(Guid owner) =>
+            await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", owner), ("TagNumber", $"E-{owner:N}"));
+        var (item, elsewhere) = (await ItemOfAsync(r.ArrestId), await ItemOfAsync(Guid.NewGuid()));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 8101));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", elsewhere));
+        await using (var db = CreateDb())
+        {
+            var number = 9100;
+            void Printed(string type, string of, Guid id, string recipient) => db.RecordOutputs.Add(RecordOutput.Print(
+                JurisdictionId, AgencyA, DateTime.UtcNow.Year, ++number, type, RecordOutputs.Pdf, of, id, null, [], recipient, UserA, DateTime.UtcNow));
+            Printed(RecordOutputs.EvidenceChain, AuditSubjects.EvidenceItem, item, "District court");
+            Printed(RecordOutputs.EvidenceDisposition, AuditSubjects.EvidenceDisposition, request, "Defense counsel");
+            Printed(RecordOutputs.EvidenceChain, AuditSubjects.EvidenceItem, elsewhere, "Someone else");
+            Printed(RecordOutputs.EvidenceLabels, AuditSubjects.EvidenceItem, item, "Label printer");
+            Printed(RecordOutputs.EvidenceReceipt, AuditSubjects.EvidenceItem, item, "Courier");
+            await db.SaveChangesAsync();
+        }
+        var orderId = await OrderAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        var list = await CopiesAsync(orderId);
+
+        Assert.Equal(["Defense counsel", "District court"], list.Copies.Select(c => c.Recipient).Order());
+        var line = await LineOfAsync(orderId, r.ArrestId);
+        Assert.All(list.Copies, c => Assert.Equal((CourtOrders.PrintedCopy, line), (c.Kind, Assert.Single(c.LineIds))));
+        Assert.Contains(list.NotListed, said => said.StartsWith("Labels and hand-off receipts for evidence", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task One_export_with_two_of_the_orders_records_is_one_copy_and_a_merged_names_prints_are_its_survivors()
     {
