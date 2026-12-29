@@ -108,9 +108,10 @@ public static class LocationCoordinatesBackfill
     }
 
     /// <summary>
-    /// Takes the mark off the locations with no text left to look at, and the old text off those that have a point: what a version of the
-    /// program from before this column, which knows neither, leaves behind when somebody clears the text or gives the point there. No new
-    /// version: a save says nothing of the two, and does the same itself.
+    /// Takes the mark off the locations with no text left to look at, and the old text off those that have a point. A version of the program
+    /// from before this column leaves both behind: it marks a location again for the old text that somebody took away here, and does not know
+    /// this column when somebody gives the point there. (Text taken away there is still in this column, so it is read and marked again.) No
+    /// new version: a save says nothing of the two, and does the same itself.
     /// </summary>
     private static async Task<int> ClearSettledAsync(AppDbContext db, CancellationToken ct)
     {

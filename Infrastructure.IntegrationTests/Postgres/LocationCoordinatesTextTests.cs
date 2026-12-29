@@ -77,8 +77,10 @@ public sealed class LocationCoordinatesTextTests : IDisposable
         Assert.Equal(before, Rows());
         Assert.Equal(["0"], Database.Query("SELECT count(*)::text FROM \"AuditTrailEntries\""));
 
-        // Run again, as PR 11 does before it drops the column, it changes nothing: not over text that is there, and none beside a point.
+        // Run again, it changes nothing: not over text that is there, whatever the old column says, and none beside a point.
         await FillAsync();
+        foreach (var table in Tables)
+            Database.Query($"UPDATE \"{table}\" SET \"LegacyCoordinatesText\" = 'past the 3rd gate' WHERE \"Id\" = '{flagged}'");
         var filled = Rows("LegacyCoordinatesText");
         foreach (var table in Tables)
             Database.Query(LocationLegacyCoordinatesText.CopyInto(table));
@@ -88,7 +90,7 @@ public sealed class LocationCoordinatesTextTests : IDisposable
         await using var db = Database.CreateAppContext();
         var stored = await db.Locations.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(l => l.Id);
         Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, null, false), Point(stored[unread]));
-        Assert.Equal((null, null, null, "past the 2nd gate", true), Point(stored[flagged]));
+        Assert.Equal((null, null, null, "past the 3rd gate", true), Point(stored[flagged]));
         Assert.Equal((null, null, null, "old mill road", true), Point(stored[deleted]));
         Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, null, false), Point(stored[disagreeing]));
         Assert.Equal((LocationVerificationStatuses.Verified, "by the water tower"), (stored[verified].VerificationStatus, stored[verified].LegacyCoordinatesText));
