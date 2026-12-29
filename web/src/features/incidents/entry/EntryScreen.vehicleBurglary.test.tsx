@@ -4,7 +4,7 @@
 // an item's serial number with the duplicate question that can come back for it.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -21,8 +21,9 @@ vi.mock('@tanstack/react-router', async (original) => ({
 vi.mock('../../../auth/session', async (original) => ({
   ...(await original<typeof import('../../../auth/session')>()),
   useCurrentUser: () => ({ userId: 'me', permissions: [] }),
-  hasPermission: () => true,
+  hasPermission: (_: unknown, permission: string) => !withheld.includes(permission),
 }));
+let withheld: string[] = [];
 let nibrsReportsCargoTheft = true;
 vi.mock('../../../api/agency', () => ({
   useAgencySettings: () => ({
@@ -207,6 +208,7 @@ const itemQuestion = (ref: string | undefined, more: Record<string, unknown> = {
 
 beforeEach(() => {
   nibrsReportsCargoTheft = true;
+  withheld = [];
   sent.length = 0;
   answers = [];
   navigate.mockClear();
@@ -356,6 +358,86 @@ describe('the vehicle burglary page', () => {
   });
 });
 
+describe('alcohol, drugs or a computer', () => {
+  it('stays an answer nobody chose where “Change” only opened it, and is the officer’s from the first box', async () => {
+    mount();
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    await user.click(block().getByRole('button', { name: /suspected of using$/ }));
+    expect(await screen.findByRole('checkbox', { name: 'Not Applicable (N)' })).toBeChecked();
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(listed(sent[0])).toContain('8=N Usual');
+  });
+
+  it('keeps every box ticked, also after boxes were ticked while nobody had been seen', async () => {
+    mount();
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    await user.click(block().getByRole('button', { name: /suspected of using$/ }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Computer Equipment (C)' }));
+    expect(screen.getByRole('checkbox', { name: 'Not Applicable (N)' })).not.toBeChecked();
+    await choose('Do we know who did it?', 'Someone was seen, but we don’t know who');
+    await user.click(screen.getByRole('checkbox', { name: 'Alcohol (A)' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Drugs/Narcotics (D)' }));
+    expect(screen.getByRole('checkbox', { name: 'Alcohol (A)' })).toBeChecked();
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.offenses[0]?.details.offenderSuspectedOfUsing).toEqual(['A', 'D']);
+    expect(listed(sent[0]).filter((f) => f.startsWith('8='))).toEqual([]);
+  });
+});
+
+describe('answers that do not agree, or are not whole', () => {
+  it('says that a suspect is left out of the state report where nobody saw anyone', async () => {
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'Add a person who is not on file' }));
+    await user.type(screen.getByRole('textbox', { name: /^Last name/ }), 'Marsh');
+    await user.click(button('Add to the report'));
+    await user.click(await screen.findByRole('button', { name: /^Suspect/ }));
+    await choose('Do we know who did it?', 'We know who');
+    expect(block().queryByText(/The state report leaves them out/)).not.toBeInTheDocument();
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    expect(block().getByText(/^A person under Who has the role Suspect/)).toBeInTheDocument();
+  });
+
+  it('says that a bias of no kind yet is not in a draft', async () => {
+    mount();
+    await choose('Any sign the victim was chosen out of bias?', 'Yes');
+    expect(screen.getByText('Until you choose one, a draft is saved without your Yes.')).toBeInTheDocument();
+  });
+});
+
+describe('somebody who may not write every part', () => {
+  it('is asked who did it and what was taken, and "Save and submit" saves, without people or a narrative', async () => {
+    withheld = ['records.write'];
+    mount();
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    await choose('Was anything taken?', 'No');
+    await choose('Any sign the victim was chosen out of bias?', 'No');
+    expect(screen.queryByRole('button', { name: 'Add a person who is not on file' })).not.toBeInTheDocument();
+    expect(block().getByText(/people are added once the report is saved/)).toBeInTheDocument();
+    await user.click(button('Save and submit'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.narrative).toBeNull();
+    expect(sent[0]?.unknownOffender).toBe(true);
+  });
+
+  it.each(['property.read', 'property.write', 'records.write'])(
+    'is offered no item without %s, which the save would refuse',
+    async (permission) => {
+      withheld = [permission];
+      mount();
+      await choose('Was anything taken?', 'Yes');
+      expect(screen.getByText(/^Your roles don’t let you put property on a report/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Kind of item/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add an item' })).not.toBeInTheDocument();
+      await user.click(button(/^Save as draft/));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.property).toEqual([]);
+      expect(listed(sent[0])).toContain('7=C FromEntries');
+    },
+  );
+});
+
 describe('the focus', () => {
   it('stays on the page where the button pressed goes: a role given at one press, and “Change” on a usual answer', async () => {
     mount();
@@ -408,6 +490,43 @@ describe('the sentences', () => {
     await choose('Do we know who did it?', 'Nobody saw anyone');
     expect(narrative).toHaveValue('A person who was not identified was seen. He ran north.');
     expect(screen.getByText(/What you entered changed after these sentences were written/)).toBeInTheDocument();
+
+    // The officer's words taken out again: what is left is only what the page made, though an entry changed since.
+    await user.type(narrative, `{Backspace>${' He ran north.'.length}/}`);
+    expect(narrative).toHaveValue('A person who was not identified was seen.');
+    expect(screen.getByText(/What you entered changed after these sentences were written/)).toBeInTheDocument();
+    await choose('Any sign the victim was chosen out of bias?', 'No');
+    await user.click(button('Save and submit'));
+    expect(await screen.findByText(/^Add what you saw and did\./)).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.narrative).toBeNull();
+  });
+
+  it('are followed again where a keystroke was undone, and no change is told that the officer’s words follow', async () => {
+    mount();
+    const narrative = await screen.findByRole('textbox', { name: /What you saw and did/ });
+    await choose('Do we know who did it?', 'Someone was seen, but we don’t know who');
+    await user.type(narrative, '!{Backspace}');
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    expect(narrative).toHaveValue('No suspect was seen.');
+    await user.type(narrative, ' I photographed the window.');
+    expect(screen.queryByText(/What you entered changed after/)).not.toBeInTheDocument();
+  });
+});
+
+describe('a time that is refused', () => {
+  it('is named as the page names it, in the summary and in what is wrong', async () => {
+    mount();
+    fireEvent.change(await screen.findByLabelText('Found, date'), { target: { value: '2026-11-26' } });
+    const time = screen.getByLabelText(/^Found, time/);
+    await user.type(time, '06:30');
+    await user.tab();
+    await user.click(button(/^Save as draft/));
+    expect((await screen.findAllByText(/Enter “Last seen fine” before “Found”\./)).length).toBeGreaterThan(1);
+    expect(document.body).not.toHaveTextContent(/occurred (from|to)/i);
+    expect(sent).toHaveLength(0);
   });
 });
 
@@ -441,6 +560,49 @@ describe('an item typed in and not added', () => {
     await user.click(button(/^Save as draft/));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.property).toEqual([]);
+  });
+});
+
+describe('an item', () => {
+  it('half typed is kept over “No”, which says that it is not saved, and holds nothing', async () => {
+    mount();
+    await choose('Was anything taken?', 'Yes');
+    await user.type(await screen.findByRole('textbox', { name: 'Make' }), 'Dell');
+    await user.type(screen.getByRole('textbox', { name: /^Serial number/ }), '7HXQ2T3');
+    await choose('Was anything taken?', 'No');
+    expect(screen.getByText(/^The item you were typing will not be saved/)).toBeInTheDocument();
+    await choose('Was anything taken?', 'Yes');
+    expect(await screen.findByRole('textbox', { name: 'Make' })).toHaveValue('Dell');
+    expect(screen.getByRole('textbox', { name: /^Serial number/ })).toHaveValue('7HXQ2T3');
+    await choose('Was anything taken?', 'No');
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.property).toEqual([]);
+  });
+
+  it('that reads like another has its place on the list in its question and its button', async () => {
+    mount();
+    await addLaptop();
+    expect(screen.getByRole('radiogroup', { name: 'Was it attached to the car? (Dell)' })).toBeInTheDocument();
+    await addLaptop();
+    for (const name of ['Dell, item 1', 'Dell, item 2']) {
+      expect(screen.getByRole('radiogroup', { name: `Was it attached to the car? (${name})` })).toBeInTheDocument();
+      expect(button(new RegExp(`^Take off\\s*${name}$`))).toBeInTheDocument();
+    }
+  });
+
+  it('with a value that is refused says so on the field, which takes the focus', async () => {
+    mount();
+    await choose('Was anything taken?', 'Yes');
+    await user.click(await screen.findByRole('button', { name: /Kind of item/ }));
+    await user.click(await screen.findByRole('option', { name: 'Computer Hardware/Software' }));
+    const value = screen.getByRole('textbox', { name: /^Value/ });
+    await user.type(value, '12.50');
+    await user.click(button('Add the item'));
+    await waitFor(() => expect(value).toHaveFocus());
+    expect(value).toHaveAccessibleDescription(/The value is whole dollars, with no cents\./);
+    await user.type(value, '0');
+    expect(value).not.toHaveAccessibleDescription(/whole dollars/);
   });
 });
 
@@ -592,7 +754,7 @@ describe('an item’s serial number', () => {
     ];
     await user.click(button(/^Save as draft/));
     await screen.findByRole('region', { name: 'Before this is saved: 1 question' });
-    await user.click(button(/^Take off\s*Computer Hardware/));
+    await user.click(button(/^Take off\s*Dell/));
     expect(screen.queryByRole('region', { name: /^Before this is saved/ })).not.toBeInTheDocument();
     await user.click(button(/^Save as draft/));
     await waitFor(() => expect(sent).toHaveLength(2));
@@ -670,7 +832,7 @@ describe('what changed since a save whose answer was lost', () => {
     ];
     await user.click(button(/^Save as draft/));
     await screen.findByText('The report may have been saved');
-    await user.click(button(/^Take off\s*Computer Hardware/));
+    await user.click(button(/^Take off\s*Dell/));
     await choose('Was anything taken?', 'No');
     await choose('Any sign the victim was chosen out of bias?', 'No');
     await user.click(button(/^Save as draft/));

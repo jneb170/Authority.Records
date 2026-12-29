@@ -23,7 +23,7 @@ import {
   type StateAnswers,
   type VehicleBurglaryAnswers,
 } from './fills';
-import { itemLabel, takeItemOff } from './startRequest';
+import { itemLabel, itemNames, takeItemOff } from './startRequest';
 import own from './entry.module.css';
 
 /** An item being typed in and not yet on the page's list: it holds the save, as a person typed in does. */
@@ -69,6 +69,8 @@ const usingId = 'entry-suspected-of-using';
 const yesNoId = (value: boolean) => (value ? 'yes' : 'no');
 
 export interface TakenPartProps {
+  /** Whether this person may put property on a report. Without it the question is asked, and no item is offered. */
+  canAdd: boolean;
   answers: VehicleBurglaryAnswers;
   onChange: (answers: VehicleBurglaryAnswers) => void;
   /** The agency's property descriptions (data element 15), by code. */
@@ -79,33 +81,39 @@ export interface TakenPartProps {
 }
 
 /** "Was anything taken?" and the items, each with "Was it attached to the car?". */
-export function TakenPart({ answers, onChange, descriptions, typing, onTyping, typingHeld }: TakenPartProps) {
+export function TakenPart({ canAdd, answers, onChange, descriptions, typing, onTyping, typingHeld }: TakenPartProps) {
   const kindId = useId();
-  const [error, setError] = useState<string>();
+  const [wrong, setWrong] = useState<{ field: 'descriptionCode' | 'value' | 'serialNumber'; says: string }>();
   const [said, setSaid] = useState('');
+  const valueId = useId();
   const serialId = useId();
-  const set = (field: keyof TypedItem) => (value: string) => typing && onTyping({ ...typing, [field]: value });
+  const set = (field: keyof TypedItem) => (value: string) => {
+    if (!typing) return;
+    if (wrong?.field === field) setWrong(undefined);
+    onTyping({ ...typing, [field]: value });
+  };
+  /** What is wrong is said on its field, which takes the focus: so it is read out too. */
+  const refuse = (field: NonNullable<typeof wrong>['field'], says: string) => {
+    setWrong({ field, says });
+    const id = { descriptionCode: kindId, value: valueId, serialNumber: serialId }[field];
+    focusWhenPresent(() => document.getElementById(id));
+  };
+  const errorOf = (field: NonNullable<typeof wrong>['field']) =>
+    wrong?.field === field ? { error: wrong.says } : undefined;
+  const names = itemNames(answers.items);
+  const typed = holdsTypedItem(typing);
   const attached = typing ? (typing.attached ?? attachedAhead(typing.descriptionCode)) : false;
   const label = (code: string) => descriptions.find((d) => d.value === code)?.label ?? code;
 
   const add = () => {
     if (!typing) return;
-    if (!typing.descriptionCode) {
-      setError('Choose what kind of item it is.');
-      focusWhenPresent(() => document.getElementById(kindId));
-      return;
-    }
+    if (!typing.descriptionCode) return refuse('descriptionCode', 'Choose what kind of item it is.');
     const value = typing.value.trim().replace(/[,$\s]/g, '');
-    if (value !== '' && (!/^\d+$/.test(value) || Number(value) > factLimits.valueMax)) {
-      setError('The value is whole dollars, with no cents.');
-      return;
-    }
+    if (value !== '' && !/^\d+$/.test(value)) return refuse('value', 'The value is whole dollars, with no cents.');
+    if (Number(value) > factLimits.valueMax)
+      return refuse('value', `The value cannot be more than $${factLimits.valueMax.toLocaleString('en-US')}.`);
     const serialError = serialProblem(typing.serialNumber);
-    if (serialError) {
-      setError(serialError);
-      focusWhenPresent(() => document.getElementById(serialId));
-      return;
-    }
+    if (serialError) return refuse('serialNumber', serialError);
     const item: StagedItem = {
       ref: crypto.randomUUID(),
       descriptionCode: typing.descriptionCode,
@@ -117,9 +125,10 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
       attached,
       serialNumber: typing.serialNumber.trim(),
     };
-    onChange({ ...answers, items: [...answers.items, item] });
-    setError(undefined);
-    setSaid(`${item.descriptionLabel} added.`);
+    const items = [...answers.items, item];
+    onChange({ ...answers, items });
+    setWrong(undefined);
+    setSaid(`${itemNames(items).get(item.ref) ?? itemLabel(item)} added.`);
     // Most reports have one item, so the empty fields go. The button for another has the focus: Enter opens them again.
     onTyping(undefined);
     focusWhenPresent(() => document.getElementById(addItemId));
@@ -140,8 +149,9 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
         value={answers.anythingTaken}
         onChange={(value) => {
           onChange({ ...answers, anythingTaken: value as VehicleBurglaryAnswers['anythingTaken'] });
-          if (value === 'yes' && answers.items.length === 0 && !typing) onTyping(emptyItem);
-          if (value === 'no') onTyping(undefined);
+          if (value === 'yes' && canAdd && answers.items.length === 0 && !typing) onTyping(emptyItem);
+          // With No, what is typed stays, as the items listed do: the line below says that it will not be saved.
+          if (value === 'no' && !typed) onTyping(undefined);
         }}
       />
       <p role="status" className="sr-only">
@@ -153,7 +163,15 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
           Answer Yes to keep {answers.items.length === 1 ? 'it' : 'them'}.
         </p>
       )}
-      {answers.anythingTaken === 'yes' && (
+      {answers.anythingTaken === 'no' && typed && (
+        <p className={own.quiet}>The item you were typing will not be saved. Answer Yes to go on with it.</p>
+      )}
+      {answers.anythingTaken === 'yes' && !canAdd && (
+        <p className={own.quiet}>
+          Your roles don’t let you put property on a report. Somebody who may can add what was taken once it is saved.
+        </p>
+      )}
+      {answers.anythingTaken === 'yes' && canAdd && (
         <>
           {answers.items.length > 0 && (
             <ul className={own.people} aria-label="What was taken">
@@ -175,7 +193,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                     </span>
                   </span>
                   <ChoiceField
-                    label={`Was it attached to the car? (${item.descriptionLabel})`}
+                    label={`Was it attached to the car? (${names.get(item.ref) ?? itemLabel(item)})`}
                     options={yesNo}
                     value={yesNoId(item.attached)}
                     onChange={(value) =>
@@ -189,11 +207,11 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                     variant="quiet"
                     onPress={() => {
                       onChange({ ...answers, items: takeItemOff(answers.items, item.ref) });
-                      setSaid(`${item.descriptionLabel} taken off.`);
+                      setSaid(`${names.get(item.ref) ?? itemLabel(item)} taken off.`);
                       focusWhenPresent(() => document.getElementById(typing ? kindId : addItemId));
                     }}
                   >
-                    Take off<span className="sr-only"> {item.descriptionLabel}</span>
+                    Take off<span className="sr-only"> {names.get(item.ref) ?? itemLabel(item)}</span>
                   </Button>
                 </li>
               ))}
@@ -208,7 +226,6 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   again.
                 </p>
               )}
-              {error && <p className={own.entryError}>{error}</p>}
               <div className={own.newPersonFields}>
                 <SelectField
                   id={kindId}
@@ -216,7 +233,8 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   options={descriptions.map((d) => ({ id: d.value, label: d.label }))}
                   selectedKey={typing.descriptionCode || null}
                   placeholder="Choose"
-                  onSelectionChange={(code) => onTyping({ ...typing, descriptionCode: code })}
+                  onSelectionChange={set('descriptionCode')}
+                  {...errorOf('descriptionCode')}
                 />
                 <TextField
                   label="Make"
@@ -240,6 +258,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   maxLength={propertyLimits.color}
                 />
                 <TextField
+                  id={valueId}
                   label="Value, in dollars"
                   description="Leave blank if not known."
                   value={typing.value}
@@ -247,6 +266,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   onKeyDown={onKey}
                   inputMode="numeric"
                   maxLength={12}
+                  {...errorOf('value')}
                 />
                 <TextField
                   id={serialId}
@@ -260,6 +280,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   autoCapitalize="characters"
                   spellCheck={false}
                   mono
+                  {...errorOf('serialNumber')}
                 />
               </div>
               <ChoiceField
@@ -275,7 +296,7 @@ export function TakenPart({ answers, onChange, descriptions, typing, onTyping, t
                   variant="quiet"
                   onPress={() => {
                     onTyping(undefined);
-                    setError(undefined);
+                    setWrong(undefined);
                     focusWhenPresent(() => document.getElementById(addItemId));
                   }}
                 >
@@ -307,6 +328,8 @@ const options = (list: NibrsCodeList | undefined, without: readonly string[] = [
     .filter((c) => !without.includes(c.code))
     .map((c) => ({ id: c.code, label: `${c.meaning} (${c.code})` }));
 
+const nobodyWithoutRole = 'Nobody yet: people are added once the report is saved.';
+
 export const biasQuestionId = (offenseCode: string) => `entry-bias-${offenseCode}`;
 
 export interface StateBlockProps {
@@ -321,6 +344,8 @@ export interface StateBlockProps {
   biasHeld: readonly string[];
   /** The button that records the check: "Save and submit", or "Save and open" where the agency reviews no reports (E14). */
   checkedBy: string;
+  /** Whether this person may put people on a report: without it Who has none, and none can be given a role there. */
+  addsPeople: boolean;
 }
 
 /** "For the state report": what was filled in, what the officer chose, and what is always asked. */
@@ -333,6 +358,7 @@ export function StateBlock({
   victimLabels,
   biasHeld,
   checkedBy,
+  addsPeople,
 }: StateBlockProps) {
   const [open, setOpen] = useState<keyof OwnAnswers>();
   const offenseCodes = vehicleBurglaryOffenses(answers);
@@ -353,9 +379,12 @@ export function StateBlock({
   );
   const offenseName = (code: string) => lists?.offenses.find((o) => o.code === code)?.name ?? 'Offense';
   const using = first?.details?.offenderSuspectedOfUsing ?? [];
-  const usingAsked = answers.whoDidIt !== 'nobody' || chose('suspectedOfUsing');
+  // Filled in only where nobody was seen, and there the boxes open with "Change". Opening them answers nothing: the
+  // answer is the officer's own from the first box they tick or untick.
+  const usingFilled = answers.whoDidIt === 'nobody' && !chose('suspectedOfUsing');
   const setUsing = (code: string, on: boolean) => {
-    const now = chose('suspectedOfUsing') ? (answers.own.suspectedOfUsing ?? []) : [...answers.suspectedOfUsing];
+    // From the boxes as they are shown, whichever answer that is.
+    const now = using;
     // "Not applicable" stands alone; any other answer takes it off.
     const next = on
       ? code === codes.notUsing
@@ -440,7 +469,9 @@ export function StateBlock({
           <dt>Victim</dt>
           <dd>
             {state.victims.length === 0 ? (
-              <span className={own.quiet}>Nobody yet: give the victim the role Victim under Who.</span>
+              <span className={own.quiet}>
+                {addsPeople ? 'Nobody yet: give the victim the role Victim under Who.' : nobodyWithoutRole}
+              </span>
             ) : (
               state.victims.map((v) => (
                 <span key={v.ref} className={own.stateLine}>
@@ -457,6 +488,13 @@ export function StateBlock({
             {state.unknownOffender ? (
               <>
                 <strong>Unknown: nobody saw anyone (00)</strong> {mark('36')}
+                {ctx.suspectRefs.length > 0 && (
+                  <span className={`${own.stateLine} ${own.entryError}`}>
+                    {ctx.suspectRefs.length === 1 ? 'A person' : `${ctx.suspectRefs.length} people`} under Who{' '}
+                    {ctx.suspectRefs.length === 1 ? 'has' : 'have'} the role Suspect, and nobody saw anyone. The state
+                    report leaves them out: change one of the two answers.
+                  </span>
+                )}
               </>
             ) : state.offenders.length > 0 ? (
               <strong>
@@ -468,21 +506,25 @@ export function StateBlock({
               <span className={own.quiet}>
                 {answers.whoDidIt === ''
                   ? 'Answer “Do we know who did it?” above.'
-                  : 'Nobody yet: give them the role Suspect under Who.'}
+                  : addsPeople
+                    ? 'Nobody yet: give them the role Suspect under Who.'
+                    : nobodyWithoutRole}
               </span>
             )}
           </dd>
         </div>
-        {!usingAsked && (
+        {usingFilled && (
           <div>
             <dt>Alcohol, drugs or a computer</dt>
             <dd>
               <strong>Not suspected of using any ({codes.notUsing})</strong> {mark('8', undefined, true)}{' '}
               <Button
                 variant="quiet"
+                aria-expanded={open === 'suspectedOfUsing'}
                 onPress={() => {
-                  setOwn({ suspectedOfUsing: [...using] });
-                  focusWhenPresent(() => document.getElementById(usingId));
+                  const opens = open !== 'suspectedOfUsing';
+                  setOpen(opens ? 'suspectedOfUsing' : undefined);
+                  if (opens) focusWhenPresent(() => document.getElementById(usingId));
                 }}
               >
                 Change<span className="sr-only"> suspected of using</span>
@@ -515,7 +557,7 @@ export function StateBlock({
         )}
       </dl>
 
-      {usingAsked && (
+      {(!usingFilled || open === 'suspectedOfUsing') && (
         <fieldset id={usingId} tabIndex={-1} className={own.described}>
           <legend>Had they been drinking or using drugs? Was a phone or computer used to do it?</legend>
           {(lists?.offenderSuspectedOfUsing.codes ?? []).map((c) => (
@@ -554,6 +596,9 @@ export function StateBlock({
             {bias.answer === 'yes' && (
               <SelectField
                 label="What kind of bias?"
+                description={
+                  bias.kinds.length === 0 ? 'Until you choose one, a draft is saved without your Yes.' : undefined
+                }
                 options={options(lists?.biasMotivation, [codes.biasNone, codes.biasUnknown])}
                 selectedKey={bias.kinds[0] ?? null}
                 placeholder="Choose"

@@ -115,6 +115,17 @@ const labels: Record<keyof IncidentFormValues, string> = {
   locationId: 'Location',
 };
 
+/** The fields as the page names them: a pattern has its own words for the two occurred times. */
+const labelsOf = ({ whenLabels: names }: EntryPattern) =>
+  names
+    ? {
+        ...labels,
+        ...names,
+        occurredOnChoice: `Which occurrence (${names.occurredOn.toLowerCase()})`,
+        occurredToChoice: `Which occurrence (${names.occurredTo.toLowerCase()})`,
+      }
+    : labels;
+
 /** The validators' property names, by their last segment (`Details.IncidentNum`, `When.OccurredTo`) → the form's fields. */
 const serverFields: Record<string, keyof IncidentFormValues> = {
   incidentnum: 'incidentNum',
@@ -256,6 +267,9 @@ function EntryForm({
   const zone = settings.timeZoneId;
   // The server asks it for each person and for the narrative, as their own screens do (E24).
   const writesParts = hasPermission(user, Permissions.recordsWrite);
+  // And these for an item: the property index's own two beside it (StartReportHandler.Parts.cs, EnsureMayParts).
+  const writesItems =
+    writesParts && hasPermission(user, Permissions.propertyRead) && hasPermission(user, Permissions.propertyWrite);
   useEffect(() => {
     document.title = `${type.name} — New incident — Authority Records`;
   }, [type.name]);
@@ -264,7 +278,7 @@ function EntryForm({
   const [startKey] = useState(() => crypto.randomUUID());
   const [initialValues] = useState(() => startingValues(zone, call));
   const form = useForm<IncidentFormValues>({
-    resolver: zodResolver(incidentFormSchema(zone, settings, { mode: 'create' })),
+    resolver: zodResolver(incidentFormSchema(zone, settings, { mode: 'create', whenLabels: pattern.whenLabels })),
     shouldFocusError: false,
     defaultValues: initialValues,
   });
@@ -296,8 +310,8 @@ function EntryForm({
   const [biasHeld, setBiasHeld] = useState<string[]>([]);
   const [narrativeError, setNarrativeError] = useState<string>();
   const personRoles = useQuery({ ...picklistQuery(personRolePicklist), enabled: isCrime });
-  const itemKinds = useQuery({ ...picklistQuery(PropertyPicklists.description), enabled: isCrime });
-  const itemRoles = useQuery({ ...picklistQuery(PropertyPicklists.role), enabled: isCrime });
+  const itemKinds = useQuery({ ...picklistQuery(PropertyPicklists.description), enabled: isCrime && writesItems });
+  const itemRoles = useQuery({ ...picklistQuery(PropertyPicklists.role), enabled: isCrime && writesItems });
   const codeLists = useQuery({ ...nibrsCodeListsQuery(), enabled: isCrime });
   const roleId = (value: string) => personRoles.data?.find((r) => r.isActive && r.value === value)?.id;
   const inRole = (value: string, of: readonly StagedPerson[]) => {
@@ -373,7 +387,8 @@ function EntryForm({
   // The sentences that start the narrative (E17): made again from the entries while the box holds only what was made, and
   // never after the officer's first keystroke (E18, rule 6).
   const sentences = useMemo(() => {
-    if (!isCrime || !type.sentencesStartNarrative) return '';
+    // Somebody who may not write the narrative is not shown it, so nothing is made for them either.
+    if (!isCrime || !type.sentencesStartNarrative || !writesParts) return '';
     const of = (value: string) => {
       const id = personRoles.data?.find((r) => r.isActive && r.value === value)?.id;
       return id ? people.filter((p) => p.roleIds.includes(id)) : [];
@@ -403,6 +418,7 @@ function EntryForm({
   }, [
     isCrime,
     type.sentencesStartNarrative,
+    writesParts,
     personRoles.data,
     people,
     location.value,
@@ -423,12 +439,13 @@ function EntryForm({
   }, [sentences, narrative]);
   /** The officer's own words, typed or from a template: from here on the box follows nothing. */
   const typeNarrative = (text: string) => {
-    if (startedFrom === undefined && narrative === lastMade.current && lastMade.current !== '')
-      setStartedFrom(lastMade.current);
+    if (narrative === lastMade.current && lastMade.current !== '') setStartedFrom(lastMade.current);
     setNarrative(text);
     setNarrativeError(undefined);
   };
-  const onlySentences = sentences !== '' && narrative.trim() === sentences.trim();
+  // Those of now, or those the officer's own words were typed after and then taken out again: neither is a narrative.
+  const madeInBox = [sentences, startedFrom ?? ''].find((made) => made !== '' && narrative.trim() === made.trim());
+  const onlySentences = madeInBox !== undefined;
 
   const entered =
     formState.isDirty ||
@@ -480,7 +497,7 @@ function EntryForm({
     narrative,
     narrativeKindId: narrativeKind?.id,
     notTheSameReportAs: with_.notTheSame ?? notTheSameReportAs,
-    sentences,
+    sentences: madeInBox ?? sentences,
     // Of the people and the items as a duplicate question's answers left them: one taken as a record already on the page
     // is gone, and the state report's answers follow those that remain.
     crime: isCrime
@@ -635,7 +652,8 @@ function EntryForm({
   /** What a crime pattern's page holds the save for: an item typed in and not added, and items with no role to take. */
   const heldByCrime = (then: 'draft' | 'finish', items: readonly StagedItem[]) => {
     if (!isCrime) return false;
-    const held = holdsTypedItem(typingItem);
+    // Not one left from before "nothing was taken": the page says that it is not saved.
+    const held = crimeAnswers.anythingTaken === 'yes' && holdsTypedItem(typingItem);
     setItemHeld(held);
     if (held) {
       focusWhenPresent(() => document.getElementById(itemHoldId));
@@ -810,7 +828,7 @@ function EntryForm({
       <ErrorSummary
         formId={formId}
         errors={formState.errors}
-        labels={labels}
+        labels={labelsOf(pattern)}
         other={unplaced}
         submitCount={failedSaves}
       />
@@ -927,37 +945,41 @@ function EntryForm({
               saved.
             </StatusMessage>
           )}
-          <section className={styles.card} aria-labelledby="entry-who-title" hidden={!writesParts}>
+          <section className={styles.card} aria-labelledby="entry-who-title" hidden={!writesParts && !isCrime}>
             <h2 id="entry-who-title" className={styles.cardTitle} tabIndex={-1}>
               Who
             </h2>
             {partProblem('people')}
-            <WhoPart
-              people={people}
-              onChange={changePeople}
-              canSearch={hasPermission(user, Permissions.nameRead)}
-              canAdd={hasPermission(user, Permissions.nameWrite) && hasPermission(user, Permissions.nameRead)}
-              errors={peopleErrors}
-              searchId={searchId}
-              typing={typing}
-              onTyping={(next) => {
-                setTyping(next);
-                if (!next) setTypingHeld(false);
-              }}
-              typingHeld={typingHeld}
-              quickRoles={isCrime ? quickRoles : undefined}
-            />
+            {writesParts && (
+              <WhoPart
+                people={people}
+                onChange={changePeople}
+                canSearch={hasPermission(user, Permissions.nameRead)}
+                canAdd={hasPermission(user, Permissions.nameWrite) && hasPermission(user, Permissions.nameRead)}
+                errors={peopleErrors}
+                searchId={searchId}
+                typing={typing}
+                onTyping={(next) => {
+                  setTyping(next);
+                  if (!next) setTypingHeld(false);
+                }}
+                typingHeld={typingHeld}
+                quickRoles={isCrime ? quickRoles : undefined}
+              />
+            )}
             {isCrime && (
               <div className={own.asked}>
                 <ChoiceField
                   id="entry-who-did-it"
                   label="Do we know who did it?"
                   description={
-                    crimeAnswers.whoDidIt === 'known'
-                      ? 'Add them above, with the role Suspect.'
-                      : crimeAnswers.whoDidIt === 'seen'
-                        ? 'Describe them with “Add somebody not identified” above, with the role Suspect.'
-                        : undefined
+                    !writesParts
+                      ? undefined
+                      : crimeAnswers.whoDidIt === 'known'
+                        ? 'Add them above, with the role Suspect.'
+                        : crimeAnswers.whoDidIt === 'seen'
+                          ? 'Describe them with “Add somebody not identified” above, with the role Suspect.'
+                          : undefined
                   }
                   options={whoDidItChoices}
                   value={crimeAnswers.whoDidIt}
@@ -986,6 +1008,7 @@ function EntryForm({
                 />
               )}
               <TakenPart
+                canAdd={writesItems}
                 answers={crimeAnswers}
                 onChange={changeCrime}
                 descriptions={(itemKinds.data ?? []).filter((d) => d.isActive)}
@@ -1079,12 +1102,15 @@ function EntryForm({
               rows={narrative ? 8 : 2}
               maxLength={narrativeLimits.content}
             />
-            {startedFrom !== undefined && !onlySentences && narrative.trim() !== '' && startedFrom !== sentences && (
-              <p className={own.quiet}>
-                What you entered changed after these sentences were written. Check that the narrative still says what
-                happened.
-              </p>
-            )}
+            {startedFrom !== undefined &&
+              narrative.trim() !== '' &&
+              madeInBox !== sentences &&
+              startedFrom !== sentences && (
+                <p className={own.quiet}>
+                  What you entered changed after these sentences were written. Check that the narrative still says what
+                  happened.
+                </p>
+              )}
           </section>
 
           {numbersOpen && (
@@ -1165,6 +1191,7 @@ function EntryForm({
                 <ProblemMessage error={codeLists.error} action="Could not load the state report’s lists" />
               )}
               <StateBlock
+                addsPeople={writesParts}
                 answers={crimeAnswers}
                 onChange={changeCrime}
                 state={crimeState}

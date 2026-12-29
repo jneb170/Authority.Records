@@ -127,6 +127,17 @@ export const itemLabel = (item: Pick<StagedItem, 'color' | 'make' | 'model' | 'd
     .filter(Boolean)
     .join(' ') || item.descriptionLabel;
 
+/** The items' names where each has to be told from the others: two that read alike get their place on the list too. */
+export function itemNames(items: readonly StagedItem[]): ReadonlyMap<string, string> {
+  const labels = items.map(itemLabel);
+  return new Map(
+    items.map((item, at) => {
+      const label = labels[at] ?? '';
+      return [item.ref, labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label}, item ${at + 1}`];
+    }),
+  );
+}
+
 /**
  * An item as the save takes it, on the report as stolen with its value. A new one goes by its kind, make, model and
  * colour; with a serial number it is one that can be told apart (the property form's own rule), so the save compares it

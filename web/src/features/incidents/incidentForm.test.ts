@@ -93,6 +93,22 @@ describe('when it happened (post-MVP item 2)', () => {
     ]);
   });
 
+  it('names the two occurred times as the page names them', () => {
+    const named = incidentFormSchema(zone, modes('Ask', 'Reject'), {
+      mode: 'create',
+      whenLabels: { occurredOn: 'Last seen fine', occurredTo: 'Found' },
+    });
+    const says = (v: Partial<typeof base>) =>
+      named.safeParse({ ...base, ...v }).error?.issues.map((i) => i.message) ?? [];
+    expect(says({ occurredTo: '2026-11-26T06:30' })).toEqual(['Enter “Last seen fine” before “Found”.']);
+    expect(says({ occurredOn: '2026-11-26T06:30', occurredTo: '2026-11-26T02:00' })).toEqual([
+      "“Found” can't be before “Last seen fine”.",
+    ]);
+    expect(says({ occurredOn: '2026-11-26T06:30', reportedOn: '2026-11-26T06:29' })).toEqual([
+      "Reported on can't be before “Last seen fine”.",
+    ]);
+  });
+
   it("leaves a time just ahead of this device's clock to the server, whose clock a stored time came from", () => {
     // This device reads 26 November 2026, 14:00 in Chicago (20:00 UTC).
     vi.useFakeTimers({ toFake: ['Date'] });
