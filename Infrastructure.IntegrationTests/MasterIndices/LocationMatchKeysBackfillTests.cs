@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.RestoreLocation;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
+using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Domain.Common;
@@ -171,7 +171,7 @@ public sealed class LocationMatchKeysBackfillTests : MasterIndexHarness
         Assert.Equal((before.ContentVersion, before.ModifiedAt, before.ModifiedBy, before.Version), (after.ContentVersion, after.ModifiedAt, after.ModifiedBy, after.Version));
         onItsWay.SoftDelete(UserA);
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
-        await Send(new UpdateLocationDetailsCommand(id, "Elm St", "Plano", "1", ExpectedVersion: opened));
+        await Send(new SaveLocationCommand(id, LocationKinds.Address, "Elm St", "Plano", "1", ExpectedVersion: opened));
         Assert.Equal("ELM ST", (await RecordAsync(id)).StreetKey);
     }
 

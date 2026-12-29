@@ -93,6 +93,18 @@ it('says why each location is listed and what settles it, offers Verify only whe
   expect((await axe(container)).violations).toEqual([]);
 });
 
+it('shows the coordinate text that nobody could read, as it is recorded', async () => {
+  queue = [
+    { location: place(4, { legacyCoordinatesText: 'past the 2nd gate' }), reasons: ['CoordinatesUnreadable'] },
+    { location: place(5, { legacyCoordinatesText: 'by the bridge' }), reasons: ['Unverified'] },
+  ];
+  const { container } = mount();
+  expect(await screen.findByText('past the 2nd gate')).toBeInTheDocument();
+  expect(container).toHaveTextContent('Its coordinates cannot be read, recorded as past the 2nd gate: give the point, or take the text away');
+  expect(container).not.toHaveTextContent('by the bridge');
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});
+
 it('asks for a tab’s own reasons', async () => {
   mount('areas');
   await waitFor(() => expect(asked).toEqual([{ reasons: ['NoCoordinates', 'OutsideAreas'], page: 1, pageSize: 50 }]));

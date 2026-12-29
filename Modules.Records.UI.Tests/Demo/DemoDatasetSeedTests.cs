@@ -476,7 +476,8 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.All(places, l =>
         {
             Assert.Equal((CoordinateSources.Geocoder, false), (l.CoordinateSource, l.CoordinatesUnreadable));
-            Assert.Equal(GeoCoordinates.Text(l.Latitude!.Value, l.Longitude!.Value), l.Coordinates);
+            Assert.NotNull(GeoCoordinates.Text(l.Latitude, l.Longitude));
+            Assert.Null(l.LegacyCoordinatesText);
         });
 
         // The stores the reports name are at their seeded places.
@@ -742,16 +743,16 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         await db.Locations.IgnoreQueryFilters().Where(l => l.Id == corner.Id).ExecuteUpdateAsync(s => s
             .SetProperty(l => l.Kind, LocationKinds.Address).SetProperty(l => l.StreetAddress, "Main St & 5th St").SetProperty(l => l.City, "Riverbend")
             .SetProperty(l => l.StreetTypeId, (Guid?)null).SetProperty(l => l.CrossStreetName, (string?)null).SetProperty(l => l.CrossStreetTypeId, (Guid?)null)
-            .SetProperty(l => l.Coordinates, "30.0668,-97.9405").SetProperty(l => l.Latitude, 30.0668).SetProperty(l => l.Longitude, -97.9405));
+            .SetProperty(l => l.Latitude, 30.0668).SetProperty(l => l.Longitude, -97.9405));
 
         await db.Locations.IgnoreQueryFilters().Where(l => l.Id == asText.Id).ExecuteUpdateAsync(s => s
             .SetProperty(l => l.StreetAddress, "Riverbend").SetProperty(l => l.City, "Riverbend")
             .SetProperty(l => l.County, "Hays").SetProperty(l => l.PlaceDescription, "Behind the water tower")
-            .SetProperty(l => l.Coordinates, "30.0651,-97.9377").SetProperty(l => l.CoordinateSource, (string?)null)
+            .SetProperty(l => l.LegacyCoordinatesText, "30.0651,-97.9377").SetProperty(l => l.CoordinateSource, (string?)null)
             .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
         await db.Locations.IgnoreQueryFilters().Where(l => l.Id == asNumbers.Id).ExecuteUpdateAsync(s => s
             .SetProperty(l => l.City, "Riverbend")
-            .SetProperty(l => l.Coordinates, "30.0782,-97.9611").SetProperty(l => l.CoordinateSource, CoordinateSources.Legacy)
+            .SetProperty(l => l.CoordinateSource, CoordinateSources.Legacy)
             .SetProperty(l => l.Latitude, 30.0782).SetProperty(l => l.Longitude, -97.9611));
 
         await DemoSeeder.SeedAsync(_host.Services, scope.ServiceProvider.GetRequiredService<ILogger<DemoDatasetSeedTests>>());
@@ -761,7 +762,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         foreach (var was in new[] { asText, asNumbers })
         {
             var moved = now.Values.Single(l => l.Id == was.Id);
-            Assert.Equal((was.StreetAddress, was.City, was.Coordinates), (moved.StreetAddress, moved.City, moved.Coordinates));
+            Assert.Equal((was.StreetAddress, was.City, (string?)null), (moved.StreetAddress, moved.City, moved.LegacyCoordinatesText));
             Assert.Equal((was.Latitude, was.Longitude, CoordinateSources.Geocoder), (moved.Latitude, moved.Longitude, moved.CoordinateSource));
             Assert.Null(moved.LockedByUserId);
         }

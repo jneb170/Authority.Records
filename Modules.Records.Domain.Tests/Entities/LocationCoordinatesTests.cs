@@ -9,8 +9,8 @@ using Modules.Records.Domain.Factories;
 namespace Modules.Records.Domain.Tests.Entities;
 
 /// <summary>
-/// A location's point as numbers (roadmap 1.12 PR 3): what a point may be (D4), the text kept in step with it and read from an older
-/// caller (D10), and what happens to text that nobody can read (D11, Documents/rulings/1.12.md).
+/// A location's point as numbers (roadmap 1.12 PRs 3 and 10): what a point may be (D4), and what happens to text recorded before the numbers
+/// that nobody can read (D10, D11, Documents/rulings/1.12.md).
 /// </summary>
 public sealed class LocationCoordinatesTests
 {
@@ -27,32 +27,29 @@ public sealed class LocationCoordinatesTests
 
     private static string[] Fields(LocationContent content) => [.. LocationRules.Check(content).Select(p => p.Field).Distinct()];
 
-    private static (double?, double?, string?, string?) Point(Location l) => (l.Latitude, l.Longitude, l.CoordinateSource, l.Coordinates);
+    private static (double?, double?, string?, string?) Point(Location l) => (l.Latitude, l.Longitude, l.CoordinateSource, l.LegacyCoordinatesText);
 
-    /// <summary>A location as an older version of the program left it, or as the fill marked it.</summary>
+    /// <summary>A location with text recorded before the numbers, as the migration copied it or as the fill marked it.</summary>
     private static Location Stored(LocationContent content, string? text, bool unreadable = false)
     {
         var location = Create(content);
-        typeof(Location).GetProperty(nameof(Location.Coordinates))!.SetValue(location, text);
+        typeof(Location).GetProperty(nameof(Location.LegacyCoordinatesText))!.SetValue(location, text);
         typeof(Location).GetProperty(nameof(Location.CoordinatesUnreadable))!.SetValue(location, unreadable);
         location.ClearDomainEvents();
         return location;
     }
 
-    private static void OldFormSaves(Location location, string? coordinates, string? comments = null, Guid? expectedVersion = null) =>
-        location.UpdateDetails("K", "Plano", "1520", null, null, null, null, null, null, null, coordinates, null, comments, null, Context, expectedVersion);
-
     // ---- The numbers (D4) ----
 
     [Fact]
-    public void A_point_is_kept_to_six_decimals_with_its_text_in_step()
+    public void A_point_is_kept_to_six_decimals()
     {
         var location = Create(Address with
         {
             Latitude = 33.01980049, Longitude = -96.69890051, CoordinateSource = " geocoder ", GeocodeQuality = "ROOFTOP",
         });
 
-        Assert.Equal((33.0198, -96.698901, CoordinateSources.Geocoder, "33.0198,-96.698901"), Point(location));
+        Assert.Equal((33.0198, -96.698901, CoordinateSources.Geocoder, null), Point(location));
         Assert.Equal(GeocodeQualities.Rooftop, location.GeocodeQuality);
         Assert.False(location.CoordinatesUnreadable);
         var created = Assert.IsType<LocationCreatedDomainEvent>(Assert.Single(location.DomainEvents));
@@ -91,7 +88,15 @@ public sealed class LocationCoordinatesTests
     public void Zero_is_never_written_with_a_minus() =>
         Assert.Equal("0,-78.45", GeoCoordinates.Text(-0.0000001, -78.45));
 
-    /// <summary>What the fill and every save read of a text: nothing is guessed, and a place outside Texas is a place.</summary>
+    [Fact]
+    public void A_location_with_no_point_has_no_text_of_one()
+    {
+        Assert.Equal("33.0198,-96.6989", GeoCoordinates.Text((double?)33.0198, -96.6989));
+        Assert.Null(GeoCoordinates.Text(null, null));
+        Assert.Null(GeoCoordinates.Text(33.0198, null));
+    }
+
+    /// <summary>What the fill reads of a text: nothing is guessed, and a place outside Texas is a place.</summary>
     [Theory]
     [InlineData("33.02,-96.699", "33.02,-96.699")]
     [InlineData("33.02, -96.699", "33.02,-96.699")]
@@ -123,26 +128,6 @@ public sealed class LocationCoordinatesTests
     // ---- A new location ----
 
     [Fact]
-    public void A_new_locations_point_can_come_as_text()
-    {
-        var location = Create(Address with { Coordinates = " 33.019800 , -96.698900 " });
-
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Unspecified, "33.0198,-96.6989"), Point(location));
-        // The numbers decide where both came.
-        Assert.Equal(33.0198, Create(WithPoint with { Coordinates = "10,10" }).Latitude);
-        Assert.Equal((null, null, null, null), Point(Create(Address with { Coordinates = "  " })));
-    }
-
-    [Theory]
-    [InlineData("behind the grain elevator")]
-    [InlineData("33.0198")]
-    [InlineData("95, 10")]
-    [InlineData("0, 0")]
-    [InlineData("-84.388, 33.749")] // Atlanta, the longitude first.
-    public void A_new_location_with_text_that_is_no_point_is_refused(string text) =>
-        Assert.Equal("location.coordinates-unreadable", Assert.Throws<DomainException>(() => Create(Address with { Coordinates = text })).Code);
-
-    [Fact]
     public void Legacy_is_no_answer_for_a_new_point()
     {
         Assert.Equal("location.coordinate-source",
@@ -151,17 +136,17 @@ public sealed class LocationCoordinatesTests
         Assert.Equal(CoordinateSources.Unspecified, Create(WithPoint with { CoordinateSource = null }).CoordinateSource);
     }
 
-    // ---- A whole save (the numbers decide) ----
+    // ---- A save ----
 
     [Fact]
-    public void A_whole_saves_numbers_replace_the_point_and_its_text()
+    public void A_saves_numbers_replace_the_point()
     {
         var location = Create(WithPoint);
         location.ClearDomainEvents();
 
         location.Save(Address with { Latitude = 32.7767, Longitude = -96.797, CoordinateSource = CoordinateSources.MapPin }, Context);
 
-        Assert.Equal((32.7767, -96.797, CoordinateSources.MapPin, "32.7767,-96.797"), Point(location));
+        Assert.Equal((32.7767, -96.797, CoordinateSources.MapPin, null), Point(location));
         Assert.Null(location.CoordinateAccuracyMeters);
         var saved = Assert.IsType<LocationDetailsUpdatedDomainEvent>(Assert.Single(location.DomainEvents));
         Assert.Equal((32.7767, -96.797, CoordinateSources.MapPin, (int?)null, (string?)null),
@@ -172,7 +157,7 @@ public sealed class LocationCoordinatesTests
     }
 
     [Fact]
-    public void A_whole_save_that_does_not_say_keeps_the_source_of_the_same_point_only()
+    public void A_save_that_does_not_say_keeps_the_source_of_the_same_point_only()
     {
         var location = Create(WithPoint);
 
@@ -203,7 +188,7 @@ public sealed class LocationCoordinatesTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void A_whole_save_with_no_point_keeps_text_nobody_has_read(bool marked)
+    public void A_save_with_no_point_keeps_text_nobody_has_read(bool marked)
     {
         var location = Stored(Address, "past the 2nd gate", unreadable: marked);
 
@@ -213,7 +198,7 @@ public sealed class LocationCoordinatesTests
         Assert.Equal(marked, location.CoordinatesUnreadable);
 
         location.Save(WithPoint, Context);
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, "33.0198,-96.6989"), Point(location));
+        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, null), Point(location));
         Assert.False(location.CoordinatesUnreadable);
     }
 
@@ -228,103 +213,54 @@ public sealed class LocationCoordinatesTests
 
         location = Stored(Address, "past the 2nd gate", unreadable: true);
         location.Save(WithPoint, Context, dismissUnreadCoordinates: true);
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, "33.0198,-96.6989"), Point(location));
+        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, null), Point(location));
     }
 
-    // ---- The old form's save (the text, D10) ----
-
-    [Theory]
-    [InlineData("33.0198,-96.6989")]
-    [InlineData(" 33.019800, -96.6989000 ")]
-    public void The_old_forms_unchanged_text_changes_nothing_of_the_point(string text)
+    /// <summary>The point's text in the old column never comes with it, and a point that is cleared leaves no text behind.</summary>
+    [Fact]
+    public void Text_left_beside_a_point_goes_with_the_next_save()
     {
-        var location = Create(WithPoint);
-
-        OldFormSaves(location, text, comments: "Call first");
-
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, "33.0198,-96.6989"), Point(location));
-        Assert.Equal((8, "Call first"), (location.CoordinateAccuracyMeters, location.Comments));
+        // As a version of the program from before the column leaves it, when somebody gives the point there.
+        foreach (var next in new[] { WithPoint, Address })
+        {
+            var location = Stored(WithPoint, "past the 2nd gate");
+            location.Save(next, Context);
+            Assert.Null(location.LegacyCoordinatesText);
+        }
     }
 
     [Fact]
-    public void The_old_forms_new_text_is_read_and_its_blank_clears_the_point()
-    {
-        var location = Create(WithPoint);
-
-        OldFormSaves(location, "32.7767, -96.797");
-        Assert.Equal((32.7767, -96.797, CoordinateSources.Unspecified, "32.7767,-96.797"), Point(location));
-        Assert.Null(location.CoordinateAccuracyMeters);
-
-        OldFormSaves(location, " ");
-        Assert.Equal((null, null, null, null), Point(location));
-    }
-
-    [Theory]
-    [InlineData("behind the grain elevator")]
-    [InlineData("0,0")]
-    [InlineData("NaN,NaN")]
-    [InlineData("-84.388,33.749")]
-    public void The_old_forms_new_text_that_is_no_point_is_refused_and_changes_nothing(string text)
-    {
-        var location = Create(WithPoint);
-
-        Assert.Equal("location.coordinates-unreadable", Assert.Throws<DomainException>(() => OldFormSaves(location, text, comments: "x")).Code);
-
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, "33.0198,-96.6989"), Point(location));
-        Assert.Null(location.Comments);
-        // Told against the version it was read with, so a late save is told that first.
-        Assert.Throws<RecordVersionConflictException>(() => OldFormSaves(location, text, expectedVersion: Guid.NewGuid()));
-    }
-
-    [Fact]
-    public void Unreadable_text_sent_back_is_kept_and_a_blank_or_a_point_settles_it()
+    public void Whoever_verified_a_location_stays_named_until_its_unread_text_is_settled()
     {
         var location = Stored(Address, "past the 2nd gate", unreadable: true);
+        location.Verify(Context);
 
-        OldFormSaves(location, "past the 2nd gate", comments: "Dog");
-        Assert.Equal((null, null, null, "past the 2nd gate"), Point(location));
-        Assert.True(location.CoordinatesUnreadable);
+        location.Save(Address with { Comments = "Dog" }, Context);
+        Assert.Equal(LocationVerificationStatuses.Verified, location.VerificationStatus);
+        Assert.Equal("past the 2nd gate", location.DomainEvents.OfType<LocationDetailsUpdatedDomainEvent>().Last().LegacyCoordinatesText);
 
-        OldFormSaves(location, "33.0198, -96.6989");
-        Assert.False(location.CoordinatesUnreadable);
-        Assert.Equal(33.0198, location.Latitude);
-
-        location = Stored(Address, "past the 2nd gate", unreadable: true);
-        OldFormSaves(location, null);
-        Assert.Equal((null, null, null, null), Point(location));
-        Assert.False(location.CoordinatesUnreadable);
+        location.Save(Address, Context, dismissUnreadCoordinates: true);
+        Assert.Equal(LocationVerificationStatuses.Unverified, location.VerificationStatus);
+        Assert.Null(location.DomainEvents.OfType<LocationDetailsUpdatedDomainEvent>().Last().LegacyCoordinatesText);
     }
 
-    /// <summary>The ruling on question 1: an older version clears or changes only the text, and nobody's save takes that for a wish.</summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("32.7767, -96.797")]
-    public void A_save_that_does_not_touch_text_an_older_version_changed_keeps_the_numbers(string? left)
-    {
-        var location = Stored(WithPoint, left);
-
-        OldFormSaves(location, left, comments: "Call first");
-
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, "33.0198,-96.6989"), Point(location));
-        Assert.Equal("Call first", location.Comments);
-    }
-
-    // ---- The confirmation (D8), the agency's requirement and stored events ----
+    // ---- The agency's requirement and stored events ----
 
     [Fact]
     public void What_an_agency_asks_for_is_the_numbers()
     {
         Assert.Empty(LocationRequiredFields.MissingFrom(WithPoint, [LocationRequiredFields.Coordinates]));
         Assert.Equal([LocationRequiredFields.Coordinates],
-            LocationRequiredFields.MissingFrom(Address with { Coordinates = "33.0198, -96.6989" }, [LocationRequiredFields.Coordinates]));
+            LocationRequiredFields.MissingFrom(Address, [LocationRequiredFields.Coordinates]));
     }
 
     [Fact]
     public void An_event_stored_before_the_numbers_has_none()
     {
         var updated = JsonSerializer.Deserialize<LocationDetailsUpdatedDomainEvent>(
-            $$"""{"LocationId":"{{Guid.NewGuid()}}","StreetNumber":"1520","StreetAddress":"K","City":"Plano"}""")!;
+            $$"""{"LocationId":"{{Guid.NewGuid()}}","StreetNumber":"1520","StreetAddress":"K","City":"Plano","Coordinates":"33.0198,-96.6989"}""")!;
 
+        // Its text is not read: every version that wrote the text alone is older than the fill, which has read the location since.
         Assert.Equal((null, null, null), (updated.Latitude, updated.Longitude, updated.CoordinateSource));
     }
 

@@ -128,7 +128,7 @@ No unbuilt dependency at `b3c335b`:
   and PR 8 (PRs 2 to 5a, 6a and 6b-1 are built; PR 5b goes out by itself, after all of them; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
-- **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.12 PR 10 (PRs 2 to 9 are built), 1.13 PR 2,
+- **First build PR of an item:** 1.3R PR 7 (PRs 2, 3a, 3b, 4, 5a, 5b, 5c, 6 and 10 are built), 1.13 PR 2,
   1.14 PR 2. 1.17's stop data slice and PR 4c are built (PRs 2, 3, 4a, 4b, 4c, 5 and 8a), and so are PR 9, PR 6a, PR 6b and PR 8b, its last. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
@@ -168,8 +168,6 @@ No unbuilt dependency at `b3c335b`:
 - **1.5 PR 7b** puts a re-authentication prompt on every `admin.users`, `admin.roles` and `admin.org`
   command, which covers 1.3R's new commands and screens whichever lands first.
 - **1.25 cleanup A (built) and #134 step 5** both rewrote `RecordTimeDualWriteTests`; A is on `master`.
-- **1.25 cleanup B (built) and 1.12 PR 10:** B made `expectedVersion` required on `UpdateLocationDetailsCommand`,
-  which 1.12 PR 10 deletes; the save that replaces it keeps the rule (`RecordVersionRules.RequiredRecordVersion`).
 - **1.23 PR 2 is built.** It added layout rules to the crawl with a debt list that may only shrink, and
   changed nothing a user sees. A React PR of any item that lands after it passes the rules at every profile, or adds
   a debt entry naming the 1.23 PR that will clear it (the specification's D4).
@@ -187,7 +185,7 @@ No unbuilt dependency at `b3c335b`:
   rolls back. A0 meets no other packet.
 - **Classic A1 and A2 against 1.23**: they delete the classic rows of `a11y.js` (1.23 PR 2 edits around that list) and
   change `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b), `web/src/features/incidents/` and
-  `web/src/features/arrests/` (1.23 PR 7): one at a time on each, either order. Classic A2 (#679) deleted `LocationCreate.razor`, and 1.12 PR 10's packet no longer edits it.
+  `web/src/features/arrests/` (1.23 PR 7): one at a time on each, either order.
 - **Packets that edit a classic page** (`NavMenu.razor`, `MainLayout.razor`, `Users.razor` and the others in the plan's
   "Packets to rewrite") are rewritten before they start: the classic pages are frozen (`Documents/rulings/process.md`,
   9 December, about 17:30 UTC).
@@ -306,8 +304,6 @@ builder takes the recommendation and notes it in the PR. These should be answere
   decided again in 1.6 PR 3); and whether a person's page should leave out their key-holder roles at a religious
   organization, an association or a school (recommended: no, as specified). None holds PR 2. PR 3a was built (20 December)
   with the first two as recommended, unanswered (the specification's "As built: PR 3a"); the third stays open for PR 4.
-- **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
-  coordinate text needs a home before PR 11 drops the column.
 - **1.23 PR 9 (9c):** whether the classic account pages (sign-in, the second factor, change password) are measured and
   fixed (question 2). Recommended: yes, those pages only, as their own PR at Opus `xhigh`; without an answer 9c is
   not built.
@@ -460,13 +456,12 @@ all closed as recommended on 24 December (three answered by the owner, three def
 
 ### 1.12 Location index upgrade
 
-Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
-Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865), PRs 2 to 9 are built, which deleted their packets; the constructor is `internal`, so a location is created through `LocationFactory` only.
+Spec `Documents/specs/1.12-location-index.md`. PR 10 (built) and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
+Placed after 1.11, mixed with the rest of 1.17, with no quiet window (owner, 22 December: `Documents/rulings/1.12.md`). The `Location` factory (#865), PRs 2 to 10 are built, which deleted their packets; the constructor is `internal`, so a location is created through `LocationFactory` only.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.12-pr10](1.12-pr10.md) | stop mapping the coordinate text | M | Opus `xhigh` |  | 1.12 PR 4 to 9, built |
-| [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 **deployed** in an earlier release |
+| [1.12-pr11](1.12-pr11.md) | drop the coordinate text | S | Opus `xhigh` |  | 1.12 PR 10 (built) **deployed** in an earlier release |
 
 Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), with what changed in these packets and the spec, and its four questions, answered on 22 December. It goes when the last 1.12 packet does.
 

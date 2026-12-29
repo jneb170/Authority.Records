@@ -53,7 +53,8 @@ public sealed class LocationTests
             countryId:      countryId,
             zip:            "62701",
             aptSuite:       "Apt 3B",
-            coordinates:    "39.7984,-89.6441",
+            latitude:       39.7984,
+            longitude:      -89.6441,
             commonPlaceName: "Town Hall",
             comments:       "Historic building");
 
@@ -66,7 +67,7 @@ public sealed class LocationTests
         Assert.Equal(countryId, location.CountryId);
         Assert.Equal("62701", location.Zip);
         Assert.Equal("Apt 3B", location.AptSuite);
-        Assert.Equal("39.7984,-89.6441", location.Coordinates);
+        Assert.Equal((39.7984, -89.6441), (location.Latitude, location.Longitude));
         Assert.Equal("Town Hall", location.CommonPlaceName);
         Assert.Equal("Historic building", location.Comments);
     }
@@ -118,10 +119,10 @@ public sealed class LocationTests
 
     #endregion
 
-    #region UpdateDetails Tests
+    #region Save Tests
 
     [Fact]
-    public void UpdateDetails_UpdatesAllFields()
+    public void Save_UpdatesAllFields()
     {
         // Arrange
         var location = CreateTestLocation();
@@ -129,12 +130,11 @@ public sealed class LocationTests
         var newStateId = Guid.NewGuid();
 
         // Act
-        location.UpdateDetails(
-            "Broad St", "Shelbyville",
-            "789", null, null, null,
-            newStateId, null, "12345", "Suite 100",
-            null, "City Hall", "Main entrance",
-            null, context);
+        location.Save(new LocationContent
+        {
+            StreetNumber = "789", StreetAddress = "Broad St", City = "Shelbyville", StateId = newStateId, Zip = "12345", AptSuite = "Suite 100",
+            PlaceNames = ["City Hall"], Comments = "Main entrance",
+        }, context);
 
         // Assert
         Assert.Equal("Broad St", location.StreetAddress);
@@ -148,7 +148,7 @@ public sealed class LocationTests
     }
 
     [Fact]
-    public void UpdateDetails_RaisesLocationDetailsUpdatedDomainEvent()
+    public void Save_RaisesLocationDetailsUpdatedDomainEvent()
     {
         // Arrange
         var location = CreateTestLocation();
@@ -156,10 +156,7 @@ public sealed class LocationTests
         location.ClearDomainEvents();
 
         // Act
-        location.UpdateDetails(
-            "New St", "New City",
-            null, null, null, null, null, null, null, null, null, null, null,
-            null, context);
+        location.Save(new LocationContent { StreetAddress = "New St", City = "New City" }, context);
 
         // Assert
         var evt = Assert.Single(location.DomainEvents.OfType<LocationDetailsUpdatedDomainEvent>());
@@ -169,7 +166,7 @@ public sealed class LocationTests
     }
 
     [Fact]
-    public void UpdateDetails_CanClearOptionalFields()
+    public void Save_CanClearOptionalFields()
     {
         // Arrange
         var stateId = Guid.NewGuid();
@@ -179,10 +176,7 @@ public sealed class LocationTests
         var context = CreateContext();
 
         // Act
-        location.UpdateDetails(
-            "Park Ave", "Metro",
-            null, null, null, null, null, null, null, null, null, null, null,
-            null, context);
+        location.Save(new LocationContent { StreetAddress = "Park Ave", City = "Metro" }, context);
 
         // Assert
         Assert.Null(location.StreetNumber);
@@ -345,7 +339,7 @@ public sealed class LocationTests
     }
 
     [Fact]
-    public void UpdateDetails_WhenLockedByOtherUser_Throws()
+    public void Save_WhenLockedByOtherUser_Throws()
     {
         // Arrange
         var location     = CreateTestLocation();
@@ -357,14 +351,11 @@ public sealed class LocationTests
 
         // Act & Assert
         Assert.ThrowsAny<Exception>(() =>
-            location.UpdateDetails(
-                "Blocked St", "Nowhere",
-                null, null, null, null, null, null, null, null, null, null, null,
-                null, otherContext));
+            location.Save(new LocationContent { StreetAddress = "Blocked St", City = "Nowhere" }, otherContext));
     }
 
     [Fact]
-    public void UpdateDetails_WhenLockedBySameUser_Succeeds()
+    public void Save_WhenLockedBySameUser_Succeeds()
     {
         // Arrange
         var location = CreateTestLocation();
@@ -372,10 +363,7 @@ public sealed class LocationTests
         location.AcquireLock(context, TimeSpan.FromMinutes(10));
 
         // Act / Assert (no exception)
-        location.UpdateDetails(
-            "Allowed St", "Somewhere",
-            null, null, null, null, null, null, null, null, null, null, null,
-            null, context);
+        location.Save(new LocationContent { StreetAddress = "Allowed St", City = "Somewhere" }, context);
 
         Assert.Equal("Allowed St", location.StreetAddress);
     }

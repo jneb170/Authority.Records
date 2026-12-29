@@ -197,13 +197,14 @@ public sealed class CreateLocationHandlerTests
         var readModel = ReadModelRows.Location(
             location.Id, 1, TestJurisdictionId,
             null, null, "Old St", null, null, "Old City",
-            null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null,
             DateTime.UtcNow, Guid.NewGuid());
         db.LocationReadModels.Add(readModel);
         await db.SaveChangesAsync(CancellationToken.None);
 
-        location.UpdateDetails("New St", "New City", "100", null, null, null, stateId, null, "62700",
-            null, null, null, "Updated location", null, new UserModificationContext(Guid.NewGuid()));
+        location.Save(
+            new LocationContent { StreetNumber = "100", StreetAddress = "New St", City = "New City", StateId = stateId, Zip = "62700", Comments = "Updated location" },
+            new UserModificationContext(Guid.NewGuid()));
         await db.SaveChangesAsync(CancellationToken.None);
 
         // The event names the location; what it carries (here an older version) is not copied.
@@ -211,7 +212,7 @@ public sealed class CreateLocationHandlerTests
         var evt = new LocationDetailsUpdatedDomainEvent(
             location.Id,
             "1", null, "Older St", null, null, "Older City",
-            null, null, "00000", null, null, null, "An older save", null);
+            null, null, "00000", null, null, "An older save", null);
 
         // Act
         await handler.Handle(evt, CancellationToken.None);
@@ -240,7 +241,7 @@ public sealed class CreateLocationHandlerTests
         var readModel = ReadModelRows.Location(
             locationId, 1, TestJurisdictionId,
             null, null, "Elm St", null, null, "Capital",
-            null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null,
             DateTime.UtcNow, Guid.NewGuid());
         db.LocationReadModels.Add(readModel);
         await db.SaveChangesAsync(CancellationToken.None);

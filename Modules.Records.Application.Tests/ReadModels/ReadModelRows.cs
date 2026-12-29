@@ -168,7 +168,6 @@ public static class ReadModelRows
         Guid? countryId,
         string? zip,
         string? aptSuite,
-        string? coordinates,
         string? commonPlaceName,
         string? comments,
         string? address,
@@ -188,7 +187,6 @@ public static class ReadModelRows
             .Set(r => r.CountryId, countryId)
             .Set(r => r.Zip, zip)
             .Set(r => r.AptSuite, aptSuite)
-            .Set(r => r.Coordinates, coordinates)
             .Set(r => r.CommonPlaceName, commonPlaceName)
             .Set(r => r.Comments, comments)
             .Set(r => r.Address, address)

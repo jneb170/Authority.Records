@@ -145,7 +145,7 @@ const namesTyped = (values: Pick<LocationFormValues, 'commonPlaceName' | 'otherN
 
 /** The recorded coordinate text that nobody could read as a point (roadmap 1.12, D11), or undefined. */
 export const unreadCoordinates = (location: Location | undefined) =>
-  location && location.latitude == null && location.coordinates?.trim() ? location.coordinates : undefined;
+  location?.legacyCoordinatesText?.trim() ? location.legacyCoordinatesText : undefined;
 
 /** The form's values for a stored location (or a blank form). Picklist ids are strings; '' is "not set". */
 export function locationValues(location?: Location): LocationFormValues {
@@ -230,7 +230,7 @@ function pointBody(
 }
 
 /** Left out on purpose: the names go as `placeNames`, the point as numbers, and the check for a duplicate is the screen's to add. */
-type NotFromTheForm = 'commonPlaceName' | 'coordinates' | 'checkMatches' | 'confirmedDifferentFrom';
+type NotFromTheForm = 'commonPlaceName' | 'checkMatches' | 'confirmedDifferentFrom';
 type LocationBody = Required<Omit<LocationRequest, NotFromTheForm>>;
 type UpdateLocationBody = Required<Omit<UpdateLocationRequest, NotFromTheForm>>;
 

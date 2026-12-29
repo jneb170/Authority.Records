@@ -24,7 +24,6 @@ public sealed record CreateLocationCommand(
     Guid? CountryId = null,
     string? Zip = null,
     string? AptSuite = null,
-    string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
     [property: AuditRedact(AuditMask.Omit)] string? Address = null,
@@ -46,4 +45,4 @@ public sealed record CreateLocationCommand(
     string? GeocodeQuality = null,
     bool CheckMatches = false,
     IReadOnlyList<Guid>? ConfirmedDifferentFrom = null)
-    : IRequest<long>, IRateLimitedCommand, ILocationContentFields, ICreatesLocationFromText, IChecksForDuplicateLocations;
+    : IRequest<long>, IRateLimitedCommand, ILocationContentFields, IChecksForDuplicateLocations;

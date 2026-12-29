@@ -92,7 +92,7 @@ public sealed class PostgresGeofileTests : IDisposable
             new(streets.Id, Past, AreaFileFormats.AddressRanges, "ranges.csv", Encoding.UTF8.GetBytes("StreetName,FromNumber,ToNumber,Side,Zip,AreaCode\nMain,1,99,Odd,75074,101")), default));
         await ActivateAsync(streets.Id, table.Version.Id);
         var made = Enumerable.Range(1, 3).Select(n => new LocationFactory().Create(
-            Database.TenantId, "Main", "Plano", streetNumber: $"{n}", zip: "75074", coordinates: n == 3 ? null : "33.05, -96.65")).ToList();
+            Database.TenantId, "Main", "Plano", streetNumber: $"{n}", zip: "75074", latitude: n == 3 ? null : 33.05, longitude: n == 3 ? null : -96.65)).ToList();
         await using (var db = Database.CreateAppContext())
         {
             foreach (var location in made)
@@ -386,7 +386,7 @@ public sealed class PostgresGeofileTests : IDisposable
     private Task<Guid> PlaceAsync(double longitude) => RunAsync(async db =>
     {
         var location = new LocationFactory().Create(
-            Database.TenantId, "Main", "Plano", streetNumber: "100", zip: "75074", coordinates: FormattableString.Invariant($"33.05, {longitude}"));
+            Database.TenantId, "Main", "Plano", streetNumber: "100", zip: "75074", latitude: 33.05, longitude: longitude);
         db.Locations.Add(location);
         await db.SaveChangesAsync();
         return location.Id;

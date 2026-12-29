@@ -1,6 +1,5 @@
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Locations.Validators;
 using Modules.Records.Domain.Common;
 
@@ -16,7 +15,7 @@ public sealed class SaveLocationCommandValidatorTests
 
     private static string[] CreateFields(SaveLocationCommand c) =>
         [.. new CreateLocationCommandValidator().Validate(new CreateLocationCommand(
-            c.StreetAddress, c.City, c.StreetNumber, Zip: c.Zip, AptSuite: c.AptSuite, Coordinates: c.Coordinates, CommonPlaceName: c.CommonPlaceName,
+            c.StreetAddress, c.City, c.StreetNumber, Zip: c.Zip, AptSuite: c.AptSuite, CommonPlaceName: c.CommonPlaceName,
             Comments: c.Comments, Address: c.Address, Kind: c.Kind, CrossStreetName: c.CrossStreetName, UnitType: c.UnitType, County: c.County,
             PlaceDescription: c.PlaceDescription, PlaceNames: c.PlaceNames, PremiseTypeCode: c.PremiseTypeCode, Floors: c.Floors,
             Latitude: c.Latitude, Longitude: c.Longitude, CoordinateSource: c.CoordinateSource, CoordinateAccuracyMeters: c.CoordinateAccuracyMeters,
@@ -52,8 +51,7 @@ public sealed class SaveLocationCommandValidatorTests
         { "intersection", Valid with { Kind = LocationKinds.Intersection }, ["CrossStreetName"] },
         { "intersection with a number", Valid with { Kind = LocationKinds.Intersection, CrossStreetName = "15th", StreetNumber = "1" }, ["StreetNumber"] },
         { "described place", Valid with { Kind = LocationKinds.DescribedPlace, StreetAddress = "", City = "" }, ["City", "PlaceDescription"] },
-        { "point", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Coordinates = "95,10" }, ["Coordinates"] },
-        { "point as numbers", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Latitude = 95, Longitude = 10 }, ["Latitude"] },
+        { "point", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Latitude = 95, Longitude = 10 }, ["Latitude"] },
         { "no point", Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "" }, ["Latitude"] },
         { "half a point", Valid with { Latitude = 33.0198 }, ["Longitude"] },
         { "point codes", Valid with { Latitude = 33.0198, Longitude = -96.6989, CoordinateSource = "Drone", CoordinateAccuracyMeters = -1, GeocodeQuality = "Good" },
@@ -99,20 +97,6 @@ public sealed class SaveLocationCommandValidatorTests
         Assert.Empty(Fields(save));
         Assert.Equal(["Address", "Comments", "PlaceDescription"], CreateFields(save));
         Assert.Equal(["Address", "Comments", "PlaceDescription"], Fields(save with { Comments = marked + "m", Address = marked + "m", PlaceDescription = marked + "m" }));
-        UpdateLocationDetailsCommand form = new(Guid.NewGuid(), "K", "Plano", Comments: marked, Address: marked, ExpectedVersion: Guid.NewGuid());
-        Assert.Empty(new UpdateLocationDetailsCommandValidator().Validate(form).Errors);
-        Assert.Equal("Comments", Assert.Single(new UpdateLocationDetailsCommandValidator().Validate(form with { Comments = marked + "m" }).Errors).PropertyName);
-    }
-
-    /// <summary>A new location's point may come as text; a full save's may not, so it is asked for the numbers (D10).</summary>
-    [Fact]
-    public void Text_alone_is_a_point_for_a_create_only()
-    {
-        var point = Valid with { Kind = LocationKinds.CoordinatesOnly, StreetAddress = "", Coordinates = "33.0198, -96.6989" };
-
-        Assert.Empty(CreateFields(point));
-        Assert.Equal(["Coordinates"], Fields(point));
-        Assert.Empty(Fields(point with { Latitude = 33.0198, Longitude = -96.6989 }));
     }
 
     [Fact]
