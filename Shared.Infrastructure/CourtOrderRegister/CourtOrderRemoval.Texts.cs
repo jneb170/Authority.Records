@@ -87,10 +87,13 @@ internal sealed partial class CourtOrderRemoval
     /// The texts beside an order that seals (amendment B8): what a removal of the same records would list, found the same way. The records the order
     /// seals are taken with everything that is closed with them, and what stays and was joined to one of them is read. A record that is gone is the
     /// seal's own refusal (<see cref="CourtOrderMarking"/>); here nothing stands beside it. Nothing that would stop a removal stops the look.
+    /// The evidence taken in on such a record is closed with it, and what was typed on a request to dispose of it is kept from whoever the seal is closed to
+    /// (<c>EvidenceRecipients.WithSealedItemAsync</c>): the look does not go through it.
     /// </summary>
     private async Task ReadTextsBesideSealAsync(CancellationToken cancellationToken)
     {
-        await _walk.FollowAsync(_taken, _lines.Select(l => (CourtOrderMarking.TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken);
+        await _walk.FollowAsync(_taken, _lines.Select(l => (CourtOrderMarking.TableOf(l.RecordType), l.RecordId, l.Id)), null, Follows, cancellationToken,
+            CourtOrderStoreCatalog.GoesOnceItsReportIsGone);
         while (await CourtOrderGather.TakeSharedAsync(db, _walk, _taken, _keptNarratives, cancellationToken))
         {
         }

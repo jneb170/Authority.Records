@@ -13,7 +13,8 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// of its own, so dropping one table's triggers never touches another's.
 /// </para>
 /// <para>
-/// No exemption: 1.11 has none, and 3.3's executor adds a checked one when it is built (D6, D28). The triggers stop bugs and
+/// No exemption here: 1.11 has none. 3.3's executor has a checked one, which a later migration puts into these functions
+/// (<see cref="EvidenceCourtOrderExemption"/>, roadmap 1.20 PR 4d-1; D6, D28). The triggers stop bugs and
 /// casual SQL, not the owner of the database, who can drop or disable them: tamper evidence is the audit trail's (D21), whose
 /// change rows carry each custody event's keyed digest. Superusers are not exempt from a trigger; a session in
 /// <c>session_replication_role = replica</c> is, as for every trigger, and so is a table whose triggers its owner disabled.

@@ -7,6 +7,7 @@ using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Evidence;
 using Npgsql;
 using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.CourtOrderRegister;
@@ -17,7 +18,7 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// The audit trail of what an order removed (roadmap 1.20 PR 9): emptied with it, again for what was written meanwhile, and again after a
 /// restore. That nothing in it names the record is asked by every other test of the executor (<see cref="CourtOrderExecutorHarness.TracesAsync"/>).
 /// </summary>
-public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
+public sealed class CourtOrderTrailTests : CourtOrderEvidenceHarness
 {
     private Exception? _fails;
 
@@ -251,6 +252,58 @@ public sealed class CourtOrderTrailTests : CourtOrderRestoreHarness
         var emptied = await EntryOfTrailAsync(old);
         Assert.Equal((r.IncidentId, "Incident updated.", AuditTombstone.Payload), (emptied.AggregateId, emptied.Message, emptied.Payload));
         Assert.Equal("""{"Details":"The door was open."}""", (await EntryOfTrailAsync(since)).Payload);
+    }
+
+    /// <summary>What the trail holds of a custody event: the payload has the digest its chain is checked by (1.11, D21).</summary>
+    private async Task<Guid> CustodyEntryAsync(Guid item, DateTime at)
+    {
+        await using var db = CreateDb();
+        var row = AuditLogReadModel.Create(Guid.NewGuid(), Guid.NewGuid(), "EvidenceCustodyRecorded", "Information", at, JurisdictionId, item, 1,
+            AuditSubjects.EvidenceItem, "Updated", UserA, "Evidence custody recorded.", CustodyDigest, userDisplayName: "Officer Tester", agencyId: AgencyA);
+        db.AuditLogReadModels.Add(row);
+        await db.SaveChangesAsync();
+        return row.Id;
+    }
+
+    private const string CustodyDigest = """{"Digest":"5F1C"}""";
+
+    [Fact]
+    public async Task The_entries_of_a_chain_of_custody_go_with_a_removed_record_and_no_others_do()
+    {
+        var r = await WithoutTextArrestAsync();
+        var removed = await EvidenceAsync(InvolvementOwnerTypes.Arrest, r.ArrestId);
+        var staying = await EvidenceAsync(InvolvementOwnerTypes.Incident, r.IncidentId, EvidenceStatus.InStorage);
+        var (gone, kept) = (await CustodyEntryAsync(removed.Item, DateTime.UtcNow), await CustodyEntryAsync(staying.Item, DateTime.UtcNow));
+
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+
+        await AssertEmptiedAsync(gone);
+        var entry = await EntryOfTrailAsync(kept);
+        Assert.Equal((staying.Item, "Evidence custody recorded.", CustodyDigest), (entry.AggregateId, entry.Message, entry.Payload));
+    }
+
+    /// <summary>
+    /// A person is taken out of a report again, after a restore, and the report has evidence by then: it stays with the report, and so does every digest its
+    /// chain of custody is checked by.
+    /// </summary>
+    [Fact]
+    public async Task The_custody_entries_of_a_report_that_stays_are_whole_after_the_person_is_taken_out_of_it_again()
+    {
+        var r = await SharedReportAsync();
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        var chain = await EvidenceAsync(InvolvementOwnerTypes.Incident, r.IncidentId, EvidenceStatus.InStorage);
+        var entry = await CustodyEntryAsync(chain.Item, DateTime.UtcNow.AddDays(-1));
+
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
+        await CompletedAsync(CourtOrderAfterCommit.SweepAgainAfter + TimeSpan.FromMinutes(1));
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+
+        var after = await EntryOfTrailAsync(entry);
+        Assert.Equal((chain.Item, "Evidence custody recorded.", CustodyDigest), (after.AggregateId, after.Message, after.Payload));
+        Assert.All(await RowsAsync(), table => Assert.True(table.Key.StartsWith("RecordOutput", StringComparison.Ordinal) || table.Value > 0, $"{table.Key} is empty"));
     }
 
     /// <summary>The files are restored by themselves: the report is as it was left and edited since, and only the file goes again.</summary>

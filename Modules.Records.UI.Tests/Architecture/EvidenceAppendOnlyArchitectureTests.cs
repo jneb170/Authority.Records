@@ -15,6 +15,12 @@ namespace Modules.Records.UI.Tests.Architecture;
 /// their triggers). SQLite, the tests' database, has no triggers, so without the scan nothing would stop such code before
 /// production. The tables are the guard's own (<see cref="EvidenceAppendOnlyGuard.AppendOnlyTypes"/> and
 /// <see cref="EvidenceAppendOnlyGuard.NeverDeletedTypes"/>), so a type a later PR adds there is scanned for at once.
+/// <para>
+/// One place deletes rows of these tables on purpose: the court order executor (roadmap 1.20 PR 4d-1), when it removes the report an item was
+/// taken in on. It deletes by the store catalog's table names (<c>CourtOrderTables</c>), in files that name no custody type or set, so this
+/// scan says nothing of it; what admits its deletes in production, and nobody else's, is the triggers' checked exemption
+/// (<c>EvidenceCourtOrderExemption</c>).
+/// </para>
 /// </summary>
 public sealed partial class EvidenceAppendOnlyArchitectureTests
 {

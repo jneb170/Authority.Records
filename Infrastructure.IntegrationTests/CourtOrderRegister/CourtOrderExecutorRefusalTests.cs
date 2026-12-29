@@ -509,7 +509,7 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         foreach (var (type, id) in listedOn)
             await PlantAsync("PropertyInvolvements", ("PropertyItemId", property), ("OwnerType", type), ("OwnerId", id));
         return await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", takenInOn),
-            ("Status", EvidenceStatus.InStorage), ("TagNumber", $"E-{property:N}"[..12]));
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", $"E-{property:N}"[..12]), ("RetentionClass", EvidenceRetentionClasses.General));
     }
 
     private async Task DisposedAsync(Guid item)
