@@ -13,6 +13,7 @@ import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { FormTextField, fieldId } from '../../components/form';
 import { StatusMessage } from '../../components/StatusMessage';
 import { usePartFolding } from '../../components/usePartFolding';
+import { typedAsName, typedInCapitals } from '../../components/keyboardKinds';
 import { LocationPicklists, picklistQuery, premiseTypesQuery, type Location } from './api';
 import { LocationMapSection } from './map/LocationMap';
 import { placeFields } from './map/placeFields';
@@ -26,6 +27,7 @@ import {
   type LocationField,
   type LocationFormValues,
 } from './locationForm';
+import { leadFields, parts, type PartKey } from './screenSections';
 import { kindHelp, locationKinds, type LocationKind } from './sections/kind';
 import { looksSwapped, pastedPair, pointText, sourceText, typedPoint } from './sections/point';
 import { unitTypes } from './sections/street';
@@ -53,27 +55,6 @@ export interface LocationFieldsProps {
   /** Changes when the form starts over ("Save and new"), so the map closes and forgets the last pick and search. */
   mapResetKey?: number;
 }
-
-/** The optional parts of the form and their fields: folded away while every one is blank. */
-const parts = [
-  { key: 'point', headingId: 'sec-point', first: 'latitude', fields: ['latitude', 'longitude'] },
-  {
-    key: 'about',
-    headingId: 'sec-about',
-    first: 'commonPlaceName',
-    fields: ['commonPlaceName', 'otherNames', 'placeDescription', 'premiseTypeCode', 'floors', 'address', 'comments'],
-  },
-] as const satisfies readonly { key: string; headingId: string; first: LocationField; fields: LocationField[] }[];
-type PartKey = (typeof parts)[number]['key'];
-
-/** The fields that say what a place of this kind is, shown first and not again among the optional ones. */
-const leadFields: Record<LocationKind, readonly LocationField[]> = {
-  Address: [],
-  Intersection: [],
-  NamedPlace: ['commonPlaceName'],
-  DescribedPlace: ['placeDescription'],
-  CoordinatesOnly: ['latitude', 'longitude'],
-};
 
 /** Where typing starts on a new location of this kind. */
 export const firstField: Record<LocationKind, LocationField> = {
@@ -178,7 +159,7 @@ export function LocationFields({
   return (
     <>
       <section className={styles.card} aria-labelledby={`${formId}-sec-where`}>
-        <h2 id={`${formId}-sec-where`} className={styles.cardTitle}>
+        <h2 id={`${formId}-sec-where`} tabIndex={-1} className={styles.cardTitle}>
           Where it is
         </h2>
         {/* While reading, the page's heading says the kind. */}
@@ -205,8 +186,7 @@ export function LocationFields({
             label={labels.commonPlaceName}
             isRequired={!isReadOnly && !isNameOptional}
             maxLength={250}
-            autoCapitalize="words"
-            spellCheck={false}
+            {...typedAsName}
             help={isReadOnly ? undefined : 'What people call it: a park, school, business or landmark.'}
           />
         )}
@@ -252,7 +232,7 @@ export function LocationFields({
               isRequired={!isReadOnly && (kind === 'Address' || kind === 'Intersection')}
               maxLength={100}
               className={styles.cityName}
-              autoCapitalize="words"
+              {...typedAsName}
             />
           )}
           {shows('stateId') && (
@@ -268,7 +248,7 @@ export function LocationFields({
             <FormTextField {...common} name="zip" label={labels.zip} maxLength={10} mono inputMode="numeric" />
           )}
           {shows('county') && (
-            <FormTextField {...common} name="county" label={labels.county} maxLength={100} autoCapitalize="words" />
+            <FormTextField {...common} name="county" label={labels.county} maxLength={100} {...typedAsName} />
           )}
           {shows('countryId') && (
             <PicklistField
@@ -408,7 +388,7 @@ function StreetFields({
             isRequired={isRequired}
             maxLength={200}
             className={styles.streetName}
-            autoCapitalize="words"
+            {...typedAsName}
           />
         )}
         {shows('streetTypeId') && (
@@ -432,7 +412,9 @@ function StreetFields({
         {shows('unitType') && (
           <CodeField {...common} name="unitType" options={unitTypes} loadedCode={loaded.unitType} />
         )}
-        {shows('aptSuite') && <FormTextField {...common} name="aptSuite" label={labels.aptSuite} maxLength={50} />}
+        {shows('aptSuite') && (
+          <FormTextField {...common} {...typedInCapitals} name="aptSuite" label={labels.aptSuite} maxLength={50} />
+        )}
       </div>
       {isIntersection && (
         <div className={styles.cornerGrid} role="group" aria-label="Cross street">
@@ -453,7 +435,7 @@ function StreetFields({
               isRequired={isRequired}
               maxLength={200}
               className={styles.streetName}
-              autoCapitalize="words"
+              {...typedAsName}
             />
           )}
           {shows('crossStreetTypeId') && (
@@ -608,8 +590,7 @@ function AboutFields({
             name="commonPlaceName"
             label={labels.commonPlaceName}
             maxLength={250}
-            autoCapitalize="words"
-            spellCheck={false}
+            {...typedAsName}
             help={common.isReadOnly ? undefined : 'A park, school, business or landmark people know the place by.'}
           />
         )}
@@ -634,7 +615,7 @@ function AboutFields({
           label={labels.otherNames}
           multiline
           rows={2}
-          autoCapitalize="words"
+          {...typedAsName}
           spellCheck={false}
           help={common.isReadOnly ? undefined : 'One name a line. A search finds the place by each of them.'}
         />

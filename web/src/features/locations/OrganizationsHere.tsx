@@ -47,7 +47,7 @@ export function OrganizationsHere({ locationId }: { locationId: string }) {
   if (data && !isPlaceholderData && data.pageNumber >= 1 && data.pageNumber !== page) setPage(data.pageNumber);
   return (
     <section className={styles.card} aria-labelledby="organizations-here">
-      <h2 id="organizations-here" className={styles.cardTitle}>
+      <h2 id="organizations-here" tabIndex={-1} className={styles.cardTitle}>
         Organizations here {data && <span className={styles.muted}>{total}</span>}
       </h2>
       {/* A failed read again keeps the list it had, with the error above it. */}

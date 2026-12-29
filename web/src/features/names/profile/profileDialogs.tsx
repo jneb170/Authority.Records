@@ -17,6 +17,7 @@ import { LocationPicker } from '../../../components/LocationPicker';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { heightError, heightInches } from '../../../components/typedHeight';
 import { useFocusFirstInvalid } from '../../../components/useFocusFirstInvalid';
+import { typedAsName } from '../../../components/keyboardKinds';
 import { NamePicklists, picklistQuery, type Name } from '../api';
 import { calendarDate } from '../nameDisplay';
 import type { Option } from '../picklists';
@@ -472,6 +473,7 @@ export function ItemDialog({
                 'A Social Security number goes in the name’s own SSN field, where it is masked and protected.',
             })}
             {text('issuingAuthority', 'Issued by', {
+              ...typedAsName,
               maxLength: profileLimits.issuingAuthority,
               description: 'The state, country or agency.',
             })}
@@ -543,6 +545,7 @@ export function ItemDialog({
         {kind === 'employers' && (
           <>
             {text('employerName', 'Employer', {
+              ...typedAsName,
               isRequired: true,
               maxLength: profileLimits.employerName,
               description: values.employerNameId

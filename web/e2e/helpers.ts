@@ -428,6 +428,15 @@ export async function setModule(page: Page, key: string, enabled: boolean): Prom
   return module.isSwitchedOn;
 }
 
+/** Taps to a section by the Sections menu (the field tests); its heading takes the focus, clear of the header and the bar. */
+export async function goToSection(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Sections' }).tap();
+  await page.getByRole('menuitem', { name, exact: true }).tap();
+  const heading = page.getByRole('heading', { level: 2, name, exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+}
+
 /**
  * Scrolls a field into view, waits until that scroll has been delivered to the page, then focuses it. A scroll's
  * event reaches the page when its next frame is rendered, which on a busy runner can be after the keys that follow

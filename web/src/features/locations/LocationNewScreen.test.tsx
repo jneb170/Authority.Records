@@ -100,6 +100,16 @@ describe('LocationNewScreen', () => {
     expect(asked).toBe(1);
   });
 
+  it('sends the form from the bar at the bottom, and asks the keyboard for a capital on each word of a street', async () => {
+    await enterAddress();
+    const street = screen.getByRole('textbox', { name: /Street name/ });
+    expect(street).toHaveAttribute('autocapitalize', 'words');
+    expect(street).toHaveAttribute('spellcheck', 'false');
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(screen.getByRole('group', { name: 'Save the location' })).toContainElement(save);
+    expect(save.form).toBe((street as HTMLInputElement).form);
+  });
+
   it('says how many it found in the line that said it was looking', async () => {
     matches = [match(1), match(2)];
     let release = () => {};

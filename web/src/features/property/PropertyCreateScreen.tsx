@@ -13,6 +13,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { CreateActions } from '../../components/CreateActions';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -217,17 +218,6 @@ function PropertyCreateForm() {
       <div className={styles.layout}>
         <Form id={formId} label="New property item" onSubmit={(e) => void submit(e)} className={styles.column}>
           <PropertyFields formId={formId} control={control} isReadOnly={false} loaded={loaded} />
-          <div className={styles.formActions}>
-            <Button variant="primary" type="submit" isDisabled={formState.isSubmitting}>
-              <Save aria-hidden="true" />
-              {formState.isSubmitting ? 'Adding…' : 'Add item'}
-              {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
-            </Button>
-            <Button variant="quiet" onPress={backToList}>
-              Cancel
-              {bindings?.release && <kbd aria-hidden="true">{showBinding(bindings.release)}</kbd>}
-            </Button>
-          </div>
         </Form>
         <aside className={`${styles.side} ${styles.sticky}`} aria-label="Search before create">
           {canSearch ? (
@@ -237,6 +227,18 @@ function PropertyCreateForm() {
           )}
         </aside>
       </div>
+
+      <CreateActions label="Add the item">
+        <Button variant="primary" type="submit" form={formId} isDisabled={formState.isSubmitting}>
+          <Save aria-hidden="true" />
+          {formState.isSubmitting ? 'Adding…' : 'Add item'}
+          {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
+        </Button>
+        <Button variant="quiet" onPress={backToList}>
+          Cancel
+          {bindings?.release && <kbd aria-hidden="true">{showBinding(bindings.release)}</kbd>}
+        </Button>
+      </CreateActions>
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

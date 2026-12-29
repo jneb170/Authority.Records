@@ -129,7 +129,10 @@ describe('the location map', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Show map' }));
     expect(await screen.findByRole('region', { name: 'Map of 909 E 14th St' })).toBeInTheDocument();
     await waitFor(() =>
-      expect(calls.maps).toEqual([expect.objectContaining({ center: { lat: 33.0191, lng: -96.6983 } })]),
+      expect(calls.maps).toEqual([
+        // One finger scrolls the page past the map; two move it (roadmap 1.23 D19).
+        expect.objectContaining({ center: { lat: 33.0191, lng: -96.6983 }, gestureHandling: 'cooperative' }),
+      ]),
     );
     expect(screen.getByRole('button', { name: 'Close map' })).toHaveAttribute('aria-expanded', 'true');
   });

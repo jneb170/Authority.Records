@@ -84,6 +84,11 @@ dd.mono:not([data-stand-in]) {
   gap: var(--space-4);
 }
 
+/* The sections under the form and its aside, as far apart as the ones in them. */
+.below {
+  margin-top: var(--space-4);
+}
+
 .card {
   padding: var(--space-4) var(--space-5) var(--space-5);
   border: var(--border-width) solid var(--color-border);
@@ -132,6 +137,20 @@ dd.mono:not([data-stand-in]) {
 .breadcrumb li + li::before {
   content: '/';
   margin-right: var(--space-2);
+}
+
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  text-decoration: none;
 }
 
 .secondaryLink svg {

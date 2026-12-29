@@ -8,6 +8,7 @@ import { areaLayersQuery, layerAreasQuery } from '../../api/areaLayers';
 import { areaKey, areaOfKey, areaOptions } from '../../api/areaText';
 import { Button } from '../../components/Button';
 import { SelectField, TextField } from '../../components/fields';
+import { typedAsName } from '../../components/keyboardKinds';
 import { LocationPicklists, picklistQuery, type LocationListParams } from './api';
 import { inactiveItemLabel } from './PicklistField';
 import { locationKinds } from './sections/kind';
@@ -117,8 +118,9 @@ export function Filters({ params, onApply }: { params: LocationListParams; onApp
         maxLength={200}
         className={styles.filterWide}
         {...text('q')}
+        {...typedAsName}
       />
-      <TextField label="City" maxLength={100} {...text('city')} />
+      <TextField {...typedAsName} label="City" maxLength={100} {...text('city')} />
       <TextField label="ZIP" maxLength={10} inputMode="numeric" mono {...text('zip')} />
       {(layers.length > 0 || area) && (
         <SelectField
@@ -155,8 +157,20 @@ export function Filters({ params, onApply }: { params: LocationListParams; onApp
             selectedKey={state}
             onSelectionChange={setState}
           />
-          <TextField label="Place name" maxLength={200} help="Any of the names a place goes by." {...text('place')} />
-          <TextField label="Cross street" maxLength={200} help="Finds the intersections with it." {...text('cross')} />
+          <TextField
+            {...typedAsName}
+            label="Place name"
+            maxLength={200}
+            help="Any of the names a place goes by."
+            {...text('place')}
+          />
+          <TextField
+            {...typedAsName}
+            label="Cross street"
+            maxLength={200}
+            help="Finds the intersections with it."
+            {...text('cross')}
+          />
           <TextField
             label="Block from"
             maxLength={9}

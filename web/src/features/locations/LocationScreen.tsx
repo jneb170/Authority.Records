@@ -4,7 +4,7 @@
 // take-over route). Related records opens the Relationships screen (classic retirement B3), only for users who hold the
 // permission it needs.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -23,7 +23,9 @@ import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { SectionNav } from '../../components/SectionNav';
 import { StatusMessage } from '../../components/StatusMessage';
+import { withErrors } from '../../layout/screenSections';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
@@ -62,13 +64,13 @@ import {
   toUpdateLocationRequest,
   type LocationFormValues,
 } from './locationForm';
+import { formId, locationScreenSections } from './screenSections';
 import { kindLabel } from './sections/kind';
 import { asksTheSame, useMatchRequest } from './useMatchRequest';
 import styles from './locations.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { Dd } from '../../components/Value';
 
-const formId = 'location';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function LocationScreen({ id, showPastNotes = false }: { id: string; showPastNotes?: boolean }) {
@@ -152,6 +154,7 @@ function LocationEditor({
     defaultValues: defaults,
   });
   const { control, handleSubmit, reset, formState, watch, getValues } = form;
+  const kind = useWatch({ control, name: 'kind' });
   const wasSubmitted = formState.isSubmitted;
   // An address being changed is looked for in the index, and the save asks when it may be there already (roadmap 1.12, D12).
   const { request, fields, look, clear } = useMatchRequest(getValues, defaults, location.id);
@@ -554,7 +557,7 @@ function LocationEditor({
         </Form>
 
         <aside className={styles.card} aria-labelledby="facts-title">
-          <h2 id="facts-title" className={styles.cardTitle}>
+          <h2 id="facts-title" tabIndex={-1} className={styles.cardTitle}>
             Record
           </h2>
           <dl className={styles.facts}>
@@ -590,31 +593,35 @@ function LocationEditor({
         </aside>
       </div>
 
-      {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. */}
-      {canReadNames && (
-        <section className={styles.card} aria-labelledby="location-attachments">
-          <h2 id="location-attachments" tabIndex={-1} className={styles.cardTitle}>
-            Attachments
-          </h2>
-          {/* Keyed: this editor is not remounted for another location, and an open upload must not follow to it. */}
-          <AttachmentsSection
-            key={location.id}
-            owner={indexAttachmentOwner('locations', location.id, user, {
-              heldByOther,
-              onActivity: () => lock.noteActivity(),
-              enabled: unlessDeleted(location.id),
-            })}
-            user={user}
-            settings={settings}
-            headingId="location-attachments"
-          />
-        </section>
-      )}
+      <div className={`${styles.column} ${styles.below}`}>
+        {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. */}
+        {canReadNames && (
+          <section className={styles.card} aria-labelledby="location-attachments">
+            <h2 id="location-attachments" tabIndex={-1} className={styles.cardTitle}>
+              Attachments
+            </h2>
+            {/* Keyed: this editor is not remounted for another location, and an open upload must not follow to it. */}
+            <AttachmentsSection
+              key={location.id}
+              owner={indexAttachmentOwner('locations', location.id, user, {
+                heldByOther,
+                onActivity: () => lock.noteActivity(),
+                enabled: unlessDeleted(location.id),
+              })}
+              user={user}
+              settings={settings}
+              headingId="location-attachments"
+            />
+          </section>
+        )}
 
-      <FieldContactsOnLocation locationId={location.id} />
+        <FieldContactsOnLocation locationId={location.id} />
 
-      {/* Roadmap 1.13 PR 5b (D16): whose place this is and who has the keys; the list needs name.read too. */}
-      {hasPermission(user, Permissions.nameRead) && <OrganizationsHere locationId={location.id} />}
+        {/* Roadmap 1.13 PR 5b (D16): whose place this is and who has the keys; the list needs name.read too. */}
+        {hasPermission(user, Permissions.nameRead) && <OrganizationsHere locationId={location.id} />}
+      </div>
+
+      <SectionNav sections={withErrors(locationScreenSections(kind), formState.errors)} />
 
       <ConfirmDialog
         isOpen={confirmDelete}

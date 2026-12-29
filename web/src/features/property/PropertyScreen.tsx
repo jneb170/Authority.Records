@@ -23,8 +23,10 @@ import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { reportLabel, withheldReportsText } from '../../components/reportWords';
+import { SectionNav } from '../../components/SectionNav';
 import { sourceOf } from '../../components/sourceState';
 import { StatusMessage } from '../../components/StatusMessage';
+import { withErrors } from '../../layout/screenSections';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
@@ -53,13 +55,13 @@ import {
   valuesOf,
   type PropertyFormValues,
 } from './propertyForm';
+import { formId, propertyScreenSections } from './screenSections';
 import { propertySummary } from './propertySummary';
 import { calendarDate } from './reportFacts';
 import styles from './property.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { Dd } from '../../components/Value';
 
-const formId = 'property';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function PropertyScreen({ id }: { id: string }) {
@@ -475,7 +477,7 @@ function PropertyEditor({
 
         <aside className={styles.side} aria-label="About this record">
           <section className={styles.card} aria-labelledby="property-record">
-            <h2 id="property-record" className={styles.cardTitle}>
+            <h2 id="property-record" tabIndex={-1} className={styles.cardTitle}>
               Record
             </h2>
             <dl className={styles.facts}>
@@ -505,6 +507,8 @@ function PropertyEditor({
           </section>
         </aside>
       </div>
+
+      <SectionNav sections={withErrors(propertyScreenSections, formState.errors)} />
 
       <ConfirmDialog
         isOpen={confirmDelete}
@@ -549,7 +553,7 @@ function CrossReferences({ id }: { id: string }) {
   const { data, error } = useQuery(crossReferencesQuery(id));
   return (
     <section className={styles.card} aria-labelledby="property-cross-references">
-      <h2 id="property-cross-references" className={styles.cardTitle}>
+      <h2 id="property-cross-references" tabIndex={-1} className={styles.cardTitle}>
         Cross-references
       </h2>
       {error ? (
@@ -593,7 +597,7 @@ function Reports({ id }: { id: string }) {
     : undefined;
   return (
     <section className={styles.card} aria-labelledby="property-reports">
-      <h2 id="property-reports" className={styles.cardTitle}>
+      <h2 id="property-reports" tabIndex={-1} className={styles.cardTitle}>
         Your agency’s reports
       </h2>
       {error ? (

@@ -140,6 +140,9 @@ export function LicenceScanPanel({
       </p>
       <TextField
         label="Scanned barcode"
+        // A scanner on a tablet types as a keyboard does: nothing may be corrected or capitalized.
+        autoCapitalize="none"
+        spellCheck={false}
         description="Read when the scanner stops typing or you press Read scan, then cleared. Not stored."
         multiline
         rows={2}

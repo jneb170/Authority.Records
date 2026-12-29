@@ -24,6 +24,7 @@ import { HeightField } from '../../components/HeightField';
 import { heightError, heightInches, heightText } from '../../components/typedHeight';
 import { claimFocus } from '../../layout/focusHeading';
 import { typedSearchState } from '../../components/typedSearch';
+import { typedAsName } from '../../components/keyboardKinds';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { useRecordList } from '../../lists/listSettings';
 import {
@@ -714,6 +715,8 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
       <div className={styles.searchMain}>
         <TextField
           label="Part of a name"
+          {...typedAsName}
+          enterKeyHint="search"
           help="A name or the start of one, last name first or not, with a birth year if you know it."
           placeholder="Garza, Ana or Garza 1985"
           type="search"
@@ -762,6 +765,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
             ]}
             selectedKey={type}
             onSelectionChange={setType}
+            className={styles.refineWide}
           />
           {type === 'Business' && (
             <SelectField
@@ -774,6 +778,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
               // A code from an address the list no longer offers is kept as itself, so the search still says what it holds.
               selectedKey={org}
               onSelectionChange={setOrg}
+              className={styles.refineWide}
               description={
                 organizationTypesError ? 'The types could not be loaded: reload the page to try again.' : undefined
               }

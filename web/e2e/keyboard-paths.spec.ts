@@ -28,7 +28,7 @@ async function modifyByKey(page: Page) {
  * What has focus, and whether the sticky header or the action slot covers any of it: R6 holds when it is itself in one
  * of them or intersects neither. `key` names the element for the sequence the test checks.
  */
-async function focused(page: Page) {
+async function focused(page: Page, formSelector = partsSelector) {
   return page.evaluate((parts) => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || el === document.body) return { key: 'body', covered: '', inForm: false, inSlot: false, text: '' };
@@ -53,7 +53,24 @@ async function focused(page: Page) {
     const key =
       el.id || `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`;
     return { key, covered, inForm: el.closest(parts) !== null && !inSlot, inSlot, text: el.textContent?.trim() ?? '' };
-  }, partsSelector);
+  }, formSelector);
+}
+
+/** The controls of a form as the document orders them: what Tab must visit, in this order. */
+async function controlsOf(page: Page, formSelector: string) {
+  return page.evaluate(
+    (parts) =>
+      [...document.querySelectorAll<HTMLElement>(parts)]
+        .flatMap((part) => [...part.querySelectorAll<HTMLElement>('input, textarea, select, button')])
+        .filter((el) => el.tabIndex >= 0 && !(el as HTMLInputElement).disabled && el.getClientRects().length > 0)
+        .filter((el) => el.getBoundingClientRect().width > 1 && el.getBoundingClientRect().height > 1)
+        .map(
+          (el) =>
+            el.id ||
+            `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`,
+        ),
+    formSelector,
+  );
 }
 
 /**
@@ -194,20 +211,7 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   await modifyByKey(page);
   for (const name of formParts) await changePart(page, name);
 
-  // The parts' fields as the document orders them: what Tab must visit, in this order.
-  const fields = await page.evaluate(
-    (parts) =>
-      [...document.querySelectorAll<HTMLElement>(parts)]
-        .flatMap((part) => [...part.querySelectorAll<HTMLElement>('input, textarea, select, button')])
-        .filter((el) => el.tabIndex >= 0 && !(el as HTMLInputElement).disabled && el.getClientRects().length > 0)
-        .filter((el) => el.getBoundingClientRect().width > 1 && el.getBoundingClientRect().height > 1)
-        .map(
-          (el) =>
-            el.id ||
-            `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40)}`,
-        ),
-    partsSelector,
-  );
+  const fields = await controlsOf(page, partsSelector);
   expect(fields.length).toBeGreaterThan(10);
 
   await page.locator(partsSelector).first().getByRole('button').first().focus();
@@ -256,6 +260,62 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
   noErrors();
 });
+
+// The editors of the indexes (PR 8): one name and one vehicle, each a form longer than the window.
+for (const [record, list, form] of [
+  ['name', '/app/names', 'form[aria-label="Name details"]'],
+  ['vehicle', '/app/vehicles', 'form#vehicle'],
+] as const) {
+  test(`Tab through the ${record} editor to Save and back, never under the header or the bar (R6, R7)`, async ({
+    page,
+  }) => {
+    const noErrors = watchForErrors(page);
+    await signInAsVisitor(page);
+    await page.goto(list);
+    await page.locator('[role="row"][data-href]').filter({ hasText: 'Not locked' }).last().click();
+    await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+    await modifyByKey(page);
+    const fields = await controlsOf(page, form);
+    expect(fields.length).toBeGreaterThan(8);
+
+    await page.evaluate(
+      ([selector, first]) =>
+        [...document.querySelectorAll<HTMLElement>(`${selector} :is(input, textarea, select, button)`)]
+          .find((el) => el.id === first)
+          ?.focus(),
+      [form, fields[0]],
+    );
+    const visited = [(await focused(page, form)).key];
+    const covered: string[] = [];
+    let reachedSave = false;
+    for (let i = 0; i < 400 && !reachedSave; i++) {
+      await page.keyboard.press('Tab');
+      const now = await focused(page, form);
+      if (now.covered) covered.push(`${now.key} under ${now.covered}`);
+      if (now.inForm && visited[visited.length - 1] !== now.key) visited.push(now.key);
+      reachedSave = now.inSlot && /^Save/.test(now.text);
+    }
+    expect(reachedSave, 'Tab reaches the bar’s Save').toBe(true);
+    expect(visited).toEqual(fields);
+
+    let reachedFirst = false;
+    for (let i = 0; i < 400 && !reachedFirst; i++) {
+      await page.keyboard.press('Shift+Tab');
+      const now = await focused(page, form);
+      if (now.covered) covered.push(`${now.key} under ${now.covered} (Shift+Tab)`);
+      reachedFirst = now.key === fields[0];
+    }
+    expect(reachedFirst, 'Shift+Tab gets back to the first field').toBe(true);
+    expect(covered, 'R6: a focused control under the header or the bar').toEqual([]);
+
+    await page
+      .getByRole('group', { name: 'Editing' })
+      .getByRole('button', { name: /^Release/ })
+      .click();
+    await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
+    noErrors();
+  });
+}
 
 test('a section gone to stays in place while the report above it is still loading (R6)', async ({ page }) => {
   const noErrors = watchForErrors(page);

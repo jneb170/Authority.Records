@@ -219,6 +219,11 @@ dd.mono:not([data-stand-in]) {
   gap: var(--space-4);
 }
 
+/* The sections under the form and its aside, as far apart as the ones in them. */
+.below {
+  margin-top: var(--space-4);
+}
+
 .card {
   padding: var(--space-4) var(--space-5) var(--space-5);
   border: var(--border-width) solid var(--color-border);
@@ -489,6 +494,11 @@ dd.mono:not([data-stand-in]) {
 
   .refineGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* The type takes a row, so that each "from" stands beside its "to". */
+  .refineWide {
+    grid-column: 1 / -1;
   }
 
   .primaryLink kbd {

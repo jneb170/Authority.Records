@@ -1,18 +1,8 @@
 // The first field test (roadmap 1.23 D6, D21), on the phone and the upright tablet: an incident report written with taps
 // alone, saved from the bar stuck to the bottom of the screen, through a lost connection. Nothing is stored or sent
 // again by itself: what was typed stays on screen until Save is tapped once more.
-import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
-
-/** Goes to a section by the Sections menu; its heading takes the focus and stands clear of the header and the bar. */
-async function goToSection(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Sections' }).tap();
-  await page.getByRole('menuitem', { name, exact: true }).tap();
-  const heading = page.getByRole('heading', { level: 2, name, exact: true });
-  await expect(heading).toBeFocused();
-  await expect(heading).toBeInViewport({ ratio: 1 });
-}
+import { goToSection, signInAsVisitor, watchForErrors } from './helpers';
 
 test('a report is written and saved with taps alone, through a lost connection', async ({ page, context }) => {
   const noErrors = watchForErrors(page, [], { cutsConnection: true });

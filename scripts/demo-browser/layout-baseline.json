@@ -1,7 +1,5 @@
 {
   "entries": [
-    { "rule": "R1", "route": "/app/vehicles#vehicle*", "profile": "floor", "target": "document", "reason": "The vehicle editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
-
     { "rule": "R2", "route": "/app/incidents", "target": "a \"Show deleted reports\"", "reason": "The incident list's Show deleted reports link is one line of text, under the target size", "clearedBy": "1.23 PR 7" },
     { "rule": "R2", "route": "/app/incidents?q=*#incident-*", "target": "a \"Open property item No.", "reason": "The incident's Open property item links are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
     { "rule": "R2", "route": "/app/incidents?q=*#incident-*", "target": "a \"Vehicle ", "reason": "The incident's links to its vehicles are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
@@ -11,7 +9,6 @@
     { "rule": "R2", "route": "/app/arrests?status=*#arrest*", "target": "a \"", "reason": "The arrest screen's links to its incident and name record are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
     { "rule": "R2", "route": "/app/citations*#*citation*", "target": "a \"Name record #", "reason": "The citation screen's links to the name record are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
     { "rule": "R2", "route": "/app/citations*#*citation", "target": "a \"", "reason": "The citation screen's links to the location and name record are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
-    { "rule": "R2", "route": "/app/vehicles#vehicle*", "target": "a \"An incident\"", "reason": "The vehicle screen's links to its incidents are one line of text, under the target size", "clearedBy": "1.23 PR 8" },
     { "rule": "R2", "route": "/app/warrants#warrant", "profile": ["laptop", "tablet-landscape", "tablet-portrait", "phone"], "target": "a \"Simmons, Tyler Ray", "reason": "The warrant screen's link to the name is one line of text, under the target size", "clearedBy": "1.23 PR 9" },
     { "rule": "R2", "route": "/app/warrants/new", "profile": "phone", "target": "a \"Back to the list\"", "reason": "Entering a warrant: Back to the list is one line of text on a phone, under the target size", "clearedBy": "1.23 PR 9" },
     { "rule": "R2", "route": "/app/protection-orders/new", "profile": "phone", "target": "a \"Back to the list\"", "reason": "Entering an order: Back to the list is one line of text on a phone, under the target size", "clearedBy": "1.23 PR 9" },

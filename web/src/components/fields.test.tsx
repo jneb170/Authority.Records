@@ -90,6 +90,7 @@ describe('TextField keyboard attributes', () => {
         <TextField label="Phone" type="tel" />
         <TextField label="Plate" autoCapitalize="characters" spellCheck={false} />
         <TextField label="Last name" autoCapitalize="words" spellCheck={false} />
+        <TextField label="Remarks" />
       </>,
     );
     const zip = screen.getByRole('textbox', { name: 'ZIP' });
@@ -100,6 +101,10 @@ describe('TextField keyboard attributes', () => {
     expect(plate).toHaveAttribute('autocapitalize', 'characters');
     expect(plate).toHaveAttribute('spellcheck', 'false');
     expect(screen.getByRole('textbox', { name: 'Last name' })).toHaveAttribute('autocapitalize', 'words');
+    // Safari has no other word for "do not correct what is typed"; prose keeps the browser's own.
+    expect(plate).toHaveAttribute('autocorrect', 'off');
+    expect(screen.getByRole('textbox', { name: 'Last name' })).toHaveAttribute('autocorrect', 'off');
+    expect(screen.getByRole('textbox', { name: 'Remarks' })).not.toHaveAttribute('autocorrect');
   });
 
   it('passes the attributes to a text area too', () => {
