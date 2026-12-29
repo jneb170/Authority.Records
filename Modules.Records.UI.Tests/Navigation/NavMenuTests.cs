@@ -219,7 +219,7 @@ public sealed class NavMenuTests : IDisposable
                 GetInterfaceAlertQuery => new InterfaceAlertDto([
                     new InterfaceProblemDto(Guid.NewGuid(), "Dispatch", 1, 0, 0, DateTime.UnixEpoch, DateTime.UnixEpoch, null, 0, 0, [])]),
                 GetClientSettingsQuery => new ClientSettingsDto(Guid.NewGuid(), null, "America/Chicago", "TX", "24h", "", "", 0, 0, [],
-                    ClientHotkeysDto.Default, true, false, false, [], 0, false, false, [], false, false, [], false, false, false, 17, RecordsReviewOn, IncidentReviewOn: true),
+                    ClientHotkeysDto.Default, true, false, false, [], 0, false, false, [], false, false, [], false, false, false, 17, RecordsReviewOn, IncidentReviewOn: true, NibrsReportsCargoTheft: true),
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
             return Task.FromResult((TResponse)answer);

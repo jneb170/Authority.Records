@@ -116,6 +116,11 @@
   align-self: center;
 }
 
+/* A serial number is read letter by letter: the face that tells 0 from O. */
+.serial {
+  font-family: var(--font-mono);
+}
+
 .roles {
   display: flex;
   flex-wrap: wrap;
@@ -227,4 +232,67 @@
   display: inline-block;
   min-height: var(--link-target);
   padding-block: max(0px, calc((var(--link-target) - 1lh) / 2));
+}
+/* A question that follows another part's fields in its card. */
+.asked {
+  margin-top: var(--space-4);
+}
+
+/* The block "For the state report": one answer a line, the question quiet and the answer bold. */
+.state {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.state > p {
+  margin: 0;
+}
+
+.stateList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.stateList > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) 1fr;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+}
+
+.stateList dt {
+  color: var(--color-text-muted);
+}
+
+.stateList dd {
+  margin: 0;
+}
+
+/* Beside an answer, what the page says itself is as quiet as elsewhere: only the answer has a value's weight. */
+.stateList dd .quiet,
+.stateList dd .filled {
+  font-weight: 400;
+}
+
+.stateList dd strong {
+  font-weight: var(--value-weight);
+}
+
+.stateLine {
+  display: block;
+}
+
+.filled {
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .stateList > div {
+    grid-template-columns: 1fr;
+  }
 }

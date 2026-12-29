@@ -144,12 +144,18 @@ export function NameSearch({
   onTyped,
   given = 0,
 }: {
-  /** The name chosen, with its record number (a citation's officer keeps it with the name record) and date of birth. */
+  /**
+   * The name chosen, with its record number (a citation's officer keeps it with the name record) and date of birth, and
+   * the name in its parts for a screen that writes it another way round than the label.
+   */
   onChoose: (name: {
     id: string;
     label: string;
     recordNumber: number;
     dateOfBirth?: string | null | undefined;
+    lastName: string;
+    firstName?: string | null | undefined;
+    middleName?: string | null | undefined;
   }) => void;
   onActivity?: (() => void) | undefined;
   label?: string;
@@ -203,7 +209,15 @@ export function NameSearch({
           </span>
         )}
         onChoose={(n) => {
-          onChoose({ id: n.id, label: nameLabel(n), recordNumber: n.recordNumber, dateOfBirth: n.dateOfBirth });
+          onChoose({
+            id: n.id,
+            label: nameLabel(n),
+            recordNumber: n.recordNumber,
+            dateOfBirth: n.dateOfBirth,
+            lastName: n.lastOrBusinessName,
+            firstName: n.firstName,
+            middleName: n.middleName,
+          });
           setText('');
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.

@@ -234,8 +234,9 @@ export function EntryTypesScreen() {
           <>
             <StatusMessage kind="info" title="Officers start new reports from this list">
               <p>
-                A type on the pattern “Other information report” opens a page of its own. A type on any other pattern
-                opens the blank report until its page comes, and what you set up here is kept for it.
+                A type on the pattern “Other information report” or “Vehicle burglary” opens a page of its own. A type
+                on any other pattern opens the blank report until its page comes, and what you set up here is kept for
+                it.
               </p>
             </StatusMessage>
             <p className={styles.note}>

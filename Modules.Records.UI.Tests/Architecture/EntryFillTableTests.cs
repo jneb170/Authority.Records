@@ -1,0 +1,91 @@
+using System.Text.RegularExpressions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.UI.Tests.Architecture;
+
+/// <summary>
+/// The entry page fills in state answers by a table of its own (<c>web/src/features/incidents/entry/fills.ts</c>, roadmap 4.13,
+/// entry by type, E12 to E16), and the server lists a filled-in answer only from its closed table
+/// (<see cref="FilledAnswerRules"/>): a row of the page's that the server would refuse loses the whole report at the save.
+/// This reads the page's rows and fails for one the server does not take, and for a code the page names that the FBI's lists
+/// do not hold or that means something else than the page says.
+/// </summary>
+public sealed partial class EntryFillTableTests
+{
+    private sealed record Row(string Id, string Answer, FilledAnswerKind Kind, string[] Values);
+
+    private static string Source() =>
+        File.ReadAllText(Path.Combine(SettingsTableAccessTests.RepositoryRoot(), "web", "src", "features", "incidents", "entry", "fills.ts"));
+
+    private static List<Row> Rows() => [.. RowLine().Matches(Source()).Select(m => new Row(
+        m.Groups["id"].Value,
+        m.Groups["answer"].Value,
+        Enum.Parse<FilledAnswerKind>(m.Groups["kind"].Value),
+        [.. QuotedValue().Matches(m.Groups["values"].Value).Select(v => v.Groups[1].Value)]))];
+
+    [Fact]
+    public void Every_row_the_page_fills_in_is_one_the_server_lists()
+    {
+        var rows = Rows();
+        // The table as it stands; a row written in another shape would be skipped without this.
+        Assert.Equal(Regex.Count(Source(), @"^\s*\{ id: '[^']+', answer:", RegexOptions.Multiline), rows.Count);
+        Assert.True(rows.Count >= 10, "The fill table of the entry page was not read.");
+
+        Assert.All(rows, row =>
+        {
+            var rule = FilledAnswerRules.Find(row.Answer);
+            Assert.True(rule is not null, $"{row.Id}: the server never lists answer {row.Answer} as filled in.");
+            Assert.NotEmpty(row.Values);
+            // 24 holds the offenses of the victim, several codes in one value: each is checked as a code below.
+            Assert.All(row.Values, value => Assert.True(FilledAnswerRules.Allows(rule, row.Kind, value),
+                $"{row.Id}: the server refuses {row.Answer} = {value} as {row.Kind}."));
+        });
+    }
+
+    [Fact]
+    public void The_page_never_fills_in_what_is_always_asked()
+    {
+        // Bias (8A) and a person's age, sex and race (26 to 28, 37 to 39) are never filled in (E15).
+        Assert.DoesNotContain(Rows(), r => r.Answer is "8A" or "26" or "27" or "28" or "37" or "38" or "39");
+    }
+
+    [Fact]
+    public void The_codes_the_page_names_mean_what_it_says()
+    {
+        var rows = Rows().ToDictionary(r => r.Id);
+
+        // A vehicle burglary is a theft from a motor vehicle or of its parts: never 220, and no 290 for the window.
+        Assert.Equal(["23F", "23G"], rows["offense-items"].Values);
+        Assert.Equal(["23F"], rows["offense-type"].Values);
+        Assert.Contains("From Motor Vehicle", NibrsOffenses.Find("23F")!.Name, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Parts", NibrsOffenses.Find("23G")!.Name, StringComparison.OrdinalIgnoreCase);
+
+        // "asksCargoTheft" in fills.ts: of the two, only 23F asks about cargo theft.
+        Assert.Contains("23F", NibrsCodes.CargoTheftOffenses);
+        Assert.DoesNotContain("23G", NibrsCodes.CargoTheftOffenses);
+
+        // Both use property, so "nothing taken" may be answered None on either.
+        Assert.All(rows["offense-items"].Values, code => Assert.True(NibrsOffenseFields.UsesProperty(code)));
+        Assert.Equal([NibrsCodes.LossNone], rows["nothing-taken"].Values);
+
+        // "Kind of place": street, parking lot, home. Never 25, Other/Unknown, by itself.
+        var places = NibrsCodes.LocationType.Codes.ToDictionary(c => c.Code, c => c.Meaning);
+        Assert.Equal(["13", "18", "20"], rows["place"].Values);
+        Assert.Contains("Street", places["13"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Parking", places["18"], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Residence", places["20"], StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(["A", "C"], rows["attempted"].Values);
+        Assert.All(rows["attempted"].Values, code => Assert.Contains(NibrsCodes.AttemptedCompleted.Codes, c => c.Code == code));
+        Assert.Contains(NibrsCodes.VictimType.Codes, c => c.Code == "I" && c.Meaning.Contains("Individual", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(NibrsCodes.PropertyDescription.Codes, c => c.Code == "38" && c.Meaning.Contains("Vehicle Parts", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [GeneratedRegex(@"\{ id: '(?<id>[^']+)', answer: '(?<answer>[^']+)', kind: '(?<kind>[^']+)', values: \[(?<values>[^\]]*)\] \}")]
+    private static partial Regex RowLine();
+
+    [GeneratedRegex(@"'([^']+)'")]
+    private static partial Regex QuotedValue();
+}

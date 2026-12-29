@@ -15,6 +15,28 @@ function watchSaves(page: Page) {
   return saves;
 }
 
+/** Another minute of the year before in every run: the same place at the same time is asked about, as it should be. */
+const aMinute = (later = 0) =>
+  new Date(Date.UTC(2025, 0, 1) + ((Date.now() % 500_000) + later) * 60_000).toISOString().slice(0, 16);
+
+/** A serial number of the test's own. */
+const aSerial = () => `E2E${Date.now().toString(36).toUpperCase()}`;
+
+const stateReport = (page: Page) => page.getByRole('region', { name: 'For the state report' });
+const taken = (page: Page) => page.getByRole('region', { name: 'What was taken' });
+
+/** What the report holds for the state, over the API. */
+async function nibrsOf(page: Page) {
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+  const answer = await page.request.get(`/api/v1/incidents/${id}/nibrs`);
+  expect(answer.status()).toBe(200);
+  return (await answer.json()) as {
+    offenses: { offenseCode: string; details: { attemptedCompleted: string | null; biasMotivations: string[] } }[];
+    victims: { details: { offenseCodes: string[] } }[];
+    offenders: { isUnknown: boolean }[];
+  };
+}
+
 // A touch screen beside the keyboard and the mouse: the layout rules are measured at touch sizes.
 test.use({ hasTouch: true });
 
@@ -183,6 +205,151 @@ test('a save whose answer is lost is never told as not saved, and the same press
   noErrors();
 });
 
+test('a vehicle burglary entered by keyboard alone fills in the state report, and is saved once when pressed twice', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  await page.goto('/app/incidents/start');
+  await expect(page.getByRole('textbox', { name: 'Find a kind of report' })).toBeFocused();
+  await page.keyboard.type('vehicle burglary');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: /Vehicle burglary/ })).toBeVisible();
+
+  // The two occurred times, under the page's own words.
+  await fillDateTime(page, 'Last seen fine', aMinute());
+  await fillDateTime(page, 'Found', aMinute(90));
+
+  // The owner reported it: one press for both roles.
+  const last = `Ownertest${[...String(Date.now())].map((d) => 'abcdefghij'[Number(d)]).join('')}`;
+  await page.getByRole('button', { name: 'Add a person who is not on file' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: /^Last name/ })).toBeFocused();
+  await page.keyboard.type(last);
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Ana');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^Victim, and reported it/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: `Roles of ${last}, Ana` }).getByRole('listitem')).toHaveCount(2);
+
+  await page
+    .getByRole('radiogroup', { name: 'Do we know who did it?' })
+    .getByRole('radio', { name: 'Nobody saw anyone' })
+    .focus();
+  await page.keyboard.press('Space');
+
+  // An item is a few keys, and Enter adds it: the page's own Enter, which saves, is not reached.
+  await page
+    .getByRole('radiogroup', { name: 'Was anything taken?' })
+    .getByRole('radio', { name: 'Yes', exact: true })
+    .focus();
+  await page.keyboard.press('Space');
+  const serial = aSerial();
+  await taken(page)
+    .getByRole('button', { name: /Kind of item/ })
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.type('Computer');
+  await page.keyboard.press('Enter');
+  await taken(page).getByRole('textbox', { name: 'Make' }).focus();
+  await page.keyboard.type('Dell');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Latitude');
+  await taken(page).getByRole('textbox', { name: 'Value, in dollars' }).focus();
+  await page.keyboard.type('900');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type(serial);
+  await page.keyboard.press('Enter');
+  await expect(taken(page).getByRole('list', { name: 'What was taken' })).toContainText(serial);
+  await expect(taken(page).getByRole('button', { name: 'Another item' })).toBeFocused();
+  expect(saves).toEqual([]);
+
+  // Filled in from what was entered, and said so; the bias question is asked and holds nothing chosen.
+  await expect(stateReport(page)).toContainText('(23F)');
+  await expect(stateReport(page)).toContainText('Unknown: nobody saw anyone (00)');
+  const bias = stateReport(page).getByRole('radiogroup', { name: /chosen out of bias/ });
+  await expect(bias.getByRole('radio', { checked: true })).toHaveCount(0);
+  await bias.getByRole('radio', { name: 'No', exact: true }).focus();
+  await page.keyboard.press('Space');
+
+  const narrative = page.getByRole('textbox', { name: 'What you saw and did' });
+  await expect(narrative).toHaveValue('No suspect was seen.');
+  await narrative.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' The rear window was broken. I found no cameras.');
+  await keepsLayoutRules(page, 'the vehicle burglary page');
+
+  await page.keyboard.press('Alt+s');
+  await page.keyboard.press('Alt+s');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  await expect(page.getByText(`${last}, Ana`).first()).toBeVisible();
+  expect(saves).toEqual([201]);
+  const state = await nibrsOf(page);
+  expect(state.offenses).toMatchObject([
+    { offenseCode: '23F', details: { attemptedCompleted: 'C', biasMotivations: ['88'] } },
+  ]);
+  expect(state.victims).toMatchObject([{ details: { offenseCodes: ['23F'] } }]);
+  expect(state.offenders).toMatchObject([{ isUnknown: true }]);
+  noErrors();
+});
+
+test('an item whose serial number is on file is asked about, and the record on file is used', async ({ page }) => {
+  const noErrors = watchForErrors(page, [409]);
+  const saves = watchSaves(page);
+  await signInAsVisitor(page, 'Patrol officer');
+  const serial = aSerial();
+  const created = await page.request.post('/api/v1/property', {
+    headers: await antiforgery(page),
+    data: {
+      details: {
+        propertyDescriptionCode: '07',
+        isIdentifiable: true,
+        serialNumber: serial,
+        serialNumberState: 'Known',
+        make: 'Lenovo',
+        model: 'ThinkPad',
+      },
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const item = (await created.json()) as { id: string; recordNumber: number };
+
+  await page.goto('/app/incidents/start');
+  await page.getByRole('link', { name: /Vehicle burglary/ }).click();
+  await page
+    .getByRole('radiogroup', { name: 'Was anything taken?' })
+    .getByRole('radio', { name: 'Yes', exact: true })
+    .check({ force: true });
+  await taken(page)
+    .getByRole('button', { name: /Kind of item/ })
+    .click();
+  await page.getByRole('option', { name: /^Computer Hardware/ }).click();
+  await taken(page).getByRole('textbox', { name: 'Value, in dollars' }).fill('700');
+  // Marked with a space and in small letters: the same number to the index.
+  await taken(page)
+    .getByRole('textbox', { name: 'Serial number' })
+    .fill(`${serial.slice(0, 5)} ${serial.slice(5)}`);
+  await taken(page).getByRole('button', { name: 'Add the item' }).click();
+  await page.getByRole('button', { name: /^Save as draft/ }).click();
+
+  const asked = page.getByRole('region', { name: 'Before this is saved: 1 question' });
+  await expect(asked.getByRole('heading', { name: /^Before this is saved/ })).toBeFocused();
+  // The number itself is on the page's list and not in the question.
+  await expect(asked).not.toContainText(serial);
+  await keepsLayoutRules(page, 'the question about an item');
+  await asked.getByRole('button', { name: new RegExp(`^Use this one for .*: No\\. ${item.recordNumber},`) }).click();
+  await asked.getByRole('button', { name: 'Save as draft with these answers' }).click();
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
+  expect(saves).toEqual([409, 201]);
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+  const property = await (await page.request.get(`/api/v1/incidents/${id}/property`)).text();
+  expect(property).toContain(item.id);
+  noErrors();
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -199,9 +366,7 @@ test.describe('on a phone', () => {
     expect(await fits()).toBe(true);
 
     await page.getByRole('textbox', { name: 'Description' }).fill(`Information taken at the desk, ${Date.now()}`);
-    // Another minute of the year before in every run: the same place at the same time is asked about, as it should be.
-    const minute = new Date(Date.UTC(2025, 0, 1) + (Date.now() % 500_000) * 60_000).toISOString().slice(0, 16);
-    await fillDateTime(page, 'Occurred from', minute);
+    await fillDateTime(page, 'Occurred from', aMinute());
     await chooseFirst(page, 'Location', 'Ave');
     await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
 
@@ -221,6 +386,46 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
     await expect(page.getByRole('region', { name: /^Supervisor review/ })).toContainText('Waiting for review');
     expect(saves).toEqual([201]);
+    noErrors();
+  });
+
+  test('a vehicle burglary is entered by touch, and waits for the bias answer before it is submitted', async ({
+    page,
+  }) => {
+    const noErrors = watchForErrors(page);
+    const saves = watchSaves(page);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const choose = (question: string | RegExp, option: string) =>
+      page
+        .getByRole('radiogroup', { name: question })
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${option}$`) })
+        .tap();
+    await signInAsVisitor(page, 'Patrol officer');
+    await page.goto('/app/incidents/start');
+    await page.getByRole('link', { name: /Vehicle burglary/ }).tap();
+    await expect(page.getByRole('heading', { level: 1, name: /Vehicle burglary/ })).toBeVisible();
+    await fillDateTime(page, 'Last seen fine', aMinute());
+    await fillDateTime(page, 'Found', aMinute(90));
+    await chooseFirst(page, 'Location', 'Ave');
+    await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
+    await page.getByRole('textbox', { name: 'Description' }).fill(`Nothing taken, ${Date.now()}`);
+    await choose('Do we know who did it?', 'Nobody saw anyone');
+    await choose('Was anything taken?', 'No');
+    await expect(stateReport(page)).toContainText('Nothing taken: None (1)');
+    await expect(page.getByRole('textbox', { name: 'What you saw and did' })).toHaveValue(
+      /^Nothing was reported taken from a vehicle parked at .+ between .+ and .+\. No suspect was seen\.$/,
+    );
+    expect(await fits()).toBe(true);
+    await keepsLayoutRules(page, 'the vehicle burglary page on a phone');
+
+    await page.getByRole('button', { name: 'Save and submit' }).tap();
+    await expect(page.getByText('Answer this before the report is submitted.')).toBeVisible();
+    await choose(/chosen out of bias/, 'No');
+    await page.getByRole('button', { name: 'Save and submit' }).tap();
+    await expect(page.getByRole('textbox', { name: 'What you saw and did' })).toBeFocused();
+    await expect(page.getByText(/^Add what you saw and did\./)).toBeVisible();
+    expect(saves).toEqual([]);
     noErrors();
   });
 });

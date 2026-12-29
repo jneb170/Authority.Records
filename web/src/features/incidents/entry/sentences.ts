@@ -1,0 +1,117 @@
+// The sentences that start a narrative from what was entered (roadmap 4.13, entry by type, E17, E18 and "The sentences"):
+// fixed patterns, made in the browser, the same text for the same entries. A sentence is written only when everything in
+// it was entered. Never in one: a pronoun, a date of birth, an identifier, a phone number, a code, a statute, the bias
+// answer or the family violence answers; an item is written by its kind, make, model and colour, never from a field
+// that holds a number (E18, rule 5).
+import type { WhoDidIt } from './fills';
+
+export interface SentencePerson {
+  /**
+   * As the sentence names them: first name first where the page holds the name in its parts (`writtenName`), else as the
+   * page shows them to this user, a pseudonym where the page shows one.
+   */
+  label: string;
+  /** Withheld from this user: written by the role they hold, never by a stand-in word. */
+  withheld?: boolean | undefined;
+  /** Described and not identified. */
+  unidentified?: boolean | undefined;
+}
+
+export interface SentenceItem {
+  /** The item's kind, in the list's words. */
+  kind: string;
+  make: string;
+  model: string;
+  color: string;
+  /** Whole dollars as typed, or empty. */
+  value: string;
+}
+
+export interface SentenceEntries {
+  /** Whoever holds the role Reporting Party; with none the first sentence has no speaker (E18, rule 3). */
+  reportedBy: SentencePerson | undefined;
+  /** The people in the role Suspect. */
+  suspects: readonly SentencePerson[];
+  /** The place as the page shows it. */
+  place: { line: string; withheld?: boolean | undefined } | undefined;
+  /** "Last seen fine" and "Found", as the page shows a time. */
+  from: string;
+  to: string;
+  anythingTaken: '' | 'yes' | 'no';
+  items: readonly SentenceItem[];
+  whoDidIt: WhoDidIt;
+}
+
+const listed = (parts: readonly string[]) =>
+  parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+
+const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** An item by its colour, make and model with its kind, or by its kind alone: "a black Dell Latitude (computer hardware/software)". */
+export function itemWords(item: SentenceItem): string {
+  const kind = item.kind.trim().toLowerCase();
+  const named = [item.color, item.make, item.model]
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join(' ');
+  if (!named) return kind;
+  return `${/^[aeiou]/i.test(named) ? 'an' : 'a'} ${named}${kind ? ` (${kind})` : ''}`;
+}
+
+const dollars = (value: string) => Number(value.replace(/[,$\s]/g, ''));
+
+/** The sum of the items that have a value, as "$1,250", or undefined with fewer than two valued items. */
+export function totalLoss(items: readonly SentenceItem[]): string | undefined {
+  const values = items.map((i) => dollars(i.value)).filter((n) => Number.isFinite(n) && n > 0);
+  if (values.length < 2) return undefined;
+  return `$${values.reduce((sum, n) => sum + n, 0).toLocaleString('en-US')}`;
+}
+
+/** A time of the form (`yyyy-mm-ddThh:mm`) as a sentence writes it, by the agency's clock. */
+export function writtenTime(local: string, clock: string | undefined): string {
+  const found = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local);
+  if (!found) return '';
+  const [, year, month, day, hour, minute] = found;
+  const h = Number(hour);
+  const time =
+    clock === '12h' ? `${h % 12 === 0 ? 12 : h % 12}:${minute} ${h < 12 ? 'AM' : 'PM'}` : `${hour}:${minute}`;
+  return `${month}/${day}/${year} at ${time}`;
+}
+
+/**
+ * A vehicle burglary's sentences, in order. The first says what happened, with its speaker when there is one; then the
+ * loss, with two or more valued items; the last says what was answered to "Do we know who did it?", and nothing when it
+ * was not answered (E18, rule 4).
+ */
+export function vehicleBurglarySentences(e: SentenceEntries): string[] {
+  const sentences: string[] = [];
+  const place = e.place?.withheld ? 'the location' : e.place?.line.trim();
+  const speaker = e.reportedBy ? (e.reportedBy.withheld ? 'The reporting person' : e.reportedBy.label) : undefined;
+  const items = e.anythingTaken === 'yes' ? e.items : [];
+  const what = e.anythingTaken === 'no' ? 'nothing' : items.length > 0 ? listed(items.map(itemWords)) : undefined;
+  if (what && place && e.from && e.to) {
+    const where = `from a vehicle parked at ${place} between ${e.from} and ${e.to}.`;
+    const plural = e.anythingTaken === 'yes' && items.length > 1;
+    if (speaker)
+      sentences.push(
+        e.anythingTaken === 'no'
+          ? `${speaker} reported that nothing was found taken ${where}`
+          : `${speaker} reported that ${what} ${plural ? 'were' : 'was'} taken ${where}`,
+      );
+    else sentences.push(`${upperFirst(what)} ${plural ? 'were' : 'was'} reported taken ${where}`);
+  }
+  const total = totalLoss(items);
+  if (total) sentences.push(`The loss was estimated at ${total}.`);
+  if (e.whoDidIt === 'nobody') sentences.push('No suspect was seen.');
+  else if (e.whoDidIt === 'seen') sentences.push('A person who was not identified was seen.');
+  else if (e.whoDidIt === 'known') {
+    const named = e.suspects.filter((s) => !s.unidentified);
+    if (named.some((s) => s.withheld)) sentences.push('A suspect was named.');
+    else if (named.length === 1) sentences.push(`${named[0]?.label} was named as the suspect.`);
+    else if (named.length > 1) sentences.push(`${listed(named.map((s) => s.label))} were named as suspects.`);
+  }
+  return sentences;
+}
+
+/** The sentences as the narrative box holds them: one paragraph. */
+export const sentencesText = (sentences: readonly string[]) => sentences.join(' ');

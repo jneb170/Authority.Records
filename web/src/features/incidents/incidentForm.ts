@@ -37,6 +37,18 @@ export const timeOrderMessages = {
   reportedInFuture: "Reported on can't be in the future.",
 } as const;
 
+/** The same, on a page that names the two occurred times in its own words (entry by type: "Last seen fine", "Found"). */
+const orderMessagesOf = (names: Record<'occurredOn' | 'occurredTo', string> | undefined) =>
+  names
+    ? {
+        toNeedsStart: `Enter “${names.occurredOn}” before “${names.occurredTo}”.`,
+        toBeforeStart: `“${names.occurredTo}” can't be before “${names.occurredOn}”.`,
+        reportedBeforeStart: `Reported on can't be before “${names.occurredOn}”.`,
+        toInFuture: `“${names.occurredTo}” can't be in the future.`,
+        reportedInFuture: timeOrderMessages.reportedInFuture,
+      }
+    : timeOrderMessages;
+
 /**
  * The lengths the server allows (IncidentDetailsValidator): the incident number to its column, since the agency's
  * numbering format may make it long (IncidentDetails.MaxIncidentNumLength); the CFS and local numbers to 30
@@ -57,7 +69,10 @@ const tooLong = (n: number) => `Must be ${n.toLocaleString('en-US')} characters 
 export const incidentFormSchema = (
   zone: string,
   modes: TimeModes,
-  { mode = 'save' }: { mode?: 'create' | 'save' } = {},
+  {
+    mode = 'save',
+    whenLabels,
+  }: { mode?: 'create' | 'save'; whenLabels?: Record<'occurredOn' | 'occurredTo', string> | undefined } = {},
 ) =>
   z
     .object({
@@ -115,12 +130,12 @@ export const incidentFormSchema = (
       // server's minute, so the screen allows five minutes and leaves anything nearer to the server.
       const now = Date.now() + 5 * 60_000;
       const issue = (path: TimeField, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
-      if (v.occurredTo && !v.occurredOn) issue('occurredTo', timeOrderMessages.toNeedsStart);
-      else if (from !== null && to !== null && to < from) issue('occurredTo', timeOrderMessages.toBeforeStart);
-      else if (to !== null && to > now) issue('occurredTo', timeOrderMessages.toInFuture);
-      if (from !== null && reported !== null && reported < from)
-        issue('reportedOn', timeOrderMessages.reportedBeforeStart);
-      else if (reported !== null && reported > now) issue('reportedOn', timeOrderMessages.reportedInFuture);
+      const says = orderMessagesOf(whenLabels);
+      if (v.occurredTo && !v.occurredOn) issue('occurredTo', says.toNeedsStart);
+      else if (from !== null && to !== null && to < from) issue('occurredTo', says.toBeforeStart);
+      else if (to !== null && to > now) issue('occurredTo', says.toInFuture);
+      if (from !== null && reported !== null && reported < from) issue('reportedOn', says.reportedBeforeStart);
+      else if (reported !== null && reported > now) issue('reportedOn', says.reportedInFuture);
     });
 
 export type IncidentFormValues = z.infer<ReturnType<typeof incidentFormSchema>>;

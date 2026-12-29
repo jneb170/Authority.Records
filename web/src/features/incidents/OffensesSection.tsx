@@ -25,6 +25,8 @@ export interface OffensesSectionProps {
   pickerId: string;
   /** Told whether the picker's box holds text of which no charge is chosen. */
   onTyping?: (typing: boolean) => void;
+  /** An offense of the report stands above this list (a type's own charge), so an empty list is not "none yet". */
+  othersShown?: boolean;
 }
 
 export function OffensesSection({
@@ -38,6 +40,7 @@ export function OffensesSection({
   occurredOnDate,
   pickerId,
   onTyping,
+  othersShown = false,
 }: OffensesSectionProps) {
   const rows = offenseRows(linked ?? [], staged);
   // The warning asks the server (#329): whether each charge was in effect on the occurred-on date, by the catalogue's
@@ -55,7 +58,7 @@ export function OffensesSection({
           Loading the offenses…
         </p>
       ) : rows.length === 0 ? (
-        <p className={styles.muted}>No offenses on this report yet.</p>
+        !othersShown && <p className={styles.muted}>No offenses on this report yet.</p>
       ) : (
         <>
           {checkFailed && <p className={styles.muted}>Could not check the charges against the date it occurred.</p>}

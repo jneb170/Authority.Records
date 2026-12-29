@@ -129,6 +129,7 @@ export const officerGuide: Guide = {
       ],
       notes: [
         '**Other information report** has a page of its own: people, time, place and narrative on one page. Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**). Nothing is saved before that.',
+        '**Vehicle burglary** has a page of its own too: see “Report something taken from a car”.',
         'The top of the report shows who, what, when and where. Below, it lists what it still needs: choose an item to go to it.',
         'Parts with nothing in them yet are under **Not on this report**. Choose a button there to add to one.',
         'Address not in the **Location** list? Choose **New location from** (followed by what you typed), enter the city and choose **Create location**. If the form lists places that may be the same, choose **Use this one** where one is. If asked **Is it one of these?** and none is, tick that you have checked and choose **Create anyway**.',
@@ -136,6 +137,32 @@ export const officerGuide: Guide = {
         'If the form lists reports that may be of the same call, open them before you choose **Create anyway: it is a different call, or I have checked**.',
       ],
       picture: reportTop,
+    },
+    {
+      id: 'report-a-vehicle-burglary',
+      title: 'Report something taken from a car',
+      topic: 'reports',
+      menu: 'Incidents',
+      needs: writesReports,
+      words: 'vehicle burglary break-in broken into window smashed stolen laptop catalytic converter theft BMV',
+      intro:
+        'One page holds the whole report. It fills in most of the state report from what you enter, for you to check.',
+      steps: [
+        'Choose **Incidents** in the menu, then **New incident**, then **Vehicle burglary**.',
+        'Enter **Last seen fine** and **Found**, and choose the **Location**. If the page asks **Kind of place**, answer it.',
+        'Under **Who**, add the owner and press **Victim, and reported it**. If somebody else reported it, press **Victim**, then add that person and press **Reported it**.',
+        'Answer **Do we know who did it?** and **Was anything taken?**',
+        'For each item choose the **Kind of item**, enter what you know and choose **Add the item**. Check **Was it attached to the car?**: Yes for a catalytic converter, a license plate, wheels or tires.',
+        'Check **For the state report**. Choose **Change** beside an answer that is wrong, and answer the question about bias.',
+        'The narrative starts with sentences made from what you entered. Add what you saw and did.',
+        'Choose **Save as draft**, or **Save and submit** (your agency may have **Save and open**).',
+      ],
+      notes: [
+        'Nothing is saved before you choose one of those buttons.',
+        'Enter the **Serial number** where you have it. If an item with that number is on file, you are asked about it when you save.',
+        'The sentences stop following what you enter once you type in the box. They are not saved until you add your own words.',
+        'After the first save, add the car itself, a suspect’s vehicle, photos and evidence on the report.',
+      ],
     },
     {
       id: 'add-people',

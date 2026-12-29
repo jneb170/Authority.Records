@@ -176,6 +176,9 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents/start', clicks: ['a:has-text("Other information report")'], waitFor: '#entry-description', as: 'entry page' },
     { route: '/app/incidents/start', clicks: ['a:has-text("Other information report")', 'button:text-is("Charges")', 'button:text-is("Report numbers")', 'button:has-text("Add a person who is not on file")'], waitFor: 'legend:has-text("A person not on file")', as: 'entry page every part' },
     { route: '/app/incidents/start', clicks: ['a:has-text("Other information report")', 'button:has-text("Add somebody not identified")'], waitFor: 'legend:has-text("Somebody not identified")', as: 'entry page somebody not identified' },
+    // The vehicle burglary's page (4.13 PR 10a-2): as it opens, with "For the state report", and with an item being typed in.
+    { route: '/app/incidents/start', clicks: ['a:has-text("Vehicle burglary")'], waitFor: '#entry-state-title', as: 'vehicle burglary page' },
+    { route: '/app/incidents/start', clicks: ['a:has-text("Vehicle burglary")', '#entry-anything-taken label:has-text("Yes")', '#entry-who-did-it label:has-text("Someone was seen")'], waitFor: 'legend:has-text("What was taken")', as: 'vehicle burglary page an item' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the

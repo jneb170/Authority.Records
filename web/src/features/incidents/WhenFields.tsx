@@ -55,6 +55,8 @@ export interface WhenFieldsProps {
   /** The agency's answer for a time the clocks repeat: 'Ask' shows the which-one choice. */
   ambiguousLocalTime: string | undefined;
   isReadOnly?: boolean;
+  /** A page's own words for a time ("Last seen fine", "Found"): the field is the same one. */
+  labels?: Partial<Record<TimeField, string>> | undefined;
 }
 
 /** Occurred from, occurred to and reported on, in that order, one under the other. */
@@ -67,6 +69,7 @@ export function WhenFields({
   zone,
   ambiguousLocalTime,
   isReadOnly = false,
+  labels,
 }: WhenFieldsProps) {
   return (
     <>
@@ -81,7 +84,7 @@ export function WhenFields({
               formId={formId}
               control={control}
               name={field}
-              label={timeLabels[field]}
+              label={labels?.[field] ?? timeLabels[field]}
               timeZone={zone}
               isReadOnly={isReadOnly}
               help={isReadOnly ? undefined : help[field]}
@@ -89,7 +92,7 @@ export function WhenFields({
             {!isReadOnly && asks && (
               <SelectField
                 id={fieldId(formId, choice)}
-                label={`${timeLabels[field]}: that time happens twice (the clocks went back). Which one?`}
+                label={`${labels?.[field] ?? timeLabels[field]}: that time happens twice (the clocks went back). Which one?`}
                 options={occurredOnChoices}
                 selectedKey={values[choice] ?? ''}
                 onSelectionChange={(k) =>

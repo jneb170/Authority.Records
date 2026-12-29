@@ -3,22 +3,34 @@ import { ApiProblem } from '../../../api/problems';
 import type { IncidentFormValues } from '../incidentForm';
 import { emptyUnidentified } from '../unidentified';
 import {
+  answerItemNotTheSame,
   answerNotTheSame,
   answeredReports,
   changedSince,
   changePerson,
   emptyPerson,
   holdsTyped,
+  narrativeToSave,
   personErrors,
   refusedPart,
   startQuestions,
+  takeItemOff,
+  takeItemOnFile,
   takeRecordOnFile,
   toStartRequest,
   unidentifiedLabel,
   withoutPersonErrors,
+  writtenName,
   type EntryPage,
   type StagedPerson,
 } from './startRequest';
+import {
+  noVehicleBurglaryAnswers,
+  vehicleBurglaryState,
+  type FillContext,
+  type StagedItem,
+  type VehicleBurglaryAnswers,
+} from './fills';
 
 const zone = 'America/Chicago';
 const modes = { ambiguousLocalTime: 'Reject', nonexistentLocalTime: 'Reject' };
@@ -247,6 +259,45 @@ describe('a person typed in', () => {
   });
 });
 
+describe('a person as a sentence names them', () => {
+  it('is first name first for a person typed on the page, with the middle name the page shows', () => {
+    expect(writtenName(typed)).toBe('Sam Roe');
+    expect(
+      writtenName({
+        ...typed,
+        label: 'Rivera, Ana Maria',
+        fresh: { ...emptyPerson, lastName: 'Rivera', firstName: 'Ana', middleName: 'Maria' },
+      }),
+    ).toBe('Ana Maria Rivera');
+  });
+
+  it('is first name first for a person chosen from the name search, by the parts it gave', () => {
+    expect(writtenName({ ...onFile, filed: { lastName: 'Doe', firstName: 'Jane', middleName: '' } })).toBe('Jane Doe');
+  });
+
+  it('is exactly what the page shows where the page does not hold the name in parts', () => {
+    // A pseudonym, or any label the page was given whole: never taken apart, never turned around.
+    expect(writtenName({ ...onFile, label: 'Jane Doe 14' })).toBe('Jane Doe 14');
+    expect(writtenName(onFile)).toBe('Doe, Jane');
+    // A last name alone has nothing to turn around.
+    expect(writtenName({ ...typed, label: 'Roe', fresh: { ...emptyPerson, lastName: 'Roe' } })).toBe('Roe');
+    expect(writtenName({ ...onFile, filed: { lastName: 'Doe', firstName: ' ', middleName: '' } })).toBe('Doe, Jane');
+  });
+
+  it('is the page’s own words for somebody not identified', () => {
+    expect(
+      // Also where a name in parts is beside it: the page's words for them are the only ones.
+      writtenName({ ...typed, label: 'Unidentified person 2', unidentified: emptyUnidentified }),
+    ).toBe('Unidentified person 2');
+  });
+
+  it('is the record’s label after "Use this one", not what was typed before it', () => {
+    const used = takeRecordOnFile([typed], 'b', { id: 'name-9', label: 'Roe, Samuel', recordNumber: 41 });
+    expect(used[0]?.fresh).toBeDefined();
+    expect(writtenName(used[0] ?? typed)).toBe('Roe, Samuel');
+  });
+});
+
 describe('takeRecordOnFile', () => {
   it('makes one entry of two when the record is on the page already, with the roles of both', () => {
     expect(takeRecordOnFile([onFile, typed], 'b', { id: 'name-1', label: 'Doe, Jane' })).toEqual([
@@ -289,7 +340,45 @@ describe('startQuestions', () => {
     expect(asked?.people[0]?.problem).toMatchObject({ blocked: false, reasonRequired: true });
     expect(asked?.people[0]?.problem.matches[0]?.candidate.nameId).toBe('name-9');
     expect(asked?.reports.map((r) => r.incidentId)).toEqual(['inc-7']);
+    expect(asked?.items).toEqual([]);
     expect(asked?.other).toBe(false);
+  });
+
+  it('reads an item’s question by the page’s key, with the records on file and the page’s other items', () => {
+    const asked = startQuestions(
+      refusal({
+        people: [],
+        reports: [],
+        property: [
+          {
+            ref: 'item-2',
+            index: 1,
+            matches: [{ propertyItemId: 'prop-9', recordNumber: 88 }, null, { recordNumber: 3 }],
+            reasonRequired: true,
+            reasonMissing: false,
+            sameAsEntries: [{ ref: 'item-1', index: 0, action: 2, evidence: ['SameSerial'] }],
+          },
+        ],
+        vehicles: [],
+      }),
+    );
+    expect(asked?.items).toEqual([
+      {
+        ref: 'item-2',
+        matches: [{ propertyItemId: 'prop-9', recordNumber: 88 }],
+        reasonRequired: true,
+        reasonMissing: false,
+        sameAs: [{ ref: 'item-1', action: 2 }],
+      },
+    ]);
+    // It is asked on the page now: nothing about it is "a question this page cannot ask".
+    expect(asked?.other).toBe(false);
+  });
+
+  it('cannot place an item’s question that names no entry', () => {
+    expect(startQuestions(refusal({ people: [], reports: [], property: [{ index: 0, matches: [] }] }))?.other).toBe(
+      true,
+    );
   });
 
   it('says when a question is about a part this page cannot answer', () => {
@@ -315,7 +404,7 @@ describe('a refusal', () => {
     expect(refusedPart({ part } as never)).toEqual(expected);
   });
 
-  it.each([['vehicles[0]'], ['filledAnswers[0]'], [''], [undefined], [7]])('is the page’s own for %s', (part) => {
+  it.each([['vehicles[0]'], [''], [undefined], [7]])('is the page’s own for %s', (part) => {
     expect(refusedPart({ part } as never)).toBeUndefined();
   });
 
@@ -421,5 +510,303 @@ describe('answeredReports', () => {
     const all = answeredReports(before, ['x', 'y', 'z']);
     expect(all).toHaveLength(10);
     expect(all.slice(-3)).toEqual(['x', 'y', 'z']);
+  });
+});
+
+describe('a crime pattern’s part of the save', () => {
+  const laptop: StagedItem = {
+    ref: 'item-1',
+    descriptionCode: '07',
+    descriptionLabel: 'Computer Hardware/Software',
+    make: ' Dell ',
+    model: 'Latitude',
+    color: 'Black',
+    value: '1,200',
+    attached: false,
+  };
+  const answers = {
+    ...noVehicleBurglaryAnswers,
+    anythingTaken: 'yes' as const,
+    items: [laptop],
+    whoDidIt: 'nobody' as const,
+  };
+  const state = vehicleBurglaryState(answers, {
+    placePremiseType: '18',
+    reportsCargoTheft: true,
+    victimRefs: ['a'],
+    suspectRefs: [],
+  });
+  const crime = { items: [laptop], stolenRoleId: 'role-stolen', state };
+
+  it('sends none of its keys from a page without one, so that page’s body is as it was', () => {
+    const body = toStartRequest(page(), zone, modes);
+    for (const key of ['property', 'offenses', 'victims', 'offenders', 'unknownOffender', 'cargoTheft'])
+      expect(body).not.toHaveProperty(key);
+  });
+
+  it('sends each item as a new one in the stolen role, with its value and no number', () => {
+    const body = toStartRequest(page({ crime }), zone, modes);
+    expect(body.property).toHaveLength(1);
+    const item = body.property?.[0];
+    expect(item?.ref).toBe('item-1');
+    expect(item?.new?.details).toMatchObject({
+      propertyDescriptionCode: '07',
+      isIdentifiable: false,
+      make: ' Dell '.trim(),
+      model: 'Latitude',
+      color: 'Black',
+      serialNumberState: 'Unknown',
+      serialNumber: null,
+      ownerAppliedNumber: null,
+    });
+    expect(item?.roles).toEqual([{ roleId: 'role-stolen', facts: { value: 1200, isValueUnknown: false } }]);
+  });
+
+  it('sends an item with a serial number as one that can be told apart, with the number as marked', () => {
+    const numbered = { ...laptop, serialNumber: ' 7hx-q2t3 ' };
+    const body = toStartRequest(page({ crime: { ...crime, items: [numbered] } }), zone, modes);
+    expect(body.property?.[0]?.new?.details).toMatchObject({
+      isIdentifiable: true,
+      serialNumberState: 'Known',
+      serialNumber: '7hx-q2t3',
+      ownerAppliedNumber: null,
+    });
+    // Nothing was answered about it yet.
+    expect(body.property?.[0]?.new).toMatchObject({ reviewedMatchItemIds: null, notDuplicateReason: null });
+    expect(body.property?.[0]?.differentFromRefs).toEqual([]);
+  });
+
+  it('answers an item’s question where its own create takes the answer', () => {
+    const second = { ...laptop, ref: 'item-2', serialNumber: '7HXQ2T3' };
+    const question = {
+      ref: 'item-2',
+      matches: [{ propertyItemId: 'prop-9' }, { propertyItemId: 'prop-8' }] as never[],
+      reasonRequired: true,
+      reasonMissing: false,
+      sameAs: [{ ref: 'item-1', action: 2 }],
+    };
+    const answered = answerItemNotTheSame([{ ...laptop, serialNumber: '7HXQ2T3' }, second], question, 'Sold as a pair');
+    const body = toStartRequest(page({ crime: { ...crime, items: answered } }), zone, modes);
+    expect(body.property?.[1]?.new).toMatchObject({
+      reviewedMatchItemIds: ['prop-9', 'prop-8'],
+      notDuplicateReason: 'Sold as a pair',
+    });
+    expect(body.property?.[1]?.differentFromRefs).toEqual(['item-1']);
+    // The other entry was asked nothing and says nothing.
+    expect(body.property?.[0]?.new).toMatchObject({ reviewedMatchItemIds: null, notDuplicateReason: null });
+    expect(body.property?.[0]?.differentFromRefs).toEqual([]);
+  });
+
+  it('sends an item answered "Use this one" as the record on file and nothing new, with the report’s own facts', () => {
+    const record = {
+      propertyItemId: 'prop-9',
+      recordNumber: 88,
+      propertyDescriptionCode: '07',
+      propertyDescriptionLabel: 'Computer Hardware/Software',
+      make: 'Dell',
+      model: null,
+    };
+    const used = takeItemOnFile([{ ...laptop, serialNumber: '7HXQ2T3', attached: true }], 'item-1', record);
+    expect(used).toEqual([
+      expect.objectContaining({ propertyItemId: 'prop-9', recordNumber: 88, make: 'Dell', model: '', attached: true }),
+    ]);
+    // The number typed is the record's own now, and is no longer held on the page.
+    expect(used[0]?.serialNumber).toBeUndefined();
+    const item = toStartRequest(page({ crime: { ...crime, items: used } }), zone, modes).property?.[0];
+    expect(item).toEqual({
+      ref: 'item-1',
+      propertyItemId: 'prop-9',
+      roles: [{ roleId: 'role-stolen', facts: { value: 1200, isValueUnknown: false } }],
+      differentFromRefs: [],
+    });
+  });
+
+  it('keeps one entry where the record used is on the page already', () => {
+    const record = {
+      propertyItemId: 'prop-9',
+      recordNumber: 88,
+      propertyDescriptionCode: '07',
+      propertyDescriptionLabel: 'Computer Hardware/Software',
+      make: 'Dell',
+      model: null,
+    };
+    const first = takeItemOnFile([laptop, { ...laptop, ref: 'item-2' }], 'item-1', record);
+    expect(takeItemOnFile(first, 'item-2', record).map((i) => i.ref)).toEqual(['item-1']);
+    // The value only the other entry has stays; one the first entry has is the first entry's.
+    const valued = (one: string, two: string) =>
+      takeItemOnFile(
+        takeItemOnFile(
+          [
+            { ...laptop, value: one },
+            { ...laptop, ref: 'item-2', value: two },
+          ],
+          'item-1',
+          record,
+        ),
+        'item-2',
+        record,
+      ).map((i) => i.value);
+    expect(valued('', '900')).toEqual(['900']);
+    expect(valued('700', '900')).toEqual(['700']);
+  });
+
+  it('drops an answer about an item that was taken off since', () => {
+    const items = [laptop, { ...laptop, ref: 'item-2', differentFromRefs: ['item-1', 'item-3'] }];
+    expect(takeItemOff(items, 'item-1')).toEqual([{ ...laptop, ref: 'item-2', differentFromRefs: ['item-3'] }]);
+  });
+
+  it('says the value is unknown when none was typed', () => {
+    const body = toStartRequest(page({ crime: { ...crime, items: [{ ...laptop, value: '' }] } }), zone, modes);
+    expect(body.property?.[0]?.roles?.[0]?.facts).toEqual({ value: null, isValueUnknown: true });
+  });
+
+  it('sends the state answers, and lists exactly what the rules filled in with the value sent beside it', () => {
+    const body = toStartRequest(page({ crime }), zone, modes);
+    expect(body.offenses).toEqual(state.offenses);
+    expect(body.victims).toEqual(state.victims);
+    expect(body.unknownOffender).toBe(true);
+    expect(body.cargoTheft).toBe(false);
+    expect(body.filledAnswers).toEqual(
+      state.filled.map((f) => ({ answer: f.answer, ref: f.ref ?? null, value: f.value, kind: f.kind })),
+    );
+    for (const listed of body.filledAnswers ?? []) {
+      if (listed?.answer === '7')
+        expect(body.offenses?.find((o) => o?.ref === listed.ref)?.details?.attemptedCompleted).toBe(listed.value);
+      if (listed?.answer === '9')
+        expect(body.offenses?.find((o) => o?.ref === listed.ref)?.details?.locationType).toBe(listed.value);
+      if (listed?.answer === '24')
+        expect(body.victims?.find((v) => v?.ref === listed.ref)?.details?.offenseCodes?.join(',')).toBe(listed.value);
+    }
+  });
+
+  it('lists the type’s charge beside them', () => {
+    const type = { id: 'type-1', putsChargeOn: true, charges: [{ id: 'charge-1' }] } as EntryPage['type'];
+    const body = toStartRequest(page({ type, crime }), zone, modes);
+    expect(body.filledAnswers?.[0]).toEqual({ answer: 'charge', chargeId: 'charge-1', kind: 'FromType' });
+    expect(body.filledAnswers).toHaveLength(state.filled.length + 1);
+  });
+
+  it('gives the same body twice, so a second press saves nothing twice', () => {
+    expect(toStartRequest(page({ crime }), zone, modes)).toEqual(toStartRequest(page({ crime }), zone, modes));
+  });
+
+  it('keeps its answers listed as filled in where the type was switched off, and drops the type’s charge from them', () => {
+    const type = { id: 'type-1', putsChargeOn: true, charges: [{ id: 'charge-1' }] } as EntryPage['type'];
+    const body = toStartRequest(page({ type, crime, withoutType: true }), zone, modes);
+    expect(body.filledAnswers).toHaveLength(state.filled.length);
+    expect(body.filledAnswers?.some((f) => f?.answer === 'charge')).toBe(false);
+  });
+
+  describe('after a save whose answer was lost', () => {
+    const context = { placePremiseType: '18', reportsCargoTheft: true, victimRefs: ['a'], suspectRefs: [] };
+    const crimeOf = (with_: Partial<VehicleBurglaryAnswers>, ctx: Partial<FillContext> = {}) => {
+      const all = { ...answers, ...with_ };
+      return {
+        items: all.anythingTaken === 'yes' ? all.items : [],
+        stolenRoleId: 'role-stolen',
+        state: vehicleBurglaryState(all, { ...context, ...ctx }),
+      };
+    };
+    const changes = (with_: Partial<VehicleBurglaryAnswers>, ctx?: Partial<FillContext>) =>
+      changedSince([page({ crime })], page({ crime: crimeOf(with_, ctx) }));
+    const says = (...now: Parameters<typeof changes>) => changes(...now).map((c) => c.says);
+    const asListed = 'Black Dell Latitude (Computer Hardware/Software, $1,200)';
+
+    it('says nothing while the page is the one that was sent, or only a question was answered since', () => {
+      expect(says({})).toEqual([]);
+      const review = { reviewedMatchItemIds: ['prop-9'], notDuplicateReason: null };
+      expect(says({ items: [{ ...laptop, review, differentFromRefs: ['item-7'] }] })).toEqual([]);
+    });
+
+    it('names an item added, changed or taken off, and never by its serial number', () => {
+      const added = changes({ items: [laptop, { ...laptop, ref: 'item-2', serialNumber: '7HXQ2T3' }] });
+      expect(added.map((c) => c.says)).toEqual([`${asListed}: add it`]);
+      expect(JSON.stringify(added)).not.toContain('7HXQ2T3');
+      const record = { ...laptop, propertyItemId: 'prop-9', recordNumber: 88, color: '' };
+      expect(says({ items: [record] })).toEqual(['Dell Latitude (#88): change its details']);
+      const bare = { ...laptop, ref: 'item-4', make: '', model: '', color: '', value: '' };
+      expect(says({ items: [bare] })).toEqual([
+        'Computer Hardware/Software (value not known): add it',
+        `${asListed}: take it off`,
+      ]);
+    });
+
+    it('names each of two items that read alike', () => {
+      const twins = changes({ items: [laptop, { ...laptop, ref: 'item-2' }, { ...laptop, ref: 'item-3' }] });
+      expect(twins).toHaveLength(2);
+      expect(new Set(twins.map((c) => c.key)).size).toBe(2);
+    });
+
+    it('names each answer for the state report that differs, and no other', () => {
+      expect(says({ own: { attempted: 'A' } })).toEqual(['NIBRS: attempted or completed']);
+      expect(says({}, { placePremiseType: '13' })).toEqual(['NIBRS: location type']);
+      expect(says({ bias: { '23F': { answer: 'no', kinds: [] } } })).toEqual(['NIBRS: bias']);
+      expect(says({ own: { cargoTheft: true } })).toEqual(['NIBRS: cargo theft']);
+      expect(says({ whoDidIt: 'seen', own: { suspectedOfUsing: ['A'] } })).toEqual([
+        'NIBRS: suspected of using',
+        'NIBRS: offenders',
+      ]);
+      expect(says({}, { victimRefs: [] })).toEqual(['NIBRS: victims']);
+      expect(says({ anythingTaken: 'no' })).toEqual([
+        `${asListed}: take it off`,
+        'NIBRS: attempted or completed',
+        'NIBRS: property',
+      ]);
+    });
+
+    it('names an answer that only became the officer’s own: the saved report lists it as nobody’s choice', () => {
+      const attempted = crime.state.offenses[0]?.details.attemptedCompleted ?? '';
+      expect(attempted).toBe('C');
+      expect(says({ own: { attempted } })).toEqual(['NIBRS: attempted or completed']);
+      expect(says({ own: { cargoTheft: false } })).toEqual(['NIBRS: cargo theft']);
+    });
+
+    it('names an offense that came since, and not the answers it brings', () => {
+      expect(says({ items: [laptop, { ...laptop, ref: 'item-2', attached: true }] })).toEqual([
+        `${asListed}: add it`,
+        'NIBRS: offenses',
+        'NIBRS: victims',
+      ]);
+    });
+
+    it('takes a victim on file, taken off and chosen again, for the same person', () => {
+      const now = page({ people: [{ ...onFile, ref: 'z' }, typed], crime: crimeOf({}, { victimRefs: ['z'] }) });
+      expect(changedSince([page({ crime })], now)).toEqual([]);
+    });
+
+    it('takes sentences alone for no narrative, as the request does', () => {
+      const sentences = 'No suspect was seen.';
+      const now = (narrative: string) => changedSince([page({ crime })], page({ crime, sentences, narrative }));
+      expect(now(sentences)).toEqual([]);
+      expect(now(`${sentences} I looked.`).map((c) => c.says)).toEqual(['Narrative']);
+    });
+  });
+});
+
+describe('the sentences the page made', () => {
+  const sentences = 'A laptop was reported taken. No suspect was seen.';
+  it('are not saved as a narrative by themselves', () => {
+    expect(narrativeToSave({ narrative: `${sentences}\n`, sentences })).toBeUndefined();
+    expect(toStartRequest(page({ narrative: sentences, sentences }), zone, modes).narrative).toBeNull();
+  });
+  it('are saved once the officer adds to them', () => {
+    const narrative = `${sentences} I spoke with the owner at the scene.`;
+    expect(toStartRequest(page({ narrative, sentences }), zone, modes).narrative?.content).toBe(narrative);
+  });
+  it('leave a page without sentences as it was', () => {
+    expect(narrativeToSave({ narrative: 'Typed by hand.', sentences: undefined })).toBe('Typed by hand.');
+    expect(narrativeToSave({ narrative: '  ', sentences: '' })).toBeUndefined();
+  });
+});
+
+describe('a refusal of a crime pattern’s part', () => {
+  it.each([
+    ['property[0]', { part: 'property', index: 0 }],
+    ['offenses[1]', { part: 'state', index: 1 }],
+    ['victims[0]', { part: 'state', index: 0 }],
+    ['offenders', { part: 'state' }],
+    ['filledAnswers[2]', { part: 'state', index: 2 }],
+  ])('%s belongs to its part of the page', (part, expected) => {
+    expect(refusedPart({ part } as never)).toEqual(expected);
   });
 });

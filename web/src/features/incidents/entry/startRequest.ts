@@ -9,7 +9,10 @@ import type { Charge, PossibleDuplicate } from '../api';
 import { instantIso, occurredOnIso, type IncidentFormValues } from '../incidentForm';
 import { formatCalendarDate } from '../people';
 import { unidentifiedNameRequest, unidentifiedRowRequest, type UnidentifiedValues } from '../unidentified';
+import { SerialStates, type PropertyMatchCandidate } from '../../property/api';
+import { emptyValues, toCreateRequest } from '../../property/propertyForm';
 import type { EntryChoice } from './api';
+import type { StagedItem, StateAnswers } from './fills';
 
 export type StartReportRequest = components['schemas']['StartReportRequest'];
 export type StartReportResponse = components['schemas']['StartReportResponse'];
@@ -32,6 +35,9 @@ export interface NewPerson {
   phone: string;
 }
 
+/** A person's name in its parts: typed on the page, or chosen from the name search. */
+export type NameParts = Pick<NewPerson, 'lastName' | 'firstName' | 'middleName'>;
+
 /** A person on the page. Nothing of them is saved until the report is. */
 export interface StagedPerson {
   /** The page's own key for the entry, made once and the same in every try. */
@@ -42,6 +48,11 @@ export interface StagedPerson {
   /** As the page shows them. */
   label: string;
   fresh?: NewPerson | undefined;
+  /**
+   * The name on file in its parts, as the name search gave it. The search holds true names only, and leaves out a person
+   * this user may see only by a pseudonym, so a name in parts is never a pseudonym.
+   */
+  filed?: NameParts | undefined;
   /** Somebody not identified, as described: never matched with a name on file, so never a question. */
   unidentified?: UnidentifiedValues | undefined;
   roleIds: string[];
@@ -85,7 +96,82 @@ export interface EntryPage {
   narrativeKindId?: string | undefined;
   /** Reports the officer said are of another event. */
   notTheSameReportAs: readonly string[];
+  /** The sentences the page made from the entries (E17). A box that holds only these is not a narrative (E18, rule 7). */
+  sentences?: string | undefined;
+  /** A crime pattern's part of the save: what was taken, and the state report's answers with the list of those filled in. */
+  crime?: CrimePart | undefined;
 }
+
+/** What a crime pattern's page adds to the one save. */
+export interface CrimePart {
+  /** The items taken, each put on the report in the role whose loss is Stolen. */
+  items: readonly StagedItem[];
+  /** The agency's role for a stolen item (`PropertyInvolvementRole`, the one whose value is loss type 7). */
+  stolenRoleId: string | undefined;
+  state: StateAnswers;
+}
+
+/** The narrative as it is saved: nothing while the box is empty or still holds only the sentences the page made. */
+export const narrativeToSave = (page: Pick<EntryPage, 'narrative' | 'sentences'>) =>
+  page.narrative.trim() === '' || page.narrative.trim() === (page.sentences ?? '').trim() ? undefined : page.narrative;
+
+const wholeDollars = (value: string) => {
+  const n = Number(value.replace(/[,$\s]/g, ''));
+  return value.trim() !== '' && Number.isInteger(n) && n >= 0 ? n : null;
+};
+
+/** An item as the page names it: its colour, make and model, or its kind where none of them was typed. */
+export const itemLabel = (item: Pick<StagedItem, 'color' | 'make' | 'model' | 'descriptionLabel'>) =>
+  [item.color, item.make, item.model]
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join(' ') || item.descriptionLabel;
+
+/** The items' names where each has to be told from the others: two that read alike get their place on the list too. */
+export function itemNames(items: readonly StagedItem[]): ReadonlyMap<string, string> {
+  const labels = items.map(itemLabel);
+  return new Map(
+    items.map((item, at) => {
+      const label = labels[at] ?? '';
+      return [item.ref, labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label}, item ${at + 1}`];
+    }),
+  );
+}
+
+/**
+ * An item as the save takes it, on the report as stolen with its value. A new one goes by its kind, make, model and
+ * colour; with a serial number it is one that can be told apart (the property form's own rule), so the save compares it
+ * with the items on file and may ask about it, and the answer goes back in the fields its own create takes. An item the
+ * officer answered "Use this one" for is sent as the record on file and nothing new.
+ */
+const itemRequest = (item: StagedItem, stolenRoleId: string): components['schemas']['StartReportItemRequest'] => {
+  const roles = [
+    {
+      roleId: stolenRoleId,
+      facts: { value: wholeDollars(item.value), isValueUnknown: wholeDollars(item.value) === null },
+    },
+  ];
+  if (item.propertyItemId) return { ref: item.ref, propertyItemId: item.propertyItemId, roles, differentFromRefs: [] };
+  const serial = (item.serialNumber ?? '').trim();
+  return {
+    ref: item.ref,
+    new: toCreateRequest(
+      {
+        ...emptyValues(),
+        propertyDescriptionCode: item.descriptionCode,
+        isIdentifiable: serial ? 'yes' : 'no',
+        serialNumberState: serial ? SerialStates.known : SerialStates.unknown,
+        serialNumber: serial,
+        make: item.make.trim(),
+        model: item.model.trim(),
+        color: item.color.trim(),
+      },
+      item.review,
+    ),
+    roles,
+    differentFromRefs: [...(item.differentFromRefs ?? [])],
+  };
+};
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'>;
 
@@ -114,7 +200,9 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
   const v = page.values;
   const typeCharge = page.keepsTypeCharge ? typeChargeOf(page.type) : undefined;
   const added = page.charges.map((c) => c.id).filter((id) => id !== typeCharge?.id);
-  const narrative = page.narrative.trim();
+  const narrative = narrativeToSave(page);
+  const crime = page.crime;
+  const stolenRoleId = crime?.stolenRoleId;
   return {
     startKey: page.startKey,
     entryTypeId: page.withoutType ? null : page.type.id,
@@ -141,12 +229,29 @@ export function toStartRequest(page: EntryPage, zone: string, modes: TimeModes):
       differentFromRefs: p.nameId ? [] : p.differentFromRefs,
     })),
     chargeIds: [...(typeCharge ? [typeCharge.id] : []), ...added],
-    filledAnswers:
-      typeCharge && !page.withoutType ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' }] : [],
-    narrative: narrative
-      ? { title: narrativeTitle, content: page.narrative, kindId: page.narrativeKindId || null }
-      : null,
+    filledAnswers: [
+      ...(typeCharge && !page.withoutType
+        ? [{ answer: 'charge', chargeId: typeCharge.id, kind: 'FromType' as const }]
+        : []),
+      // Only what the rules filled in, each with the value sent beside it in this request.
+      ...(crime?.state.filled ?? []).map((f) => ({
+        answer: f.answer,
+        ref: f.ref ?? null,
+        value: f.value,
+        kind: f.kind,
+      })),
+    ],
+    narrative: narrative ? { title: narrativeTitle, content: narrative, kindId: page.narrativeKindId || null } : null,
     notTheSameReportAs: [...page.notTheSameReportAs],
+    // A crime pattern's parts. A page without one sends none of these keys, so its body, and its digest, stay as they were.
+    ...(crime && {
+      property: stolenRoleId ? crime.items.map((i) => itemRequest(i, stolenRoleId)) : [],
+      offenses: crime.state.offenses,
+      victims: crime.state.victims,
+      offenders: crime.state.offenders,
+      unknownOffender: crime.state.unknownOffender,
+      cargoTheft: crime.state.cargoTheft,
+    }),
   };
 }
 
@@ -155,6 +260,21 @@ export const emptyPerson: NewPerson = { lastName: '', firstName: '', middleName:
 /** A new person as the page names them: "Doe, Jane A". */
 export const newPersonLabel = (p: NewPerson) =>
   [p.lastName.trim(), [p.firstName.trim(), p.middleName.trim()].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+
+/**
+ * A person as a sentence names them (ruled 28 December 2026): first name first, "Ana Rivera", where the page holds the
+ * name in its parts. Anybody else is written exactly as the page shows them: a person shown by a pseudonym or any other
+ * label the page did not make from a first and a last name, somebody not identified, and a name with no first name.
+ */
+export function writtenName(p: Pick<StagedPerson, 'label' | 'nameId' | 'fresh' | 'filed' | 'unidentified'>): string {
+  // A record on file goes by the parts the search gave; what was typed before "Use this one" is not its name.
+  const parts = p.unidentified ? undefined : p.nameId ? p.filed : p.fresh;
+  if (!parts?.firstName.trim() || !parts.lastName.trim()) return p.label;
+  return [parts.firstName, parts.middleName, parts.lastName]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** What the page calls people nobody has identified, each with a number of its own from the second one on. */
 export function unidentifiedLabel(people: readonly Pick<StagedPerson, 'label'>[]): string {
@@ -195,11 +315,23 @@ export interface PersonQuestion {
   sameAs: SameEntry[];
 }
 
+/** One new item's question, by the page's key. It holds no serial number: only that a record on file matches. */
+export interface ItemQuestion {
+  ref: string;
+  matches: PropertyMatchCandidate[];
+  reasonRequired: boolean;
+  reasonMissing: boolean;
+  /** Other new items of the page that may be the same item. */
+  sameAs: SameEntry[];
+}
+
 /** Every duplicate question of one refused save (E21), in page order. */
 export interface StartQuestions {
   people: PersonQuestion[];
+  /** The new items under "What was taken" that may be on file, or may be one another. */
+  items: ItemQuestion[];
   reports: PossibleDuplicate[];
-  /** A question about a part this page never sends new (a place, an item, a vehicle): nothing here can answer it. */
+  /** A question about a part this page never sends new (a place, a vehicle): nothing here can answer it. */
   other: boolean;
 }
 
@@ -207,6 +339,14 @@ interface PersonQuestionBody {
   ref?: string | null;
   matches?: DuplicateProblem['matches'];
   blocked?: boolean;
+  reasonRequired?: boolean;
+  reasonMissing?: boolean;
+  sameAsEntries?: { ref?: string | null; action?: number }[];
+}
+
+interface ItemQuestionBody {
+  ref?: string | null;
+  matches?: PropertyMatchCandidate[];
   reasonRequired?: boolean;
   reasonMissing?: boolean;
   sameAsEntries?: { ref?: string | null; action?: number }[];
@@ -234,11 +374,29 @@ export function startQuestions(error: unknown): StartQuestions | undefined {
         .filter((s): s is { ref: string; action?: number } => typeof s?.ref === 'string')
         .map((s) => ({ ref: s.ref, action: s.action ?? 1 })),
     }));
+  const sameAs = (entries: unknown) =>
+    list<{ ref?: string | null; action?: number }>(entries)
+      .filter((s): s is { ref: string; action?: number } => typeof s?.ref === 'string')
+      .map((s) => ({ ref: s.ref, action: s.action ?? 1 }));
+  const property = list<ItemQuestionBody | null>(body.property);
+  const items = property
+    .filter((q): q is ItemQuestionBody & { ref: string } => typeof q?.ref === 'string')
+    .map((q) => ({
+      ref: q.ref,
+      matches: list<PropertyMatchCandidate>(q.matches).filter(
+        (m) => m && typeof m === 'object' && typeof m.propertyItemId === 'string',
+      ),
+      reasonRequired: q.reasonRequired === true,
+      reasonMissing: q.reasonMissing === true,
+      sameAs: sameAs(q.sameAsEntries),
+    }));
   const place = body.place as { matches?: unknown } | null | undefined;
   return {
     people,
+    items,
     reports: list<PossibleDuplicate>(body.reports),
-    other: list(place?.matches).length + list(body.property).length + list(body.vehicles).length > 0,
+    // An item's question with no key is one the page cannot place, as a place's or a vehicle's is.
+    other: list(place?.matches).length + (property.length - items.length) + list(body.vehicles).length > 0,
   };
 }
 
@@ -260,7 +418,15 @@ export function takeRecordOnFile(
       .map((p) => (p.nameId === record.id ? { ...p, roleIds: [...new Set([...p.roleIds, ...typed.roleIds])] } : p));
   return people.map((p) =>
     p.ref === ref
-      ? { ...p, nameId: record.id, label: record.label, recordNumber: record.recordNumber, review: undefined }
+      ? {
+          ...p,
+          nameId: record.id,
+          label: record.label,
+          recordNumber: record.recordNumber,
+          review: undefined,
+          // The record is shown by the label its question gave: a sentence writes that, not what was typed.
+          filed: undefined,
+        }
       : p,
   );
 }
@@ -281,6 +447,71 @@ export const answerNotTheSame = (
       : p,
   );
 
+/** An item of the page's list taken off: no other item keeps an answer that it is not that one. */
+export const takeItemOff = (items: readonly StagedItem[], ref: string): StagedItem[] =>
+  items
+    .filter((i) => i.ref !== ref)
+    .map((i) =>
+      i.differentFromRefs?.includes(ref)
+        ? { ...i, differentFromRefs: i.differentFromRefs.filter((r) => r !== ref) }
+        : i,
+    );
+
+/**
+ * "Use this one" for an item: the record on file takes the place of what was typed, under the same key, with the value
+ * and "attached to the car?" the officer gave, which are the report's and not the record's. The serial number typed
+ * goes: the record holds its own. Where that record is on the page already the typed entry goes, since an item on file
+ * is on a report's request once.
+ */
+export function takeItemOnFile(
+  items: readonly StagedItem[],
+  ref: string,
+  record: Pick<
+    PropertyMatchCandidate,
+    'propertyItemId' | 'recordNumber' | 'propertyDescriptionCode' | 'propertyDescriptionLabel' | 'make' | 'model'
+  >,
+): StagedItem[] {
+  const taken = items.find((i) => i.ref !== ref && i.propertyItemId === record.propertyItemId);
+  if (taken) {
+    // One item entered twice: the entry that stays takes what only the other one says, so neither's value is dropped.
+    const other = items.find((i) => i.ref === ref);
+    const joined = { value: taken.value || (other?.value ?? ''), color: taken.color || (other?.color ?? '') };
+    return takeItemOff(items, ref).map((i) => (i.ref === taken.ref ? { ...i, ...joined } : i));
+  }
+  return items.map((i) =>
+    i.ref === ref
+      ? {
+          ...i,
+          propertyItemId: record.propertyItemId,
+          recordNumber: record.recordNumber,
+          descriptionCode: record.propertyDescriptionCode,
+          descriptionLabel: record.propertyDescriptionLabel,
+          make: record.make ?? '',
+          model: record.model ?? '',
+          serialNumber: undefined,
+          review: undefined,
+          differentFromRefs: [],
+        }
+      : i,
+  );
+}
+
+/** "Not the same" for an item: the records shown, and the page's other new items named, are confirmed as other items. */
+export const answerItemNotTheSame = (
+  items: readonly StagedItem[],
+  question: ItemQuestion,
+  reason: string | null,
+): StagedItem[] =>
+  items.map((i) =>
+    i.ref === question.ref
+      ? {
+          ...i,
+          review: { reviewedMatchItemIds: question.matches.map((m) => m.propertyItemId), notDuplicateReason: reason },
+          differentFromRefs: [...new Set([...(i.differentFromRefs ?? []), ...question.sameAs.map((s) => s.ref)])],
+        }
+      : i,
+  );
+
 /** The most reports one request may answer for (`FindPossibleDuplicateIncidentsQuery.MaxResults`): as many as one question shows. */
 const maxReportsAnswered = 10;
 
@@ -292,7 +523,10 @@ export const answeredReports = (before: readonly string[], now: readonly string[
   [...before.filter((id) => !now.includes(id)), ...now].slice(-maxReportsAnswered);
 
 /** The parts of the page a refusal can name. */
-export type EntryPart = 'report' | 'place' | 'people' | 'charges' | 'narrative';
+export type EntryPart = 'report' | 'place' | 'people' | 'charges' | 'narrative' | 'property' | 'state';
+
+/** The request's parts that belong to the state report block. */
+const stateParts = ['offenses', 'victims', 'offenders', 'filledAnswers', 'familyViolence'];
 
 /**
  * Where a refusal belongs: `part` on the problem (`report`, `place`, `people[1]`, `charges`, `narrative`), with the entry's
@@ -303,8 +537,17 @@ export function refusedPart(problem: ProblemDetails): { part: EntryPart; index?:
   if (typeof named !== 'string') return undefined;
   const found = /^([a-zA-Z]+)(?:\[(\d+)\])?$/.exec(named);
   if (!found) return undefined;
-  const part = found[1];
-  if (part !== 'report' && part !== 'place' && part !== 'people' && part !== 'charges' && part !== 'narrative')
+  const named_ = found[1] ?? '';
+  const part = stateParts.includes(named_) ? 'state' : named_;
+  if (
+    part !== 'report' &&
+    part !== 'place' &&
+    part !== 'people' &&
+    part !== 'charges' &&
+    part !== 'narrative' &&
+    part !== 'property' &&
+    part !== 'state'
+  )
     return undefined;
   return found[2] === undefined ? { part } : { part, index: Number(found[2]) };
 }
@@ -349,6 +592,48 @@ const whoIs = (p: StagedPerson) => {
 };
 
 /**
+ * An item as a change names it, with what tells two of one label apart on the page's list. Its serial number is not said:
+ * it is on that list and nowhere else, as with a sentence and a duplicate question.
+ */
+const whichItem = (i: StagedItem) => {
+  const label = itemLabel(i);
+  if (i.propertyItemId) return i.recordNumber === undefined ? label : `${label} (#${i.recordNumber})`;
+  const value = wholeDollars(i.value);
+  const apart = [value === null ? 'value not known' : `$${value.toLocaleString('en-US')}`];
+  if (label !== i.descriptionLabel) apart.unshift(i.descriptionLabel);
+  return `${label} (${apart.join(', ')})`;
+};
+
+/**
+ * A page's answers for the state report, each under the words a change says, as text to compare. An offense's own answers
+ * are those of the offenses in `both`: any other offense is a change by itself, and brings its answers with it.
+ */
+function stateSays(page: EntryPage, both: readonly string[]): [string, string][] {
+  const state = page.crime?.state;
+  if (!state) return [];
+  // Somebody on file is the same one under another key of the page.
+  const who = (ref: string | null | undefined) => page.people.find((p) => p.ref === ref)?.nameId ?? ref;
+  // With whether the page filled it in: an answer the officer made their own is another request, also with the same value.
+  const ofOffenses = (answer: (o: StateAnswers['offenses'][number]) => unknown, element?: string) =>
+    JSON.stringify(
+      state.offenses
+        .filter((o) => both.includes(o.offenseCode))
+        .map((o) => [answer(o), state.filled.some((f) => f.answer === element && f.ref === o.ref)]),
+    );
+  return [
+    ['offenses', JSON.stringify(state.offenses.map((o) => o.offenseCode))],
+    ['attempted or completed', ofOffenses((o) => o.details.attemptedCompleted, '7')],
+    ['location type', ofOffenses((o) => o.details.locationType, '9')],
+    ['suspected of using', ofOffenses((o) => o.details.offenderSuspectedOfUsing, '8')],
+    ['bias', ofOffenses((o) => o.details.biasMotivations)],
+    ['property', ofOffenses((o) => o.propertyLoss)],
+    ['victims', JSON.stringify(state.victims.map((v) => [who(v.personRef), v.details?.offenseCodes]))],
+    ['offenders', JSON.stringify([state.unknownOffender, state.offenders.map((o) => who(o.personRef))])],
+    ['cargo theft', JSON.stringify([state.cargoTheft, state.filled.some((f) => f.answer === '2A')])],
+  ];
+}
+
+/**
  * What the page says now that the tries sent before do not: the officer changed it after a save whose answer was lost, and
  * any of those may be the one that made the report (E22). Each is a change to make on the report, one taken off the page
  * among them, so nothing is dropped, or left on, in silence. A person on file is the same one when they are taken off and
@@ -363,7 +648,13 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
   const saysOf = (p: StagedPerson) =>
     JSON.stringify([p.nameId ?? p.unidentified ?? newName(p.fresh ?? emptyPerson, undefined), [...p.roleIds].sort()]);
   const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
-  const narrative = (page: EntryPage) => (page.narrative.trim() ? page.narrative : '');
+  const narrative = (page: EntryPage) => narrativeToSave(page) ?? '';
+  const sameItem = (a: StagedItem, b: StagedItem) =>
+    a.ref === b.ref || (a.propertyItemId !== undefined && a.propertyItemId === b.propertyItemId);
+  const saysOfItem = (i: StagedItem) =>
+    JSON.stringify(itemRequest({ ...i, ref: '', review: undefined, differentFromRefs: [] }, ''));
+  const itemsOf = (page: EntryPage) => page.crime?.items ?? [];
+  const offensesOf = (page: EntryPage) => page.crime?.state.offenses.map((o) => o.offenseCode) ?? [];
   for (const sent of tries) {
     const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
     if (differs('description')) add('Description');
@@ -378,9 +669,19 @@ export function changedSince(tries: readonly EntryPage[], now: EntryPage): Chang
     }
     for (const p of sent.people)
       if (!now.people.some((n) => same(n, p))) add(`${whoIs(p)}: take them off`, `off ${p.nameId ?? p.ref}`);
+    for (const i of itemsOf(now)) {
+      const was = itemsOf(sent).find((s) => sameItem(s, i));
+      if (!was) add(`${whichItem(i)}: add it`, `add item ${i.ref}`);
+      else if (saysOfItem(was) !== saysOfItem(i)) add(`${whichItem(i)}: change its details`, `change item ${i.ref}`);
+    }
+    for (const i of itemsOf(sent))
+      if (!itemsOf(now).some((n) => sameItem(n, i))) add(`${whichItem(i)}: take it off`, `off item ${i.ref}`);
     if (charges(sent) !== charges(now)) add('Charges');
     if (narrative(sent) !== narrative(now)) add('Narrative');
     if (differs('incidentNum', 'cfsNum', 'localNum')) add('Report numbers');
+    const both = offensesOf(sent).filter((code) => offensesOf(now).includes(code));
+    const was = new Map(stateSays(sent, both));
+    for (const [answer, says] of stateSays(now, both)) if (was.get(answer) !== says) add(`NIBRS: ${answer}`);
   }
   return [...changes].map(([key, says]) => ({ key, says }));
 }
