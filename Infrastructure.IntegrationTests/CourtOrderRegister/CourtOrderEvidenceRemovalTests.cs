@@ -6,6 +6,7 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
 using Shared.Infrastructure.CourtOrderRegister;
+using Shared.Infrastructure.Persistence.Migrations;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -436,20 +437,120 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             [("EvidenceCustodyEvents", "RecipientName"), ("EvidenceDispositionTerms", "Reason"), ("EvidenceDispositionTerms", "RecipientName")],
             (await TextsAsync(orderId)).Texts.Select(t => (t.Store, t.Field)).Order());
         await ReadTextsAsync(orderId, "Quillfeather", "Marlowe");
+        BackUp();
+        await CarryOutAsync(orderId);
+
+        await NamesNobodyAsync();
+        // The journal says which pointers were emptied, so that a restored backup's copy is emptied again (D29), with the words that were taken out.
+        var journal = string.Concat(Directory.GetFiles(Executor.JournalFolder).Select(File.ReadAllText));
+        Assert.All(new[] { request, terms }, id => Assert.Contains(id.ToString("D"), journal, StringComparison.Ordinal));
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            Assert.Equal(name, await db.EvidenceDispositionRequests.IgnoreQueryFilters().Where(r => r.Id == request).Select(r => r.RecipientNameId).SingleAsync());
+        Assert.Equal(new CourtOrderRestoreReport(1, RemovedAgain: 1, 0, 0, 0), await CheckAsync());
+        await DrainRefusalChecksAsync();
+        await NamesNobodyAsync();
+
+        async Task NamesNobodyAsync()
+        {
+            Assert.Empty(await TracesAsync([name], [.. MayNameIt, "CourtOrderSetAsides"]));
+            await using var after = CreateDb();
+            var kept = await after.EvidenceDispositionRequests.IgnoreQueryFilters().Include(r => r.TermsVersions).SingleAsync(r => r.Id == request);
+            Assert.Null(kept.RecipientNameId);
+            var version = Assert.Single(kept.TermsVersions);
+            Assert.Equal((terms, null, "[redacted], [redacted]", "The case is closed."), (version.Id, version.RecipientNameId, version.RecipientName, version.Reason));
+            Assert.Equal([("[redacted] [redacted]", null), (null, "Quillfeather asked about the vault.")],
+                (await after.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence)
+                    .Select(e => new { e.RecipientName, e.Reason }).ToListAsync()).Select(e => (e.RecipientName, e.Reason)));
+        }
+    }
+
+    /// <summary>
+    /// The request's row was linked to somebody else since, and only an earlier version of its terms still points at the name record: that pointer is
+    /// emptied, and the request's own, which is another person's, stays.
+    /// </summary>
+    protected async Task EarlierTermsAloneStopNamingARemovedNameRecordAsync()
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var other = await CreateNameAsync("Vexley", "Orson", new DateTime(1979, 9, 1));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", ++_planted), ("Kind", EvidenceDispositionKind.ReturnToOwner),
+            ("Status", EvidenceDispositionStatus.Denied), ("RecipientNameId", other), ("TermsVersion", 2));
+        var before = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Version", 1), ("RecipientNameId", name));
+        var now = await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Version", 2), ("RecipientNameId", other));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+
+        await ReadTextsAsync(orderId, "Quillfeather");
         await CarryOutAsync(orderId);
 
         Assert.Empty(await TracesAsync([name], [.. MayNameIt, "CourtOrderSetAsides"]));
-        await using var after = CreateDb();
-        var kept = await after.EvidenceDispositionRequests.IgnoreQueryFilters().Include(r => r.TermsVersions).SingleAsync(r => r.Id == request);
-        Assert.Null(kept.RecipientNameId);
-        var version = Assert.Single(kept.TermsVersions);
-        Assert.Equal((terms, null, "[redacted], [redacted]", "The case is closed."), (version.Id, version.RecipientNameId, version.RecipientName, version.Reason));
-        Assert.Equal([("[redacted] [redacted]", null), (null, "Quillfeather asked about the vault.")],
-            (await after.EvidenceCustodyEvents.IgnoreQueryFilters().Where(e => e.EvidenceItemId == item).OrderBy(e => e.Sequence)
-                .Select(e => new { e.RecipientName, e.Reason }).ToListAsync()).Select(e => (e.RecipientName, e.Reason)));
-        // The journal says which pointers were emptied, so that a restored backup's copy is emptied again (D29).
-        var journal = string.Concat(Directory.GetFiles(Executor.JournalFolder).Select(File.ReadAllText));
-        Assert.All(new[] { request, terms }, id => Assert.Contains(id.ToString("D"), journal, StringComparison.Ordinal));
+        await using var db = CreateDb();
+        Assert.Equal(other, await db.EvidenceDispositionRequests.IgnoreQueryFilters().Where(r => r.Id == request).Select(r => r.RecipientNameId).SingleAsync());
+        Assert.Equal(new Dictionary<Guid, Guid?> { [before] = null, [now] = other },
+            await db.Set<EvidenceDispositionTermsVersion>().IgnoreQueryFilters().Where(t => t.EvidenceDispositionRequestId == request)
+                .ToDictionaryAsync(t => t.Id, t => t.RecipientNameId));
+    }
+
+    /// <summary>
+    /// The report stays, and so does the evidence taken on it. What the rows of its chain say of the person in typed words, in every column that a
+    /// person types, is read as any text of a record that stays, and what somebody marks is taken out, though nothing else ever changes those rows. After a
+    /// restore has brought the words back they are taken out again.
+    /// </summary>
+    protected async Task APersonIsTakenOutOfWhatTheChainSaysAsync()
+    {
+        const string said = "Of Quillfeather";
+        var r = await SharedReportAsync();
+        var property = await PlantAsync("PropertyItems", ("RecordNumber", ++_planted), ("Status", RecordStatus.Open));
+        var item = await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
+            ("Status", EvidenceStatus.Disposed), ("TagNumber", $"E-{_planted}"), ("RetentionClass", EvidenceRetentionClasses.General), ("IntakeCopy_Description", said));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", ++_planted), ("Status", EvidenceDispositionStatus.Cancelled), ("CancelReason", said));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item));
+
+        // A row of each insert-only table that has typed words, with the person in every one of them.
+        var rows = new Dictionary<string, Guid>(StringComparer.Ordinal) { ["EvidenceItems"] = item, ["EvidenceDispositionRequests"] = request };
+        async Task SayAsync(string table, params (string Column, object? Value)[] set) =>
+            rows[table] = await PlantAsync(table, [.. set, .. EvidenceCourtOrderRedaction.Texts[table].Select(column => (column, (object?)said))]);
+        await SayAsync("EvidenceCustodyEvents", ("EvidenceItemId", item), ("Sequence", 1));
+        await SayAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId));
+        await SayAsync("EvidenceHoldReleases", ("EvidenceHoldId", rows["EvidenceHolds"]));
+        await SayAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Version", 1));
+        await SayAsync("EvidenceSignOffs", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item));
+        await SayAsync("EvidenceDispositionDecisions", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item));
+        var neutral = await PlantAsync("EvidenceHolds", ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId), ("Note", "Asked for by the court, not by anybody named"));
+        var places = EvidenceCourtOrderRedaction.Texts.Concat(EvidenceCourtOrderRedaction.RedactedWithoutATrigger)
+            .SelectMany(t => t.Value.Select(column => (Table: t.Key, Column: column))).Order().ToList();
+        Assert.Equal(rows.Keys.Order(), places.Select(p => p.Table).Distinct().Order());
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        // Each is listed and can be marked, the words of the request among them, though it names no report.
+        var listed = (await TextsAsync(orderId)).Texts.Where(t => t.Text == said).ToList();
+        Assert.Equal(places, listed.Select(t => (t.Store, t.Field)).Order());
+        Assert.All(listed, t => Assert.True(t.CanRedact, $"{t.Store}.{t.Field}"));
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
+
+        await ReadTextsAsync(orderId, "Quillfeather");
+        BackUp();
+        await CarryOutAsync(orderId);
+        await SaysNothingOfThemAsync();
+        await RestoreAsync();
+        Assert.Equal(said, await TextOfAsync("EvidenceCustodyEvents", "Reason", rows["EvidenceCustodyEvents"]));
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
+        await DrainRefusalChecksAsync();
+        await SaysNothingOfThemAsync();
+
+        async Task SaysNothingOfThemAsync()
+        {
+            Assert.Empty(await PlacesOfPersonAsync(r));
+            foreach (var (table, column) in places)
+                Assert.Equal($"{table}.{column}: Of {CourtOrderTexts.Mark}", $"{table}.{column}: {await TextOfAsync(table, column, rows[table])}");
+            // What said nothing of them is as it was.
+            Assert.Equal("Asked for by the court, not by anybody named", await TextOfAsync("EvidenceHolds", "Note", neutral));
+        }
+    }
+
+    private async Task<string?> TextOfAsync(string table, string column, Guid id)
+    {
+        await using var db = CreateDb();
+        return (await db.Database.SqlQueryRaw<string?>($"SELECT \"{column}\" AS \"Value\" FROM \"{table}\" WHERE \"Id\" = {{0}}", id).ToListAsync()).Single();
     }
 
     /// <summary>Another agency's request that names the name record is that agency's: it stays as it is, and the name record with it.</summary>
@@ -482,7 +583,7 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
 /// <summary>
 /// A record that goes whole takes its evidence records with it (roadmap 1.20 PR 4d; 1.11, D6 and D28): the items taken in on it, their chain
 /// of custody, the holds and releases that name it or them, their lines on a count and their place on requests to dispose of evidence. The
-/// physical item comes first. A person taken out of a record that stays leaves its evidence where it is (<see cref="CourtOrderObliterateTests"/>). The
+/// physical item comes first. A person taken out of a record that stays leaves its evidence where it is (<see cref="CourtOrderEvidenceRedactionTests"/>). The
 /// database's own part, the triggers, is tested on PostgreSQL (<c>PostgresCourtOrderEvidenceTests</c>).
 /// </summary>
 public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
@@ -507,6 +608,9 @@ public sealed class CourtOrderEvidenceRemovalTests : CourtOrderEvidenceHarness
 
     [Fact]
     public Task A_closed_return_stops_naming_a_removed_name_record_and_an_open_one_refuses() => AClosedReturnStopsNamingARemovedNameRecordAsync();
+
+    [Fact]
+    public Task Earlier_terms_that_alone_name_a_removed_name_record_stop_naming_it() => EarlierTermsAloneStopNamingARemovedNameRecordAsync();
 
     [Fact]
     public Task Another_agencys_return_keeps_the_name_record() => AnotherAgencysReturnKeepsTheNameRecordAsync();

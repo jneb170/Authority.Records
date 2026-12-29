@@ -99,6 +99,13 @@ public sealed class PostgresCourtOrderEvidenceTests : CourtOrderEvidenceHarness
     public Task A_closed_return_stops_naming_a_removed_name_record_on_postgres() => AClosedReturnStopsNamingARemovedNameRecordAsync();
 
     [PostgresFact]
+    public Task Earlier_terms_that_alone_name_a_removed_name_record_stop_naming_it_on_postgres() => EarlierTermsAloneStopNamingARemovedNameRecordAsync();
+
+    /// <summary>The removal's own redaction of every typed column passes the triggers, when it is carried out and when the check repeats it after a restore.</summary>
+    [PostgresFact]
+    public Task A_person_is_taken_out_of_what_the_chain_says_on_postgres() => APersonIsTakenOutOfWhatTheChainSaysAsync();
+
+    [PostgresFact]
     public Task A_day_that_counts_from_the_arrest_is_not_brought_forward_on_postgres() => ADayThatCountsFromTheArrestIsNotBroughtForwardAsync(KeptBy.Nothing);
 
     /// <summary>A refusal by the product's own triggers would come each time: it is an error to look into, not a change at the same moment to try again after.</summary>

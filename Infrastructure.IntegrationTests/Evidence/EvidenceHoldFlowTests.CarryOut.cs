@@ -630,6 +630,29 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(EvidenceStatus.InStorage, (await ItemAsync(held)).Status);
     }
 
+    /// <summary>A witness who may open the register, and to whom the order's page says nothing of the item's report, is told no more than one who may not.</summary>
+    [Fact]
+    public async Task A_witness_from_whom_the_orders_page_keeps_its_line_is_not_told_of_the_order()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Obliterate);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order }, [held.Item]));
+        await BothSignAsync(asked.Id, held);
+        As(Approver, RoleNames.Supervisor, Permissions.CourtOrderRead);
+        await ApproveAsync(asked.Id, held);
+        InDirectory(Reader, RoleNames.Officer);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        await Send(new CarryOutEvidenceDispositionCommand(asked.Id, 1, [held.Item], Reader));
+        await EndOrderAsync(order);
+
+        var waiting = new ConfirmEvidenceActCommand(held.Item, (await ItemAsync(held)).PendingWitnessEventId!.Value);
+        ActAs(Reader, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Officer).Append(Permissions.CourtOrderRead).Except([Permissions.NameRead]).ToHashSet());
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => Send(waiting)));
+        Assert.Equal(EvidenceDispositionCodes.Order, await CodeAsync(() => ConfirmsAsync(held, Permissions.CourtOrderRead)));
+    }
+
     [Fact]
     public async Task What_rests_on_an_order_withdrawn_since_is_offered_to_no_custodian_whether_or_not_they_may_know_of_it()
     {

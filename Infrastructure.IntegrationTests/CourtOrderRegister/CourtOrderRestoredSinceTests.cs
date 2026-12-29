@@ -22,10 +22,13 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
 {
     private static readonly AgencyUserDto Opener = new(Guid.NewGuid(), "Imogen Thackeray", null, true, []);
 
+    /// <summary>Whether the directory has the name of whoever acts here.</summary>
+    private bool _openerIsKnown = true;
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
-        services.AddSingleton<IUserDirectory>(new OneUser(() => Opener with { UserId = Acting.UserId }));
+        services.AddSingleton<IUserDirectory>(new OneUser(() => _openerIsKnown ? Opener with { UserId = Acting.UserId } : Opener));
     }
 
     private sealed class OneUser(Func<AgencyUserDto> user) : IUserDirectory
@@ -44,9 +47,12 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
 
     private string LogOf(Guid agencyId) => AuditChains.For(AuditCategories.AuditRead, JurisdictionId, agencyId);
 
-    [Fact]
-    public async Task A_case_opened_on_the_restored_incident_goes_with_it_and_the_alert_names_it()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // a user who is gone from the directory: the alert says when alone
+    public async Task A_case_opened_on_the_restored_incident_goes_with_it_and_the_alert_names_it(bool openerIsKnown)
     {
+        _openerIsKnown = openerIsKnown;
         var incidentId = await CreateIncidentAsync();
         await WithoutTextAsync(incidentId);
         var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, incidentId));
@@ -74,7 +80,7 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         Assert.Equal(LogOf(AgencyA), alert.ChainId);
         var zone = Provider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(AgencyA);
         var at = TimeZoneInfo.ConvertTimeFromUtc(opened, zone).ToString("MMMM d, yyyy 'at' h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Contains($"the case opened on {at} {AgencyTimeZone.Abbreviation(zone, opened)} by Imogen Thackeray.", alert.Detail, StringComparison.Ordinal);
+        Assert.Contains($"the case opened on {at} {AgencyTimeZone.Abbreviation(zone, opened)}{(openerIsKnown ? " by Imogen Thackeray" : string.Empty)}.", alert.Detail, StringComparison.Ordinal);
         Assert.Contains("Whoever worked on it has to be told.", alert.Detail, StringComparison.Ordinal);
         Assert.DoesNotContain(alert.Detail!.Split(' ', '.', ',', ';'), word => Guid.TryParse(word, out _));
 
@@ -186,5 +192,38 @@ public sealed class CourtOrderRestoredSinceTests : CourtOrderRestoreHarness
         Assert.Contains("the journal of carried-out orders says that it was carried out", refused.Message, StringComparison.Ordinal);
         var after = await GetAsync(orderId);
         Assert.Equal((before.Status, before.Version), (after.Status, after.Version));
+    }
+
+    /// <summary>
+    /// The accounts database can be from a backup too: then the entry's other home, its file, says that the order was carried out. Where the journal cannot be read
+    /// nobody can tell, so an order that nobody carried out waits, and is withdrawn once it can be read.
+    /// </summary>
+    [Fact]
+    public async Task A_withdrawal_asks_both_homes_of_the_journal_and_waits_while_it_cannot_be_read()
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var orderId = await LogAsync(Today.AddDays(-5));
+        await Send(new AddCourtOrderScopeLineCommand(orderId, null, CourtOrders.NameRecord, name, CourtOrders.Remove, Instruction: "Adviser: remove it."));
+        BackUp();
+        await ConfirmAsync(orderId);
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await using (var accounts = CreateAccountsDb())
+            Assert.Equal(1, await accounts.CourtOrderJournalEntries.ExecuteDeleteAsync());
+        var withdraw = new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.Withdrawn, "Reversed on appeal.");
+        Assert.Contains("says that it was carried out", (await Assert.ThrowsAsync<DomainException>(() => Send(withdraw))).Message, StringComparison.Ordinal);
+
+        var never = await LogAsync(Today.AddDays(-5));
+        withdraw = withdraw with { Id = never };
+        Executor.JournalUnreadable = new UnauthorizedAccessException("The volume is somebody else's.");
+        var waits = await Assert.ThrowsAsync<DomainException>(() => Send(withdraw));
+        Assert.Equal("court-order.status", waits.Code);
+        Assert.Contains("cannot be told now", waits.Message, StringComparison.Ordinal);
+        // Another outcome rests on no journal: it is proposed while nobody can read one.
+        await Send(withdraw with { Outcome = CourtOrders.NoRecords });
+        await Send(new CancelCourtOrderCloseCommand(never, null));
+        Executor.JournalUnreadable = null;
+        await Send(withdraw);
+        Assert.Equal(CourtOrders.Withdrawn, (await GetAsync(never)).ProposedOutcome);
     }
 }
