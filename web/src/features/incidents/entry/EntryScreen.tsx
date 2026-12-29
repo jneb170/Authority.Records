@@ -11,7 +11,7 @@ import { Link, Navigate, useNavigate } from '@tanstack/react-router';
 import { ExternalLink } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../../api/agency';
 import { locationQuery } from '../../../api/lookups';
-import { ApiProblem } from '../../../api/problems';
+import { ApiProblem, ProblemCodes } from '../../../api/problems';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
@@ -68,6 +68,7 @@ import {
   toStartRequest,
   typeChargeOf,
   withoutPersonErrors,
+  type Change,
   type EntryPage,
   type EntryPart,
   type StagedPerson,
@@ -162,7 +163,14 @@ interface LinkedName {
 
 /** A save that has something to say before the officer goes on to the report. */
 type Saved =
-  | { kind: 'no-report'; recordNumber: number; mayRead: boolean; linked: LinkedName[] }
+  | {
+      kind: 'no-report';
+      recordNumber: number;
+      mayRead: boolean;
+      linked: LinkedName[];
+      /** "Save and submit" or "Save and open" was pressed, and only the save was done. */
+      notSentOn: boolean;
+    }
   | {
       kind: 'saved';
       incident: Incident;
@@ -177,7 +185,8 @@ type Saved =
       /** Left out where the report is not open to this officer. */
       incidentId?: string | undefined;
       mayRead: boolean;
-      changes: string[];
+      changes: Change[];
+      notSentOn: boolean;
     };
 
 /** Where the focus goes when a save ends in a message: they stand above fields that may be out of sight. */
@@ -186,11 +195,16 @@ const savedId = `${formId}-saved`;
 /** Submit and open refuse a report that lacks what the agency requires; its draft lists that itself. */
 const incompleteCode = 'incident.incomplete';
 const typeOffCode = 'incident.entry-type.off';
-/** Puts the focus on something of the page once its fields are open again after a save: a closed one would not take it. */
+/** No answer that says what became of a request: the server may have done what it asked. */
+const answerLost = (error: unknown) => !(error instanceof ApiProblem) || error.status >= 500;
+/**
+ * Puts the focus on something of the page once its fields are open again after a save, and the question about leaving is
+ * closed: neither a closed field nor the page behind a dialog would take it.
+ */
 const focusOpened = (id: string) =>
   focusWhenPresent(() => {
     const element = document.getElementById(id);
-    return element?.closest('[inert]') ? null : element;
+    return element?.closest('[inert]') || document.querySelector('[role="alertdialog"]') ? null : element;
   });
 
 /** What is given with a save that goes again. */
@@ -301,6 +315,12 @@ function EntryForm({
     narrative !== '' ||
     !keepsTypeCharge;
   const blocker = useUnsavedGuard(entered && !leaving);
+  // Asked about leaving while a save ran, the officer stays to see how it ended: that takes the place of the question.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy && !destination && blocker.status === 'blocked') blocker.reset();
+    wasBusy.current = busy !== undefined;
+  }, [busy, destination, blocker]);
   const done = saved !== undefined || leaving;
   // Saved, with something to say first: nothing more is saved from here, so the fields go. An earlier save's stay to copy.
   const over = saved !== undefined && saved.kind !== 'earlier';
@@ -338,6 +358,7 @@ function EntryForm({
   });
   /** The tries that ended with no answer from the server: one of them may have saved the report (E22). */
   const lostTries = useRef<EntryPage[]>([]);
+  const [mayBeSaved, setMayBeSaved] = useState(false);
 
   const showProblem = (shown: { error: unknown; part?: EntryPart | undefined }) => {
     setProblem(shown);
@@ -358,8 +379,9 @@ function EntryForm({
     }
     setQuestions(undefined);
     // A lost answer: the same press again is answered with the report if it was saved (E22).
-    if (!(error instanceof ApiProblem) || error.status >= 500) lostTries.current.push(sent);
-    if (!(error instanceof ApiProblem)) {
+    if (!(error instanceof ApiProblem) || error.status >= 500) {
+      lostTries.current.push(sent);
+      setMayBeSaved(true);
       showProblem({ error });
       return;
     }
@@ -385,13 +407,13 @@ function EntryForm({
   };
 
   /** A report this key saved on an earlier try, which the page has since moved on from (E22): never dropped in silence. */
-  const savedEarlier = async (error: ApiProblem, sent: EntryPage) => {
+  const savedEarlier = async (error: ApiProblem, sent: EntryPage, notSentOn: boolean) => {
     const body = error.problem as Record<string, unknown>;
     let id = typeof body.incidentId === 'string' ? body.incidentId : undefined;
-    // Read before it is linked to: it may have been deleted, restricted or sealed since. A read that is lost says neither.
+    // Read before it is linked to: it may have been deleted, restricted or sealed since. Any other failure says neither.
     if (id)
       await queryClient.fetchQuery({ ...incidentQuery(id), staleTime: 0 }).catch((e: unknown) => {
-        if (e instanceof ApiProblem && e.status < 500) id = undefined;
+        if (e instanceof ApiProblem && (e.status === 403 || e.status === 404)) id = undefined;
       });
     // What was changed is not saved, so leaving still asks: the page stays to copy from.
     setSaved({
@@ -399,7 +421,8 @@ function EntryForm({
       recordNumber: typeof body.recordNumber === 'number' ? body.recordNumber : 0,
       incidentId: id,
       mayRead: hasPermission(user, Permissions.incidentRead),
-      changes: [...new Set(lostTries.current.flatMap((lost) => changedSince(lost, sent)))],
+      changes: changedSince(lostTries.current, sent),
+      notSentOn,
     });
   };
 
@@ -426,7 +449,8 @@ function EntryForm({
       if (!incident) {
         // Saved, and not this user's to open: say so, with its number, and stop.
         const mayRead = hasPermission(user, Permissions.incidentRead);
-        setSaved({ kind: 'no-report', recordNumber: answer.recordNumber, mayRead, linked });
+        const notSentOn = then === 'finish';
+        setSaved({ kind: 'no-report', recordNumber: answer.recordNumber, mayRead, linked, notSentOn });
         setLeaving(true);
         return;
       }
@@ -450,8 +474,12 @@ function EntryForm({
     } catch (e) {
       if (e instanceof ApiProblem && e.status === 409 && e.code === startCodes.alreadyStarted) {
         left = true;
-        await savedEarlier(e, sent);
-      } else fail(e, sent);
+        await savedEarlier(e, sent, then === 'finish');
+      } else {
+        // An answer that could not be read is a lost one: the same press again finds the report.
+        left = false;
+        fail(e, sent);
+      }
     } finally {
       if (!left) inFlight.current = false;
       setBusy(undefined);
@@ -512,19 +540,23 @@ function EntryForm({
   ];
   const problemMessage = problem && (
     <div id={problemId} tabIndex={-1}>
-      <ProblemMessage
-        error={problem.error}
-        action="Not saved"
-        actions={
-          problem.error instanceof ApiProblem &&
-          problem.error.code === typeOffCode && (
-            <Button isDisabled={busy !== undefined} onPress={() => void save('draft', { withoutType: true })}>
-              Save as a draft without the type
-            </Button>
-          )
-        }
-        onDismiss={() => setProblem(undefined)}
-      />
+      {answerLost(problem.error) ? (
+        <LostAnswer error={problem.error} onDismiss={() => setProblem(undefined)} />
+      ) : (
+        <ProblemMessage
+          error={untitled(problem.error)}
+          action="Not saved"
+          actions={
+            problem.error instanceof ApiProblem &&
+            problem.error.code === typeOffCode && (
+              <Button isDisabled={busy !== undefined} onPress={() => void save('draft', { withoutType: true })}>
+                Save as a draft without the type
+              </Button>
+            )
+          }
+          onDismiss={() => setProblem(undefined)}
+        />
+      )}
     </div>
   );
   const partProblem = (part: EntryPart) => problem?.part === part && problemMessage;
@@ -639,7 +671,7 @@ function EntryForm({
           </section>
 
           <section className={styles.card} aria-labelledby="entry-when-title">
-            <h2 id="entry-when-title" className={styles.cardTitle}>
+            <h2 id="entry-when-title" className={styles.cardTitle} tabIndex={-1}>
               When and where
             </h2>
             {partProblem('place')}
@@ -666,7 +698,8 @@ function EntryForm({
                 canReadPicklists={hasPermission(user, Permissions.picklistRead)}
                 agencyState={settings.state}
                 error={formState.errors.locationId?.message}
-                takesRecent
+                // The Recent panel stands beside the page, not in it: closed fields take nothing from it either.
+                takesRecent={!busy && !done}
               />
             </div>
           </section>
@@ -848,7 +881,9 @@ function EntryForm({
               clock={settings.timeDisplayFormat}
               onBack={() => {
                 setQuestions(undefined);
-                focusWhenPresent(() => document.getElementById('entry-who-title'));
+                // Who is not shown to somebody who may not put people on a report: they are asked about reports alone.
+                const asked = questions.people.length > 0 ? 'entry-who-title' : 'entry-when-title';
+                focusWhenPresent(() => document.getElementById(asked));
               }}
               onAnswered={(answered, otherEvents) =>
                 void save('draft', {
@@ -861,7 +896,7 @@ function EntryForm({
 
           {offerDraft && !done && !questions && (
             <StatusMessage kind="info" dismissible onDismiss={() => setOfferDraft(false)}>
-              Nothing on this page is saved yet.{' '}
+              {mayBeSaved ? 'It is not known whether this report was saved.' : 'Nothing on this page is saved yet.'}{' '}
               <Button variant="quiet" isDisabled={busy !== undefined} onPress={() => void save('draft')}>
                 Save as draft
               </Button>
@@ -875,7 +910,7 @@ function EntryForm({
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
-        title={saved ? 'Leave this page?' : 'Leave without saving the report?'}
+        title={saved || busy || mayBeSaved ? 'Leave this page?' : 'Leave without saving the report?'}
         confirmLabel="Leave"
         onCancel={() => blocker.reset?.()}
         onConfirm={() => blocker.proceed?.()}
@@ -884,15 +919,39 @@ function EntryForm({
           ? 'The report is saved without what you changed on this page since. That is kept nowhere else.'
           : busy
             ? 'The report is being saved now. Stay to see that it was.'
-            : 'What you entered here is not saved anywhere.'}
+            : mayBeSaved
+              ? 'The report may have been saved: no answer came back. Stay and press Save again to be sure, which never saves it twice. If you leave, look for it among the incidents before you start it again.'
+              : 'What you entered here is not saved anywhere.'}
       </ConfirmDialog>
     </>
   );
 }
 
+/** A save with no answer that says how it ended (E22): never told as "not saved", which would have the officer start again. */
+function LostAnswer({ error, onDismiss }: { error: unknown; onDismiss: () => void }) {
+  const reference = error instanceof ApiProblem ? error.problem.traceId : undefined;
+  return (
+    <StatusMessage kind="warning" title="The report may have been saved" dismissible onDismiss={onDismiss}>
+      <p>
+        {error instanceof ApiProblem
+          ? 'Something went wrong on the server before it answered.'
+          : 'The server could not be reached, or its answer was lost. Check the connection.'}{' '}
+        Press Save again on this page to be sure: a report that was saved is found, never saved twice.
+      </p>
+      {reference && <p>Reference: {reference}</p>}
+    </StatusMessage>
+  );
+}
+
+/** The refusal of a clash in the save, without the title it has on a record's screen: nobody else saved a report that is new. */
+const untitled = (error: unknown) =>
+  error instanceof ApiProblem && error.code === ProblemCodes.concurrency
+    ? new ApiProblem(error.status, { ...error.problem, code: undefined })
+    : error;
+
 /** How a save ended, where the officer has something to know before the report: with its number, always. */
 function SavedMessage({ saved, finish }: { saved: Saved; finish: string }) {
-  if (saved.kind === 'earlier') return <SavedEarlier saved={saved} />;
+  if (saved.kind === 'earlier') return <SavedEarlier saved={saved} finish={finish} />;
   const linked = saved.linked.length > 0 && (
     <ul>
       {saved.linked.map((l) => (
@@ -911,33 +970,38 @@ function SavedMessage({ saved, finish }: { saved: Saved; finish: string }) {
           {saved.mayRead
             ? 'The report was saved, and it is not open to you: it may have been deleted or restricted since.'
             : 'The report was saved as a draft. Your roles don’t let you open reports.'}{' '}
+          {saved.notSentOn && `It was not ${finish} from here. `}
           Nothing more can be done from this page.
         </p>
         {linked}
       </StatusMessage>
     );
   const { incident, sentOn } = saved;
+  // The second request's answer was lost: the report may be a draft still, or not.
+  const unknown = sentOn?.done === false && answerLost(sentOn.error);
+  const became = !sentOn
+    ? ''
+    : sentOn.done
+      ? ` and ${finish}`
+      : unknown
+        ? `, and it may have been ${finish}`
+        : `, but not ${finish}`;
   return (
     <StatusMessage
       kind={sentOn?.done === false ? 'warning' : 'success'}
-      title={
-        `Saved as incident ${incident.details.incidentNum || incident.recordNumber}` +
-        (sentOn ? (sentOn.done ? ` and ${finish}` : `, but not ${finish}`) : '')
-      }
+      title={`Saved as incident ${incident.details.incidentNum || incident.recordNumber}${became}`}
     >
-      {sentOn?.done === false && (
-        <p>
-          It is a draft.{' '}
-          {sentOn.error instanceof ApiProblem
-            ? (sentOn.error.problem.detail ?? sentOn.error.problem.title)
-            : 'The server could not be reached for that step: do it from the report.'}
-        </p>
+      {unknown && (
+        <p>No answer came back to that step. Open the report to see, and do it there if the report is still a draft.</p>
+      )}
+      {!unknown && sentOn?.error instanceof ApiProblem && (
+        <p>It is a draft. {sentOn.error.problem.detail ?? sentOn.error.problem.title}</p>
       )}
       {linked}
       <Link
         to="/incidents/$incidentId"
         params={{ incidentId: incident.id }}
-        search={sentOn?.done ? {} : { edit: true }}
+        search={sentOn?.done || unknown ? {} : { edit: true }}
       >
         Open the report
       </Link>
@@ -946,13 +1010,14 @@ function SavedMessage({ saved, finish }: { saved: Saved; finish: string }) {
 }
 
 /** The report is there, as an earlier press sent it: what was changed since is on this page alone, so it stays. */
-function SavedEarlier({ saved }: { saved: Extract<Saved, { kind: 'earlier' }> }) {
+function SavedEarlier({ saved, finish }: { saved: Extract<Saved, { kind: 'earlier' }>; finish: string }) {
   const { incidentId, changes } = saved;
   return (
     <StatusMessage kind="warning" title={`Saved earlier as ID ${saved.recordNumber}`}>
       <p>
         An earlier press of Save did save this report, before what you changed since. Nothing was saved twice, and
         nothing more is saved from this page.
+        {saved.notSentOn && ` It was not ${finish} from here.`}
         {!incidentId &&
           (saved.mayRead ? ' The report is no longer open to you.' : ' Your roles don’t let you open reports.')}
       </p>
@@ -964,7 +1029,7 @@ function SavedEarlier({ saved }: { saved: Extract<Saved, { kind: 'earlier' }> })
       {changes.length > 0 ? (
         <ul>
           {changes.map((change) => (
-            <li key={change}>{change}</li>
+            <li key={change.key}>{change.says}</li>
           ))}
         </ul>
       ) : (

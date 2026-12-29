@@ -7,6 +7,7 @@ import type { AgencySettings } from '../../../api/agency';
 import type { DuplicateProblem, DuplicateReview } from '../../../components/DuplicateReview';
 import type { Charge, PossibleDuplicate } from '../api';
 import { instantIso, occurredOnIso, type IncidentFormValues } from '../incidentForm';
+import { formatCalendarDate } from '../people';
 import { unidentifiedNameRequest, unidentifiedRowRequest, type UnidentifiedValues } from '../unidentified';
 import type { EntryChoice } from './api';
 
@@ -332,28 +333,54 @@ export function withoutPersonErrors(error: ApiProblem): ApiProblem {
   return new ApiProblem(error.status, { ...error.problem, errors });
 }
 
+/** A change to make on the report an earlier try saved. */
+export interface Change {
+  /** What it is about: two changes may read alike, of two new people with one name. */
+  key: string;
+  says: string;
+}
+
+/** A person as a change names them. Two of the page may share a name, so with what tells them apart on its list. */
+const whoIs = (p: StagedPerson) => {
+  if (p.unidentified) return p.label;
+  if (p.nameId) return p.recordNumber === undefined ? p.label : `${p.label} (#${p.recordNumber})`;
+  const born = formatCalendarDate(p.fresh?.dateOfBirth);
+  return `${p.label} (new${born ? `, born ${born}` : ''})`;
+};
+
 /**
- * What the page says now that a try sent before does not: the officer changed it after a save whose answer was lost, and that
- * save may be the one that made the report (E22). Each is a change to make on the report, one taken off the page among
- * them, so nothing is dropped, or left on, in silence.
+ * What the page says now that the tries sent before do not: the officer changed it after a save whose answer was lost, and
+ * any of those may be the one that made the report (E22). Each is a change to make on the report, one taken off the page
+ * among them, so nothing is dropped, or left on, in silence. A person on file is the same one when they are taken off and
+ * chosen again.
  */
-export function changedSince(sent: EntryPage, now: EntryPage): string[] {
-  const changes: string[] = [];
-  const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
-  if (differs('description')) changes.push('Description');
-  if (differs('occurredOn', 'occurredOnChoice', 'occurredTo', 'occurredToChoice')) changes.push('When it happened');
-  if (differs('reportedOn', 'reportedOnChoice')) changes.push('When it was reported');
-  if (differs('locationId')) changes.push('Location');
-  const saysOf = (p: StagedPerson) => JSON.stringify([p.nameId, p.fresh, p.unidentified, p.roleIds]);
-  for (const p of now.people) {
-    const was = sent.people.find((s) => s.ref === p.ref);
-    if (!was) changes.push(`${p.label}: add them`);
-    else if (saysOf(was) !== saysOf(p)) changes.push(`${p.label}: change their roles or details`);
-  }
-  for (const p of sent.people) if (!now.people.some((n) => n.ref === p.ref)) changes.push(`${p.label}: take them off`);
+export function changedSince(tries: readonly EntryPage[], now: EntryPage): Change[] {
+  const changes = new Map<string, string>();
+  const add = (says: string, key = says) => changes.set(key, says);
+  const same = (a: StagedPerson, b: StagedPerson) =>
+    a.ref === b.ref || (a.nameId !== undefined && a.nameId === b.nameId);
+  // As the request sends them, so a space at the end of a name or roles given in another order are no change.
+  const saysOf = (p: StagedPerson) =>
+    JSON.stringify([p.nameId ?? p.unidentified ?? newName(p.fresh ?? emptyPerson, undefined), [...p.roleIds].sort()]);
   const charges = (page: EntryPage) => JSON.stringify([page.keepsTypeCharge, page.charges.map((c) => c.id)]);
-  if (charges(sent) !== charges(now)) changes.push('Charges');
-  if (sent.narrative !== now.narrative) changes.push('Narrative');
-  if (differs('incidentNum', 'cfsNum', 'localNum')) changes.push('Report numbers');
-  return changes;
+  const narrative = (page: EntryPage) => (page.narrative.trim() ? page.narrative : '');
+  for (const sent of tries) {
+    const differs = (...fields: (keyof IncidentFormValues)[]) => fields.some((f) => sent.values[f] !== now.values[f]);
+    if (differs('description')) add('Description');
+    if (differs('occurredOn', 'occurredOnChoice', 'occurredTo', 'occurredToChoice')) add('When it happened');
+    if (differs('reportedOn', 'reportedOnChoice')) add('When it was reported');
+    if (differs('locationId')) add('Location');
+    for (const p of now.people) {
+      const was = sent.people.find((s) => same(s, p));
+      const key = p.nameId ?? p.ref;
+      if (!was) add(`${whoIs(p)}: add them`, `add ${key}`);
+      else if (saysOf(was) !== saysOf(p)) add(`${whoIs(p)}: change their roles or details`, `change ${key}`);
+    }
+    for (const p of sent.people)
+      if (!now.people.some((n) => same(n, p))) add(`${whoIs(p)}: take them off`, `off ${p.nameId ?? p.ref}`);
+    if (charges(sent) !== charges(now)) add('Charges');
+    if (narrative(sent) !== narrative(now)) add('Narrative');
+    if (differs('incidentNum', 'cfsNum', 'localNum')) add('Report numbers');
+  }
+  return [...changes].map(([key, says]) => ({ key, says }));
 }

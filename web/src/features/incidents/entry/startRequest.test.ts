@@ -44,10 +44,11 @@ const onFile: StagedPerson = {
   roleIds: ['role-w'],
   differentFromRefs: [],
 };
+const roe = { lastName: ' Roe ', firstName: 'Sam', middleName: '', dateOfBirth: '1990-04-02', phone: '' };
 const typed: StagedPerson = {
   ref: 'b',
   label: 'Roe, Sam',
-  fresh: { lastName: ' Roe ', firstName: 'Sam', middleName: '', dateOfBirth: '1990-04-02', phone: '' },
+  fresh: roe,
   roleIds: ['role-r', 'role-w'],
   differentFromRefs: [],
 };
@@ -335,13 +336,13 @@ describe('a refusal', () => {
 
 describe('changedSince', () => {
   const sent = page({ charges: [{ id: 'c-2' }], narrative: 'I spoke to Jane.' });
+  const says = (tries: EntryPage[], now: EntryPage) => changedSince(tries, now).map((c) => c.says);
 
   it('is empty for the page the request was made from', () => {
-    expect(changedSince(sent, { ...sent, people: [...sent.people], notTheSameReportAs: ['i-1'] })).toEqual([]);
+    expect(says([sent], { ...sent, people: [...sent.people], notTheSameReportAs: ['i-1'] })).toEqual([]);
   });
 
   it('names each change to make on the report, and the people added, changed or taken off', () => {
-    const [first, second] = sent.people as [StagedPerson, StagedPerson];
     const now: EntryPage = {
       ...sent,
       values: {
@@ -353,20 +354,20 @@ describe('changedSince', () => {
         reportedOn: '2026-12-21T09:05',
       },
       people: [
-        { ...first, roleIds: [...first.roleIds, 'r-9'] },
-        { ...first, ref: 'z', label: 'Poe, Ann' },
+        { ...onFile, roleIds: [...onFile.roleIds, 'r-9'] },
+        { ...onFile, ref: 'z', nameId: 'name-9', recordNumber: 77, label: 'Poe, Ann' },
       ],
       charges: [],
       narrative: '',
     };
-    expect(changedSince(sent, now)).toEqual([
+    expect(says([sent], now)).toEqual([
       'Description',
       'When it happened',
       'When it was reported',
       'Location',
-      `${first.label}: change their roles or details`,
-      'Poe, Ann: add them',
-      `${second.label}: take them off`,
+      'Doe, Jane: change their roles or details',
+      'Poe, Ann (#77): add them',
+      'Roe, Sam (new, born Apr 2, 1990): take them off',
       'Charges',
       'Narrative',
       'Report numbers',
@@ -374,7 +375,42 @@ describe('changedSince', () => {
   });
 
   it('names the charges once the type’s was taken off', () => {
-    expect(changedSince(sent, { ...sent, keepsTypeCharge: !sent.keepsTypeCharge })).toEqual(['Charges']);
+    expect(says([sent], { ...sent, keepsTypeCharge: !sent.keepsTypeCharge })).toEqual(['Charges']);
+  });
+
+  it('takes somebody on file, taken off and chosen again, for the same person', () => {
+    const again = { ...onFile, ref: 'z' };
+    expect(says([sent], { ...sent, people: [again, typed] })).toEqual([]);
+    expect(says([sent], { ...sent, people: [{ ...again, roleIds: ['r-9'] }, typed] })).toEqual([
+      'Doe, Jane: change their roles or details',
+    ]);
+  });
+
+  it('tells two people of one name apart, and names each of them', () => {
+    const [wrong, right] = [41, 58].map((n) => ({ ...onFile, ref: `n${n}`, nameId: `name-${n}`, recordNumber: n }));
+    expect(says([page({ people: [wrong as StagedPerson] })], page({ people: [right as StagedPerson] }))).toEqual([
+      'Doe, Jane (#58): add them',
+      'Doe, Jane (#41): take them off',
+    ]);
+    const twins = ['x', 'y'].map((ref) => ({ ...typed, ref, fresh: { ...roe, dateOfBirth: '' } }));
+    const added = changedSince([page({ people: [] })], page({ people: twins }));
+    expect(added.map((c) => c.says)).toEqual(['Roe, Sam (new): add them', 'Roe, Sam (new): add them']);
+    expect(new Set(added.map((c) => c.key)).size).toBe(2);
+  });
+
+  it('takes roles in another order, and a space the request drops, for no change', () => {
+    const roles = { ...typed, roleIds: [...typed.roleIds].reverse() };
+    const spaced = { ...roles, fresh: { ...roe, firstName: 'Sam ' } };
+    expect(says([sent], { ...sent, people: [onFile, spaced] })).toEqual([]);
+    expect(says([page()], page({ narrative: ' ' }))).toEqual([]);
+  });
+
+  it('says a change since any of the tries, and says it once', () => {
+    const second = { ...sent, people: [onFile], narrative: 'Second.' };
+    expect(says([sent, second], { ...sent, narrative: 'Third.' })).toEqual([
+      'Narrative',
+      'Roe, Sam (new, born Apr 2, 1990): add them',
+    ]);
   });
 });
 

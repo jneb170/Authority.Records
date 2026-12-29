@@ -1,7 +1,7 @@
 // The entry page of a type (roadmap 4.13, entry by type, E9, E11 and E19 to E23): what startRequest.ts cannot reach. The
 // questions of a refused save on one screen and the same report sent again with the answers, a refusal at the part it
 // names, a second request that is refused after the report was saved, and a person typed in who holds the save.
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -19,12 +19,16 @@ vi.mock('@tanstack/react-router', async (original) => ({
   Navigate: ({ to }: { to: string }) => <p>Sent to {to}</p>,
   useNavigate: () => navigate,
   useBlocker: ({ shouldBlockFn }: { shouldBlockFn: (move: unknown) => boolean }) => {
+    const [asked, setAsked] = useState(false);
     asksBeforeLeaving = () => shouldBlockFn({});
-    return { status: 'idle' };
+    pressLink = () => act(() => setAsked(shouldBlockFn({})));
+    return asked ? { status: 'blocked', reset: () => setAsked(false), proceed: vi.fn() } : { status: 'idle' };
   },
 }));
 /** Whether leaving the page as it stands asks first. */
 let asksBeforeLeaving = () => false;
+/** Somebody presses a link away from the page: it asks first where something would be lost. */
+let pressLink: () => void = () => undefined;
 let withheld: string[] = [];
 vi.mock('../../../auth/session', async (original) => ({
   ...(await original<typeof import('../../../auth/session')>()),
@@ -123,6 +127,7 @@ vi.mock('../../../api/client', async (original) => ({
   },
 }));
 const { EntryScreen, offerDraftAfterMs } = await import('./EntryScreen');
+const { recentForm } = await import('../../../test/recentFields');
 
 const refuse = (status: number, problem: Record<string, unknown>) => () => {
   throw new ApiProblem(status, { status, ...problem });
@@ -358,6 +363,26 @@ describe('the questions of a refused save', () => {
   });
 });
 
+describe('back to the page from the questions', () => {
+  it('goes to a part that is shown: when and where, for somebody asked about reports alone', async () => {
+    withheld = ['records.write'];
+    mount();
+    await description();
+    answers = [
+      refuse(409, {
+        code: 'report.possible-duplicates',
+        people: [],
+        reports: [
+          { incidentId: 'i-7', incidentNum: '26-000007', recordNumber: 7, status: 'Draft', sameCfsNumber: true },
+        ],
+      }),
+    ];
+    await user.click(button(/^Save as draft/));
+    await user.click(await screen.findByRole('button', { name: 'Back to the page' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'When and where' })).toHaveFocus());
+  });
+});
+
 describe('the answers to a question', () => {
   const asks =
     (index: number, ...matches: ReturnType<typeof match>[]) =>
@@ -450,8 +475,36 @@ describe('a refusal', () => {
     await description();
     answers = [refuse(503, { code: 'server-error', title: 'Away' })];
     await user.click(button(/^Save as draft/));
-    const said = await screen.findByText('Something went wrong');
+    const said = await screen.findByText('The report may have been saved');
     await waitFor(() => expect(document.activeElement).toContainElement(said));
+  });
+
+  it('of a field is on the field and in the summary, by the validators’ names', async () => {
+    mount();
+    await description();
+    answers = [
+      refuse(400, {
+        code: 'validation',
+        errors: { 'Details.Description': ['Too long.'], 'When.OccurredTo': ['It ends before it starts.'] },
+      }),
+    ];
+    await user.click(button(/^Save as draft/));
+    expect(await screen.findByRole('textbox', { name: 'Description' })).toHaveAccessibleDescription(/Too long\./);
+    const summary = screen.getByRole('link', { name: /Too long\./ }).closest('ul') as HTMLElement;
+    expect(within(summary).getByRole('link', { name: /It ends before it starts\./ })).toHaveAttribute(
+      'href',
+      '#entry-occurredTo',
+    );
+  });
+
+  it('of a clash in the save does not say that somebody else saved this new report', async () => {
+    mount();
+    await description();
+    answers = [refuse(409, { code: 'concurrency', title: 'Conflict', detail: 'Send it again.' })];
+    await user.click(button(/^Save as draft/));
+    expect(await screen.findByText('Send it again.')).toBeInTheDocument();
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    expect(screen.queryByText(/Someone saved this record/)).not.toBeInTheDocument();
   });
 
   it('of one person by their place in the request is on their entry', async () => {
@@ -557,21 +610,34 @@ describe('the second request', () => {
 });
 
 describe('a report that was saved and not sent on', () => {
+  const lose = () => {
+    throw new Error('away');
+  };
   it.each([
-    ['another refusal', refuse(403, { code: 'forbidden', detail: 'You can’t submit it.' }), 'You can’t submit it.'],
     [
-      'a lost connection',
-      () => {
-        throw new Error('away');
-      },
-      'The server could not be reached for that step: do it from the report.',
+      'another refusal',
+      refuse(403, { code: 'forbidden', detail: 'You can’t submit it.' }),
+      'Saved as incident 26-004600, but not submitted for review',
+      'It is a draft. You can’t submit it.',
     ],
-  ])('says so, and why, after %s', async (_, refusal, why) => {
+    [
+      'a lost connection, which leaves it open whether it was',
+      lose,
+      'Saved as incident 26-004600, and it may have been submitted for review',
+      'No answer came back to that step.',
+    ],
+    [
+      'an error of the server, which leaves it open too',
+      refuse(504, {}),
+      'Saved as incident 26-004600, and it may have been submitted for review',
+      'No answer came back to that step.',
+    ],
+  ])('says so, and why, after %s', async (_, refusal, title, why) => {
     second = refusal;
     mount();
     await description();
     await user.click(button('Save and submit'));
-    const said = await screen.findByText('Saved as incident 26-004600, but not submitted for review');
+    const said = await screen.findByText(title);
     expect(screen.getByText(new RegExp(why))).toBeInTheDocument();
     await waitFor(() => expect(document.activeElement).toContainElement(said));
     expect(screen.getByRole('link', { name: 'Open the report' })).not.toHaveAttribute('target');
@@ -579,6 +645,93 @@ describe('a report that was saved and not sent on', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(sent).toHaveLength(1);
     expect(asksBeforeLeaving()).toBe(false);
+  });
+});
+
+describe('a save with no answer', () => {
+  const lose = () => {
+    throw new Error('away');
+  };
+  it.each([
+    ['the connection', lose, /could not be reached, or its answer was lost/],
+    ['a gateway', refuse(504, {}), /went wrong on the server before it answered/],
+    ['the server', refuse(500, { code: 'server-error', title: 'Error', traceId: 'abc-1' }), /Reference: abc-1/],
+    ['an empty answer', () => undefined, /its answer was lost/],
+  ])('lost by %s is never told as not saved, and the same press again sends the same report', async (_, how, why) => {
+    mount();
+    await description();
+    await addPerson('Doe', 'Jane');
+    answers = [how];
+    await user.click(button(/^Save as draft/));
+    const said = await screen.findByText('The report may have been saved');
+    expect(said.closest('[tabindex="-1"]')).toHaveTextContent(why);
+    expect(screen.queryByText(/Not saved|not saved anywhere/)).not.toBeInTheDocument();
+    pressLink();
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave this page?' });
+    expect(asked).toHaveTextContent('The report may have been saved: no answer came back.');
+    await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual(sent[0]);
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+  });
+
+  it('that carried answers to questions goes again with them', async () => {
+    mount();
+    await description();
+    await addPerson('Roe', 'Sam');
+    answers = [
+      (body) =>
+        refuse(409, {
+          code: 'report.possible-duplicates',
+          people: [question(body.people[0]?.ref ?? '', { matches: [match('n-9', 9, 'Roe')] })],
+        })(),
+      lose,
+    ];
+    await user.click(button(/^Save as draft/));
+    await user.click(await screen.findByRole('checkbox', { name: /^Not the same/ }));
+    await user.click(button('Save as draft with these answers'));
+    await screen.findByText('The report may have been saved');
+    await user.click(button(/^Save as draft/));
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[2]).toEqual(sent[1]);
+    expect(sent[2]?.people[0]?.new).toMatchObject({ reviewedMatchNameIds: ['n-9'] });
+  });
+});
+
+describe('leaving the page', () => {
+  it('says that nothing is saved where nothing was sent', async () => {
+    mount();
+    await description();
+    pressLink();
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave without saving the report?' });
+    expect(asked).toHaveTextContent('What you entered here is not saved anywhere.');
+  });
+
+  it.each([
+    ['is refused', refuse(403, { detail: 'Not today.' }), () => ({}), 'Not today.'],
+    [
+      'saved a report that could not be sent on',
+      () => ({ incident: saved, recordNumber: 10101, linked: [] }),
+      refuse(403, { code: 'forbidden', detail: 'You can’t submit it.' }),
+      'You can’t submit it.',
+    ],
+  ])('asked about while a save runs gives way to how it ended, where it %s', async (_, first, then, why) => {
+    let finish: () => void = () => undefined;
+    second = then;
+    answers = [() => new Promise<void>((resolve) => (finish = resolve)).then(first)];
+    mount();
+    await description();
+    await user.click(button('Save and submit'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    pressLink();
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave this page?' });
+    expect(asked).toHaveTextContent('The report is being saved now. Stay to see that it was.');
+    await act(async () => finish());
+    const said = await screen.findByText(new RegExp(why));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toContainElement(said));
   });
 });
 
@@ -613,9 +766,27 @@ describe('while a save runs', () => {
     await waitFor(() => expect(secondSent).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('textbox', { name: 'Description' }).closest('[inert]')).not.toBeNull();
     await act(async () => refuseIt(new Error('away')));
-    expect(await screen.findByText('Saved as incident 26-004600, but not submitted for review')).toBeInTheDocument();
+    expect(await screen.findByText(/^Saved as incident 26-004600/)).toBeInTheDocument();
     // Nothing more is saved from this page, so it takes nothing more in.
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('a place from the Recent panel', () => {
+  it('goes to the location while the page takes entries, and not while a save runs or after it', async () => {
+    const recent = recentForm();
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>{recent.around(<EntryScreen typeId="t1" />)}</QueryClientProvider>);
+    await description();
+    expect(recent.offers('place')).toHaveLength(1);
+    let refuseIt: (why: unknown) => void = () => undefined;
+    second = () => new Promise((_, reject) => (refuseIt = reject));
+    await user.click(button('Save and submit'));
+    await waitFor(() => expect(secondSent).toHaveBeenCalledTimes(1));
+    expect(recent.offers('place')).toHaveLength(0);
+    await act(async () => refuseIt(new Error('away')));
+    await screen.findByText(/^Saved as incident 26-004600/);
+    expect(recent.offers('place')).toHaveLength(0);
   });
 });
 
@@ -635,7 +806,7 @@ describe('a report an earlier try saved', () => {
     throw new Error('away');
   };
   /** Saved with one person, its answer lost; then the page goes on, with that person off and a narrative added. */
-  const saveAgain = async () => {
+  const saveAgain = async (again: string | RegExp = /^Save as draft/) => {
     mount();
     await description();
     await addPerson('Doe', 'Jane');
@@ -644,7 +815,7 @@ describe('a report an earlier try saved', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     await user.click(await screen.findByRole('button', { name: /^Take off\s*Doe, Jane/ }));
     await user.type(screen.getByRole('textbox', { name: /What you saw and did/ }), 'I took it in.');
-    await user.click(button(/^Save as draft/));
+    await user.click(button(again));
     return (await screen.findByText('Saved earlier as ID 10101')).closest('[tabindex="-1"]') as HTMLElement;
   };
   const changes = (message: HTMLElement) =>
@@ -654,7 +825,7 @@ describe('a report an earlier try saved', () => {
 
   it('is named with its number and each change to make on it, also who was taken off since', async () => {
     const message = await saveAgain();
-    expect(changes(message)).toEqual(['Doe, Jane: take them off', 'Narrative']);
+    expect(changes(message)).toEqual(['Doe, Jane (new): take them off', 'Narrative']);
     // The changes are on this page alone: the report opens beside it, and leaving asks.
     expect(within(message).getByRole('link', { name: /Open the report/ })).toHaveAttribute('target', '_blank');
     expect(asksBeforeLeaving()).toBe(true);
@@ -667,14 +838,24 @@ describe('a report an earlier try saved', () => {
     const message = await saveAgain();
     expect(message).toHaveTextContent('The report is no longer open to you.');
     expect(message).toHaveTextContent('to somebody who can open it');
-    expect(changes(message)).toEqual(['Doe, Jane: take them off', 'Narrative']);
+    expect(changes(message)).toEqual(['Doe, Jane (new): take them off', 'Narrative']);
     expect(within(message).queryByRole('link')).not.toBeInTheDocument();
     expect(asksBeforeLeaving()).toBe(true);
   });
 
-  it('is linked to where only the read was lost, which says nothing about who may open it', async () => {
-    readReport = lose;
+  it('says that it was not submitted, where that was asked for', async () => {
+    const message = await saveAgain('Save and submit');
+    expect(message).toHaveTextContent('It was not submitted for review from here.');
+    expect(secondSent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['was lost', lose],
+    ['was one too many', refuse(429, { code: 'rate-limited' })],
+  ])('is linked to where the read %s, which says nothing about who may open it', async (_, read) => {
+    readReport = read;
     const message = await saveAgain();
+    expect(message).not.toHaveTextContent('not submitted');
     expect(message).not.toHaveTextContent('no longer open');
     expect(within(message).getByRole('link', { name: /Open the report/ })).toBeInTheDocument();
   });
@@ -683,9 +864,11 @@ describe('a report an earlier try saved', () => {
     mount();
     await description();
     answers = [() => ({ incident: null, recordNumber: 10101, linked: [], alreadyStarted: true })];
-    await user.click(button(/^Save as draft/));
+    await user.click(button('Save and submit'));
     expect(await screen.findByText('Saved as ID 10101')).toBeInTheDocument();
-    expect(screen.getByText(/deleted or restricted since/)).toBeInTheDocument();
+    expect(screen.getByText(/deleted or restricted since/)).toHaveTextContent(
+      'It was not submitted for review from here.',
+    );
     expect(screen.queryByRole('link', { name: /Open the report/ })).not.toBeInTheDocument();
   });
 
