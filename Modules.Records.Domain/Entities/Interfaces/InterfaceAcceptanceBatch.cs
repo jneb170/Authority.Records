@@ -21,6 +21,15 @@ public static class InterfaceAcceptanceBatchOrigins
     public const int MaxLength = 24;
 
     public static readonly IReadOnlyList<string> All = [File, ProcessedAgain, PutLive, StartedAgain];
+
+    /// <summary>What came, as the connection's history and the audit log say it: "A file of 45 records".</summary>
+    public static string InWords(string origin, int size) => origin switch
+    {
+        File => $"A file of {size} {(size == 1 ? "record" : "records")}",
+        ProcessedAgain => $"{size} {(size == 1 ? "message" : "messages")} processed again",
+        PutLive => $"{size} {(size == 1 ? "record" : "records")} that waited while it was paused",
+        _ => $"{size} {(size == 1 ? "change" : "changes")} that waited while automatic acceptance was stopped",
+    };
 }
 
 /// <summary>How a batch was let through, by name (A28). A name a later release stores lets nothing through here.</summary>

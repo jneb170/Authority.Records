@@ -95,6 +95,9 @@ public sealed class InterfaceAcceptanceBatchTests
         connection.BatchLetThrough(batch);
         var said = Assert.IsType<InterfaceBatchLetThroughDomainEvent>(Assert.Single(connection.DomainEvents));
         Assert.Equal((batch.Id, 40, 35, 2), (said.BatchId, said.Size, said.Reports, said.Corrections));
+        var history = connection.Changes.Last();
+        Assert.Equal(("A file of 40 records: automatic acceptance of 35 new reports and 2 corrections confirmed.", OtherAdmin, Now.AddMinutes(1)),
+            (history.Summary, history.ChangedByUserId, history.ChangedAtUtc));
         Assert.Throws<ArgumentException>(() => connection.BatchLetThrough(InterfaceAcceptanceBatch.Of(connection, File, 40, Admin, Now)));
         Assert.Throws<ArgumentException>(() => Live().BatchLetThrough(batch));
     }

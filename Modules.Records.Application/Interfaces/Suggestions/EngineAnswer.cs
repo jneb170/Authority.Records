@@ -140,7 +140,7 @@ internal static class EngineAnswer
             && InterfaceAcceptanceKinds.OfTheCheckbox.All(key => rules.Exists(r => r.Kind == key && r.IsOn)))
             return null;
         return rules.SingleOrDefault(r => r.Kind == kind.Key) is { IsAsked: true } rule
-            ? new RuleInForce(kind, kind.ReadOptions(rule.OptionsJson), rule.Revision, rule.PositionNow, stopped || !rule.IsOn)
+            ? new RuleInForce(kind, kind.ReadOptions(rule.OptionsJson), rule.Revision, rule.PositionNow, rule.ChangedAtUtc, stopped || !rule.IsOn)
             : null;
     }
 
@@ -210,12 +210,13 @@ internal sealed record WouldHaveAccepted
 /// <summary>
 /// A rule the engine considers a suggestion under: the kind, its options as this release reads them, the rule's revision and position.
 /// </summary>
+/// <param name="SetUtc">When it came to be as it is: what was received before that waits for a person (A14; <see cref="InterfaceSuggestion.AskEngine"/>).</param>
 /// <param name="WritesNothing">
 /// True on trial, while the connection's acceptance is stopped, and for one of a batch that waits for its count: the decision is kept and nothing else is written.
 /// </param>
 /// <param name="WaitsForCount">True when only that is why: the kind is on, acceptance is not stopped, and the batch is not let through (A28).</param>
 internal sealed record RuleInForce(
-    InterfaceAcceptanceKind Kind, IReadOnlyDictionary<string, int> Options, int Revision, InterfaceAcceptancePosition Position, bool WritesNothing,
+    InterfaceAcceptanceKind Kind, IReadOnlyDictionary<string, int> Options, int Revision, InterfaceAcceptancePosition Position, DateTime SetUtc, bool WritesNothing,
     bool WaitsForCount = false)
 {
     /// <summary>The row that keeps what was decided about <paramref name="suggestion"/> under this rule (A9).</summary>

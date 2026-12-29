@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
-import type { SecondPerson } from './api';
+import { interfaceKeys, type SecondPerson } from './api';
 import { batchTitle, inBoth, type AcceptanceBatch } from './batches';
 import { aBatch, theFileRule } from './testConnection';
 
@@ -50,12 +50,11 @@ const { FileRulePart } = await import('./FileRule');
 const { SecondPersonNote } = await import('./SecondPersonNote');
 
 const when = (utc: string) => `at ${utc.slice(0, 16)}`;
-const mount = (children: ReactNode) =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      {children}
-    </QueryClientProvider>,
-  );
+let client: QueryClient;
+const mount = (children: ReactNode) => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{children}</QueryClientProvider>);
+};
 const list = (stopped = false) => mount(<AcceptanceBatches connectionId="c1" stopped={stopped} when={when} />);
 const card = async (name: string) => (await screen.findByRole('heading', { name })).closest('li') as HTMLElement;
 
@@ -75,13 +74,16 @@ describe('what came together', () => {
     const file = await card('A file of 45 records');
     expect(within(file).getByRole('status')).toHaveTextContent('Waits for someone to confirm the count');
     expect(file).toHaveTextContent('40 draft reports and 1 correction can be accepted automatically.');
-    expect(file).toHaveTextContent('4 wait for a person in Incoming review.');
+    expect(file).toHaveTextContent('4 are left to a person: Incoming review has those that still need an answer.');
     expect((await axe(container)).violations).toEqual([]);
 
     await userEvent.click(within(file).getByRole('button', { name: 'Accept 40 draft reports and 1 correction' }));
     const question = await screen.findByRole('alertdialog', {
       name: 'Accept 40 draft reports and 1 correction automatically?',
     });
+    // The page around it holds the connection at a version, and its history.
+    client.setQueryData(interfaceKeys.detail('c1'), {});
+    client.setQueryData(interfaceKeys.history('c1'), []);
     expect(question).toHaveTextContent('No one checks them one by one, and no report is approved by this.');
     expect(post).not.toHaveBeenCalled();
     batches = [
@@ -107,6 +109,8 @@ describe('what came together', () => {
     expect(within(file).queryByRole('button')).toBeNull();
     // What had the focus is gone.
     await waitFor(() => expect(file).toHaveFocus());
+    expect(client.getQueryState(interfaceKeys.detail('c1'))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(interfaceKeys.history('c1'))?.isInvalidated).toBe(true);
   });
 
   it.each([
@@ -191,7 +195,7 @@ describe('what came together', () => {
     await userEvent.click(await screen.findByText('Earlier files and groups of messages (2)'));
     const file = await card('A file of 4,812 records');
     expect(file).toHaveTextContent('4,700 draft reports and 12 corrections accepted automatically.');
-    expect(file).toHaveTextContent('1 waits for a person in Incoming review');
+    expect(file).toHaveTextContent('1 is left to a person: Incoming review has those that still need an answer.');
     expect(file).toHaveTextContent('Nobody was asked: this connection accepts files of any size.');
     expect(await card('A file of 5 records')).toHaveTextContent('Nothing of it can be accepted automatically');
     expect((await axe(container)).violations).toEqual([]);

@@ -85,6 +85,7 @@ export function BatchCard({
   onConfirmed: () => Promise<unknown>;
 }) {
   const isDemoUser = useCurrentUser().isDemoUser;
+  const queryClient = useQueryClient();
   const [asking, setAsking] = useState<AcceptanceBatch>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
@@ -105,6 +106,9 @@ export function BatchCard({
     }
     // What came of it is read before the button is let go, so that the count confirmed is not offered again meanwhile.
     await onConfirmed().catch(() => undefined);
+    // The confirmation is a change of the connection: its page would send a pause or a new name with a version that is no longer the latest.
+    for (const queryKey of [interfaceKeys.detail(connectionId), interfaceKeys.history(connectionId)])
+      void queryClient.invalidateQueries({ queryKey, exact: true });
     setBusy(false);
     focusIfDialogLostIt(() => card.current);
     focusIfLost(() => card.current);
@@ -128,8 +132,8 @@ export function BatchCard({
           {batch.forAPerson > 0 && (
             <>
               {' '}
-              <strong>{batch.forAPerson.toLocaleString('en-US')}</strong> {batch.forAPerson === 1 ? 'waits' : 'wait'}{' '}
-              for a person in Incoming review.
+              <strong>{batch.forAPerson.toLocaleString('en-US')}</strong> {batch.forAPerson === 1 ? 'is' : 'are'} left
+              to a person: Incoming review has those that still need an answer.
             </>
           )}
         </p>
@@ -140,7 +144,7 @@ export function BatchCard({
           <strong>{batch.confirmedBy}</strong> on {when(batch.letThroughUtc)}.
         </p>
       )}
-      {batch.letThrough === 'NoPersonNeeded' && (
+      {batch.letThrough === 'NoPersonNeeded' && !batch.acceptanceStopped && (
         <p className={styles.note}>Nobody was asked: this connection accepts files of any size.</p>
       )}
       {!batch.connectionLive && (waits || batch.toDo > 0) && (

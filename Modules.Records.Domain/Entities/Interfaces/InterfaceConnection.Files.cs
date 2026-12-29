@@ -118,15 +118,25 @@ public sealed partial class InterfaceConnection
 
     /// <summary>
     /// The audit row of a batch let through past the connection's number: with nobody asked, because files of any size are taken, or by a person who
-    /// confirmed its count. It changes nothing of the connection, as <see cref="MessagesSentBack"/>.
+    /// confirmed its count. A confirmation is a line of the connection's history too, and so a new version of it; the other changes nothing of the
+    /// connection, as <see cref="MessagesSentBack"/>.
     /// </summary>
     public void BatchLetThrough(InterfaceAcceptanceBatch batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
         if (batch.ConnectionId != Id || batch.LetThrough is not { } how)
             throw new ArgumentException("A batch of this connection, let through.", nameof(batch));
-        AddEventWithoutChange(new InterfaceBatchLetThroughDomainEvent(
-            Id, AgencyId, Name, batch.Id, batch.Origin, how, batch.Size, batch.ReportsShown, batch.CorrectionsShown, FileRuleRevision));
+        var said = new InterfaceBatchLetThroughDomainEvent(
+            Id, AgencyId, Name, batch.Id, batch.Origin, how, batch.Size, batch.ReportsShown, batch.CorrectionsShown, FileRuleRevision);
+        if (batch is not { ConfirmedByUserId: { } by, LetThroughUtc: { } at })
+        {
+            AddEventWithoutChange(said);
+            return;
+        }
+        AddDomainEvent(said);
+        Record(InterfaceConnectionChangeKinds.AutomaticAcceptance,
+            $"{InterfaceAcceptanceBatchOrigins.InWords(batch.Origin, batch.Size)}: automatic acceptance of "
+            + $"{batch.ReportsShown ?? 0} new reports and {batch.CorrectionsShown ?? 0} corrections confirmed.", by, at);
     }
 
     private void SetFileRuleTo(bool anySize, int largestUnasked, Guid byUserId)

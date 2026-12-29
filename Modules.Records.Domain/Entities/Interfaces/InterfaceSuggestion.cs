@@ -467,13 +467,17 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     /// system sent itself stands behind what is proposed from then on, also where a file proposed the same first (<see cref="MessageId"/>):
     /// whose word a correction is decides whether the engine may write it.
     /// </param>
-    public void AskEngine(DateTime nowUtc, InterfaceMessage? saidBy = null)
+    /// <param name="ruleSetUtc">
+    /// When the rule it is asked under came to be as it is. What the system sent before that and is of no batch (a backlog that was being worked through
+    /// with every kind off) is no live traffic and waits for a person: a kind switched on answers no backlog (A14).
+    /// </param>
+    public void AskEngine(DateTime nowUtc, InterfaceMessage? saidBy = null, DateTime? ruleSetUtc = null)
     {
         EnsureOpen();
         if (Status == InterfaceSuggestionStatus.BeingAccepted && !ClaimIsOver(nowUtc))
             return;
         var bySystem = saidBy is { ReceivedByUserId: null };
-        AskedLive = saidBy is null ? null : bySystem && saidBy.AcceptanceBatchId is null;
+        AskedLive = saidBy is null ? null : bySystem && saidBy.AcceptanceBatchId is null && !(saidBy.ReceivedUtc < ruleSetUtc);
         AcceptanceBatchId = saidBy?.AcceptanceBatchId;
         BatchConfirmedUtc = null;
         if (bySystem && Kind == InterfaceSuggestionKind.ReportChange)

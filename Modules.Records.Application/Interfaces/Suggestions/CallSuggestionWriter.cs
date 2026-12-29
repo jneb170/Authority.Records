@@ -100,11 +100,11 @@ internal static class CallSuggestionWriter
         // Each kind by its own rule (A2), on trial as well (PR 23, A10): the engine then keeps what it would have done. A change is asked for under the corrections' rule whatever it proposes: one with an address in it
         // is then left with the reason, as built (A4).
         if (unanswered is not null
-            && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportDraft, cancellationToken) is not null)
-            unanswered.AskEngine(nowUtc, message);
+            && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportDraft, cancellationToken) is { } drafts)
+            unanswered.AskEngine(nowUtc, message, drafts.SetUtc);
         if (changes.Count > 0
-            && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportCorrection, cancellationToken) is not null)
-            changes.ForEach(c => c.AskEngine(nowUtc, message));
+            && await EngineAnswer.RuleAsync(db, call.ConnectionId, call.AgencyId, InterfaceAcceptanceRegistry.ReportCorrection, cancellationToken) is { } corrections)
+            changes.ForEach(c => c.AskEngine(nowUtc, message, corrections.SetUtc));
         return suggested;
     }
 

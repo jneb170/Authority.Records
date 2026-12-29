@@ -47,6 +47,7 @@ public enum InterfaceAcceptanceBatchState
 /// <param name="ForAPerson">
 /// Every other change of it that waits: the engine is done with it and it is not in the count to confirm. One left with nothing said is among them and is not
 /// told apart, or what is missing here would tell of a court order beside the number of messages that proposed something ("Counts never tell of a court order").
+/// So is one the queue no longer lists, its call having a report since: this is no count of what Incoming review shows.
 /// </param>
 /// <param name="LetThrough">One of <see cref="InterfaceAcceptanceLetThrough"/>, or null while it waits.</param>
 /// <param name="MayConfirm">The reader holds the permission that sends such a batch, and may confirm its count.</param>
@@ -184,8 +185,9 @@ internal static class AcceptanceBatches
             return null;
         var batch = InterfaceAcceptanceBatch.Of(connection, origin, size, byUserId, nowUtc, id);
         db.InterfaceAcceptanceBatches.Add(batch);
-        // Nobody was asked though it is large: the audit log says so, and by which choice (the owner's any-size files). A trial accepts nothing.
-        if (batch.LetThrough == InterfaceAcceptanceLetThrough.NoPersonNeeded && rules.Exists(r => r.IsOn))
+        // Nobody was asked though it is large: the audit log says so, and by which choice (the owner's any-size files). A trial accepts nothing, and nor
+        // does a stop: what comes meanwhile is asked about once somebody starts acceptance again (A17).
+        if (batch.LetThrough == InterfaceAcceptanceLetThrough.NoPersonNeeded && rules.Exists(r => r.IsOn) && !connection.AcceptanceIsStopped)
         {
             connection.BatchLetThrough(batch);
             db.TouchConcurrencyToken(connection);
@@ -244,6 +246,18 @@ internal static class AcceptanceBatches
                         && (s.BatchConfirmedUtc == null || db.InterfaceAcceptanceBatches.Any(b => b.Id == s.AcceptanceBatchId && b.LetThrough == null))
                         && s.Status == InterfaceSuggestionStatus.Waiting && s.DraftDueUtc == null)
             .WhereFoundClean(db, on);
+    }
+
+    /// <summary>Those of the connection's <paramref name="batches"/> that wait for a person to confirm a count, or are still being counted.</summary>
+    public static async Task<IQueryable<InterfaceAcceptanceBatch>> WhereAsksAsync(
+        IQueryable<InterfaceAcceptanceBatch> batches, IApplicationDbContext db, InterfaceConnection connection, CancellationToken cancellationToken)
+    {
+        var clean = await CleanAsync(db, connection, cancellationToken);
+        return batches.Where(b => b.LetThrough == null
+            && (db.InterfaceMessages.Any(m => m.AgencyId == b.AgencyId && m.AcceptanceBatchId == b.Id && m.Outcome == InterfaceMessageOutcome.Waiting)
+                || db.InterfaceSuggestions.Any(s => s.AgencyId == b.AgencyId && s.AcceptanceBatchId == b.Id && s.DraftDueUtc != null
+                                                    && (s.Status == InterfaceSuggestionStatus.Waiting || s.Status == InterfaceSuggestionStatus.BeingAccepted))
+                || clean.Any(s => s.AcceptanceBatchId == b.Id)));
     }
 
     /// <summary>
@@ -392,10 +406,12 @@ public sealed class GetInterfaceAcceptanceBatchesHandler(
     {
         var connection = await ConnectionAsync(request.ConnectionId, cancellationToken);
         var batches = db.InterfaceAcceptanceBatches.AsNoTracking().Where(b => b.ConnectionId == connection.Id && b.AgencyId == connection.AgencyId);
-        var waiting = await batches.Where(b => b.LetThrough == null).OrderByDescending(b => b.MadeUtc).ThenBy(b => b.Id).Take(MostWaiting).ToListAsync(cancellationToken);
-        var others = await batches.Where(b => b.LetThrough != null).OrderByDescending(b => b.MadeUtc).ThenBy(b => b.Id).Take(Latest).ToListAsync(cancellationToken);
+        // One with nothing to accept waits for nobody: it is one of the latest, or not shown, and takes no place of one that waits.
+        var waiting = await (await AcceptanceBatches.WhereAsksAsync(batches, db, connection, cancellationToken))
+            .OrderByDescending(b => b.MadeUtc).ThenBy(b => b.Id).Take(MostWaiting).ToListAsync(cancellationToken);
+        var shown = waiting.Select(b => b.Id).ToList();
+        var others = await batches.Where(b => !shown.Contains(b.Id)).OrderByDescending(b => b.MadeUtc).ThenBy(b => b.Id).Take(Latest).ToListAsync(cancellationToken);
         var read = await AcceptanceBatches.ReadAsync(db, connection, [.. waiting, .. others], users, currentUser, cancellationToken);
-        // One with nothing to accept waits for nobody: it is one of the latest, or not shown.
         var asks = read.Where(b => b.State is InterfaceAcceptanceBatchState.WaitsForConfirmation or InterfaceAcceptanceBatchState.Counting).ToList();
         return [.. asks, .. read.Except(asks).OrderByDescending(b => b.MadeUtc).Take(Latest)];
     }

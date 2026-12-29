@@ -205,7 +205,10 @@ internal static class InterfaceAcceptanceStopReading
         var accepted = await AcceptedByTheEngine(db, connection).Where(s => s.AnsweredUtc >= from).GroupBy(s => s.Status)
             .Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
         var left = await db.InterfaceSuggestions.AsNoTracking().WhereVisibleTo(db.Access, db)
+            // One the engine accepted after all, once what stood in its way was gone, is among the accepted and not here.
             .CountAsync(s => s.ConnectionId == connection.Id
+                             && !(s.AnsweredUtc != null && s.AnsweredByUserId == null
+                                  && (s.Status == InterfaceSuggestionStatus.Accepted || s.Status == InterfaceSuggestionStatus.Undone))
                              && db.InterfaceAcceptanceDecisions.Any(d => d.SuggestionId == s.Id && d.AgencyId == s.AgencyId && d.DecidedUtc >= from
                                                                           && d.Outcome == InterfaceAcceptanceOutcomes.Left && d.Position == nameof(InterfaceAcceptancePosition.On)
                                                                           && d.SuggestionRevision == s.Revision), cancellationToken);
