@@ -81,7 +81,7 @@ export const officerGuide: Guide = {
         'Set it to send Enter after each scan, and to the same keyboard language as the computer. Its manual says how.',
         'To try it, open any text editor and scan a label or a package. The text should appear and the cursor should move to a new line.',
         'In the app, click in the box that takes the scan first. The scanner types wherever the cursor is.',
-        'For a licence or ID card, choose **Names**, then **New name**, and scan the large barcode on the back into **Scanned barcode**. It is read when the scanner stops, or choose **Read scan**. Check the fields it fills.',
+        'For a licence or ID card, which needs permission to add names, choose **Names**, then **New name**, and scan the large barcode on the back into **Scanned barcode**. It is read when the scanner stops, or choose **Read scan**. Check the fields it fills.',
       ],
       notes: [
         'Nothing appears: click in the box and scan again. If it still does not, try the text editor to see whether the scanner works at all.',
