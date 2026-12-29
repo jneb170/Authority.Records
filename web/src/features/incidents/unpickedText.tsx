@@ -10,21 +10,23 @@ export interface SearchBox {
   label: string;
 }
 
-interface Pending {
+interface Pending<T> {
   boxes: readonly SearchBox[];
   typed: string;
-  proceed: () => void;
+  context: T;
 }
 
 /**
- * `hold` answers whether the save must wait, having asked about it. Once the officer says to save without the text, the
- * same text is not asked about again, so a save that comes back with a question or a refusal is not warned twice.
+ * `hold` answers whether the save must wait, having asked about it. Once the officer says to save without the text, it
+ * is not asked about again until a box is typed in, so a save that comes back with a question or a refusal is not warned
+ * twice. `dialog` is given the save as it stands now, not as it stood when the question was asked: what arrived behind
+ * the dialog (a possible duplicate report) is still seen.
  */
-export function useUnpickedText(confirmLabel: string) {
-  const [pending, setPending] = useState<Pending>();
+export function useUnpickedText<T = void>(confirmLabel: string) {
+  const [pending, setPending] = useState<Pending<T>>();
   const accepted = useRef('');
 
-  const hold = (boxes: readonly SearchBox[], proceed: () => void) => {
+  const hold = (boxes: readonly SearchBox[], context: T) => {
     const filled = boxes
       .map((box) => {
         const element = document.getElementById(box.id);
@@ -33,11 +35,11 @@ export function useUnpickedText(confirmLabel: string) {
       .filter((f) => f.text !== '');
     const typed = JSON.stringify(filled.map((f) => [f.box.id, f.text]));
     if (filled.length === 0 || typed === accepted.current) return false;
-    setPending({ boxes: filled.map((f) => f.box), typed, proceed });
+    setPending({ boxes: filled.map((f) => f.box), typed, context });
     return true;
   };
 
-  const dialog = (
+  const dialog = (proceed: (context: T) => void) => (
     <ConfirmDialog
       isOpen={pending !== undefined}
       title="Leave out what you typed?"
@@ -53,8 +55,11 @@ export function useUnpickedText(confirmLabel: string) {
       onConfirm={() => {
         if (!pending) return;
         accepted.current = pending.typed;
+        // Typing in a box again makes it a new question, even where it ends up holding the same words.
+        for (const box of pending.boxes)
+          document.getElementById(box.id)?.addEventListener('input', () => (accepted.current = ''), { once: true });
         setPending(undefined);
-        pending.proceed();
+        proceed(pending.context);
       }}
     >
       Nothing was chosen from the list for what you typed in {pending?.boxes.map((b) => `“${b.label}”`).join(' and ')},

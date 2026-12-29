@@ -338,7 +338,7 @@ function EntryForm({
   // While a save runs the page's fields are closed (`inert`), so the report holds all that is on the page.
   const [busy, setBusy] = useState<'draft' | 'finish'>();
   const inFlight = useRef(false);
-  const unpicked = useUnpickedText('Save without it');
+  const unpicked = useUnpickedText<{ then: 'draft' | 'finish'; answered: Answered }>('Save without it');
   const [problem, setProblem] = useState<{ error: unknown; part?: EntryPart | undefined }>();
   const [peopleErrors, setPeopleErrors] = useState<ReadonlyMap<string, string[]>>(new Map());
   // An entry that was changed or taken off is not the one that was refused.
@@ -740,7 +740,7 @@ function EntryForm({
           { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' },
           { id: searchId, label: people.length === 0 ? 'Find a person on file' : 'Find another person on file' },
         ];
-        if (unpicked.hold(boxes, () => void save(then, answered))) return;
+        if (unpicked.hold(boxes, { then, answered })) return;
         if (answered.people) setPeople(answered.people);
         if (answered.notTheSame) setNotTheSameReportAs(answered.notTheSame);
         const { items } = answered;
@@ -1300,7 +1300,7 @@ function EntryForm({
 
       {!phone && bar && <StickyActions>{bar}</StickyActions>}
 
-      {unpicked.dialog}
+      {unpicked.dialog(({ then, answered }) => void save(then, answered))}
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

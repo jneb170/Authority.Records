@@ -955,6 +955,17 @@ describe('who', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
   });
 
+  it('keeps what was typed for somebody else while a new person was being added', async () => {
+    mount();
+    await description();
+    await user.click(button('Add a person who is not on file'));
+    await user.type(screen.getByRole('textbox', { name: /^Last name/ }), 'Roe');
+    await user.type(screen.getByRole('combobox', { name: /^Find a person on file/ }), 'Poe');
+    await user.tab();
+    await user.click(button('Add to the report'));
+    expect(screen.getByRole('combobox', { name: /^Find another person on file/ })).toHaveValue('Poe');
+  });
+
   it('asks for the role of each person who has none', async () => {
     mount();
     await description();

@@ -208,7 +208,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
         return;
       }
       const box = { id: fieldId(formId, 'locationId'), label: location.value ? 'Change the location' : 'Location' };
-      if (unpicked.hold([box], () => void submit())) return;
+      if (unpicked.hold([box])) return;
       inFlight.current = true;
       let created = false;
       setBusy(true);
@@ -465,7 +465,7 @@ function StartReportForm({ settings, call }: { settings: AgencySettings; call: C
         </Form>
       </div>
 
-      {unpicked.dialog}
+      {unpicked.dialog(() => void submit())}
 
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
