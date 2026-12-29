@@ -176,10 +176,14 @@ internal sealed partial class CourtOrderRemoval
         }
     }
 
-    /// <summary>Makes a row that stays another version of itself, once: whoever has it open has to open it again before they save.</summary>
+    /// <summary>
+    /// Makes a row that stays another version of itself, once: whoever has it open has to open it again before they save. A row of a chain of
+    /// custody that is written once has no form that could save it, and the database lets nothing of it change but the words taken out: a hold
+    /// and a release have the columns of a version, which stay as they are (<see cref="EvidenceCourtOrderRedaction"/>).
+    /// </summary>
     private void MoveVersions((string Table, Guid Id) record, Guid line)
     {
-        if (!_changedByText.TryAdd(record, line))
+        if (!_changedByText.TryAdd(record, line) || EvidenceCourtOrderRedaction.IsWatched(record.Table))
             return;
         var set = new Dictionary<string, object?>(StringComparer.Ordinal);
         if (_tables[record.Table].Columns("ContentVersion").Count > 0)

@@ -527,6 +527,11 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
         Assert.All(listed, t => Assert.True(t.CanRedact, $"{t.Store}.{t.Field}"));
         Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
 
+        // A row written once keeps all else it has, the version of a hold and of a release among it: past that the database lets nothing change.
+        var asWritten = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var table in EvidenceCourtOrderRedaction.Texts.Keys)
+            asWritten[table] = await RestOfAsync(table, rows[table]);
+
         await ReadTextsAsync(orderId, "Quillfeather");
         BackUp();
         await CarryOutAsync(orderId);
@@ -542,9 +547,26 @@ public abstract class CourtOrderEvidenceHarness : CourtOrderRestoreHarness
             Assert.Empty(await PlacesOfPersonAsync(r));
             foreach (var (table, column) in places)
                 Assert.Equal($"{table}.{column}: Of {CourtOrderTexts.Mark}", $"{table}.{column}: {await TextOfAsync(table, column, rows[table])}");
+            foreach (var (table, rest) in asWritten)
+                Assert.Equal(rest, await RestOfAsync(table, rows[table]));
             // What said nothing of them is as it was.
             Assert.Equal("Asked for by the court, not by anybody named", await TextOfAsync("EvidenceHolds", "Note", neutral));
         }
+    }
+
+    /// <summary>Every column of a row but its typed words, as one text.</summary>
+    private async Task<string> RestOfAsync(string table, Guid id)
+    {
+        await using var db = CreateDb();
+        await db.Database.OpenConnectionAsync();
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = $"SELECT * FROM \"{table}\"";
+        await using var row = await command.ExecuteReaderAsync();
+        while (await row.ReadAsync())
+            if (string.Equals(row["Id"].ToString(), id.ToString(), StringComparison.OrdinalIgnoreCase))
+                return string.Join("; ", Enumerable.Range(0, row.FieldCount).Where(i => !EvidenceCourtOrderRedaction.Texts[table].Contains(row.GetName(i)))
+                    .Select(i => $"{row.GetName(i)}={(row[i] is byte[] bytes ? Convert.ToHexString(bytes) : row[i])}"));
+        throw new InvalidOperationException($"{table} has no such row.");
     }
 
     private async Task<string?> TextOfAsync(string table, string column, Guid id)
