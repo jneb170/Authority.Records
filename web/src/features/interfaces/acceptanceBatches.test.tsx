@@ -188,7 +188,7 @@ describe('what came together', () => {
       aBatch({ id: 'x', size: 5, state: 'NothingToAccept', reports: 0, corrections: 0, forAPerson: 0 }),
     ];
     const { container, unmount } = list();
-    await userEvent.click(await screen.findByText('The last 2 that came together, such as a file'));
+    await userEvent.click(await screen.findByText('Earlier files and groups of messages (2)'));
     const file = await card('A file of 4,812 records');
     expect(file).toHaveTextContent('4,700 draft reports and 12 corrections accepted automatically.');
     expect(file).toHaveTextContent('1 waits for a person in Incoming review');

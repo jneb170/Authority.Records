@@ -268,9 +268,7 @@ export function AcceptanceBatches({
       )}
       {others.length > 0 && (
         <details className={styles.earlier}>
-          <summary>
-            {others.length === 1 ? 'The last one' : `The last ${others.length}`} that came together, such as a file
-          </summary>
+          <summary>Earlier files and groups of messages ({others.length})</summary>
           <ul className={styles.rules}>{others.map(card)}</ul>
         </details>
       )}

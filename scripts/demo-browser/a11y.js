@@ -399,6 +399,13 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces', admin: true, acceptanceStopped: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")'], waitFor: 'button:has-text("Start again")', as: 'acceptance stopped' },
     { route: '/app/admin/interfaces', admin: true, acceptanceStopped: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'button:has-text("Start again")'], waitFor: '[role="alertdialog"]', as: 'start acceptance again question' },
     { route: '/app/', admin: true, acceptanceStopped: true, waitFor: 'text=Automatic acceptance of incoming data stopped', as: 'home with acceptance stopped' },
+    // What came together and is accepted together (roadmap 1G.0 PR 23, second part), answered here as well: the connection's page with a
+    // count that waits, one being accepted, the earlier ones opened and a file size that waits for a second person; the question that
+    // confirms a count; the count on the page of the upload; and the agency's second person, proposed to end.
+    { route: '/app/admin/interfaces', admin: true, acceptanceStopped: 'counts', clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'summary:has-text("Earlier files")'], waitFor: 'button[aria-label="Confirm the size"]', as: 'acceptance counts' },
+    { route: '/app/admin/interfaces', admin: true, acceptanceStopped: 'counts', clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'button:has-text("Accept 3,912 draft reports")'], waitFor: '[role="alertdialog"]', as: 'confirm a count question' },
+    { route: '/app/calls/import?batch=00000000-0000-4000-8000-000000000001', admin: true, acceptanceStopped: 'counts', waitFor: 'button:has-text("Accept 3,912 draft reports")', as: 'import calls count' },
+    { route: '/app/admin/interfaces', admin: true, acceptanceStopped: 'counts', waitFor: 'text=Proposed: one person may put interface changes into effect again', as: 'interfaces second person' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match fields")'], waitFor: 'h1:has-text("Match fields")', as: 'connection fields' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD upgrade")', 'a:has-text("Match codes")'], waitFor: 'h3:has-text("No answer yet")', as: 'connection codes' },
     { route: '/app/admin/interfaces', admin: true, clicks: ['[role="row"][data-href]:has-text("Northline CAD"):has-text("Live")', 'a:has-text("Manage its keys")'], waitFor: 'h2:has-text("Its keys")', as: 'connection keys' },
@@ -816,7 +823,22 @@ async function stopShowingNotices(page) {
 // A live connection whose automatic acceptance stopped (roadmap 1G.0 PR 23), for `acceptanceStopped` entries: the demo's live
 // connection to dispatch as its page, the interfaces alert and the signed-in person's notifications would say it. Each answer is
 // the server's own with the stop added. Nothing is saved.
-const STOP_ROUTES = [/\/api\/v1\/interfaces\/connections\/[0-9a-f-]{36}\/acceptance$/, '**/api/v1/interfaces/alert', /\/api\/v1\/me\/notices(\?|$)/];
+const STOP_ROUTES = [/\/api\/v1\/interfaces\/connections\/[0-9a-f-]{36}\/acceptance$/, '**/api/v1/interfaces/alert', /\/api\/v1\/me\/notices(\?|$)/,
+  /\/api\/v1\/interfaces\/connections\/[0-9a-f-]{36}\/acceptance\/batches$/, /\/api\/v1\/interfaces\/batches\/[0-9a-f-]{36}$/, '**/api/v1/interfaces/second-person'];
+// What came together, for `counts`: a file that waits for its count, messages processed again that are being accepted, and two done with.
+function countedBatches(madeUtc) {
+  const batch = (n, change) => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`, origin: 'File', madeBy: 'Dana Whitfield', madeUtc, size: 4812, state: 'WaitsForConfirmation',
+    reports: 3912, corrections: 14, reportsMade: 0, correctionsMade: 0, toDo: 0, forAPerson: 88, letThrough: null, letThroughUtc: null, confirmedBy: null,
+    mayConfirm: true, connectionLive: true, acceptanceStopped: false, ...change,
+  });
+  return [
+    batch(1, {}),
+    batch(2, { origin: 'ProcessedAgain', size: 240, state: 'Accepting', reports: 212, corrections: 0, reportsMade: 96, toDo: 116, forAPerson: 3, letThrough: 'Confirmed', letThroughUtc: madeUtc, confirmedBy: 'Dana Whitfield', mayConfirm: false }),
+    batch(3, { state: 'Done', size: 5000, reports: null, corrections: null, reportsMade: 4700, correctionsMade: 12, forAPerson: 1, letThrough: 'NoPersonNeeded', letThroughUtc: madeUtc, mayConfirm: false }),
+    batch(4, { state: 'NothingToAccept', size: 5, reports: 0, corrections: 0, forAPerson: 0, mayConfirm: false }),
+  ];
+}
 async function showAcceptanceStopped(page, what) {
   const stoppedUtc = new Date(Date.now() - 40 * 60 * 1000).toISOString();
   if (what === 'limits') {
@@ -841,6 +863,33 @@ async function showAcceptanceStopped(page, what) {
     });
     return;
   }
+  if (what === 'counts') {
+    const lapsesUtc = new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString();
+    const [waiting] = countedBatches(stoppedUtc);
+    await page.route(STOP_ROUTES[0], async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const shown = await response.json();
+      return route.fulfill({
+        response,
+        json: {
+          ...shown, week: { ...shown.week, accepted: 4808, leftToPerson: 92, undone: 2 },
+          files: { ...shown.files, proposal: { anySize: true, largestUnasked: 30, proposedBy: 'Dana Whitfield', proposedByMe: false, proposedAtUtc: stoppedUtc, lapsesUtc } },
+        },
+      });
+    });
+    await page.route(STOP_ROUTES[3], (route) => route.fulfill({ json: countedBatches(stoppedUtc) }));
+    await page.route(STOP_ROUTES[4], (route) => route.fulfill({
+      json: {
+        batchId: waiting.id, connectionId: '00000000-0000-4000-8000-000000000099', connectionName: 'Northline CAD', testMode: false, receivedUtc: stoppedUtc,
+        uploadedBy: 'Dana Whitfield', messages: waiting.size, finished: true, counts: [{ outcome: 'Suggested', heldCause: null, messages: waiting.size }], acceptance: waiting,
+      },
+    }));
+    await page.route(STOP_ROUTES[5], (route) => route.fulfill({
+      json: { required: true, endProposal: { proposedBy: 'Dana Whitfield', byMe: false, proposedAtUtc: stoppedUtc, lapsesUtc } },
+    }));
+    return;
+  }
   const live = async (route) => {
     const list = await (await page.request.get(new URL('/api/v1/interfaces/connections?includeRetired=false', route.request().url()).href)).json();
     return (Array.isArray(list) ? list : list.items).find((c) => c.status === 'Live' && c.connectorName.includes('Northline'));
@@ -859,6 +908,10 @@ async function showAcceptanceStopped(page, what) {
             { key: 'CauseFixed', words: 'what caused it was found and fixed' },
             { key: 'VolumeWasRight', words: 'that much data was expected, and what was accepted is right' },
             { key: 'DecisionsChecked', words: 'the latest decisions were read and are right' },
+          ],
+          latest: [
+            { suggestionId: '00000000-0000-4000-8000-000000000011', kind: 'NewReport', acceptedUtc: stoppedUtc, undone: true },
+            { suggestionId: '00000000-0000-4000-8000-000000000012', kind: 'ReportChange', acceptedUtc: stoppedUtc, undone: false },
           ],
         },
       },

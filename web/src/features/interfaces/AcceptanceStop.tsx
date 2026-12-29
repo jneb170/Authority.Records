@@ -85,7 +85,11 @@ export function StoppedNotice({
             <ul className={styles.latest}>
               {stop.latest.map((s) => (
                 <li key={s.suggestionId}>
-                  <Link to="/incoming" search={{ view: s.undone ? 'Undone' : 'Accepted', item: s.suggestionId }}>
+                  <Link
+                    className="standaloneLink"
+                    to="/incoming"
+                    search={{ view: s.undone ? 'Undone' : 'Accepted', item: s.suggestionId }}
+                  >
                     {s.kind === 'NewReport' ? 'Draft report' : 'Correction of a report'}, {when(s.acceptedUtc)}
                   </Link>
                   {s.undone && ', undone since'}
