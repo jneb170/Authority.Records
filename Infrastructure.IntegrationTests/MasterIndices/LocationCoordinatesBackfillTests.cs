@@ -7,7 +7,6 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.RestoreLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -30,7 +29,7 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         return await LocationCoordinatesBackfill.RunAsync(db, _log, batchSize);
     }
 
-    /// <summary>A location as the version before the numbers left it: its text, and no more of its point, on the record and its row.</summary>
+    /// <summary>A location recorded before the numbers, as the migration leaves it: its text, and no more of its point, on the record and its row.</summary>
     private async Task<Guid> OldLocationAsync(string? text, string street = "K")
     {
         var id = await CreateLocationAsync(street, "Plano");
@@ -38,13 +37,12 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         return id;
     }
 
-    /// <summary>What a version from before the numbers does when it saves other text: it knows no other column.</summary>
     private async Task SetTextAsync(Guid id, string? text)
     {
         await using var db = CreateDb();
         var version = Guid.NewGuid();
-        await db.Locations.Where(l => l.Id == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, text).SetProperty(l => l.ContentVersion, version));
-        await db.LocationReadModels.Where(l => l.Id == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, text).SetProperty(l => l.ContentVersion, version));
+        await db.Locations.Where(l => l.Id == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, text).SetProperty(l => l.ContentVersion, version));
+        await db.LocationReadModels.Where(l => l.Id == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, text).SetProperty(l => l.ContentVersion, version));
     }
 
     private async Task<Location> RecordAsync(Guid id)
@@ -59,8 +57,8 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         var dto = (await Send(new GetLocationByIdQuery(id)))!;
         var record = await RecordAsync(id);
         Assert.Equal(
-            (record.Latitude, record.Longitude, record.CoordinateSource, record.Coordinates, record.CoordinatesUnreadable, record.ContentVersion),
-            (dto.Latitude, dto.Longitude, dto.CoordinateSource, dto.Coordinates, dto.CoordinatesUnreadable, dto.Version));
+            (record.Latitude, record.Longitude, record.CoordinateSource, record.LegacyCoordinatesText, record.CoordinatesUnreadable, record.ContentVersion),
+            (dto.Latitude, dto.Longitude, dto.CoordinateSource, dto.LegacyCoordinatesText, dto.CoordinatesUnreadable, dto.Version));
         return dto;
     }
 
@@ -72,10 +70,11 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
     }
 
     private static (double?, double?, string?, string?, bool) Point(LocationDto l) =>
-        (l.Latitude, l.Longitude, l.CoordinateSource, l.Coordinates, l.CoordinatesUnreadable);
+        (l.Latitude, l.Longitude, l.CoordinateSource, l.LegacyCoordinatesText, l.CoordinatesUnreadable);
 
-    private static UpdateLocationDetailsCommand OldForm(Guid id, string? coordinates, string? comments = null, Guid? version = null) =>
-        new(id, "K", "Plano", Coordinates: coordinates, Comments: comments, ExpectedVersion: version);
+    /// <summary>The location saved with no point, as a page that showed none sends it.</summary>
+    private static SaveLocationCommand Save(Guid id, string? comments = null, Guid? version = null) =>
+        new(id, LocationKinds.Address, "K", "Plano", Comments: comments, ExpectedVersion: version);
 
     [Fact]
     public async Task Text_that_is_a_point_becomes_numbers_and_the_rest_is_marked_in_batches()
@@ -91,44 +90,48 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
 
         var result = await FillAsync(batchSize: 2);
 
-        Assert.Equal((3, 2, 0, 0, 0), (result.Filled, result.Unreadable, result.ReadModelsCopied, result.Disagreeing, result.Failed));
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Legacy, "33.0198,-96.6989", false), Point(await ReadAsync(canonical)));
+        Assert.Equal((3, 2, 0, 0), (result.Filled, result.Unreadable, result.ReadModelsCopied, result.Failed));
+        Assert.Equal((33.0198, -96.6989, CoordinateSources.Legacy, null, false), Point(await ReadAsync(canonical)));
         foreach (var id in new[] { spaced, padded })
-            Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, "33.02,-96.699", false), Point(await ReadAsync(id)));
+            Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, null, false), Point(await ReadAsync(id)));
         Assert.Equal((null, null, null, "-84.388,33.749", true), Point(await ReadAsync(swapped)));
         Assert.Equal((null, null, null, "past the 2nd gate", true), Point(await ReadAsync(words)));
         Assert.Equal((null, null, null, null, false), Point(await ReadAsync(none)));
         Assert.Equal((null, null, null, "  ", false), Point(await ReadAsync(blank)));
-        Assert.Equal((32.7767, -96.797, CoordinateSources.Geocoder, "32.7767,-96.797", false), Point(await ReadAsync(current)));
+        Assert.Equal((32.7767, -96.797, CoordinateSources.Geocoder, null, false), Point(await ReadAsync(current)));
 
         var again = await FillAsync(batchSize: 2);
-        Assert.Equal((0, 0, 0), (again.Changed, again.Disagreeing, again.Failed));
+        Assert.Equal((0, 0), (again.Changed, again.Failed));
         Assert.DoesNotContain(_log.Entries, e => e.Level >= LogLevel.Warning);
     }
 
-    /// <summary>The ruling: an older version of the program changes or clears only the text, and the fill takes neither for a wish.</summary>
+    /// <summary>The ruling (question 2): the text goes as it is read, or the next start would bring back a point that a person took away.</summary>
     [Fact]
-    public async Task A_location_whose_text_is_not_its_numbers_is_counted_and_left()
+    public async Task A_point_somebody_clears_after_the_fill_stays_cleared()
     {
-        var moved = (await CreateAsync(new CreateLocationCommand("K", "Plano", Latitude: 33.0198, Longitude: -96.6989, CoordinateSource: "Gps"))).Id;
-        var cleared = (await CreateAsync(new CreateLocationCommand("K", "Plano", Latitude: 33.0198, Longitude: -96.6989, CoordinateSource: "Gps"))).Id;
-        await SetTextAsync(moved, "32.7767, -96.797");
-        await SetTextAsync(cleared, null);
-        var version = (await RecordAsync(cleared)).ContentVersion;
+        var id = await OldLocationAsync("33.02, -96.699");
+        await FillAsync();
+
+        await Send(Versioned(Save(id)));
+
+        Assert.Equal(0, (await FillAsync()).Changed);
+        Assert.Equal((null, null, null, null, false), Point(await ReadAsync(id)));
+    }
+
+    /// <summary>A version from before the column is put back, somebody gives the point there, and this version returns: the point stands.</summary>
+    [Fact]
+    public async Task Text_left_beside_a_point_is_cleared_and_the_point_is_not_touched()
+    {
+        var id = (await CreateAsync(new CreateLocationCommand("K", "Plano", Latitude: 33.0198, Longitude: -96.6989, CoordinateSource: "Gps"))).Id;
+        await SetTextAsync(id, "32.7767, -96.797");
+        var version = (await RecordAsync(id)).ContentVersion;
 
         var result = await FillAsync();
 
-        Assert.Equal((0, 2), (result.Changed, result.Disagreeing));
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, "32.7767, -96.797", false), Point(await ReadAsync(moved)));
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, null, false), Point(await ReadAsync(cleared)));
-        Assert.Equal(version, (await RecordAsync(cleared)).ContentVersion);
-        var warning = Assert.Single(_log.Entries, e => e.Level == LogLevel.Warning).Message;
-        Assert.Contains((await RecordAsync(moved)).RecordNumber.ToString(), warning);
-
-        // A save about something else keeps the point, and puts the text back in step.
-        await Send(Versioned(OldForm(cleared, null, comments: "Call first")));
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, "33.0198,-96.6989", false), Point(await ReadAsync(cleared)));
-        Assert.Equal(1, (await FillAsync()).Disagreeing);
+        Assert.Equal((1, 1), (result.Unmarked, result.Changed));
+        Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, null, false), Point(await ReadAsync(id)));
+        Assert.Equal(version, (await RecordAsync(id)).ContentVersion);
+        Assert.Equal(0, (await FillAsync()).Changed);
     }
 
     [Fact]
@@ -146,17 +149,17 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         Assert.Equal((33.02, -96.699), ((await RecordAsync(id)).Latitude, (await RecordAsync(id)).Longitude));
 
         await Send(new RestoreLocationCommand(id));
-        Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, "33.02,-96.699", false), Point(await ReadAsync(id)));
+        Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, null, false), Point(await ReadAsync(id)));
 
-        // Restored by a version from before the numbers, its row lacks them.
+        // Restored by an older version, its row can lack them.
         await using (var db = CreateDb())
             await db.LocationReadModels.Where(r => r.Id == id).ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Latitude, (double?)null).SetProperty(r => r.Longitude, (double?)null).SetProperty(r => r.CoordinateSource, (string?)null));
         var opened = (await ReadModelVersionAsync(id)).Version;
         Assert.Equal((0, 1), ((await FillAsync()) is var copied ? copied.Filled : -1, copied.ReadModelsCopied));
-        Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, "33.02,-96.699", false), Point(await ReadAsync(id)));
+        Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, null, false), Point(await ReadAsync(id)));
         // Its page showed no point, so a save of it as it was would take the point away.
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(OldForm(id, null, version: opened)));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(Save(id, version: opened)));
 
         // One that is behind in more than the point still says so.
         var older = Guid.NewGuid();
@@ -178,13 +181,13 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
 
         await FillAsync();
 
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(OldForm(id, null, version: opened)));
-        onItsWay.UpdateDetails("L", "Plano", null, null, null, null, null, null, null, null, null, null, null, null, new Editor(UserA));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(Save(id, version: opened)));
+        onItsWay.Save(new LocationContent { StreetAddress = "L", City = "Plano" }, new Editor(UserA));
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
-        Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, "33.02,-96.699", false), Point(await ReadAsync(id)));
+        Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, null, false), Point(await ReadAsync(id)));
 
-        // Read again, it is saved, and so is the text the form first showed.
-        await Send(Versioned(OldForm(id, "33.02, -96.699", comments: "Call first")));
+        // Read again, it is saved.
+        await Send(Versioned(Save(id, comments: "Call first") with { Latitude = 33.02, Longitude = -96.699 }));
         var saved = await ReadAsync(id);
         Assert.Equal((33.02, CoordinateSources.Legacy, "Call first"), (saved.Latitude, saved.CoordinateSource, saved.Comments));
     }
@@ -195,35 +198,38 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         var id = await OldLocationAsync("past the 2nd gate");
         await FillAsync();
 
-        await Send(Versioned(OldForm(id, "past the 2nd gate", comments: "Dog")));
+        await Send(Versioned(Save(id, comments: "Dog")));
         Assert.Equal((null, null, null, "past the 2nd gate", true), Point(await ReadAsync(id)));
-        await Send(Versioned(new SaveLocationCommand(id, LocationKinds.Address, "K", "Plano", Coordinates: "past the 2nd gate", County: "Collin")));
-        Assert.Equal((null, null, null, "past the 2nd gate", true), Point(await ReadAsync(id)));
-
-        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(OldForm(id, "past the 3rd gate"))));
-        Assert.Equal("location.coordinates-unreadable", refused.Code);
 
         await Send(Versioned(new SaveLocationCommand(id, LocationKinds.Address, "K", "Plano", Latitude: 33.02, Longitude: -96.699, CoordinateSource: "MapPin")));
-        Assert.Equal((33.02, -96.699, CoordinateSources.MapPin, "33.02,-96.699", false), Point(await ReadAsync(id)));
+        Assert.Equal((33.02, -96.699, CoordinateSources.MapPin, null, false), Point(await ReadAsync(id)));
         Assert.Equal(0, (await FillAsync()).Changed);
     }
 
-    /// <summary>An older version of the program corrects the text of a marked location and knows no mark.</summary>
+    /// <summary>
+    /// An older version of the program restores a deleted location whose text nobody could read: the row it writes has the mark and, not
+    /// knowing the column, no text for a person to look at.
+    /// </summary>
     [Fact]
-    public async Task A_marked_location_whose_text_was_corrected_since_is_read()
+    public async Task The_row_of_a_marked_location_gets_its_text_back()
     {
         var id = await OldLocationAsync("past the 2nd gate");
         await FillAsync();
-        await SetTextAsync(id, "33.02, -96.699");
+        await using (var db = CreateDb())
+            await db.LocationReadModels.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.LegacyCoordinatesText, (string?)null));
 
-        Assert.Equal((1, 0), ((await FillAsync()) is var result ? result.Filled : -1, result.Unreadable));
+        Assert.Equal(1, (await FillAsync()).ReadModelsCopied);
 
-        Assert.Equal((33.02, -96.699, CoordinateSources.Legacy, "33.02,-96.699", false), Point(await ReadAsync(id)));
+        Assert.Equal((null, null, null, "past the 2nd gate", true), Point(await ReadAsync(id)));
+        Assert.Equal(0, (await FillAsync()).Changed);
     }
 
-    /// <summary>An older version of the program clears the text of a marked location: nothing is left for a person to look at.</summary>
+    /// <summary>
+    /// A mark with no text has nothing for a person to look at. An older version of the program, put back, marks a location again for the text
+    /// it still finds in the old column after somebody took it away here.
+    /// </summary>
     [Fact]
-    public async Task A_marked_location_whose_text_was_cleared_since_loses_its_mark()
+    public async Task A_marked_location_with_no_text_loses_its_mark()
     {
         var id = await OldLocationAsync("past the 2nd gate");
         var stays = await OldLocationAsync("behind the barn");
@@ -245,6 +251,7 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
     {
         var id = await OldLocationAsync("33.02, -96.699");
         await OldLocationAsync("past the 2nd gate");
+        await SetTextAsync((await CreateAsync(new CreateLocationCommand("K", "Plano", Latitude: 33.0198, Longitude: -96.6989))).Id, "32.7767, -96.797");
         var before = await RecordAsync(id);
         await using var db = CreateDb();
         var (outbox, audit) = (await db.OutboxMessages.CountAsync(), await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync());
@@ -256,6 +263,7 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         Assert.Equal((AuditCategories.Integrity, nameof(LocationCoordinatesBackfill), (Guid?)null), (row.Category, row.EventType, row.JurisdictionId));
         Assert.Contains("\"filled\":1", row.Payload);
         Assert.Contains("\"unreadable\":1", row.Payload);
+        Assert.Contains("old text of 1 location with nothing left to read was taken off", row.Message);
         Assert.Equal(outbox, await db.OutboxMessages.CountAsync());
         Assert.Equal(audit + 1, await db.AuditLogReadModels.IgnoreQueryFilters().CountAsync());
         var after = await RecordAsync(id);
@@ -306,7 +314,7 @@ public sealed class LocationCoordinatesBackfillTests : MasterIndexHarness
         var last = await OldLocationAsync("33.03, -96.7");
         await using var db = CreateDb();
         await db.Database.ExecuteSqlRawAsync(
-            "CREATE TRIGGER stop BEFORE UPDATE ON Locations WHEN OLD.Coordinates = 'stop here' BEGIN SELECT RAISE(ABORT, 'stop'); END;");
+            "CREATE TRIGGER stop BEFORE UPDATE ON Locations WHEN OLD.LegacyCoordinatesText = 'stop here' BEGIN SELECT RAISE(ABORT, 'stop'); END;");
         using var stopping = new CancellationTokenSource();
         var warnings = 0;
         var log = new WarningLogger(_log, () =>

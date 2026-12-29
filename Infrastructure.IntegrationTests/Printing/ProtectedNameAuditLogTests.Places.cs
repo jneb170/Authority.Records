@@ -13,7 +13,6 @@ using Modules.Records.Application.Locations.Commands.RestoreLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
 using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -66,7 +65,7 @@ public sealed partial class ProtectedNameAuditLogTests
         await Send(new AcquireLocationLockCommand(id));
         await Send(Versioned(save));
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(save with { ExpectedVersion = Guid.NewGuid() }));
-        await Send(Versioned(new UpdateLocationDetailsCommand(id, street, "Plano", "9", CommonPlaceName: $"{surname} home", Comments: home.Comments)));
+        await Send(Versioned(save with { PlaceNames = [$"{surname} home"] }));
         await Send(new ReleaseLocationLockCommand(id));
         ActAs(UserB, AgencyA);
         await Send(new AcquireLocationLockCommand(id));
@@ -89,8 +88,7 @@ public sealed partial class ProtectedNameAuditLogTests
         if (shown.Comments!.Contains(PseudonymText.Withheld))
         {
             await Assert.ThrowsAsync<ValidationException>(() => Send(theirs with { Comments = $"{shown.Comments} Dog in yard." }));
-            await Assert.ThrowsAsync<ValidationException>(() => Send(new UpdateLocationDetailsCommand(id, shown.StreetAddress, shown.City, shown.StreetNumber,
-                Comments: "Dog in yard.", ExpectedVersion: shown.Version)));
+            await Assert.ThrowsAsync<ValidationException>(() => Send(theirs with { Comments = "Dog in yard." }));
             await Assert.ThrowsAsync<HiddenPlaceNamesException>(() => Send(theirs with
             {
                 PlaceNames = [.. Enumerable.Range(1, LocationPlaceName.MaxPerLocation).Select(i => $"Unit {i} of the row")],

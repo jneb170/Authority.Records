@@ -609,8 +609,8 @@ internal static partial class DemoDataset
     /// <summary>
     /// Rewrites seeded locations that are still at their old Riverbend coordinates to their downtown Plano address
     /// and coordinates. Runs on every start and only touches a location whose point is exactly an old seed
-    /// value, so a location someone has re-pinned or edited is left alone. One whose point is still only text (this runs before
-    /// <c>LocationCoordinatesBackfill</c>) is told by its text. Goes through the normal lock / update /
+    /// value, so a location someone has re-pinned or edited is left alone. One whose point is still only the text recorded before the
+    /// numbers (this runs before <c>LocationCoordinatesBackfill</c>) is told by that text. Goes through the normal lock / update /
     /// release commands, so the change is audited and the read models follow. A location another user has locked
     /// is skipped and retried on the next start.
     /// </summary>
@@ -624,7 +624,7 @@ internal static partial class DemoDataset
         PlaceSeed? PlaceAt(Location l)
         {
             var point = l is { Latitude: { } lat, Longitude: { } lng } ? (lat, lng)
-                : GeoCoordinates.TryReadPoint(l.Coordinates, out var readLat, out var readLng) ? (readLat, readLng) : default;
+                : GeoCoordinates.TryReadPoint(l.LegacyCoordinatesText, out var readLat, out var readLng) ? (readLat, readLng) : default;
             return placeByLegacyPoint.GetValueOrDefault(point);
         }
 
@@ -632,7 +632,7 @@ internal static partial class DemoDataset
             .Where(l => l.JurisdictionId == jurisdictionId
                      // Moved as a street address: somebody who made one an intersection has edited it (roadmap 1.12).
                      && l.Kind == LocationKinds.Address
-                     && (l.Latitude != null ? latitudes.Contains(l.Latitude.Value) : l.Coordinates != null && texts.Contains(l.Coordinates)))
+                     && (l.Latitude != null ? latitudes.Contains(l.Latitude.Value) : l.LegacyCoordinatesText != null && texts.Contains(l.LegacyCoordinatesText)))
             .ToListAsync())
             .Where(l => PlaceAt(l) is not null)
             .ToList();

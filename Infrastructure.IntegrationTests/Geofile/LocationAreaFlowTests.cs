@@ -357,7 +357,7 @@ public sealed class LocationAreaFlowTests : AreaFlowHarness
         var old = await PlaceAsync("100", null);
         await InForceAsync(await LayerAsync(), Past, Shapes(-96.8, "101"));
         await using (var db = CreateDb())
-            await db.Locations.Where(l => l.Id == old).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "33.05,-96.75"));
+            await db.Locations.Where(l => l.Id == old).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, "33.05,-96.75"));
         ActAs(Guid.Empty, Guid.Empty);
         using var hostStarted = new CancellationTokenSource();
         using var fills = new LocationBackfillService(Provider, new Lifetime(hostStarted.Token), NullLogger<LocationBackfillService>.Instance);

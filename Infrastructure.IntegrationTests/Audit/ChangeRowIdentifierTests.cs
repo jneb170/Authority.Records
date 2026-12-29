@@ -172,21 +172,26 @@ public sealed class ChangeRowIdentifierTests
         Assert.Contains("PlaceDescription", AuditLogEntryFactory.TypedTextProperties(typeof(LocationDetailsUpdatedDomainEvent)));
     }
 
-    /// <summary>Each of a location's names is typed text (roadmap 1.12, D6): an identifier in the third is masked as one in the first is.</summary>
+    /// <summary>
+    /// Each of a location's names is typed text (roadmap 1.12, D6): an identifier in the third is masked as one in the first is. So is one in
+    /// coordinate text nobody could read.
+    /// </summary>
     [Fact]
     public void Every_name_and_the_description_of_a_place_are_readable_but_masked()
     {
         var edit = new LocationDetailsUpdatedDomainEvent(
-            Guid.NewGuid(), null, null, "", null, null, "Plano", null, null, null, null, null,
+            Guid.NewGuid(), null, null, "", null, null, "Plano", null, null, null, null,
             CommonPlaceName: "Haggard Park", Comments: null, Address: null,
             Kind: LocationKinds.NamedPlace,
             PlaceDescription: "Tent of the man who gave 123-45-6789",
-            PlaceNames: ["Haggard Park", "Old City Park", "Call 512-555-0147"]);
+            PlaceNames: ["Haggard Park", "Old City Park", "Call 512-555-0147"],
+            LegacyCoordinatesText: "gate code from 512-555-0148");
 
         var row = JsonDocument.Parse(AuditLogEntryFactory.Payload(edit)).RootElement;
 
         Assert.Equal("Tent of the man who gave [SSN]", row.GetProperty("PlaceDescription").GetString());
         Assert.Equal(["Haggard Park", "Old City Park", "Call [PHONE]"], row.GetProperty("PlaceNames").EnumerateArray().Select(n => n.GetString()));
+        Assert.Equal("gate code from [PHONE]", row.GetProperty("LegacyCoordinatesText").GetString());
         Assert.Equal(LocationKinds.NamedPlace, row.GetProperty("Kind").GetString());
     }
 

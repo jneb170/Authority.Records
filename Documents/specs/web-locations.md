@@ -74,7 +74,7 @@ blind to post-directions), and matches the state and country to picklist items.
 | `GET /locations` | `GetLocationsPageQuery`: `addressContains` (contains on the street name, on "number street name", or on the common place name), `city` (contains), `stateId`, `zip` (starts with), `commonPlaceName` (contains); sort `num`, `address` (street name, then number), `city`, `zip`, `place`; `descending`; page; page size up to the cap | `location.read` |
 | `GET /locations/{id}` | `GetLocationByIdQuery`; another jurisdiction's location is a 404 | `location.read` |
 | `POST /locations` | `CreateLocationCommand` (the demo create quota applies); 201 with the read-back location, or `{ recordNumber }` when it cannot be read back | `location.write` |
-| `PUT /locations/{id}` | `UpdateLocationDetailsCommand`, every field replaced; 200 with the read-back, or 204 | `location.write` |
+| `PUT /locations/{id}` | `SaveLocationCommand`, every field replaced, `kind` required; 200 with the read-back, or 204 | `location.write` |
 | `POST`, `DELETE /locations/{id}/lock`, `POST /lock/renew` | lock steps | `location.write` |
 | `GET /picklists/{type}` | the caller's **agency's** active items of `Direction`, `StreetType`, `State`, `Country` | `picklist.read` |
 
@@ -133,7 +133,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   1. **Where it is**: the street (with a second one for an intersection), unit type and number, city, state, ZIP, county and
      country; a named place's name or a described place's description comes before them.
   2. **Coordinates**: latitude and longitude, where the point came from, and the map (see [The map](#the-map)).
-     Coordinate text nobody could read is shown here, with a tick to take it away.
+     Coordinate text nobody could read (`legacyCoordinatesText`) is shown here, with a tick to take it away.
   3. **About the place**: names, premise type, floors, full address and comments.
 
   Parts 2 and 3 are one line of buttons ("Not entered yet", `EmptyParts`) while they are blank, and a blank field is left out while reading.

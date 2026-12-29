@@ -17,7 +17,6 @@ using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
@@ -109,10 +108,6 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
     private static SaveLocationCommand Back(LocationDto l) => new(
         l.Id, l.Kind, l.StreetAddress, l.City, l.StreetNumber, Zip: l.Zip, PlaceDescription: l.PlaceDescription, PlaceNames: l.PlaceNames,
         Comments: l.Comments, Address: l.Address, ExpectedVersion: l.Version);
-
-    private static UpdateLocationDetailsCommand FormOf(LocationDto l) => new(
-        l.Id, l.StreetAddress, l.City, l.StreetNumber, l.PreDirectionId, l.StreetTypeId, l.PostDirectionId, l.StateId, l.CountryId, l.Zip, l.AptSuite,
-        l.Coordinates, l.CommonPlaceName, l.Comments, l.Address, l.Version);
 
     private static string Json(object? answer) => JsonSerializer.Serialize(answer, answer?.GetType() ?? typeof(object));
 
@@ -271,7 +266,7 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
     {
         await ProtectedHomeAsync(LocationKinds.Address, "Quellinger Place");
         ActWith(Holder);
-        await Send(FormOf(await OpenAsync()) with { Address = "Quellinger Place, 4512 Harborview Ln, Plano, TX 75074" });
+        await Send(Back(await OpenAsync()) with { Address = "Quellinger Place, 4512 Harborview Ln, Plano, TX 75074" });
         var lodger = await CreateNameAsync("Marblewick", "Rhea", new DateTime(1990, 6, 1));
         await using (var db = CreateDb())
             await db.Names.Where(n => n.Id == lodger).ExecuteUpdateAsync(s => s.SetProperty(n => n.PrimaryLocationId, _home));
@@ -284,12 +279,12 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         Assert.Equal("4512 Harborview Ln, Plano, TX 75074", (await OpenAsync()).Address);
         Assert.Equal("4512 Harborview Ln, Plano, TX 75074", (await LodgerAsync()).Snapshot!.Address);
         // It comes back with the name in front of it.
-        await Send(FormOf(await OpenAsync()));
+        await Send(Back(await OpenAsync()));
         Assert.StartsWith("Quellinger Place, 4512", (await RecordedAsync()).Address);
 
         // The address no longer begins with it: the copy on the report differs now, in what this caller is not shown and is not told of.
         ActWith(Holder);
-        await Send(FormOf(await OpenAsync()) with { Address = "4512 Harborview Ln, Plano, TX 75074" });
+        await Send(Back(await OpenAsync()) with { Address = "4512 Harborview Ln, Plano, TX 75074" });
         Assert.True((await LodgerAsync()).NameRecordDiffers);
         ActWith(NonHolder);
         Assert.False((await LodgerAsync()).NameRecordDiffers);
@@ -357,8 +352,6 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         // Sent back as shown: nothing changes.
         await Send(Back(await OpenAsync()));
         Assert.Equal(before, await RecordedAsync());
-        await Send(FormOf(await OpenAsync()));
-        Assert.Equal(before, await RecordedAsync());
 
         // The names they were shown are theirs to change; hers keeps its place among them.
         await Send(Back(await OpenAsync()) with { PlaceNames = ["The red house", "Dock 9", "Pier"] });
@@ -370,35 +363,13 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         await Send(Back(await OpenAsync()) with { PlaceNames = ["quellinger residence", "Pier"] });
         Assert.Equal("Quellinger residence | Pier", (await RecordedAsync()).Names);
 
-        // Today's form has the one name they are shown first.
-        await Send(FormOf(await OpenAsync()) with { CommonPlaceName = "The green house" });
-        Assert.Equal("Quellinger residence | The green house", (await RecordedAsync()).Names);
-        await Send(FormOf(await OpenAsync()) with { CommonPlaceName = null });
-        Assert.Equal("Quellinger residence", (await RecordedAsync()).Names);
-
         // A new address begins with the place's name as the old one did.
-        await Send(FormOf(await OpenAsync()) with { StreetNumber = "4514", Address = "4514 Harborview Ln, Plano, TX 75074" });
+        await Send(Back(await OpenAsync()) with { StreetNumber = "4514", Address = "4514 Harborview Ln, Plano, TX 75074" });
         Assert.Equal("Quellinger residence, 4514 Harborview Ln, Plano, TX 75074", (await RecordedAsync()).Address);
         Assert.Equal(before.Comments, (await RecordedAsync()).Comments);
         // Once, where they typed that name before it too.
-        await Send(FormOf(await OpenAsync()) with { StreetNumber = "4516", Address = "quellinger residence, 4516 Harborview Ln, Plano" });
+        await Send(Back(await OpenAsync()) with { StreetNumber = "4516", Address = "quellinger residence, 4516 Harborview Ln, Plano" });
         Assert.Equal("Quellinger residence, 4516 Harborview Ln, Plano", (await RecordedAsync()).Address);
-    }
-
-    /// <summary>A name they were not shown stays, so today's form adds one each time a name with hers in it is typed.</summary>
-    [Fact]
-    public async Task Todays_form_takes_a_place_past_no_ten_names()
-    {
-        await ProtectedHomeAsync(LocationKinds.Address, [.. Enumerable.Range(1, 9).Select(i => $"Quellinger house {i}")]);
-        await Send(FormOf(await OpenAsync()) with { CommonPlaceName = "Quellinger house 10" });
-        var ten = (await RecordedAsync()).Names;
-        Assert.Equal(10, ten.Split(" | ").Length);
-
-        var form = FormOf(await OpenAsync());
-        Assert.Equal("location.place-name", (await Assert.ThrowsAnyAsync<DomainException>(() => Send(form with { CommonPlaceName = "Quellinger house 11" }))).Code);
-        Assert.Equal(ten, (await RecordedAsync()).Names);
-        await Send(form with { Zip = "75075" });
-        Assert.Equal(ten, (await RecordedAsync()).Names);
     }
 
     /// <summary>
@@ -467,13 +438,13 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
 
         await RefusedAsync(Back(shown) with { Comments = shown.Comments + " Gate code 12." }, "Comments");
         await RefusedAsync(Back(shown) with { PlaceDescription = null }, "PlaceDescription");
-        await RefusedAsync(FormOf(shown) with { Comments = null }, "Comments");
+        await RefusedAsync(Back(shown) with { Comments = null }, "Comments");
         // The stored text too, so that a guess is not confirmed.
-        await RefusedAsync(FormOf(shown) with { Comments = before.Comments }, "Comments");
+        await RefusedAsync(Back(shown) with { Comments = before.Comments }, "Comments");
         Assert.Equal(before, await RecordedAsync());
 
         ActWith(Holder);
-        await Send(FormOf(await OpenAsync()) with { Comments = "Dog in yard." });
+        await Send(Back(await OpenAsync()) with { Comments = "Dog in yard." });
         Assert.Equal("Dog in yard.", (await RecordedAsync()).Comments);
     }
 
@@ -490,14 +461,14 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
 
         var shown = await OpenAsync();
         Assert.Equal(("[Withheld] " + new string('m', 495), 506), (shown.Comments, shown.Comments!.Length));
-        await Send(FormOf(shown) with { Zip = "75075" });
+        await Send(Back(shown) with { Zip = "75075" });
         await Send(Back(await OpenAsync()) with { Zip = "75076" });
         Assert.Equal((full, full), ((await RecordedAsync()).Comments, (await RecordedAsync()).Description));
 
         // Where nothing is withheld, a mark somebody types makes no room.
         var elsewhere = await CreateAsync(new CreateLocationCommand("Oak St", "Plano", "12", Kind: LocationKinds.Address));
         await Send(new AcquireLocationLockCommand(elsewhere));
-        var form = FormOf((await Send(new GetLocationByIdQuery(elsewhere)))!) with { Comments = shown.Comments };
+        var form = Back((await Send(new GetLocationByIdQuery(elsewhere)))!) with { Comments = shown.Comments };
         Assert.Equal("Comments", Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => Send(form))).Errors).PropertyName);
     }
 
@@ -518,7 +489,6 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         await Send(new WithdrawVictimPseudonymCommand(_pseudonym, await PseudonymVersionAsync(), "Entered by mistake"));
         ActWith(NonHolder);
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(Back(opened)));
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(FormOf(opened)));
         Assert.StartsWith("Quellinger residence | ", (await RecordedAsync()).Names);
         Assert.Equal(full.PlaceNames, (await OpenAsync()).PlaceNames);
         await Send(Back(await OpenAsync()));
@@ -534,10 +504,9 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         ActWith(NonHolder);
         var before = await RecordedAsync();
 
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(FormOf(opened) with { Zip = "75075" }));
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(Back(opened) with { Zip = "75075" }));
         Assert.Equal(before, await RecordedAsync());
-        await Send(FormOf(await OpenAsync()) with { Zip = "75075" });
+        await Send(Back(await OpenAsync()) with { Zip = "75075" });
         Assert.Equal(before, await RecordedAsync());
     }
 
@@ -550,32 +519,60 @@ public sealed class PlaceWordsFlowTests : MasterIndexHarness
         {
             await db.Locations.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
                 .SetProperty(l => l.Comments, notes + "Alma Quellinger lives here.").SetProperty(l => l.PlaceDescription, notes + "Quellinger.")
-                .SetProperty(l => l.Coordinates, "Quellinger driveway"));
+                .SetProperty(l => l.LegacyCoordinatesText, "Quellinger driveway"));
             await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
                 .SetProperty(l => l.Comments, notes + "Alma Quellinger lives here.").SetProperty(l => l.PlaceDescription, notes + "Quellinger.")
-                .SetProperty(l => l.Coordinates, "Quellinger driveway"));
+                .SetProperty(l => l.LegacyCoordinatesText, "Quellinger driveway"));
         }
 
         var shown = await OpenAsync();
-        Assert.Equal((notes + "[Withheld] lives here.", notes + "[Withheld].", "[Withheld] driveway"), (shown.Comments, shown.PlaceDescription, shown.Coordinates));
-        // The older form sends the text back; a point takes its place.
-        await Send(FormOf(shown));
+        Assert.Equal((notes + "[Withheld] lives here.", notes + "[Withheld].", "[Withheld] driveway"), (shown.Comments, shown.PlaceDescription, shown.LegacyCoordinatesText));
+        // A save says nothing of it, so it stays; a point takes its place.
+        await Send(Back(shown));
         async Task<string?> CoordinatesAsync()
         {
             await using var db = CreateDb();
-            return await db.Locations.Where(l => l.Id == _home).Select(l => l.Coordinates).SingleAsync();
+            return await db.Locations.Where(l => l.Id == _home).Select(l => l.LegacyCoordinatesText).SingleAsync();
         }
         Assert.Equal("Quellinger driveway", await CoordinatesAsync());
-        // Nor is it cleared by who was not shown all of it. A full save that gives no text keeps it, as anybody's does.
-        Assert.Equal("Coordinates", Assert.Single(
-            (await Assert.ThrowsAsync<ValidationException>(async () => await Send(FormOf(await OpenAsync()) with { Coordinates = " " }))).Errors).PropertyName);
-        await Send(Back(await OpenAsync()));
-        await Send(Back(await OpenAsync()) with { Coordinates = "[Withheld] driveway" });
-        Assert.Equal("Coordinates", Assert.Single(
+        // Nor is it taken away by who was not shown all of it.
+        Assert.Equal("DismissUnreadCoordinates", Assert.Single(
             (await Assert.ThrowsAsync<ValidationException>(async () => await Send(Back(await OpenAsync()) with { DismissUnreadCoordinates = true }))).Errors).PropertyName);
         Assert.Equal("Quellinger driveway", await CoordinatesAsync());
-        await Send(FormOf(await OpenAsync()) with { Coordinates = "33.0198, -96.6989" });
-        Assert.StartsWith("33.0198", await CoordinatesAsync());
+        await Send(Back(await OpenAsync()) with { Latitude = 33.0198, Longitude = -96.6989 });
+        Assert.Null(await CoordinatesAsync());
+    }
+
+    /// <summary>The unread text is looked at for her name by itself: this home has no name, comments, description or one-line address that would have it looked at.</summary>
+    [Fact]
+    public async Task Her_name_is_replaced_in_unread_coordinates_that_are_all_her_home_says()
+    {
+        await ProtectedHomeAsync();
+        ActWith(Holder);
+        await Send(Back(await OpenAsync()) with { PlaceNames = [], Comments = null, PlaceDescription = null, Address = null });
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.LegacyCoordinatesText, "Quellinger driveway").SetProperty(l => l.CoordinatesUnreadable, true));
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.LegacyCoordinatesText, "Quellinger driveway").SetProperty(l => l.CoordinatesUnreadable, true));
+        }
+        Assert.Equal("Quellinger driveway", (await OpenAsync()).LegacyCoordinatesText);
+        Assert.Equal(("", null, null, null), await RecordedAsync());
+
+        ActWith(NonHolder);
+        Assert.Equal("[Withheld] driveway", (await OpenAsync()).LegacyCoordinatesText);
+        await Assert.ThrowsAsync<ValidationException>(async () => await Send(Back(await OpenAsync()) with { DismissUnreadCoordinates = true }));
+
+        // As a rollback and back leaves it until the next fill: a point given by the previous image, which does not know of the text.
+        await using (var db = CreateDb())
+        {
+            await db.Locations.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Latitude, 33.0198).SetProperty(l => l.Longitude, -96.6989).SetProperty(l => l.CoordinatesUnreadable, false));
+            await db.LocationReadModels.Where(l => l.Id == _home).ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.Latitude, 33.0198).SetProperty(l => l.Longitude, -96.6989).SetProperty(l => l.CoordinatesUnreadable, false));
+        }
+        Assert.Equal("[Withheld] driveway", (await OpenAsync()).LegacyCoordinatesText);
     }
 
     private async Task<Guid> PseudonymVersionAsync()

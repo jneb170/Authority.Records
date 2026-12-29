@@ -20,15 +20,16 @@ public sealed class LocationReadModel
     public string? Zip { get; private set; }
     public string? AptSuite { get; private set; }
 
-    /// <summary>The point as text, or the text nobody could read as one (<see cref="CoordinatesUnreadable"/>).</summary>
-    public string? Coordinates { get; private set; }
-
     // Roadmap 1.12 PR 3: the point as numbers, which maps, radius searches and duplicate matching read.
     public double? Latitude { get; private set; }
     public double? Longitude { get; private set; }
     public string? CoordinateSource { get; private set; }
     public int? CoordinateAccuracyMeters { get; private set; }
     public string? GeocodeQuality { get; private set; }
+
+    /// <summary><see cref="Location.LegacyCoordinatesText"/>.</summary>
+    public string? LegacyCoordinatesText { get; private set; }
+
     public bool CoordinatesUnreadable { get; private set; }
 
     public string? CommonPlaceName { get; private set; }
@@ -103,12 +104,12 @@ public sealed class LocationReadModel
         CountryId       = location.CountryId;
         Zip             = location.Zip;
         AptSuite        = location.AptSuite;
-        Coordinates     = location.Coordinates;
         Latitude                 = location.Latitude;
         Longitude                = location.Longitude;
         CoordinateSource         = location.CoordinateSource;
         CoordinateAccuracyMeters = location.CoordinateAccuracyMeters;
         GeocodeQuality           = location.GeocodeQuality;
+        LegacyCoordinatesText    = location.LegacyCoordinatesText;
         CoordinatesUnreadable    = location.CoordinatesUnreadable;
         CommonPlaceName = location.CommonPlaceName;
         Comments        = location.Comments;
@@ -141,7 +142,7 @@ public sealed class LocationReadModel
     public LocationDto ToDto() => new(
         Id, RecordNumber, JurisdictionId,
         StreetNumber, PreDirectionId, StreetAddress, StreetTypeId, PostDirectionId,
-        City, StateId, CountryId, Zip, AptSuite, Coordinates, CommonPlaceName, Comments,
+        City, StateId, CountryId, Zip, AptSuite, CommonPlaceName, Comments,
         Address, IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc)
     {
         Version = ContentVersion,
@@ -163,6 +164,7 @@ public sealed class LocationReadModel
         CoordinateSource = CoordinateSource,
         CoordinateAccuracyMeters = CoordinateAccuracyMeters,
         GeocodeQuality = GeocodeQuality,
+        LegacyCoordinatesText = LegacyCoordinatesText,
         CoordinatesUnreadable = CoordinatesUnreadable,
     };
 }

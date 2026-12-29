@@ -134,7 +134,7 @@ public sealed class PostgresPublicOutputTests : IDisposable
         await PostgresAreas.LayerAsync(Database, usableInPublicOutputs: true,
             "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"C\":\"7\",\"N\":\"Downtown\"},"
             + "\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[-98,30],[-97,30],[-97,31],[-98,31],[-98,30]]]}}]}");
-        var incidentId = await SeedAsync(coordinates: "30.27, -97.74");
+        var incidentId = await SeedAsync(latitude: 30.27, longitude: -97.74);
         await using (var app = Database.CreateAppContext())
         {
             app.AgencyConfigurations.AddRange(
@@ -202,7 +202,7 @@ public sealed class PostgresPublicOutputTests : IDisposable
     }
 
     /// <summary>An incident on <see cref="Day"/> with an offense against property and an adult victim, and an arrest on it.</summary>
-    private async Task<Guid> SeedAsync(string? coordinates = null)
+    private async Task<Guid> SeedAsync(double? latitude = null, double? longitude = null)
     {
         var context = new Editor(Preparer);
         var zone = AgencyTimeZone.FromConfigValue(null);
@@ -210,7 +210,7 @@ public sealed class PostgresPublicOutputTests : IDisposable
         Guid incidentId;
         await using (var app = Database.CreateAppContext())
         {
-            var location = new LocationFactory().Create(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701", coordinates: coordinates);
+            var location = new LocationFactory().Create(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701", latitude: latitude, longitude: longitude);
             app.Locations.Add(location);
 
             var incident = new IncidentFactory().Create(new CreateIncidentRequest

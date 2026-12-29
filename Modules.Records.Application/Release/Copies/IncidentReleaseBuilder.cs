@@ -2084,7 +2084,7 @@ internal static class ReleaseDecideReads
             .Select(l => new
             {
                 l.Id, l.JurisdictionId, l.Kind, l.StreetNumber, l.PreDirectionId, l.StreetAddress, l.StreetTypeId, l.PostDirectionId, l.CrossStreetName,
-                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Coordinates, l.Latitude, l.Longitude,
+                l.Address, l.City, l.CommonPlaceName, l.PlaceDescription, l.Latitude, l.Longitude, l.LegacyCoordinatesText,
                 OtherNames = l.PlaceNames.Where(n => n.SortOrder > 0).Select(n => n.Name).ToList(),
             })
             .ToListAsync(cancellationToken);
@@ -2100,8 +2100,8 @@ internal static class ReleaseDecideReads
                 // With the direction and the street type its picklists give, as a print writes it: "100 N Larkspur Ln".
                 var written = LocationAddressFormatter.StreetLine(
                     l.StreetNumber, labelOf(l.PreDirectionId), l.StreetAddress, labelOf(l.StreetTypeId), labelOf(l.PostDirectionId));
-                // Its text and its numbers, which a version from before the numbers can have left saying two places.
-                string?[] point = [l.Coordinates, l is { Latitude: { } latitude, Longitude: { } longitude } ? GeoCoordinates.Text(latitude, longitude) : null];
+                // Its point, or the text recorded before the numbers, which can be one that nobody has read yet.
+                string?[] point = [GeoCoordinates.Text(l.Latitude, l.Longitude), l.LegacyCoordinatesText];
                 IEnumerable<string?> lines = l.Kind switch
                 {
                     LocationKinds.Address => [street, written, .. point.Where(IsPoint)],

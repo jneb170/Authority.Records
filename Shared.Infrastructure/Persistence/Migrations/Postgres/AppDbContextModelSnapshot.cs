@@ -1095,10 +1095,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.Property<string>("Coordinates")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
                     b.Property<bool>("CoordinatesUnreadable")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -1156,6 +1152,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<double?>("Latitude")
                         .HasColumnType("double precision");
+
+                    b.Property<string>("LegacyCoordinatesText")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<Guid?>("LockedByUserId")
                         .HasColumnType("uuid");
@@ -11879,10 +11879,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.Property<string>("Coordinates")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
                     b.Property<bool>("CoordinatesUnreadable")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -11946,6 +11942,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<double?>("Latitude")
                         .HasColumnType("double precision");
+
+                    b.Property<string>("LegacyCoordinatesText")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<DateTime?>("LockedAtUtc")
                         .HasColumnType("timestamp with time zone");

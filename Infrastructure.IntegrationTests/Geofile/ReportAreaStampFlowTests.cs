@@ -290,7 +290,7 @@ public sealed class ReportAreaStampFlowTests : AreaFlowHarness
         var report = await ReportAsync(Noon(3, 10), place);
         await RunWorkerAsync();
         await using (var db = CreateDb())
-            await db.Locations.Where(l => l.Id == place).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "33.05,-96.75"));
+            await db.Locations.Where(l => l.Id == place).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, "33.05,-96.75"));
 
         var (user, agency, _) = Acting;
         ActAs(Guid.Empty, Guid.Empty);

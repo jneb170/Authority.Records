@@ -304,7 +304,7 @@ public class CitationTexasPrintModelBuilderTests
             Id: CitationLocationId, RecordNumber: 5, JurisdictionId: Guid.NewGuid(),
             StreetNumber: "5445", PreDirectionId: null, StreetAddress: "Legacy Dr",
             StreetTypeId: null, PostDirectionId: null, City: "Plano", StateId: null,
-            CountryId: null, Zip: "75024", AptSuite: null, Coordinates: null,
+            CountryId: null, Zip: "75024", AptSuite: null,
             CommonPlaceName: null, Comments: null, Address: "5445 Legacy Dr, Plano, TX 75024, USA",
             IsLocked: false, LockedByUserId: null, CreatedBy: Guid.NewGuid(), ModifiedBy: null,
             CreatedAtUtc: DateTime.UtcNow, UpdatedAtUtc: DateTime.UtcNow);
@@ -329,7 +329,7 @@ public class CitationTexasPrintModelBuilderTests
             Id: id, RecordNumber: 7, JurisdictionId: Guid.NewGuid(),
             StreetNumber: streetNumber, PreDirectionId: null, StreetAddress: street,
             StreetTypeId: null, PostDirectionId: null, City: city, StateId: null,
-            CountryId: null, Zip: null, AptSuite: null, Coordinates: null,
+            CountryId: null, Zip: null, AptSuite: null,
             CommonPlaceName: null, Comments: null, Address: address,
             IsLocked: false, LockedByUserId: null, CreatedBy: Guid.NewGuid(), ModifiedBy: null,
             CreatedAtUtc: DateTime.UtcNow, UpdatedAtUtc: DateTime.UtcNow);

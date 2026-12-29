@@ -596,8 +596,8 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     public async Task The_point_of_a_victims_street_address_is_withheld()
     {
         var incidentId = await ReportAtAsync(
-            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin", Coordinates = "30.2672, -97.7431" },
-            new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431" });
+            new LocationContent { StreetNumber = "100", StreetAddress = "Larkspur Ln", City = "Austin", Latitude = 30.2672, Longitude = -97.7431 },
+            new LocationContent { Kind = LocationKinds.CoordinatesOnly, Latitude = 30.2672, Longitude = -97.7431 });
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report", "The drone hovered at 30.2672 N, 97.7431 W for an hour."));
 
         var printed = await Send(new PrintIncidentReportCommand(incidentId));

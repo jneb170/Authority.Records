@@ -2860,10 +2860,8 @@ public sealed partial class ProjectionReplayTests : IDisposable
         heightInches: null, weightLbs: null, hairColorId: null, eyeColorId: null, suffixId: null, placeOfBirth: null,
         fbiNumber: null, localNumber: null, socialSecurityNumber: null, isCitizen: false, deceasedDate: null, Context);
 
-    private void Readdress(Location location, string streetAddress) => location.UpdateDetails(
-        streetAddress, location.City, streetNumber: null, preDirectionId: null, streetTypeId: null, postDirectionId: null,
-        stateId: null, countryId: null, zip: null, aptSuite: null, coordinates: null, commonPlaceName: null, comments: null,
-        address: null, Context);
+    private void Readdress(Location location, string streetAddress) => location.Save(
+        new LocationContent { StreetAddress = streetAddress, City = location.City }, Context);
 
     private async Task<string?> IncidentReadModelDescriptionAsync(Guid id)
     {

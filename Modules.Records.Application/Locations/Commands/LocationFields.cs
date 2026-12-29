@@ -14,9 +14,6 @@ public interface ILocationFields
     string? Zip { get; }
     string? AptSuite { get; }
 
-    /// <summary>The point as text, for a caller that does not send the numbers (<see cref="ILocationContentFields.Latitude"/>).</summary>
-    string? Coordinates { get; }
-
     string? CommonPlaceName { get; }
     string? Comments { get; }
     string? Address { get; }
@@ -58,9 +55,3 @@ public interface ILocationContentFields : ILocationFields
     /// <summary>One of <c>GeocodeQualities</c>.</summary>
     string? GeocodeQuality { get; }
 }
-
-/// <summary>
-/// A command that makes a location, whose point may come as <see cref="ILocationFields.Coordinates"/> text alone. A whole save of an
-/// existing one gives numbers: text there could as well be what the caller read, which says nothing (D10).
-/// </summary>
-public interface ICreatesLocationFromText;

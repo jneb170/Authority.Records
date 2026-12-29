@@ -17,7 +17,6 @@ public sealed record LocationDto(
     Guid? CountryId,
     string? Zip,
     string? AptSuite,
-    string? Coordinates,
     string? CommonPlaceName,
     string? Comments,
     string? Address,
@@ -91,7 +90,7 @@ public sealed record LocationDto(
     /// <summary>When a person last confirmed it; null while it is unverified. Who did is not told, here or by <see cref="ModifiedBy"/>: the audit log has it.</summary>
     public DateTime? VerifiedAtUtc { get; init; }
 
-    /// <summary>In decimal degrees, with <see cref="Longitude"/>: both or neither. <see cref="Coordinates"/> is the same point as text (D4, D10).</summary>
+    /// <summary>In decimal degrees, with <see cref="Longitude"/>: both or neither (D4).</summary>
     public double? Latitude { get; init; }
 
     public double? Longitude { get; init; }
@@ -108,6 +107,13 @@ public sealed record LocationDto(
     /// <summary>How close the geocoder's match was: Rooftop, Interpolated, Center or Approximate.</summary>
     public string? GeocodeQuality { get; init; }
 
-    /// <summary><see cref="Coordinates"/> is text that could not be read as a point, so the location is on no map until somebody gives one.</summary>
+    /// <summary>
+    /// Coordinates recorded as text before the numbers that no point has taken the place of (D10), as they were typed: for a person to tell
+    /// what point was meant. A save of the location leaves them as they are; one that gives the point, or that says nobody can tell
+    /// (<c>dismissUnreadCoordinates</c>), takes them away.
+    /// </summary>
+    public string? LegacyCoordinatesText { get; init; }
+
+    /// <summary><see cref="LegacyCoordinatesText"/> could not be read as a point, so the location is on no map until somebody gives one.</summary>
     public bool CoordinatesUnreadable { get; init; }
 }

@@ -10,7 +10,6 @@ using Modules.Records.Application.Geofile;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Queries.SearchLocations;
 using Modules.Records.Application.FieldContacts;
@@ -92,7 +91,7 @@ public sealed class LocationSearchFlowTests : MasterIndexHarness
         Assert.Equal((null, "15TH ST", "K AVE", "PLANO", null, "THE CORNER"), await KeysAsync(made));
 
         var older = await CreateAsync(new CreateLocationCommand("Elm St", "Plano", "10"));
-        await Send(Versioned(new UpdateLocationDetailsCommand(older, "north elm street", "Allen", "12B", CommonPlaceName: "Elm House")));
+        await Send(Versioned(new SaveLocationCommand(older, LocationKinds.Address, "north elm street", "Allen", "12B", CommonPlaceName: "Elm House")));
         Assert.Equal((12, "N ELM ST", null, "ALLEN", null, "ELM HOUSE"), await KeysAsync(older));
 
         var name = await CreateNameAsync("Sample", "John");

@@ -71,7 +71,7 @@ public static class LocationRules
                 break;
 
             case LocationKinds.CoordinatesOnly:
-                if (c.Latitude is null && c.Longitude is null) Refuse(PointField(c), "location.coordinates", "Give the coordinates as latitude, longitude.");
+                if (c.Latitude is null && c.Longitude is null) Refuse(nameof(c.Latitude), "location.coordinates", "Give the coordinates as latitude, longitude.");
                 if (hasStreet || HasStreetPart(c))
                     Refuse(nameof(c.StreetAddress), "location.street", "A location of coordinates only has no street. Choose another kind to give one.");
                 if (hasUnit)
@@ -145,10 +145,6 @@ public static class LocationRules
                 Refuse(nameof(c.StreetAddress), "location.street", "Give the street's name, or leave out its number, directions and type.");
         }
     }
-
-    /// <summary>The field to name when a point is missing: the coordinate text where the caller sent that, else the latitude.</summary>
-    public static string PointField(LocationContent content) =>
-        string.IsNullOrWhiteSpace(content.Coordinates) ? nameof(content.Latitude) : nameof(content.Coordinates);
 
     private static bool HasStreetPart(LocationContent c) =>
         c.StreetNumber is not null || c.PreDirectionId is not null || c.StreetTypeId is not null || c.PostDirectionId is not null;

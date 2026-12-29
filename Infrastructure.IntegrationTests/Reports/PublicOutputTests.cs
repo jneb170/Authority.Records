@@ -449,7 +449,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         }), ("220", Plain()));
         var point = await IncidentAsync("26-651003", await PlaceAsync(new LocationContent
         {
-            Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431",
+            Kind = LocationKinds.CoordinatesOnly, Latitude = 30.2672, Longitude = -97.7431,
         }), ("220", Plain()));
         var corner = await IncidentAsync("26-651004", await PlaceAsync(new LocationContent
         {

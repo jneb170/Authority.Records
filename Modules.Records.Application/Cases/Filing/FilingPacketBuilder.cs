@@ -485,8 +485,7 @@ public static class FilingPacketBuilder
             if (words.PlainAddress(l.Id, l.Address) is { } address && AddressLines.Parts(address).Any(p => p.IsStreet))
                 return address;
             var (street, city) = StreetAndCity(l, codeOf);
-            // Text that is no point can hold a name.
-            var point = l.Latitude is not null ? l.Coordinates : null;
+            var point = GeoCoordinates.Text(l.Latitude, l.Longitude);
             return string.Join(", ", new[] { l.Kind == LocationKinds.CoordinatesOnly ? point : null, street, city }.Where(s => !string.IsNullOrWhiteSpace(s)))
                 is { Length: > 0 } text ? text : point;
         }
@@ -500,7 +499,7 @@ public static class FilingPacketBuilder
     public static string FormatLocation(Location l, Func<Guid?, string?>? codeOf = null)
     {
         // A place that is not found by its street (roadmap 1.12) is named or described first; an address says it all by itself.
-        var place = LocationAddressFormatter.PlaceText(l.Kind, l.CommonPlaceName, l.PlaceDescription, l.Coordinates);
+        var place = LocationAddressFormatter.PlaceText(l.Kind, l.CommonPlaceName, l.PlaceDescription, GeoCoordinates.Text(l.Latitude, l.Longitude));
         if (!string.IsNullOrWhiteSpace(l.Address))
             return place is null || l.Address.StartsWith(place, StringComparison.OrdinalIgnoreCase) ? l.Address : $"{place}, {l.Address}";
         var (street, city) = StreetAndCity(l, codeOf);
