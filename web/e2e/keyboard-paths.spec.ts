@@ -56,6 +56,15 @@ async function focused(page: Page) {
   }, partsSelector);
 }
 
+/**
+ * R6 for the section just gone to, once the page has settled. While the report above it is still loading, a question
+ * asked between a part arriving and the next frame finds the section moved, though no frame shows it there: the app puts
+ * it back before painting (layout/screenSections.ts).
+ */
+async function expectUncovered(page: Page, message?: string) {
+  await expect.poll(async () => (await focused(page)).covered, { message }).toBe('');
+}
+
 test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
@@ -105,7 +114,7 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
   await expect(here.getByRole('option')).toHaveText(['Attachments']);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 2, name: 'Attachments' })).toBeFocused();
-  expect((await focused(page)).covered).toBe('');
+  await expectUncovered(page);
 
   // The menu: it opens on the bar's button, lists the page's sections in order, each with a heading it can focus, and
   // Escape closes it without letting go of the record.
@@ -133,7 +142,7 @@ test('Ctrl+K goes to a section of the report and to a screen, and the Sections m
     await expect(menu).toHaveCount(0);
     const heading = page.locator(':is(h2, h3):focus');
     await expect(heading).toContainText(label);
-    expect((await focused(page)).covered, label).toBe('');
+    await expectUncovered(page, label);
   }
   // Going to a part that was folded into "Not on this report" (roadmap 4.13) opened it in its place, so the menu now
   // lists every section where it stands. The last ones, from "When and where" on, are the side column, which stands beside
@@ -258,13 +267,17 @@ test('a section gone to stays in place while the report above it is still loadin
   await expect(heading).toBeFocused();
   release();
   await page.waitForLoadState('networkidle');
-  // Where scrolling to its card puts it: the card's top at the page's scroll padding, under the header.
+  // Where scrolling to its card puts it: the card's top at the page's scroll padding, under the header. A report with
+  // little below the section (the list's first free one is whichever was made last) ends before the card gets there, and
+  // the page then stands at its end.
   await expect
     .poll(() =>
       heading.evaluate((h) => {
         const card = h.closest(`[aria-labelledby~="${h.id}"]`) ?? h;
-        const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
-        return Math.abs(card.getBoundingClientRect().top - padding);
+        const page = document.documentElement;
+        const padding = parseFloat(getComputedStyle(page).scrollPaddingTop);
+        const there = window.scrollY + card.getBoundingClientRect().top - padding;
+        return Math.abs(Math.min(there, page.scrollHeight - page.clientHeight) - window.scrollY);
       }),
     )
     .toBeLessThan(2);
