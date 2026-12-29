@@ -29,7 +29,8 @@ internal sealed class LocationReadModelConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.CountryId).IsRequired(false);
         builder.Property(x => x.Zip).HasMaxLength(10).IsRequired(false);
         builder.Property(x => x.AptSuite).HasMaxLength(50).IsRequired(false);
-        builder.Property(x => x.Coordinates).HasMaxLength(100).IsRequired(false);
+        // Until 1.12 PR 11 drops it, the table also has the column Coordinates, which only older versions of the program read and write.
+        builder.Property(x => x.LegacyCoordinatesText).HasMaxLength(100).IsRequired(false);
         builder.Property(x => x.CommonPlaceName).HasMaxLength(250).IsRequired(false);
         builder.Property(x => x.Comments).HasMaxLength(500).IsRequired(false);
         builder.Property(x => x.Address).HasMaxLength(500).IsRequired(false);
@@ -43,7 +44,7 @@ internal sealed class LocationReadModelConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.PremiseTypeCode).HasMaxLength(2);
         builder.Property(x => x.VerificationStatus).HasMaxLength(20).IsRequired().HasDefaultValue(LocationVerificationStatuses.Unverified);
 
-        // The point (D4): the numbers, and what they came from. The text beside them stays until PR 10.
+        // The point (D4): the numbers, and what they came from.
         builder.Property(x => x.CoordinateSource).HasMaxLength(20);
         builder.Property(x => x.GeocodeQuality).HasMaxLength(20);
         builder.Property(x => x.CoordinatesUnreadable).IsRequired().HasDefaultValue(false);

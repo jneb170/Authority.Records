@@ -78,23 +78,23 @@ public sealed partial class CaseManagementFlowTests
     /// <summary>What the packet says of a place whose name is withheld, by what is recorded of it.</summary>
     [Theory]
     // The address from the map, with its state, as any other place's.
-    [InlineData("4512", "Harborview Ln", "Plano", "Quellinger residence, 4512 Harborview Ln, Plano, TX 75074", null, "4512 Harborview Ln, Plano, TX 75074")]
+    [InlineData("4512", "Harborview Ln", "Plano", "Quellinger residence, 4512 Harborview Ln, Plano, TX 75074", false, "4512 Harborview Ln, Plano, TX 75074")]
     // What was typed into it is left out with the name.
-    [InlineData("4512", "Harborview Ln", "Plano", "4512 Harborview Ln, behind the Quellinger barn, Plano", null, "4512 Harborview Ln, Plano")]
+    [InlineData("4512", "Harborview Ln", "Plano", "4512 Harborview Ln, behind the Quellinger barn, Plano", false, "4512 Harborview Ln, Plano")]
     // No street: the city alone.
-    [InlineData(null, null, "Plano", null, null, "Plano")]
+    [InlineData(null, null, "Plano", null, false, "Plano")]
     // Neither: its point.
-    [InlineData(null, null, null, null, "33.0198, -96.6989", "33.0198,-96.6989")]
+    [InlineData(null, null, null, null, true, "33.0198,-96.6989")]
     // One that is known by its point alone keeps it beside the city.
-    [InlineData(null, null, "Plano", null, "33.0198, -96.6989", "33.0198,-96.6989, Plano", LocationKinds.CoordinatesOnly)]
+    [InlineData(null, null, "Plano", null, true, "33.0198,-96.6989, Plano", LocationKinds.CoordinatesOnly)]
     public async Task A_place_whose_name_the_filing_packet_withholds_is_its_street_and_city(
-        string? number, string? street, string? city, string? address, string? point, string expected, string? kind = null)
+        string? number, string? street, string? city, string? address, bool hasPoint, string expected, string? kind = null)
     {
         var s = await FilingSetupAsync();
         var victim = await VictimAsync(s, new LocationContent
         {
             Kind = kind ?? (street is null ? LocationKinds.NamedPlace : LocationKinds.Address), StreetNumber = number, StreetAddress = street, City = city, Address = address,
-            Coordinates = point, PlaceNames = ["Quellinger farm"],
+            Latitude = hasPoint ? 33.0198 : null, Longitude = hasPoint ? -96.6989 : null, PlaceNames = ["Quellinger farm"],
         });
         await ProtectAsync(victim, (await CreateOpenIncidentAsync()).Id);
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);

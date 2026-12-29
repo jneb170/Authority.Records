@@ -31223,12 +31223,6 @@
               "string"
             ]
           },
-          "coordinates": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "coordinatesUnreadable": {
             "type": "boolean"
           },
@@ -31312,6 +31306,12 @@
             "type": [
               "null",
               "number"
+            ]
+          },
+          "legacyCoordinatesText": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "lockedByUserId": {
@@ -31445,7 +31445,6 @@
           "countryId",
           "zip",
           "aptSuite",
-          "coordinates",
           "commonPlaceName",
           "comments",
           "address",
@@ -31743,12 +31742,6 @@
             ]
           },
           "coordinateSource": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "coordinates": {
             "type": [
               "null",
               "string"
@@ -61598,12 +61591,6 @@
             ]
           },
           "coordinateSource": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "coordinates": {
             "type": [
               "null",
               "string"

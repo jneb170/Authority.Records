@@ -387,7 +387,7 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
             case "locations":
             {
                 var id = await CreateLocationAsync(client);
-                return new(id, (text, version) => new { streetAddress = $"Main {Guid.NewGuid():N}", city = "Plano", comments = text, expectedVersion = version });
+                return new(id, (text, version) => new { kind = "Address", streetAddress = $"Main {Guid.NewGuid():N}", city = "Plano", comments = text, expectedVersion = version });
             }
             default:
             {

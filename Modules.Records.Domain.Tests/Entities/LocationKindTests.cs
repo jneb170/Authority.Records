@@ -136,32 +136,16 @@ public sealed class LocationKindTests
         Assert.Empty(LocationRules.Check(Point with { City = "Plano", County = "Collin", PlaceNames = ["Mile marker 12"] }));
     }
 
-    [Theory]
-    [InlineData("33.0198, -96.6989", true)]
-    [InlineData("33.0198,-96.6989", true)]
-    [InlineData("-90,-180", true)]
-    [InlineData("-90,180", false)] // South and east, where only a swapped pair lands.
-    [InlineData("0,0", false)]
-    [InlineData("abc", false)]
-    [InlineData("33.0198", false)]
-    [InlineData("33.0198 -96.6989", false)]
-    [InlineData("NaN,NaN", false)]
-    [InlineData("Infinity,0", false)]
-    [InlineData("95,10", false)]
-    [InlineData("10,-181", false)]
-    [InlineData("", false)]
-    public void Coordinates_a_location_rests_on_must_be_a_point(string text, bool isPoint)
+    [Fact]
+    public void A_location_with_no_street_rests_on_its_point_or_its_city()
     {
-        Assert.Equal(isPoint, GeoCoordinates.TryReadPoint(text, out _, out _));
-        // Text with no numbers is named by its own field; without it, the field is the latitude.
-        Assert.Equal(isPoint ? [] : [text.Length > 0 ? "Coordinates" : "Latitude"], Fields(Sent(Point with { Latitude = null, Longitude = null })));
-        Assert.Equal(isPoint ? [] : ["City"], Fields(Sent(Named with { City = "" })));
-        Assert.Equal(isPoint ? [] : ["City"], Fields(Sent(Described with { City = "" })));
-        // One that rests on its city, or on its street, is the aggregate's to refuse (LocationCoordinatesTests).
-        Assert.Empty(LocationRules.Check(Sent(Named)));
-        Assert.Empty(LocationRules.Check(Sent(Address)));
-
-        LocationContent Sent(LocationContent content) => (content with { Coordinates = text }).WithPointRead();
+        var nowhere = Point with { Latitude = null, Longitude = null };
+        Assert.Equal(["Latitude"], Fields(nowhere));
+        Assert.Equal(["City"], Fields(Named with { City = "" }));
+        Assert.Equal(["City"], Fields(Described with { City = "" }));
+        Assert.Empty(Fields(Point));
+        Assert.Empty(Fields(Named with { City = "", Latitude = 33.0198, Longitude = -96.6989 }));
+        Assert.Empty(Fields(Described with { City = "", Latitude = 33.0198, Longitude = -96.6989 }));
     }
 
     [Fact]
@@ -268,27 +252,6 @@ public sealed class LocationKindTests
     }
 
     [Fact]
-    public void A_street_address_forms_save_replaces_the_first_name_only()
-    {
-        var location = Create(Address with { PlaceNames = ["City Hall", "The Annex", "Building C"] });
-
-        UpdateDetails(location, commonPlaceName: "Municipal Center");
-        Assert.Equal(["Municipal Center", "The Annex", "Building C"], location.AllPlaceNames);
-
-        // Named what another already is: once, and first.
-        UpdateDetails(location, commonPlaceName: "building c");
-        Assert.Equal(["building c", "The Annex"], location.AllPlaceNames);
-
-        // Blanked: the next becomes the first.
-        UpdateDetails(location, commonPlaceName: "");
-        Assert.Equal(["The Annex"], location.AllPlaceNames);
-        Assert.Equal("The Annex", location.CommonPlaceName);
-        UpdateDetails(location, commonPlaceName: null);
-        Assert.Empty(location.AllPlaceNames);
-        Assert.Null(location.CommonPlaceName);
-    }
-
-    [Fact]
     public void A_location_with_one_name_and_no_rows_has_that_name()
     {
         // One saved before the rows came, or by an older version of the program since: the column is what it wrote.
@@ -296,62 +259,6 @@ public sealed class LocationKindTests
         Assert.Equal(["New name", "The Annex"], LocationPlaceName.List("New name", [(1, "The Annex"), (0, "Old name")]));
         Assert.Equal(["The Annex"], LocationPlaceName.List(null, [(0, "Old name"), (1, "The Annex")]));
         Assert.Empty(LocationPlaceName.List(" ", []));
-    }
-
-    // ---- The street address form's save (D9) ----
-
-    private static void UpdateDetails(
-        Location location, string street = "K", string city = "Plano", string? number = "1520", string? commonPlaceName = null,
-        string? coordinates = null, string? comments = null, string? address = null, string? zip = null, string? unit = "") =>
-        location.UpdateDetails(street, city, number, null, null, null, null, null, zip, unit == "" ? location.AptSuite : unit, coordinates, commonPlaceName, comments, address, Context);
-
-    [Fact]
-    public void A_street_address_forms_save_leaves_what_it_does_not_know()
-    {
-        var location = Create(Address with
-        {
-            UnitType = "STE", AptSuite = "400", County = "Collin", PlaceDescription = "Loading dock", PremiseTypeCode = "05", Floors = 3,
-        });
-
-        UpdateDetails(location, street: "L", comments: "Call first");
-
-        Assert.Equal(("L", "Call first"), (location.StreetAddress, location.Comments));
-        Assert.Equal(("STE", "Collin", "Loading dock", "05", 3),
-            (location.UnitType, location.County, location.PlaceDescription, location.PremiseTypeCode, location.Floors));
-        var saved = location.DomainEvents.OfType<LocationDetailsUpdatedDomainEvent>().Single();
-        Assert.Equal(("STE", "Collin", "Loading dock", "05", 3),
-            (saved.UnitType, saved.County, saved.PlaceDescription, saved.PremiseTypeCode, saved.Floors));
-    }
-
-    /// <summary>The form's box can hold the type too, and the form does not show the one that is saved: "STE Ste 200" would print.</summary>
-    [Theory]
-    [InlineData(" 400 ", "STE")]
-    [InlineData("Ste 200", null)]
-    [InlineData(null, null)]
-    public void A_street_address_forms_save_keeps_the_units_type_only_with_its_number(string? unit, string? type)
-    {
-        var location = Create(Address with { UnitType = "STE", AptSuite = "400" });
-
-        UpdateDetails(location, unit: unit);
-
-        Assert.Equal((type, unit), (location.UnitType, location.AptSuite));
-    }
-
-    [Theory]
-    [MemberData(nameof(Kinds))]
-    public void A_street_address_forms_save_refuses_every_other_kind(string kind)
-    {
-        var location = Create(Valid(kind));
-        if (kind == LocationKinds.Address)
-        {
-            UpdateDetails(location);
-            return;
-        }
-
-        var refused = Assert.Throws<DomainException>(() => UpdateDetails(location));
-
-        Assert.Equal("location.kind-not-address", refused.Code);
-        Assert.Equal(kind, location.Kind);
     }
 
     // ---- Verification (D8) ----
@@ -440,11 +347,6 @@ public sealed class LocationKindTests
         Assert.False(StaysVerified(Described, Described with { PlaceDescription = "Behind the water tower" }));
         Assert.False(StaysVerified(Named, Named with { PlaceNames = ["Russell Creek Park", "Haggard Park"] }));
         Assert.False(StaysVerified(Point, Point with { Latitude = 33.0199 }));
-
-        var classic = Verified(Address);
-        UpdateDetails(classic, zip: "75074");
-        Assert.Equal(LocationVerificationStatuses.Unverified, classic.VerificationStatus);
-        Assert.Null(classic.VerifiedByUserId);
     }
 
     [Fact]
@@ -460,10 +362,6 @@ public sealed class LocationKindTests
         // An intersection's line is its two streets again, as the picklists label them today.
         Assert.True(StaysVerified(
             Intersection with { Address = "15th St & K Ave, Plano, TX" }, Intersection with { Address = "15th Street & K Avenue, Plano, TX" }));
-
-        var classic = Verified(Address);
-        UpdateDetails(classic, commonPlaceName: "City Hall", comments: "Call first");
-        Assert.Equal(LocationVerificationStatuses.Verified, classic.VerificationStatus);
     }
 
     // ---- Events stored before the fields came ----
@@ -505,7 +403,7 @@ public sealed class LocationKindTests
 
         Assert.Equal(["Zip", "County", "Coordinates"], LocationRequiredFields.MissingFrom(Address, LocationRequiredFields.All));
         Assert.Equal(["Coordinates"], LocationRequiredFields.MissingFrom(
-            Address with { Zip = "75074", County = "Collin", Coordinates = "somewhere" }, LocationRequiredFields.All));
+            Address with { Zip = "75074", County = "Collin" }, LocationRequiredFields.All));
         Assert.Empty(LocationRequiredFields.MissingFrom(Point, LocationRequiredFields.All));
     }
 

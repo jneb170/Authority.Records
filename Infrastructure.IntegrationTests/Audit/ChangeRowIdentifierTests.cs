@@ -177,7 +177,7 @@ public sealed class ChangeRowIdentifierTests
     public void Every_name_and_the_description_of_a_place_are_readable_but_masked()
     {
         var edit = new LocationDetailsUpdatedDomainEvent(
-            Guid.NewGuid(), null, null, "", null, null, "Plano", null, null, null, null, null,
+            Guid.NewGuid(), null, null, "", null, null, "Plano", null, null, null, null,
             CommonPlaceName: "Haggard Park", Comments: null, Address: null,
             Kind: LocationKinds.NamedPlace,
             PlaceDescription: "Tent of the man who gave 123-45-6789",

@@ -4,7 +4,7 @@ namespace Modules.Records.Domain.Common;
 
 /// <summary>
 /// The one reader and writer of a location's point (roadmap 1.12, D4, D10, D11): two numbers in decimal degrees, latitude first,
-/// to six decimals (about 11 cm), and the text "33.0198,-96.6989" that is kept in step with them until the text goes (PR 10).
+/// to six decimals (about 11 cm), and the text "33.0198,-96.6989" that says them in one line.
 /// </summary>
 public static class GeoCoordinates
 {
@@ -35,7 +35,7 @@ public static class GeoCoordinates
     }
 
     /// <summary>
-    /// Reads a location's point from text a person typed, rounded as it is stored. Beyond <see cref="TryRead"/> it refuses what is
+    /// Reads a location's point from text that was recorded before the numbers, rounded as it is stored. Beyond <see cref="TryRead"/> it refuses what is
     /// not a point (<see cref="IsPoint"/>) and a pair that looks swapped (<see cref="LooksSwapped"/>): nothing here is guessed.
     /// </summary>
     public static bool TryReadPoint(string? text, out double latitude, out double longitude)
@@ -62,9 +62,13 @@ public static class GeoCoordinates
     /// <summary>The number as it is stored. Never a negative zero, which would be written "-0".</summary>
     public static double Round(double degrees) => Math.Round(degrees, Decimals) + 0.0;
 
-    /// <summary>The text kept beside the numbers, and the same for one point however it was typed: "33.0198,-96.6989".</summary>
+    /// <summary>The point in one line, the same for one point however it was typed: "33.0198,-96.6989".</summary>
     public static string Text(double latitude, double longitude) =>
         string.Create(CultureInfo.InvariantCulture, $"{Round(latitude):0.######},{Round(longitude):0.######}");
+
+    /// <summary>The same of a location's two numbers; null where it has no point.</summary>
+    public static string? Text(double? latitude, double? longitude) =>
+        latitude is { } lat && longitude is { } lng ? Text(lat, lng) : null;
 
     // "NaN" and "Infinity" parse, and NaN passes a plain range check, so the numbers must be finite first.
     private static bool IsOnEarth(double latitude, double longitude) =>

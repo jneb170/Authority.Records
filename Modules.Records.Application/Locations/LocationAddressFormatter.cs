@@ -62,7 +62,7 @@ public static class LocationAddressFormatter
     }
 
     public static string? PlaceText(LocationDto location) =>
-        PlaceText(location.Kind, location.CommonPlaceName, location.PlaceDescription, location.Coordinates);
+        PlaceText(location.Kind, location.CommonPlaceName, location.PlaceDescription, GeoCoordinates.Text(location.Latitude, location.Longitude));
 
     /// <summary>
     /// The same for a screen. A named place always has a name, and a described one a description, so one that comes without is one that
@@ -171,15 +171,16 @@ public static class LocationAddressFormatter
     {
         var shown = words.Shown(recorded);
         var description = PlaceWords.InLine(recorded.PlaceDescription, shown.PlaceDescription);
+        var point = GeoCoordinates.Text(shown.Latitude, shown.Longitude);
         // Where what the place leads with is hidden, its one-line address can be the only part of the record that gives the street.
         var streets = string.IsNullOrWhiteSpace(shown.Streets) && shown.Kind is LocationKinds.NamedPlace or LocationKinds.DescribedPlace
-            && PlaceText(shown.Kind, shown.CommonPlaceName, description, shown.Coordinates) is null
+            && PlaceText(shown.Kind, shown.CommonPlaceName, description, point) is null
                 ? words.StreetInAddress(recorded.Id, recorded.Address)
                 : shown.Streets;
         return shown with
         {
             StreetLine = JoinComma(
-                PlaceTextShown(shown.Kind, shown.CommonPlaceName, description, shown.Coordinates, streets) ?? string.Empty,
+                PlaceTextShown(shown.Kind, shown.CommonPlaceName, description, point, streets) ?? string.Empty,
                 streets ?? string.Empty),
         };
     }

@@ -57,12 +57,6 @@ public sealed record LocationContent
     /// <summary>One of <see cref="GeocodeQualities"/>.</summary>
     public string? GeocodeQuality { get; init; }
 
-    /// <summary>
-    /// The coordinates as text, from a caller that does not send the numbers. A new location's point is read from it
-    /// (<see cref="WithPointRead"/>); <see cref="Location.Save"/> does not read it.
-    /// </summary>
-    public string? Coordinates { get; init; }
-
     /// <summary>Where it is, in words, for a place with no address.</summary>
     public string? PlaceDescription { get; init; }
 
@@ -98,22 +92,12 @@ public sealed record LocationContent
         Longitude = Longitude is { } longitude && double.IsFinite(longitude) ? GeoCoordinates.Round(longitude) : Longitude,
         CoordinateSource = CoordinateSources.Find(CoordinateSource) ?? Text(CoordinateSource),
         GeocodeQuality = GeocodeQualities.Find(GeocodeQuality) ?? Text(GeocodeQuality),
-        Coordinates = Text(Coordinates),
         PlaceDescription = Text(PlaceDescription),
         PlaceNames = PlaceNames.Select(Text).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         PremiseTypeCode = Text(PremiseTypeCode),
         Comments = Text(Comments),
         Address = Text(Address),
     };
-
-    /// <summary>
-    /// The content with its point read from <see cref="Coordinates"/> where the caller gave no numbers. Text that is no point is left
-    /// for the location to refuse.
-    /// </summary>
-    public LocationContent WithPointRead() =>
-        Latitude is null && Longitude is null && GeoCoordinates.TryReadPoint(Coordinates, out var latitude, out var longitude)
-            ? this with { Latitude = latitude, Longitude = longitude }
-            : this;
 
     private static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

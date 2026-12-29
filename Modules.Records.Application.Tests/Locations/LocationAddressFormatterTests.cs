@@ -56,8 +56,8 @@ public sealed class LocationAddressFormatterTests
         // Typed over two lines, it is written on one.
         Assert.Equal("Behind the grain elevator, Plano 75074", LocationAddressFormatter.FullAddress(
             bare with { Kind = LocationKinds.DescribedPlace, PlaceDescription = "Behind the\ngrain  elevator" }));
-        Assert.Equal("33.0198, -96.6989", LocationAddressFormatter.ShortAddress(
-            bare with { Kind = LocationKinds.CoordinatesOnly, City = "", Coordinates = "33.0198, -96.6989" }));
+        Assert.Equal("33.0198,-96.6989", LocationAddressFormatter.ShortAddress(
+            bare with { Kind = LocationKinds.CoordinatesOnly, City = "", Latitude = 33.0198, Longitude = -96.6989 }));
         Assert.Equal("Maple & Elm, Plano", LocationAddressFormatter.ShortAddress(
             bare with { Kind = LocationKinds.Intersection, StreetAddress = "Maple", CrossStreetName = "Elm" }));
         Assert.Equal("Haggard Park, 901 15th, Plano", LocationAddressFormatter.ShortAddress(
@@ -81,7 +81,7 @@ public sealed class LocationAddressFormatterTests
     private static LocationDto Location(string? streetLine) =>
         new LocationDto(
             Guid.NewGuid(), 20000, Guid.NewGuid(), "4521", null, "Maple", Guid.NewGuid(), null, "Plano",
-            null, null, "75074", null, null, null, null, null, false, null, Guid.NewGuid(), null,
+            null, null, "75074", null, null, null, null, false, null, Guid.NewGuid(), null,
             DateTime.UtcNow, DateTime.UtcNow)
         {
             StreetLine = streetLine,

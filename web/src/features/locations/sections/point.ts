@@ -25,7 +25,6 @@ export const pointSection = {
   serverFields: {
     latitude: 'latitude',
     longitude: 'longitude',
-    coordinates: 'latitude',
     coordinatesource: 'latitude',
     geocodequality: 'latitude',
     dismissunreadcoordinates: 'dismissCoordinates',

@@ -516,7 +516,6 @@ public sealed class GetRecordRelationshipsHandlerTests
             null,
             "12345",
             null,
-            null,
             commonPlaceName,
             null,
             $"123 Main, Metro",

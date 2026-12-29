@@ -730,7 +730,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         // With coordinates, a place needs no city.
         await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(new LocationContent
         {
-            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], StreetNumber = "901", StreetAddress = "Larkspur Ln", Coordinates = "30.2672, -97.7431",
+            Kind = LocationKinds.NamedPlace, PlaceNames = ["Harbor House"], StreetNumber = "901", StreetAddress = "Larkspur Ln", Latitude = 30.2672, Longitude = -97.7431,
         }));
         Assert.Equal("901 Larkspur Ln", Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location").Value);
     }
@@ -768,7 +768,7 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
         var home = await PlaceAsync(new LocationContent
         {
-            Kind = kind, Coordinates = "30.2672, -97.7431",
+            Kind = kind, Latitude = 30.2672, Longitude = -97.7431,
             PlaceNames = kind == LocationKinds.NamedPlace ? [words] : [], PlaceDescription = kind == LocationKinds.DescribedPlace ? words : null,
         });
         await using (var db = CreateDb())
@@ -791,25 +791,20 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     public async Task A_protected_persons_home_known_by_its_point_is_withheld_however_the_point_is_written()
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
-        var home = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2671531, -97.7430608" });
+        var content = new LocationContent { Kind = LocationKinds.CoordinatesOnly, Latitude = 30.2671531, Longitude = -97.7430608 };
+        var home = await PlaceAsync(content);
         await using (var db = CreateDb())
         {
+            // Recorded before the numbers, and the fill has not reached it.
+            await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, "30.26715300, -97.74306100")
+                .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
             db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
             db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[0])).Snapshot!)
                 .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = "Tent by the creek at 30.2671531, -97.7430608 with the family, Austin";
             await db.SaveChangesAsync();
         }
-        // The same place, recorded a second time, whose text the fill has not reached.
-        const string old = "30.26715300, -97.74306100";
-        var again = await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = old });
-        await using (var db = CreateDb())
-        {
-            await db.Locations.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, old)
-                .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
-            await db.LocationReadModels.Where(l => l.Id == again).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, old)
-                .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
-        }
-        await SetIncidentLocationAsync(report.IncidentId, again);
+        // The same place, recorded a second time.
+        await SetIncidentLocationAsync(report.IncidentId, await PlaceAsync(content));
 
         var copy = await WorkbenchAsync(await CopyAsync(report));
 
@@ -821,27 +816,30 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// Roadmap 1.12 PR 3: a home with no street is found by its point whatever else says where it is, and by both places where a version of
-    /// the program from before the numbers left its text and its numbers saying two.
+    /// Roadmap 1.12 PR 3: a home with no street is found by its point whatever else says where it is, by the text recorded before the numbers
+    /// too, while the fill has not read it.
     /// </summary>
     [Theory]
-    [InlineData(LocationKinds.CoordinatesOnly, "30.2672, -97.7431")]
-    [InlineData(LocationKinds.CoordinatesOnly, "30.5012, -97.8123")]
-    [InlineData(LocationKinds.DescribedPlace, "30.2672, -97.7431")]
-    [InlineData(LocationKinds.DescribedPlace, "30.5012, -97.8123")]
-    [InlineData(LocationKinds.NamedPlace, "30.2672, -97.7431")]
-    [InlineData(LocationKinds.NamedPlace, "30.5012, -97.8123")]
-    public async Task A_protected_persons_home_with_no_street_is_found_by_its_text_and_by_its_numbers(string kind, string written)
+    [InlineData(LocationKinds.CoordinatesOnly, false)]
+    [InlineData(LocationKinds.CoordinatesOnly, true)]
+    [InlineData(LocationKinds.DescribedPlace, false)]
+    [InlineData(LocationKinds.DescribedPlace, true)]
+    [InlineData(LocationKinds.NamedPlace, false)]
+    [InlineData(LocationKinds.NamedPlace, true)]
+    public async Task A_protected_persons_home_with_no_street_is_found_by_its_point_and_by_text_not_read_yet(string kind, bool isUnread)
     {
+        const string written = "30.5012, -97.8123";
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "Witness"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
         var home = await PlaceAsync(new LocationContent
         {
-            Kind = kind, Coordinates = "30.5012, -97.8123",
+            Kind = kind, Latitude = 30.5012, Longitude = -97.8123,
             PlaceNames = kind == LocationKinds.NamedPlace ? ["Home"] : [], PlaceDescription = kind == LocationKinds.DescribedPlace ? "Trailer behind the barn" : null,
         });
         await using (var db = CreateDb())
         {
-            await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "30.2672, -97.7431"));
+            if (isUnread)
+                await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, written)
+                    .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
             db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
             db.Entry((await db.NameInvolvements.SingleAsync(x => x.Id == report.People[0])).Snapshot!)
                 .Property(nameof(ReportPersonSnapshot.Address)).CurrentValue = $"Tent by the creek at {written} with the family, Austin";
@@ -868,18 +866,18 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
         var home = await PlaceAsync(kind == LocationKinds.Address
-            ? new LocationContent { StreetNumber = "901", StreetAddress = "Larkspur Ln", City = "Austin", Coordinates = "30.2672, -97.7431" }
-            : new LocationContent { Kind = kind, StreetAddress = "Larkspur", CrossStreetName = "Marigold", City = "Austin", Coordinates = "30.2672, -97.7431" });
+            ? new LocationContent { StreetNumber = "901", StreetAddress = "Larkspur Ln", City = "Austin", Latitude = 30.2672, Longitude = -97.7431 }
+            : new LocationContent { Kind = kind, StreetAddress = "Larkspur", CrossStreetName = "Marigold", City = "Austin", Latitude = 30.2672, Longitude = -97.7431 });
         await using (var db = CreateDb())
         {
             if (!found)
-                await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, recorded)
+                await db.Locations.Where(l => l.Id == home).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, recorded)
                     .SetProperty(l => l.Latitude, (double?)null).SetProperty(l => l.Longitude, (double?)null));
             db.Entry(await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren")).Property(nameof(Name.PrimaryLocationId)).CurrentValue = home;
             await db.SaveChangesAsync();
         }
         await SetIncidentLocationAsync(report.IncidentId,
-            await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Coordinates = "30.2672, -97.7431" }));
+            await PlaceAsync(new LocationContent { Kind = LocationKinds.CoordinatesOnly, Latitude = 30.2672, Longitude = -97.7431 }));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", $"The drone hovered at {written} for an hour."));
 
         var copy = await WorkbenchAsync(await CopyAsync(report));

@@ -563,7 +563,7 @@ public sealed class LockCleanupTests : IDisposable
             streetNumber: null, preDirectionId: null, streetAddress: "100 Main",
             streetTypeId: null, postDirectionId: null, city: "Plano",
             stateId: null, countryId: null, zip: null, aptSuite: null,
-            coordinates: null, commonPlaceName: null, comments: null, address: null,
+            commonPlaceName: null, comments: null, address: null,
             createdAtUtc: now, createdBy: userId);
         rm.ApplyLockAcquired(userId);
         return rm;

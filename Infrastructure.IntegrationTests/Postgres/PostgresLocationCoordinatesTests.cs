@@ -48,7 +48,7 @@ public sealed class PostgresLocationCoordinatesTests : IDisposable
         var behind = await OldLocationAsync(null);
         await using (var app = Database.CreateAppContext())
         {
-            // A row that an older version of the program wrote when it restored the location, and text that it changed under the numbers.
+            // A row that an older version of the program wrote when it restored the location.
             await app.Locations.Where(l => l.Id == behind).ExecuteUpdateAsync(s => s
                 .SetProperty(l => l.Latitude, 32.7767).SetProperty(l => l.Longitude, -96.797).SetProperty(l => l.CoordinateSource, CoordinateSources.Gps));
         }
@@ -56,8 +56,8 @@ public sealed class PostgresLocationCoordinatesTests : IDisposable
         var result = await FillAsync();
 
         Assert.Equal((1, 1, 1, 1), (result.Filled, result.Unreadable, result.Unmarked, result.ReadModelsCopied));
-        Assert.Equal((1, 0), (result.Disagreeing, result.Failed));
-        Assert.Equal((33.02, -96.699, "33.02,-96.699", false), await PointAsync(point));
+        Assert.Equal(0, result.Failed);
+        Assert.Equal((33.02, -96.699, null, false), await PointAsync(point));
         Assert.Equal((null, null, "past the 2nd gate", true), await PointAsync(words));
         Assert.Equal((null, null, null, false), await PointAsync(cleared));
         Assert.Equal((32.7767, -96.797, null, false), await PointAsync(behind));
@@ -79,9 +79,9 @@ public sealed class PostgresLocationCoordinatesTests : IDisposable
         app.LocationReadModels.Add(LocationReadModel.From(location));
         await app.SaveChangesAsync();
         await app.Locations.Where(l => l.Id == location.Id).ExecuteUpdateAsync(s => s
-            .SetProperty(l => l.Coordinates, text).SetProperty(l => l.CoordinatesUnreadable, marked));
+            .SetProperty(l => l.LegacyCoordinatesText, text).SetProperty(l => l.CoordinatesUnreadable, marked));
         await app.LocationReadModels.Where(l => l.Id == location.Id).ExecuteUpdateAsync(s => s
-            .SetProperty(l => l.Coordinates, text).SetProperty(l => l.CoordinatesUnreadable, marked));
+            .SetProperty(l => l.LegacyCoordinatesText, text).SetProperty(l => l.CoordinatesUnreadable, marked));
         return location.Id;
     }
 
@@ -92,8 +92,8 @@ public sealed class PostgresLocationCoordinatesTests : IDisposable
         var record = await app.Locations.AsNoTracking().SingleAsync(l => l.Id == id);
         var row = await app.LocationReadModels.AsNoTracking().SingleAsync(l => l.Id == id);
         Assert.Equal(
-            (record.Latitude, record.Longitude, record.CoordinateSource, record.Coordinates, record.CoordinatesUnreadable, record.ContentVersion),
-            (row.Latitude, row.Longitude, row.CoordinateSource, row.Coordinates, row.CoordinatesUnreadable, row.ContentVersion));
-        return (row.Latitude, row.Longitude, row.Coordinates, row.CoordinatesUnreadable);
+            (record.Latitude, record.Longitude, record.CoordinateSource, record.LegacyCoordinatesText, record.CoordinatesUnreadable, record.ContentVersion),
+            (row.Latitude, row.Longitude, row.CoordinateSource, row.LegacyCoordinatesText, row.CoordinatesUnreadable, row.ContentVersion));
+        return (row.Latitude, row.Longitude, row.LegacyCoordinatesText, row.CoordinatesUnreadable);
     }
 }

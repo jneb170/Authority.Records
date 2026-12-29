@@ -5,7 +5,6 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations.Commands.AcquireLocationLock;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
@@ -18,7 +17,7 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 
 /// <summary>
 /// The kinds of location and their fields (roadmap 1.12 PR 2) through the real pipeline: saved, read back from the read model,
-/// changed by a full save, and left alone by the older form's save (D9); and what an agency may ask of a location (D2).
+/// changed by a save (D9); and what an agency may ask of a location (D2).
 /// </summary>
 public sealed class LocationKindsFlowTests : MasterIndexHarness
 {
@@ -74,12 +73,12 @@ public sealed class LocationKindsFlowTests : MasterIndexHarness
         Assert.Equal(["Haggard Park", "Old City Park"], park.PlaceNames);
 
         var field = await CreateAsync(new CreateLocationCommand("", "", Kind: LocationKinds.DescribedPlace,
-            PlaceDescription: "Behind the grain elevator", Coordinates: "33.01, -96.69"));
+            PlaceDescription: "Behind the grain elevator", Latitude: 33.01, Longitude: -96.69));
         Assert.Equal((LocationKinds.DescribedPlace, "Behind the grain elevator"), (field.Kind, field.PlaceDescription));
 
         var point = await CreateAsync(new CreateLocationCommand("", "", Kind: LocationKinds.CoordinatesOnly,
             Latitude: 33.0198, Longitude: -96.6989, CoordinateSource: "gps", CoordinateAccuracyMeters: 12));
-        Assert.Equal((LocationKinds.CoordinatesOnly, "33.0198,-96.6989", "33.0198,-96.6989"), (point.Kind, point.StreetLine, point.Coordinates));
+        Assert.Equal((LocationKinds.CoordinatesOnly, "33.0198,-96.6989", null), (point.Kind, point.StreetLine, point.LegacyCoordinatesText));
         Assert.Equal((33.0198, -96.6989, CoordinateSources.Gps, 12, null, false),
             (point.Latitude, point.Longitude, point.CoordinateSource, point.CoordinateAccuracyMeters, point.GeocodeQuality, point.CoordinatesUnreadable));
 
@@ -102,8 +101,8 @@ public sealed class LocationKindsFlowTests : MasterIndexHarness
         var noCross = await Assert.ThrowsAsync<ValidationException>(() => Send(new CreateLocationCommand("15th", "Plano", Kind: LocationKinds.Intersection)));
         Assert.Equal("CrossStreetName", Assert.Single(noCross.Errors).PropertyName);
         var noPoint = await Assert.ThrowsAsync<ValidationException>(() =>
-            Send(new CreateLocationCommand("", "", Coordinates: "95,10", Kind: LocationKinds.CoordinatesOnly)));
-        Assert.Equal("Coordinates", Assert.Single(noPoint.Errors).PropertyName);
+            Send(new CreateLocationCommand("", "", Kind: LocationKinds.CoordinatesOnly)));
+        Assert.Equal("Latitude", Assert.Single(noPoint.Errors).PropertyName);
         // A caller that names no kind makes a street address, as before.
         await Assert.ThrowsAsync<ValidationException>(() => Send(new CreateLocationCommand("", "Plano")));
 
@@ -112,16 +111,10 @@ public sealed class LocationKindsFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_full_save_replaces_every_field_and_the_older_forms_save_keeps_those_it_does_not_know()
+    public async Task A_save_replaces_every_field()
     {
         var made = await CreateAsync(new CreateLocationCommand("K", "Plano", "1520", Kind: LocationKinds.Address, County: "Collin", Floors: 3,
             PlaceNames: ["City Hall", "The Annex", "Building C"]));
-
-        await Send(Versioned(new UpdateLocationDetailsCommand(made.Id, "K", "Plano", "1522", CommonPlaceName: "Municipal Center")));
-        var classic = await ReadAsync(made.Id);
-        Assert.Equal(("1522", "Collin", 3), (classic.StreetNumber, classic.County, classic.Floors));
-        Assert.Equal(["Municipal Center", "The Annex", "Building C"], classic.PlaceNames);
-        Assert.NotEqual(made.Version, classic.Version);
 
         await Send(Versioned(new SaveLocationCommand(made.Id, LocationKinds.NamedPlace, City: "Plano", PlaceNames: ["The Annex"])));
         var saved = await ReadAsync(made.Id);
@@ -130,9 +123,10 @@ public sealed class LocationKindsFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         Assert.Equal("The Annex", Assert.Single(await db.LocationPlaceNames.Where(n => n.LocationId == made.Id).ToListAsync()).Name);
 
-        // It is no street address any more, so the older form may not write over it.
-        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateLocationDetailsCommand(made.Id, "K", "Plano"))));
-        Assert.Equal("location.kind-not-address", refused.Code);
+        // A save that does not say the kind is refused: it comes from a client that does not know what it would clear.
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => Send(Versioned(new SaveLocationCommand(made.Id, Kind: null, "K", "Plano"))));
+        Assert.Equal("Kind", Assert.Single(refused.Errors).PropertyName);
+        Assert.Equal(["The Annex"], (await ReadAsync(made.Id)).PlaceNames);
     }
 
     [Fact]
@@ -175,12 +169,12 @@ public sealed class LocationKindsFlowTests : MasterIndexHarness
         var refused = await Assert.ThrowsAsync<ValidationException>(() => Send(new CreateLocationCommand("K", "Plano", "1520", Kind: LocationKinds.Address)));
         Assert.Equal(["County", "Latitude", "Zip"], refused.Errors.Select(e => e.PropertyName).Order());
         await Assert.ThrowsAsync<ValidationException>(() =>
-            Send(new CreateLocationCommand("", "Plano", Kind: LocationKinds.NamedPlace, PlaceNames: ["Haggard Park"], Zip: "75074", County: "Collin", Coordinates: "there")));
+            Send(new CreateLocationCommand("", "Plano", Kind: LocationKinds.NamedPlace, PlaceNames: ["Haggard Park"], Zip: "75074", County: "Collin")));
 
-        await Send(new CreateLocationCommand("K", "Plano", "1520", Zip: "75074", County: "Collin", Coordinates: "33.0198, -96.6989", Kind: LocationKinds.Address));
-        // The older form shows neither the county nor the setting; a point has nothing else to give.
+        await Send(new CreateLocationCommand("K", "Plano", "1520", Zip: "75074", County: "Collin", Latitude: 33.0198, Longitude: -96.6989, Kind: LocationKinds.Address));
+        // A create that says no kind, as the license scan, is not asked; a point has nothing else to give.
         await Send(new CreateLocationCommand("L", "Plano", "1520"));
-        await Send(new CreateLocationCommand("", "", Coordinates: "33.0198, -96.6989", Kind: LocationKinds.CoordinatesOnly));
+        await Send(new CreateLocationCommand("", "", Latitude: 33.0198, Longitude: -96.6989, Kind: LocationKinds.CoordinatesOnly));
 
         // The other agency of the region has not asked.
         ActAs(UserB, AgencyB);
@@ -192,45 +186,23 @@ public sealed class LocationKindsFlowTests : MasterIndexHarness
     {
         var made = await CreateAsync(new CreateLocationCommand("K", "Plano", "1520"));
         await SetRequiredAsync("Zip,Coordinates");
-        SaveLocationCommand Save(string number = "1520", string? zip = null, (double Lat, double Lng)? point = null, string? coordinates = null, string? comments = null) =>
-            Versioned(new SaveLocationCommand(made.Id, LocationKinds.Address, "K", "Plano", number, Zip: zip, Coordinates: coordinates, Comments: comments,
+        SaveLocationCommand Save(string number = "1520", string? zip = null, (double Lat, double Lng)? point = null, string? comments = null) =>
+            Versioned(new SaveLocationCommand(made.Id, LocationKinds.Address, "K", "Plano", number, Zip: zip, Comments: comments,
                 Latitude: point?.Lat, Longitude: point?.Lng));
 
         // A name or a comment on a location recorded before the agency asked.
         await Send(Save(comments: "Dog in the yard"));
-        // The older form, which cannot be told what is missing.
-        await Send(Versioned(new UpdateLocationDetailsCommand(made.Id, "K", "Plano", "1521")));
 
         var moved = await Assert.ThrowsAsync<ValidationException>(() => Send(Save(number: "1522")));
         Assert.Equal(["Latitude", "Zip"], moved.Errors.Select(e => e.PropertyName).Order());
-        Assert.Equal("1521", (await ReadAsync(made.Id)).StreetNumber);
+        Assert.Equal("1520", (await ReadAsync(made.Id)).StreetNumber);
 
         // A new point only: the ZIP code is not asked for with it, and the point may not be taken away again.
-        await Send(Save(number: "1521", point: (33.0198, -96.6989)));
-        var taken = await Assert.ThrowsAsync<ValidationException>(() => Send(Save(number: "1521")));
+        await Send(Save(point: (33.0198, -96.6989)));
+        var taken = await Assert.ThrowsAsync<ValidationException>(() => Send(Save()));
         Assert.Equal("Latitude", Assert.Single(taken.Errors).PropertyName);
         await Send(Save(number: "1522", zip: "75074", point: (33.0198, -96.6989)));
         Assert.Equal(("1522", "75074"), ((await ReadAsync(made.Id)).StreetNumber, (await ReadAsync(made.Id)).Zip));
-    }
-
-    /// <summary>D10: with the kind, the text is not read. A point given in it alone is refused, never lost, and never clears the one there is.</summary>
-    [Theory]
-    [InlineData("33.0198,-96.6989")]
-    [InlineData("32.7767, -96.797")]
-    [InlineData("by the bridge")]
-    public async Task A_full_save_refuses_a_point_given_as_text_alone(string text)
-    {
-        var made = await CreateAsync(new CreateLocationCommand("K", "Plano", "1520", Coordinates: "33.0198, -96.6989"));
-
-        var refused = await Assert.ThrowsAsync<ValidationException>(() =>
-            Send(Versioned(new SaveLocationCommand(made.Id, LocationKinds.Address, "K", "Plano", "1520", Coordinates: text))));
-
-        Assert.Equal("Coordinates", Assert.Single(refused.Errors).PropertyName);
-        Assert.Equal((33.0198, -96.6989, CoordinateSources.Unspecified),
-            ((await ReadAsync(made.Id)) is var read ? read.Latitude : null, read.Longitude, read.CoordinateSource));
-        // Beside the numbers it says nothing.
-        await Send(Versioned(new SaveLocationCommand(made.Id, LocationKinds.Address, "K", "Plano", "1520", Coordinates: text, Latitude: 32.7767, Longitude: -96.797)));
-        Assert.Equal("32.7767,-96.797", (await ReadAsync(made.Id)).Coordinates);
     }
 
     /// <summary>A licence's address is a street address, so the scan never picks an intersection that begins with the same street.</summary>

@@ -234,7 +234,7 @@ describe('LocationScreen', () => {
   it('keeps coordinate text nobody can read until it is taken away, which is not offered for a withheld one', async () => {
     const unread = {
       ...base,
-      coordinates: 'behind the store',
+      legacyCoordinatesText: 'behind the store',
       latitude: null,
       coordinatesUnreadable: true,
     } as Location;
@@ -242,7 +242,7 @@ describe('LocationScreen', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     expect(screen.getByText('behind the store')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('checkbox', { name: /Take this text away/ }));
-    saveLocation.mockResolvedValue({ ...unread, coordinates: null });
+    saveLocation.mockResolvedValue({ ...unread, legacyCoordinatesText: null });
     await userEvent.click(screen.getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(1));
     expect((saveLocation.mock.calls[0] as [string, unknown])[1]).toMatchObject({
@@ -251,7 +251,7 @@ describe('LocationScreen', () => {
     });
     cleanup();
 
-    show({ ...unread, coordinates: '[Withheld] driveway' } as Location);
+    show({ ...unread, legacyCoordinatesText: '[Withheld] driveway' } as Location);
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     expect(screen.getByText('[Withheld] driveway')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: /Take this text away/ })).not.toBeInTheDocument();

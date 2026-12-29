@@ -7,8 +7,8 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Locations;
 
 /// <summary>
-/// The rules the validators of a location's create and its two saves share: how long each field may be, and, for the commands
-/// that can say a location's kind, what each kind needs and refuses, field by field (<see cref="LocationRules"/>, which the
+/// The rules the validators of a location's create and its save share: how long each field may be, and
+/// what each kind needs and refuses, field by field (<see cref="LocationRules"/>, which the
 /// aggregate refuses on too).
 /// </summary>
 internal static class LocationFieldRules
@@ -38,8 +38,6 @@ internal static class LocationFieldRules
             .MaximumLength(10).WithMessage("Zip code must not exceed 10 characters.");
         validator.RuleFor(x => x.AptSuite)
             .MaximumLength(50).WithMessage("Apt/Suite must not exceed 50 characters.");
-        validator.RuleFor(x => x.Coordinates)
-            .Must(text => Fits(text, 100)).WithMessage("Coordinates must not exceed 100 characters.");
         validator.RuleFor(x => x.CommonPlaceName)
             .MaximumLength(LocationPlaceName.NameMaxLength).WithMessage("Common place name must not exceed 250 characters.");
         validator.RuleFor(x => x.Comments)

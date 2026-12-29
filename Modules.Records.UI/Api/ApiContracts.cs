@@ -15,7 +15,6 @@ using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.SaveLocation;
-using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Organizations;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
@@ -560,8 +559,6 @@ public sealed record LocationSearchRequest(
 /// (<c>GET /api/v1/picklists/{type}</c>).
 /// </summary>
 /// <param name="Address">The full address as one line, when it was captured that way.</param>
-/// <param name="Coordinates">The point as text, "latitude, longitude", from a caller that does not send the two numbers, which decide where both
-/// are sent. Text that is no point is a 422 <c>location.coordinates-unreadable</c>, or a 400 <c>validation</c> where the location needs a point.</param>
 /// <param name="Kind">What the location is: Address, Intersection (two streets and a city, no number or unit), NamedPlace (a name, with a
 /// city or coordinates), DescribedPlace (a description, with a city or coordinates) or CoordinatesOnly. Left out, it is an Address.</param>
 /// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>
@@ -589,7 +586,6 @@ public sealed record LocationRequest(
     Guid? CountryId = null,
     string? Zip = null,
     string? AptSuite = null,
-    string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
     string? Address = null,
@@ -616,7 +612,7 @@ public sealed record LocationRequest(
         StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address,
+        CommonPlaceName, Comments, Address,
         Kind, CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
         UnitType, County, PlaceDescription, PlaceNames, PremiseTypeCode, Floors,
         Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
@@ -625,18 +621,12 @@ public sealed record LocationRequest(
 
 /// <summary>
 /// A save of a location, sent while holding its lock: the fields of <see cref="LocationRequest"/>, every one replaced
-/// (a field left out is cleared), and the version the location was read with. Which fields that is depends on
-/// <paramref name="Kind"/>.
+/// (a field left out is cleared), and the version the location was read with.
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the location was read with. A save over a newer version is a 409
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
-/// <param name="Kind">Sent, the location is saved whole: every field is replaced, the ones below included. Left out, only the fields
-/// above are, the location's others stay as they are, and a location that is not a street address is refused (422
-/// <c>location.kind-not-address</c>); a field below sent without it is a 400 <c>validation</c> naming <c>Kind</c>.</param>
-/// <param name="Coordinates">With <paramref name="Kind"/>, not read: send the point as <paramref name="Latitude"/> and <paramref name="Longitude"/>.
-/// It may be sent back as it was read, and a point given in it alone is a 400 <c>validation</c>. Without <paramref name="Kind"/> it is the point as
-/// text, "latitude, longitude": sent back as it was read it changes nothing, blank it takes the point away, and new text that is no point is a
-/// 422 <c>location.coordinates-unreadable</c>.</param>
+/// <param name="Kind">What the location is, as on create. Required: left out, the save is a 400 <c>validation</c> naming <c>Kind</c>, because it
+/// comes from a client that does not know the fields it would clear.</param>
 /// <param name="CrossStreetName">An intersection's second street; the three beside it are its directions and type, as the street's are.</param>
 /// <param name="UnitType">What <paramref name="AptSuite"/> numbers: APT, STE, UNIT, LOT, BLDG, FL, RM, SPC or TRLR.</param>
 /// <param name="PlaceDescription">Where it is, in words, for a place with no address.</param>
@@ -652,8 +642,8 @@ public sealed record LocationRequest(
 /// <param name="CheckMatches">As on create, for a save that changes the kind or the address, or gives a named place a new name. Any other save is
 /// refused for no match.</param>
 /// <param name="ConfirmedDifferentFrom">With <paramref name="CheckMatches"/>: the ids of the matches the user said are other places.</param>
-/// <param name="DismissUnreadCoordinates">With <paramref name="Kind"/>: takes away the <c>coordinates</c> text of a location with
-/// <c>coordinatesUnreadable</c>, when nobody can tell what point it was. Nothing where the save gives a point, which replaces the text.</param>
+/// <param name="DismissUnreadCoordinates">Takes away the location's <c>legacyCoordinatesText</c>, when nobody can tell what point it was. Left
+/// out, the text stays. Nothing where the save gives a point, which replaces the text.</param>
 public sealed record UpdateLocationRequest(
     string? StreetAddress,
     string? City,
@@ -665,7 +655,6 @@ public sealed record UpdateLocationRequest(
     Guid? CountryId = null,
     string? Zip = null,
     string? AptSuite = null,
-    string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
     string? Address = null,
@@ -690,33 +679,15 @@ public sealed record UpdateLocationRequest(
     IReadOnlyList<Guid>? ConfirmedDifferentFrom = null,
     bool? DismissUnreadCoordinates = null)
 {
-    public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
-        id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
-        PreDirectionId, StreetTypeId, PostDirectionId,
-        StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address, ExpectedVersion);
-
-    /// <summary>The save of the whole location, for a body that says its <see cref="Kind"/>.</summary>
-    public SaveLocationCommand ToSaveCommand(Guid id) => new(
+    public SaveLocationCommand ToCommand(Guid id) => new(
         id, Kind, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         CrossPreDirectionId, CrossStreetName, CrossStreetTypeId, CrossPostDirectionId,
-        UnitType, AptSuite, County, StateId, CountryId, Zip, Coordinates,
+        UnitType, AptSuite, County, StateId, CountryId, Zip,
         PlaceDescription, CommonPlaceName, PlaceNames, PremiseTypeCode, Floors,
         Comments, Address, ExpectedVersion,
         Latitude, Longitude, CoordinateSource, CoordinateAccuracyMeters, GeocodeQuality,
         CheckMatches ?? false, ConfirmedDifferentFrom, DismissUnreadCoordinates ?? false);
-
-    /// <summary>
-    /// A field only <see cref="ToSaveCommand"/> carries was sent: without <see cref="Kind"/> the save would drop it and answer as if
-    /// it had been kept.
-    /// </summary>
-    public bool HasFieldsOfAWholeSave() =>
-        CrossPreDirectionId is not null || CrossStreetName is not null || CrossStreetTypeId is not null || CrossPostDirectionId is not null
-        || UnitType is not null || County is not null || PlaceDescription is not null || PlaceNames is not null
-        || PremiseTypeCode is not null || Floors is not null
-        || Latitude is not null || Longitude is not null || CoordinateSource is not null || CoordinateAccuracyMeters is not null || GeocodeQuality is not null
-        || CheckMatches is true || ConfirmedDifferentFrom is not null || DismissUnreadCoordinates is true;
 }
 
 /// <summary>

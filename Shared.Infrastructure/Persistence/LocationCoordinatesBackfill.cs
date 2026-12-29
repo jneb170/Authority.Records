@@ -6,20 +6,22 @@ using Modules.Records.Domain.Common;
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
-/// Reads the coordinate text of locations recorded before the numbers (roadmap 1.12, D4, D11) into their latitude and longitude, and
-/// flags the text that is not a point (<see cref="Modules.Records.Domain.Entities.Location.CoordinatesUnreadable"/>) for a person to
-/// look at. Every save writes the numbers itself, so this only finds old rows.
+/// Reads the coordinate text of locations recorded before the numbers (<see cref="Modules.Records.Domain.Entities.Location.LegacyCoordinatesText"/>;
+/// roadmap 1.12, D4, D11) into their latitude and longitude, and flags the text that is not a point
+/// (<see cref="Modules.Records.Domain.Entities.Location.CoordinatesUnreadable"/>) for a person to look at. Every save writes the numbers
+/// itself, so this only finds what the migration <c>LocationLegacyCoordinatesText</c> copied from the old column: nothing, on a database
+/// whose text an earlier version had read, and all of it on one that skipped those versions.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Done in C#, not in the migration, so that text is read by the one reader (<see cref="GeoCoordinates.TryReadPoint"/>), on
 /// PostgreSQL and on SQLite (the tests) alike. It covers every jurisdiction, and deleted locations too, so one that is restored later
-/// has its point. The text of a location it reads is rewritten in the one form a save writes.
+/// has its point.
 /// </para>
 /// <para>
-/// It never writes over a point nor takes one away. A location whose text and numbers say different places, which only a version of
-/// the program from before the numbers can make, is counted and logged at every start and left as it is: the numbers stand
-/// (Documents/rulings/1.12.md, question 1).
+/// Text it reads as a point is cleared in the same update (Documents/rulings/1.12.md, question 2): left behind, it would be read again
+/// after a person had cleared the point, and bring it back with no change row. Text that is not a point stays, and is not read again. It
+/// never writes over a point nor takes one away (question 1).
 /// </para>
 /// <para>
 /// Idempotent: each update re-checks that the text is the one it read and that there is still no number, so a second run finds
@@ -34,9 +36,6 @@ namespace Shared.Infrastructure.Persistence;
 public static class LocationCoordinatesBackfill
 {
     public const int DefaultBatchSize = 500;
-
-    /// <summary>The most record numbers the log line names; its count, as the audit row's, is of all.</summary>
-    public const int MaxNamed = 20;
 
     /// <summary>Runs the backfill in its own scope. Never throws, including when it is cancelled.</summary>
     public static async Task RunAsync(IServiceProvider services, ILogger logger, int batchSize = DefaultBatchSize, CancellationToken cancellationToken = default)
@@ -73,7 +72,6 @@ public static class LocationCoordinatesBackfill
                         unreadable = result.Unreadable,
                         unmarked = result.Unmarked,
                         readModelsCopied = result.ReadModelsCopied,
-                        disagreeing = result.Disagreeing,
                         skipped = result.Failed,
                     },
                     CancellationToken.None);
@@ -99,31 +97,37 @@ public static class LocationCoordinatesBackfill
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
-        result.Unmarked = await ClearEmptyMarksAsync(db, cancellationToken);
+        result.Unmarked = await ClearSettledAsync(db, cancellationToken);
         await ReadTextAsync(db, result, logger, batchSize, cancellationToken);
         await CopyToReadModelsAsync(db, result, logger, batchSize, cancellationToken);
-        await CountDisagreeingAsync(db, result, logger, batchSize, cancellationToken);
 
         if (result.Changed > 0 || result.Failed > 0)
             logger.LogInformation(
-                "Location coordinates backfill: {Filled} locations given numbers, {Unreadable} marked unreadable, {Unmarked} marks taken off, {ReadModels} read-model rows brought into step; {Failed} skipped.",
+                "Location coordinates backfill: {Filled} locations given numbers, {Unreadable} marked unreadable, {Unmarked} with nothing left to read cleared, {ReadModels} read-model rows brought into step; {Failed} skipped.",
                 result.Filled, result.Unreadable, result.Unmarked, result.ReadModelsCopied, result.Failed);
     }
 
     /// <summary>
-    /// Takes the mark off the locations whose unreadable text a version of the program from before the mark has cleared since. No new
-    /// version: a save says nothing of the mark, and takes it off itself.
+    /// Takes the mark off the locations with no text left to look at, and the old text off those that have a point: what a version of the
+    /// program from before this column, which knows neither, leaves behind when somebody clears the text or gives the point there. No new
+    /// version: a save says nothing of the two, and does the same itself.
     /// </summary>
-    private static async Task<int> ClearEmptyMarksAsync(AppDbContext db, CancellationToken ct)
+    private static async Task<int> ClearSettledAsync(AppDbContext db, CancellationToken ct)
     {
-        var unmarked = await db.Locations.IgnoreQueryFilters()
-            .Where(l => l.CoordinatesUnreadable && (l.Coordinates == null || l.Coordinates.Trim() == ""))
-            .ExecuteUpdateAsync(s => s.SetProperty(l => l.CoordinatesUnreadable, false), ct);
+        var settled = await db.Locations.IgnoreQueryFilters()
+            .Where(l => (l.Latitude != null && l.LegacyCoordinatesText != null)
+                        || (l.CoordinatesUnreadable && (l.LegacyCoordinatesText == null || l.LegacyCoordinatesText.Trim() == "")))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(l => l.LegacyCoordinatesText, (string?)null)
+                .SetProperty(l => l.CoordinatesUnreadable, false), ct);
+        // Its row in the read model, only where the record has neither: a row that is merely behind its record is CopyToReadModelsAsync's.
         await db.LocationReadModels.IgnoreQueryFilters()
-            .Where(r => r.CoordinatesUnreadable && (r.Coordinates == null || r.Coordinates.Trim() == "")
-                        && !db.Locations.IgnoreQueryFilters().Any(l => l.Id == r.Id && l.CoordinatesUnreadable))
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.CoordinatesUnreadable, false), ct);
-        return unmarked;
+            .Where(r => (r.CoordinatesUnreadable || r.LegacyCoordinatesText != null)
+                        && !db.Locations.IgnoreQueryFilters().Any(l => l.Id == r.Id && (l.CoordinatesUnreadable || l.LegacyCoordinatesText != null)))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.LegacyCoordinatesText, (string?)null)
+                .SetProperty(r => r.CoordinatesUnreadable, false), ct);
+        return settled;
     }
 
     /// <summary>The locations with text and no numbers, until a pass misses none that somebody was saving meanwhile.</summary>
@@ -143,18 +147,17 @@ public static class LocationCoordinatesBackfill
         while (true)
         {
             var rows = await db.Locations.IgnoreQueryFilters().AsNoTracking()
-                .Where(l => l.RecordNumber > after && l.Latitude == null && l.Coordinates != null && l.Coordinates.Trim() != "")
+                .Where(l => l.RecordNumber > after && l.Latitude == null && !l.CoordinatesUnreadable
+                            && l.LegacyCoordinatesText != null && l.LegacyCoordinatesText.Trim() != "")
                 .OrderBy(l => l.RecordNumber)
                 .Take(batchSize)
-                .Select(l => new Unread(l.Id, l.RecordNumber, l.Coordinates!, l.CoordinatesUnreadable, l.ContentVersion))
+                .Select(l => new Unread(l.Id, l.RecordNumber, l.LegacyCoordinatesText!, l.ContentVersion))
                 .ToListAsync(ct);
             if (rows.Count == 0)
                 return missed;
             after = rows[^1].RecordNumber;
 
-            // One marked before is only read again for the text that a version from before the mark can have corrected since.
-            var todo = rows.Where(r => !r.Marked || GeoCoordinates.TryReadPoint(r.Text, out _, out _)).ToList();
-            await WriteBatchAsync(db, todo, (r, token) => ReadOneAsync(db, r, token), (row, written) =>
+            await WriteBatchAsync(db, rows, (r, token) => ReadOneAsync(db, r, token), (row, written) =>
             {
                 if (!written)
                     missed = true;
@@ -171,17 +174,17 @@ public static class LocationCoordinatesBackfill
         var isPoint = GeoCoordinates.TryReadPoint(row.Text, out var latitude, out var longitude);
         double? lat = isPoint ? latitude : null, lng = isPoint ? longitude : null;
         var source = isPoint ? CoordinateSources.Legacy : null;
-        var text = isPoint ? GeoCoordinates.Text(latitude, longitude) : row.Text;
+        var text = isPoint ? null : row.Text;
         var version = Guid.NewGuid();
         var rowVersion = Guid.NewGuid().ToByteArray();
 
         var written = await db.Locations.IgnoreQueryFilters()
-            .Where(l => l.Id == row.Id && l.ContentVersion == row.ContentVersion && l.Coordinates == row.Text && l.Latitude == null)
+            .Where(l => l.Id == row.Id && l.ContentVersion == row.ContentVersion && l.LegacyCoordinatesText == row.Text && l.Latitude == null)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(l => l.Latitude, lat)
                 .SetProperty(l => l.Longitude, lng)
                 .SetProperty(l => l.CoordinateSource, source)
-                .SetProperty(l => l.Coordinates, text)
+                .SetProperty(l => l.LegacyCoordinatesText, text)
                 .SetProperty(l => l.CoordinatesUnreadable, !isPoint)
                 .SetProperty(l => l.ContentVersion, version)
                 .SetProperty(l => l.RowVersion, rowVersion), ct);
@@ -191,20 +194,20 @@ public static class LocationCoordinatesBackfill
         // Its row, where that is the copy of what was just read. One left behind by a projection keeps its older version, which tells
         // readers so, and is written whole by the location's next event.
         await db.LocationReadModels.IgnoreQueryFilters()
-            .Where(r => r.Id == row.Id && r.ContentVersion == row.ContentVersion && r.Coordinates == row.Text)
+            .Where(r => r.Id == row.Id && r.ContentVersion == row.ContentVersion && r.LegacyCoordinatesText == row.Text)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.Latitude, lat)
                 .SetProperty(r => r.Longitude, lng)
                 .SetProperty(r => r.CoordinateSource, source)
-                .SetProperty(r => r.Coordinates, text)
+                .SetProperty(r => r.LegacyCoordinatesText, text)
                 .SetProperty(r => r.CoordinatesUnreadable, !isPoint)
                 .SetProperty(r => r.ContentVersion, version), ct);
         return true;
     }
 
     /// <summary>
-    /// The read-model rows without the point or the mark their record has: a row from before row versions, or one that a version of the
-    /// program from before the numbers wrote when it restored a deleted location. The record gets a new version first, as when its text is
+    /// The read-model rows without the point, the mark or the unread text their record has: a row from before row versions, or one that an
+    /// older version of the program wrote when it restored a deleted location. The record gets a new version first, as when its text is
     /// read: a save already on its way meets the conflict, and none can take the point away between the check and the copy.
     /// </summary>
     private static async Task CopyToReadModelsAsync(AppDbContext db, LocationCoordinatesBackfillResult result, ILogger logger, int batchSize, CancellationToken ct)
@@ -216,10 +219,11 @@ public static class LocationCoordinatesBackfill
                     from r in db.LocationReadModels.IgnoreQueryFilters()
                     join l in db.Locations.IgnoreQueryFilters() on r.Id equals l.Id
                     where l.RecordNumber > after
-                          && ((l.Latitude != null && r.Latitude == null) || (l.CoordinatesUnreadable && !r.CoordinatesUnreadable))
+                          && ((l.Latitude != null && r.Latitude == null)
+                              || (l.CoordinatesUnreadable && (!r.CoordinatesUnreadable || r.LegacyCoordinatesText == null)))
                     orderby l.RecordNumber
                     select new Behind(l.Id, l.RecordNumber, l.ContentVersion, l.Latitude, l.Longitude, l.CoordinateSource,
-                        l.CoordinateAccuracyMeters, l.GeocodeQuality, l.CoordinatesUnreadable))
+                        l.CoordinateAccuracyMeters, l.GeocodeQuality, l.LegacyCoordinatesText, l.CoordinatesUnreadable))
                 .Take(batchSize)
                 .ToListAsync(ct);
             if (rows.Count == 0)
@@ -248,43 +252,11 @@ public static class LocationCoordinatesBackfill
                 .SetProperty(r => r.CoordinateSource, row.Source)
                 .SetProperty(r => r.CoordinateAccuracyMeters, row.AccuracyMeters)
                 .SetProperty(r => r.GeocodeQuality, row.Quality)
+                .SetProperty(r => r.LegacyCoordinatesText, row.Text)
                 .SetProperty(r => r.CoordinatesUnreadable, row.Unreadable)
                 // One that is behind in more than the point keeps its older version, which tells readers so.
                 .SetProperty(r => r.ContentVersion, r => r.ContentVersion == row.ContentVersion ? version : r.ContentVersion), ct);
         return true;
-    }
-
-    /// <summary>Counts the locations whose text is not their point's. Reads only.</summary>
-    private static async Task CountDisagreeingAsync(AppDbContext db, LocationCoordinatesBackfillResult result, ILogger logger, int batchSize, CancellationToken ct)
-    {
-        var after = long.MinValue;
-        var named = new List<long>();
-        while (true)
-        {
-            var rows = await db.Locations.IgnoreQueryFilters().AsNoTracking()
-                .Where(l => l.RecordNumber > after && l.Latitude != null && l.Longitude != null)
-                .OrderBy(l => l.RecordNumber)
-                .Take(batchSize)
-                .Select(l => new { l.RecordNumber, l.Coordinates, Latitude = l.Latitude!.Value, Longitude = l.Longitude!.Value })
-                .ToListAsync(ct);
-            if (rows.Count == 0)
-                break;
-            after = rows[^1].RecordNumber;
-
-            foreach (var row in rows.Where(l => !(GeoCoordinates.TryRead(l.Coordinates, out var lat, out var lng)
-                         && GeoCoordinates.Text(lat, lng) == GeoCoordinates.Text(l.Latitude, l.Longitude))))
-            {
-                result.Disagreeing++;
-                if (named.Count < MaxNamed)
-                    named.Add(row.RecordNumber);
-            }
-        }
-
-        if (result.Disagreeing > 0)
-            logger.LogWarning(
-                "Location coordinates backfill: {Count} locations have coordinate text that is not their latitude and longitude, as an older version of the " +
-                "program leaves them. The numbers stand and nothing was changed; save each location to put its text back in step, after checking which is right. First: {RecordNumbers}.",
-                result.Disagreeing, string.Join(", ", named));
     }
 
     /// <summary>
@@ -333,11 +305,11 @@ public static class LocationCoordinatesBackfill
         }
     }
 
-    /// <param name="Marked">Its text was found unreadable before.</param>
-    private sealed record Unread(Guid Id, long RecordNumber, string Text, bool Marked, Guid ContentVersion);
+    private sealed record Unread(Guid Id, long RecordNumber, string Text, Guid ContentVersion);
 
     private sealed record Behind(
-        Guid Id, long RecordNumber, Guid ContentVersion, double? Latitude, double? Longitude, string? Source, int? AccuracyMeters, string? Quality, bool Unreadable);
+        Guid Id, long RecordNumber, Guid ContentVersion, double? Latitude, double? Longitude, string? Source, int? AccuracyMeters, string? Quality, string? Text,
+        bool Unreadable);
 }
 
 /// <summary>What one run of <see cref="LocationCoordinatesBackfill"/> did.</summary>
@@ -349,14 +321,11 @@ public sealed class LocationCoordinatesBackfillResult
     /// <summary>Locations whose text is not a point, marked this time.</summary>
     public int Unreadable { get; set; }
 
-    /// <summary>Marked locations that have no text any more, whose mark was taken off.</summary>
+    /// <summary>Locations with nothing left to read (no text, or a point beside it), whose mark or old text was taken off.</summary>
     public int Unmarked { get; set; }
 
     /// <summary>Read-model rows brought into step with their record.</summary>
     public int ReadModelsCopied { get; set; }
-
-    /// <summary>Locations whose text and numbers say different places, left as they are.</summary>
-    public int Disagreeing { get; set; }
 
     /// <summary>Rows that could not be written.</summary>
     public int Failed { get; set; }

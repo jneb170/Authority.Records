@@ -52,12 +52,12 @@ internal static class LocationAddressText
     private static Parts PartsOf(Location l, PlaceWords words) => new(
         l.Kind, words.AddressInLine(l.Id, l.Address), l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.City, l.Zip,
         l.Kind == LocationKinds.NamedPlace ? words.FirstName(l.Id, l.CommonPlaceName) : null,
-        l.Kind == LocationKinds.DescribedPlace ? words.TextInLine(l.Id, l.PlaceDescription) : null, l.Coordinates);
+        l.Kind == LocationKinds.DescribedPlace ? words.TextInLine(l.Id, l.PlaceDescription) : null, GeoCoordinates.Text(l.Latitude, l.Longitude));
 
     private static Parts PartsOf(LocationReadModel l, PlaceWords words) => new(
         l.Kind, words.AddressInLine(l.Id, l.Address), l.StreetNumber, l.StreetAddress, l.CrossStreetName, l.City, l.Zip,
         l.Kind == LocationKinds.NamedPlace ? words.FirstName(l.Id, l.CommonPlaceName) : null,
-        l.Kind == LocationKinds.DescribedPlace ? words.TextInLine(l.Id, l.PlaceDescription) : null, l.Coordinates);
+        l.Kind == LocationKinds.DescribedPlace ? words.TextInLine(l.Id, l.PlaceDescription) : null, GeoCoordinates.Text(l.Latitude, l.Longitude));
 
     private static string? Format(Parts location)
     {

@@ -226,8 +226,8 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         var place = await OnStreetAsync("Main", "100");
         await using (var db = CreateDb())
         {
-            await db.Locations.Where(l => l.Id == place).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "behind the store").SetProperty(l => l.CoordinatesUnreadable, true));
-            await db.LocationReadModels.Where(l => l.Id == place).ExecuteUpdateAsync(s => s.SetProperty(l => l.Coordinates, "behind the store").SetProperty(l => l.CoordinatesUnreadable, true));
+            await db.Locations.Where(l => l.Id == place).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, "behind the store").SetProperty(l => l.CoordinatesUnreadable, true));
+            await db.LocationReadModels.Where(l => l.Id == place).ExecuteUpdateAsync(s => s.SetProperty(l => l.LegacyCoordinatesText, "behind the store").SetProperty(l => l.CoordinatesUnreadable, true));
         }
         Assert.Equal([LocationReviewReasons.CoordinatesUnreadable], await WhyAsync(place));
 
@@ -237,16 +237,16 @@ public sealed class LocationReviewQueueFlowTests : AreaFlowHarness
         var save = new SaveLocationCommand(place, LocationKinds.Address, "Main", "Plano", "100");
         await Send(Versioned(save with { Comments = "Gate" }));
         Assert.Equal([LocationReviewReasons.CoordinatesUnreadable], await WhyAsync(place));
-        // A point sent as text is refused beside the dismissal too, and is not lost without a word.
-        Assert.Equal(nameof(SaveLocationCommand.Coordinates), Assert.Single((await Assert.ThrowsAsync<ValidationException>(async () =>
-            await Send(Versioned(save with { Coordinates = "33.05, -96.7", DismissUnreadCoordinates = dismissed })))).Errors).PropertyName);
-        Assert.Equal([LocationReviewReasons.CoordinatesUnreadable], await WhyAsync(place));
-        // The recorded text sent back with it, as a client that returns what it read does, says nothing.
-        await Send(Versioned(dismissed ? save with { Coordinates = "behind the store", DismissUnreadCoordinates = true }
+        // The row says what was typed, for whoever has to tell what point it was.
+        Assert.Equal("behind the store", (await QueueAsync()).Items.Single(i => i.Location.Id == place).Location.LegacyCoordinatesText);
+        await Send(Versioned(dismissed ? save with { DismissUnreadCoordinates = true }
             : save with { Latitude = 33.05, Longitude = -96.7, CoordinateSource = CoordinateSources.MapPin }));
         Assert.DoesNotContain(LocationReviewReasons.CoordinatesUnreadable, await WhyAsync(place));
         await using (var db = CreateDb())
-            Assert.Equal(dismissed ? null : "33.05,-96.7", await db.Locations.Where(l => l.Id == place).Select(l => l.Coordinates).SingleAsync());
+        {
+            var now = await db.Locations.SingleAsync(l => l.Id == place);
+            Assert.Equal((null, dismissed ? null : 33.05), (now.LegacyCoordinatesText, now.Latitude));
+        }
     }
 
     // ---- Hazard notes ----

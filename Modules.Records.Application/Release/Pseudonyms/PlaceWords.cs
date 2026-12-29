@@ -26,16 +26,16 @@ internal readonly record struct PlaceTyped(
 {
     public static PlaceTyped Of(LocationReadModel l) =>
         new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, l.StreetAddress, l.City,
-            HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
+            HasUnreadPoint: !string.IsNullOrWhiteSpace(l.LegacyCoordinatesText));
 
     public static PlaceTyped Of(Location l) =>
         new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, l.StreetAddress, l.City,
-            HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
+            HasUnreadPoint: !string.IsNullOrWhiteSpace(l.LegacyCoordinatesText));
 
     /// <param name="l">The location as recorded, with its names.</param>
     public static PlaceTyped Of(LocationDto l) =>
         new(l.Id, l.CommonPlaceName, l.PlaceDescription, l.Comments, l.Address, l.StreetAddress, l.City,
-            HasOtherNames: l.PlaceNames.Count > 0, HasUnreadPoint: l.Latitude is null && !string.IsNullOrWhiteSpace(l.Coordinates));
+            HasOtherNames: l.PlaceNames.Count > 0, HasUnreadPoint: !string.IsNullOrWhiteSpace(l.LegacyCoordinatesText));
 
     /// <summary>Something else typed about a location, which shows it as its comments (<see cref="PlaceWords.Text"/>), whatever they say.</summary>
     public static PlaceTyped Saying(Guid id, string text) => new(id, null, null, text, null, null, null);
@@ -267,11 +267,11 @@ internal sealed partial class PlaceWords
             PlaceDescription = Text(location.Id, location.PlaceDescription),
             Comments = Text(location.Id, location.Comments),
             Address = Address(location.Id, location.Address),
-            Coordinates = Text(location.Id, location.Coordinates),
+            LegacyCoordinatesText = Text(location.Id, location.LegacyCoordinatesText),
         };
         if (names.Count == location.PlaceNames.Count
-            && (shown.PlaceDescription, shown.Comments, shown.Address, shown.Coordinates)
-                == (location.PlaceDescription, location.Comments, location.Address, location.Coordinates))
+            && (shown.PlaceDescription, shown.Comments, shown.Address, shown.LegacyCoordinatesText)
+                == (location.PlaceDescription, location.Comments, location.Address, location.LegacyCoordinatesText))
             return location;
         shown = shown with { HidesWords = true };
         return shown with { Version = location.Version == Guid.Empty ? Guid.Empty : VersionShown(location.Version, shown) };
@@ -283,11 +283,11 @@ internal sealed partial class PlaceWords
     /// does not take away what its form never held.
     /// </summary>
     public static Guid VersionShown(Guid contentVersion, LocationDto shown) =>
-        VersionShown(contentVersion, shown.PlaceNames, shown.PlaceDescription, shown.Comments, shown.Address, shown.Coordinates);
+        VersionShown(contentVersion, shown.PlaceNames, shown.PlaceDescription, shown.Comments, shown.Address, shown.LegacyCoordinatesText);
 
     private static Guid VersionShown(
-        Guid contentVersion, IReadOnlyList<string> names, string? description, string? comments, string? address, string? coordinates) =>
-        VersionShown(contentVersion, string.Join('\u001f', new[] { description, comments, address, coordinates }.Concat(names)));
+        Guid contentVersion, IReadOnlyList<string> names, string? description, string? comments, string? address, string? unreadCoordinates) =>
+        VersionShown(contentVersion, string.Join('\u001f', new[] { description, comments, address, unreadCoordinates }.Concat(names)));
 
     /// <summary>The same for a copy of any record, of which <paramref name="shown"/> is what was shown in place of the words that hold a name.</summary>
     public static Guid VersionShown(Guid contentVersion, string shown)
@@ -370,13 +370,6 @@ internal sealed partial class PlaceWords
             return kept;
         }
 
-        /// <summary>
-        /// The same for a form that shows and sends the first name alone: the first the caller was shown is the one it replaces. Null where they were
-        /// shown every name: the location itself then knows which is the first.
-        /// </summary>
-        public IReadOnlyList<string>? NamesWithFirst(string? sent) =>
-            _namesShown.Count == location.AllPlaceNames.Count ? null : Names(Location.WithFirstName(sent, _namesShown.Skip(1)));
-
         public string? Description(string? sent) => _texts.Text(
             location.PlaceDescription, words.TextShown(location.Id, location.PlaceDescription), sent, nameof(LocationContent.PlaceDescription));
 
@@ -387,17 +380,14 @@ internal sealed partial class PlaceWords
             _texts.Address(location.Address, sent, address => words.AddressShown(location.Id, address), nameof(LocationContent.Address));
 
         /// <summary>
-        /// The text of its coordinates that nobody could read: kept when it comes back as shown. A point can take its place, any other text is
-        /// refused as unreadable, and it is not cleared by who was not shown all of it.
+        /// The save takes away the text of its coordinates that nobody could read, which is not for who was not shown all of it to do
+        /// (<see cref="EnsureNoneRefused"/>). A point that takes the text's place needs no asking.
         /// </summary>
-        public string? Coordinates(string? sent)
+        public void CoordinatesTextTakenAway()
         {
-            var shown = words.TextShown(location.Id, location.Coordinates);
-            if (string.Equals(location.Coordinates, shown, StringComparison.Ordinal))
-                return sent;
-            if (string.IsNullOrWhiteSpace(sent))
-                return _texts.Text(location.Coordinates, shown, sent, nameof(LocationContent.Coordinates));
-            return ScreenPseudonyms.IsSentBack(shown, sent) ? location.Coordinates : sent;
+            var shown = words.TextShown(location.Id, location.LegacyCoordinatesText);
+            if (!string.Equals(location.LegacyCoordinatesText, shown, StringComparison.Ordinal))
+                _texts.Text(location.LegacyCoordinatesText, shown, sent: null, nameof(Locations.Commands.SaveLocation.SaveLocationCommand.DismissUnreadCoordinates));
         }
 
         /// <summary>
@@ -407,13 +397,13 @@ internal sealed partial class PlaceWords
         /// </summary>
         public Guid? Version(Guid? sent)
         {
-            var (description, comments, address, coordinates) = (
+            var (description, comments, address, unread) = (
                 words.TextShown(location.Id, location.PlaceDescription), words.TextShown(location.Id, location.Comments),
-                words.AddressShown(location.Id, location.Address).Shown, words.TextShown(location.Id, location.Coordinates));
+                words.AddressShown(location.Id, location.Address).Shown, words.TextShown(location.Id, location.LegacyCoordinatesText));
             if (sent is null || (_namesShown.Count == location.AllPlaceNames.Count
-                    && (description, comments, address, coordinates) == (location.PlaceDescription, location.Comments, location.Address, location.Coordinates)))
+                    && (description, comments, address, unread) == (location.PlaceDescription, location.Comments, location.Address, location.LegacyCoordinatesText)))
                 return sent;
-            return sent == VersionShown(location.ContentVersion, _namesShown, description, comments, address, coordinates) ? location.ContentVersion
+            return sent == VersionShown(location.ContentVersion, _namesShown, description, comments, address, unread) ? location.ContentVersion
                 // One that is no version of the location.
                 : Guid.NewGuid();
         }
