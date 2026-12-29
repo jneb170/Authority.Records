@@ -82,6 +82,7 @@ export const officerGuide: Guide = {
         'To try it, open any text editor and scan a label or a package. The text should appear and the cursor should move to a new line.',
         'In the app, click in the box that takes the scan first. The scanner types wherever the cursor is.',
         'For a licence or ID card, which needs permission to add names, choose **Names**, then **New name**, and scan the large barcode on the back into **Scanned barcode**. It is read when the scanner stops, or choose **Read scan**. Check the fields it fills.',
+        'On a new citation, choose **Scan licence…** under **Defendant** and scan the same way. The name index is checked first: choose the person if they are listed, or **Add this person…** and check what the card gave.',
       ],
       notes: [
         'Nothing appears: click in the box and scan again. If it still does not, try the text editor to see whether the scanner works at all.',
@@ -89,7 +90,7 @@ export const officerGuide: Guide = {
         'Wrong or swapped characters: set the scanner to the keyboard language of the computer.',
         'A warning that the scanner dropped the breaks between fields: set it to send control characters, and check each field.',
         'A licence will not read: scan the large barcode, not the thin lines, with a 2D scanner. Or type the details in.',
-        'Licences are read on **New name** only.',
+        'Licences are read on **New name** and on a new citation. Scanning on a citation also needs permission to add names.',
       ],
     },
     {
