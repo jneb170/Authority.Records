@@ -188,6 +188,12 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
     public int? BatchPosition { get; private set; }
 
     /// <summary>
+    /// The batch it is accepted with (roadmap 1G.0 PR 23, A28, <see cref="InterfaceAcceptanceBatch"/>): its file's, or that of the messages
+    /// processed again with it, or of what a paused connection held. Null for live traffic, for a test, and for one that brings nothing to accept.
+    /// </summary>
+    public Guid? AcceptanceBatchId { get; private set; }
+
+    /// <summary>
     /// When the file it came in was first uploaded to the connection, when this is the same file again; otherwise null. A file
     /// uploaded again says what it said then, so what it carries is as old as that (<see cref="OrderedAtUtc"/>).
     /// </summary>
@@ -292,6 +298,7 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
             ContentDigest = contentDigest.ToLowerInvariant(),
             BatchId = batch?.BatchId,
             BatchPosition = batch?.Position,
+            AcceptanceBatchId = testMode ? null : batch?.AcceptanceBatchId,
             FileFirstReceivedUtc = batch?.FileFirstReceivedUtc,
             Outcome = InterfaceMessageOutcome.Waiting,
         };
@@ -472,7 +479,8 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
     /// worker takes it at once, with the mapping and the crosswalk answers that are live then, and with the agency's full number
     /// of tries. Its earlier tries stay in its history.
     /// </summary>
-    public void ProcessAgain(Guid byUserId, DateTime nowUtc)
+    /// <param name="batch">The batch of what is processed again with it (A28); null where it brings nothing to accept.</param>
+    public void ProcessAgain(Guid byUserId, DateTime nowUtc, InterfaceAcceptanceBatch? batch = null)
     {
         if (byUserId == Guid.Empty)
             throw new ArgumentException("A person has a message processed again.", nameof(byUserId));
@@ -490,6 +498,16 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         EarlierAttempts = Attempts;
         ProcessAgainUtc = nowUtc;
         ProcessAgainByUserId = byUserId;
+        JoinBatch(batch);
+    }
+
+    /// <summary>It waited while its connection was paused, or is processed again: from now it is accepted with <paramref name="batch"/> (A28).</summary>
+    public void JoinBatch(InterfaceAcceptanceBatch? batch)
+    {
+        EnsureWaiting();
+        if (batch is not null && (TestMode || batch.ConnectionId != ConnectionId || batch.AgencyId != AgencyId))
+            throw new ArgumentException("A batch of the message's own connection, and never of a test message.", nameof(batch));
+        AcceptanceBatchId = batch?.Id;
     }
 
     /// <summary>What it carried is deleted with its outcome (PR 13b), before the agency's content period: it is of a type that says so.</summary>
@@ -559,7 +577,8 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
 /// A message's place in the file it came in (PR 5a): the batch, its position from 1, and, when the same file was uploaded
 /// before, when it first was (<see cref="InterfaceMessage.FileFirstReceivedUtc"/>).
 /// </summary>
-public readonly record struct InterfaceBatchPlace(Guid BatchId, int Position, DateTime? FileFirstReceivedUtc = null);
+/// <param name="AcceptanceBatchId">The batch its items are accepted with (<see cref="InterfaceMessage.AcceptanceBatchId"/>); null where they bring nothing to accept.</param>
+public readonly record struct InterfaceBatchPlace(Guid BatchId, int Position, DateTime? FileFirstReceivedUtc = null, Guid? AcceptanceBatchId = null);
 
 /// <summary>
 /// One try at a message (D9): when it ran, how it ended, why, and the mapping version it used (from PR 4). Written by the

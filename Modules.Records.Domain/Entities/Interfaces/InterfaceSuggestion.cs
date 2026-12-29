@@ -311,15 +311,30 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
     public DateTime? DraftDueUtc { get; private set; }
 
     /// <summary>
-    /// Whether the message that last asked the engine was live traffic, which the connected system sent with its key, or a file a person
-    /// uploaded (roadmap 1G.0 PR 23, A16): only live traffic is held to the limit within an hour. It can differ from who sent
+    /// Whether the message that last asked the engine was live traffic, which the connected system sent with its key, or came in a batch: a file a
+    /// person uploaded, or messages processed again (roadmap 1G.0 PR 23, A16, A28): only live traffic is held to the limit within an hour. It can differ from who sent
     /// <see cref="MessageId"/>, where a file repeats what the system sent before it, or the other way round. Null where it was last asked
     /// by a release before PR 23: <see cref="MessageId"/> then says it.
     /// </summary>
     public bool? AskedLive { get; private set; }
 
+    /// <summary>
+    /// The batch it is of (A28, <see cref="InterfaceAcceptanceBatch"/>), by the message that last asked the engine; null for live traffic. The engine
+    /// acts on it only once the batch is let through, or once a person confirmed it with the batch's count (<see cref="BatchConfirmedUtc"/>).
+    /// </summary>
+    public Guid? AcceptanceBatchId { get; private set; }
+
+    /// <summary>When a person confirmed the count this one was in; null when nobody has. A newer message of the call clears it.</summary>
+    public DateTime? BatchConfirmedUtc { get; private set; }
+
     /// <summary>How many times the engine has begun to, since it was last asked.</summary>
     public int DraftTries { get; private set; }
+
+    /// <summary>
+    /// When a try last ended in an error on our side (PR 23, <see cref="NoteTryFailed"/>): tries that fail one after another stop the connection's
+    /// acceptance, and in a large file the next is made before the first is tried again.
+    /// </summary>
+    public DateTime? TryFailedUtc { get; private set; }
 
     /// <summary>
     /// Why it did not, and left this to a person, as every release reads it: one of the names the release before PR 22 knows, and
@@ -457,13 +472,63 @@ public sealed class InterfaceSuggestion : AggregateRoot, IMultiTenant, IAgencyOw
         EnsureOpen();
         if (Status == InterfaceSuggestionStatus.BeingAccepted && !ClaimIsOver(nowUtc))
             return;
-        AskedLive = saidBy is null ? null : saidBy.ReceivedByUserId is null;
-        if (AskedLive == true && Kind == InterfaceSuggestionKind.ReportChange)
+        var bySystem = saidBy is { ReceivedByUserId: null };
+        AskedLive = saidBy is null ? null : bySystem && saidBy.AcceptanceBatchId is null;
+        AcceptanceBatchId = saidBy?.AcceptanceBatchId;
+        BatchConfirmedUtc = null;
+        if (bySystem && Kind == InterfaceSuggestionKind.ReportChange)
             MessageId = saidBy!.Id;
+        Ask(nowUtc);
+    }
+
+    /// <summary>
+    /// It becomes one of <paramref name="batch"/> (A28): what waited while its connection was paused, or what a stop left when acceptance is started
+    /// again. It is no live traffic any more, and the engine acts on it only once the batch is let through.
+    /// </summary>
+    public void JoinBatch(InterfaceAcceptanceBatch batch)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        EnsureOpen();
+        if (batch.ConnectionId != ConnectionId || batch.AgencyId != AgencyId)
+            throw new ArgumentException("A batch of the suggestion's own connection.", nameof(batch));
+        AcceptanceBatchId = batch.Id;
+        BatchConfirmedUtc = null;
+        AskedLive = false;
+    }
+
+    /// <summary>
+    /// A person confirmed the count of its batch, and it was in that count (A28): the engine is asked again, decides it afresh and may act on it. False, and
+    /// nothing changed, while a person's own accept of it runs.
+    /// </summary>
+    public bool ConfirmWithBatch(Guid batchId, DateTime nowUtc)
+    {
+        EnsureOpen();
+        if (AcceptanceBatchId != batchId || batchId == Guid.Empty)
+            throw new ArgumentException("Not a suggestion of this batch.", nameof(batchId));
+        if (Status != InterfaceSuggestionStatus.Waiting)
+            return false;
+        BatchConfirmedUtc = nowUtc;
+        Ask(nowUtc);
+        return true;
+    }
+
+    private void Ask(DateTime nowUtc)
+    {
         DraftDueUtc = nowUtc;
         DraftTries = 0;
+        TryFailedUtc = null;
         NoDraftReason = null;
         LeftReason = null;
+    }
+
+    /// <summary>
+    /// The try that is running ended in an error on our side: noted, in a save of its own, so the next acceptance of the connection counts it at once
+    /// (<see cref="InterfaceAcceptanceStopReasons.OurErrors"/>). The try itself was counted when it began, and is made again after its wait.
+    /// </summary>
+    public void NoteTryFailed(DateTime nowUtc)
+    {
+        if (IsOpen && TryHasBegun)
+            TryFailedUtc = nowUtc;
     }
 
     /// <summary>True when the engine may answer it now: it is to, and no person's accept of it is running.</summary>

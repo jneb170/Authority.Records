@@ -81,9 +81,10 @@ public abstract class SuggestionHarness : CallHarness
     /// One pass of the worker that makes the drafts, or of <paramref name="workers"/> at once, with no signed-in user, as the host runs
     /// it. Returns how many it made or left to a person.
     /// </summary>
-    protected Task<int> MakeDraftsAsync(int workers = 1) => AsTheHost(async () => (await Task.WhenAll(Enumerable.Range(0, workers)
-        .Select(_ => new CallDraftWorker(
-            Provider, new StartedLifetime(), Options.Create(new CallDraftWorkerOptions()), Time, Logs.Factory.CreateLogger<CallDraftWorker>())
+    protected Task<int> MakeDraftsAsync(int workers = 1) => MakeDraftsAsync(new AcceptanceWorkerOptions(), workers);
+
+    protected Task<int> MakeDraftsAsync(AcceptanceWorkerOptions options, int workers = 1) => AsTheHost(async () => (await Task.WhenAll(Enumerable.Range(0, workers)
+        .Select(_ => new AcceptanceWorker(Provider, new StartedLifetime(), Options.Create(options), Time, Logs.Factory.CreateLogger<AcceptanceWorker>())
             .RunOnceAsync(CancellationToken.None)))).Sum());
 
     /// <summary>The queue as the acting user sees it.</summary>

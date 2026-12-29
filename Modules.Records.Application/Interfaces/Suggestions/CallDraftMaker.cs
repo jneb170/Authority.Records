@@ -37,7 +37,7 @@ namespace Modules.Records.Application.Interfaces.Suggestions;
 /// event, which dispatch has not joined yet). The suggestion keeps why (<see cref="InterfaceSuggestion.Reason"/>).</item>
 /// </list>
 /// <para>
-/// One suggestion a call, in a context and a scope of its own: the caller (<c>CallDraftWorker</c>) works in system mode inside
+/// One suggestion a call, in a context and a scope of its own: the caller (<c>AcceptanceWorker</c>) works in system mode inside
 /// <see cref="InterfaceEngineWork"/>. A try is counted and saved first. The report, its officer, its link to the call, where it came from
 /// and the suggestion's answer are then one save, which fails whole when a person answered the suggestion or dispatch sent the call again
 /// meanwhile: the suggestion's row version decides. The engine's save guard lets that one draft through

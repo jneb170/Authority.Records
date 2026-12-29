@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Release;
 using Modules.Records.Application.Interfaces.Sending;
 using Modules.Records.Domain.Abstractions;
@@ -528,6 +529,7 @@ public sealed class ActivateInterfaceConnectionHandler(
         var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var connector = InterfaceConnectionRules.RequireConnector(registry, connection, settings.State).Descriptor;
+        var wasPaused = connection.Status == InterfaceConnectionStatus.Paused;
         connection.Activate(new InterfaceActivation(
             connector.ReachesRealSystem,
             connector.DestinationKind,
@@ -541,6 +543,9 @@ public sealed class ActivateInterfaceConnectionHandler(
             SendingNeeds = (await InterfaceSending.ReadAsync(
                 db.InterfaceSigningSecrets, protector, host.Value, connector, connection.Id, agencyId, clock.GetUtcNow().UtcDateTime, cancellationToken)).Needs,
         });
+        // What waited while it was paused is accepted together, by its count (PR 23, A28), and not as if it came now.
+        if (wasPaused)
+            await AcceptanceBatches.OfWhatWaitedAsync(db, connection, tenant.GetUserId(), clock.GetUtcNow().UtcDateTime, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await InterfaceSendAgain.TryNowAsync(db, connection.Id, clock.GetUtcNow().UtcDateTime, cancellationToken);
         return connection.Version;

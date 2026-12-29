@@ -30,6 +30,28 @@ public sealed record InterfaceAcceptanceLimitsDto(
     int OverruledLimit, int OverruledMinimum, int OverruledMaximum, int OverruledDefault,
     int OverruledOfLatest, int ErrorsInARow, int Revision, InterfaceAcceptanceLimitsProposalDto? Proposal);
 
+/// <summary>A change of what a connection takes in files without asking, which waits for a second person.</summary>
+public sealed record InterfaceFileRuleProposalDto(
+    bool AnySize, int LargestUnasked, string ProposedBy, bool ProposedByMe, DateTime ProposedAtUtc, DateTime LapsesUtc);
+
+/// <summary>How large a file, or another batch, may be before a person confirms its count (A28).</summary>
+/// <param name="AnySize">Files of any size are accepted with nobody asked.</param>
+/// <param name="LargestUnasked">The most records a batch may hold and be accepted with nobody asked. While files of any size are, it still holds for the others.</param>
+public sealed record InterfaceFileRuleDto(
+    bool AnySize, int LargestUnasked, int Minimum, int Maximum, int Default, int Revision, InterfaceFileRuleProposalDto? Proposal);
+
+/// <summary>
+/// The last seven days of a connection's automatic acceptance, of the suggestions the reader may see. One left with nothing said is in no number.
+/// </summary>
+/// <param name="Accepted">Accepted by the engine, those undone since among them.</param>
+/// <param name="LeftToPerson">Left to a person with a reason, by a kind that was on.</param>
+/// <param name="Undone">Of those accepted, undone by a person since.</param>
+public sealed record InterfaceAcceptanceWeekDto(DateTime FromUtc, int Accepted, int LeftToPerson, int Undone);
+
+/// <summary>One of the latest automatic acceptances before a stop, for who starts it again (A17).</summary>
+/// <param name="Undone">A person undid it since.</param>
+public sealed record InterfaceLatestAcceptanceDto(Guid SuggestionId, InterfaceSuggestionKind Kind, DateTime AcceptedUtc, bool Undone);
+
 /// <summary>A reason a person gives for starting acceptance again (A17), with the words the history says it in.</summary>
 public sealed record InterfaceAcceptanceResumeReasonDto(string Key, string Words);
 
@@ -49,9 +71,10 @@ public sealed record InterfaceAcceptanceResumeReasonDto(string Key, string Words
 /// whoever starts it again is told.
 /// </param>
 /// <param name="ResumeReasons">The reasons a person may give for starting again.</param>
+/// <param name="Latest">The latest the engine accepted, of those the reader may see: what to look at before starting again (A17).</param>
 public sealed record InterfaceAcceptanceStopDto(
     DateTime? StoppedUtc, string? Reason, bool AgreementDue, DateOnly? AgreementReviewDue, int LeftWaiting, bool MatchingChangedSince,
-    IReadOnlyList<InterfaceAcceptanceResumeReasonDto> ResumeReasons);
+    IReadOnlyList<InterfaceAcceptanceResumeReasonDto> ResumeReasons, IReadOnlyList<InterfaceLatestAcceptanceDto> Latest);
 
 /// <summary>
 /// Sets the two limits that stop a connection's acceptance (A16). A higher limit accepts more: where the agency requires a second person
@@ -74,13 +97,19 @@ public sealed record TakeBackInterfaceAcceptanceLimitsProposalCommand(Guid Conne
 
 /// <summary>
 /// Starts a connection's acceptance again after a stop (A17): the stop is cleared and the limits count from now. What waited meanwhile
-/// stays for a person. Refused while the agreement's review date is past. It needs no second person, whatever the agency's setting: it
+/// becomes a batch, whose count a person confirms or leaves (A28). Refused while the agreement's review date is past. It needs no second person, whatever the agency's setting: it
 /// restores what was agreed before.
 /// </summary>
 /// <param name="Reason">One of <see cref="InterfaceAcceptanceResumeReasons"/>.</param>
 [RequiresPermission(Permissions.InterfaceActivate)]
 [Audited(AuditKind.Admin)]
-public sealed record ResumeInterfaceAcceptanceCommand(Guid ConnectionId, [property: AuditKeep] string Reason) : IRequest;
+public sealed record ResumeInterfaceAcceptanceCommand(Guid ConnectionId, [property: AuditKeep] string Reason) : IRequest<InterfaceAcceptanceResumedDto>;
+
+/// <summary>Automatic acceptance started again.</summary>
+/// <param name="AcceptanceBatchId">
+/// The batch of what the stop left (A17, A28): its count is shown, and a person confirms it before the engine takes it. Null when it left nothing.
+/// </param>
+public sealed record InterfaceAcceptanceResumedDto(Guid? AcceptanceBatchId);
 
 public sealed class SetInterfaceAcceptanceLimitsValidator : AbstractValidator<SetInterfaceAcceptanceLimitsCommand>
 {
@@ -134,23 +163,11 @@ internal static class InterfaceAcceptanceStopReading
     {
         if (!connection.AcceptanceIsStopped)
             return null;
-        // What the engine found clean since the stop and left, and that waits as it was decided: the decision is of the suggestion's
-        // revision, the engine has not decided otherwise about that revision since (the report went to review, and dispatch repeated the
-        // call), and nobody has answered it or started the call's report another way (as Incoming review counts). Only of a kind that
-        // is on: what one on trial decides waits with or without the stop. A suggestion left with nothing said has no decision, so it is
-        // never counted (the specification, "Counts never tell of a court order").
+        // What the engine found clean since the stop and left, and that waits as it was decided: only of a kind that is on, since what one on trial
+        // decides waits with or without the stop.
         var since = connection.AcceptanceStoppedUtc ?? DateTime.MinValue;
-        var left = await (
-                from decision in db.InterfaceAcceptanceDecisions.AsNoTracking()
-                join suggestion in db.InterfaceSuggestions.AsNoTracking().WhereOpen(db.Access, db) on decision.SuggestionId equals suggestion.Id
-                where decision.ConnectionId == connection.Id && decision.AgencyId == connection.AgencyId
-                      && decision.Position == nameof(InterfaceAcceptancePosition.On)
-                      && decision.Outcome == InterfaceAcceptanceOutcomes.WouldAccept && decision.DecidedUtc >= since && decision.PersonDid == null
-                      && suggestion.Revision == decision.SuggestionRevision
-                      && !db.InterfaceAcceptanceDecisions.Any(d => d.SuggestionId == decision.SuggestionId && d.AgencyId == decision.AgencyId
-                                                                   && d.SuggestionRevision == decision.SuggestionRevision && d.DecidedUtc > decision.DecidedUtc)
-                select decision.SuggestionId)
-            .Distinct().CountAsync(cancellationToken);
+        var rules = await InterfaceAcceptanceRules.RulesAsync(db, connection, cancellationToken);
+        var left = await AcceptanceBatches.LeftByTheStop(db, connection, [.. rules.Where(r => r.IsOn).Select(r => r.Kind)]).AsNoTracking().CountAsync(cancellationToken);
         var read = InterfaceAcceptanceRegistry.All.Select(k => k.MessageTypeKey).Distinct().ToList();
         var matchingChanged = await db.InterfaceMappings.AsNoTracking()
             .AnyAsync(m => m.ConnectionId == connection.Id && m.AgencyId == connection.AgencyId && m.Status == InterfaceMappingStatus.Live
@@ -158,7 +175,41 @@ internal static class InterfaceAcceptanceStopReading
         return new InterfaceAcceptanceStopDto(
             connection.AcceptanceStoppedUtc, connection.AcceptanceStopReason, connection.AgreementIsDue(AgencyToday(settings, nowUtc)),
             connection.AgreementReviewDue, left, matchingChanged,
-            [.. InterfaceAcceptanceResumeReasons.InWords.Select(r => new InterfaceAcceptanceResumeReasonDto(r.Key, r.Value))]);
+            [.. InterfaceAcceptanceResumeReasons.InWords.Select(r => new InterfaceAcceptanceResumeReasonDto(r.Key, r.Value))],
+            await AcceptedByTheEngine(db, connection).OrderByDescending(s => s.AnsweredUtc).ThenBy(s => s.Id).Take(LatestShown)
+                .Select(s => new InterfaceLatestAcceptanceDto(s.Id, s.Kind, s.AnsweredUtc!.Value, s.Status == InterfaceSuggestionStatus.Undone))
+                .ToListAsync(cancellationToken));
+    }
+
+    /// <summary>How many of the latest acceptances the page of a stop shows.</summary>
+    private const int LatestShown = 5;
+
+    /// <summary>What the engine accepted on the connection, undone since or not, of the suggestions the reader may see.</summary>
+    private static IQueryable<InterfaceSuggestion> AcceptedByTheEngine(IApplicationDbContext db, InterfaceConnection connection) =>
+        db.InterfaceSuggestions.AsNoTracking().WhereVisibleTo(db.Access, db)
+            .Where(s => s.ConnectionId == connection.Id && s.AnsweredUtc != null && s.AnsweredByUserId == null
+                        && (s.Status == InterfaceSuggestionStatus.Accepted || s.Status == InterfaceSuggestionStatus.Undone));
+
+    public static InterfaceFileRuleDto FilesOf(InterfaceConnection connection, string? proposedBy, Guid me, DateTime nowUtc) =>
+        new(connection.AcceptsFilesOfAnySize, connection.LargestFileUnasked, InterfaceConnection.LargestFileUnaskedMin, InterfaceConnection.LargestFileUnaskedMax,
+            InterfaceConnection.LargestFileUnaskedDefault, connection.FileRuleRevision,
+            connection.FileRuleProposalAt(nowUtc) is { } proposal
+                ? new(proposal.AnySize, proposal.LargestUnasked, proposedBy ?? "A former user", proposal.ProposedByUserId == me, proposal.ProposedAtUtc, proposal.LapsesUtc)
+                : null);
+
+    /// <summary>The week in three numbers. By the suggestions the reader may see, so no number tells of a call or a report they may not.</summary>
+    public static async Task<InterfaceAcceptanceWeekDto> WeekOfAsync(
+        IApplicationDbContext db, InterfaceConnection connection, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var from = nowUtc.AddDays(-7);
+        var accepted = await AcceptedByTheEngine(db, connection).Where(s => s.AnsweredUtc >= from).GroupBy(s => s.Status)
+            .Select(g => new { g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
+        var left = await db.InterfaceSuggestions.AsNoTracking().WhereVisibleTo(db.Access, db)
+            .CountAsync(s => s.ConnectionId == connection.Id
+                             && db.InterfaceAcceptanceDecisions.Any(d => d.SuggestionId == s.Id && d.AgencyId == s.AgencyId && d.DecidedUtc >= from
+                                                                          && d.Outcome == InterfaceAcceptanceOutcomes.Left && d.Position == nameof(InterfaceAcceptancePosition.On)
+                                                                          && d.SuggestionRevision == s.Revision), cancellationToken);
+        return new(from, accepted.Sum(a => a.Count), left, accepted.Where(a => a.Key == InterfaceSuggestionStatus.Undone).Sum(a => a.Count));
     }
 
     /// <summary>The agency's day at <paramref name="nowUtc"/>: an agreement's review date is a day of its calendar.</summary>
@@ -208,17 +259,24 @@ public sealed class TakeBackInterfaceAcceptanceLimitsProposalHandler(IApplicatio
 }
 
 public sealed class ResumeInterfaceAcceptanceHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
-    : IRequestHandler<ResumeInterfaceAcceptanceCommand>
+    : IRequestHandler<ResumeInterfaceAcceptanceCommand, InterfaceAcceptanceResumedDto>
 {
-    public async Task Handle(ResumeInterfaceAcceptanceCommand request, CancellationToken cancellationToken)
+    public async Task<InterfaceAcceptanceResumedDto> Handle(ResumeInterfaceAcceptanceCommand request, CancellationToken cancellationToken)
     {
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var connection = await InterfaceConnectionRules.FindAsync(db, agencyId, request.ConnectionId, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var rules = await InterfaceAcceptanceRules.RulesAsync(db, connection, cancellationToken);
         var now = clock.GetUtcNow().UtcDateTime;
-        // What the stop left stays in the review queue for a person (A14): starting again asks the engine for nothing.
+        // What the stop left waits together for a person to confirm its count (A17, A28), or to answer each: starting again accepts none of it. Read before the
+        // stop is taken away, since it is what was left since then.
+        var left = await AcceptanceBatches.LeftByTheStop(db, connection, [.. rules.Where(r => r.IsOn).Select(r => r.Kind)]).ToListAsync(cancellationToken);
         connection.ResumeAcceptance(rules, request.Reason, InterfaceAcceptanceStopReading.AgencyToday(settings, now), tenant.GetUserId(), now);
+        var batch = await AcceptanceBatches.MakeAsync(
+            db, connection, InterfaceAcceptanceBatchOrigins.StartedAgain, left.Count, tenant.GetUserId(), now, cancellationToken);
+        if (batch is not null)
+            left.ForEach(s => s.JoinBatch(batch));
         await db.SaveChangesAsync(cancellationToken);
+        return new(batch?.Id);
     }
 }

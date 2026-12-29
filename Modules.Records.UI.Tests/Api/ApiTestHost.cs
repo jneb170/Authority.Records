@@ -1058,7 +1058,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>Makes the draft reports that calls ask for, as the draft worker's pass does (roadmap 1G.0, D17). Returns how many were made or left to a person.</summary>
     public Task<int> MakeCallDraftsAsync() =>
-        ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.CallDraftWorker>(Services).RunOnceAsync(CancellationToken.None);
+        ActivatorUtilities.CreateInstance<global::Shared.Infrastructure.Interfaces.AcceptanceWorker>(Services).RunOnceAsync(CancellationToken.None);
 
     /// <summary>
     /// Test arrangement only: writes a connection's older "accepts automatically" column as the release before roadmap 1G.0 PR 22 does

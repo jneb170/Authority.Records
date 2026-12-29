@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Interfaces.Acceptance;
 using Modules.Records.Application.Interfaces.Connections;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
@@ -15,7 +16,10 @@ namespace Modules.Records.Application.Interfaces.Messages;
 // the worker's own rules: a message older than what a call holds ends as superseded.
 
 /// <summary>How many messages went back to waiting, and how many of the group did not fit in this one and still need it.</summary>
-public sealed record InterfaceProcessAgainDto(int Messages, int Left);
+/// <param name="AcceptanceBatchId">
+/// The batch they are accepted with (PR 23, A28), whose count a person confirms when it is large; null where the engine considers nothing the connection brings.
+/// </param>
+public sealed record InterfaceProcessAgainDto(int Messages, int Left, Guid? AcceptanceBatchId = null);
 
 /// <summary>Has one held or failed message processed again.</summary>
 [RequiresPermission(Permissions.InterfaceReplay)]
@@ -89,7 +93,14 @@ public sealed class ProcessInterfaceMessageAgainHandler(IApplicationDbContext db
         var connection = await InterfaceMessagesAgain.ReceivingAsync(db, agencyId, message.ConnectionId, cancellationToken);
         if (message.TestMode != connection.Testing)
             throw new DomainException("interface.message.connection", InterfaceMessagesAgain.Refusal(message, connection)!);
-        message.ProcessAgain(tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        var (userId, now) = (tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        // One message is as small as a batch gets: a person looked at it, and it is accepted as live traffic is, apart from the limit on an hour (A28).
+        var batch = connection.Testing
+            ? null
+            : await AcceptanceBatches.MakeAsync(
+                db, await InterfaceConnectionRules.FindAsync(db, agencyId, message.ConnectionId, cancellationToken),
+                InterfaceAcceptanceBatchOrigins.ProcessedAgain, 1, userId, now, cancellationToken);
+        message.ProcessAgain(userId, now, batch);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -122,12 +133,15 @@ public sealed class ProcessInterfaceMessageGroupAgainHandler(IApplicationDbConte
         if (messages.Count == 0)
             return new InterfaceProcessAgainDto(0, 0); // Gone since the reason was read.
         var (userId, now) = (tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        var batch = testing
+            ? null
+            : await AcceptanceBatches.MakeAsync(db, row, InterfaceAcceptanceBatchOrigins.ProcessedAgain, messages.Count, userId, now, cancellationToken);
         foreach (var message in messages)
-            message.ProcessAgain(userId, now);
+            message.ProcessAgain(userId, now, batch);
         // Its audit row: the connection, the cause and how many, which the request's own row cannot say. Each message keeps who and when.
         row.MessagesSentBack(testing, request.Outcome, cause, messages.Count);
         db.TouchConcurrencyToken(row);
         await db.SaveChangesAsync(cancellationToken);
-        return new InterfaceProcessAgainDto(messages.Count, await group.CountAsync(cancellationToken));
+        return new InterfaceProcessAgainDto(messages.Count, await group.CountAsync(cancellationToken), batch?.Id);
     }
 }

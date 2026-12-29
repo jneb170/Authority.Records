@@ -62,6 +62,8 @@ public sealed record InterfaceAcceptanceRuleDto(
 /// <param name="Retired">A retired connection takes no rule.</param>
 /// <param name="Limits">The limits that stop the connection's acceptance (PR 23).</param>
 /// <param name="Stop">What stopped it and what the stop left; null while it is not stopped (PR 23).</param>
+/// <param name="Files">How large a file may be before a person confirms its count (PR 23, A28).</param>
+/// <param name="Week">The last seven days in three numbers, of what the reader may see (PR 23).</param>
 public sealed record InterfaceAcceptanceDto(
     Guid ConnectionId,
     IReadOnlyList<InterfaceAcceptanceRuleDto> Kinds,
@@ -70,7 +72,9 @@ public sealed record InterfaceAcceptanceDto(
     DateTime? StoppedUtc,
     bool Retired,
     InterfaceAcceptanceLimitsDto Limits,
-    InterfaceAcceptanceStopDto? Stop);
+    InterfaceAcceptanceStopDto? Stop,
+    InterfaceFileRuleDto Files,
+    InterfaceAcceptanceWeekDto Week);
 
 /// <summary>What a connection accepts without a person: its rule for each kind its connector offers, a proposal that waits, and a stop.</summary>
 [RequiresPermission(Permissions.InterfaceRead)]
@@ -217,7 +221,8 @@ public sealed class GetInterfaceAcceptanceHandler(
                 .Where(k => offered.All(o => o.Key != k.Key)),
         ];
         var names = await users.GetDisplayNamesAsync(
-            rules.SelectMany(r => new[] { r.ChangedByUserId, r.ProposedByUserId }).Append(connection.LimitsProposedByUserId).OfType<Guid>().Distinct(),
+            rules.SelectMany(r => new[] { r.ChangedByUserId, r.ProposedByUserId }).Append(connection.LimitsProposedByUserId)
+                .Append(connection.FileRuleProposedByUserId).OfType<Guid>().Distinct(),
             cancellationToken);
         var me = tenant.GetUserId();
 
@@ -243,7 +248,10 @@ public sealed class GetInterfaceAcceptanceHandler(
             connection.AcceptanceStoppedUtc, connection.Status == InterfaceConnectionStatus.Retired,
             InterfaceAcceptanceStopReading.LimitsOf(
                 connection, connection.LimitsProposedByUserId is { } proposer ? names.GetValueOrDefault(proposer) : null, me, now),
-            await InterfaceAcceptanceStopReading.StopOfAsync(db, connection, settings, now, cancellationToken));
+            await InterfaceAcceptanceStopReading.StopOfAsync(db, connection, settings, now, cancellationToken),
+            InterfaceAcceptanceStopReading.FilesOf(
+                connection, connection.FileRuleProposedByUserId is { } filesBy ? names.GetValueOrDefault(filesBy) : null, me, now),
+            await InterfaceAcceptanceStopReading.WeekOfAsync(db, connection, now, cancellationToken));
     }
 }
 

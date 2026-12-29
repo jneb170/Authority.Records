@@ -32,6 +32,10 @@ public sealed class InterfaceConnectionConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.AcceptanceHourlyLimit).HasDefaultValue(InterfaceConnection.HourlyLimitDefault);
         builder.Property(x => x.AcceptanceOverruledLimit).HasDefaultValue(InterfaceConnection.OverruledLimitDefault);
         builder.Property(x => x.AcceptanceLimitsRevision).HasDefaultValue(0);
+        // How large a file may be before a person confirms its count (PR 23, second part); the defaults, for a row the release before writes.
+        builder.Property(x => x.AcceptsFilesOfAnySize).HasDefaultValue(false);
+        builder.Property(x => x.LargestFileUnasked).HasDefaultValue(InterfaceConnection.LargestFileUnaskedDefault);
+        builder.Property(x => x.FileRuleRevision).HasDefaultValue(0);
         builder.Ignore(x => x.AcceptanceIsStopped);
 
         builder.HasMany(x => x.Changes)
@@ -119,5 +123,29 @@ public sealed class InterfaceAcceptanceDecisionConfiguration : IEntityTypeConfig
                .HasForeignKey(x => x.SuggestionId)
                .OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(x => new { x.ConnectionId, x.DecidedUtc });
+    }
+}
+
+/// <summary>
+/// What is accepted together by its count (roadmap 1G.0 PR 23, automatic acceptance, A28). Suggestions, messages and decisions name it by a plain id:
+/// it is never deleted, and it holds nothing of them. Its names are plain text, read without a converter (A26).
+/// </summary>
+public sealed class InterfaceAcceptanceBatchConfiguration : IEntityTypeConfiguration<InterfaceAcceptanceBatch>
+{
+    public void Configure(EntityTypeBuilder<InterfaceAcceptanceBatch> builder)
+    {
+        builder.ToTable("InterfaceAcceptanceBatches");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Origin).HasMaxLength(InterfaceAcceptanceBatchOrigins.MaxLength).IsRequired();
+        builder.Property(x => x.LetThrough).HasMaxLength(InterfaceAcceptanceLetThrough.MaxLength);
+        builder.Property(x => x.Revision).IsConcurrencyToken();
+        builder.Ignore(x => x.IsLetThroughWhole);
+
+        builder.HasOne<InterfaceConnection>()
+               .WithMany()
+               .HasForeignKey(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.ConnectionId, x.MadeUtc });
     }
 }

@@ -78,7 +78,7 @@ public sealed class InterfaceAcceptanceDecision : IMultiTenant, IAgencyOwned
     /// <summary>Why it was left, by the name of an <see cref="InterfaceNoDraftReason"/>; null otherwise.</summary>
     public string? Reason { get; private set; }
 
-    /// <summary>The batch whose count a person confirms (A28); null for live traffic. Nothing sets it yet.</summary>
+    /// <summary>The batch the suggestion came in (A28, <see cref="InterfaceAcceptanceBatch"/>); null for live traffic.</summary>
     public Guid? BatchId { get; private set; }
 
     public DateTime DecidedUtc { get; private set; }
@@ -109,6 +109,7 @@ public sealed class InterfaceAcceptanceDecision : IMultiTenant, IAgencyOwned
             ConnectionId = suggestion.ConnectionId,
             SuggestionId = suggestion.Id,
             SuggestionRevision = suggestion.Revision,
+            BatchId = suggestion.AcceptanceBatchId,
             Kind = kind,
             Position = position.ToString(),
             RuleRevision = ruleRevision,
