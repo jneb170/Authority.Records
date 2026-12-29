@@ -19,9 +19,10 @@ internal sealed class CourtOrderWalk(CourtOrderTables tables)
     /// </summary>
     /// <param name="except">Rows to leave out, and not to follow.</param>
     /// <param name="rules">The keys followed: what goes with a row, and for what a record that stays holds, also what stops its removal.</param>
+    /// <param name="notInto">Tables whose rows are left where they are, and not followed.</param>
     public async Task FollowAsync(
         CourtOrderRows rows, IEnumerable<(string Table, Guid Id, Guid Line)> seeds, CourtOrderRows? except,
-        CourtOrderKeyRule[] rules, CancellationToken cancellationToken)
+        CourtOrderKeyRule[] rules, CancellationToken cancellationToken, IReadOnlyList<string>? notInto = null)
     {
         var queue = new Queue<(string Table, Dictionary<Guid, Guid> Lines)>();
         foreach (var group in seeds.Where(s => except?.Has(s.Table, s.Id) != true && rows.Add(s.Table, s.Id, s.Line)).GroupBy(s => s.Table).ToList())
@@ -29,7 +30,7 @@ internal sealed class CourtOrderWalk(CourtOrderTables tables)
 
         while (queue.TryDequeue(out var next))
         {
-            foreach (var (store, key) in Naming(next.Table, rules))
+            foreach (var (store, key) in Naming(next.Table, rules).Where(x => notInto?.Contains(x.Store.Table) != true))
             {
                 var table = tables[store.Table];
                 var column = table.Column(key.Column);

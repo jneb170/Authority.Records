@@ -18,6 +18,7 @@ test('a report is written and saved with taps alone, through a lost connection',
   const noErrors = watchForErrors(page, [], { cutsConnection: true });
   await signInAsVisitor(page);
   await page.getByRole('link', { name: /New incident/ }).tap();
+  await page.getByRole('link', { name: 'Start with a blank report' }).tap();
   await expect(page.getByRole('heading', { level: 1, name: 'New incident' })).toBeVisible();
   const started = `Started in the field ${Date.now()}`;
   await page.getByRole('textbox', { name: 'Description' }).fill(started);

@@ -8,6 +8,7 @@ using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Evidence;
 
 namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
@@ -43,7 +44,14 @@ public sealed class CourtOrderExecutorWalkTests : CourtOrderExecutorHarness
                 foreach (var of in key.Of.Where(records.ContainsKey))
                     try
                     {
-                        planted.Add(new Planted(store.Table, key.Column, await PlantAsync(store.Table, (key.Column, records[of])), records[of], key.Rule));
+                        // An item of evidence goes only once it is out of the agency's custody (roadmap 1.20 PR 4d; 1.11, D28).
+                        (string Column, object? Value)[] set = store.Table == "EvidenceItems"
+                            ? [(key.Column, records[of]), ("Status", EvidenceStatus.Disposed)]
+                            : [(key.Column, records[of])];
+                        planted.Add(new Planted(store.Table, key.Column, await PlantAsync(store.Table, set), records[of], key.Rule));
+                        // A hold that somebody placed on the report goes once it was lifted.
+                        if (store.Table == "EvidenceHolds")
+                            await PlantAsync("EvidenceHoldReleases", ("EvidenceHoldId", planted[^1].Id));
                     }
                     catch (SqliteException taken) when (taken.Message.Contains("UNIQUE", StringComparison.Ordinal))
                     {
@@ -163,9 +171,6 @@ public sealed class CourtOrderExecutorWalkTests : CourtOrderExecutorHarness
     }
 
     [Theory]
-    [InlineData("EvidenceItems", "OwnerId", "Evidence was taken on it")]
-    [InlineData("EvidenceHolds", "OwnerId", "A hold on its evidence is on file")]
-    [InlineData("EvidenceHoldReleases", "OwnerId", "A hold on its evidence is on file")]
     [InlineData("InterfaceMessageRecords", "RecordId", "Another part of the system still names it")]
     [InlineData("RecordOutputSubjects", "RecordId", "Another part of the system still names it")]
     public async Task A_row_that_another_slice_has_to_deal_with_first_refuses_the_order_and_nothing_changes(string table, string column, string says)

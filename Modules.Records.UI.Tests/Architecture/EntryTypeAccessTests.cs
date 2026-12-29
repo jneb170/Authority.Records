@@ -73,6 +73,41 @@ public sealed partial class EntryTypeAccessTests
         Assert.True(stale.Count == 0, "These files are listed but no longer need it. Take them off the list:\n" + string.Join("\n", stale));
     }
 
+    /// <summary>
+    /// The front end's readers: the entry page and its list, which start a report from a type, and the administrator's screen
+    /// of the types. A list, a print, a search or the report's own screen shows what the report says instead.
+    /// </summary>
+    private static readonly string[] WebFolders = ["web/src/features/incidents/entry/", "web/src/features/entry-types/"];
+
+    [Fact]
+    public void In_the_front_end_only_entry_and_the_administrators_screen_read_the_types()
+    {
+        var root = SettingsTableAccessTests.RepositoryRoot();
+        var matching = Directory.EnumerateFiles(Path.Combine(root, "web", "src"), "*.ts*", SearchOption.AllDirectories)
+            .Select(f => (Path: Path.GetRelativePath(root, f).Replace('\\', '/'), File: f))
+            // The types generated from the API's document name every answer; they read none.
+            .Where(f => !f.Path.EndsWith("/schema.gen.ts", StringComparison.Ordinal) && !f.Path.Contains(".test.", StringComparison.Ordinal))
+            .Where(f => File.ReadLines(f.File).Any(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal) && WebTypeRead().IsMatch(l)))
+            .Select(f => f.Path).Order(StringComparer.Ordinal).ToList();
+
+        var offenders = matching.Where(p => !WebFolders.Any(f => p.StartsWith(f, StringComparison.Ordinal))).ToList();
+        Assert.True(offenders.Count == 0,
+            "These files of the front end read an agency's entry types or the type a report began from (roadmap 4.13, entry by type, E5). "
+            + "Show what the report's offenses and charges say instead:\n" + string.Join("\n", offenders));
+        Assert.All(WebFolders, folder => Assert.Contains(matching, p => p.StartsWith(folder, StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("  const theft = incident.entryType?.pattern === 'Theft';", true)]
+    [InlineData("  const { entryType } = incident;", true)]
+    [InlineData("    entryTypeId: page.type.id,", true)]
+    [InlineData("export type EntryChoice = components['schemas']['EntryTypeChoiceDto'];", true)]
+    [InlineData("  queryFn: () => unwrap(() => api.GET('/api/v1/entry-types/for-entry')),", true)]
+    // The administrator's screen has a route and a menu entry, which read no type.
+    [InlineData("import { entryTypeRoutes } from './features/entry-types/routes';", false)]
+    [InlineData("        to: '/entry-types',", false)]
+    public void The_front_ends_scan_finds_a_read_of_the_type_and_nothing_else(string line, bool found) => Assert.Equal(found, WebTypeRead().IsMatch(line));
+
     [Theory]
     [InlineData("        var type = await db.ReportEntryTypes.FirstAsync(ct);", true)]
     [InlineData("    public ReportEntryType? From { get; }", true)]
@@ -97,4 +132,8 @@ public sealed partial class EntryTypeAccessTests
     /// </summary>
     [GeneratedRegex(@"\b(ReportEntryTypes?|ReportEntryType\w*DomainEvent|EntryTypeId|EntryPattern|IncidentEntryType\w*)\b|\.EntryType\b|\bEntryType(\.\w+)*\s*:")]
     private static partial Regex TypeRead();
+
+    /// <summary>The report's type on an answer or a request, the shapes the API answers types in, and its routes.</summary>
+    [GeneratedRegex(@"\bentryType(Id)?\b|\b(Incident|Report)?EntryType\w*Dto\b|/api/v1/entry-types\b")]
+    private static partial Regex WebTypeRead();
 }

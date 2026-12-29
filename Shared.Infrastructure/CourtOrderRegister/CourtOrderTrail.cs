@@ -19,8 +19,12 @@ internal static class CourtOrderTrail
     internal const string Entries = "AuditTrailEntries";
     internal const string Listed = "AuditEntrySubjects";
 
-    /// <summary>The tables of what an entry can be about in its own right, though it is no more than a part of what went.</summary>
-    private static readonly string[] Records = [.. CourtOrderRemoval.SubjectTables, "Vehicles", "FieldContacts", "Narratives"];
+    /// <summary>
+    /// The tables of what an entry can be about in its own right, though it is no more than a part of what went. A request to dispose of evidence that the
+    /// journal names is there again, with its terms, while an item on it stays (<see cref="CourtOrderGather.RequestsKeptAsync"/>).
+    /// </summary>
+    private static readonly string[] Records =
+        [.. CourtOrderRemoval.SubjectTables, "Vehicles", "FieldContacts", "Narratives", .. CourtOrderGather.EvidenceRequestTables];
 
     /// <summary>What the journal says of one line.</summary>
     internal readonly record struct Line(Guid Id, string Disposition, CourtOrderJournalContent Content);
@@ -136,12 +140,14 @@ internal static class CourtOrderTrail
     /// <summary>
     /// Everything of the records a person is taken out of that has an id of its own, with the line of each. Their narratives and photographs as well, which
     /// no key makes a part of them: a title or the name of a file can have named the person once, and a text that does not now is not one that was redacted.
+    /// Never the evidence taken in on one: it stays with the record and its chain of custody is fixed, so nobody is taken out of it (roadmap 1.20 PR 4d-2),
+    /// and the entries of a chain hold the digests it is checked by (1.11, D21).
     /// </summary>
     public static async Task<Dictionary<Guid, (string Table, Guid Line)>> RowsOfAsync(
         CourtOrderWalk walk, IEnumerable<(string Table, Guid Id, Guid Line)> records, CourtOrderRows except, CancellationToken cancellationToken)
     {
         var rows = new CourtOrderRows();
-        await walk.FollowAsync(rows, records, except, [CourtOrderKeyRule.GoesWith], cancellationToken);
+        await walk.FollowAsync(rows, records, except, [CourtOrderKeyRule.GoesWith], cancellationToken, CourtOrderStoreCatalog.GoesOnceItsReportIsGone);
         foreach (var links in new[] { "NarrativeLinks", "MugshotLinks" })
             foreach (var (table, id, line) in await walk.NamedByAsync(links, rows.In(links).Values.ToList(), cancellationToken))
                 if (table is "Narratives" or "Mugshots")

@@ -9890,6 +9890,9 @@
             },
             "type": "array"
           },
+          "incidentReviewOn": {
+            "type": "boolean"
+          },
           "juvenileCustodyUnderAge": {
             "format": "int32",
             "type": "integer"
@@ -9951,7 +9954,8 @@
           "arrestLimitsSet",
           "arrestMagistrateLimitSet",
           "juvenileCustodyUnderAge",
-          "recordsReviewOn"
+          "recordsReviewOn",
+          "incidentReviewOn"
         ],
         "type": "object"
       },

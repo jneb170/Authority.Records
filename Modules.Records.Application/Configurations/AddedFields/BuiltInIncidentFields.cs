@@ -43,7 +43,7 @@ public static class BuiltInIncidentFields
         new("Transporting officer", Officers),
         new("Badge or ID number", Officers, "Badge number"),
 
-        new("Name", People, "First name", "Last name", "Full name"),
+        new("Name", People, "First name", "Middle name", "Last name", "Full name"),
         new("Role", People),
         new("Statement taken", People),
         new("Address", People, "Home address"),

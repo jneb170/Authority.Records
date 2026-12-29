@@ -35,10 +35,10 @@ internal sealed partial class CourtOrderRemoval
         {
             return await ReplaceInAuditAsync(cancellationToken);
         }
-        catch (Exception exception) when (AppDbContextAuditWriter.IsBusy(exception))
+        catch (Exception exception) when (IsRace(exception))
         {
             // The sealer and retention write to the same entries, each in an order of its own: the database lets one of two that wait for each other go on.
-            throw Moved();
+            throw CaughtUp(exception);
         }
     }
 

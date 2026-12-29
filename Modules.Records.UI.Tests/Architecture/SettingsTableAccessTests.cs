@@ -361,7 +361,7 @@ public sealed partial class SettingsTableAccessTests
     [GeneratedRegex(@"^\s*(//|/\*|\*|@\*)")]
     private static partial Regex CommentLine();
 
-    private static string RepositoryRoot()
+    internal static string RepositoryRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))

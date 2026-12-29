@@ -94,7 +94,7 @@ public sealed class CarryOutCourtOrderHandler(
         ILookup<Guid, Guid> personNames;
         using (SystemAccess.Begin())
             personNames = await CourtOrderRepeat.PersonNamesAsync(db, access, CourtOrderRemovedRecord.Of(lines), cancellationToken);
-        var held = await CourtOrderEvidence.HeldAsync(db, lines, personNames, cancellationToken);
+        var held = await CourtOrderEvidence.HeldAsync(db, zones, lines, personNames, cancellationToken);
 
         IReadOnlyList<CourtOrderCopy> copies;
         CourtOrderRemovalPlan plan;

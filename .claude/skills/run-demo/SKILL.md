@@ -242,7 +242,7 @@ to the React location (`/app/locations/by-number/{n}`, A4), `/incidents/{n}` to 
 (`/app/citations/by-number/{n}`, B6), and `/names/{n}` and `/names/{n}/print` to the React name (`/app/names/by-number/{n}`, B8, B10);
 `/citations/{n}/texas-pdf`. The incident,
 arrest and citation lists and create forms are React screens (`/app/incidents`, `/app/incidents/new` and the same for
-arrests and citations), and so are the location list and create form, the case list, the name list and the name create form
+arrests and citations; New on the incident list opens "What happened?", `/app/incidents/start`, which has the blank report at its foot), and so are the location list and create form, the case list, the name list and the name create form
 (`/app/locations`, `/app/locations/new`, `/app/cases`, `/app/names`, `/app/names/new`); `/incidents`, `/incidents/create`, `/locations`,
 `/cases`, `/names`, `/names/create` and the rest only redirect there (`Endpoints/ClassicRedirects.cs`).
 So does the site's root, `/`: there is no classic home, and a sign-in lands on the React home (a Super user on

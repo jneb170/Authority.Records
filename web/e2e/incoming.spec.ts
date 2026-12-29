@@ -87,6 +87,9 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
 
   // A report started from the call by hand, with the call beside it.
   await page.getByRole('link', { name: 'Start a report' }).click();
+  // "What happened?" carries the call into whichever start is chosen (roadmap 4.13, E7).
+  await expect(page.getByText(`From call ${third}.`)).toBeVisible();
+  await page.getByRole('link', { name: 'Start with a blank report' }).click();
   await expect(page.getByRole('textbox', { name: 'CFS number' })).toHaveValue(third);
   await expect(page.getByRole('complementary', { name: `Call ${third}` })).toContainText('303 Elm St');
   await keepsLayoutRules(page, 'a report beside its call');

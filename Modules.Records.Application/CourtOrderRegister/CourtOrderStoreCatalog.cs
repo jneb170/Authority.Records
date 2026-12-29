@@ -123,6 +123,19 @@ public sealed record CourtOrderStoreKey(string Column, CourtOrderKeyRule Rule, I
 /// </summary>
 public static class CourtOrderStoreCatalog
 {
+    /// <summary>The reports evidence is taken in on: an item names its report by an id that is no foreign key.</summary>
+    public static readonly IReadOnlyList<string> ReportTables = ["Arrests", "Citations", "Incidents"];
+
+    /// <summary>
+    /// The tables of the chain of custody that a removed report takes with it (roadmap 1.20 PR 4d): the database refuses the delete of a row of
+    /// one until the report it leads to is gone (1.11, D6), so a removal deletes the reports before them.
+    /// </summary>
+    public static readonly IReadOnlyList<string> GoesOnceItsReportIsGone =
+    [
+        "EvidenceItems", "EvidenceCustodyEvents", "EvidenceInventoryLines", "EvidenceHolds", "EvidenceHoldReleases", "EvidenceDispositionRequests",
+        "EvidenceDispositionTerms", "EvidenceDispositionItems", "EvidenceSignOffs", "EvidenceDispositionDecisions", "EvidenceDispositionOutcomes",
+    ];
+
     private const string Arrests = "Arrests";
     private const string Citations = "Citations";
     private const string Incidents = "Incidents";
@@ -375,9 +388,12 @@ public static class CourtOrderStoreCatalog
         Row("AuditTrailEntries", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
         Row("AuditEntrySubjects", CourtOrderStoreClass.Log).By(CourtOrderStoreEffect.Emptied),
         // A letter to a requester is an output of the request (roadmap 3.4), so its row goes when the person's own request does.
-        Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", [.. Subjects, "ReleaseRequests"]),
-        // Which evidence items, storage locations and custody events a print of several covers (1.11 PR 7a): ids only.
-        Row("RecordOutputSubjects", CourtOrderStoreClass.Log).GoesWith("RecordOutputId", "RecordOutputs").Stops("RecordId", Subjects),
+        // So does the row of a print of one evidence item, or of one request to dispose of evidence, that an order takes away (1.20 PR 4d).
+        Row("RecordOutputs", CourtOrderStoreClass.Log).GoesWith("SubjectId", [.. Subjects, "ReleaseRequests", "EvidenceItems", "EvidenceDispositionRequests"]),
+        // Which evidence items, storage locations and custody events a print of several covers (1.11 PR 7a): ids only. The row of an item
+        // or an event that goes, goes; the print's own row stays with what it counted.
+        Row("RecordOutputSubjects", CourtOrderStoreClass.Log).GoesWith("RecordOutputId", "RecordOutputs").Stops("RecordId", Subjects)
+            .GoesWith("RecordId", "EvidenceItems", "EvidenceCustodyEvents"),
         // Record ids waiting to be built; worked off and deleted.
         Row("ReportFactsQueue", CourtOrderStoreClass.Log).GoesWith("RecordId", Subjects),
         // Saved locations waiting to be placed in their areas again (1.12 PR 5b); worked off within seconds and deleted.
@@ -447,12 +463,14 @@ public static class CourtOrderStoreCatalog
         Row("ProtectionOrderServiceEntries", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Notes").GoesWith("ProtectionOrderId"),
         Row("ProtectionOrderTerminations", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note").GoesWith("ProtectionOrderId"),
         // An evidence item and its chain of custody (roadmap 1.11, D28): records of their own that can name a person (the notes,
-        // the intake copy's description, a reason, an outside party's person) and are not a scope line; 3.3's executor reaches
-        // them through the checked exemption of D6, after the physical item is dealt with. Every agency user an event names is
-        // kept by name in it (owner, 9 December 2026).
-        Row("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName").Stops("OwnerId", Reports),
+        // the intake copy's description, a reason, an outside party's person) and are not a scope line. An item goes with the report it
+        // was taken in on, and its chain with it, through the checked exemption of D6 (roadmap 1.20 PR 4d), once the physical item is
+        // dealt with: the removal refuses one still in custody. Every agency user an event names is kept by name in it (owner, 9 December 2026).
+        Row("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName").GoesWith("OwnerId", Reports),
         Row("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName", "RecipientName", "ReceivedByName")
-            .GoesWith("EvidenceItemId"),
+            // An event names the request it was recorded for. A request goes only with the last item that ever had a place on it, so every
+            // event that names it is going with its own item: one that stayed would be an event the request's removal leaves pointing nowhere.
+            .GoesWith("EvidenceItemId").Stops("DispositionRequestId", "EvidenceDispositionRequests"),
         // A field contact (roadmap 1.17, D27) names the people on it, whom an order can cover ("all records relating to the
         // person"). It is not a scope line yet, so these entries say where it holds a person and typed text; whoever disposes of
         // a contact (D20) walks them too. The candidate search lists the contacts that name the person beside the warrants, to
@@ -472,21 +490,26 @@ public static class CourtOrderStoreCatalog
         // What a stop's officer answered about its driver (roadmap 1.17, A2): codes, and two short texts that can describe a person.
         Row("FieldContactStopData", CourtOrderStoreClass.OtherRecord, "FieldContacts", "ContrabandDescription", "OffenseText").GoesWith("FieldContactId"),
         // A count of a storage location (roadmap 1.11, D19) names no person but the agency's users; its lines name evidence items by
-        // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption.
+        // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption. The count
+        // stays, with the number it expected.
         new("EvidenceInventories", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
-        Row("EvidenceInventoryLines", CourtOrderStoreClass.OtherRecord, "EvidenceInventories").GoesWith("EvidenceInventoryId"),
+        Row("EvidenceInventoryLines", CourtOrderStoreClass.OtherRecord, "EvidenceInventories")
+            .GoesWith("EvidenceInventoryId").GoesWith("EvidenceItemId", "EvidenceItems"),
         // A hold on evidence and what ended it (roadmap 1.11, D11) name an item or a report by id, and a cause number and typed words
-        // that can be the person's. They are inserted once and never deleted, as the chain of custody is, so while one names a report
-        // the report is not removed: the exemption that takes the chain takes them too (PR 4d).
+        // that can be the person's. They are inserted once and never deleted, as the chain of custody is: one goes with the report or
+        // the item it names, through the exemption that takes the chain (PR 4d). What such a hold kept in custody refuses the order
+        // before that (CourtOrderEvidence).
         Row("EvidenceHolds", CourtOrderStoreClass.OtherRecord, null, "Note", "OrderNumber")
-            .Stops("OwnerId", Reports).GoesWith("EvidenceItemId", "EvidenceItems"),
+            .GoesWith("OwnerId", Reports).GoesWith("EvidenceItemId", "EvidenceItems"),
         Row("EvidenceHoldReleases", CourtOrderStoreClass.OtherRecord, null, "Reason", "Reference")
-            .Stops("OwnerId", Reports).GoesWith("EvidenceHoldId", "EvidenceHolds").GoesWith("EvidenceItemId", "EvidenceItems"),
-        // A request to dispose of evidence (roadmap 1.11, D14) names no report: its items name evidence items by id, which keep their report
-        // from being removed, and its typed words can name a person. Its terms can name the court order that is their basis, which the
-        // register never deletes. Insert-only or never deleted, as the chain of custody is: the exemption that takes the chain takes them (PR 4d).
-        // A return names whom the items go back to (D17), by their name record and by name: that record is not removed while a request holds it.
-        Row("EvidenceDispositionRequests", CourtOrderStoreClass.OtherRecord, null, "CancelReason").RefersTo("RecipientNameId"),
+            .GoesWith("OwnerId", Reports).GoesWith("EvidenceHoldId", "EvidenceHolds").GoesWith("EvidenceItemId", "EvidenceItems"),
+        // A request to dispose of evidence (roadmap 1.11, D14) names no report: its items name evidence items by id, and its typed words can
+        // name a person. Its terms can name the court order that is their basis, which the register never deletes. Insert-only or never
+        // deleted, as the chain of custody is: what is on it of a removed item goes with the item, through the exemption that takes the chain,
+        // and the request goes whole, with its terms, when its last item does (PR 4d; CourtOrderRemoval.TakeEvidenceRequestsAsync).
+        // A return names whom the items go back to (D17), by their name record and by name: that record is not removed while a request that stays holds it.
+        Row("EvidenceDispositionRequests", CourtOrderStoreClass.OtherRecord, null, "CancelReason").RefersTo("RecipientNameId")
+            .By(CourtOrderStoreEffect.DeletedWithLastLink),
         Row("EvidenceDispositionTerms", CourtOrderStoreClass.OtherRecord, "EvidenceDispositionRequests",
                 "Reason", "PartyReference", "OrderNumber", "OrderCondition", "RecipientName", "RelinkReason")
             .GoesWith("EvidenceDispositionRequestId").RefersTo("RecipientNameId"),

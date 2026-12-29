@@ -563,7 +563,7 @@ describe('the home page', () => {
     expect(screen.getByText('Demo Visitor 4041')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'New incident report' })).toHaveAttribute(
       'href',
-      '/app/incidents/new',
+      '/app/incidents/start',
     );
     expect(screen.getByRole('link', { name: 'New citation' })).toHaveAttribute('href', '/app/citations/new');
     expect(screen.getByRole('link', { name: 'New arrest' })).toHaveAttribute('href', '/app/arrests/new');
