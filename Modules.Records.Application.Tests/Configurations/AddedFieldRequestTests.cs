@@ -137,6 +137,10 @@ public sealed partial class AddedFieldRequestTests
         "With the officer",
         // Starting a report by type (roadmap 4.13): the list's filter, what a duplicate question asks, and the narrative's own box.
         "Find a kind of report", "How you know they are somebody else", "What you saw and did",
+        // The vehicle burglary page: an item's parts, the questions that decide an answer for the state report, and the lines of that block.
+        "What was taken", "Kind of item", "Make", "Model", "Value, in dollars", "Was it attached to the car?", "How you know it is another item",
+        "Which kind of place?", "Do we know who did it?", "Was anything taken?", "What kind of bias?", "Was it cargo: goods being moved in commerce?",
+        "Property", "Offender", "Alcohol, drugs or a computer",
         // What the submission check says is missing.
         "a description", "a location", "a narrative", "an offense", "the family violence section", "the occurred date and time",
         // The family violence section's headings and what it lists; the assessment is asked only where the agency switched it on.

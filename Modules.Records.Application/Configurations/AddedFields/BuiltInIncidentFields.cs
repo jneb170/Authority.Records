@@ -107,7 +107,7 @@ public static class BuiltInIncidentFields
         new("Criminal activity", Nibrs, "Gang", "Gang related"),
         new("Injury", Nibrs, "Injuries"),
         new("Justifiable homicide circumstance", Nibrs),
-        new("Location type", Nibrs, "Premise type"),
+        new("Location type", Nibrs, "Premise type", "Kind of place"),
         new("Method of entry", Nibrs),
         new("Offender suspected of using", Nibrs, "Alcohol involved", "Drugs involved"),
         new("ORI", Nibrs),
