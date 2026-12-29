@@ -87,6 +87,25 @@ public sealed class CourtOrderSealTextTests : CourtOrderSealHarness
         Assert.Equal(0, (await GetAsync(orderId)).TextsLeftAsTheyAre);
     }
 
+    /// <summary>What was typed on a request to dispose of the sealed record's own evidence is closed with it (1.20, before PR 7b): nobody reads it for the order.</summary>
+    [Fact]
+    public async Task What_was_typed_of_the_sealed_records_own_evidence_is_not_listed()
+    {
+        var r = await ArrestAsync();
+        await SayAsync(r.IncidentId, Says);
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId), ("TagNumber", "E-8201"), ("Notes", Says));
+        var request = await PlantAsync("EvidenceDispositionRequests", ("RecordNumber", 8201), ("CancelReason", Says));
+        await PlantAsync("EvidenceDispositionTerms", ("EvidenceDispositionRequestId", request), ("Version", 1), ("Reason", Says));
+        await PlantAsync("EvidenceDispositionItems", ("EvidenceDispositionRequestId", request), ("EvidenceItemId", item));
+        var orderId = await SealingAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Equal("Incidents", Assert.Single((await TextsAsync(orderId)).Texts).Store);
+
+        await LeaveTextsAsync(orderId);
+        await CarryOutAsync(orderId);
+        Assert.Equal(Sealed, await MarksOfAsync(r.ArrestId));
+    }
+
     [Fact]
     public async Task Nothing_is_taken_out_of_a_text_beside_a_seal_and_only_there_is_one_left_as_it_is()
     {

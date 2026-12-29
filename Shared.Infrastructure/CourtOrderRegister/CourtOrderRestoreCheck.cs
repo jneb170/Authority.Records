@@ -436,8 +436,14 @@ public sealed partial class CourtOrderRestoreCheck(
         await using (await db.Database.BeginTransactionAsync(cancellationToken))
         {
             var tables = new CourtOrderTables(db);
-            foreach (var by in known.SelectMany(e => new CourtOrderJournaledLine(e.Id, [e.Content!]).Rows.Select(r => (Entry: e.Id, r.Table, r.Column, r.Id)))
-                         .GroupBy(r => (r.Table, r.Column)))
+            var journaled = known.SelectMany(e => new CourtOrderJournaledLine(e.Id, [e.Content!]).Rows.Select(r => (Entry: e.Id, r.Table, r.Column, r.Id))).ToList();
+            // A request to dispose of evidence is there for what is on it: while an item on it stays it stays, with its terms and its prints, and an item of
+            // the order's that is back says so itself. So of all that is there for as long as the request is, only a request with nothing on it came back.
+            var withRequests = await CourtOrderGather.WithRequestsAsync(tables, journaled.Select(r => (r.Table, r.Id)).ToList(), cancellationToken);
+            var requests = withRequests.Where(r => r.Table == CourtOrderGather.EvidenceRequests).Select(r => r.Id).ToList();
+            var kept = await CourtOrderGather.RequestsKeptAsync(tables, new CourtOrderRows(), requests, cancellationToken);
+            withRequests.ExceptWith(requests.Where(id => !kept.Contains(id)).Select(id => (CourtOrderGather.EvidenceRequests, id)));
+            foreach (var by in journaled.Where(r => !withRequests.Contains((r.Table, r.Id))).GroupBy(r => (r.Table, r.Column)))
             {
                 var table = tables[by.Key.Table];
                 var column = by.Key.Column ?? table.KeyColumns[0];

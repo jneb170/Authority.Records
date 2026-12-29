@@ -176,9 +176,7 @@ internal sealed partial class CourtOrderRemoval
             await PutInPlaceAsync(identity, cancellationToken);
         MoveVersions((identity.Table, identity.Record), line);
         if (!order.Again)
-            foreach (var (store, key) in CourtOrderWalk.Naming(identity.Table, CourtOrderKeyRule.Stops).Where(x => x.Store.Table.StartsWith("Evidence", StringComparison.Ordinal)))
-                if ((await _tables.SelectAsync(_tables[store.Table], _tables[store.Table].Column(key.Column), [identity.Record], [], cancellationToken)).Count > 0)
-                    Refuse(line, StopReason(store.Table));
+            await RefuseEvidenceOnAsync(line, identity.Table, identity.Record, cancellationToken);
     }
 
     private async Task TakeFoundAsync(OfPerson found, Guid line, CancellationToken cancellationToken)

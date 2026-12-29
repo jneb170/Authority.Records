@@ -50,6 +50,28 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         return refused.Message;
     }
 
+    /// <summary>
+    /// The report stays, and so does the evidence taken on it: what a chain of custody says of somebody cannot be changed yet (roadmap 1.20 PR 4d,
+    /// second part), so the line waits.
+    /// </summary>
+    [Theory]
+    [InlineData("EvidenceItems", "Evidence was taken on it. The system cannot take a person out of a chain of custody yet.")]
+    [InlineData("EvidenceHolds", "A hold on its evidence is on file. The system cannot take a person out of one yet.")]
+    [InlineData("EvidenceHoldReleases", "A hold on its evidence is on file. The system cannot take a person out of one yet.")]
+    public async Task A_person_is_not_taken_out_of_a_report_that_evidence_was_taken_on(string table, string says)
+    {
+        var r = await SharedReportAsync();
+        await PlantAsync(table, ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
+            ("Status", Modules.Records.Domain.Entities.Evidence.EvidenceStatus.Disposed));
+        var orderId = await OrderedAsync(r, r.Suspect, r.Witness);
+
+        Assert.Contains(says, await RefusedForAsync(orderId), StringComparison.Ordinal);
+
+        await using var db = CreateDb();
+        Assert.Equal(1, await db.Database.SqlQueryRaw<int>($"SELECT CAST(COUNT(*) AS integer) AS \"Value\" FROM \"{table}\"").SingleAsync());
+        Assert.Single(await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == r.ArrestId).ToListAsync());
+    }
+
     [Fact]
     public async Task The_person_is_out_of_the_report_and_everybody_else_is_on_it_as_they_were()
     {

@@ -184,7 +184,8 @@ internal static class CourtOrderCopies
         "A print or file of another record that mentions the person, but is not on this order, is not listed. Nor is a copy of a "
         + "report that an arrest or citation on this order was taken off before the list was read.",
         "A return package printed for a court, under this order or another, is not listed.",
-        "Labels and hand-off receipts for evidence taken on a report are not listed: whoever signed for an item is in its custody history.",
+        "Labels and hand-off receipts for evidence taken on a report are not listed. Whoever signed for an item is in its custody history, which goes with "
+        + "the report when an order removes it: read that history before the order is carried out.",
     ];
 
     /// <summary>
@@ -220,8 +221,9 @@ internal static class CourtOrderCopies
     }
 
     /// <summary>
-    /// The records whose copies count for each line: the record itself; an incident's case, which its report goes with; and for
-    /// a name record, every record merged into it.
+    /// The records whose copies count for each line: the record itself; an incident's case, which its report goes with; for
+    /// a name record, every record merged into it; and of a report, the evidence items taken in on it and the requests to dispose of
+    /// one, whose chain of custody and disposition record are printed for a court or counsel (roadmap 1.20 PR 4d).
     /// </summary>
     private sealed class Reach
     {
@@ -263,6 +265,19 @@ internal static class CourtOrderCopies
                 foreach (var (name, standsFor) in await CourtOrderCandidateSearch.NamesStandingForAsync(db, access, names, cancellationToken))
                     foreach (var line in reach.LinesOf(standsFor).ToList())
                         reach.Add(name, line);
+            }
+
+            var reports = lines.Where(l => InvolvementOwnerTypes.IsSupported(l.RecordType)).Select(l => l.RecordId).Distinct().ToList();
+            var items = (await db.EvidenceItems.AsNoTracking().Where(i => i.AgencyId == access.AgencyId && reports.Contains(i.OwnerId))
+                .Select(i => new { i.Id, i.OwnerId }).ToListAsync(cancellationToken)).ToDictionary(i => i.Id, i => i.OwnerId);
+            if (items.Count > 0)
+            {
+                var itemIds = items.Keys.ToList();
+                var places = await db.EvidenceDispositionItems.AsNoTracking().Where(p => p.AgencyId == access.AgencyId && itemIds.Contains(p.EvidenceItemId))
+                    .Select(p => new { p.EvidenceDispositionRequestId, p.EvidenceItemId }).ToListAsync(cancellationToken);
+                foreach (var (id, report) in items.Select(i => (i.Key, i.Value)).Concat(places.Select(p => (p.EvidenceDispositionRequestId, items[p.EvidenceItemId]))))
+                    foreach (var line in reach.LinesOf(report).ToList())
+                        reach.Add(id, line);
             }
             return reach;
         }
@@ -314,7 +329,8 @@ internal static class CourtOrderCopies
 
     /// <summary>
     /// The output log's prints and downloads of a record. Handed out only: one prepared and never confirmed, or refused, did
-    /// not leave. A release copy is in the log too, and is taken from its request, which names the requester.
+    /// not leave. A release copy is in the log too, and is taken from its request, which names the requester. A label or a receipt of an item
+    /// is not one (<see cref="NotListed"/>).
     /// </summary>
     private static async Task OutputsAsync(
         IApplicationDbContext db, RecordAccess access, Reach reach, Found found, CancellationToken cancellationToken)
@@ -322,7 +338,7 @@ internal static class CourtOrderCopies
         var ids = reach.Ids;
         var outputs = await db.RecordOutputs.AsNoTracking()
             .Where(o => o.AgencyId == access.AgencyId && o.Outcome == RecordOutputs.Completed && o.Kind != RecordOutputs.Release
-                        && o.SubjectId != null && ids.Contains(o.SubjectId.Value))
+                        && o.OutputType != RecordOutputs.EvidenceLabels && o.OutputType != RecordOutputs.EvidenceReceipt && o.SubjectId != null && ids.Contains(o.SubjectId.Value))
             .Select(o => new { o.Id, o.SubjectId, o.OutputType, o.Format, o.Recipient, o.Year, o.Number, o.ByUserId, o.AtUtc })
             .ToListAsync(cancellationToken);
         foreach (var o in outputs)
