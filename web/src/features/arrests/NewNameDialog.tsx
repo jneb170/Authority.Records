@@ -327,8 +327,12 @@ export function NewNameDialog({ typed, card, onCancel, onChosen }: NewNameDialog
             </div>
             {listed.length > 0 && (
               <p className={styles.muted}>
-                Also saved from the card: {listed.map((f) => `${f.label} ${f.value}`).join(', ')}. Change these on the
-                name&rsquo;s own page.
+                Also saved from the card:{' '}
+                {[
+                  ...listed.map((f) => `${f.label} ${f.value}`),
+                  ...(card?.addAddress && scan?.address?.oneLine ? [`Address ${scan.address.oneLine}`] : []),
+                ].join(', ')}
+                . Change these on the name&rsquo;s own page.
               </p>
             )}
             <p className={styles.muted}>

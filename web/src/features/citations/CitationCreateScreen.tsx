@@ -136,6 +136,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const [announcement, say] = useAnnouncement();
   const setDefendantTo = (n: { id: string; label: string } | undefined) => {
     setDefendant(n);
+    // A warning about the person before never stands under another.
+    setAddressNotAdded(false);
     setNameTyped('');
     setValue('defendantNameId', n?.id ?? '', { shouldDirty: true, shouldValidate: formState.isSubmitted });
   };
@@ -488,6 +490,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 variant="quiet"
                 onPress={() => {
                   setDefendant(undefined);
+                  setAddressNotAdded(false);
                   setValue('defendantNameId', '', { shouldDirty: true, shouldValidate: formState.isSubmitted });
                   say(`${defendant.label} is no longer the defendant.`);
                   focusWhenPresent(() => document.getElementById(fieldId(formId, 'defendantNameId')));
@@ -520,8 +523,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 }}
                 onChosen={(n) => {
                   setScanning(false);
-                  setAddressNotAdded(Boolean(n.addressNotAdded));
                   chooseDefendant(n);
+                  setAddressNotAdded(Boolean(n.addressNotAdded));
                   focusWhenPresent(() => document.getElementById(scanButton));
                 }}
               />

@@ -7,7 +7,7 @@ import { findMatches, type FindNameMatchesRequest } from '../../api/names';
 import { Button } from '../../components/Button';
 import { MatchCard, MatchList, type MatchCandidate } from '../../components/DuplicateReview';
 import { StatusMessage } from '../../components/StatusMessage';
-import { NewNameDialog, type ChosenName } from '../arrests/NewNameDialog';
+import { NewNameDialog, settleMs, type ChosenName, type ScannedCard } from '../arrests/NewNameDialog';
 import { nameLabel } from '../arrests/ArresteePicker';
 import type { LicenceScan } from '../names/api';
 import { LicenceScanPanel } from '../names/LicenceScanPanel';
@@ -45,8 +45,17 @@ export function DefendantScan({ onChosen, onClose, onPending, locked }: Defendan
   const [scan, setScan] = useState<LicenceScan>();
   const [addAddress, setAddAddress] = useState(true);
   const [found, setFound] = useState<Found>();
-  const [adding, setAdding] = useState(false);
+  // The card as it was when "Add this person" was pressed: a later scan never changes what that dialog saves.
+  const [adding, setAdding] = useState<ScannedCard>();
+  // A scan waiting to be read or being read: what is on screen is of the card before it, so it is not offered.
+  const [reading, setReading] = useState(false);
+  // The list appears under the pointer, so its buttons wait a moment before they take a press (NewNameDialog's rule).
+  const [settledFor, setSettledFor] = useState<Found>();
   const check = useRef<AbortController>(null);
+  const busy = reading || found?.kind === 'searching';
+  useEffect(() => {
+    onPending(busy);
+  }, [busy, onPending]);
   // Leaving with a check still out: its answer is dropped, and the form is not left waiting.
   useEffect(
     () => () => {
@@ -55,6 +64,11 @@ export function DefendantScan({ onChosen, onClose, onPending, locked }: Defendan
     },
     [onPending],
   );
+  useEffect(() => {
+    if (found?.kind !== 'found') return;
+    const timer = setTimeout(() => setSettledFor(found), settleMs);
+    return () => clearTimeout(timer);
+  }, [found]);
 
   const forget = () => {
     check.current?.abort();
@@ -78,7 +92,9 @@ export function DefendantScan({ onChosen, onClose, onPending, locked }: Defendan
     );
   };
 
-  const matches = found?.kind === 'found' ? found.matches : [];
+  const shown = reading ? undefined : found;
+  const matches = shown?.kind === 'found' ? shown.matches : [];
+  const settling = shown?.kind === 'found' && settledFor !== shown;
   return (
     <div className={styles.scan}>
       <LicenceScanPanel
@@ -89,20 +105,23 @@ export function DefendantScan({ onChosen, onClose, onPending, locked }: Defendan
           search(read);
         }}
         onForgotten={forget}
-        onPending={onPending}
+        onPending={setReading}
         locked={locked}
         addAddress={addAddress}
         onAddAddress={setAddAddress}
       />
       <p role="status" className={styles.muted}>
-        {found?.kind === 'searching' && 'Checking the name index…'}
-        {found?.kind === 'found' &&
+        {shown?.kind === 'searching' && 'Checking the name index…'}
+        {shown?.kind === 'found' &&
           (matches.length === 0
             ? 'Nobody in the name index matches this card.'
             : `${matches.length} in the name index may be this person, best first.`)}
-        {scan && !scan.lastName && 'The card gave no last name, so the name index was not checked. Search by name.'}
+        {!reading &&
+          scan &&
+          !scan.lastName &&
+          'The card gave no last name, so the name index was not checked. Search by name.'}
       </p>
-      {found?.kind === 'failed' && (
+      {shown?.kind === 'failed' && (
         <StatusMessage
           kind="warning"
           actions={
@@ -122,7 +141,7 @@ export function DefendantScan({ onChosen, onClose, onPending, locked }: Defendan
               candidate={m}
               actions={
                 <Button
-                  isDisabled={locked}
+                  isDisabled={locked || settling}
                   onPress={() => onChosen({ id: m.nameId, label: nameLabel(m), dateOfBirth: m.dateOfBirth })}
                 >
                   Choose {nameLabel(m)}
@@ -133,8 +152,8 @@ export function DefendantScan({ onChosen, onClose, onPending, locked }: Defendan
         </MatchList>
       )}
       <div className={styles.linkRow}>
-        {scan && found?.kind === 'found' && (
-          <Button variant="secondary" isDisabled={locked} onPress={() => setAdding(true)}>
+        {scan && shown?.kind === 'found' && (
+          <Button variant="secondary" isDisabled={locked || settling} onPress={() => setAdding({ scan, addAddress })}>
             {matches.length > 0 ? 'None of these: add this person…' : 'Add this person…'}
           </Button>
         )}
@@ -142,13 +161,13 @@ export function DefendantScan({ onChosen, onClose, onPending, locked }: Defendan
           Close the scan
         </Button>
       </div>
-      {adding && scan && (
+      {adding && (
         <NewNameDialog
           typed=""
-          card={{ scan, addAddress }}
-          onCancel={() => setAdding(false)}
+          card={adding}
+          onCancel={() => setAdding(undefined)}
           onChosen={(n) => {
-            setAdding(false);
+            setAdding(undefined);
             onChosen(n);
           }}
         />

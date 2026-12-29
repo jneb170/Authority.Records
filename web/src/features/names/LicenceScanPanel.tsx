@@ -53,6 +53,14 @@ export function LicenceScanPanel({
   // A read that finishes after Clear, or after a later scan, is dropped.
   const sequence = useRef(0);
 
+  // A read still out when the panel closes is dropped: nothing is done with a scan the user left.
+  useEffect(
+    () => () => {
+      sequence.current++;
+    },
+    [],
+  );
+
   // The scan box is never spell-checked or completed by the browser: its text is a person's details.
   useEffect(() => {
     const el = box.current;
@@ -173,12 +181,12 @@ export function LicenceScanPanel({
             </StatusMessage>
           ))}
           <table className={styles.scanTable}>
-            <caption className="sr-only">What the scan filled</caption>
+            <caption className="sr-only">{nested ? 'What the card says' : 'What the scan filled'}</caption>
             <thead>
               <tr>
                 <th scope="col">Field</th>
                 <th scope="col">From the card</th>
-                <th scope="col">Filled</th>
+                {!nested && <th scope="col">Filled</th>}
               </tr>
             </thead>
             <tbody>
@@ -189,7 +197,7 @@ export function LicenceScanPanel({
                     {f.value}
                     {f.note && <div className={styles.muted}>{f.note}</div>}
                   </td>
-                  <td>{f.filled ? 'Filled' : 'Not filled'}</td>
+                  {!nested && <td>{f.filled ? 'Filled' : 'Not filled'}</td>}
                 </tr>
               ))}
             </tbody>
