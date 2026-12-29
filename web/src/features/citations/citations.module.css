@@ -114,6 +114,10 @@
   margin-top: 0;
 }
 
+.scan > * + * {
+  margin-top: var(--space-3);
+}
+
 .cardTitle {
   margin-bottom: var(--space-2);
   font-size: var(--font-size-500);
