@@ -118,7 +118,14 @@ export function LocationReviewScreen({ search }: { search: ReviewSearch }) {
         <ul className={styles.reasons}>
           {reasonsOf(item).map((r) => (
             <li key={r}>
-              {reviewReasons[r].label}: <span className={styles.muted}>{reviewReasons[r].toDo}</span>
+              {reviewReasons[r].label}
+              {/* What was typed: it may say enough to find the place without opening each one. */}
+              {r === 'CoordinatesUnreadable' && item.location.legacyCoordinatesText && (
+                <>
+                  , recorded as <q>{item.location.legacyCoordinatesText}</q>
+                </>
+              )}
+              : <span className={styles.muted}>{reviewReasons[r].toDo}</span>
             </li>
           ))}
         </ul>
