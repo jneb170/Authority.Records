@@ -56,6 +56,8 @@ test('a person and a place are dragged from the Recent panel onto a report, save
   const form = page.getByRole('form', { name: 'Add a person' });
   await expect(form).toContainText('Carter, Marcus');
   await expect(form.getByRole('button', { name: /Role/ })).toBeFocused();
+  // The list does not open before the agency's roles have arrived, so Enter waits for them.
+  await expect(form.locator('option', { hasText: 'Witness' })).toHaveCount(1);
   await page.keyboard.press('Enter');
   await page.getByRole('option', { name: 'Witness' }).click();
   await form.getByRole('button', { name: 'Add to the report' }).click();
